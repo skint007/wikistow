@@ -363,6 +363,20 @@ const LOOSE = 'l';
 // lists, so a save from that view can still send it.
 const LOOSE_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 
+// The files a view in this process attached and hasn't let go of yet, by
+// installation and hash, as a share held across a lock: never reclaimed,
+// whatever sessions open meanwhile. Gone with the process, which is when
+// a file attached and never saved is left for `reclaim`.
+const heldInProcess = new Set<string>();
+const heldKey = (installationId: InstallationId, blobHash: string) =>
+  `${installationId} ${blobHash}`;
+const loosesName = (sealer: KeptSealer) => LOOSE + sealer.name('queued loose files');
+
+/** Forget the files views in this process hold, as the process ending does: for tests. */
+export function forgetHeldFiles() {
+  heldInProcess.clear();
+}
+
 const LooseJson = z.record(z.string(), z.number());
 
 /**
@@ -484,6 +498,9 @@ export async function sealQueueAgain(
     await store.queue.remove([name]);
   }
   if (moved.size > 0) await store.queue.remove([...moved]);
+  // The earlier key's reclaim marks go: under `to`, each loose file is seen afresh.
+  const oldMarks = loosesName(from);
+  if (listed.has(oldMarks)) await store.queue.remove([oldMarks]);
 }
 
 /** An item `list` showed: its bytes, or a throw when it can't be read. */
@@ -1320,6 +1337,7 @@ export class OfflineQueue {
       ...file,
     });
     await this.#keepBlob(ref.blobHash, blob);
+    heldInProcess.add(heldKey(this.#installationId, ref.blobHash));
     return ref;
   }
 
@@ -1358,6 +1376,7 @@ export class OfflineQueue {
       throw error;
     }
     this.#uploaded.set(ref.blobHash, started);
+    heldInProcess.add(heldKey(this.#installationId, ref.blobHash));
     return ref;
   }
 
@@ -1396,10 +1415,13 @@ export class OfflineQueue {
    * name any of them, so nothing goes on its account. Only from within
    * `queueExclusive`.
    */
-  async #namedFiles(except: ReadonlySet<string> = new Set()): Promise<Set<string> | null> {
-    const names = (await this.#store.queue.list())
-      .map((item) => item.name)
-      .filter((name) => name.startsWith(ENTRY) && !except.has(name));
+  async #namedFiles(
+    except: ReadonlySet<string> = new Set(),
+    listed?: readonly string[],
+  ): Promise<Set<string> | null> {
+    const names = (listed ?? (await this.#store.queue.list()).map((item) => item.name)).filter(
+      (name) => name.startsWith(ENTRY) && !except.has(name),
+    );
     const named = new Set<string>();
     for (const name of names) {
       const entry = await this.#read(name);
@@ -1415,18 +1437,29 @@ export class OfflineQueue {
    * opens, before it writes anything. Another tab or window may hold one
    * it attached and is about to save, so none goes at once: each is noted
    * when first seen so, and goes once it has been so for `LOOSE_FOR_MS`.
-   * An entry that can't be read may name any, so then nothing goes. How
-   * many went.
+   * Only what session openings see counts: one named and left out again
+   * between two keeps its first note. One a view in this process holds
+   * (`heldInProcess`) is never noted. An entry that can't be read may name
+   * any, so then nothing goes. How many went.
    */
   async reclaim(now = Date.now()): Promise<number> {
     return this.#store.queueExclusive(async () => {
-      // With an entry that can't be read, which may name any file, nothing goes.
-      const files = await this.#namedFiles();
+      // One listing for entries and files alike, so a file is never seen
+      // without the entries listed beside it. With an entry that can't be
+      // read, which may name any file, nothing goes.
+      const names = (await this.#store.queue.list()).map((item) => item.name);
+      const files = await this.#namedFiles(new Set(), names);
       if (!files) return 0;
       const named = new Set([...files].map((blobHash) => this.#blobName(blobHash)));
-      const names = (await this.#store.queue.list()).map((item) => item.name);
+      // Nor one a view in this process still holds.
+      for (const key of heldInProcess) {
+        const [installationId, blobHash] = key.split(' ');
+        if (installationId === this.#installationId && blobHash) {
+          named.add(this.#blobName(blobHash));
+        }
+      }
       const loose = names.filter((name) => name.startsWith(BLOB) && !named.has(name));
-      const marksName = LOOSE + this.#sealer.name('queued loose files');
+      const marksName = loosesName(this.#sealer);
       const sealed = names.includes(marksName)
         ? await this.#store.queue.read(marksName).catch(() => null)
         : null;
@@ -1526,6 +1559,8 @@ export class OfflineQueue {
    * unless an entry names them.
    */
   async sent(refs: readonly AttachmentRef[]): Promise<void> {
+    // Let go of by the view that held them: `reclaim`'s again.
+    for (const ref of refs) heldInProcess.delete(heldKey(this.#installationId, ref.blobHash));
     const held = await this.held(refs);
     if (held.length === 0) return;
     await this.#store.queueExclusive(() => this.#letGo(held));

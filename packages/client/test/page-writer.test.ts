@@ -17,6 +17,7 @@ import {
   newId,
   newPayload,
   OWNER_REGION,
+  queueOperations,
   PageId,
   RevisionId,
   SpaceId,
@@ -805,6 +806,8 @@ describe('files no queued change names (#1049)', () => {
     const { page, basedOn, payload } = pageOnServer();
     const loose = await queue.attach(page, file);
     const listed = await queue.attach(page, file);
+    // Attached before the app was closed.
+    queueOperations.forgetHeldFiles();
     await queue.saveDraft({
       page,
       basedOn,
@@ -825,13 +828,15 @@ describe('files no queued change names (#1049)', () => {
     const { store, queue } = await open();
     const { page, basedOn, payload } = pageOnServer();
     const ref = await queue.attach(page, file);
+    queueOperations.forgetHeldFiles();
     const now = Date.now();
     expect(await queue.reclaim(now)).toBe(0);
     // A change that doesn't open may name it.
     await store.queue.write('e-unreadable', new Uint8Array([1, 2, 3]));
     expect(await queue.reclaim(now + 8 * DAY)).toBe(0);
     await store.queue.remove(['e-unreadable']);
-    // Named meanwhile, then left out again: its week starts over.
+    // Named meanwhile, then left out again, as a session opening saw: its
+    // week starts over.
     const named = await queue.saveDraft({
       page,
       basedOn,
@@ -851,6 +856,7 @@ describe('files no queued change names (#1049)', () => {
     const { store, who, queue } = await open();
     const { page } = pageOnServer();
     const ref = await queue.attach(page, file);
+    queueOperations.forgetHeldFiles();
     // First seen a week and more ago.
     await queue.reclaim(Date.now() - 8 * DAY);
 
@@ -859,5 +865,49 @@ describe('files no queued change names (#1049)', () => {
     expect(await next.queue.held([ref])).toEqual([]);
     // Nothing left to note.
     expect(await store.queue.list()).toEqual([]);
+  });
+
+  it('never go while a view in this process holds them, as a share held across a lock', async () => {
+    const { store, who, queue } = await open();
+    const { page } = pageOnServer();
+    const held = await queue.attach(page, file);
+    const later = Date.now() + 30 * DAY;
+    await queue.reclaim(Date.now());
+
+    const next = await keptOperations.KeptContent.open(store, who);
+    expect(await next.queue.reclaim(later)).toBe(0);
+    expect(await next.queue.held([held])).toEqual([held]);
+    // Once the process ends, it is noted afresh.
+    queueOperations.forgetHeldFiles();
+    expect(await next.queue.reclaim(later)).toBe(0);
+    expect(await next.queue.reclaim(later + 7 * DAY)).toBe(1);
+  });
+
+  it('go as one listing shows them, never beside entries a failed listing left out', async () => {
+    const { store, queue } = await open();
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await queue.attach(page, file);
+    queueOperations.forgetHeldFiles();
+    await queue.reclaim(Date.now() - 8 * DAY);
+    await queue.saveDraft({
+      page,
+      basedOn,
+      region: null,
+      payload: { ...payload, attachments: [ref] },
+      seen: null,
+    });
+    // The first listing fails as the desktop's does, showing nothing.
+    const list = store.queue.list.bind(store.queue);
+    let failed = false;
+    store.queue.list = async () => {
+      if (failed) return list();
+      failed = true;
+      return [];
+    };
+
+    await queue.reclaim();
+
+    store.queue.list = list;
+    expect(await queue.held([ref])).toEqual([ref]);
   });
 });

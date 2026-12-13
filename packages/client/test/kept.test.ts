@@ -16,6 +16,7 @@ import {
   newFolderMetadata,
   newId,
   newPayload,
+  queueOperations,
   pageOperations,
   PageId,
   searchOperations,
@@ -526,6 +527,33 @@ describe('after replacing keys (section 4.6)', () => {
       installationId,
       retired: [first],
     });
+  });
+
+  it('drops the earlier key’s notes of loose files, to note them afresh (#1049)', async () => {
+    const store = memoryKeptStore();
+    const id = IdentityId.parse('kept-person');
+    const first = generateIdentity({ kind: 'human', id });
+    const second = generateIdentity({ kind: 'human', id, keyVersion: 2 });
+    const installationId = InstallationId.parse('kept-installation');
+    const before = await keptOperations.KeptContent.open(store, {
+      identity: first,
+      installationId,
+    });
+    const page = { spaceId: newId(SpaceId), pageId: newId(PageId) };
+    await before.queue.attach(page, { name: 'a.txt', mediaType: 'text/plain', bytes: utf8('a') });
+    queueOperations.forgetHeldFiles();
+    await before.queue.reclaim();
+    const notes = async () =>
+      (await store.queue.list()).filter((item) => item.name.startsWith('l')).length;
+    expect(await notes()).toBe(1);
+
+    await keptOperations.sealKeptAgain(store, {
+      identity: second,
+      installationId,
+      retired: [first],
+    });
+
+    expect(await notes()).toBe(0);
   });
 
   it('seals what was kept under an earlier key again under the new one, queued changes included', async () => {
