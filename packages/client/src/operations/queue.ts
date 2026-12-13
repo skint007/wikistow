@@ -354,6 +354,16 @@ const UPLOADED_MS = 60 * 60 * 1000;
 // they are, so they can be counted before anyone unlocks.
 const ENTRY = 'e';
 const BLOB = 'b';
+// When each file no entry names was first seen so (`reclaim`).
+const LOOSE = 'l';
+
+// How long a file no entry names stays, from when a session first saw it
+// so: a draft view may hold one it attached, about to save it, for as long
+// as it is open, and longer than the day the server keeps an upload nothing
+// lists, so a save from that view can still send it.
+const LOOSE_FOR_MS = 7 * 24 * 60 * 60 * 1000;
+
+const LooseJson = z.record(z.string(), z.number());
 
 /**
  * How many changes `store` holds that haven't been sent, read before any
@@ -537,6 +547,14 @@ type DraftSave = {
    * left as it was when absent.
    */
   stopped?: boolean;
+  /**
+   * An ID a request for this very save may have gone under already, its
+   * answer lost or unreadable: the change waits as being sent under it, as
+   * `lost` keeps one, so it goes again under it and a `duplicate` says it
+   * landed (#1049). Not where the change is being sent already, nor for a
+   * page made offline, whose drafts can't have gone before it was made.
+   */
+  revisionId?: RevisionId;
   /**
    * The payload is `basedOn`'s own, changed (a page renamed from its menu,
    * #816): never moved onto a change of the page that landed meanwhile, whose
@@ -739,6 +757,11 @@ export class OfflineQueue {
   async saveDraft(save: DraftSave): Promise<number> {
     const { entry, made } = await this.#store.queueExclusive(() => this.#saveDraft(save));
     this.#saved(entry, made);
+    // Kept as sent under the caller's ID, as `lost` keeps one.
+    if (save.revisionId && entry.sending?.revisionId === save.revisionId) {
+      const { spaceId, pageId } = save.page;
+      this.#emit({ kind: 'recorded', spaceId, pageId, revisionId: save.revisionId });
+    }
     return entry.version;
   }
 
@@ -795,6 +818,7 @@ export class OfflineQueue {
     live,
     stopped,
     asBased = false,
+    revisionId: tried,
   }: DraftSave): Promise<{ entry: QueuedPage; made: boolean }> {
     const picks = Object.fromEntries(linkChoices ?? []);
     // Read strictly: one that fails to read for now isn't written over.
@@ -859,8 +883,15 @@ export class OfflineQueue {
           at: this.#at(),
           live: live ?? null,
         };
+    const sent: QueuedPage =
+      tried && !entry.sending && !entry.newPage
+        ? {
+            ...entry,
+            sending: { revisionId: tried, version: entry.version, payload, partial: false },
+          }
+        : entry;
     const kept: QueuedPage =
-      stopped === undefined ? entry : { ...entry, failure: stopped ? { kind: 'conflict' } : null };
+      stopped === undefined ? sent : { ...sent, failure: stopped ? { kind: 'conflict' } : null };
     await this.#write(kept);
     return { entry: kept, made: !before || rebased || stopped !== undefined };
   }
@@ -1376,6 +1407,57 @@ export class OfflineQueue {
       for (const blobHash of filesOf(entry)) named.add(blobHash);
     }
     return named;
+  }
+
+  /**
+   * Reclaim the files this queue holds that no entry names (#1049), as one
+   * attached for a draft never saved, the app killed between. As a session
+   * opens, before it writes anything. Another tab or window may hold one
+   * it attached and is about to save, so none goes at once: each is noted
+   * when first seen so, and goes once it has been so for `LOOSE_FOR_MS`.
+   * An entry that can't be read may name any, so then nothing goes. How
+   * many went.
+   */
+  async reclaim(now = Date.now()): Promise<number> {
+    return this.#store.queueExclusive(async () => {
+      const names = (await this.#store.queue.list()).map((item) => item.name);
+      const named = new Set<string>();
+      for (const name of names.filter((n) => n.startsWith(ENTRY))) {
+        const entry = await this.#read(name);
+        if (!entry) return 0;
+        for (const blobHash of filesOf(entry)) named.add(this.#blobName(blobHash));
+      }
+      const loose = names.filter((name) => name.startsWith(BLOB) && !named.has(name));
+      const marksName = LOOSE + this.#sealer.name('queued loose files');
+      const sealed = names.includes(marksName)
+        ? await this.#store.queue.read(marksName).catch(() => null)
+        : null;
+      const opened = sealed && this.#sealer.open(marksName, sealed);
+      let seen: Record<string, number> = {};
+      try {
+        if (opened) seen = LooseJson.parse(JSON.parse(decodeUtf8(opened, 'loose files')));
+      } catch {
+        // Unreadable: each is seen afresh.
+      }
+      const marks: Record<string, number> = {};
+      const gone: string[] = [];
+      for (const name of loose) {
+        const since = seen[name];
+        // A clock set back counts from now.
+        if (since !== undefined && since <= now && now - since >= LOOSE_FOR_MS) gone.push(name);
+        else marks[name] = since !== undefined && since <= now ? since : now;
+      }
+      await this.#store.queue.remove(gone);
+      if (Object.keys(marks).length > 0) {
+        await this.#writable().write(
+          marksName,
+          this.#sealer.seal(marksName, utf8(JSON.stringify(marks))),
+        );
+      } else if (sealed !== null || names.includes(marksName)) {
+        await this.#store.queue.remove([marksName]);
+      }
+      return gone.length;
+    });
   }
 
   /** Those of `refs` whose files this queue holds, added offline and not sent yet. */

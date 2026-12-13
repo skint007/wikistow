@@ -744,6 +744,32 @@ describe('the page writer', () => {
     expect(await queue.held([ref])).toEqual([ref]);
   });
 
+  it('keeps a save sent before under its ID offline, to read as landed if it did (#1049)', async () => {
+    const given = newId(RevisionId);
+    const { writer, queue } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const drafts = writer.draft(page, { seen: null });
+
+    await drafts.save({ basedOn, payload, revisionId: given, sent: true });
+
+    const entry = await queue.entryNow(page.pageId);
+    expect(entry?.sending).toMatchObject({ revisionId: given, version: entry?.version, payload });
+    // Typed into since: what went before stays recorded, to go first.
+    await drafts.save({ basedOn, payload: { ...payload, markdown: 'More' } });
+    expect((await queue.entryNow(page.pageId))?.sending?.revisionId).toBe(given);
+  });
+
+  it('leaves an ID never sent to the queue offline', async () => {
+    const { writer, queue } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+
+    await writer
+      .draft(page, { seen: null })
+      .save({ basedOn, payload, revisionId: newId(RevisionId) });
+
+    expect((await queue.entryNow(page.pageId))?.sending).toBeNull();
+  });
+
   it('tells a conflict with another window’s change from one with the server', async () => {
     const { writer, queue } = await writerOn('online');
     const { page, basedOn, payload } = pageOnServer();
@@ -759,5 +785,79 @@ describe('the page writer', () => {
     expect(drafts.conflictWithDevice()).toBe(false);
     await drafts.save({ basedOn, payload: { ...payload, markdown: 'Mine' } });
     expect(await queue.entry(page.pageId)).toMatchObject({ payload: { markdown: 'Mine' } });
+  });
+});
+
+describe('files no queued change names (#1049)', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  const open = async () => {
+    const store = memoryKeptStore();
+    const who = {
+      identity: generateIdentity({ id: newId(IdentityId), kind: 'human' }),
+      installationId: newId(InstallationId),
+    };
+    const kept = await keptOperations.KeptContent.open(store, who);
+    return { store, who, queue: kept.queue };
+  };
+
+  it('go once seen so for a week, never at once, as a view may be about to save one', async () => {
+    const { queue } = await open();
+    const { page, basedOn, payload } = pageOnServer();
+    const loose = await queue.attach(page, file);
+    const listed = await queue.attach(page, file);
+    await queue.saveDraft({
+      page,
+      basedOn,
+      region: null,
+      payload: { ...payload, attachments: [listed] },
+      seen: null,
+    });
+    const now = Date.now();
+
+    expect(await queue.reclaim(now)).toBe(0);
+    expect(await queue.reclaim(now + 6 * DAY)).toBe(0);
+    expect(await queue.held([loose, listed])).toEqual([loose, listed]);
+    expect(await queue.reclaim(now + 7 * DAY)).toBe(1);
+    expect(await queue.held([loose, listed])).toEqual([listed]);
+  });
+
+  it('count afresh once named, and stay while a change can’t be read', async () => {
+    const { store, queue } = await open();
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await queue.attach(page, file);
+    const now = Date.now();
+    expect(await queue.reclaim(now)).toBe(0);
+    // A change that doesn't open may name it.
+    await store.queue.write('e-unreadable', new Uint8Array([1, 2, 3]));
+    expect(await queue.reclaim(now + 8 * DAY)).toBe(0);
+    await store.queue.remove(['e-unreadable']);
+    // Named meanwhile, then left out again: its week starts over.
+    const named = await queue.saveDraft({
+      page,
+      basedOn,
+      region: null,
+      payload: { ...payload, attachments: [ref] },
+      seen: null,
+    });
+    expect(await queue.reclaim(now + 9 * DAY)).toBe(0);
+    await queue.saveDraft({ page, basedOn, region: null, payload, seen: named });
+    expect(await queue.reclaim(now + 10 * DAY)).toBe(0);
+    expect(await queue.reclaim(now + 16 * DAY)).toBe(0);
+    expect(await queue.held([ref])).toEqual([ref]);
+    expect(await queue.reclaim(now + 17 * DAY)).toBe(1);
+  });
+
+  it('are reclaimed as a session opens', async () => {
+    const { store, who, queue } = await open();
+    const { page } = pageOnServer();
+    const ref = await queue.attach(page, file);
+    // First seen a week and more ago.
+    await queue.reclaim(Date.now() - 8 * DAY);
+
+    const next = await keptOperations.KeptContent.open(store, who);
+
+    expect(await next.queue.held([ref])).toEqual([]);
+    // Nothing left to note.
+    expect(await store.queue.list()).toEqual([]);
   });
 });
