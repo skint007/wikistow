@@ -566,6 +566,73 @@ describe('the page writer', () => {
     ).rejects.toMatchObject({ code: 'rate-limited' });
   });
 
+  it('sends a retry whose file is refused for good under its ID, to learn whether it landed', async () => {
+    const { queue } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await queue.attach(page, file);
+    const given = newId(RevisionId);
+    // A server that takes no hash refuses the stored file as too large, though the try landed.
+    let landed = false;
+    const asked: RevisionId[] = [];
+    const server = {
+      saveDraft: async ({ revisionId }: { revisionId: RevisionId }) => {
+        asked.push(revisionId);
+        throw landed
+          ? new ApiError(409, 'duplicate', 'Landed')
+          : new ApiError(422, 'missing-blob', 'No such file');
+      },
+      uploadBlob: async () => {
+        throw new ApiError(413, 'payload-too-large', 'Too large');
+      },
+    } as unknown as ServerWrites;
+    const drafts = createPageWriter({ queue, server, isOnline: () => true }).draft(page, {
+      seen: null,
+    });
+    const retry = {
+      basedOn,
+      payload: { ...payload, attachments: [ref] },
+      revisionId: given,
+      sent: true,
+    };
+
+    // Never landed: the file's refusal, and nothing is queued.
+    await expect(drafts.save(retry)).rejects.toMatchObject({ code: 'payload-too-large' });
+    expect(asked).toEqual([given]);
+    expect(await queue.entryNow(page.pageId)).toBeNull();
+    // A first try refused so never sends its draft.
+    await expect(
+      drafts.save({ basedOn, payload: { ...payload, attachments: [ref] } }),
+    ).rejects.toMatchObject({ code: 'payload-too-large' });
+    expect(asked).toEqual([given]);
+    // Landed: as for any duplicate, the caller learns so.
+    landed = true;
+    await expect(drafts.save(retry)).rejects.toMatchObject({ code: 'duplicate' });
+    expect(asked).toEqual([given, given]);
+  });
+
+  it('lets go of no file while a waiting change can’t be read, which may name it', async () => {
+    const { writer, queue, kept } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await writer.attach(page, file);
+    await queue.saveDraft({
+      page,
+      basedOn,
+      region: null,
+      payload: { ...payload, attachments: [ref] },
+      seen: null,
+    });
+    const read = kept.store.queue.read.bind(kept.store.queue);
+    kept.store.queue.read = async (name) => {
+      if (name.startsWith('e')) throw new Error('Busy for now');
+      return read(name);
+    };
+
+    await writer.letGo([ref]);
+
+    kept.store.queue.read = read;
+    expect(await queue.held([ref])).toEqual([ref]);
+  });
+
   it('lets go of a file uploaded online that no draft will list', async () => {
     const { writer, queue } = await writerOn('online');
     const { page } = pageOnServer();

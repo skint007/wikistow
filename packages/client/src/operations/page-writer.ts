@@ -391,19 +391,35 @@ export function createPageWriter({
           const { live: _live, revisionId: _given, sent: _sent, ...save } = input;
           // Whether the save's own request went, so may have landed.
           let asked = false;
+          // What refused a retry's files, whose request went without them.
+          let refusedFiles: unknown = null;
           try {
             // Files the queue holds go up first, and are let go of once
             // saved: added while the page's changes went into the queue,
             // there only, or kept since they were uploaded, unless uploaded
             // just now.
-            await queue?.upload(attachments, (blob) => server.uploadBlob(page, blob), {
-              skipRecent: true,
-            });
+            try {
+              await queue?.upload(attachments, (blob) => server.uploadBlob(page, blob), {
+                skipRecent: true,
+              });
+            } catch (error) {
+              // A retry's file refused as too large or the account full, as
+              // by a server that takes no `hash`: a try under its ID may have
+              // landed with it, which only that ID's own request can tell, as
+              // the queue's sending does. It goes anyway; `missing-blob` says
+              // it didn't, and the file's refusal is the caller's.
+              const retry = input.sent === true && input.revisionId !== undefined;
+              if (!(retry && error instanceof ApiError && error.status === 413)) throw error;
+              refusedFiles = error;
+            }
             asked = true;
             const written = await server.saveDraft({ page, ...save, revisionId });
             void queue?.sent(attachments).catch(() => {});
             return written;
           } catch (error) {
+            if (refusedFiles && error instanceof ApiError && error.code === 'missing-blob') {
+              throw refusedFiles;
+            }
             // Landed under its ID before, as the caller takes it: its files are there.
             if (error instanceof ApiError && error.code === 'duplicate') {
               void queue?.sent(attachments).catch(() => {});

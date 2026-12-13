@@ -1336,13 +1336,33 @@ export class OfflineQueue {
    * about to name it. Only from within `queueExclusive`.
    */
   async #remove(...gone: QueueEntry[]) {
-    const others = (await this.entries()).filter(
-      (other) => !gone.some((entry) => other.id === entry.id && other.kind === entry.kind),
-    );
-    const named = new Set(others.flatMap(filesOf));
+    const entryNames = gone.map((entry) => this.#entryName(entry));
+    const named = await this.#namedFiles(new Set(entryNames));
     const own = [...new Set(gone.flatMap(filesOf))];
-    const names = own.filter((blobHash) => !named.has(blobHash)).map((h) => this.#blobName(h));
-    await this.#store.queue.remove([...gone.map((entry) => this.#entryName(entry)), ...names]);
+    // With an entry that can't be read, which may name any of them, they stay.
+    const names = named
+      ? own.filter((blobHash) => !named.has(blobHash)).map((h) => this.#blobName(h))
+      : [];
+    await this.#store.queue.remove([...entryNames, ...names]);
+  }
+
+  /**
+   * The files the entries name, by hash, but those `except` names, or null
+   * if any listed entry can't be read, as when a read fails for now: it may
+   * name any of them, so nothing goes on its account. Only from within
+   * `queueExclusive`.
+   */
+  async #namedFiles(except: ReadonlySet<string> = new Set()): Promise<Set<string> | null> {
+    const names = (await this.#store.queue.list())
+      .map((item) => item.name)
+      .filter((name) => name.startsWith(ENTRY) && !except.has(name));
+    const named = new Set<string>();
+    for (const name of names) {
+      const entry = await this.#read(name);
+      if (!entry) return null;
+      for (const blobHash of filesOf(entry)) named.add(blobHash);
+    }
+    return named;
   }
 
   /** Those of `refs` whose files this queue holds, added offline and not sent yet. */
@@ -1394,9 +1414,11 @@ export class OfflineQueue {
   }
 
   // Inside `queueExclusive`: the files of `refs` held here go, unless an
-  // entry names them, as one waiting still or one to save as a new page.
+  // entry names them, as one waiting still or one to save as a new page, or
+  // one can't be read, which may.
   async #letGo(refs: readonly AttachmentRef[]) {
-    const named = new Set((await this.entries()).flatMap(filesOf));
+    const named = await this.#namedFiles();
+    if (!named) return;
     const names = refs
       .filter((ref) => !named.has(ref.blobHash))
       .map((ref) => this.#blobName(ref.blobHash));

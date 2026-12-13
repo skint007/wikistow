@@ -113,6 +113,28 @@ async function device() {
       },
     }),
   };
+  // The same session, as a server that takes no `hash` sees it with a full
+  // account: its first `times` draft uploads are refused, stored bytes too.
+  const oldServer = (times = Infinity): ClientContext => {
+    let refusals = 0;
+    return {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app');
+          const draftUpload =
+            at.pathname.endsWith('/blobs') && at.searchParams.get('audience') === 'draft';
+          if (init?.method === 'PUT' && draftUpload && refusals++ < times) {
+            return Response.json(
+              { error: { code: 'storage-full', message: 'Full' } },
+              { status: 413 },
+            );
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+  };
   const attach = (name: string) =>
     queue.attach(page, { name, mediaType: 'text/plain', bytes: utf8(name) });
   return {
@@ -126,6 +148,7 @@ async function device() {
     draft,
     losing,
     refusing,
+    oldServer,
     attach,
     payload,
   };
@@ -245,7 +268,8 @@ describe('changes made offline', () => {
   });
 
   it('ask whether a recorded try landed when its file is refused before its draft goes', async () => {
-    const { queue, page, based, head, draft, losing, refusing, payload, attach } = await device();
+    const { queue, page, based, head, draft, losing, refusing, oldServer, payload, attach } =
+      await device();
     // Recorded just now and refused at its file: it never went, so nothing stays recorded.
     const unsent = await attach('unsent.txt');
     const fresh = await queue.saveDraft({
@@ -274,9 +298,10 @@ describe('changes made offline', () => {
     const recorded = waiting?.kind === 'page' ? waiting.sending?.revisionId : undefined;
     expect(await head()).toBe(recorded);
 
-    // Sent again, its file is refused before the draft goes, as by a full
-    // account: it landed, which the server says, so it goes as landed.
-    expect(await queue.send(refusing)).toBe('sent');
+    // Sent again, its file is refused before the draft goes, as by a server
+    // that takes no hash with a full account: it landed, which the server
+    // says, so it goes as landed.
+    expect(await queue.send(oldServer())).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect(await head()).toBe(recorded);
     expect((await draft()).attachments.map((a) => a.name)).toEqual(['map.txt']);
@@ -543,7 +568,7 @@ describe('changes made offline', () => {
   });
 
   it('hand a publish’s draft refused at its file to the page’s change, to land under its ID', async () => {
-    const { queue, page, based, head, draft, losing, refusing, payload, attach } = await device();
+    const { queue, page, based, head, draft, losing, oldServer, payload, attach } = await device();
     const ref = await attach('map.txt');
     const first = await queue.saveDraft({
       page,
@@ -568,11 +593,10 @@ describe('changes made offline', () => {
     expect(recorded).toBeDefined();
     expect(await head()).toBe(recorded);
 
-    // Refused at its file, the publish's draft goes to the page's change,
-    // whose own send finds it landed: what was typed after goes on top of
-    // it, its file stored there already, so it goes again though new bytes
-    // are refused.
-    expect(await queue.send(refusing)).toBe('sent');
+    // Refused at its file once, as by a server that takes no hash, the
+    // publish's draft goes to the page's change, whose own send finds it
+    // landed: what was typed after goes on top of it.
+    expect(await queue.send(oldServer(1))).toBe('sent');
     expect(await queue.entryNow(page.pageId)).toBeNull();
     const now = await draft();
     expect(now.markdown).toBe('half typed');
