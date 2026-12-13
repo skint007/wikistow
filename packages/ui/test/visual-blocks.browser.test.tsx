@@ -779,6 +779,33 @@ describe('the edits that show other text (`replacement`)', () => {
     expect(replacement(doc, next('Beans.\n\nPeas.\n'))).toBeNull();
   });
 
+  it('leaves text the same between changes on both sides of it where it was (#1056)', async () => {
+    for (const [ends, text, kept] of [
+      // In a paragraph, the text and its marks the same.
+      [[], 'Intro.\n\nAn urgent **Meeting** today.\n', 'Meeting'],
+      // Three changes, two runs kept.
+      [[], 'Intro.\n\nOne early **Meeting** right tonight!\n', 'early'],
+      [[], 'Intro.\n\nOne early **Meeting** right tonight!\n', 'tonight'],
+      // Each block changed inside, the first's line break kept.
+      [[0], 'Intro!\n\nAn urgent **Meeting** today.\n', 'Meeting'],
+    ] as const) {
+      const { doc, next } = await reading('Intro.\n\nAn early **Meeting** tonight.\n', ends);
+      const read = next(text);
+      const { doc: shown, edits } = applied(doc, read);
+      expect(unnumbered(withoutEndBreaks(shown).doc).eq(unnumbered(read)), text).toBe(true);
+      // Each character of the kept text maps to the same text.
+      const tr = new Transform(doc);
+      for (const edit of edits.toReversed()) tr.replace(edit.from, edit.to, edit.slice);
+      let at = -1;
+      doc.descendants((node, pos) => {
+        const found = node.isText ? (node.text ?? '').indexOf(kept) : -1;
+        if (at < 0 && found >= 0) at = pos + found;
+      });
+      const [from, to] = [tr.mapping.map(at, 1), tr.mapping.map(at + kept.length, -1)];
+      expect(shown.textBetween(from, to), text).toBe(kept);
+    }
+  });
+
   it('finds the blocks the same in a long page in one pass', async () => {
     // Compared each with those before it again, 80,000 took seconds.
     const t = await transformer();

@@ -1000,6 +1000,21 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe(`My ${LINK}, notes I want to keep, said Ann.\n`);
       });
 
+      it('replaces it though another changed the text either side of it (#1056)', async () => {
+        const m = await mount('An early Meeting tonight.\n');
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('An urgent Meeting today.\n')).toBe(true);
+        });
+        // Still on it, though their edits were on both sides.
+        const { state } = viewOf(m.dom);
+        expect(state.doc.textBetween(state.selection.from, state.selection.to)).toBe('Meeting');
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`An urgent ${LINK} today.\n`);
+      });
+
       it('leaves the cursor where the person types after deleting it', async () => {
         const m = await mount(LINE);
         m.dom.focus();

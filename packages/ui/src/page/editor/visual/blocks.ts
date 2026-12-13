@@ -1,4 +1,4 @@
-import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
+import { Fragment, Mark, Slice, type Node } from '@milkdown/kit/prose/model';
 import type { Transaction } from '@milkdown/kit/prose/state';
 import { Transform } from '@milkdown/kit/prose/transform';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
@@ -111,10 +111,10 @@ function closed(
   if (mine.isTextblock) {
     const range = differing(mine, read);
     if (!range) return;
-    const [[a, aEnd]] = range;
-    const slice = inPlace(doc, next, range[0], range[1]);
+    const parts = apart([doc, mine], [next, read], range[0], range[1]);
     // Links joined: all it holds, as read.
-    if (slice) edits.push({ from: at + a, to: at + aEnd, slice });
+    if (parts)
+      for (const { from, to, slice } of parts) edits.push({ from: at + from, to: at + to, slice });
     else edits.push({ from: at, to: at + mine.content.size, slice: next.slice(0) });
     return;
   }
@@ -236,9 +236,20 @@ function within(doc: Node, next: Node, held: readonly number[]): Edit[] {
   const range = differing(mine, read);
   if (!range) return [];
   const [[a, aEnd], [b, bEnd]] = range;
-  const [$a, $aEnd] = [mine.resolve(a), mine.resolve(aEnd)];
-  const inText =
-    $a.parent.isTextblock && $a.sameParent($aEnd) && read.resolve(b).sameParent(read.resolve(bEnd));
+  const [$a, $aEnd, $b] = [mine.resolve(a), mine.resolve(aEnd), read.resolve(b)];
+  const inText = $a.parent.isTextblock && $a.sameParent($aEnd) && $b.sameParent(read.resolve(bEnd));
+  // Inside one textblock: apart, either side of text both have (`apart`).
+  if (inText) {
+    const [start, startB] = [$a.start(), $b.start()];
+    const parts = apart(
+      [doc.resolve(a).parent, $a.parent],
+      [next.resolve(b).parent, $b.parent],
+      [a - start, aEnd - start],
+      [b - startB, bEnd - startB],
+    );
+    if (parts)
+      return parts.map(({ from, to, slice }) => ({ from: start + from, to: start + to, slice }));
+  }
   let whole = false;
   if (!inText)
     mine.nodesBetween(a, aEnd, (node, pos) => {
@@ -274,6 +285,167 @@ function within(doc: Node, next: Node, held: readonly number[]): Edit[] {
   }
   const blocks = Fragment.fromArray(next.content.content.slice(first, endB));
   return [{ from: first === endA ? to : from, to, slice: new Slice(blocks, 0, 0) }];
+}
+
+/**
+ * The edits that make a textblock's inline content, `mine` from `a` to
+ * `aEnd`, what `read` has from `b` to `bEnd`, the slices from `doc` and
+ * `next`, `mine` and `read` with their links' ids (`inPlace`): one on each
+ * side of a run of text both have, if it's certain that run stayed, else
+ * one over it all. A place in that run then stays where it was, as the
+ * person's cursor or where files uploading go, not at the edge of one edit
+ * over both of someone else's changes (#1056). Null if links were joined
+ * or split (`inPlace`).
+ */
+function apart(
+  [doc, mine]: readonly [Node, Node],
+  [next, read]: readonly [Node, Node],
+  [a, aEnd]: Range,
+  [b, bEnd]: Range,
+): Edit[] | null {
+  const one = () => {
+    const slice = inPlace(doc, next, [a, aEnd], [b, bEnd]);
+    return slice && [{ from: a, to: aEnd, slice }];
+  };
+  const pairs: [Range, Range][] = [];
+  if (!partsOf(mine, read, [a, aEnd], [b, bEnd], pairs) || pairs.length < 2) return one();
+  const edits: Edit[] = [];
+  const check = new Transform(mine);
+  for (const [range, rangeB] of pairs.toReversed()) {
+    const slice = inPlace(doc, next, range, rangeB);
+    if (!slice) return one();
+    edits.unshift({ from: range[0], to: range[1], slice });
+    check.replace(range[0], range[1], read.slice(rangeB[0], rangeB[1]));
+  }
+  // Each part put in makes what was read, or it's one after all.
+  return check.doc.eq(read) ? edits : one();
+}
+
+// A run of text this long, at least, found once each side, is text both
+// have, which stayed: shorter, as a letter two words share, it can't be told.
+const RUN_MIN = 3;
+
+/**
+ * `pairs` with the parts, in order, of `mine` from `a` to `aEnd` and of
+ * `read` from `b` to `bEnd` that differ, between the runs of text both
+ * have, as long as it can be, each found once each side (`RUN_MIN`). False
+ * if what's between holds an inline node with content, whose places aren't
+ * one each, or the two are too long to compare (`PAIRS_MAX`).
+ */
+function partsOf(
+  mine: Node,
+  read: Node,
+  [a, aEnd]: Range,
+  [b, bEnd]: Range,
+  pairs: [Range, Range][],
+): boolean {
+  if ((aEnd - a) * (bEnd - b) > PAIRS_MAX) return false;
+  const marks: Mark[][] = [];
+  const leaves: Node[] = [];
+  const [ours, theirs] = [
+    unitsOf(mine, a, aEnd, marks, leaves),
+    unitsOf(read, b, bEnd, marks, leaves),
+  ];
+  if (!ours || !theirs) return false;
+  const split = (i: number, endI: number, j: number, endJ: number) => {
+    const run = sharedRun(ours, theirs, [i, endI], [j, endJ]);
+    if (!run) {
+      if (i < endI || j < endJ)
+        pairs.push([
+          [a + i, a + endI],
+          [b + j, b + endJ],
+        ]);
+      return;
+    }
+    const [at, atB, length] = run;
+    split(i, at, j, atB);
+    split(at + length, endI, atB + length, endJ);
+  };
+  split(0, ours.length, 0, theirs.length);
+  return true;
+}
+
+/**
+ * `node`'s inline content from `from` to `to`, one number a place: a
+ * character with its marks (by `marks`), or an inline leaf, as an image or
+ * line break (by `leaves`), the same for those the same. Null if it holds
+ * an inline node with content.
+ */
+function unitsOf(
+  node: Node,
+  from: number,
+  to: number,
+  marks: Mark[][],
+  leaves: Node[],
+): number[] | null {
+  const units: number[] = [];
+  let flat = true;
+  const idOf = <T>(known: T[], item: T, same: (x: T) => boolean) => {
+    const found = known.findIndex(same);
+    if (found >= 0) return found;
+    known.push(item);
+    return known.length - 1;
+  };
+  node.nodesBetween(from, to, (child, pos) => {
+    if (!flat || !child.isInline) return flat;
+    if (child.isText) {
+      const set = idOf(marks, [...child.marks], (known) => Mark.sameSet(known, child.marks));
+      const text = child.text ?? '';
+      for (let p = Math.max(from, pos); p < Math.min(to, pos + child.nodeSize); p++)
+        units.push(set * UNIT + text.charCodeAt(p - pos));
+    } else if (child.isLeaf) units.push(-1 - idOf(leaves, child, (known) => known.eq(child)));
+    else flat = false;
+    return false;
+  });
+  return flat ? units : null;
+}
+
+// Characters a place, each a UTF-16 code unit.
+const UNIT = 0x10000;
+const unitIs = (unit: number | undefined, low: number, high: number) =>
+  unit !== undefined && unit >= 0 && unit % UNIT >= low && unit % UNIT <= high;
+
+/**
+ * The longest run `ours` from `i` to `endI` and `theirs` from `j` to
+ * `endJ` both have, found once in each, as where it starts in each and
+ * its length; null if none is at least `RUN_MIN` long. It never splits a
+ * character of two code units.
+ */
+function sharedRun(
+  ours: readonly number[],
+  theirs: readonly number[],
+  [i, endI]: Range,
+  [j, endJ]: Range,
+): [number, number, number] | null {
+  const m = endJ - j;
+  if (endI - i < RUN_MIN || m < RUN_MIN) return null;
+  // Longest common substring, a row at a time.
+  let [before, row] = [new Uint32Array(m + 1), new Uint32Array(m + 1)];
+  let [length, end, endB] = [0, 0, 0];
+  for (let x = i; x < endI; x++) {
+    for (let y = 0; y < m; y++) {
+      const run = ours[x] === theirs[j + y] ? (before[y] ?? 0) + 1 : 0;
+      row[y + 1] = run;
+      if (run > length) [length, end, endB] = [run, x + 1, j + y + 1];
+    }
+    [before, row] = [row, before];
+  }
+  let [start, startB] = [end - length, endB - length];
+  // Not starting on a character's second half, nor ending on its first.
+  if (unitIs(ours[start], 0xdc00, 0xdfff)) [start, startB] = [start + 1, startB + 1];
+  if (unitIs(ours[end - 1], 0xd800, 0xdbff)) [end, endB] = [end - 1, endB - 1];
+  length = end - start;
+  if (length < RUN_MIN) return null;
+  const once = (units: readonly number[], from: number, to: number) => {
+    let found = 0;
+    for (let at = from; at + length <= to && found < 2; at++) {
+      let k = 0;
+      while (k < length && units[at + k] === ours[start + k]) k++;
+      if (k === length) found++;
+    }
+    return found === 1;
+  };
+  return once(ours, i, endI) && once(theirs, j, endJ) ? [start, startB, length] : null;
 }
 
 // Past this many edits, one is made where it can be (`within`): applying
