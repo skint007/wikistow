@@ -2351,9 +2351,15 @@ export class OfflineQueue {
     held?: (pageId: PageId) => Promise<boolean>,
   ): Promise<'offline' | 'held' | void> {
     const page = { spaceId: entry.spaceId, pageId: entry.id };
-    const attempt = entry.sending ?? (await this.#record(entry, held));
-    if (attempt === 'held') return 'held';
-    if (!attempt) return;
+    const recorded = entry.sending
+      ? { sending: entry.sending, made: false }
+      : await this.#record(entry, held);
+    if (recorded === 'held') return 'held';
+    if (!recorded) return;
+    const attempt = recorded.sending;
+    // Recorded before this round, as by a try whose answer was lost, or by
+    // a window that saved under its own ID meanwhile: it may have landed.
+    const earlier = !recorded.made;
     this.#emit({
       kind: 'recorded',
       spaceId: entry.spaceId,
@@ -2382,7 +2388,6 @@ export class OfflineQueue {
           pageId: entry.id,
           revisionId: attempt.revisionId,
           linkChoices: new Map(Object.entries(entry.picks)),
-          requestFailed,
         });
       } else if (entry.basedOn) {
         // Uploads are staged for a day: those of the files added offline go
@@ -2418,15 +2423,16 @@ export class OfflineQueue {
         const failure = failureOf(error);
         // Recorded just now, and its own request never went: no try at all,
         // so the next is recorded from the change as it is then.
-        if (!asked && !entry.sending) await this.#unrecord(entry.id, attempt.revisionId);
+        if (!asked && !earlier) await this.#unrecord(entry.id, attempt.revisionId);
         // Not landed, and its files can't go: stopped for them, as refused.
         if (refusedFiles && error instanceof ApiError && error.code === 'missing-blob') {
           return this.#stop(entry, failureOf(refusedFiles) ?? refused(error));
         }
         if (!failure) return 'offline';
-        // Stopped, its ID kept while it may have landed: the next try goes
-        // under it again, and `duplicate` then says so.
-        const tried = tryMayHaveLanded(error, own === error, entry.sending !== null);
+        // A draft stopped, its ID kept while it may have landed: the next
+        // try goes under it again, and `duplicate` then says so. A page made
+        // offline is sent under the IDs it was made with whatever is kept.
+        const tried = !entry.newPage && tryMayHaveLanded(error, own === error, earlier);
         return this.#stop(entry, failure, { tried: tried ? attempt.revisionId : null });
       }
     }
@@ -2447,11 +2453,12 @@ export class OfflineQueue {
   async #record(
     entry: QueuedPage,
     held?: (pageId: PageId) => Promise<boolean>,
-  ): Promise<Sending | 'held' | null> {
+  ): Promise<{ sending: Sending; made: boolean } | 'held' | null> {
     return this.#store.queueExclusive(async () => {
       const current = await this.#page(entry.id);
       if (!current || current.failure) return null;
-      if (current.sending) return current.sending;
+      // Recorded meanwhile, as by a window's save under its own ID: not made here.
+      if (current.sending) return { sending: current.sending, made: false };
       if (!current.newPage && held && (await held(current.id).catch(() => false))) return 'held';
       const partial = current.newPage !== null && hasFiles(current.payload);
       const sending: Sending = {
@@ -2461,7 +2468,7 @@ export class OfflineQueue {
         partial,
       };
       await this.#write({ ...current, sending });
-      return sending;
+      return { sending, made: true };
     });
   }
 
@@ -2514,7 +2521,7 @@ export class OfflineQueue {
   }
 
   // Stopped, waiting for the person. What was recorded didn't land, unless
-  // a page's change may have (`tried`, its ID): then it stays recorded, and
+  // a page's draft may have (`tried`, its ID): then it stays recorded, and
   // goes again under that ID, as one whose answer was lost does (#1061).
   // A publish's own try isn't kept so (#1083).
   async #stop(
@@ -2627,7 +2634,7 @@ function failureOf(error: unknown): QueueFailure | null {
 const NOT_SENT: unique symbol = Symbol('not sent');
 
 /**
- * Whether a page's change, tried under a recorded ID, that failed with
+ * Whether a draft of a page the server has, tried under a recorded ID, that failed with
  * `error` may have landed, so its ID is kept. A first try did only if its
  * request went and its outcome is unknown (`outcomeUnknown`): a refusal of
  * a new ID, for now (429) or not, says it didn't. An earlier try, whose

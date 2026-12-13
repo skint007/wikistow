@@ -771,6 +771,46 @@ describe('changes made offline', () => {
     expect((await draft()).markdown).toBe('mine');
   });
 
+  it('keep the ID of a try another window recorded as it was picked to send', async () => {
+    const { ctx, queue, page, based, head, draft, busyReading, payload } = await device();
+    const first = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('mine'),
+      seen: null,
+    });
+    // As it is picked, another window saves into it under its own ID, as
+    // one whose save online got no answer does.
+    const theirs = newId(RevisionId);
+    let saved = false;
+    const held = async () => {
+      if (!saved) {
+        saved = true;
+        await queue.saveDraft({
+          page,
+          basedOn: based,
+          region: null,
+          payload: payload('mine, sent'),
+          seen: first,
+          revisionId: theirs,
+        });
+      }
+      return false;
+    };
+    // Opening its base is refused for now: that window's try may have
+    // landed, so its ID stays.
+    expect(await queue.send(busyReading, { held })).toBe('sent');
+    const [stopped] = await queue.entries();
+    expect(stopped?.failure?.kind).toBe('refused');
+    expect(stopped?.kind === 'page' && stopped.sending?.revisionId).toBe(theirs);
+    await queue.retry(stopped!);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await head()).toBe(theirs);
+    expect((await draft()).markdown).toBe('mine, sent');
+  });
+
   it('keep a recorded try’s ID when the page was out of reach for a while, and land it as itself', async () => {
     const { ctx, queue, page, based, head, losing, failing, payload } = await device();
     await queue.saveDraft({

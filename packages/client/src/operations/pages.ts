@@ -227,7 +227,6 @@ export async function createPage(
     pageId = newId(PageIdSchema),
     revisionId,
     linkChoices,
-    requestFailed,
   }: {
     spaceId: SpaceId;
     parentId: FolderId | null;
@@ -239,8 +238,6 @@ export async function createPage(
     revisionId?: RevisionId;
     /** The pages picked for ambiguous links, by key (`LinkWrite.chosen`). */
     linkChoices?: ReadonlyMap<string, PageId>;
-    /** Hears how the request itself failed, as `saveDraft`'s does. */
-    requestFailed?: (error: unknown) => void;
   },
 ): Promise<PageId> {
   const generation = ctx.revisions.generation;
@@ -271,15 +268,10 @@ export async function createPage(
         ...(revisionId && { revisionId }),
       },
     );
-    await ctx.api
-      .call(pageRoutes.createPage, {
-        params: { spaceId },
-        body: { pageId, parentId, ...commit },
-      })
-      .catch((error: unknown) => {
-        requestFailed?.(error);
-        throw error;
-      });
+    await ctx.api.call(pageRoutes.createPage, {
+      params: { spaceId },
+      body: { pageId, parentId, ...commit },
+    });
     cacheWritten(ctx, commit, payload, generation);
   });
   return pageId;
