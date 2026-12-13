@@ -861,6 +861,9 @@ export class OfflineQueue {
     save: DraftSave,
     publish: Omit<PublishOrder, 'version'> | null,
   ): Promise<number> {
+    if (publish && publish.page.pageId !== save.page.pageId) {
+      throw new Error('What was ticked publishes its own page only');
+    }
     const { entry, made } = await this.#store.queueExclusive(async () => {
       // Only over the entry as the caller saw it: not one another tab
       // dropped since, nor one whose publish isn't the ticks' own (#700).
