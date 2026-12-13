@@ -1408,6 +1408,22 @@ describe('a local edit a Yjs observer makes as another’s change goes in (#1077
   });
 });
 
+describe('a status subscriber that throws as the document changes (#1078)', () => {
+  it('sends every edit when a status subscriber throws on each notice', async () => {
+    const { owner, page } = await sharedPage(t);
+    const mine = await join(owner, page);
+    const theirs = await join(owner, page);
+    mine.subscribe(() => {
+      throw new Error('a subscriber’s own failure');
+    });
+    type(mine, 'One.\n');
+    await expect.poll(() => body(theirs), { timeout: 30_000 }).toContain('One.');
+    type(mine, 'Two.\n');
+    await expect.poll(() => body(theirs), { timeout: 30_000 }).toContain('Two.');
+    expect(mine.status().state).toEqual({ kind: 'live' });
+  });
+});
+
 describe('a save from outside on an older session draft, the stream breaking (#1004)', () => {
   it('stops within 30 s though each stream breaks before its backlog is in', async () => {
     const { owner, page } = await sharedPage(t);
