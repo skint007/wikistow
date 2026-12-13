@@ -358,6 +358,42 @@ describe('editing a page on the phone', () => {
     expect(editing.done).toBe(true);
   });
 
+  it('says a save went into the queue, its picks with it, then builds on what landed', async () => {
+    const sent: Parameters<SaveDraft>[0][] = [];
+    let offline = true;
+    const { save: landing } = server();
+    // As the page writer: offline, into the queue, back on its base as typed.
+    const save: SaveDraft = async (input) => {
+      sent.push(input);
+      if (!offline) return landing(input);
+      return {
+        revisionId: input.basedOn,
+        repaired: false,
+        region: REGION,
+        payload: input.payload,
+        inUse: input.payload,
+        renamed: [],
+        linksKept: true,
+      };
+    };
+    const { editing } = session(save);
+    editing.chooseLink('peas', 'page-peas' as never);
+    editing.edit('# Beds\n\n[[Peas]]');
+    await editing.flush();
+    expect(editing.onDevice).toBe(true);
+    // Its pick went with it: nothing more to save for it.
+    expect(editing.done).toBe(true);
+    // Sent from the queue, it landed as `landed-1`.
+    editing.landed('landed-1' as never);
+    expect(editing.onDevice).toBe(false);
+    offline = false;
+    editing.edit('# Beds\n\n[[Peas]] and beans');
+    await editing.flush();
+    expect(sent[1]?.basedOn).toBe('landed-1');
+    // Its region opened afresh by the save.
+    expect(sent[1]?.basedOnRegion).toBeUndefined();
+  });
+
   it('sends nothing once closed', async () => {
     const { sent, save } = server();
     const { editing } = session(save);

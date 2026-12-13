@@ -356,6 +356,22 @@ describe('the page writer', () => {
     await expect.poll(() => queue.held([ref])).toEqual([]);
   });
 
+  it('saves a draft under the revision ID given, and keeps one with no answer under it', async () => {
+    const given = newId(RevisionId);
+    const online = await writerOn('online');
+    const first = pageOnServer();
+    await online.writer.draft(first.page, { seen: null }).save({ ...first, revisionId: given });
+    expect(online.sent.revisionId).toBe(given);
+
+    const lost = await writerOn('no answer');
+    const second = pageOnServer();
+    await lost.writer.draft(second.page, { seen: null }).save({ ...second, revisionId: given });
+    expect(lost.sent.revisionId).toBe(given);
+    // Kept as sent under that ID, to be sent again under it.
+    const entry = await lost.queue.entryNow(second.page.pageId);
+    expect(entry?.sending?.revisionId).toBe(given);
+  });
+
   it('refuses a write once the session ended, rather than say it kept it (#670)', async () => {
     const { writer, queue } = await writerOn('offline');
     const spaceId = newId(SpaceId);

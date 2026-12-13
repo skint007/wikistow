@@ -7,7 +7,8 @@
     "after": "Der logger du på, med passordet ditt eller en tilgangsnøkkel, og kommer tilbake hit.",
     "inBrowser": "Fullfør påloggingen i nettleseren.",
     "cancel": "Avbryt",
-    "keptFor": "Denne telefonen lagrer sidene til {{name}} for bruk uten nett. Å logge på en annen konto sletter dem."
+    "keptFor": "Denne telefonen lagrer sidene til {{name}} for bruk uten nett. Å logge på en annen konto sletter dem.",
+    "notSentFor": "Denne enheten har endringer {{name}} gjorde frakoblet som ikke er lagret ennå. Hvis du logger på med en annen konto, slettes de."
   },
   "problem": {
     "address": "Skriv inn adressen til serveren, for eksempel {{example}}.",
@@ -28,6 +29,7 @@
     "offline": "Fikk ikke kontakt med {{server}}. Du er fortsatt logget på.",
     "retry": "Prøv igjen",
     "signOut": "Logg av",
+    "notSentWarning": "Endringer du gjorde frakoblet er ikke lagret ennå. Hvis du logger av, slettes de.",
     "signingOut": "Logger av…",
     "offlineKept": "Fikk ikke kontakt med {{server}}. Du kan låse opp med det denne telefonen har lagret.",
     "notReady": "Denne telefonen fikk ikke gjort lagringen klar for kontoen din. Frigjør litt plass, og prøv igjen.",
@@ -127,6 +129,13 @@
     "copyText": "Kopier teksten",
     "notSaved": "Utkastet kunne ikke lagres",
     "fileNotAdded": "Filen kunne ikke legges til akkurat nå. Prøv igjen.",
-    "pageNotMade": "«{{title}}» ble ikke opprettet. Prøv igjen."
+    "pageNotMade": "«{{title}}» ble ikke opprettet. Prøv igjen.",
+    "onDevice": "Lagret på denne enheten",
+    "changedWhileAway": "Noen andre lagret denne siden før endringene dine på denne enheten ble sendt.",
+    "goneWhileAway": "Denne siden ble slettet, eller du mistet tilgangen til den, mens du var frakoblet.",
+    "notSent": "Kunne ikke lagres.",
+    "tryAgain": "Prøv igjen",
+    "notSentYet": "Lagret på denne enheten, ikke sendt ennå",
+    "changesHere": "Endringer gjort frakoblet"
   }
 }

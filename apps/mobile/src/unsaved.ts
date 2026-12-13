@@ -31,19 +31,28 @@ export function editorOpened(editor: OpenEditor): () => void {
  * the server ended the session meanwhile: its sign-out goes on instead,
  * keeping what wasn't saved (`rescueEdits`).
  */
-export async function settleEdits(ask: () => Promise<boolean>): Promise<boolean> {
+export async function settleEdits(
+  ask: () => Promise<boolean>,
+  /**
+   * Asked last, before anything is dropped, as signing out asks of changes
+   * waiting on this phone: false stays, and the editor takes edits again.
+   */
+  andThen: () => Promise<boolean> = async () => true,
+): Promise<boolean> {
   const editor = open;
-  if (!editor) return true;
+  if (!editor) return andThen();
   await editor.settle();
   // Ended meanwhile, or its text already being kept: the server's sign-out decides.
   if (editor.expired() || rescues.has(editor)) return false;
-  if (!editor.unsaved()) return true;
-  const drop = await ask();
+  const unsaved = editor.unsaved();
+  const drop = unsaved ? await ask() : true;
   // Taken over while asking: the server's sign-out decides, as above.
   if (editor.expired() || rescues.has(editor)) return false;
-  if (drop) editor.close();
-  else editor.resume();
-  return drop;
+  const go = drop && (await andThen());
+  if (editor.expired() || rescues.has(editor)) return false;
+  if (!go) editor.resume();
+  else if (unsaved) editor.close();
+  return go;
 }
 
 /**

@@ -50,7 +50,7 @@ type Showing =
   /** `run` counts the times the checks' link was opened: each runs them afresh. */
   | { screen: 'checks'; run: number }
   /** `notice` says why the person is asked to sign in, when there is a reason. */
-  | { screen: 'sign-in'; notice?: 'signedOut' | 'expired'; keptFor?: string }
+  | { screen: 'sign-in'; notice?: 'signedOut' | 'expired'; keptFor?: string; notSent?: boolean }
   | { screen: 'account'; session: Session };
 
 export default function App() {
@@ -104,10 +104,14 @@ export default function App() {
       const session = await startingSession(sessionSecret, note, sha256, leaving);
       if (session) return show({ screen: 'account', session });
       const keptFor = (await kept.whose())?.name;
+      // Changes made offline among them, which signing in as someone else
+      // deletes too (ADR 0009, decision 10): one that can't be counted warns.
+      const notSent = keptFor ? (await kept.changesNotSent()) !== 0 : false;
+      const whose = { ...(keptFor && { keptFor }), ...(notSent && { notSent }) };
       // Opened by a sign-in link, with no sign-in here to take it.
       if (opened && isReturnLink(opened)) {
-        show({ screen: 'sign-in', notice: 'expired', ...(keptFor && { keptFor }) });
-      } else show({ screen: 'sign-in', ...(keptFor && { keptFor }) });
+        show({ screen: 'sign-in', notice: 'expired', ...whose });
+      } else show({ screen: 'sign-in', ...whose });
     })();
     // The checks' link, while the app is running.
     return onLink((link) => {
@@ -141,12 +145,14 @@ export default function App() {
       // the next start (`endSession`, `startingSession`).
       await endSession(sessionSecret, note, session, sha256, leaving, byServer);
       const keptFor = (await kept.whose())?.name;
+      const notSent = keptFor ? (await kept.changesNotSent()) !== 0 : false;
       setShowing((now) =>
         now.screen === 'account' && now.session === session
           ? {
               screen: 'sign-in',
               ...(byServer && { notice: 'signedOut' as const }),
               ...(keptFor && { keptFor }),
+              ...(notSent && { notSent }),
             }
           : now,
       );
@@ -171,6 +177,7 @@ export default function App() {
           onLink={onLink}
           {...(showing.notice && { notice: { why: showing.notice } })}
           {...(showing.keptFor && { keptFor: showing.keptFor })}
+          {...(showing.notSent && { notSent: true })}
         />
       )}
       {showing.screen === 'account' && (

@@ -7,7 +7,8 @@
     "after": "Você entra lá, com sua senha ou uma chave de acesso, e volta para cá.",
     "inBrowser": "Termine de entrar no seu navegador.",
     "cancel": "Cancelar",
-    "keptFor": "Este telefone guarda as páginas de {{name}} para uso offline. Entrar em outra conta as apaga."
+    "keptFor": "Este telefone guarda as páginas de {{name}} para uso offline. Entrar em outra conta as apaga.",
+    "notSentFor": "Este dispositivo tem alterações que {{name}} fez offline e que ainda não foram salvas. Entrar com outra conta as apaga."
   },
   "problem": {
     "address": "Digite o endereço do servidor, por exemplo {{example}}.",
@@ -28,6 +29,7 @@
     "offline": "Não foi possível conectar a {{server}}. Você continua conectado.",
     "retry": "Tentar de novo",
     "signOut": "Sair",
+    "notSentWarning": "Alterações feitas offline ainda não foram salvas. Sair vai apagá-las.",
     "signingOut": "Saindo…",
     "offlineKept": "Não foi possível conectar a {{server}}. Você pode desbloquear com o que este telefone guardou.",
     "notReady": "Este telefone não conseguiu preparar o armazenamento para sua conta. Libere espaço e tente de novo.",
@@ -127,6 +129,13 @@
     "copyText": "Copiar texto",
     "notSaved": "Não foi possível salvar o rascunho",
     "fileNotAdded": "Não foi possível adicionar o arquivo agora. Tente de novo.",
-    "pageNotMade": "“{{title}}” não foi criada. Tente de novo."
+    "pageNotMade": "“{{title}}” não foi criada. Tente de novo.",
+    "onDevice": "Salvo neste dispositivo",
+    "changedWhileAway": "Outra pessoa salvou esta página antes que suas alterações neste dispositivo fossem enviadas.",
+    "goneWhileAway": "Esta página foi apagada, ou você perdeu o acesso a ela, enquanto estava offline.",
+    "notSent": "Não foi possível salvar.",
+    "tryAgain": "Tentar de novo",
+    "notSentYet": "Salvo neste dispositivo, ainda não enviado",
+    "changesHere": "Alterações feitas offline"
   }
 }

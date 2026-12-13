@@ -7,7 +7,8 @@
     "after": "You sign in there, with your password or a passkey, and come back here.",
     "inBrowser": "Finish signing in in your browser.",
     "cancel": "Cancel",
-    "keptFor": "This phone keeps the pages of {{name}} for offline use. Signing in to another account deletes them."
+    "keptFor": "This phone keeps the pages of {{name}} for offline use. Signing in to another account deletes them.",
+    "notSentFor": "This phone has changes {{name}} made offline that haven’t been saved yet. Signing in to another account deletes them."
   },
   "problem": {
     "address": "Enter the server’s address, such as {{example}}.",
@@ -28,6 +29,7 @@
     "offline": "Couldn’t reach {{server}}. You are still signed in.",
     "retry": "Try again",
     "signOut": "Sign out",
+    "notSentWarning": "Changes you made offline haven’t been saved yet. Signing out deletes them.",
     "signingOut": "Signing out…",
     "offlineKept": "Couldn’t reach {{server}}. You can unlock with what this phone kept.",
     "notReady": "This phone couldn’t get its storage ready for your account. Free some space on it, then try again.",
@@ -127,6 +129,13 @@
     "copyText": "Copy text",
     "notSaved": "The draft could not be saved",
     "fileNotAdded": "The file couldn’t be added just now. Try again.",
-    "pageNotMade": "“{{title}}” was not created. Try again."
+    "pageNotMade": "“{{title}}” was not created. Try again.",
+    "onDevice": "Saved on this device",
+    "changedWhileAway": "Someone else saved this page before your changes on this device were sent.",
+    "goneWhileAway": "This page was deleted, or you lost access to it, while you were offline.",
+    "notSent": "Couldn’t be saved.",
+    "tryAgain": "Try again",
+    "notSentYet": "Saved on this device, not sent yet",
+    "changesHere": "Changes made offline"
   }
 }

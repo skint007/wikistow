@@ -7,7 +7,8 @@
     "after": "Vous vous y connectez, avec votre mot de passe ou une clé d’accès, puis vous revenez ici.",
     "inBrowser": "Terminez la connexion dans votre navigateur.",
     "cancel": "Annuler",
-    "keptFor": "Ce téléphone conserve les pages de {{name}} pour une utilisation hors ligne. Se connecter à un autre compte les supprime."
+    "keptFor": "Ce téléphone conserve les pages de {{name}} pour une utilisation hors ligne. Se connecter à un autre compte les supprime.",
+    "notSentFor": "Cet appareil contient des modifications faites hors ligne par {{name}} qui n’ont pas encore été enregistrées. Se connecter avec un autre compte les supprime."
   },
   "problem": {
     "address": "Saisissez l’adresse du serveur, par exemple {{example}}.",
@@ -28,6 +29,7 @@
     "offline": "Impossible de joindre {{server}}. Vous êtes toujours connecté.",
     "retry": "Réessayer",
     "signOut": "Se déconnecter",
+    "notSentWarning": "Des modifications faites hors ligne ne sont pas encore enregistrées. La déconnexion les supprime.",
     "signingOut": "Déconnexion…",
     "offlineKept": "Impossible de joindre {{server}}. Vous pouvez déverrouiller avec ce que ce téléphone a conservé.",
     "notReady": "Ce téléphone n’a pas pu préparer son stockage pour votre compte. Libérez de l’espace, puis réessayez.",
@@ -127,6 +129,13 @@
     "copyText": "Copier le texte",
     "notSaved": "Le brouillon n’a pas pu être enregistré",
     "fileNotAdded": "Le fichier n’a pas pu être ajouté pour l’instant. Réessayez.",
-    "pageNotMade": "« {{title}} » n’a pas été créée. Réessayez."
+    "pageNotMade": "« {{title}} » n’a pas été créée. Réessayez.",
+    "onDevice": "Enregistré sur cet appareil",
+    "changedWhileAway": "Quelqu’un d’autre a enregistré cette page avant l’envoi de vos modifications depuis cet appareil.",
+    "goneWhileAway": "Cette page a été supprimée, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne.",
+    "notSent": "N’a pas pu être enregistré.",
+    "tryAgain": "Réessayer",
+    "notSentYet": "Enregistré sur cet appareil, pas encore envoyé",
+    "changesHere": "Modifications faites hors ligne"
   }
 }

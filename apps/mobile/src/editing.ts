@@ -30,13 +30,19 @@ export interface EditLibrary {
   linkTableOf(payload: Pick<PagePayload, 'extensions'>): ReadonlyMap<string, PageId>;
 }
 
-/** The draft an edit builds on: the version saved last, in its region, with its payload. */
-export type EditBase = { revisionId: RevisionId; region: Region; payload: PagePayload };
+/**
+ * The draft an edit builds on: the version saved last, in its region (null
+ * where it is to be opened afresh, as after a change sent from this phone's
+ * queue landed), with its payload.
+ */
+export type EditBase = { revisionId: RevisionId; region: Region | null; payload: PagePayload };
 
 /** Save a new draft on top of `basedOn` under `revisionId` (`pageOperations.saveDraft`, for this page). */
 export type SaveDraft = (input: {
   basedOn: RevisionId;
-  basedOnRegion: Region;
+  basedOnRegion?: Region;
+  /** The region the payload's link table was worked out for, where it differs from the base's. */
+  tableRegion?: Region;
   payload: PagePayload;
   revisionId: RevisionId;
   /** The pages picked for links, by key (`chooseLink`), until a saved table holds them. */
@@ -91,6 +97,15 @@ export class EditSession {
   #picks = new Map<string, PageId>();
   #pickCount = 0;
   #picksSaved = 0;
+  /** Whether the last save went into this phone's queue, to be sent once online. */
+  #onDevice = false;
+  /**
+   * The region the base's link table was worked out for, kept apart from
+   * the base's own as the web's session keeps it: after a change sent from
+   * the queue landed, the base's is opened afresh, while its table is still
+   * the one worked out where the change was made.
+   */
+  #tableRegion: Region | null;
   /** The pick count the save in `#attempt` went with, saved once it lands. */
   #attemptPicks = 0;
   readonly #save: SaveDraft;
@@ -108,6 +123,7 @@ export class EditSession {
   ) {
     this.#library = library;
     this.#base = base;
+    this.#tableRegion = base.region;
     this.#save = save;
     this.#reopen = reopen;
     this.#autosave = new library.Autosave<string>(
@@ -122,13 +138,22 @@ export class EditSession {
   /** True if it landed with its links worked out, false if they were carried as they were (`linksKept`). */
   async #send(attempt: Attempt): Promise<boolean> {
     this.#attempt = attempt;
+    const before = this.#base;
     let base: EditBase;
     let worked = true;
+    let queued = false;
     try {
       const written = await this.#save(attempt);
-      worked = !written.linksKept;
+      // Into this phone's queue, which comes back on its base, as typed: its
+      // picks go with it, worked out once it is sent.
+      queued = written.revisionId === attempt.basedOn;
+      this.#onDevice = queued;
+      worked = queued || !written.linksKept;
       // The next builds on this one, with the link table entries its links use.
       base = { revisionId: written.revisionId, region: written.region, payload: written.inUse };
+      // Its table as the server worked it out, for that region; a change
+      // kept on the phone keeps the table it had, and its region.
+      if (!queued) this.#tableRegion = written.region;
       this.#retire(attempt.linkChoices, written.inUse);
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
@@ -139,6 +164,7 @@ export class EditSession {
       // Sent before, and landed then: it is the draft now, as the server
       // keeps it, link table and region included.
       base = await this.#reopen(attempt.revisionId);
+      this.#tableRegion = base.region;
       this.#retire(attempt.linkChoices, base.payload);
       // Its links worked out, as far as its table shows: no pick it went
       // with lost to an entry carried from before.
@@ -148,7 +174,12 @@ export class EditSession {
       );
     }
     this.#attempt = null;
-    this.#base = base;
+    // Kept on the phone while its change landed meanwhile (`landed`): what
+    // landed stays the base, as the web's session keeps it, with this text.
+    this.#base =
+      queued && this.#base !== before
+        ? { revisionId: this.#base.revisionId, region: this.#base.region, payload: base.payload }
+        : base;
     return worked;
   }
 
@@ -175,7 +206,8 @@ export class EditSession {
     this.#attemptPicks = picks;
     const worked = await this.#send({
       basedOn: base.revisionId,
-      basedOnRegion: base.region,
+      ...(base.region ? { basedOnRegion: base.region } : {}),
+      ...(this.#tableRegion ? { tableRegion: this.#tableRegion } : {}),
       payload,
       revisionId: this.#library.newRevisionId(),
       ...(this.#picks.size > 0 ? { linkChoices: new Map(this.#picks) } : {}),
@@ -284,6 +316,37 @@ export class EditSession {
   close() {
     this.#closed = true;
     this.#autosave.discard();
+  }
+
+  /**
+   * It opened on the page's change waiting on this phone, with the pages
+   * picked for its links: sent with the next saves, as saved, until a
+   * saved table holds them.
+   */
+  openedWaiting(picks: ReadonlyMap<string, PageId>) {
+    for (const [key, pageId] of picks) this.#picks.set(key, pageId);
+    this.#onDevice = true;
+  }
+
+  /**
+   * `revisionId`, this draft's change sent from this phone's queue, landed:
+   * the next save goes on top of it, its region opened afresh, as the web's
+   * session takes it.
+   */
+  landed(revisionId: RevisionId) {
+    if (this.#closed || this.#base.revisionId === revisionId) return;
+    this.#base = { revisionId, region: null, payload: this.#base.payload };
+    this.#onDevice = false;
+  }
+
+  /** Whether the last save went into this phone's queue, not yet sent. */
+  get onDevice(): boolean {
+    return this.#onDevice;
+  }
+
+  /** Whether the page has a change waiting on this phone, as the queue says now. */
+  set onDevice(waiting: boolean) {
+    this.#onDevice = waiting;
   }
 
   /** Whether it was closed: nothing more is saved, or said. */

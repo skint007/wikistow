@@ -7,7 +7,8 @@
     "after": "Allí inicias sesión, con tu contraseña o una llave de acceso, y vuelves aquí.",
     "inBrowser": "Termina de iniciar sesión en tu navegador.",
     "cancel": "Cancelar",
-    "keptFor": "Este teléfono guarda las páginas de {{name}} para usarlas sin conexión. Iniciar sesión en otra cuenta las elimina."
+    "keptFor": "Este teléfono guarda las páginas de {{name}} para usarlas sin conexión. Iniciar sesión en otra cuenta las elimina.",
+    "notSentFor": "Este dispositivo tiene cambios que {{name}} hizo sin conexión y que aún no se han guardado. Si se inicia sesión con otra cuenta, se borrarán."
   },
   "problem": {
     "address": "Escribe la dirección del servidor, por ejemplo {{example}}.",
@@ -28,6 +29,7 @@
     "offline": "No se pudo conectar con {{server}}. Tu sesión sigue iniciada.",
     "retry": "Intentar de nuevo",
     "signOut": "Cerrar sesión",
+    "notSentWarning": "Los cambios que hiciste sin conexión aún no se han guardado. Cerrar sesión los borra.",
     "signingOut": "Cerrando sesión…",
     "offlineKept": "No se pudo conectar con {{server}}. Puedes desbloquear con lo que guardó este teléfono.",
     "notReady": "Este teléfono no pudo preparar su almacenamiento para tu cuenta. Libera algo de espacio y vuelve a intentarlo.",
@@ -127,6 +129,13 @@
     "copyText": "Copiar texto",
     "notSaved": "No se pudo guardar el borrador",
     "fileNotAdded": "No se pudo añadir el archivo ahora mismo. Inténtalo de nuevo.",
-    "pageNotMade": "«{{title}}» no se creó. Inténtalo de nuevo."
+    "pageNotMade": "«{{title}}» no se creó. Inténtalo de nuevo.",
+    "onDevice": "Guardado en este dispositivo",
+    "changedWhileAway": "Otra persona guardó esta página antes de que se enviaran tus cambios de este dispositivo.",
+    "goneWhileAway": "Esta página se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión.",
+    "notSent": "No se pudo guardar.",
+    "tryAgain": "Reintentar",
+    "notSentYet": "Guardado en este dispositivo, aún sin enviar",
+    "changesHere": "Cambios hechos sin conexión"
   }
 }

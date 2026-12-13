@@ -525,6 +525,8 @@ type Opened =
       extensions: Record<string, unknown>;
       /** Whether this person may edit it, as the server said just now. */
       editable: boolean;
+      /** Shown from this person's change waiting on this phone, not yet sent. */
+      onDevice: boolean;
     }
   /** Nothing published yet, for someone who reads only the publication. */
   | { kind: 'empty'; asked: number }
@@ -719,6 +721,40 @@ export function checkOpenPage(tools: PagesTools, spaceId: SpaceId, pageId: PageI
   if (live(tools)) void pageInfo(tools, spaceId, pageId).catch(() => {});
 }
 
+/**
+ * `extensions` with the pages picked for links (`picks`, by key) in its
+ * link table, over its own entries, as the save that sends them writes
+ * them (`linkChoices`).
+ */
+function withPicks(
+  extensions: Record<string, unknown>,
+  picks: Record<string, string>,
+  /** Its table as the client reads it (`linkTableOf`): empty for none, or one it can't. */
+  table: ReadonlyMap<string, string>,
+): Record<string, unknown> {
+  const keys = Object.keys(picks);
+  if (keys.length === 0) return extensions;
+  // A table this app can't read (another format, or malformed) is left as
+  // it is; an empty one of its own takes the picks.
+  const raw = extensions[LINKS] as { format?: unknown; links?: unknown } | null | undefined;
+  const readable = raw === undefined || (raw?.format === 1 && Array.isArray(raw.links));
+  if (!readable || (table.size === 0 && Array.isArray(raw?.links) && raw.links.length > 0)) {
+    return extensions;
+  }
+  const kept = [...table].filter(([key]) => !keys.includes(key));
+  return {
+    ...extensions,
+    [LINKS]: {
+      format: 1,
+      links: [
+        ...kept.map(([key, pageId]) => ({ key, pageId })),
+        ...keys.map((key) => ({ key, pageId: picks[key] })),
+      ],
+    },
+  };
+}
+const LINKS = 'wikistow.links';
+
 async function openPage(
   tools: PagesTools,
   spaceId: SpaceId,
@@ -743,7 +779,17 @@ async function openPage(
   const ref = { spaceId: info.spaceId, pageId };
   const { heads } = info;
   const draft = reading ? null : heads.draftHead;
-  let audience: 'draft' | 'published' = draft ? 'draft' : 'published';
+  // This person's change kept on this phone, not yet sent, is the draft
+  // here, as the web's draft view shows it (ADR 0009, decision 7): its
+  // text, and its files, which wait in the queue with it.
+  // Only where this person sees the draft: one moved to reader since
+  // (their kept draft head cleared) reads the publication, and finds the
+  // change under You.
+  const waiting =
+    reading || info.role === 'reader' || !draft
+      ? null
+      : await (ctx.keptContent?.queue.entryNow(pageId).catch(() => null) ?? null);
+  let audience: 'draft' | 'published' = draft || waiting ? 'draft' : 'published';
   let revisionId =
     draft ??
     (reading ? (reading.publishedHead as typeof heads.publishedHead) : heads.publishedHead);
@@ -751,28 +797,41 @@ async function openPage(
     revisionId = (await library.loadHistory(ctx, ref))[0]?.revisionId ?? null;
     audience = 'published';
   }
-  if (!revisionId) return { kind: 'empty', asked };
-  let revision;
-  try {
-    revision = await library.openRevisionOf(ctx, ref, audience, revisionId);
-  } catch (error) {
-    // Offline, a version the phone didn't keep is not kept, rather than unreachable.
-    if (!online && noWord(error)) throw new library.NotKept();
-    throw error;
+  let payload;
+  if (waiting) {
+    payload = waiting.payload;
+  } else {
+    if (!revisionId) return { kind: 'empty', asked };
+    let revision;
+    try {
+      revision = await library.openRevisionOf(ctx, ref, audience, revisionId);
+    } catch (error) {
+      // Offline, a version the phone didn't keep is not kept, rather than unreachable.
+      if (!online && noWord(error)) throw new library.NotKept();
+      throw error;
+    }
+    if (revision.opened.kind !== 'current') return { kind: 'newer', asked };
+    payload = revision.opened.payload;
   }
-  if (revision.opened.kind !== 'current') return { kind: 'newer', asked };
-  const { payload } = revision.opened;
   const attachments = payload.attachments.map(({ id, name, mediaType }) => ({
     id,
     name,
     mediaType,
   }));
   const read = readPage(payload.markdown, attachments, library.reader);
-  // Offline, only those kept: one not kept shows as not loaded at once.
+  // A waiting change's own files wait in the queue with it, read from there.
+  // Which it holds is told by their names, nothing read (`held`).
+  const queued = new Set<string>();
+  if (waiting && !online) {
+    const held = await ctx.keptContent?.queue.held(payload.attachments).catch(() => []);
+    for (const ref of held ?? []) queued.add(ref.blobHash);
+  }
+  // Offline, only those kept or queued: one not kept shows as not loaded at once.
   const wanted = [...read.images].flatMap(([id, uses]) => {
     const attachment = payload.attachments.find((each) => each.id === id);
     if (!attachment) return [];
-    if (!online && !ctx.keptContent?.hasBlob(attachment.blobHash)) return [];
+    const here = ctx.keptContent?.hasBlob(attachment.blobHash) || queued.has(attachment.blobHash);
+    if (!online && !here) return [];
     return [{ id, uses, size: attachment.size, attachment }];
   });
   const loaded = await readImages(
@@ -794,8 +853,16 @@ async function openPage(
     images,
     attachments,
     audience,
-    extensions: payload.extensions,
+    // A waiting change's links mean the pages picked for them, as its editor shows them.
+    extensions: waiting
+      ? withPicks(
+          payload.extensions,
+          waiting.picks,
+          library.reader.linkTableOf({ extensions: payload.extensions as never }),
+        )
+      : payload.extensions,
     editable: served && info.role !== 'reader' && info.heads.draftHead !== null,
+    onDevice: waiting !== null,
   };
 }
 
@@ -983,6 +1050,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       {(page) => (
         <View style={styles.grow}>
           <OfflineNote />
+          {page.kind === 'page' && page.onDevice && (
+            <Text testID="page-on-device" style={styles.onDevice}>
+              {words.edit.notSentYet}
+            </Text>
+          )}
           {page.kind === 'page' && document !== null ? (
             <WebView
               key={drawn}
@@ -1179,4 +1251,10 @@ const styles = StyleSheet.create({
   reader: { flex: 1, backgroundColor: colors.background },
   pageTitle: { fontSize: 26, fontWeight: '800', color: colors.foreground },
   hint: { fontSize: 15, lineHeight: 21, color: colors.muted },
+  onDevice: {
+    paddingHorizontal: space.edge,
+    paddingVertical: space.small,
+    fontSize: 13,
+    color: colors.muted,
+  },
 });

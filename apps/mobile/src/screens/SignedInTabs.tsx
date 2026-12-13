@@ -16,6 +16,7 @@ import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { colors, space } from '../theme';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import { checkOpenPage, PagesTab, type PagesTools } from './PagesTab';
+import { WaitingChanges } from './WaitingChanges';
 
 /** What following the server needs besides the tab's tools. */
 export type Following = {
@@ -147,6 +148,68 @@ function useFollowing(
   }, [live, active, ctx, library, server, fetch, recheck, queries, keeper]);
 }
 
+// As the web's sending (`useOfflineChanges`): a change waits this long after
+// it was saved, so a run of saves goes as one; another sender waits longer.
+const SEND_AFTER_MS = 1_000;
+const BUSY_MS = 30_000;
+
+/**
+ * Changes this phone kept while offline, or whose answer was lost (its
+ * queue, ADR 0009 decision 7), sent as the web sends them: once online
+ * and the session confirmed, after each change saved, and once the server
+ * answers again; one sender at a time. The trees and pages they change
+ * load again as they land.
+ */
+function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean) {
+  const { ctx, connection } = tools;
+  const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
+  const queue = ctx.keptContent?.queue ?? null;
+  useEffect(() => {
+    if (!queue) return;
+    return queue.subscribe((event) => {
+      if (event.kind === 'saved') return;
+      void queries.invalidateQueries({ queryKey: ['tree', event.spaceId] });
+      void queries.invalidateQueries({ queryKey: ['page', event.spaceId] });
+    });
+  }, [queue, queries]);
+  const sending = online && confirmed;
+  useEffect(() => {
+    if (!queue || !sending) return;
+    let running = false;
+    let again = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const send = async () => {
+      if (running) {
+        again = true;
+        return;
+      }
+      running = true;
+      try {
+        do {
+          again = false;
+          // `'offline'` waits for the connection, which this effect follows.
+          const sent = await queue.send(ctx).catch(() => null);
+          if (sent === 'busy') later(BUSY_MS);
+        } while (again);
+      } finally {
+        running = false;
+      }
+    };
+    const later = (wait = SEND_AFTER_MS) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => void send(), wait);
+    };
+    void send();
+    const stop = queue.subscribe((event) => {
+      if (event.kind === 'saved' || event.kind === 'changed') later();
+    });
+    return () => {
+      stop();
+      clearTimeout(timer);
+    };
+  }, [ctx, queue, sending]);
+}
+
 type TabParams = { Pages: undefined; You: undefined };
 
 const Tab = createBottomTabNavigator<TabParams>();
@@ -216,6 +279,7 @@ export function SignedInTabs({
     [given, keeper],
   );
   useFollowing(queries, pages, following, keeper);
+  useSending(queries, pages, following.confirmed);
   const { words } = pages;
   return (
     <QueryClientProvider client={queries}>
@@ -262,6 +326,7 @@ export function SignedInTabs({
           >
             {() => (
               <ScrollView testID="you" contentContainerStyle={styles.you}>
+                <WaitingChanges tools={pages} />
                 {you}
               </ScrollView>
             )}
