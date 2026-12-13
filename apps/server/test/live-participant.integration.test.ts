@@ -1148,9 +1148,12 @@ describe('a window typing as a closed join’s draft goes out of step (#1000)', 
 });
 
 describe('the person’s edit while a copy’s change goes in (#1001)', () => {
-  /** A window on a page whose body, saved, reads `xx`, and whose publication reads `x`. */
-  async function onRun() {
-    const { owner, page } = await sharedPage(t);
+  /**
+   * A window on a page whose body, saved, reads `xx`, and whose publication
+   * reads `x`; `landed` runs as each of its saves lands.
+   */
+  async function onRun(landed = () => {}) {
+    const { owner, page, shareId } = await sharedPage(t);
     const draft = await draftOf(owner.ctx, page);
     await pages.saveDraft(owner.ctx, {
       page,
@@ -1162,7 +1165,14 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
     if (!publishedHead) throw new Error('not published');
     // The copy's further join first sends after the copy is made.
     const hook = atFurtherJoin(owner);
-    const mine = await join({ ...owner, ctx: hook.ctx }, page);
+    const mine = await join({ ...owner, ctx: hook.ctx }, page, (ports) => {
+      const save = ports.saveDraft.bind(ports);
+      ports.saveDraft = async (input) => {
+        const result = await save(input);
+        landed();
+        return result;
+      };
+    });
     mine.edit((document) => changeText(document.text('body'), 'xx\n'));
     await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
     // The person deletes the first x as the copy is saved.
@@ -1174,7 +1184,7 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
       expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('x\n');
       expect(mine.status().state).toEqual({ kind: 'live' });
     };
-    return { owner, page, publishedHead, mine, settles };
+    return { owner, page, shareId, publishedHead, hook, mine, settles };
   }
 
   it('keeps a restore and an edit meanwhile from deleting more than either meant', async () => {
@@ -1192,6 +1202,39 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
     // The copy's change deletes the second x.
     expect(await mine.commitOwn((document) => document.text('body').delete(1, 1))).toBe(true);
     await settles();
+  });
+
+  it('claims no file’s change it never put in once a listener stops the session just before', async () => {
+    // The person types A as the file's change is saved. A change of the
+    // page's share starts as the save lands, and a listener checks access
+    // again just before the file's change goes in.
+    let typed = false;
+    let changing = false;
+    const { owner, page, shareId, hook, mine } = await onRun(() => (changing = typed));
+    const marks = owner.ctx.marks as { pending?: () => readonly unknown[] };
+    marks.pending = () => (changing ? [{ spaceId: page.spaceId, shareId }] : []);
+    hook.arm(() => {
+      mine.edit((document) => document.text('body').insert(0, 'A'));
+      typed = true;
+    });
+    mine.onBeforeRemote(() => {
+      if (changing) void mine.recheck();
+    });
+    const before = await draftOf(owner.ctx, page);
+    expect(
+      await mine.commitOwn((document) => {
+        const text = document.text('body');
+        text.insert(text.length - 1, 'B');
+      }),
+    ).toBe('landed');
+    expect(mine.status().state.kind).toBe('stopped');
+    // The draft holds the file's change; this app's document doesn't.
+    expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('xxB\n');
+    expect(body(mine)).toBe('Axx\n');
+    // So what it saves next goes on from the draft before, and meets the
+    // file's draft as a conflict, never saving over it.
+    const settled = await mine.settle();
+    expect(settled.base?.revisionId).toBe(before.revisionId);
   });
 });
 

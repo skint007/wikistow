@@ -55,11 +55,21 @@ async function join(
     held,
     landed,
     ctx = person.ctx,
-  }: { held?: Promise<void>; landed?: () => void; ctx?: Person['ctx'] } = {},
+    leaves = false,
+  }: {
+    held?: Promise<void>;
+    landed?: () => void;
+    ctx?: Person['ctx'];
+    /** Whether its leave reaches the server: in process, a `keepalive` body can't be sent. */
+    leaves?: boolean;
+  } = {},
 ) {
   const draft = await draftOf(person.ctx, page);
+  const send = person.browser.fetch;
   const ports = participantPorts(ctx, page, () => draft.region, {
-    live: { fetch: person.browser.fetch },
+    live: {
+      fetch: leaves ? (url, init) => send(url, init && { ...init, keepalive: false }) : send,
+    },
   });
   if (held || landed) {
     const save = ports.saveDraft.bind(ports);
@@ -633,10 +643,10 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
    * joined first, through `hook`, which runs what a test arms as its fold's
    * further join first sends, after the fold's copy is made.
    */
-  async function foldingOn(text: string) {
+  async function foldingOn(text: string, { leaves = false } = {}) {
     const { owner, editor, page, shareId } = await sharedPage(t);
     const hook = atFurtherJoin(owner);
-    const mine = await join(owner, page, { ctx: hook.ctx });
+    const mine = await join(owner, page, { ctx: hook.ctx, leaves });
     const theirs = await join(editor, page);
     await expect.poll(() => mine.status().people.length).toBe(1);
     setBody(mine, text);
@@ -820,9 +830,10 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
    * The person deletes the first half of a run as the fold, deleting its
    * second half, goes out, then types almost as much as one message holds,
    * but not with what goes back too: `when` the fold's Saved notice goes out,
-   * or as an editor hears what goes back. Each window goes on.
+   * as an editor hears what goes back, or as a status subscriber hears of
+   * it. Each window goes on.
    */
-  async function typesBeside(when: 'notice' | 'hears') {
+  async function typesBeside(when: 'notice' | 'hears' | 'status') {
     const at = 'Inside.\n\n'.length;
     const { editor, page, hook, mine, theirs } = await foldingOn(
       `Inside.\n\n${'x'.repeat(2_000)}\n`,
@@ -848,6 +859,11 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
       // As the draft view writes what the visual editor holds on hearing a change.
       mine.onChange((local) => {
         if (!local && putBack > 0 && !typedLots) typeLots();
+      });
+    }
+    if (when === 'status') {
+      mine.subscribe(() => {
+        if (putBack > 0 && !typedLots) typeLots();
       });
     }
     hook.arm(() => {
@@ -877,6 +893,36 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
 
   it('sends what goes back in a message of its own, apart from typing an editor writes as it hears it', async () => {
     await typesBeside('hears');
+  });
+
+  it('sends what goes back in a message of its own, apart from typing a status subscriber writes as it hears it', async () => {
+    await typesBeside('status');
+  });
+
+  it('tells each listener of what goes back before of an edit another made as it heard', async () => {
+    const at = 'Inside.\n\n'.length;
+    const { hook, editor, page, mine, settles } = await foldingOn('Inside.\n\nxx\n');
+    let putBack = 0;
+    mine.document.text('body').observe((event, transaction) => {
+      if (transaction.origin === mine.localOrigin) return;
+      for (const op of event.delta) if (typeof op.insert === 'string') putBack += op.insert.length;
+    });
+    // The first listener appends as it hears what goes back.
+    let appended = false;
+    mine.onChange((local) => {
+      if (local || putBack === 0 || appended) return;
+      appended = true;
+      mine.edit((document) => document.text('body').insert(body(mine).length, 'A'));
+    });
+    // The second hears of each change in the order they were made.
+    const heard: boolean[] = [];
+    mine.onChange((local) => {
+      if (putBack > 0) heard.push(local);
+    });
+    hook.arm(() => deleteAt(mine, at));
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await settles('Inside.\n\nx\nA');
+    expect(heard.slice(0, 2)).toEqual([false, true]);
   });
 
   it('makes edits written as an editor hears what goes back in order, and keeps a writer’s failure its own', async () => {
@@ -960,6 +1006,32 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
   it('puts no copy in once a listener stops the session just before it goes in', async () => {
     // Only the person's deletion.
     await inDoubt(true, 'Inside.\n\nx\n');
+  });
+
+  it('sends no copy it never put in once a listener stops the session just before', async () => {
+    const at = 'Inside.\n\n'.length;
+    // Its leaves reach the server, so the other window goes on at once.
+    const { editor, page, hook, mine, theirs } = await foldingOn('Inside.\n\nxx\n', {
+      leaves: true,
+    });
+    hook.arm(async () => {
+      deleteAt(mine, at);
+      await mine.flush();
+    });
+    // As the app learns, just before the fold goes in, that the page moved.
+    mine.onBeforeRemote((senderId) => {
+      if (!hook.ran() || senderId !== editor.ctx.identity.public.id) return;
+      mine.regionIs({ kind: 'owner' });
+    });
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await expect.poll(() => mine.status().state.kind, { timeout: 30_000 }).toBe('stopped');
+    expect(body(mine)).toBe('Inside.\n\nx\n');
+    // The further join sent only its first, empty update: no window waits
+    // for a Saved notice of a change that never comes.
+    await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
+    const further = hook.sent.filter((one) => one.further).flatMap((one) => one.kinds);
+    expect(further).toEqual(['update']);
+    expect(theirs.status().state).toEqual({ kind: 'live' });
   });
 
   it('puts the fold in and says it is saved before stopping over waiting typing too large to send', async () => {
