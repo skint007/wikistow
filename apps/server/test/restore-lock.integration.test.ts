@@ -139,17 +139,20 @@ afterAll(async () => {
 describe('the restore lock', () => {
   it('a restore refuses while a server runs, though the server has no pooled connection open', async () => {
     const server = await startServer(testDb.url, t.blobDir);
-    // Idle once what it does on starting is done. Test servers follow no
-    // plugin catalog, whose fetch would end at a time of its own.
-    await server.waitFor(
-      'listening',
-      'blob-sweep',
-      'plugin-sweep',
-      'draft-sweep',
-      'password-budget-sweep',
-      'public-link-sweep',
-      'trash-sweep',
-      'public-rerender',
+    // Idle once what it does on starting is done, or failed, as on a
+    // database short of connections. Test servers follow no plugin catalog,
+    // whose fetch would end at a time of its own.
+    await server.waitForEnd(
+      ['listening'],
+      [
+        'blob-sweep',
+        'plugin-sweep',
+        'draft-sweep',
+        'password-budget-sweep',
+        'public-link-sweep',
+        'trash-sweep',
+        'public-rerender',
+      ],
     );
     // As postgres.js leaves an idle server once its pooled connections reach
     // their max_lifetime: only the lock's session and the tree listener's,

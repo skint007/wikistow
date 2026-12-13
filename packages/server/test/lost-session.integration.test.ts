@@ -13,7 +13,8 @@ let testDb: Awaited<ReturnType<typeof createTestDatabase>>;
 beforeAll(async () => {
   testDb = await createTestDatabase();
 });
-afterAll(() => testDb.drop());
+// Unless making it failed.
+afterAll(() => testDb?.drop());
 
 /** A pool of its own, and a promise kept once it sees a session end. */
 function pool() {

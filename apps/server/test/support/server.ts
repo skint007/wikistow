@@ -48,24 +48,34 @@ export async function startServer(databaseUrl: string, blobDir: string) {
     child.kill('SIGKILL');
     await exited;
   });
+  /**
+   * Wait until it has logged each of `events`, and, for each of `ended`,
+   * that event or its `<event>-failed`, as a sweep that ran, whichever way
+   * it went. Starting takes seconds on an idle machine and many times that
+   * on a runner shared with other pipelines, so this waits up to 45 seconds.
+   */
+  async function waitForEnd(events: string[], ended: string[]) {
+    const logged = (...names: string[]) => logs.some((line) => names.includes(line.event));
+    const until = Date.now() + 45_000;
+    while (
+      !events.every((event) => logged(event)) ||
+      !ended.every((event) => logged(event, `${event}-failed`))
+    ) {
+      if (child.exitCode !== null || Date.now() > until) {
+        throw new Error(
+          `never logged ${[...events, ...ended].join(', ')}: ${JSON.stringify(logs)}`,
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
   return {
     logs,
     /** Its exit status, once it stops. */
     exited,
-    /**
-     * Wait until it has logged each of `events`. Starting takes seconds on
-     * an idle machine and many times that on a runner shared with other
-     * pipelines, so this waits up to 45 seconds.
-     */
-    async waitFor(...events: string[]) {
-      const until = Date.now() + 45_000;
-      while (!events.every((event) => logs.some((line) => line.event === event))) {
-        if (child.exitCode !== null || Date.now() > until) {
-          throw new Error(`never logged ${events.join(', ')}: ${JSON.stringify(logs)}`);
-        }
-        await new Promise((resolve) => setTimeout(resolve, 50));
-      }
-    },
+    /** Wait until it has logged each of `events` (see `waitForEnd`). */
+    waitFor: (...events: string[]) => waitForEnd(events, []),
+    waitForEnd,
     /** Stop it as Docker does, and give its exit status. */
     async stop() {
       child.kill('SIGTERM');
