@@ -36,7 +36,7 @@ import {
   sharingRoutes,
   structureRoutes,
 } from '@wikistow/contracts';
-import { fileBlobStore, schema, sweepBlobs } from '@wikistow/server';
+import { fileBlobStore, schema, sweepBlobs, sweepDrafts } from '@wikistow/server';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { personWithVault } from './support/content.ts';
@@ -948,6 +948,90 @@ describe('changes made offline', () => {
     expect(await queue.send(ctx)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect(await head()).toBe(recorded);
+  });
+
+  it('land a recorded try whose base draft retention removed as itself, never as a conflict (#1060)', async () => {
+    const { ctx, queue, page, based, head, draft, losing, payload } = await device();
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('mine'),
+      seen: null,
+    });
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(path))).toBe('offline');
+    const [waiting] = await queue.entries();
+    const recorded = waiting?.kind === 'page' ? waiting.sending?.revisionId : undefined;
+    expect(await head()).toBe(recorded);
+
+    // Retention removes its base, saved over by it.
+    await sweepDrafts(t.db, { retentionMs: 0 });
+    const kept = await t.db.select().from(schema.revisions).where(eq(schema.revisions.id, based));
+    expect(kept).toEqual([]);
+
+    // Sent again, it meets a conflict opening its base, before its request
+    // goes: the page's draft head is its own save, so it landed.
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await head()).toBe(recorded);
+    expect((await draft()).markdown).toBe('mine');
+  });
+
+  it('land a recorded try whose base is gone though saved over since, then meet that save', async () => {
+    const { ctx, queue, page, based, head, losing, payload } = await device();
+    const first = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('mine'),
+      seen: null,
+    });
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(path))).toBe('offline');
+    const [waiting] = await queue.entries();
+    const recorded = waiting?.kind === 'page' ? waiting.sending?.revisionId : undefined;
+    // Typed on here, while retention removes its base and someone saves on top of it.
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('and more'),
+      seen: first,
+    });
+    await sweepDrafts(t.db, { retentionMs: 0 });
+    const kept = await t.db.select().from(schema.revisions).where(eq(schema.revisions.id, based));
+    expect(kept).toEqual([]);
+    await pages.saveDraft(ctx, { page, basedOn: recorded!, payload: payload('theirs') });
+    const theirs = await head();
+
+    // Its own save is on the server, so it landed; what was typed after
+    // goes on top of it, and meets theirs as the conflict it is.
+    expect(await queue.send(ctx)).toBe('sent');
+    const [stopped] = await queue.entries();
+    expect(stopped?.failure).toEqual({ kind: 'conflict' });
+    expect(stopped?.kind === 'page' && stopped.basedOn).toBe(recorded);
+    expect(stopped?.kind === 'page' && stopped.sending).toBeNull();
+    expect(await head()).toBe(theirs);
+  });
+
+  it('stop a recorded try whose base is gone as a conflict when the server has no such version', async () => {
+    const { ctx, queue, page, spaceId, based, payload } = await device();
+    // Recorded as sent before, it never landed, under an ID another page's
+    // draft has; someone saved over its base, which retention then removed.
+    const other = await pages.createPage(ctx, { spaceId, parentId: null, title: 'Other' });
+    const revisionId = (await pages.loadPage(ctx, other)).heads.draftHead!;
+    await queue.lost({ page, basedOn: based, region: null, payload: payload('mine'), revisionId });
+    await pages.saveDraft(ctx, { page, basedOn: based, payload: payload('theirs') });
+    await sweepDrafts(t.db, { retentionMs: 0 });
+    const kept = await t.db.select().from(schema.revisions).where(eq(schema.revisions.id, based));
+    expect(kept).toEqual([]);
+
+    // Its version is nowhere: a conflict, kept for the person, its ID too.
+    expect(await queue.send(ctx)).toBe('sent');
+    const [stopped] = await queue.entries();
+    expect(stopped?.failure).toEqual({ kind: 'conflict' });
+    expect(stopped?.kind === 'page' && stopped.sending?.revisionId).toBe(revisionId);
   });
 
   it('keep the ID of a try whose answer couldn’t be read, and land it as itself (#1075)', async () => {
