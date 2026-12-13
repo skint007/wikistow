@@ -178,6 +178,6 @@
     "ok": "OK",
     "nowhere": "Vous ne pouvez ajouter de pages nulle part.",
     "tooLong": "C’est trop long pour une seule page.",
-    "emptyLeft": "Rien n’a pu être enregistré, et la page vide « {{title}} » est toujours dans {{path}}. Supprimez-la là-bas si vous n’en voulez pas."
+    "stays": "« {{title}} » est peut-être déjà dans {{path}}, avec ce qui en a été enregistré. Supprimez-la là-bas si vous n’en voulez pas."
   }
 }

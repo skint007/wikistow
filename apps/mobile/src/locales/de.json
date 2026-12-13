@@ -178,6 +178,6 @@
     "ok": "OK",
     "nowhere": "Du kannst nirgends Seiten hinzufügen.",
     "tooLong": "Das ist zu lang für eine Seite.",
-    "emptyLeft": "Nichts davon konnte gespeichert werden, und die leere Seite „{{title}}“ ist noch in {{path}}. Lösche sie dort, wenn du sie nicht brauchst."
+    "stays": "„{{title}}“ ist vielleicht schon in {{path}}, mit dem, was davon gespeichert wurde. Lösche es dort, wenn du es nicht brauchst."
   }
 }

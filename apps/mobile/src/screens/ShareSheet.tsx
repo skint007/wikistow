@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isolated, openedName, shown } from '../pages';
 import { sharedMarkdown, sharePlaces, sharedTitle, type SharePlace } from '../share';
 import type { HeldShare } from '../shares-in';
+import { noWord } from '../connection';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
 import { Button } from './parts';
@@ -31,9 +32,13 @@ const signedOutError = (error: unknown) =>
 const refused = (error: unknown) =>
   error instanceof ApiError && error.status >= 400 && error.status < 500;
 
-/** The server's word that this file can't go in, as one too large or of a kind it won't take. */
+/**
+ * The server's word that this file can't go in: too large, or of a kind it
+ * won't take. Not a full account (`storage-full`), which room made fixes.
+ */
 const fileRefused = (error: unknown) =>
-  error instanceof ApiError && (error.status === 413 || error.status === 415);
+  error instanceof ApiError &&
+  (error.code === 'payload-too-large' || error.code === 'unsupported-image');
 
 const placeKey = (place: { spaceId: string; folderId: string | null }) =>
   `${place.spaceId}/${place.folderId ?? ''}`;
@@ -88,7 +93,7 @@ async function loadPlaces(
           tree = await library.loadStructure(ctx, spaceId);
         } catch (error) {
           if (signedOutError(error)) throw error;
-          if (refused(error)) return [];
+          if (!noWord(error)) return [];
         }
       }
       tree ??= await library.keptTree(ctx, spaceId).catch(() => null);
@@ -115,9 +120,8 @@ async function loadPlaces(
 
 type Outcome =
   | { kind: 'saved'; pageId: string; waiting: boolean; leftOut: boolean }
+  /** None of its files went in, and it has no text: its page stays, empty. */
   | { kind: 'empty' }
-  /** Nothing of the share went in, and its empty page couldn't be put in the trash. */
-  | { kind: 'emptyLeft' }
   | { kind: 'tooLong' }
   | { kind: 'failed' }
   | { kind: 'signedOut' }
@@ -131,8 +135,8 @@ type Outcome =
  * `progress`): the page is made under the IDs chosen first, so one whose
  * answer was lost is found, not made twice, and where it went stays. A
  * file the server refuses, or past a version's files, is left out; any
- * other failure stops, to be tried again. A page that ends with nothing
- * of the share in it goes in the trash.
+ * other failure stops, to be tried again. Nothing is put in the trash: a
+ * page made stays, as the clipper's does, and the person is told.
  */
 async function saveShare(
   tools: PagesTools,
@@ -214,10 +218,7 @@ async function saveShare(
     const ref = progress.attached.get(file.path);
     return ref ? [ref] : [];
   });
-  if (!shared.text?.trim() && refs.length === 0) {
-    const dropped = await dropEmpty(tools, share);
-    return dropped === 'dropped' ? { kind: 'empty' } : { kind: dropped };
-  }
+  if (!shared.text?.trim() && refs.length === 0) return { kind: 'empty' };
   if (refs.length > 0 && !progress.saved) {
     const payload = {
       ...library.newPayload({
@@ -231,6 +232,16 @@ async function saveShare(
     } catch {
       return { kind: 'tooLong' };
     }
+    if (!live(tools)) {
+      // Offline, the draft waits in the queue, which sends only the files it
+      // holds: one uploaded while online isn't, and the server lets go of
+      // it in a day. Nor is an earlier try whose answer was lost known as
+      // landed there, as it gets an ID of its own. Both wait to be online.
+      if (progress.filesSent) return { kind: 'failed' };
+      const held = (await ctx.keptContent?.queue.held(refs)) ?? [];
+      if (held.length < refs.length) return { kind: 'failed' };
+    }
+    progress.filesSent = true;
     try {
       const drafts = writer.draft(page, { seen: null });
       const basedOn = (await drafts.waitingHead()) ?? progress.ids.revisionId;
@@ -238,7 +249,11 @@ async function saveShare(
       // is found landed (`duplicate`) rather than refused as stale.
       await drafts.save({ basedOn, payload, revisionId: progress.ids.filesRevisionId });
     } catch (error) {
-      if (!(error instanceof ApiError && error.code === 'duplicate')) return failure(error);
+      if (!(error instanceof ApiError && error.code === 'duplicate')) {
+        // Refused: it didn't land, so it may be tried offline too.
+        if (refused(error)) progress.filesSent = false;
+        return failure(error);
+      }
     }
     progress.saved = true;
   }
@@ -251,34 +266,6 @@ async function saveShare(
     waiting: Boolean(queued),
     leftOut: shared.refused > 0 || progress.leftOut.size > 0,
   };
-}
-
-/**
- * The share's page, if it was made with nothing of the share in it yet (no
- * text, and its files' draft not saved), put in the trash, as the clipper
- * drops a screenshot's page without its screenshot: when the share is
- * dropped, or nothing of it could go in. Only an owner of the space can;
- * for anyone else, or offline, it stays, and the person is told.
- */
-async function dropEmpty(
-  tools: PagesTools,
-  share: HeldShare,
-): Promise<'dropped' | 'emptyLeft' | 'signedOut'> {
-  const { progress, shared } = share;
-  if (!progress.made || !progress.target || shared.text?.trim() || progress.saved) return 'dropped';
-  const writer = tools.library.pageWriter(tools.ctx, () => live(tools));
-  try {
-    await writer.deleteNode({
-      spaceId: progress.target.spaceId,
-      nodeId: progress.ids.pageId,
-      node: 'page',
-      name: progress.target.title,
-      dropChanges: true,
-    });
-    return 'dropped';
-  } catch (error) {
-    return signedOutError(error) ? 'signedOut' : 'emptyLeft';
-  }
 }
 
 type Said = { title: string; notes: string[]; open: { spaceId: SpaceId; pageId: string } | null };
@@ -305,7 +292,7 @@ export function ShareSheet({
   /** The page made, to open. */
   opened: (page: { spaceId: SpaceId; pageId: string; title: string }) => void;
 }) {
-  const { words } = tools;
+  const { words, ctx } = tools;
   const { shared, progress } = share;
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState(
@@ -321,19 +308,23 @@ export function ShareSheet({
   const [chosen, setChosen] = useState<string | null>(
     progress.target ? placeKey(progress.target) : null,
   );
-  // A save from before a lock may still be going: busy until it is done.
-  const [busy, setBusy] = useState(() => progress.running !== null);
+  // A save from before a lock may still be going: busy until that one is
+  // done, as first seen, even if it is done before the effect runs.
+  const [before] = useState(() => progress.running);
+  const [busy, setBusy] = useState(before !== null);
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<Said | null>(null);
   const gone = useRef(false);
   useEffect(() => {
-    void progress.running?.finally(() => {
-      if (!gone.current) setBusy(false);
-    });
+    void before
+      ?.catch(() => {})
+      .finally(() => {
+        if (!gone.current) setBusy(false);
+      });
     return () => {
       gone.current = true;
     };
-  }, [progress]);
+  }, [before]);
 
   /**
    * `work` once whatever this share's sheet began before is done, as a
@@ -406,11 +397,7 @@ export function ShareSheet({
         return;
       }
       if (outcome.kind === 'empty') {
-        setSaid({ title: words.share.unreadable, notes: [], open: null });
-        return;
-      }
-      if (outcome.kind === 'emptyLeft') {
-        setSaid({ title: emptyLeft(pageTitle), notes: [], open: null });
+        setSaid({ title: stays(pageTitle), notes: [words.share.leftOut], open: null });
         return;
       }
       const open = outcome.waiting ? null : { spaceId: place.spaceId, pageId: outcome.pageId };
@@ -432,28 +419,28 @@ export function ShareSheet({
       });
     })();
 
-  /** What's said of an empty page left where it was made. */
-  const emptyLeft = (pageTitle: string) =>
-    filled(words.share.emptyLeft, {
+  /** What's said of a page that may be made, left where it is. */
+  const stays = (pageTitle: string) =>
+    filled(words.share.stays, {
       title: isolated(shown(pageTitle)),
       path: isolated(place ? pathText(place, words) : words.pages.space),
     });
 
-  // Dropped: a page made with nothing of the share in it yet goes in the
-  // trash first (`dropEmpty`), or the person is told it stays.
-  const dontSave = () =>
-    void (async () => {
-      if (busy) return;
-      setBusy(true);
-      const dropped = await inTurn(() => dropEmpty(tools, share)).catch(() => 'emptyLeft' as const);
-      if (gone.current || dropped === 'gone') return;
-      setBusy(false);
-      if (dropped === 'signedOut') tools.signedOut();
-      else if (dropped === 'emptyLeft') {
-        const pageTitle = progress.target?.title ?? title;
-        setSaid({ title: emptyLeft(pageTitle), notes: [], open: null });
-      } else done();
-    })();
+  // Dropped. A page that may be made already stays, with what of it was
+  // saved, and the person is told; nothing is put in the trash, which could
+  // take someone else's changes with it. Files kept on this phone for a
+  // draft that wasn't saved are let go of.
+  const dontSave = () => {
+    if (busy) return;
+    if (!progress.sent) {
+      done();
+      return;
+    }
+    if (!progress.saved) {
+      void ctx.keptContent?.queue.sent([...progress.attached.values()]).catch(() => {});
+    }
+    setSaid({ title: stays(progress.target?.title ?? title), notes: [], open: null });
+  };
 
   const dismiss = () => {
     if (busy) return;

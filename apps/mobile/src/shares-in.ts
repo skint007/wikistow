@@ -22,6 +22,8 @@ export type ShareProgress = {
   made: boolean;
   attached: Map<string, AttachmentRef>;
   leftOut: Set<string>;
+  /** A request to save the draft with the files may have gone. */
+  filesSent: boolean;
   /** The draft with the files is saved. */
   saved: boolean;
   /** A save under way, which another waits for first. */
@@ -68,6 +70,7 @@ export function nextShare(
             made: false,
             attached: new Map(),
             leftOut: new Set(),
+            filesSent: false,
             saved: false,
             running: null,
           },

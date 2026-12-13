@@ -178,6 +178,6 @@
     "ok": "Aceptar",
     "nowhere": "No hay ningún lugar donde puedas añadir páginas.",
     "tooLong": "Es demasiado largo para una página.",
-    "emptyLeft": "No se pudo guardar nada, y la página vacía «{{title}}» sigue en {{path}}. Elimínala allí si no la quieres."
+    "stays": "Puede que «{{title}}» ya esté en {{path}}, con lo que se guardó. Elimínala allí si no la quieres."
   }
 }

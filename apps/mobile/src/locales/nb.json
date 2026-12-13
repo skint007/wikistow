@@ -178,6 +178,6 @@
     "ok": "OK",
     "nowhere": "Det finnes ingen steder du kan legge til sider.",
     "tooLong": "Dette er for langt for én side.",
-    "emptyLeft": "Ingenting av det kunne lagres, og den tomme siden «{{title}}» er fortsatt i {{path}}. Slett den der hvis du ikke vil ha den."
+    "stays": "«{{title}}» kan allerede ligge i {{path}}, med det som ble lagret av den. Slett den der hvis du ikke vil ha den."
   }
 }
