@@ -1245,10 +1245,15 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
 });
 
 describe('a further join’s send asked to wait as the session stops (#1074)', () => {
-  it('sends nothing more after a stop that leaves access as it was', async () => {
+  /**
+   * A window whose file change has its further join's first `kind` message
+   * refused, as by a server asking it to slow down; as it waits to send it
+   * again, the page moves to another region. `sent` lists the seq of each
+   * such message sent.
+   */
+  async function refusedOnce(kind: 'update' | 'saved') {
     const { owner, page } = await sharedPage(t);
-    // The file's change is refused once, as by a server asking it to slow down.
-    const updates: number[] = [];
+    const sent: number[] = [];
     let mine: LiveParticipant | null = null;
     let refused = false;
     mine = await join(owner, page, (ports) => {
@@ -1261,13 +1266,12 @@ describe('a further join’s send asked to wait as the session stops (#1074)', (
         if (
           (route as unknown) === liveRoutes.sendMessages &&
           input?.body?.parent &&
-          message?.kind === 'update' &&
-          message.seq === 2
+          message?.kind === kind &&
+          message.seq > 1
         ) {
-          updates.push(message.seq);
+          sent.push(message.seq);
           if (!refused) {
             refused = true;
-            // As it waits to send again, the page moves to another region.
             setTimeout(() => mine?.regionIs({ kind: 'owner' }), 50);
             return Promise.reject(new ApiError(429, 'rate-limited', 'Too many'));
           }
@@ -1278,18 +1282,27 @@ describe('a further join’s send asked to wait as the session stops (#1074)', (
     });
     type(mine, 'Typed.\n');
     await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
-
-    expect(await mine.commitOwn((document) => document.text('body').insert(0, 'File. '))).toBe(
-      'landed',
-    );
+    const went = await mine.commitOwn((document) => document.text('body').insert(0, 'File. '));
     expect(mine.status().state).toEqual({
       kind: 'stopped',
       why: 'the page moved to another region',
       saveOver: null,
       rejoin: true,
     });
+    return { went, sent };
+  }
+
+  it('never sends a change again after a stop that leaves access as it was', async () => {
+    const { went, sent } = await refusedOnce('update');
+    expect(went).toBe('landed');
     // Sent once, refused, and never again once stopped.
-    expect(updates).toEqual([2]);
+    expect(sent).toEqual([2]);
+  });
+
+  it('sends a Saved notice again after such a stop, as its change is in', async () => {
+    const { went, sent } = await refusedOnce('saved');
+    expect(went).toBe(true);
+    expect(sent).toEqual([3, 3]);
   });
 });
 
