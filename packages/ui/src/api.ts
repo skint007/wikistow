@@ -8,7 +8,7 @@ import {
   systemRoutes,
   vaultRoutes,
 } from '@wikistow/contracts';
-import { queryOptions } from '@tanstack/react-query';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { fetchWithin, type Wait } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
 import { forgetKeptMe, keptMe, meKeeper } from './data/kept-store';
@@ -220,6 +220,21 @@ export const meQuery = queryOptions({
   },
   staleTime: 30_000,
 });
+
+/**
+ * `fetch` for a change stream (`watchTreeChanges`, `watchCommentChanges`).
+ * A stream refused for want of a session, as when another device revoked
+ * this one's and the server ended the stream (#1029), re-checks who is
+ * signed in, as a refused query does (`createAppRouter`), which sends this
+ * tab back to sign-in.
+ */
+export function streamFetch(queryClient: QueryClient) {
+  return async (url: string, init: RequestInit) => {
+    const response = await globalThis.fetch(url, init);
+    if (response.status === 401) void queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
+    return response;
+  };
+}
 
 /** Public facts about the installation, such as whether anyone may register. */
 export const installationQuery = queryOptions({

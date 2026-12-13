@@ -1,14 +1,17 @@
 // The change feeds (`routes/change-feed.ts`) as the comment changes stream
-// uses them: who hears of a comment, and how a stream ends with its session.
+// uses them: who hears of a comment, and how a stream ends with its session,
+// the tree changes stream's included.
 // The tree changes stream has its own tests (tree-changes.integration.test.ts).
 import { pageOperations as pages, watchCommentChanges, type PageId } from '@wikistow/client';
-import { commentRoutes } from '@wikistow/contracts';
+import { commentRoutes, structureRoutes } from '@wikistow/contracts';
 import { listenForTreeChanges, schema } from '@wikistow/server';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, expect, it } from 'vite-plus/test';
+import { afterAll, beforeAll, expect, it, vi } from 'vite-plus/test';
+import { SESSION_CHECK_MS } from '../src/routes/change-feed.ts';
 import { PASSWORD } from './support/accounts.ts';
 import { postComment } from './support/comments.ts';
 import { personWithVault } from './support/content.ts';
+import { asDesktop, desktopCookie } from './support/desktop.ts';
 import { Browser, createTestApp, type TestApp } from './support/harness.ts';
 import { library, type Person, sharedLibrary } from './support/sharing.ts';
 
@@ -57,10 +60,11 @@ async function hearing(person: Person, signal: AbortSignal) {
 // One comment changes stream, opened once and never again. Resolves once
 // it is open, with what it will have sent by the time it ends.
 async function oneStream(browser: Browser, signal: AbortSignal) {
-  const response = await browser.fetch(commentRoutes.commentChanges.path, {
-    method: 'GET',
-    signal,
-  });
+  return sentBy(await browser.fetch(commentRoutes.commentChanges.path, { method: 'GET', signal }));
+}
+
+// What an open stream will have sent by the time it ends, blank lines aside.
+function sentBy(response: Response) {
   expect(response.status).toBe(200);
   const sent = response.text().then((text) =>
     text
@@ -153,5 +157,48 @@ it('ends a stream whose session ended or was suspended, before it hears anything
     expect(await soonOr(suspended.sent, 'still open')).toEqual([]);
   } finally {
     stop.abort();
+  }
+});
+
+it('ends a quiet stream whose session was revoked elsewhere, so its next try is refused', async () => {
+  const { owner, lib } = await sharedLibrary(t);
+  const desktop = await desktopCookie(t, owner);
+  const [session] = (
+    (await (await asDesktop(t, desktop, '/api/me/desktop-sessions')).json()) as {
+      sessions: { id: string }[];
+    }
+  ).sessions;
+  const stop = new AbortController();
+  // The session check's timer only: the streams' blank lines and the
+  // database keep real time.
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    const byOwner = await hearing(owner, stop.signal);
+    const opened = async (path: string) =>
+      sentBy(await asDesktop(t, desktop, path, { method: 'GET', signal: stop.signal }));
+    const [trees, comments] = await Promise.all([
+      opened(structureRoutes.treeChanges.path),
+      opened(commentRoutes.commentChanges.path),
+    ]);
+    // Revoked from Settings in the browser, while nothing changes.
+    const revoked = await owner.browser.request(`/api/me/desktop-sessions/${session?.id}`, {
+      method: 'DELETE',
+    });
+    expect(revoked.status).toBe(200);
+
+    await vi.advanceTimersByTimeAsync(SESSION_CHECK_MS);
+    expect(await soonOr(trees.sent, 'still open')).toEqual([]);
+    expect(await soonOr(comments.sent, 'still open')).toEqual([]);
+    // The app's next try is refused, so it signs out.
+    const again = await asDesktop(t, desktop, structureRoutes.treeChanges.path);
+    expect(again.status).toBe(401);
+    await again.body?.cancel();
+    // A stream on a session still signed in stays open through the check.
+    await postComment(owner.ctx, lib.page, { audience: 'published', text: 'Still here' });
+    await expect.poll(() => byOwner, SOON).toEqual([lib.page.pageId]);
+  } finally {
+    // The last stream ending clears the fake timer, before real time is back.
+    stop.abort();
+    vi.useRealTimers();
   }
 });

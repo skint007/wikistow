@@ -261,7 +261,7 @@ Cut, copy, paste, undo, redo, and select all use `Cmd+X`, `C`, `V`, `Z`, `Shift+
 
 Link registration happens through the launcher entry on Linux, the installer on Windows, and the app itself once opened on macOS.
 
-- **Managing sessions:** Each computer gets its own desktop session. Review or revoke sessions in the browser under **Settings -> Sign-in -> Desktop apps -> Review**.
+- **Managing sessions:** Each computer gets its own desktop session. Review or revoke sessions in the browser under **Settings -> Sign-in -> Desktop apps -> Review**. An app left open on a session revoked there signs out within about 15 seconds, even while nothing changes: the server checks each open change stream's session that often, ends the stream of one that is over, and the app's next try is refused, which signs it out (#1029).
 - **Unreachable or moved server:** If the server stops answering as WikiStow, the app names it and offers **Try again** and **Sign out on this computer** (signing out while unreachable offers the same option).
 - **Sign out on this computer:** Clears the local session, remembered unlock, kept offline files, and server address without contacting the server, then prompts for a server again. The old session stays on the server until it expires or you revoke it under **Settings -> Sign-in -> Desktop apps**.
 
