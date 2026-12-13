@@ -568,6 +568,18 @@ export class QueueClosed extends Error {
   }
 }
 
+/**
+ * A change kept here couldn't be read for now, as when the device's storage
+ * fails a read (#1069). Nothing is decided from it as if the change weren't
+ * there: the read, and what was to follow from it, fails instead.
+ */
+export class QueueReadFailed extends Error {
+  constructor(options?: ErrorOptions) {
+    super('A change kept on this device couldn’t be read just now', options);
+    this.name = 'QueueReadFailed';
+  }
+}
+
 /** What `OfflineQueue.saveDraft` saves. */
 type DraftSave = {
   page: PageRef;
@@ -694,8 +706,12 @@ export class OfflineQueue {
     return this.#last;
   }
 
+  // The entry under `name`, or null if there's none, or it can't be opened
+  // or parsed, as one sealed under another key: that counts as none for
+  // good. A read that fails for now throws (`QueueReadFailed`), so nothing
+  // is decided as if the entry weren't there (#1069).
   async #read(name: string): Promise<QueueEntry | null> {
-    const sealed = await this.#store.queue.read(name).catch(() => null);
+    const sealed = await this.#readSealed(name);
     const plaintext = sealed && this.#sealer.open(name, sealed);
     if (!plaintext) return null;
     try {
@@ -708,11 +724,19 @@ export class OfflineQueue {
   // The entry under `name`, or null only if there's none: one that can't
   // be read or opened throws, as for a caller about to write over it.
   async #readStrict(name: string): Promise<QueueEntry | null> {
-    const sealed = await this.#store.queue.read(name);
+    const sealed = await this.#readSealed(name);
     if (sealed === null) return null;
     const plaintext = this.#sealer.open(name, sealed);
     if (!plaintext) throw new Error(`The queued change ${name} could not be opened`);
     return QueueEntryJson.parse(JSON.parse(decodeUtf8(plaintext, 'queued change')));
+  }
+
+  async #readSealed(name: string): Promise<Uint8Array | null> {
+    try {
+      return await this.#store.queue.read(name);
+    } catch (error) {
+      throw new QueueReadFailed({ cause: error });
+    }
   }
 
   async #write(entry: QueueEntry) {
@@ -721,7 +745,10 @@ export class OfflineQueue {
     await items.write(name, this.#sealer.seal(name, utf8(JSON.stringify(entry))));
   }
 
-  /** Every entry, in the order made. One that doesn't open counts as none. */
+  /**
+   * Every entry, in the order made. One that doesn't open counts as none;
+   * one that can't be read for now fails the lot (`QueueReadFailed`).
+   */
   async entries(): Promise<QueueEntry[]> {
     const names = (await this.#store.queue.list())
       .map((item) => item.name)
@@ -1439,17 +1466,15 @@ export class OfflineQueue {
   /**
    * Delete each entry `gone` names, and the files they name that no other entry does. A file
    * added since its last save, which no entry names yet, stays for the save
-   * about to name it. Only from within `queueExclusive`.
+   * about to name it. The entries go first; their files then go as best
+   * they can, as a file left goes later (`reclaim`), so a file that fails
+   * to go never fails what the entries' going settled, such as a draft
+   * that landed (#1070). Only from within `queueExclusive`.
    */
   async #remove(...gone: QueueEntry[]) {
     const entryNames = gone.map((entry) => this.#entryName(entry));
-    const named = await this.#namedFiles(new Set(entryNames));
-    const own = [...new Set(gone.flatMap(filesOf))];
-    // With an entry that can't be read, which may name any of them, they stay.
-    const names = named
-      ? own.filter((blobHash) => !named.has(blobHash)).map((h) => this.#blobName(h))
-      : [];
-    await this.#store.queue.remove([...entryNames, ...names]);
+    await this.#store.queue.remove(entryNames);
+    await this.#letGoFiles(gone.flatMap(filesOf)).catch(() => {});
   }
 
   /**
@@ -1612,13 +1637,19 @@ export class OfflineQueue {
   // entry names them, as one waiting still or one to save as a new page, or
   // one can't be read, which may.
   async #letGo(refs: readonly AttachmentRef[]) {
-    if (refs.length === 0) return;
+    await this.#letGoFiles(refs.map((ref) => ref.blobHash));
+  }
+
+  // The files of `blobHashes` go, unless an entry names them, or one can't
+  // be read, which may. Only from within `queueExclusive`.
+  async #letGoFiles(blobHashes: readonly string[]) {
+    if (blobHashes.length === 0) return;
     const named = await this.#namedFiles();
     if (!named) return;
-    const names = refs
-      .filter((ref) => !named.has(ref.blobHash))
-      .map((ref) => this.#blobName(ref.blobHash));
-    await this.#store.queue.remove(names);
+    const names = [...new Set(blobHashes)]
+      .filter((blobHash) => !named.has(blobHash))
+      .map((blobHash) => this.#blobName(blobHash));
+    if (names.length > 0) await this.#store.queue.remove(names);
   }
 
   /**
@@ -1788,8 +1819,9 @@ export class OfflineQueue {
         outcome = await this.#sendAll(ctx, read, held);
       } catch (error) {
         // Locked partway: what it couldn't record waits as it was, for the
-        // next session to send.
-        if (!(error instanceof QueueClosed)) throw error;
+        // next session to send. A change that couldn't be read for now
+        // waits too, with what comes after it, for the next send.
+        if (!(error instanceof QueueClosed || error instanceof QueueReadFailed)) throw error;
         outcome = 'offline';
       }
     });

@@ -13,6 +13,7 @@ import {
   openSession,
   positionBetween,
   positionsBetween,
+  QueueReadFailed,
   FolderId as FolderIdSchema,
   moveOperations as moves,
   PageId,
@@ -2094,6 +2095,119 @@ describe('moves and publishes made offline', () => {
     const position = (id: string) => tree.pages.find((p) => p.id === id)?.position ?? null;
     expect(position(second)).toBe(positionBetween(null, null));
     expect(position(page.pageId)! > position(second)!).toBe(true);
+  });
+});
+
+describe('a device whose storage fails for now', () => {
+  // The names kept since `before`: what was just written.
+  const added = async (store: ReturnType<typeof memoryKeptStore>, before: Set<string>) =>
+    (await store.queue.list()).map((item) => item.name).filter((name) => !before.has(name));
+  const names = async (store: ReturnType<typeof memoryKeptStore>) =>
+    new Set((await store.queue.list()).map((item) => item.name));
+  // Reads of `failing` fail, as a storage error does, while it holds them.
+  const failReads = (store: ReturnType<typeof memoryKeptStore>, failing: Set<string>) => {
+    const read = store.queue.read.bind(store.queue);
+    store.queue.read = async (name) => {
+      if (failing.has(name)) throw new Error('I/O error');
+      return read(name);
+    };
+  };
+
+  it('lands a queued draft though its file fails to go, and says so (#1070)', async () => {
+    const { ctx, store, queue, page, based, head, draft, payload, attach } = await device();
+    const before = await names(store);
+    const ref = await attach('map.txt');
+    const files = new Set(await added(store, before));
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a map'), attachments: [ref] },
+      seen: null,
+    });
+    // Deleting the file fails, as on a phone whose storage refuses it.
+    const remove = store.queue.remove.bind(store.queue);
+    store.queue.remove = async (gone) => {
+      if (gone.some((name) => files.has(name))) throw new Error('I/O error');
+      return remove(gone);
+    };
+    const landed: string[] = [];
+    queue.subscribe((event) => {
+      if (event.kind === 'landed') landed.push(event.revisionId);
+    });
+
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(landed).toEqual([await head()]);
+    expect((await draft()).markdown).toBe('with a map');
+    // Left behind, for reclaiming later.
+    expect(await queue.held([ref])).toEqual([ref]);
+  });
+
+  it('keeps a publish’s recorded draft when the change it hands it to can’t be read (#1069)', async () => {
+    const { store, queue, page, based, head, losing, payload } = await device();
+    const before = await names(store);
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    const change = new Set(await added(store, before));
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // The publish's draft lands, its answer lost: the publish holds its ID.
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(path))).toBe('offline');
+    const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+    const recorded = publish?.kind === 'publish' ? publish.sending?.revisionId : undefined;
+    expect(await head()).toBe(recorded);
+
+    // Dismissed while the page's change can't be read: nothing goes, as its
+    // ID couldn't be handed over.
+    failReads(store, change);
+    await expect(queue.discard(publish!)).rejects.toBeInstanceOf(QueueReadFailed);
+    change.clear();
+    const still = (await queue.entries()).find((entry) => entry.kind === 'publish');
+    expect(still?.kind === 'publish' && still.sending?.revisionId).toBe(recorded);
+  });
+
+  it('waits to send while a change can’t be read, never deciding without it (#1069)', async () => {
+    const { ctx, store, queue, page, based, draft, payload } = await device();
+    const before = await names(store);
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    const change = new Set(await added(store, before));
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    failReads(store, change);
+    // Without the change, the publish would stop as changed meanwhile.
+    expect(await queue.send(ctx)).toBe('offline');
+    change.clear();
+    for (const entry of await queue.entries()) expect(entry.failure).toBeNull();
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const { heads } = await pages.loadPage(ctx, page.pageId);
+    expect(heads.publishedCount).toBe(1);
+    expect((await draft()).markdown).toBe('more');
   });
 });
 
