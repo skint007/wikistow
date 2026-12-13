@@ -2565,8 +2565,23 @@ export class LiveParticipant {
     }
   }
 
-  // Someone else's change, or a copy's, as Yjs placed it: into the acknowledged copy's log.
+  /**
+   * Someone else's change, or a copy's, as Yjs placed it: into the
+   * acknowledged copy's log. Without anything under this join's own
+   * client: Yjs writes a transaction's update from the store once its
+   * observers have run, so it also holds a local edit an observer made as
+   * it saw the change, which Yjs tells of again as the person's own, and
+   * which is acknowledged only once sent (#1077). Nothing of others' or a
+   * copy's is ever under that client.
+   */
   #tookIn(update: Uint8Array): void {
+    try {
+      // As if every clock of that client were known already.
+      const known = Y.encodeStateVector(new Map([[this.#clientId, Number.MAX_SAFE_INTEGER]]));
+      update = Y.diffUpdate(update, known);
+    } catch {
+      // Yjs's own output always diffs.
+    }
     this.#othersLog.push(update);
     if (this.#othersLog.length >= 256) {
       try {

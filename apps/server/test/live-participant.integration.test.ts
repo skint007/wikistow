@@ -1359,6 +1359,55 @@ describe('a file’s change that only deletes, its save landed but never sent (#
   }, 150_000);
 });
 
+describe('a local edit a Yjs observer makes as another’s change goes in (#1077)', () => {
+  /**
+   * A window whose body observer appends `new` as it first sees a change of
+   * `origin`'s, and takes `putBack()` once that change is in, before
+   * anything more is sent.
+   */
+  async function observing(origin: 'live-copy' | 'live-remote') {
+    const { owner, page } = await sharedPage(t);
+    const mine = await join(owner, page);
+    type(mine, 'Typed.\n');
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    let taken: ReturnType<LiveParticipant['putBack']> | null = null;
+    mine.document.text('body').observe((event) => {
+      const seen = event.transaction.origin as { description?: string } | null;
+      if (taken || seen?.description !== origin) return;
+      mine.edit((document) => {
+        const text = document.text('body');
+        text.insert(text.length, 'new');
+      });
+      void Promise.resolve().then(() => (taken = mine.putBack()));
+    });
+    return { owner, page, mine, taken: () => taken };
+  }
+
+  it('counts it as the person’s own, never as the copy’s', async () => {
+    const { mine, taken } = await observing('live-copy');
+    expect(await mine.commitOwn((document) => document.text('body').insert(0, 'File. '))).toBe(
+      true,
+    );
+    await expect.poll(taken).not.toBeNull();
+    // Not sent yet: none of the latest draft, and waiting unsealed.
+    expect(taken()?.outside?.markdown).not.toContain('new');
+    expect(taken()?.unsealed).toBe(true);
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    expect(body(mine)).toMatch(/^File\. .*new$/s);
+  });
+
+  it('counts it as the person’s own, never as the other window’s', async () => {
+    const { owner, page, mine, taken } = await observing('live-remote');
+    const theirs = await join(owner, page);
+    type(theirs, 'Theirs.\n');
+    await expect.poll(taken, { timeout: 30_000 }).not.toBeNull();
+    expect(taken()?.outside?.markdown).not.toContain('new');
+    expect(taken()?.unsealed).toBe(true);
+    await expect.poll(() => body(theirs), { timeout: 30_000 }).toBe(body(mine));
+    expect(body(mine)).toContain('new');
+  });
+});
+
 describe('a save from outside on an older session draft, the stream breaking (#1004)', () => {
   it('stops within 30 s though each stream breaks before its backlog is in', async () => {
     const { owner, page } = await sharedPage(t);
