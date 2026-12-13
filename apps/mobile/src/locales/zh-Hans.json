@@ -164,5 +164,20 @@
     "progress": "正在离线保留页面：{{done}} / {{total}}",
     "pagesCount": "页面：{{count}}",
     "notChanged": "无法更改此设置。请重试。"
+  },
+  "share": {
+    "heading": "保存到 WikiStow",
+    "titleLabel": "标题",
+    "save": "保存为草稿",
+    "dontSave": "不保存",
+    "savedTo": "已将“{{title}}”保存到 {{path}}",
+    "failed": "WikiStow 无法保存。请重试。",
+    "leftOut": "部分文件无法获取，已略去。",
+    "unreadable": "WikiStow 无法读取共享的内容。",
+    "where": "保存到",
+    "ok": "确定",
+    "nowhere": "没有你可以添加页面的位置。",
+    "tooLong": "内容太长，无法放在一个页面中。",
+    "stays": "“{{title}}”可能已在 {{path}} 中，包含已保存的内容。如果不需要，请在那里删除它。"
   }
 }

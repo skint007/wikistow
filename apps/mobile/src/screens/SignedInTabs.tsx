@@ -3,6 +3,7 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import {
   DefaultTheme,
   NavigationContainer,
+  useNavigationContainerRef,
   type NavigatorScreenParams,
   type Theme,
 } from '@react-navigation/native';
@@ -16,7 +17,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { AppState, ScrollView, StyleSheet } from 'react-native';
+import { Alert, AppState, ScrollView, StyleSheet } from 'react-native';
 import { changeResolved } from '../access';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { colors, space } from '../theme';
@@ -25,6 +26,10 @@ import { checkOpenPage, PagesTab, type PagesParams, type PagesTools } from './Pa
 import { SearchTab } from './SearchTab';
 import { WaitingChanges } from './WaitingChanges';
 import { KeepForOffline } from './KeepForOffline';
+import { ShareSheet } from './ShareSheet';
+import { onShared } from '../../modules/wikistow-share';
+import { heldShare, letGo, nextShare, type HeldShare } from '../shares-in';
+import { editorOpen } from '../unsaved';
 import { keepChoice } from '../device';
 
 /** What following the server needs besides the tab's tools. */
@@ -371,10 +376,48 @@ export function SignedInTabs({
   );
   useFollowing(queries, pages, following, keeper);
   useSending(queries, pages, following.confirmed);
+  // What another app shared (#1046): taken once the vault is open, when the
+  // app comes back to the front, and when one comes while it runs, one at a
+  // time, the next once the sheet is done (`shares-in.ts`), then saved from
+  // the sheet (`ShareSheet`). One held from before a lock comes back.
+  const [share, setShare] = useState<HeldShare | null>(heldShare);
+  const lookForShare = useRef(() => {});
+  const shareTools = useRef(pages);
+  shareTools.current = pages;
+  useEffect(() => {
+    let gone = false;
+    const look = () =>
+      void nextShare(
+        () => ({
+          pageId: shareTools.current.library.newPageId() as PageId,
+          revisionId: shareTools.current.library.editing.newRevisionId(),
+          filesRevisionId: shareTools.current.library.editing.newRevisionId(),
+        }),
+        // Nothing it could read: said, not a sheet with nothing in it.
+        () => Alert.alert(shareTools.current.words.share.unreadable),
+      )
+        .then((found) => {
+          if (!gone && found) setShare(found);
+        })
+        .catch(() => {});
+    lookForShare.current = look;
+    look();
+    const stopShared = onShared(look);
+    const listening = AppState.addEventListener('change', (state) => {
+      if (state === 'active') look();
+    });
+    return () => {
+      gone = true;
+      lookForShare.current = () => {};
+      stopShared();
+      listening.remove();
+    };
+  }, []);
+  const navigation = useNavigationContainerRef<TabParams>();
   const { words } = pages;
   return (
     <QueryClientProvider client={queries}>
-      <NavigationContainer theme={THEME}>
+      <NavigationContainer theme={THEME} ref={navigation}>
         <Tab.Navigator
           screenOptions={{
             tabBarActiveTintColor: colors.primary,
@@ -441,6 +484,27 @@ export function SignedInTabs({
             )}
           </Tab.Screen>
         </Tab.Navigator>
+        {share && (
+          <ShareSheet
+            key={share.progress.ids.pageId}
+            tools={pages}
+            share={share}
+            done={() => {
+              letGo(share);
+              setShare((now) => (now === share ? null : now));
+              lookForShare.current();
+            }}
+            opened={(page) => {
+              // An editor open stays where it is.
+              if (editorOpen() || !navigation.isReady()) return;
+              navigation.navigate('Pages', {
+                screen: 'Page',
+                params: { ...page, pageId: page.pageId as PageId, emoji: null },
+                initial: false,
+              });
+            }}
+          />
+        )}
       </NavigationContainer>
     </QueryClientProvider>
   );

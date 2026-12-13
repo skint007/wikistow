@@ -164,5 +164,20 @@
     "progress": "Pagine conservate offline: {{done}} di {{total}}",
     "pagesCount": "Pagine: {{count}}",
     "notChanged": "Non è stato possibile cambiare questa impostazione. Riprova."
+  },
+  "share": {
+    "heading": "Salva in WikiStow",
+    "titleLabel": "Titolo",
+    "save": "Salva come bozza",
+    "dontSave": "Non salvarlo",
+    "savedTo": "«{{title}}» salvato in {{path}}",
+    "failed": "WikiStow non è riuscito a salvarlo. Riprova.",
+    "leftOut": "Alcuni file non sono stati presi e vengono esclusi.",
+    "unreadable": "WikiStow non è riuscito a leggere ciò che è stato condiviso.",
+    "where": "Salva in",
+    "ok": "OK",
+    "nowhere": "Non c’è nessun posto in cui puoi aggiungere pagine.",
+    "tooLong": "È troppo lungo per una sola pagina.",
+    "stays": "«{{title}}» potrebbe essere già in {{path}}, con ciò che ne è stato salvato. Eliminala lì se non ti serve."
   }
 }

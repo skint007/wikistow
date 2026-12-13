@@ -21,6 +21,7 @@ import {
   vaultLibrary,
 } from './src/device';
 import { AccountScreen } from './src/screens/AccountScreen';
+import { forgetShares } from './src/shares-in';
 import { RecoveryScreen } from './src/screens/RecoveryScreen';
 import { ChecksScreen } from './src/screens/ChecksScreen';
 import { SignInScreen } from './src/screens/SignInScreen';
@@ -76,7 +77,11 @@ export default function App() {
       // Signing out deletes everything kept (ADR 0009, decision 10). The
       // server ending the session keeps the pages, sealed, for the same
       // account's next sign-in: only what opens them offline goes.
-      forgetKept: (byServer) => (byServer ? kept.forgetMe() : kept.forgetAll()),
+      forgetKept: (byServer) => {
+        // What other apps shared and the phone hasn't saved goes too (#1046).
+        forgetShares();
+        return byServer ? kept.forgetMe() : kept.forgetAll();
+      },
       tellServer: (session) =>
         void signOutSession(
           session.server,

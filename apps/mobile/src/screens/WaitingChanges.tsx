@@ -20,7 +20,7 @@ export const failureText = (words: Words, failure: QueueFailure | null): string 
       : `${words.edit.notSent} ${failure?.kind === 'refused' ? failure.message : ''}`.trim();
 
 /** The person's home space, from the server, or offline as kept: where a change saved as a new page goes. */
-async function homeSpace(tools: PagesTools): Promise<string | null> {
+export async function homeSpace(tools: PagesTools): Promise<string | null> {
   const { ctx, library } = tools;
   // From the server once the session is confirmed (`live`), else as kept.
   if (live(tools)) {

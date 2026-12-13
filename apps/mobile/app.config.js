@@ -52,6 +52,20 @@ module.exports = {
         monochromeImage: './assets/android-icon-monochrome.png',
       },
       predictiveBackGestureEnabled: false,
+      // Share to WikiStow (#1046): text and links, and images, one or many,
+      // which the app's own module reads (modules/wikistow-share).
+      intentFilters: [
+        {
+          action: 'SEND',
+          category: ['DEFAULT'],
+          data: [{ mimeType: 'text/plain' }, { mimeType: 'image/*' }],
+        },
+        {
+          action: 'SEND_MULTIPLE',
+          category: ['DEFAULT'],
+          data: [{ mimeType: 'image/*' }],
+        },
+      ],
     },
   },
 };

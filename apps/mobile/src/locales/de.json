@@ -164,5 +164,20 @@
     "progress": "Seiten werden für offline behalten: {{done}} von {{total}}",
     "pagesCount": "Seiten: {{count}}",
     "notChanged": "Die Einstellung konnte nicht geändert werden. Versuche es erneut."
+  },
+  "share": {
+    "heading": "In WikiStow speichern",
+    "titleLabel": "Titel",
+    "save": "Als Entwurf speichern",
+    "dontSave": "Nicht speichern",
+    "savedTo": "„{{title}}“ in {{path}} gespeichert",
+    "failed": "WikiStow konnte es nicht speichern. Versuche es erneut.",
+    "leftOut": "Einige Dateien konnten nicht übernommen werden und fehlen.",
+    "unreadable": "WikiStow konnte das Geteilte nicht lesen.",
+    "where": "Speichern in",
+    "ok": "OK",
+    "nowhere": "Du kannst nirgends Seiten hinzufügen.",
+    "tooLong": "Das ist zu lang für eine Seite.",
+    "stays": "„{{title}}“ ist vielleicht schon in {{path}}, mit dem, was davon gespeichert wurde. Lösche es dort, wenn du es nicht brauchst."
   }
 }

@@ -29,6 +29,8 @@ export interface PagesLibrary {
   loadSpaces(ctx: ClientContext): Promise<Space[]>;
   sharedWithMe(ctx: ClientContext): Promise<SharedItem[]>;
   loadTree(ctx: ClientContext, spaceId: SpaceId): Promise<Tree>;
+  /** A space's folders and their names, without opening its pages, as a share's places need. */
+  loadStructure: typeof spaceOperations.loadStructure;
   /** The pages this person can read, indexed for the Search tab, from the server or what's kept. */
   indexSpaces: typeof searchOperations.indexSpaces;
   /** An index with drafts saved since, as those waiting on this phone (`updateIndex`). */
@@ -78,8 +80,16 @@ export interface PagesLibrary {
    * the page has a change waiting there (`createPageWriter`).
    */
   pageWriter(ctx: ClientContext, isOnline: () => boolean): PageWriter;
+  /** Upload a draft's file as this phone's queue holds it, sealed already (`ServerWrites.uploadBlob`). */
+  uploadHeld(
+    ctx: ClientContext,
+    page: { spaceId: SpaceId; pageId: PageId },
+    blob: Uint8Array,
+  ): Promise<void>;
   /** A change's text as the person copies it: its title, then its Markdown. */
   changeText: typeof queueOperations.changeText;
+  /** A new page's payload, as a share's draft is saved (`newPayload`). */
+  newPayload: typeof import('@wikistow/client').newPayload;
   /** A page made for a link to one that doesn't exist, as the web's editor makes one. */
   createPage: typeof pageOperations.createPage;
   /** A new page's ID, made here so a page whose answer was lost can be sent again under it. */
@@ -212,6 +222,9 @@ const FOLDER_EMOJI = '⭐';
 
 const opened = (metadata: Metadata) =>
   metadata?.opened.kind === 'current' ? metadata.opened.metadata : null;
+
+/** A space's or folder's own name, as written, if it opened. */
+export const openedName = (metadata: Metadata) => opened(metadata)?.name ?? null;
 
 function place(
   key: string,

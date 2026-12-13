@@ -162,6 +162,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     loadSpaces: client.spaceOperations.loadSpaces,
     sharedWithMe: (ctx) => client.sharingOperations.sharedWithMe(ctx),
     loadTree: client.spaceOperations.loadTree,
+    loadStructure: client.spaceOperations.loadStructure,
     loadSpaceOrder: client.spaceOperations.loadSpaceOrder,
     indexSpaces: client.searchOperations.indexSpaces,
     updateIndex: client.searchOperations.updateIndex,
@@ -219,12 +220,14 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       linkTableOf: client.linkTableOf,
     },
     createPage: client.pageOperations.createPage,
+    newPayload: client.newPayload,
     pageWriter: (ctx, isOnline) =>
       client.createPageWriter({
         queue: ctx.keptContent?.queue ?? null,
         server: client.serverWrites(ctx),
         isOnline,
       }),
+    uploadHeld: (ctx, page, blob) => client.serverWrites(ctx).uploadBlob(page, blob),
     changeText: client.queueOperations.changeText,
     newPageId: () => client.newId(PageId),
     draftLinkTargets: client.draftLinkTargets,

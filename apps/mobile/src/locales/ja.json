@@ -164,5 +164,20 @@
     "progress": "オフライン用にページを保持中: {{total}} 件中 {{done}} 件",
     "pagesCount": "ページ: {{count}}",
     "notChanged": "この設定を変更できませんでした。もう一度お試しください。"
+  },
+  "share": {
+    "heading": "WikiStow に保存",
+    "titleLabel": "タイトル",
+    "save": "下書きとして保存",
+    "dontSave": "保存しない",
+    "savedTo": "「{{title}}」を {{path}} に保存しました",
+    "failed": "WikiStow で保存できませんでした。もう一度お試しください。",
+    "leftOut": "一部のファイルは取り込めなかったため、含まれていません。",
+    "unreadable": "共有された内容を WikiStow で読み取れませんでした。",
+    "where": "保存先",
+    "ok": "OK",
+    "nowhere": "ページを追加できる場所がありません。",
+    "tooLong": "1 ページには長すぎます。",
+    "stays": "「{{title}}」は、保存された内容とともに、すでに {{path}} にあるかもしれません。不要なら、そこで削除してください。"
   }
 }
