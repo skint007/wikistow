@@ -1301,6 +1301,8 @@ describe('a further join’s send asked to wait as the session stops (#1074)', (
 
   it('sends a Saved notice again after such a stop, as its change is in', async () => {
     const { went, sent } = await refusedOnce('saved');
+    // Its further join still there: in process, the stopped window's leave
+    // never reaches the server, as a `keepalive` body can't be sent.
     expect(went).toBe(true);
     expect(sent).toEqual([3, 3]);
   });
