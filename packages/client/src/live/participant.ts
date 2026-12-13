@@ -979,6 +979,7 @@ export class LiveParticipant {
     this.document.doc.on(
       'update',
       (update: Uint8Array, origin: unknown, _doc: Y.Doc, transaction: Y.Transaction) => {
+        if (origin === LOCAL_ORIGIN || origin === PUT_BACK_ORIGIN) this.#told.add(transaction);
         if (origin === LOCAL_ORIGIN) this.#own(update);
         else if (origin === PUT_BACK_ORIGIN) this.#ownPutBack(update, transaction);
         // What Yjs placed of someone else's change, or of a copy's once saved: the acknowledged copy's.
@@ -2444,13 +2445,42 @@ export class LiveParticipant {
       outside: this.#baseOf(outsideSeq),
       outsideSeq,
       seq: this.#ownLog.at(-1)?.seq ?? 0,
-      // What goes back is in the document before Yjs tells of it, as a
-      // listener hearing of it reads it.
-      unsealed: this.#pending.length > 0 || this.#puttingBack !== null,
+      unsealed: this.#pending.length > 0 || this.#untold(),
       // Into the session again, as a newcomer: of its own, exactly the
       // messages up to the highest `seq` that newcomer's document placed.
       inSession: (placed) => this.#baseOf(placed),
     };
+  }
+
+  // The person's own transactions Yjs has told of (`update`), whose change
+  // is then in `#pending` or sealed.
+  #told = new WeakSet<Y.Transaction>();
+
+  // Whether the document holds a change of the person's own that Yjs hasn't
+  // told of yet, so that neither `#pending` nor a sealed message holds it:
+  // Yjs tells of a transaction only after its `afterTransaction` listeners,
+  // and of one a listener opened only after the one it heard of, so a
+  // listener reading the document then reads it (#1001, as what goes back
+  // goes in, or typing made as one hears of it).
+  #untold(): boolean {
+    const cleanups = this.document.doc._transactionCleanups;
+    const now = Y.getState(this.document.doc.store, this.#clientId);
+    return cleanups.some((transaction, i) => {
+      const { origin } = transaction;
+      if (origin !== LOCAL_ORIGIN && origin !== PUT_BACK_ORIGIN) return false;
+      if (this.#told.has(transaction)) return false;
+      if (transaction.deleteSet.clients.size > 0) return true;
+      // Its clock once done: from its cleanup, once that began, or else
+      // where the next began, since transactions run one at a time.
+      const next = cleanups[i + 1];
+      const after =
+        transaction.afterState.size > 0
+          ? (transaction.afterState.get(this.#clientId) ?? 0)
+          : next
+            ? (next.beforeState.get(this.#clientId) ?? 0)
+            : now;
+      return after !== (transaction.beforeState.get(this.#clientId) ?? 0);
+    });
   }
 
   /**

@@ -1085,6 +1085,33 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     expect(taken).toMatchObject({ ours: { markdown: 'Inside.\n\nx\n' }, unsealed: true });
   });
 
+  it('counts typing made as what goes back is heard as unsealed for a listener taking the document as it hears that', async () => {
+    const at = 'Inside.\n\n'.length;
+    const { hook, editor, page, mine, settles } = await foldingOn('Inside.\n\nxx\n');
+    let putBack = 0;
+    mine.document.text('body').observe((event, transaction) => {
+      if (transaction.origin === mine.localOrigin) return;
+      for (const op of event.delta) if (typeof op.insert === 'string') putBack += op.insert.length;
+    });
+    // One listener appends an A as it hears what goes back, and another takes
+    // the document as recovery would, as it hears that A.
+    let appended = false;
+    let taken: ReturnType<typeof mine.putBack> | null = null;
+    mine.onChange((local) => {
+      if (!local && putBack > 0 && !appended) {
+        appended = true;
+        mine.edit((document) => document.text('body').insert(body(mine).length, 'A'));
+      } else if (local && appended && !taken) {
+        taken = mine.putBack();
+      }
+    });
+    hook.arm(() => deleteAt(mine, at));
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await settles('Inside.\n\nx\nA');
+    // What goes back is sealed by then, but the A isn't yet.
+    expect(taken).toMatchObject({ ours: { markdown: 'Inside.\n\nx\nA' }, unsealed: true });
+  });
+
   it('stops when an edit made as what goes back is seen fails as it begins', async () => {
     const at = 'Inside.\n\n'.length;
     const { hook, editor, page, mine } = await foldingOn('Inside.\n\nxx\n');
