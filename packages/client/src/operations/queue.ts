@@ -11,7 +11,7 @@ import {
   publicLinkRoutes,
   RevisionId,
   SpaceId,
-  type pageRoutes,
+  pageRoutes,
 } from '@wikistow/contracts';
 import { z } from 'zod';
 import { ApiError, noAnswer, outcomeUnknown, refusedForNow } from '../api/client.ts';
@@ -2428,12 +2428,26 @@ export class OfflineQueue {
         if (refusedFiles && error instanceof ApiError && error.code === 'missing-blob') {
           return this.#stop(entry, failureOf(refusedFiles) ?? refused(error), own);
         }
-        if (failure) return this.#stop(entry, failure, own);
-        // No answer: known not to have landed, whatever came after, it goes,
-        // so the next round never takes it for one that may have. Else it
-        // waits as it is, its ID kept.
-        if (!unsure) await this.#unrecord(entry.id, attempt.revisionId);
-        return 'offline';
+        // A conflict met before its request was answered, as when draft
+        // retention removed the base it opens first: it may be with its own
+        // save, which the page's draft head, or the version itself, shows (#1060).
+        let landed = false;
+        if (failure?.kind === 'conflict' && unsure) {
+          try {
+            landed = await landedAs(ctx, page, attempt.revisionId, error);
+          } catch (check) {
+            // Unanswered: it waits as it is, its ID kept.
+            if (!failureOf(check)) return 'offline';
+          }
+        }
+        if (!landed) {
+          if (failure) return this.#stop(entry, failure, own);
+          // No answer: known not to have landed, whatever came after, it
+          // goes, so the next round never takes it for one that may have.
+          // Else it waits as it is, its ID kept.
+          if (!unsure) await this.#unrecord(entry.id, attempt.revisionId);
+          return 'offline';
+        }
       }
     }
     await this.#landed(entry, attempt);
@@ -2646,6 +2660,35 @@ function mayStillHaveLanded(unsure: boolean, error: unknown): boolean {
     error instanceof ApiError &&
     (error.status === 401 || error.code === 'not-found' || error.code === 'forbidden');
   return refusedForNow(error) || before ? unsure : false;
+}
+
+/**
+ * Whether a draft sent under `revisionId` landed, as a conflict met before
+ * its request was answered (`error`) may hide: the page's draft head is
+ * that version, or the server holds it, as a draft of this page. Read as
+ * the server lists it, not opened, so no key or contacts read can count
+ * for it. Only that, never a guess from its absence, as a save of it may
+ * still be under way.
+ */
+async function landedAs(
+  ctx: ClientContext,
+  page: PageRef,
+  revisionId: RevisionId,
+  error: unknown,
+): Promise<boolean> {
+  if (error instanceof ApiError && error.detail.draftHead === revisionId) return true;
+  const { revisions } = await ctx.api.call(pageRoutes.fetchRevisions, {
+    body: { ids: [revisionId] },
+  });
+  return revisions.some(({ revision: { record } }) => {
+    return (
+      record.revisionId === revisionId &&
+      record.installationId === ctx.installationId &&
+      record.spaceId === page.spaceId &&
+      record.pageId === page.pageId &&
+      record.audience === 'draft'
+    );
+  });
 }
 
 /** The server's refusal, as the person reads it. */

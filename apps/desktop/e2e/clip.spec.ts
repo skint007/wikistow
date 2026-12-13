@@ -560,8 +560,8 @@ test('a clip a reload or a lock cuts short is saved as one page', async ({
   await expect(window.getByText('Saved “Reloaded” to Personal')).toBeVisible();
 
   // Locked while its screenshot uploads (#487), so its draft can't be
-  // saved, nor, here, can the page go in the trash: once unlocked, the
-  // page made without it goes in the trash, and one with it is made.
+  // saved: once unlocked, the screenshot goes in the page made without it,
+  // still the clip's, which never goes in the trash (#681, #1059).
   await held.set({ blobs: true, trash: 1 });
   const shot = {
     v: 1,

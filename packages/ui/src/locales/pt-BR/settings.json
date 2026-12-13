@@ -852,7 +852,6 @@
       "shotFailedKept": "O WikiStow não conseguiu salvar a captura de tela. Tente de novo. A página dele mantém sua nota e o link.",
       "shotUnreadable": "O WikiStow não conseguiu ler esta captura de tela.",
       "shotUnreadableKept": "O WikiStow não conseguiu ler esta captura de tela. A página dele mantém sua nota e o link.",
-      "shotTooLarge": "Esta captura de tela é maior do que seu servidor WikiStow aceita. Escolha uma área menor.",
       "shotTooLargeKept": "Esta captura de tela é maior do que seu servidor WikiStow aceita. A página dele mantém sua nota e o link.",
       "noFolders": "O WikiStow não conseguiu carregar suas pastas.",
       "noChoice": "O recorte não foi salvo: nenhuma pasta foi escolhida.",
