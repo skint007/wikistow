@@ -925,6 +925,20 @@ describe('the visual surface', () => {
       await expect.poll(() => m.handle.read()).toBe(`Kindly ${long}List by Friday.\n`);
     });
 
+    it('puts long text pasted beside a rule, though for a while there was no text (#1056)', async () => {
+      const m = await mount('Plan\n\n---\n');
+      m.dom.focus();
+      selectText(m, 'Plan');
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('---\n')).toBe(true);
+        expect(await m.handle.take?.('---\n\nAfter\n')).toBe(true);
+      });
+      await expect.poll(() => m.handle.read()).toContain(long);
+      expect(m.handle.read()).toContain('---');
+    });
+
     it('attaches files, and puts their Markdown where they landed', async () => {
       const m = await mount('Before\n');
       await typeAtEnd(m, '');
@@ -1260,6 +1274,35 @@ describe('the visual surface', () => {
         act(() => void m.uploads[0]?.place(LINK));
         await type('x');
         expect(m.handle.read()).toBe(`Before\n\n\`\`\`\nAfter\n\`\`\`\n\n${LINK}x\n`);
+      });
+
+      it('puts the cursor after the files in text, not on a rule, once another took out what was selected (#1056)', async () => {
+        const m = await mount('Before\n\nSelected\n\n---\n');
+        m.dom.focus();
+        select(m, 'Selected');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('Before\n\n---\n')).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
+        const now = m.handle.read();
+        expect(now).toContain(`${LINK}x`);
+        expect(now).toContain('---');
+      });
+
+      it('keeps the files with the cursor through another change after the selection went (#1056)', async () => {
+        const m = await mount('Please send Plan by Monday.\n');
+        m.dom.focus();
+        select(m, 'Plan');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('Please send List by Monday.\n')).toBe(true);
+          expect(await m.handle.take?.('Please send New List by Monday.\n')).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
+        expect(m.handle.read()).toBe(`Please send New ${LINK}xList by Monday.\n`);
       });
 
       it('leaves the cursor where the person types after deleting it', async () => {

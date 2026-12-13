@@ -817,6 +817,8 @@ describe('the edits that show other text (`replacement`)', () => {
       ['Please call Mark now.', 'We should call Markus and Mark today.', 'Mark '],
       // A run inside words as long as one of whole words, which wins.
       ['Call Alice later.', 'Tell Alicia and Alice today.', 'Alice '],
+      // A run of whole words though a longer one, inside words, is there too.
+      ['Meet Alice later.', 'Greet Alicia and Alice today.', 'Alice '],
       // A digit of two code units is of its word.
       [
         'Use proj\u{1D7D9}_account_notification_settings_read now.',

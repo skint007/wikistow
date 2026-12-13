@@ -615,26 +615,54 @@ function sharedRun(
   // Comparing each with each; each run tried is paid for as it's looked for (`once`).
   if (n * m > budget.pairs) return null;
   budget.pairs -= n * m;
+  // Whether `k` in `ours`, and where it is in `theirs` along a run `offset`
+  // further on, is inside a word in either: the same text can end a word
+  // in one and not the other, as `Ann` of `Ann now` and of `Anna`.
+  const inside = (k: number, offset: number) =>
+    inWord(ours, k, beside) || inWord(theirs, k + offset, besideB);
   // Longest common substring, a row at a time; where each as long ends.
+  // And of each run, the longest part from a word's start to a word's end
+  // in both (`words`): a run ending inside a word, as `call Alic` of `call
+  // Alice`, leaves the rest of it to the change beside it, which a
+  // selection of the word then takes in.
   let [before, row] = [new Uint32Array(m + 1), new Uint32Array(m + 1)];
+  let [starts, startsRow] = [new Int32Array(m + 1), new Int32Array(m + 1)];
   let length = 0;
   let ends: [number, number][] = [];
+  let words = 0;
+  let wordEnds: [number, number, number][] = [];
+  // Reaching into where they differ, in each, or it isn't counted: a run
+  // before it, or after it, is one each shorter run ending there is too.
+  const counts = (start: number, end: number, offset: number) =>
+    end > differ && start < differEnd && end + offset > differB && start + offset < differEndB;
   for (let x = i; x < endI; x++) {
     for (let y = 0; y < m; y++) {
       const run = ours[x] === theirs[j + y] ? (before[y] ?? 0) + 1 : 0;
       row[y + 1] = run;
-      // Reaching into where they differ, in each, or it isn't counted:
-      // a run before it, or after it, is one each shorter run ending
-      // there is too.
-      const endB = j + y + 1;
-      if (x + 1 <= differ || x + 1 - run >= differEnd) continue;
-      if (endB <= differB || endB - run >= differEndB) continue;
-      if (run > length) [length, ends] = [run, []];
-      // One a place in `ours`: those it pairs with in `theirs` are the same run.
-      if (run === length && run > 0 && ends.length < RUNS_TRIED && ends.at(-1)?.[0] !== x + 1)
-        ends.push([x + 1, j + y + 1]);
+      if (run === 0) continue;
+      const [end, offset] = [x + 1, j + y - x];
+      // Where the run's first word starts, the same all along it.
+      let first = starts[y] ?? x;
+      if (run === 1) {
+        first = x;
+        while (first < endI && inside(first, offset)) first++;
+      }
+      startsRow[y + 1] = first;
+      if (counts(end - run, end, offset)) {
+        if (run > length) [length, ends] = [run, []];
+        // One a place in `ours`: those it pairs with in `theirs` are the same run.
+        if (run === length && ends.length < RUNS_TRIED && ends.at(-1)?.[0] !== end)
+          ends.push([end, end + offset]);
+      }
+      const whole = end - first;
+      if (whole < RUN_MIN || whole < words || inside(end, offset)) continue;
+      if (!counts(first, end, offset)) continue;
+      if (whole > words) [words, wordEnds] = [whole, []];
+      if (wordEnds.length < RUNS_TRIED && wordEnds.at(-1)?.[0] !== first)
+        wordEnds.push([first, first + offset, whole]);
     }
     [before, row] = [row, before];
+    [starts, startsRow] = [startsRow, starts];
   }
   if (length < RUN_MIN) return null;
   // Whether `ours` from `start`, `length` long, is found once in each, paid for as it's looked for.
@@ -653,22 +681,11 @@ function sharedRun(
     };
     return found(ours, i, endI) && found(theirs, j, endJ);
   };
-  // First as found or moved in to where words end, in either, if what's
-  // left is still found once in each: one ending inside a word, as `call
-  // Alic` of `call Alice`, or `Ann` of `Anna`, leaves the rest of it to the
-  // change beside it, which a selection of the word then takes in. Only
-  // then any as found, words or not.
-  const inside = (k: number, start: number, startB: number) =>
-    inWord(ours, k, beside) || inWord(theirs, startB + k - start, besideB);
-  for (const [runEnd, runEndB] of ends) {
-    const [start, startB] = [runEnd - length, runEndB - length];
-    let [inner, innerEnd] = [start, runEnd];
-    while (inner < innerEnd && inside(inner, start, startB)) inner++;
-    while (innerEnd > inner && inside(innerEnd, start, startB)) innerEnd--;
-    if (innerEnd - inner < RUN_MIN) continue;
-    const fits = once(inner, innerEnd - inner);
+  // The longest of whole words first, then the longest, words or not.
+  for (const [start, startB, size] of wordEnds) {
+    const fits = once(start, size);
     if (fits === null) return null;
-    if (fits) return [inner, startB + inner - start, innerEnd - inner];
+    if (fits) return [start, startB, size];
   }
   for (const [runEnd, runEndB] of ends) {
     const [start, startB] = [runEnd - length, runEndB - length];

@@ -206,12 +206,13 @@ function changesIn({ from, to }: HeldRange, map: StepMap): boolean {
  * The range `from` to `to` through `map`, a step of a change from outside,
  * keeping to the text it covered: an end a change touches, from inside or
  * at it, goes to that change's far side, so text put in or put in place of
- * any at either end is never in it. Covered whole, or once empty, it's a
- * place, as close to where it was as can be, before what went in there.
+ * any at either end is never in it. Covered whole, it's a place before
+ * what went in there.
  */
 function inward(from: number, to: number, map: StepMap): [number, number] {
+  // A place maps as the person's cursor does, after what's put in at it.
   if (from >= to) {
-    const at = map.map(from, -1);
+    const at = map.map(from, 1);
     return [at, at];
   }
   let [start, end]: (number | null)[] = [null, null];
@@ -265,15 +266,21 @@ const mapSelection = (selection: Selection, tr: Transaction) =>
  * gone, and, while it's a selection of text, as the editor maps the
  * person's (`text`), which keeps it to the text it covered.
  */
-type Pending = { bookmark: SelectionBookmark; text?: TextSelection | undefined };
+type Pending = {
+  bookmark: SelectionBookmark;
+  text?: TextSelection | undefined;
+  /** Where it was once none of its text was left: a place, put in text when it goes in (`textAt`). */
+  place?: number | undefined;
+};
 
-function mapPending({ bookmark, text }: Pending, tr: Transaction): Pending {
+function mapPending({ bookmark, text, place }: Pending, tr: Transaction): Pending {
+  if (place !== undefined) return { bookmark, place: tr.mapping.map(place, -1) };
   const mapped = text && mapSelection(text, tr);
   // Made again from the text, which never grew over another's, while there
-  // is some, and from where it was once it went.
+  // is some; once it went, a place, never a block such as a rule.
   if (mapped instanceof TextSelection && !mapped.empty)
     return { bookmark: mapped.getBookmark(), text: mapped };
-  if (mapped) return { bookmark: mapped.getBookmark() };
+  if (mapped) return { bookmark, place: mapped.from };
   return { bookmark: bookmark.map(tr.mapping) };
 }
 
@@ -284,7 +291,12 @@ function mapHeld(held: Held, tr: Transaction): Held {
   for (const map of tr.mapping.maps) {
     touched ||= ranges.some((range) => changesIn(range, map));
     ranges = ranges.map((range) => {
-      if (!outside || range.from === range.to) return mapSpan(range, map);
+      // A place from outside maps as the person's cursor there does.
+      if (outside && range.from === range.to) {
+        const at = map.map(range.from, 1);
+        return { from: at, to: at };
+      }
+      if (!outside) return mapSpan(range, map);
       const [from, to] = inward(range.from, range.to, map);
       return { from, to };
     });
@@ -424,8 +436,7 @@ export const pasting = (
         else if (selected) {
           // At the start of what was selected, kept, in its text: not
           // between a table's cells, where they'd make a column.
-          const $at = state.doc.resolve(at);
-          if (!$at.parent.inlineContent) at = Selection.findFrom($at, 1, true)?.from ?? at;
+          at = textAt(state.doc, at);
         }
         const placing = tr.steps.length;
         // In a code block, which holds no link (a mark), only its text: after
@@ -436,11 +447,12 @@ export const pasting = (
         const into = code ? $at.after() : at;
         tr.replaceRange(into, into, slice);
         const after = tr.mapping.slice(placing).map(into);
-        tr.setSelection(
-          waiting
-            ? TextSelection.near(tr.doc.resolve(after), code ? -1 : 1)
-            : selection.map(tr.doc, tr.mapping),
-        );
+        // After them, in text: back from their end, never a block after them.
+        const $after = tr.doc.resolve(after);
+        const end = $after.parent.inlineContent
+          ? TextSelection.create(tr.doc, after)
+          : (Selection.findFrom($after, -1, true) ?? TextSelection.near($after, code ? -1 : 1));
+        tr.setSelection(waiting ? end : selection.map(tr.doc, tr.mapping));
         view.dispatch(tr.scrollIntoView());
         // And what's typed next is a step of its own too.
         view.dispatch(closeHistory(view.state.tr));
@@ -506,7 +518,13 @@ export const pasting = (
         const { doc, tr } = view.state;
         const pending = held.get(doc);
         if (destroyed || !view.dom.isConnected || !pending) return;
-        view.dispatch(tr.setSelection(pending.text ?? pending.bookmark.resolve(doc)));
+        const at = pending.place === undefined ? null : textAt(doc, pending.place);
+        const there =
+          pending.text ??
+          (at !== null && doc.resolve(at).parent.inlineContent
+            ? TextSelection.create(doc, at)
+            : pending.bookmark.resolve(doc));
+        view.dispatch(tr.setSelection(there));
         const pasted = markdownPaste(view, text, kept, undefined, whole);
         if (pasted) view.dispatch(pasted.scrollIntoView());
         else if (html) view.pasteHTML(html);
