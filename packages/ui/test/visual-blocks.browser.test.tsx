@@ -1,13 +1,13 @@
 import { splitFrontmatter } from '@wikistow/client';
 import { undo } from '@milkdown/kit/prose/history';
 import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
-import { TextSelection } from '@milkdown/kit/prose/state';
+import { EditorState, TextSelection } from '@milkdown/kit/prose/state';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import type { EditorSurfaceHandle, LinkAssist } from '../src/page/editor/surface.ts';
 import { Transform } from '@milkdown/kit/prose/transform';
-import { replacement, unnumbered } from '../src/page/editor/visual/blocks.ts';
+import { replaceIn, replacement, unnumbered } from '../src/page/editor/visual/blocks.ts';
 import { transformer, withoutEndBreaks } from '../src/page/editor/visual/config.ts';
 import {
   checkFidelity,
@@ -688,7 +688,12 @@ describe('the edits that show other text (`replacement`)', () => {
     const edits = replacement(doc, next) ?? [];
     const tr = new Transform(doc);
     for (const edit of edits.toReversed()) tr.replace(edit.from, edit.to, edit.slice);
-    return { doc: tr.doc, edits };
+    // And as places map through them, each in its parts (#1056), which make the same.
+    const parts = edits.flatMap((edit) => edit.parts ?? [edit]);
+    const apart = new Transform(doc);
+    for (const part of parts.toReversed()) apart.replace(part.from, part.to, part.slice);
+    expect(unnumbered(apart.doc).eq(unnumbered(tr.doc))).toBe(true);
+    return { doc: tr.doc, edits, parts, mapping: apart.mapping, made: apart.doc };
   }
 
   const PADDING = Array.from({ length: 600 }, (_, i) => `Line ${i}.\n\n`).join('');
@@ -778,6 +783,204 @@ describe('the edits that show other text (`replacement`)', () => {
     const { doc, next } = await reading('Beans.\n\nPeas.\n', [0, 1]);
     expect(replacement(doc, next('Beans.\n\nPeas.\n'))).toBeNull();
   });
+
+  it('leaves text the same between changes on both sides of it where it was (#1056)', async () => {
+    for (const [ends, text, kept] of [
+      // In a paragraph, the text and its marks the same.
+      [[], 'Intro.\n\nAn urgent **Meeting** today.\n', 'Meeting'],
+      // Three changes, two runs kept.
+      [[], 'Intro.\n\nOne early **Meeting** right tonight!\n', 'early'],
+      [[], 'Intro.\n\nOne early **Meeting** right tonight!\n', 'tonight'],
+      // Each block changed inside, the first's line break kept.
+      [[0], 'Intro!\n\nAn urgent **Meeting** today.\n', 'Meeting'],
+    ] as const) {
+      const { doc, next } = await reading('Intro.\n\nAn early **Meeting** tonight.\n', ends);
+      expectKept(doc, next(text), text, kept);
+    }
+    // A run as long as one in it twice, found once itself.
+    const { doc, next } = await reading('A | red | B | red | C | May | D\n');
+    expectKept(doc, next('E | red | F | red | G | May | H\n'), 'tie', ' | May | ');
+    // A run only the text the same at the start of what they read has isn't one.
+    const twice = await reading('John Smith was at home. John Smith saw Bob yesterday.\n');
+    const lisa = 'John Smith was at home. Lisa saw Bob earlier.\n';
+    expectKept(twice.doc, twice.next(lisa), 'edge run', 'Bob');
+    // Text only put in a block before spends nothing of what the rest may use.
+    const spent = await reading(`${'y'.repeat(50)}\n\nAn early Meeting tonight.\n`, [0]);
+    const put = `${'y'.repeat(25)}${'z'.repeat(4_950)}${'y'.repeat(25)}\n\nAn urgent Meeting today.\n`;
+    expectKept(spent.doc, spent.next(put), 'budget', 'Meeting');
+    // A character of two code units the same in both only in its first half.
+    const pairs = await reading('A: red\u{1F605} B: red\u{1F605} C: May!\n');
+    const emoji = 'Q: red\u{1F60E} R: red\u{1F60E} S: May?\n';
+    expectKept(pairs.doc, pairs.next(emoji), 'pairs', 'May');
+    // Nor split between the halves of one: `xy` and a first half the same are two characters.
+    const halves = await reading('Axy\u{1F605}B\n');
+    expect(applied(halves.doc, halves.next('Qxy\u{1F60E}R\n')).parts).toHaveLength(1);
+    // However often the other is in both.
+    const many = await reading('A | red | B | red | C | red | D | red | E | May | F\n');
+    const changed = 'G | red | H | red | I | red | J | red | K | May | L\n';
+    expectKept(many.doc, many.next(changed), 'ties', ' | May | ');
+    // Nor a longer one found twice in just one of them, either one.
+    for (const [was, now] of [
+      ['A | reddish | B | May | C | reddish | D', 'E | May | F | reddish | G'],
+      ['E | May | F | reddish | G', 'A | reddish | B | May | C | reddish | D'],
+    ] as const) {
+      const one = await reading(`${was}\n`);
+      expectKept(one.doc, one.next(`${now}\n`), was, ' | May | ');
+    }
+    // Two links side by side in both, unchanged, which read without ids as one.
+    const pair = '[ABC](https://a.test/)[ABC](https://a.test/) ';
+    const side = await reading(`${pair}An early Meeting tonight.\n`);
+    expectKept(side.doc, side.next(`${pair}An urgent Meeting today.\n`), 'links', 'Meeting');
+    // A longer run found twice doesn't hide a shorter one found once.
+    const report = await reading('X the report to A call Eve B the report to C.\n');
+    const eve = 'Y the report to D call Eve E the report to F.\n';
+    expectKept(report.doc, report.next(eve), 'longer twice', ' call Eve ');
+  });
+
+  it('keeps two links read apart from text kept in one (#1056)', async () => {
+    const { doc: page, next } = await reading('Early [ABC](https://a.test/) now.\n');
+    // Typed on in the link, which keeps it: a link read from what it has now would be two.
+    const link = page.nodeAt(7)?.marks ?? [];
+    // Bold, in both, so the text nodes are as many either way and only the link ids tell.
+    const bold = page.type.schema.marks['strong']?.create();
+    expect(bold).toBeDefined();
+    const marks = bold ? bold.addToSet(link) : link;
+    const doc = new Transform(page).insert(10, page.type.schema.text('ABC', marks)).doc;
+    expect(doc.textContent).toBe('Early ABCABC now.');
+    const read = next('Late [ABC](https://a.test/)[**ABC**](https://a.test/) then.\n');
+    // As made by the parts places map through, which must keep them two too.
+    const shown = applied(doc, read).made;
+    expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+    const ids = new Set<unknown>();
+    shown.descendants((node) => {
+      for (const mark of node.marks) if (mark.type.name === 'link') ids.add(mark.attrs['id']);
+    });
+    expect(ids.size).toBe(2);
+  });
+
+  it('splits changes in many paragraphs only as far as its budget goes (#1056)', async () => {
+    const t = await transformer();
+    // Each paragraph short enough to be compared, each number found once in it.
+    const numbers = Array.from({ length: 60 }, (_, i) => String(100 + i));
+    const page = (sep: string) =>
+      Array.from({ length: 80 }, () => `${numbers.join(sep)}.`).join('\n\n') + '\n';
+    const [doc, read] = [t.parse(page(', ')), t.parse(page('; '))];
+    const started = performance.now();
+    const { doc: shown, parts } = applied(doc, read);
+    // Split all the way, without a budget, it took about a second.
+    expect(performance.now() - started).toBeLessThan(250);
+    expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+    // Some split, the rest one each.
+    expect(parts.length).toBeGreaterThan(80);
+    expect(parts.length).toBeLessThan(200);
+  });
+
+  it('maps places through one edit a paragraph where splitting would make too many (#1056)', async () => {
+    const t = await transformer();
+    const page = (a: string, b: string) =>
+      Array.from({ length: 501 }, () => `${a} unchanged ${b}`).join('\n\n') + '\n';
+    const [doc, read] = [t.parse(page('A', 'B')), t.parse(page('C', 'D'))];
+    const { doc: shown, edits, parts } = applied(doc, read);
+    expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+    // Two each would be 1,002: one each, not one over them all.
+    expect(edits).toHaveLength(501);
+    expect(parts).toHaveLength(501);
+  });
+
+  it('maps the selection only through what it puts in, after steps the change has already (#1056)', async () => {
+    const { doc, next } = await reading('Intro.\n\nAn early Meeting tonight.\n');
+    const at = doc.textContent.indexOf('Meeting') + 3;
+    const state = EditorState.create({ doc, selection: TextSelection.create(doc, at, at + 7) });
+    expect(state.doc.textBetween(at, at + 7)).toBe('Meeting');
+    // A step already in it, before the change from outside.
+    const tr = state.tr.insertText('Hello ', 1);
+    const edits = replacement(tr.doc, next('Hello Intro.\n\nAn urgent Meeting today.\n')) ?? [];
+    replaceIn(tr, edits);
+    expect(tr.doc.textBetween(tr.selection.from, tr.selection.to)).toBe('Meeting');
+  });
+
+  it('finds the run to keep in one pass, however many runs there are (#1056)', async () => {
+    const t = await transformer();
+    for (const [was, now] of [
+      // Thousands of runs one short, each starting at a letter of a word.
+      ['ab'.repeat(4_000), 'baa'],
+      // About as many pairs as are compared, a long run found once.
+      [`${'ab'.repeat(250)}`, `${'ba'.repeat(250)}`],
+      // As many again, every run found more than once.
+      [`x${'abc'.repeat(166)}`, `y${'abc'.repeat(166)}z`.replace(/b/g, 'B')],
+    ] as const) {
+      const [doc, read] = [t.parse(`Start ${was} end.\n`), t.parse(`Start ${now} end.\n`)];
+      const started = performance.now();
+      const { doc: shown } = applied(doc, read);
+      // Looked for again for each, as runs ending inside a word were, it took over a second.
+      expect(performance.now() - started, was.slice(0, 8)).toBeLessThan(100);
+      expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+    }
+  });
+
+  it('checks the parts in about the time a change without them takes, however many links (#1056)', async () => {
+    const t = await transformer();
+    const links = '[a](https://b.test/) '.repeat(1_600);
+    const doc = t.parse(`${links}An early Meeting tonight.\n`);
+    const timed = (text: string) => {
+      const read = t.parse(text);
+      const started = performance.now();
+      const edits = replacement(doc, read) ?? [];
+      replaceIn(EditorState.create({ doc }).tr, edits);
+      return { took: performance.now() - started, edits };
+    };
+    // One character changed: nothing to split, as on main.
+    const plain = timed(`${links}An early Meeting tonight!\n`);
+    const split = timed(`${links}An urgent Meeting today.\n`);
+    expect(split.edits[0]?.parts).toHaveLength(2);
+    // Each check made links' ids null a step a link, it took twice as long and more.
+    expect(split.took).toBeLessThan(plain.took * 1.5 + 50);
+  });
+
+  it('tells the text selected is found once without writing its marks out a character at a time (#1056)', async () => {
+    const t = await transformer();
+    const url = `https://a.test/${'A'.repeat(20_000)}Z`;
+    const doc = t.parse(`<${url}> An early Meeting tonight.\n`);
+    const at = doc.textContent.indexOf('Z ') + 1;
+    const state = EditorState.create({ doc, selection: TextSelection.create(doc, at, at + 1) });
+    const edits = replacement(doc, t.parse(`<${url}> An urgent Meeting today.\n`)) ?? [];
+    expect(edits[0]?.parts).toBeDefined();
+    const started = performance.now();
+    replaceIn(state.tr, edits);
+    // Its URL written out for each character, it took a quarter of a second and most of a gigabyte.
+    expect(performance.now() - started).toBeLessThan(60);
+  });
+
+  it('compares nothing for text only put in (#1056)', async () => {
+    const t = await transformer();
+    const images = Array.from({ length: 4_000 }, (_, i) => `![](attachment:i${i})`).join('');
+    const [doc, read] = [t.parse('Start end.\n'), t.parse(`Start ${images} end.\n`)];
+    const started = performance.now();
+    const { doc: shown, parts } = applied(doc, read);
+    // Each image compared with every other, it took most of a second.
+    expect(performance.now() - started).toBeLessThan(250);
+    expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+    expect(parts).toHaveLength(1);
+  });
+
+  function expectKept(doc: Node, read: Node, text: string, kept: string) {
+    {
+      const { doc: shown, mapping } = applied(doc, read);
+      expect(unnumbered(withoutEndBreaks(shown).doc).eq(unnumbered(read)), text).toBe(true);
+      // Each character of the kept text maps to the same text.
+      const tr = { mapping };
+      let at = -1;
+      doc.descendants((node, pos) => {
+        const found = node.isText ? (node.text ?? '').indexOf(kept) : -1;
+        if (at < 0 && found >= 0) at = pos + found;
+      });
+      const [from, to] = [tr.mapping.map(at, 1), tr.mapping.map(at + kept.length, -1)];
+      expect(shown.textBetween(from, to), text).toBe(kept);
+      // And each place in it to the same place, not to an edit's edge.
+      for (let k = 1; k < kept.length; k++)
+        for (const assoc of [-1, 1]) expect(tr.mapping.map(at + k, assoc), text).toBe(from + k);
+    }
+  }
 
   it('finds the blocks the same in a long page in one pass', async () => {
     // Compared each with those before it again, 80,000 took seconds.

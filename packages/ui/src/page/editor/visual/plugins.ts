@@ -30,6 +30,7 @@ import {
   AddMarkStep,
   canSplit,
   dropPoint,
+  type Mapping,
   RemoveMarkStep,
   type StepMap,
 } from '@milkdown/kit/prose/transform';
@@ -52,6 +53,35 @@ import type { Writer } from './writer';
 
 /** Meta on a change the session made (`replace`), which isn't reported as an edit. */
 export const EXTERNAL = 'wikistow-external';
+
+/**
+ * Meta of a change from outside (`replaceIn`): the places in the document
+ * before it, mapped as if each edit had gone in in its parts, either side
+ * of text both versions have, while the transaction has `steps` steps.
+ */
+export const PLACES = 'wikistow-places';
+export type Places = {
+  mapping: Mapping;
+  steps: number;
+  /**
+   * The edits that went in in parts (`replaceIn`), in the document after
+   * the first `step` maps: in their textblocks, a selection keeps to its
+   * text only where that is found once before and after, just where it is (`onlyAt`).
+   */
+  split: readonly (readonly [number, number])[];
+  step: number;
+};
+
+/** How places map through `tr`: as `PLACES` says, if it still holds, else by its steps. */
+export function placesThrough(tr: Transaction): Mapping {
+  return placesOf(tr)?.mapping ?? tr.mapping;
+}
+
+/** `tr`'s `PLACES`, if they still hold. */
+function placesOf(tr: Transaction): Places | null {
+  const places = tr.getMeta(PLACES) as Places | undefined;
+  return places && places.steps === tr.steps.length ? places : null;
+}
 
 const edits = new PluginKey<number>('wikistow-edits');
 
@@ -168,7 +198,9 @@ type HeldRange = { from: number; to: number };
  * Where files upload to: in place of `ranges`, what a selection covered,
  * one for each table cell selected; or, with nothing selected, at the one
  * empty range's start. Text typed at either end of a range stays outside
- * it, and text typed at an empty one goes after the files. Any change
+ * it, and text typed at an empty one goes after the files. From outside
+ * (`EXTERNAL`), a range of text and an empty one map as the person's
+ * selection does (`mapHeld`), so the files go where the cursor is. Any change
  * inside one, even to the same text, leaves them `touched`. The
  * selection is kept too, twice: as the editor maps it (`mine`), which
  * says whether the person has left it, and, for a selection other than of
@@ -202,17 +234,251 @@ function changesIn({ from, to }: HeldRange, map: StepMap): boolean {
   return changed;
 }
 
+/**
+ * The range `from` to `to` through `map`, a step of a change from outside,
+ * keeping to the text it covered. Text put in, or put in place of some,
+ * inside it or at either end, which the person's next keystroke would
+ * replace or join, leaves a place at its start instead: which text is
+ * whose can't be told for certain there, as `ia and Alic` put in `Alice`
+ * when `Alice now` became `Alicia and Alice now`, or `a` after `Ann` when
+ * it became `Anna`. Text only taken out leaves the rest. Once a place, it
+ * maps as the person's cursor does.
+ */
+function inward(from: number, to: number, map: StepMap): [number, number] {
+  if (from >= to) {
+    const at = map.map(from, 1);
+    return [at, at];
+  }
+  let [start, end]: (number | null)[] = [null, null];
+  let put = false;
+  map.forEach((oldStart, oldEnd, newStart, newEnd) => {
+    if (start === null && oldStart <= from && from <= oldEnd) start = newEnd;
+    if (end === null && oldStart <= to && to <= oldEnd) end = newStart;
+    put ||= newEnd > newStart && oldStart <= to && oldEnd >= from;
+  });
+  const [mapped, mappedEnd] = [start ?? map.map(from, 1), end ?? map.map(to, -1)];
+  if (put || mapped >= mappedEnd) {
+    const at = Math.min(mapped, mappedEnd);
+    return [at, at];
+  }
+  return [mapped, mappedEnd];
+}
+
+/**
+ * `selection`, of text, through `tr`, a change from outside, kept to the
+ * text it covered (`inward`): what's left of it, its ends moved in to the
+ * nearest text; or once none is left, or another put text in it or at
+ * either end, a cursor at its start, in the nearest text if that's
+ * between blocks. Null if it
+ * isn't a selection of text, or where it was is no longer in text, which
+ * then maps as the editor maps any.
+ */
+function keptText(selection: Selection, tr: Transaction, step = 0): Selection | null {
+  if (!keepable(selection)) return null;
+  let [from, to] = [selection.from, selection.to];
+  let wanted: number[] | null = null;
+  const known = new Map<string, number>();
+  const places = placesOf(tr);
+  const { maps } = places?.mapping ?? tr.mapping;
+  for (let k = step; k < maps.length; k++) {
+    // In a textblock split, its text found more than once: which is the
+    // person's can't be told for certain, so a place at its start.
+    if (k === places?.step && from < to) {
+      const was = (tr.docs[k] ?? tr.doc).resolve(from);
+      const inSplit = places.split.some(([lo, hi]) => lo < was.end() && hi > was.start());
+      const one = was.parent.isTextblock && was.end() >= to;
+      // Across blocks, with a split edit in it: which of a split block's
+      // text it still holds can't be told by one block's text.
+      if (!one && places.split.some(([lo, hi]) => lo < to && hi > from)) to = from;
+      else if (inSplit && one) {
+        const at = from - was.start();
+        wanted = unitsIn(was.parent, at, to - was.start(), known);
+        const all = unitsIn(was.parent, 0, was.parent.content.size, known);
+        if (onlyAt(all, wanted) !== at) to = from;
+      }
+    }
+    const map = maps[k];
+    if (map) [from, to] = inward(from, to, map);
+  }
+  const { doc } = tr;
+  // And found once after, in the textblock it's in now, just where it is.
+  if (wanted && from < to) {
+    const $now = doc.resolve(from);
+    const block = $now.parent;
+    const all = block.isTextblock ? unitsIn(block, 0, block.content.size, known) : [];
+    // Whole: an end another cut short leaves the rest to them.
+    if (to - from !== wanted.length || onlyAt(all, wanted) !== from - $now.start()) to = from;
+  }
+  // A node selected, still there whole, or a place before it.
+  if (selection instanceof NodeSelection) {
+    const node = from < to ? doc.nodeAt(from) : null;
+    if (node && node.isInline && from + node.nodeSize === to)
+      return NodeSelection.create(doc, from);
+    to = from;
+  }
+  const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
+  // A place: there, or the nearest in text, after it first, never a block such as a rule.
+  if (from === to) {
+    if ($from.parent.inlineContent) return TextSelection.create(doc, from);
+    const near = Selection.findFrom($from, 1, true) ?? Selection.findFrom($from, -1, true);
+    return near instanceof TextSelection ? TextSelection.create(doc, near.head) : null;
+  }
+  const kept =
+    selection.anchor < selection.head
+      ? TextSelection.between($from, $to)
+      : TextSelection.between($to, $from);
+  if (!(kept instanceof TextSelection) || kept.empty || kept.from < from || kept.to > to)
+    return null;
+  return kept;
+}
+
+/**
+ * `selection` through `tr`, a change from outside (`EXTERNAL`): as the
+ * editor maps any, but a selection of text keeps to the text it covered
+ * (`keptText`), so the person's next keystroke can't replace what someone
+ * else put at either end of it (#1056).
+ */
+export function mapFromOutside(selection: Selection, tr: Transaction, step = 0): Selection {
+  return keptText(selection, tr, step) ?? selection.map(tr.doc, placesThrough(tr).slice(step));
+}
+
+/**
+ * Whether `a` and `b` are the same, whatever ids their links were given,
+ * in one pass over what differs: a node both share is the same at once.
+ * As `unnumbered` on each would say, without a step for every link.
+ */
+export function sameButIds(a: Node, b: Node): boolean {
+  if (a === b) return true;
+  if (a.text !== b.text || a.childCount !== b.childCount) return false;
+  // Their marks are compared below, a link's without its id.
+  if (!a.hasMarkup(b.type, b.attrs, a.marks) || a.marks.length !== b.marks.length) return false;
+  const bare = (mark: Mark) =>
+    mark.type.name === 'link' ? mark.type.create({ ...mark.attrs, id: null }) : mark;
+  for (const [i, mark] of a.marks.entries()) {
+    const other = b.marks[i];
+    if (!other || !bare(mark).eq(bare(other))) return false;
+  }
+  for (let i = 0; i < a.childCount; i++) if (!sameButIds(a.child(i), b.child(i))) return false;
+  return true;
+}
+
+/**
+ * `block`'s inline content from `from` to `to`, one number a place: a code
+ * unit with its marks, a link's without its id, which each reading gives
+ * anew, or an inline leaf; each mark set and leaf numbered by its JSON in
+ * `known`, once a node, so a long link's URL is written once, not once a
+ * character.
+ */
+function unitsIn(block: Node, from: number, to: number, known: Map<string, number>): number[] {
+  const units: number[] = [];
+  const idOf = (key: string) => {
+    if (!known.has(key)) known.set(key, known.size);
+    return known.get(key) ?? 0;
+  };
+  const marksOf = (node: Node) =>
+    JSON.stringify(
+      node.marks.map((mark) =>
+        mark.type.name === 'link'
+          ? { ...mark.toJSON(), attrs: { ...mark.attrs, id: null } }
+          : mark.toJSON(),
+      ),
+    );
+  block.forEach((child, offset) => {
+    const end = offset + child.nodeSize;
+    if (end <= from || offset >= to) return;
+    if (!child.isText) {
+      units.push(-1 - idOf(`leaf:${JSON.stringify({ ...child.toJSON(), marks: marksOf(child) })}`));
+      return;
+    }
+    const [marks, text] = [idOf(`marks:${marksOf(child)}`), child.text ?? ''];
+    for (let p = Math.max(from, offset); p < Math.min(to, end); p++)
+      units.push(marks * 0x10000 + text.charCodeAt(p - offset));
+  });
+  return units;
+}
+
+/**
+ * Where `wanted` is found in `units`, if just once; else -1 (Knuth–Morris–
+ * Pratt, so each unit is looked at a few times at most).
+ */
+function onlyAt(units: readonly number[], wanted: readonly number[]): number {
+  if (wanted.length === 0) return -1;
+  const back = new Int32Array(wanted.length);
+  for (let k = 1, length = 0; k < wanted.length;) {
+    if (wanted[k] === wanted[length]) back[k++] = ++length;
+    else if (length > 0) length = back[length - 1] ?? 0;
+    else back[k++] = 0;
+  }
+  let found = -1;
+  for (let k = 0, length = 0; k < units.length;) {
+    if (units[k] === wanted[length]) {
+      [k, length] = [k + 1, length + 1];
+      if (length < wanted.length) continue;
+      if (found >= 0) return -1;
+      found = k - length;
+      length = back[length - 1] ?? 0;
+    } else if (length > 0) length = back[length - 1] ?? 0;
+    else k++;
+  }
+  return found;
+}
+
+/** `selection` through `tr`, as the editor maps the person's: from outside, by `mapFromOutside`. */
+const mapSelection = (selection: Selection, tr: Transaction) =>
+  tr.getMeta(EXTERNAL) ? mapFromOutside(selection, tr) : selection.map(tr.doc, tr.mapping);
+
+/**
+ * A selection text pasted is being checked for (`checkedPaste`): as made
+ * (`bookmark`), and while it's one of text, as the person's maps (`text`),
+ * which keeps it to the text it covered, the bookmark made again from it.
+ */
+type Pending = { bookmark: SelectionBookmark; text?: Selection | undefined };
+
+/** Whether `selection` keeps to what it covers from outside (`keptText`): of text, or an inline node. */
+const keepable = (selection: Selection) =>
+  (selection instanceof TextSelection && !selection.empty) ||
+  (selection instanceof NodeSelection && selection.node.isInline);
+
+function mapPending({ bookmark, text }: Pending, tr: Transaction): Pending {
+  const outside = !!tr.getMeta(EXTERNAL);
+  const kept = text && (outside ? keptText(text, tr) : text.map(tr.doc, tr.mapping));
+  // Kept, or a cursor where it was; else as the bookmark maps.
+  if (kept && (outside || keepable(kept)))
+    return { bookmark: kept.getBookmark(), text: keepable(kept) ? kept : undefined };
+  return { bookmark: bookmark.map(placesThrough(tr)) };
+}
+
 function mapHeld(held: Held, tr: Transaction): Held {
   let { ranges, touched } = held;
-  for (const map of tr.mapping.maps) {
+  const outside = !!tr.getMeta(EXTERNAL);
+  const [was] = ranges;
+  for (const map of placesThrough(tr).maps) {
     touched ||= ranges.some((range) => changesIn(range, map));
-    ranges = ranges.map((range) => mapSpan(range, map));
+    ranges = ranges.map((range) => {
+      // From outside, a place maps as the person's cursor there does.
+      if (!outside || range.from !== range.to) return mapSpan(range, map);
+      const at = map.map(range.from, 1);
+      return { from: at, to: at };
+    });
   }
+  // And a selection of text, or an inline node, as the person's does
+  // (`keptText`), so the files and the cursor stay together.
+  const one = was && was.from < was.to && held.ranges.length === 1 ? was : null;
+  const node = one && !held.text ? tr.before.nodeAt(one.from) : null;
+  const before =
+    one && held.text
+      ? TextSelection.create(tr.before, one.from, one.to)
+      : one && node?.isInline && one.from + node.nodeSize === one.to
+        ? NodeSelection.create(tr.before, one.from)
+        : null;
+  const kept = outside && before && keptText(before, tr);
+  if (kept) ranges = [{ from: kept.from, to: kept.to }];
   return {
     ranges,
     touched,
-    mine: held.mine?.map(tr.doc, tr.mapping),
-    bookmark: held.bookmark?.map(tr.mapping),
+    // As the editor maps the person's selection, to tell if they left it.
+    mine: held.mine && mapSelection(held.mine, tr),
+    bookmark: held.bookmark?.map(placesThrough(tr)),
     text: held.text,
   };
 }
@@ -280,7 +546,7 @@ export const pasting = (
     // in (`mapKept`).
     const spots = new Set<WeakMap<Node, number>>();
     const held = new Set<WeakMap<Node, Held>>();
-    const selections = new Set<WeakMap<Node, SelectionBookmark>>();
+    const selections = new Set<WeakMap<Node, Pending>>();
     let destroyed = false;
     // The last drop: ProseMirror takes in what it brings before it decides
     // whether it's a move, which `copies` then says as it will.
@@ -317,7 +583,17 @@ export const pasting = (
         if (!slice || range === undefined) return false;
         const unchanged = (span: HeldRange, i: number) => {
           const was = selected?.[i];
-          return !!was && state.doc.slice(span.from, span.to).eq(was);
+          // A link in it read again from outside has a new id, but it's the same.
+          const now = state.doc.slice(span.from, span.to);
+          return (
+            !!was &&
+            now.openStart === was.openStart &&
+            now.openEnd === was.openEnd &&
+            sameButIds(
+              state.doc.type.create(null, now.content),
+              state.doc.type.create(null, was.content),
+            )
+          );
         };
         const still =
           selected && !range.touched && range.ranges.every(unchanged)
@@ -411,14 +687,19 @@ export const pasting = (
     // pasted once it's checked (`keptChecked`): as Markdown if it can be,
     // else as `html` would be, or as its text.
     const checkedPaste = (view: EditorView, text: string, html: string, whole = false) => {
-      const held = new WeakMap([[view.state.doc, view.state.selection.getBookmark()]]);
+      const { selection } = view.state;
+      const pending: Pending = {
+        bookmark: selection.getBookmark(),
+        text: keepable(selection) ? selection : undefined,
+      };
+      const held = new WeakMap([[view.state.doc, pending]]);
       selections.add(held);
       void keptChecked(text).then((kept) => {
         selections.delete(held);
         const { doc, tr } = view.state;
-        const bookmark = held.get(doc);
-        if (destroyed || !view.dom.isConnected || !bookmark) return;
-        view.dispatch(tr.setSelection(bookmark.resolve(doc)));
+        const pending = held.get(doc);
+        if (destroyed || !view.dom.isConnected || !pending) return;
+        view.dispatch(tr.setSelection(pending.text ?? pending.bookmark.resolve(doc)));
         const pasted = markdownPaste(view, text, kept, undefined, whole);
         if (pasted) view.dispatch(pasted.scrollIntoView());
         else if (html) view.pasteHTML(html);
@@ -447,9 +728,10 @@ export const pasting = (
       state: {
         init: () => null,
         apply(tr) {
-          mapKept(spots, tr, (at) => tr.mapping.map(at, -1));
+          // From outside, after what's put in there, as the person's cursor goes.
+          mapKept(spots, tr, (at) => placesThrough(tr).map(at, tr.getMeta(EXTERNAL) ? 1 : -1));
           mapKept(held, tr, (range) => mapHeld(range, tr));
-          mapKept(selections, tr, (bookmark) => bookmark.map(tr.mapping));
+          mapKept(selections, tr, (pending) => mapPending(pending, tr));
           return null;
         },
       },

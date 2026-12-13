@@ -3,7 +3,7 @@ import { readBody } from '@wikistow/client/reader';
 import { joinBackward } from '@milkdown/kit/prose/commands';
 import { undo } from '@milkdown/kit/prose/history';
 import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
-import { AllSelection, TextSelection } from '@milkdown/kit/prose/state';
+import { AllSelection, NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
 import { CellSelection } from '@milkdown/kit/prose/tables';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { act, createRef, StrictMode } from 'react';
@@ -759,6 +759,178 @@ describe('the visual surface', () => {
       expect(m.unfaithful).toEqual([]);
     });
 
+    it('puts long text pasted before a selection another put text at the end of, replacing none (#1056)', async () => {
+      const m = await mount('An early Meeting\n');
+      m.dom.focus();
+      const view = viewOf(m.dom);
+      let at = -1;
+      view.state.doc.descendants((node, pos) => {
+        if (at < 0 && node.isText) at = pos + (node.text ?? '').indexOf('Meeting');
+      });
+      act(() =>
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at, at + 7))),
+      );
+      // Checked in the worker first, it goes in later.
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('An urgent Meeting today.\n')).toBe(true);
+      });
+      // Before it, its text and theirs both kept.
+      await expect.poll(() => m.handle.read()).toBe(`An urgent ${long}Meeting today.\n`);
+    });
+
+    it('puts long text pasted at the start of a selection another put text inside, replacing none (#1056)', async () => {
+      const m = await mount('Please phone Alice now.\n');
+      m.dom.focus();
+      const view = viewOf(m.dom);
+      const at = view.state.doc.textContent.indexOf('Alice') + 1;
+      act(() =>
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at, at + 5))),
+      );
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('We should phone Alicia and Alice now!\n')).toBe(true);
+      });
+      await expect
+        .poll(() => m.handle.read())
+        .toBe(`We should phone ${long}Alicia and Alice now!\n`);
+    });
+
+    it('puts long text pasted where it was, though another took out its paragraph (#1056)', async () => {
+      const m = await mount('Before\n\nTyped here\n\n---\n\nAfter\n');
+      m.dom.focus();
+      const view = viewOf(m.dom);
+      let at = -1;
+      view.state.doc.descendants((node, pos) => {
+        if (at < 0 && node.isText && node.text === 'Typed here') at = pos + node.nodeSize;
+      });
+      act(() =>
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at))),
+      );
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('Before\n\n---\n\nAfter\n')).toBe(true);
+      });
+      // Near where it was, the rule after it left as it is.
+      await expect.poll(() => m.handle.read()).toBe(`Before\n\n---\n\n${long}After\n`);
+    });
+
+    it('puts long text pasted where it was, though another put text after it and took it out (#1056)', async () => {
+      const m = await mount('Book Plan\n');
+      m.dom.focus();
+      const view = viewOf(m.dom);
+      act(() =>
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 6, 10))),
+      );
+      expect(view.state.doc.textBetween(6, 10)).toBe('Plan');
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('Book Plan soon\n')).toBe(true);
+        expect(await m.handle.take?.('Book soon\n')).toBe(true);
+      });
+      await expect.poll(() => m.handle.read()).toBe(`Book ${long}soon\n`);
+    });
+
+    it('puts long text pasted at the start of what is left of paragraphs another changed the ends of (#1056)', async () => {
+      const m = await mount('First\n\nKept\n\nPlan\n');
+      m.dom.focus();
+      const view = viewOf(m.dom);
+      const { doc } = view.state;
+      act(() =>
+        view.dispatch(
+          view.state.tr.setSelection(TextSelection.create(doc, 1, doc.content.size - 1)),
+        ),
+      );
+      expect(view.state.doc.textBetween(view.state.selection.from, view.state.selection.to)).toBe(
+        'FirstKeptPlan',
+      );
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('Kept\n\nPlan soon\n')).toBe(true);
+      });
+      // In text, replacing neither what's left nor another's ` soon`.
+      await expect.poll(() => m.handle.read()).toBe(`${long}Kept\n\nPlan soon\n`);
+    });
+
+    /** Select `text`, the first found, by the editor's selection. */
+    const selectText = (m: Mounted, text: string) => {
+      const view = viewOf(m.dom);
+      let at = -1;
+      view.state.doc.descendants((node, pos) => {
+        const found = node.isText ? (node.text ?? '').indexOf(text) : -1;
+        if (at < 0 && found >= 0) at = pos + found;
+      });
+      const { doc, tr } = view.state;
+      act(() => view.dispatch(tr.setSelection(TextSelection.create(doc, at, at + text.length))));
+    };
+
+    it('puts long text pasted in text, not over a rule, once another took out its paragraph (#1056)', async () => {
+      const m = await mount('Before\n\n---\n\nTyped here\n\n# After\n');
+      m.dom.focus();
+      selectText(m, 'Typed');
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('Before\n\n---\n\n# After\n')).toBe(true);
+      });
+      await expect.poll(() => m.handle.read()).toBe(`Before\n\n---\n\n# ${long}After\n`);
+    });
+
+    it('puts long text pasted before what another put in place of all it was over (#1056)', async () => {
+      const m = await mount('Please send Plan by Monday.\n');
+      m.dom.focus();
+      selectText(m, 'Plan');
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('Kindly send List by Friday.\n')).toBe(true);
+      });
+      await expect.poll(() => m.handle.read()).toBe(`Kindly send ${long}List by Friday.\n`);
+    });
+
+    it('puts long text pasted in its own paragraph, though another changed the one before too (#1056)', async () => {
+      const m = await mount('First\n\nSecond\n');
+      m.dom.focus();
+      selectText(m, 'Second');
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('# First\n\n# Changed\n')).toBe(true);
+      });
+      // In place of `Second`, which became their `Changed`: before it, both headings kept.
+      await expect.poll(() => m.handle.read()).toBe(`# First\n\n# ${long}Changed\n`);
+    });
+
+    it('puts long text pasted before a selection whose end another replaced, replacing none (#1056)', async () => {
+      const m = await mount('Please send Plan by Monday.\n');
+      m.dom.focus();
+      selectText(m, 'send Plan');
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('Kindly send List by Friday.\n')).toBe(true);
+      });
+      await expect.poll(() => m.handle.read()).toBe(`Kindly ${long}send List by Friday.\n`);
+    });
+
+    it('puts long text pasted beside a rule, though for a while there was no text (#1056)', async () => {
+      const m = await mount('Plan\n\n---\n');
+      m.dom.focus();
+      selectText(m, 'Plan');
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('---\n')).toBe(true);
+        expect(await m.handle.take?.('---\n\nAfter\n')).toBe(true);
+      });
+      await expect.poll(() => m.handle.read()).toBe(`---\n\n${long}After\n`);
+    });
+
     it('attaches files, and puts their Markdown where they landed', async () => {
       const m = await mount('Before\n');
       await typeAtEnd(m, '');
@@ -960,6 +1132,23 @@ describe('the visual surface', () => {
           expect(now).toContain('Farm');
         });
 
+        it('puts long Markdown checked meanwhile in the cells selected, not a column another added (#1056)', async () => {
+          const m = await mount(TABLE);
+          m.dom.focus();
+          cells(m, 'Mon', 'Sow');
+          // Checked in the worker first, it goes in later, as a plugin's does.
+          const long = 'x'.repeat(1_100);
+          act(() => m.handle.insert?.(long));
+          await act(async () => {
+            const wider = '| Day | Task | Where |\n| --- | --- | --- |\n| Mon | Sow | Farm |\n';
+            expect(await m.handle.take?.(wider)).toBe(true);
+          });
+          await expect.poll(() => m.handle.read()).toContain(long);
+          // The cells selected replaced, the column another added as they wrote it.
+          const row = m.handle.read().trimEnd().split('\n').at(-1) ?? '';
+          expect(row.split('|').map((cell) => cell.trim())).toEqual(['', '', long, 'Farm', '']);
+        });
+
         it('empties a column once placed, though another changed a cell beside it', async () => {
           const m = await mount(TABLE);
           m.dom.focus();
@@ -998,6 +1187,314 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe('My Meeting, notes I want to keep, said Ann.\n');
         act(() => void m.uploads[0]?.place(LINK));
         expect(m.handle.read()).toBe(`My ${LINK}, notes I want to keep, said Ann.\n`);
+      });
+
+      it('replaces it though another changed the text either side of it (#1056)', async () => {
+        const m = await mount('An early Meeting tonight.\n');
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('An urgent Meeting today.\n')).toBe(true);
+        });
+        // Still on it, though their edits were on both sides.
+        const { state } = viewOf(m.dom);
+        expect(state.doc.textBetween(state.selection.from, state.selection.to)).toBe('Meeting');
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`An urgent ${LINK} today.\n`);
+      });
+
+      it('keeps text another put in among what was typed when undo is asked for, as on main (#1056)', async () => {
+        const m = await mount('Choose now.\n');
+        m.dom.focus();
+        const view = viewOf(m.dom);
+        act(() => view.dispatch(view.state.tr.insertText('red blue ', 8, 8)));
+        expect(m.handle.read()).toBe('Choose red blue now.\n');
+        await act(async () => {
+          expect(await m.handle.take?.('Pick red green blue today!\n')).toBe(true);
+        });
+        act(() => void undo(view.state, view.dispatch));
+        // Their `green`, between the words typed, stays: undo maps through the change whole.
+        expect(m.handle.read()).toBe('Pick red green blue today!\n');
+      });
+
+      it('leaves a cursor at the start of a selection another put text at the end of (#1056)', async () => {
+        const m = await mount('An early Meeting\n');
+        m.dom.focus();
+        select(m, 'Meeting');
+        await act(async () => {
+          expect(await m.handle.take?.('An urgent Meeting today.\n')).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        // So the next keystroke replaces neither their ` today.` nor `Meeting`.
+        await type('Notes');
+        expect(m.handle.read()).toBe('An urgent NotesMeeting today.\n');
+      });
+
+      it('puts the cursor after the files though another changed the selection and its end (#1056)', async () => {
+        const m = await mount('An early Meeting\n');
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('An urgent MeetXing today.\n')).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
+        // Changed inside, it stays, and the files go before it.
+        expect(m.handle.read()).toBe(`An urgent ${LINK}xMeetXing today.\n`);
+      });
+
+      it('puts the cursor after the files where they go, once another took out what was selected (#1056)', async () => {
+        const m = await mount('Before\n\nSelected\n\n# After\n');
+        m.dom.focus();
+        select(m, 'Selected');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('Before\n\n# After\n')).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
+        expect(m.handle.read()).toBe(`Before\n\n# ${LINK}xAfter\n`);
+      });
+
+      it('leaves a cursor at the start of a selection another put text inside (#1056)', async () => {
+        const m = await mount('Please phone Alice now.\n');
+        m.dom.focus();
+        select(m, 'Alice');
+        await act(async () => {
+          expect(await m.handle.take?.('We should phone Alicia and Alice now!\n')).toBe(true);
+        });
+        await type('Bob');
+        expect(m.handle.read()).toBe('We should phone BobAlicia and Alice now!\n');
+      });
+
+      it('leaves a cursor at the start of a selection another put the same text inside, in other marks (#1056)', async () => {
+        const m = await mount('Please call Alice Smith.\n');
+        m.dom.focus();
+        select(m, 'Alice Smith');
+        await act(async () => {
+          const read = 'We should call Alice **Smith** and Alice Smith!\n';
+          expect(await m.handle.take?.(read)).toBe(true);
+        });
+        await type('Bob');
+        expect(m.handle.read()).toBe('We should call BobAlice **Smith** and Alice Smith!\n');
+      });
+
+      it('puts the files at the start of a selection another put text inside, replacing none (#1056)', async () => {
+        const m = await mount('Please phone Alice now.\n');
+        m.dom.focus();
+        select(m, 'Alice');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('We should phone Alicia and Alice now!\n')).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`We should phone ${LINK}Alicia and Alice now!\n`);
+      });
+
+      it('keeps what another put in inside the selection, though it reads as the selection (#1056)', async () => {
+        const m = await mount('Choose red blue now.\n');
+        m.dom.focus();
+        select(m, 'red blue');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('Pick red green (red blue) orange blue now!\n')).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`Pick ${LINK}red green (red blue) orange blue now!\n`);
+      });
+
+      it('leaves a cursor at the start of a selection text put in beside it could as well have gone over (#1056)', async () => {
+        const m = await mount('Send the invoice to Alex Lee today.\n');
+        m.dom.focus();
+        select(m, 'Alex');
+        await act(async () => {
+          const read = 'Forward the invoice to Alex Jones and Alex Lee today!\n';
+          expect(await m.handle.take?.(read)).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        await type('X');
+        expect(m.handle.read()).toBe('Forward the invoice to XAlex Jones and Alex Lee today!\n');
+      });
+
+      it('puts the files at the start of a selection text put in beside it could as well have gone over (#1056)', async () => {
+        const m = await mount('Send the invoice to Alex Lee today.\n');
+        m.dom.focus();
+        select(m, 'Alex');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          const read = 'Forward the invoice to Alex Jones and Alex Lee today!\n';
+          expect(await m.handle.take?.(read)).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(
+          `Forward the invoice to ${LINK}Alex Jones and Alex Lee today!\n`,
+        );
+      });
+
+      it('leaves a cursor at the start of a selection text taken out beside it could as well have taken (#1056)', async () => {
+        const m = await mount('Send the invoice to Alex Jones and Alex Lee today.\n');
+        m.dom.focus();
+        select(m, 'Alex');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('Forward the invoice to Alex Lee today!\n')).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`Forward the invoice to ${LINK}Alex Lee today!\n`);
+      });
+
+      it('leaves a cursor before a wikilink selected that text put in beside it could as well have gone over (#1056)', async () => {
+        const m = await mount('Please review the attached [[Plan]] for June.\n');
+        m.dom.focus();
+        const view = viewOf(m.dom);
+        let at = -1;
+        view.state.doc.descendants((node, pos) => {
+          if (at < 0 && node.isInline && !node.isText) at = pos;
+        });
+        act(() =>
+          view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, at))),
+        );
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          const read = 'Kindly review the attached [[Plan]] for May and [[Plan]] for June!\n';
+          expect(await m.handle.take?.(read)).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(
+          `Kindly review the attached ${LINK}[[Plan]] for May and [[Plan]] for June!\n`,
+        );
+      });
+
+      it('leaves a cursor at the start of a selection whose text another put in again beside it (#1056)', async () => {
+        const m = await mount('Please review Plan A.\n');
+        m.dom.focus();
+        select(m, 'Plan');
+        await act(async () => {
+          expect(await m.handle.take?.('Kindly review Plan B and Plan A!\n')).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        await type('X');
+        expect(m.handle.read()).toBe('Kindly review XPlan B and Plan A!\n');
+      });
+
+      it('leaves a cursor at the start of a selection whose text is found once after, but elsewhere (#1056)', async () => {
+        const m = await mount('Please review Plan A before the meeting.\n');
+        m.dom.focus();
+        select(m, 'Plan A');
+        await act(async () => {
+          const read = 'Kindly review Plan before the meeting and Plan A after lunch!\n';
+          expect(await m.handle.take?.(read)).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        await type('X');
+        expect(m.handle.read()).toBe(
+          'Kindly review XPlan before the meeting and Plan A after lunch!\n',
+        );
+      });
+
+      it('leaves a cursor at the start of a selection whose end another took out (#1056)', async () => {
+        const m = await mount('Please review Plan A and Annex A before the meeting.\n');
+        m.dom.focus();
+        select(m, 'Plan A');
+        await act(async () => {
+          expect(await m.handle.take?.('Kindly review Plan A before the meeting!\n')).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        await type('X');
+        expect(m.handle.read()).toBe('Kindly review XPlan A before the meeting!\n');
+      });
+
+      it('leaves a cursor at the start of a selection across paragraphs, one of them split (#1056)', async () => {
+        const m = await mount(
+          'I called Alex. Then we called Alex. We left!\n\nNext week\n\nMore\n',
+        );
+        m.dom.focus();
+        const view = viewOf(m.dom);
+        const { doc } = view.state;
+        let [from, to] = [-1, -1];
+        doc.descendants((node, pos) => {
+          if (!node.isText) return;
+          const text = node.text ?? '';
+          if (text.startsWith('I called')) from = pos + text.lastIndexOf('Alex');
+          if (text === 'Next week') to = pos + 4;
+        });
+        act(() => view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, from, to))));
+        await act(async () => {
+          expect(await m.handle.take?.('She called Alex.\n\nMore!\n')).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        await type('X');
+        // Their `Alex.` and `More!` both kept.
+        expect(m.handle.read()).toBe('She called XAlex.\n\nMore!\n');
+      });
+
+      it('replaces a link selected though another changed the text either side of it (#1056)', async () => {
+        const m = await mount('An early [Meeting](https://a.test/) tonight.\n');
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          const read = 'An urgent [Meeting](https://a.test/) today.\n';
+          expect(await m.handle.take?.(read)).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        // Read again, the link has a new id, but it's the same text.
+        expect(m.handle.read()).toBe(`An urgent ${LINK} today.\n`);
+      });
+
+      it('keeps the selection where it was though a link beside it is read again (#1056)', async () => {
+        const m = await mount('An early [link](https://a.test/) Meeting tonight.\n');
+        m.dom.focus();
+        select(m, 'Meeting');
+        await act(async () => {
+          const read = 'An urgent [link](https://a.test/) Meeting today.\n';
+          expect(await m.handle.take?.(read)).toBe(true);
+        });
+        await type('X');
+        expect(m.handle.read()).toBe('An urgent [link](https://a.test/) X today.\n');
+      });
+
+      it('keeps both names when another made the one selected part of a longer one (#1056)', async () => {
+        const m = await mount('Please call Ann now.\n');
+        m.dom.focus();
+        select(m, 'Ann');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('We should call Anna and Ann today.\n')).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`We should call ${LINK}Anna and Ann today.\n`);
+      });
+
+      it('puts the files and the cursor in one place once another replaced the selection and before it (#1056)', async () => {
+        const m = await mount('Please send the Plan by Monday.\n');
+        m.dom.focus();
+        select(m, 'Plan');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('Kindly send List by Friday.\n')).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
+        expect(m.handle.read()).toBe(`Kindly send ${LINK}xList by Friday.\n`);
+      });
+
+      it('keeps the files with the cursor through another change after the selection went (#1056)', async () => {
+        const m = await mount('Please send Plan by Monday.\n');
+        m.dom.focus();
+        select(m, 'Plan');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('Please send List by Monday.\n')).toBe(true);
+          expect(await m.handle.take?.('Please send New List by Monday.\n')).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
+        expect(m.handle.read()).toBe(`Please send New ${LINK}xList by Monday.\n`);
       });
 
       it('leaves the cursor where the person types after deleting it', async () => {
