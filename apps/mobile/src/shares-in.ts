@@ -21,6 +21,11 @@ export type ShareProgress = {
   /** The page is made, here or on the server. */
   made: boolean;
   attached: Map<string, AttachmentRef>;
+  /**
+   * When the upload of each file the server took at attach started, by its
+   * blob hash: the queue's own record of that ends with a lock (#1071).
+   */
+  uploaded: Map<string, number>;
   leftOut: Set<string>;
   /** A request to save the draft with the files may have gone. */
   filesSent: boolean;
@@ -79,6 +84,7 @@ export function nextShare(
             target: null,
             made: false,
             attached: new Map(),
+            uploaded: new Map(),
             leftOut: new Set(),
             filesSent: false,
             refusal: null,
