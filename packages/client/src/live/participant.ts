@@ -1098,13 +1098,20 @@ export class LiveParticipant {
    * the main join sends nothing while it is placed (#1001); not in a run
    * another window took text from meanwhile, as by deleting its line.
    * Whether it went in: not when a listener told just before stopped the
-   * session, and then the copy path sends none of it.
+   * session, and then the copy path sends none of it. `placing` runs just
+   * before it goes in, as for the note a fold shows with it.
    */
-  #placeCopy(update: Uint8Array, copied: CopyBase, by: IdentityId): boolean {
+  #placeCopy(
+    update: Uint8Array,
+    copied: CopyBase,
+    by: IdentityId,
+    placing: () => void = () => {},
+  ): boolean {
     this.#heardBefore(by);
     // A listener may stop the session, as by checking access again: what it
     // stops with is what goes on outside it, and the copy path sends nothing.
     if (!this.#keyed() || this.#status.state.kind !== 'live') return false;
+    placing();
     this.document.apply(update, COPY_ORIGIN);
     const since = this.#takenOut.slice(copied.made);
     if (!since.some((one) => one.mine) || this.#status.state.kind !== 'live') return true;
@@ -1712,8 +1719,8 @@ export class LiveParticipant {
         void this.#transport.leave(further).catch(() => {});
         return true;
       }
-      const clock = Y.getState(done.copy.doc.store, clientId);
-      await send(done.message);
+      // Recorded with the change, before sending: a stop from here on
+      // settles on this draft, as the document holds it.
       this.#drafts.set(result.revisionId, {
         ours: true,
         revisionId: result.revisionId,
@@ -1726,6 +1733,8 @@ export class LiveParticipant {
       if (this.#head === headId) this.#head = result.revisionId;
       if (this.#drafts.get(result.revisionId)?.compared) this.#checked = result.revisionId;
       this.#seenOwn(result.revisionId, headId);
+      const clock = Y.getState(done.copy.doc.store, clientId);
+      await send(done.message);
       if (!this.#keyed()) return true;
       await send(
         seal(3, 'saved', clock, stateContent(result.revisionId, done.copy.stateBytes())),
@@ -2143,6 +2152,11 @@ export class LiveParticipant {
    */
   async #sendAgain(body: Parameters<LiveTransport['send']>[0], cutoff?: AbortSignal) {
     for (let tries = 0; ; tries++) {
+      // Nothing of a further join goes out once the session stops, though
+      // sealed before: its parent join is going, and a change sent without
+      // the Saved notice that follows it would end the others' session.
+      if (!this.#keyed())
+        throw new CryptoError('malformed', 'This app is no longer in the session');
       if (!this.#accessHolds()) throw new CryptoError('key-version', 'Access to the page changed');
       if (cutoff?.aborted) throw new ApiError(0, 'network', 'The request was given up');
       try {
@@ -3863,23 +3877,25 @@ export class LiveParticipant {
     }
     this.#placing = true;
     try {
-      this.#folded.add(head);
-      if (folded.parts.length > 0) {
-        this.#notes.set(head, {
-          revision: head,
-          parts: folded.parts,
-          by: draft.authorId,
-          carried: false,
-        });
-      }
       // Stopped just before it went in: as when stopped before this, others
       // fold it in once this join goes, and this app's document stays as it is.
-      if (!this.#placeCopy(update, copied, draft.authorId)) {
-        this.#notes.delete(head);
+      const placed = this.#placeCopy(update, copied, draft.authorId, () => {
+        this.#folded.add(head);
+        if (folded.parts.length > 0) {
+          this.#notes.set(head, {
+            revision: head,
+            parts: folded.parts,
+            by: draft.authorId,
+            carried: false,
+          });
+        }
+      });
+      if (!placed) {
         void this.#transport.leave(further).catch(() => {});
         return;
       }
-      await send(placing, { fold: head });
+      // Recorded with the change, before sending: a stop from here on
+      // settles on this draft, as the document holds it.
       const revisionId = saved?.revisionId ?? head;
       this.#drafts.set(revisionId, {
         ours: true,
@@ -3900,6 +3916,7 @@ export class LiveParticipant {
       if (this.#drafts.get(revisionId)?.compared) this.#checked = revisionId;
       const draftNow = this.#drafts.get(revisionId);
       if (draftNow && this.#head === revisionId) this.#sawHead(draftNow);
+      await send(placing, { fold: head });
       if (!this.#keyed()) return;
       await send(seal(3, 'saved', clock, stateContent(revisionId, stateBytes)), { covers });
       void this.#transport.leave(further).catch(() => {});
