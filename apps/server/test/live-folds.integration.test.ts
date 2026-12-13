@@ -959,176 +959,70 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
   });
 
   /**
-   * A change of the page's share starts just before the fold goes in, after
-   * the person's deletion of the first x is out: the session stops, and
-   * the document it stops with, as anyone first hears of the stop, is the
-   * one it ends with, `wanted`. With
-   * `recheck`, a listener checks access again at once, before the fold's
-   * change goes in.
+   * The session stops as the fold goes in (#1076): `how`, as a listener
+   * hears of the fold's change (`hears`) or is told just before it goes in
+   * (`before`). Nothing goes back, and the app goes on as it would without
+   * the rule (#1001), keeping what Yjs merged, as on `main`.
    */
-  async function inDoubt(recheck: boolean, wanted: string) {
+  async function stopsAsItGoesIn(how: 'doubt' | 'region' | 'close', when: 'hears' | 'before') {
     const at = 'Inside.\n\n'.length;
     const { owner, editor, page, shareId, hook, mine } = await foldingOn('Inside.\n\nxx\n');
-    hook.arm(async () => {
-      deleteAt(mine, at);
-      await mine.flush();
+    let putBack = 0;
+    mine.document.text('body').observe((event, transaction) => {
+      if (transaction.origin === mine.localOrigin) return;
+      for (const op of event.delta) if (typeof op.insert === 'string') putBack += op.insert.length;
     });
     let changing = false;
     const marks = owner.ctx.marks as { pending?: () => readonly unknown[] };
     marks.pending = () => (changing ? [{ spaceId: page.spaceId, shareId }] : []);
-    mine.onBeforeRemote((senderId) => {
-      if (!hook.ran() || senderId !== editor.ctx.identity.public.id) return;
-      changing = true;
-      if (recheck) void mine.recheck();
-    });
-    // What the document holds as the session stops.
-    let stopped: string | null = null;
-    mine.subscribe(() => {
-      if (mine.status().state.kind !== 'live') stopped ??= body(mine);
-    });
-    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
-    await expect
-      .poll(() => mine.status().state, { timeout: 30_000 })
-      .toEqual({
-        kind: 'stopped',
-        why: 'A change of the share is waiting for its answer',
-        saveOver: null,
-        rejoin: true,
+    let acted = false;
+    const act = () => {
+      if (acted) return;
+      acted = true;
+      if (how === 'doubt') changing = true;
+      if (how === 'region') mine.regionIs({ kind: 'owner' });
+      if (how === 'close') mine.close();
+    };
+    if (when === 'hears') {
+      mine.onChange((local) => {
+        if (!local && hook.ran()) act();
       });
-    expect(stopped).toBe(wanted);
-    expect(body(mine)).toBe(wanted);
-  }
-
-  it('stops with what each meant, sending none of it, once access to the page is in doubt', async () => {
-    // The x put back, unsent, before anyone hears of the stop.
-    await inDoubt(false, 'Inside.\n\nx\n');
-  });
-
-  it('stops with what each meant once a listener closes the window as the fold goes in', async () => {
-    const at = 'Inside.\n\n'.length;
-    const { owner, page, editor, hook, mine } = await foldingOn('Inside.\n\nxx\n');
-    let putBack = 0;
-    mine.document.text('body').observe((event, transaction) => {
-      if (transaction.origin === mine.localOrigin) return;
-      for (const op of event.delta) if (typeof op.insert === 'string') putBack += op.insert.length;
-    });
-    // Closed as a listener hears the fold's change, before what goes back is in.
-    mine.onChange((local) => {
-      if (!local && hook.ran() && putBack === 0) mine.close();
-    });
-    // As the draft view settles, saving, at the first it hears of the close.
-    let settling: Promise<unknown> | null = null;
-    let closedWith: string | null = null;
-    mine.subscribe(() => {
-      if (mine.status().state.kind === 'live' || settling) return;
-      closedWith = body(mine);
-      settling = mine.settle({ save: true });
-    });
-    hook.arm(() => deleteAt(mine, at));
-    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
-    await expect.poll(() => settling !== null, { timeout: 30_000 }).toBe(true);
-    await settling;
-    expect(putBack).toBe(1);
-    expect(closedWith).toBe('Inside.\n\nx\n');
-    expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('Inside.\n\nx\n');
-  });
-
-  it('puts no copy in once a listener stops the session just before it goes in', async () => {
-    // Only the person's deletion.
-    await inDoubt(true, 'Inside.\n\nx\n');
-  });
-
-  it('sends no copy it never put in once a listener stops the session just before', async () => {
-    const at = 'Inside.\n\n'.length;
-    // Its leaves reach the server, so the other window goes on at once.
-    const { editor, page, hook, mine, theirs } = await foldingOn('Inside.\n\nxx\n', {
-      leaves: true,
-    });
+    } else {
+      mine.onBeforeRemote((senderId) => {
+        if (hook.ran() && senderId === editor.ctx.identity.public.id) act();
+      });
+    }
     hook.arm(async () => {
       deleteAt(mine, at);
       await mine.flush();
     });
-    // As the app learns, just before the fold goes in, that the page moved.
-    mine.onBeforeRemote((senderId) => {
-      if (!hook.ran() || senderId !== editor.ctx.identity.public.id) return;
-      mine.regionIs({ kind: 'owner' });
-    });
     await saveOutside(editor, page, () => 'Inside.\n\nx\n');
-    await expect.poll(() => mine.status().state.kind, { timeout: 30_000 }).toBe('stopped');
-    expect(body(mine)).toBe('Inside.\n\nx\n');
-    // The further join sent only its first, empty update: no window waits
-    // for a Saved notice of a change that never comes.
-    await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
-    const further = hook.sent.filter((one) => one.further).flatMap((one) => one.kinds);
-    expect(further).toEqual(['update']);
-    expect(theirs.status().state).toEqual({ kind: 'live' });
+    await expect.poll(() => mine.status().state.kind, { timeout: 30_000 }).not.toBe('live');
+    expect(acted).toBe(true);
+    expect(putBack).toBe(0);
+    expect(body(mine)).toBe('Inside.\n\n\n');
+    return mine.status().state;
+  }
+
+  it('puts nothing back once access to the page is in doubt as the fold goes in, as before', async () => {
+    expect(await stopsAsItGoesIn('doubt', 'hears')).toEqual({
+      kind: 'stopped',
+      why: 'A change of the share is waiting for its answer',
+      saveOver: null,
+      rejoin: true,
+    });
   });
 
-  it('tells of no Review note for a fold that never went in', async () => {
-    const { owner, editor, page } = await sharedPage(t);
-    await saveOutside(owner, page, () => 'First line.\n\nSecond line.\n');
-    const saves = gate();
-    const hook = atFurtherJoin(owner);
-    const mine = await join(owner, page, { held: saves.open, ctx: hook.ctx });
-    const theirs = await join(editor, page, { held: saves.open });
-    // The session and an outsider change the same paragraph, before a save.
-    setBody(mine, 'First line, from the session.\n\nSecond line.\n');
-    await expect.poll(() => body(theirs)).toBe(body(mine));
-    // As the app learns, just before the fold goes in, that the page moved.
-    let copied = false;
-    hook.arm(() => (copied = true));
-    mine.onBeforeRemote((senderId) => {
-      if (copied && senderId === editor.ctx.identity.public.id) mine.regionIs({ kind: 'owner' });
-    });
-    let noted = false;
-    mine.subscribe(() => (noted ||= mine.status().notes.length > 0));
-    await saveOutside(editor, page, (now) =>
-      now.replace('First line.', 'First line, from outside.'),
-    );
-    saves.release();
-    await expect.poll(() => mine.status().state.kind, { timeout: 30_000 }).toBe('stopped');
-    expect(copied).toBe(true);
-    expect(body(mine)).toBe('First line, from the session.\n\nSecond line.\n');
-    expect(noted).toBe(false);
+  it('puts nothing back once a listener stops the session as it hears the fold, as before', async () => {
+    expect((await stopsAsItGoesIn('region', 'hears')).kind).toBe('stopped');
   });
 
-  it('sends none of a fold once a listener stops the session as it hears what goes back', async () => {
-    const at = 'Inside.\n\n'.length;
-    // Its leaves reach the server, so the other window goes on at once.
-    const { editor, page, hook, mine, theirs } = await foldingOn('Inside.\n\nxx\n', {
-      leaves: true,
-    });
-    let putBack = 0;
-    mine.document.text('body').observe((event, transaction) => {
-      if (transaction.origin === mine.localOrigin) return;
-      for (const op of event.delta) if (typeof op.insert === 'string') putBack += op.insert.length;
-    });
-    const before = (await draftOf(editor.ctx, page)).revisionId;
-    // As the app learns, on hearing what goes back, that the page moved.
-    mine.onChange((local) => {
-      if (!local && putBack > 0) mine.regionIs({ kind: 'owner' });
-    });
-    // The draft it goes on from, as it is when the stop is first heard of.
-    let first: string | null = null;
-    mine.subscribe(() => {
-      if (mine.status().state.kind !== 'live') first ??= mine.status().checked;
-    });
-    hook.arm(() => deleteAt(mine, at));
-    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
-    await expect.poll(() => mine.status().state.kind, { timeout: 30_000 }).toBe('stopped');
-    expect(putBack).toBe(1);
-    // The further join sent only its first, empty update: no window waits
-    // for a Saved notice of a change that never comes.
-    await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
-    const further = hook.sent.filter((one) => one.further).flatMap((one) => one.kinds);
-    expect(further).toEqual(['update']);
-    expect(theirs.status().state).toEqual({ kind: 'live' });
-    // It goes on from the draft before the fold, as when it stops before the
-    // fold goes in, from the first it is heard of: what it saves next meets
-    // the fold's draft as a conflict.
-    expect(first).toBe(before);
-    expect(mine.status().checked).toBe(before);
-    expect((await mine.settle()).base?.revisionId).toBe(before);
+  it('puts nothing back once a listener closes the window as it hears the fold, as before', async () => {
+    expect((await stopsAsItGoesIn('close', 'hears')).kind).toBe('left');
+  });
+
+  it('puts nothing back once a listener stops the session just before the fold goes in', async () => {
+    expect((await stopsAsItGoesIn('region', 'before')).kind).toBe('stopped');
   });
 
   it('puts the fold in and says it is saved before stopping over waiting typing too large to send', async () => {

@@ -1098,41 +1098,15 @@ export class LiveParticipant {
    * the main join sends nothing while it is placed (#1001); not in a run
    * another window took text from meanwhile, as by deleting its line.
    *
-   * Once the copy starts going in, a stop or close asked for meanwhile, as
-   * by a listener, waits until it and what goes back are in (`#closeLater`),
-   * so the document it stops with holds what each meant. Whether the copy
-   * path goes on: not once the session stopped, and then it sends none of
-   * the copy and takes no draft of it as held, as when it stops before
-   * this. `placing` runs just before it goes in, as for the note a fold
-   * shows with it.
+   * Only while the session goes on: once it stopped or closed by the time
+   * the copy is in, or access to the page is in doubt, nothing goes back,
+   * and the copy path goes on as it would without this (#1076).
    */
-  #placeCopy(
-    update: Uint8Array,
-    copied: CopyBase,
-    by: IdentityId,
-    placing: () => void = () => {},
-  ): boolean {
+  #placeCopy(update: Uint8Array, copied: CopyBase, by: IdentityId): void {
     this.#heardBefore(by);
-    // A listener may stop the session, as by checking access again: what it
-    // stops with is what goes on outside it, and the copy path sends nothing.
-    if (!this.#keyed() || this.#status.state.kind !== 'live') return false;
-    this.#placingCopy = true;
-    try {
-      placing();
-      this.document.apply(update, COPY_ORIGIN);
-      this.#putBackSince(update, copied);
-    } finally {
-      this.#placingCopy = false;
-      const later = this.#closeLater;
-      this.#closeLater = null;
-      if (later) this.#close(later);
-    }
-    return this.#keyed();
+    this.document.apply(update, COPY_ORIGIN);
+    if (this.#keyed() && this.#accessDoubt() === null) this.#putBackSince(update, copied);
   }
-
-  // While a copy goes in (`#placeCopy`): the first close asked for meanwhile.
-  #placingCopy = false;
-  #closeLater: ParticipantState | null = null;
 
   // What's too many, put back once a copy's `update` is in (`#placeCopy`).
   #putBackSince(update: Uint8Array, copied: CopyBase): void {
@@ -1157,16 +1131,12 @@ export class LiveParticipant {
       return;
     }
     if (backs.length === 0) return;
-    // Sent only while access holds; once it doesn't (which stops the
-    // session), what goes back goes into the document the session stops
-    // with all the same, unsent.
-    const sending = this.#keyed() && this.#accessHolds();
     // What's put back goes in a message of its own, queued until the copy's
     // is placed, so neither the person's waiting changes nor typing made
     // since ever join it past what one message holds. Waiting changes
     // already too large for one stay as they are, and nothing goes back:
     // the session stops once the copy is placed, as it would without it.
-    if (sending && !this.#sealPending(false)) return;
+    if (!this.#sealPending(false)) return;
     // Those who hear of a change hear of what's put back only once it is
     // sealed: an edit made as they hear would go into its update, as Yjs
     // writes one from the client's clock before it.
@@ -1335,8 +1305,17 @@ export class LiveParticipant {
    * Leaves when they fail.
    */
   #accessHolds(): boolean {
+    const doubt = this.#accessDoubt();
+    if (!doubt) return true;
+    this.#stopSending = true;
+    this.#stop(doubt.message, null, true);
+    return false;
+  }
+
+  // Why `#accessHolds` would fail now, without leaving: null while it holds.
+  #accessDoubt(): CryptoError | null {
     const { region } = this.#opened;
-    if (region.kind !== 'share') return true;
+    if (region.kind !== 'share') return null;
     const { marks } = this.#ports.ctx;
     try {
       if (changePending(marks, region.spaceId, region.shareId)) {
@@ -1348,12 +1327,10 @@ export class LiveParticipant {
         shareId: region.shareId,
         keyVersion: this.#opened.keyVersion ?? 0,
       });
-      return true;
+      return null;
     } catch (error) {
       if (!(error instanceof CryptoError)) throw error;
-      this.#stopSending = true;
-      this.#stop(error.message, null, true);
-      return false;
+      return error;
     }
   }
 
@@ -1745,11 +1722,7 @@ export class LiveParticipant {
     }
     this.#placing = true;
     try {
-      // Stopped as it went in: it is restored all the same.
-      if (!this.#placeCopy(done.update, copied, ctx.identity.public.id)) {
-        void this.#transport.leave(further).catch(() => {});
-        return true;
-      }
+      this.#placeCopy(done.update, copied, ctx.identity.public.id);
       const clock = Y.getState(done.copy.doc.store, clientId);
       await send(done.message);
       this.#drafts.set(result.revisionId, {
@@ -1994,11 +1967,7 @@ export class LiveParticipant {
       // Landed: the change goes into this app's document and out to everyone.
       this.#placing = true;
       try {
-        // Stopped as it went in: as when stopped before this.
-        if (!this.#placeCopy(update, copied, ctx.identity.public.id)) {
-          giveUp();
-          return 'landed';
-        }
+        this.#placeCopy(update, copied, ctx.identity.public.id);
         // Recorded with the change, before sending: a stop while the send is
         // held up settles on this draft, as the document holds it.
         this.#drafts.set(result.revisionId, {
@@ -2556,10 +2525,6 @@ export class LiveParticipant {
   }
 
   #close(state: ParticipantState): void {
-    if (this.#placingCopy) {
-      this.#closeLater ??= state;
-      return;
-    }
     const wasLive = this.#status.state.kind === 'live' || this.#status.state.kind === 'stopped';
     this.#abort.abort();
     for (const timer of [
@@ -3905,23 +3870,16 @@ export class LiveParticipant {
     }
     this.#placing = true;
     try {
-      // Stopped as it went in: as when stopped before this, others fold it
-      // in once this join goes.
-      const placed = this.#placeCopy(update, copied, draft.authorId, () => {
-        this.#folded.add(head);
-        if (folded.parts.length > 0) {
-          this.#notes.set(head, {
-            revision: head,
-            parts: folded.parts,
-            by: draft.authorId,
-            carried: false,
-          });
-        }
-      });
-      if (!placed) {
-        void this.#transport.leave(further).catch(() => {});
-        return;
+      this.#folded.add(head);
+      if (folded.parts.length > 0) {
+        this.#notes.set(head, {
+          revision: head,
+          parts: folded.parts,
+          by: draft.authorId,
+          carried: false,
+        });
       }
+      this.#placeCopy(update, copied, draft.authorId);
       await send(placing, { fold: head });
       const revisionId = saved?.revisionId ?? head;
       this.#drafts.set(revisionId, {
@@ -5024,7 +4982,10 @@ export class LiveParticipant {
     } catch (error) {
       if (error instanceof CryptoError) {
         // Too large for one message: it can't go into the session.
-        if (stop) this.#stop('a change is too large to send', null, false);
+        if (stop) {
+          this.#pending = [];
+          this.#stop('a change is too large to send', null, false);
+        }
         return false;
       }
       throw error;

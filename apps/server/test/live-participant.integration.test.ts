@@ -1220,38 +1220,27 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
     // The second hears the stop, as it is told of it, before the close.
     expect(heard.slice(0, 2)).toEqual(['stopped', 'left']);
   });
-
-  it('claims no file’s change it never put in once a listener stops the session just before', async () => {
-    // The person types A as the file's change is saved. A change of the
-    // page's share starts as the save lands, and a listener checks access
-    // again just before the file's change goes in.
+  it('puts nothing back once access to the page is in doubt as a file’s change goes in, as before', async () => {
+    // A change of the page's share starts as the file's save lands (#1076).
     let typed = false;
     let changing = false;
     const { owner, page, shareId, hook, mine } = await onRun(() => (changing = typed));
     const marks = owner.ctx.marks as { pending?: () => readonly unknown[] };
     marks.pending = () => (changing ? [{ spaceId: page.spaceId, shareId }] : []);
     hook.arm(() => {
-      mine.edit((document) => document.text('body').insert(0, 'A'));
+      mine.edit((document) => document.text('body').delete(0, 1));
       typed = true;
     });
-    mine.onBeforeRemote(() => {
-      if (changing) void mine.recheck();
+    expect(await mine.commitOwn((document) => document.text('body').delete(1, 1))).toBe('landed');
+    expect(mine.status().state).toEqual({
+      kind: 'stopped',
+      why: 'A change of the share is waiting for its answer',
+      saveOver: null,
+      rejoin: true,
     });
-    const before = await draftOf(owner.ctx, page);
-    expect(
-      await mine.commitOwn((document) => {
-        const text = document.text('body');
-        text.insert(text.length - 1, 'B');
-      }),
-    ).toBe('landed');
-    expect(mine.status().state.kind).toBe('stopped');
-    // The draft holds the file's change; this app's document doesn't.
-    expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('xxB\n');
-    expect(body(mine)).toBe('Axx\n');
-    // So what it saves next goes on from the draft before, and meets the
-    // file's draft as a conflict, never saving over it.
-    const settled = await mine.settle();
-    expect(settled.base?.revisionId).toBe(before.revisionId);
+    // What Yjs merged stays, as without the rule (#1001).
+    expect(body(mine)).toBe('\n');
+    expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('x\n');
   });
 });
 
