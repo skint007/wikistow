@@ -2366,8 +2366,6 @@ export class OfflineQueue {
       pageId: entry.id,
       revisionId: attempt.revisionId,
     });
-    // Whether its own request was asked for.
-    let asked = false;
     // Whether it may have landed, as each of its requests' answers says
     // (`requestFailed`): a failure before or between them says nothing.
     let unsure = earlier;
@@ -2378,7 +2376,6 @@ export class OfflineQueue {
     let refusedFiles: unknown = null;
     try {
       if (entry.newPage) {
-        asked = true;
         const { title, markdown, extensions } = attempt.payload;
         await createPage(ctx, {
           spaceId: entry.spaceId,
@@ -2406,7 +2403,6 @@ export class OfflineQueue {
           if (!failureOf(error)) throw error;
           refusedFiles = error;
         }
-        asked = true;
         await saveDraft(ctx, {
           page,
           basedOn: entry.basedOn,
@@ -2422,13 +2418,8 @@ export class OfflineQueue {
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         const failure = failureOf(error);
-        if (entry.newPage) {
-          // Recorded just now, and its own request never went: no try at
-          // all, so the next is recorded from the change as it is then. A
-          // page made offline goes under the IDs it was made with in any case.
-          if (!asked && !earlier) await this.#unrecord(entry.id, attempt.revisionId);
-          return failure ? this.#stop(entry, failure) : 'offline';
-        }
+        // A page made offline goes under the IDs it was made with in any case.
+        if (entry.newPage) return failure ? this.#stop(entry, failure) : 'offline';
         // A draft: its try goes only once known not to have landed
         // (`unsure`), and stopped, it goes in the stop's own write, which
         // touches no other try, as one a window recorded meanwhile.
@@ -2448,7 +2439,8 @@ export class OfflineQueue {
     await this.#landed(entry, attempt);
   }
 
-  // What was recorded as `revisionId` was never sent: it goes, unless recorded again since.
+  // What was recorded as `revisionId` is known not to have landed: it goes,
+  // unless recorded again since.
   async #unrecord(pageId: PageId, revisionId: RevisionId) {
     await this.#store.queueExclusive(async () => {
       const current = await this.#page(pageId);
