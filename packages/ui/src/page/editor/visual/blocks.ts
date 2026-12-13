@@ -1,4 +1,4 @@
-import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
+import { Fragment, Slice, type Mark, type Node } from '@milkdown/kit/prose/model';
 import type { Transaction } from '@milkdown/kit/prose/state';
 import { Mapping, Transform } from '@milkdown/kit/prose/transform';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
@@ -238,11 +238,149 @@ export function replacement(doc: Node, next: Node): readonly Edit[] | null {
   bare.mapping.maps.forEach((map, i) =>
     map.forEach((_from, _to, at) => held.push(bare.mapping.slice(i + 1).map(at, -1))),
   );
-  const edits = within(bare.doc, next, held);
+  const edits = withLinkRuns(bare.doc, next, within(bare.doc, next, held));
   if (edits.length === 0) return null;
   // Back in `doc`, each edit ends before the breaks where it ends at them.
   const back = bare.mapping.invert();
   return edits.map((edit) => moved(edit, (at) => back.map(at, -1)));
+}
+
+/**
+ * Where links side by side in `doc`, the same but for their ids, meet
+ * (`meetings`), and where each link starts and ends, told by its id
+ * (`links`), in order, in one pass. Without ids, as `differing` compares,
+ * those side by side are one.
+ */
+function linksOf(doc: Node): { meetings: number[]; links: [number, number][] } {
+  const type = doc.type.schema.marks['link'];
+  const [meetings, links]: [number[], [number, number][]] = [[], []];
+  if (!type) return { meetings, links };
+  const bare = (mark: Mark) => type.create({ ...mark.attrs, id: null });
+  doc.descendants((node, pos) => {
+    if (!node.inlineContent) return true;
+    let before: Mark | undefined;
+    node.forEach((child, offset) => {
+      const at = pos + 1 + offset;
+      const link = type.isInSet(child.marks);
+      const same = !!link && !!before && before.attrs['id'] === link.attrs['id'];
+      if (link && before && !same && bare(before).eq(bare(link))) meetings.push(at);
+      const last = links.at(-1);
+      if (same && last) last[1] = at + child.nodeSize;
+      else if (link) links.push([at, at + child.nodeSize]);
+      before = link;
+    });
+    return false;
+  });
+  return { meetings, links };
+}
+
+// Where the links at `at` start and end, of `links` (`linksOf`): the one
+// running across it, or the two meeting there, or the one ending or
+// starting there; `at` if none is.
+function linksAt(links: readonly [number, number][], at: number): [number, number] {
+  const i = lastAtOrBefore(links, at, ([from]) => from);
+  const [link, before] = [links[i], links[i - 1]];
+  if (!link || link[1] < at) return [at, at];
+  if (link[0] < at) return [link[0], link[1]];
+  // Starting at it: and one ending there, just before.
+  return [before && before[1] === at ? before[0] : at, link[1]];
+}
+
+// The last of `sorted` at or before `at`, by `key`, as an index; -1 if none is.
+function lastAtOrBefore<T>(sorted: readonly T[], at: number, key: (item: T) => number): number {
+  let [lo, hi] = [0, sorted.length];
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (key(sorted[mid] as T) <= at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo - 1;
+}
+
+/**
+ * `edits`, which make `doc` show as `next`, found without links' ids, and
+ * where links side by side, the same but for their ids, meet in one and
+ * not the other, outside them, the links that meet or run across there,
+ * in either, taken in too, each told by its id: as an edit of their own,
+ * or joined to the edits they reach (#1066). Without ids,
+ * `[ABC](a)[ABC](a)` and a link `ABCABC` typed on in one are the same, and
+ * the editor would keep one link where the page has two. As they are
+ * where no such links are side by side, or where that would make more
+ * edits, or parts, than places are mapped through quickly (`EDITS_MAX`).
+ */
+function withLinkRuns(doc: Node, next: Node, edits: readonly Edit[]): readonly Edit[] {
+  const [ours, theirs] = [linksOf(doc), linksOf(next)];
+  if (ours.meetings.length === 0 && theirs.meetings.length === 0) return edits;
+  // Each edit's place in `next`, and how much longer it's made all before it, with it.
+  const placed: { from: number; to: number; shift: number }[] = [];
+  let shift = 0;
+  for (const edit of edits) {
+    const from = edit.from + shift;
+    shift += edit.slice.size - (edit.to - edit.from);
+    placed.push({ from, to: from + edit.slice.size, shift });
+  }
+  // The last edit starting at or before a place, in `doc` or in `next`.
+  const editAt = (at: number) => lastAtOrBefore(edits, at, (edit) => edit.from);
+  const placedAt = (at: number) => lastAtOrBefore(placed, at, (edit) => edit.from);
+  const inEdit = (at: number) => (edits[editAt(at)]?.to ?? -1) >= at;
+  const inPlaced = (at: number) => (placed[placedAt(at)]?.to ?? -1) >= at;
+  // A place outside them, from one to the other.
+  const toNext = (at: number) => at + (placed[editAt(at)]?.shift ?? 0);
+  const toDoc = (at: number) => at - (placed[placedAt(at)]?.shift ?? 0);
+  const ourMeetings = new Set(ours.meetings.filter((at) => !inEdit(at)).map(toNext));
+  const theirMeetings = new Set(theirs.meetings.filter((at) => !inPlaced(at)));
+  const differ = [
+    ...[...ourMeetings].filter((at) => !theirMeetings.has(at)),
+    ...[...theirMeetings].filter((at) => !ourMeetings.has(at)),
+  ];
+  if (differ.length === 0) return edits;
+  // A place in `next` in `doc`: inside an edit, its start or end.
+  const back = (at: number, end: boolean) => {
+    const i = placedAt(at);
+    const [edit, place] = [edits[i], placed[i]];
+    if (edit && place && place.to >= at) return end ? edit.to : edit.from;
+    return toDoc(at);
+  };
+  const spans = differ.map((at): [number, number] => {
+    const [from, to] = linksAt(ours.links, toDoc(at));
+    const [fromB, toB] = linksAt(theirs.links, at);
+    return [Math.min(from, back(fromB, false)), Math.max(to, back(toB, true))];
+  });
+  // Joined to each other, and to the edits they reach or touch, in order.
+  const items = [
+    ...edits.map((edit) => ({ from: edit.from, to: edit.to, edit })),
+    ...spans.map(([from, to]) => ({ from, to, edit: undefined })),
+  ].sort((a, b) => a.from - b.from || a.to - b.to);
+  const joined: { from: number; to: number; edits: Edit[]; spans: number }[] = [];
+  for (const { from, to, edit } of items) {
+    const last = joined.at(-1);
+    const group = last && from <= last.to ? last : undefined;
+    if (!group) joined.push({ from, to, edits: edit ? [edit] : [], spans: edit ? 0 : 1 });
+    else {
+      group.to = Math.max(group.to, to);
+      if (edit) group.edits.push(edit);
+      else group.spans++;
+    }
+  }
+  // As many to map places through as `within` keeps to, parts and all; past that, as they were.
+  const count = joined.reduce(
+    (sum, group) =>
+      sum +
+      (group.spans > 0 ? 1 : group.edits.reduce((n, edit) => n + (edit.parts?.length ?? 1), 0)),
+    0,
+  );
+  if (count > EDITS_MAX) return edits;
+  // A place in `doc` outside the edits, or at one's start or end, in `next`:
+  // after all that ends before it, or with what starts at or before it.
+  const nextFrom = (at: number) =>
+    at + (placed[lastAtOrBefore(edits, at - 1, (edit) => edit.to)]?.shift ?? 0);
+  const nextTo = (at: number) => at + (placed[editAt(at)]?.shift ?? 0);
+  return joined.flatMap(({ from, to, edits: kept, spans: count }) => {
+    if (count === 0) return kept;
+    const slice = inPlace(doc, next, [from, to], [nextFrom(from), nextTo(to)]);
+    // Links it can't keep as they are: the edits as they were.
+    return slice ? [{ from, to, slice }] : kept;
+  });
 }
 
 // The edits that make `doc` `next`, as `replacement` says: one, if it's
