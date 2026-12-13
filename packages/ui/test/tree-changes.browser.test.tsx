@@ -6,18 +6,24 @@ import { afterEach, expect, it, vi } from 'vite-plus/test';
 
 // The server's tree changes (`useTreeChanges`): a change saved on another
 // device reaches what this one shows, a query table included (#408), through
-// `contentChanged`, which tells the search index (`content-changed.test.ts`).
+// `contentChanged`, which tells the search index (`content-changed.test.ts`),
+// and a stream refused for want of a session re-checks who is signed in.
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const heard = vi.hoisted(() => ({
   onChange: null as null | ((spaceIds: string[]) => void),
+  fetch: null as null | ((url: string, init: RequestInit) => Promise<Response>),
 }));
 
 vi.mock('@wikistow/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@wikistow/client')>()),
-  watchTreeChanges: (options: { onChange: (spaceIds: string[]) => void }) => {
+  watchTreeChanges: (options: {
+    onChange: (spaceIds: string[]) => void;
+    fetch: (url: string, init: RequestInit) => Promise<Response>;
+  }) => {
     heard.onChange = options.onChange;
+    heard.fetch = options.fetch;
     return new Promise(() => {});
   },
 }));
@@ -31,15 +37,18 @@ vi.mock(import('../src/data/keeper.ts'), async (actual) => ({
 
 const { contentChanged } = await import('../src/data/content-changed.ts');
 const { useTreeChanges } = await import('../src/data/tree-changes.ts');
+const { meQuery } = await import('../src/api.ts');
 
 const unmounts: (() => void)[] = [];
 afterEach(() => {
   for (const unmount of unmounts.splice(0)) unmount();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+  heard.onChange = null;
+  heard.fetch = null;
 });
 
-it('tells what changed in each space the server names', async () => {
-  const ctx = {} as ClientContext;
-  const queryClient = new QueryClient();
+async function listening(ctx: ClientContext, queryClient: QueryClient) {
   function Listening() {
     useTreeChanges(ctx);
     return null;
@@ -58,8 +67,91 @@ it('tells what changed in each space the server names', async () => {
     act(() => root.unmount());
     container.remove();
   });
+}
+
+it('tells what changed in each space the server names', async () => {
+  const ctx = {} as ClientContext;
+  const queryClient = new QueryClient();
+  await listening(ctx, queryClient);
   await expect.poll(() => heard.onChange).not.toBeNull();
   const home = SpaceId.parse('home');
   act(() => heard.onChange!([home]));
   expect(contentChanged).toHaveBeenCalledWith(queryClient, ctx, [{ spaceId: home }]);
+});
+
+// The server ends a stream whose session was revoked on another device
+// (#1029); the next try is refused, and the tab asks who is signed in, but
+// not for a refusal that isn't WikiStow's, as a proxy's.
+it('asks again who is signed in when WikiStow refuses the stream for want of a session', async () => {
+  const queryClient = new QueryClient();
+  await listening({} as ClientContext, queryClient);
+  await expect.poll(() => heard.fetch).not.toBeNull();
+  const answering = (response: () => Response) =>
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => response()),
+    );
+  const refusal = (status: number, code: string) => () =>
+    Response.json({ error: { code, message: 'Refused' } }, { status });
+  // Whether the stream's answer had the account checked again: from a
+  // fresh account each time, so one check doesn't hide the next.
+  const checks = async (response: () => Response) => {
+    queryClient.setQueryData(meQuery.queryKey, null);
+    answering(response);
+    const answer = await heard.fetch!('/api/me/tree-changes', {});
+    // The body is still the caller's to read.
+    await answer.text();
+    return queryClient.getQueryState(meQuery.queryKey)?.isInvalidated;
+  };
+
+  expect(await checks(refusal(401, 'unauthenticated'))).toBe(true);
+  expect(await checks(refusal(403, 'account-suspended'))).toBe(true);
+  expect(await checks(() => new Response('<h1>Sign in to the proxy</h1>', { status: 401 }))).toBe(
+    false,
+  );
+  expect(await checks(refusal(500, 'internal'))).toBe(false);
+  expect(await checks(refusal(403, 'forbidden'))).toBe(false);
+  // A code with a status WikiStow never sends it with isn't WikiStow's.
+  expect(await checks(refusal(403, 'unauthenticated'))).toBe(false);
+  expect(await checks(refusal(401, 'account-suspended'))).toBe(false);
+  // Nor is a refusal larger than any of WikiStow's.
+  const padded = () =>
+    Response.json(
+      { error: { code: 'unauthenticated', message: 'x'.repeat(70_000) } },
+      { status: 401 },
+    );
+  expect(await checks(padded)).toBe(false);
+});
+
+// A refusal whose body stops coming, as a stalled proxy's, is given up, so
+// the stream is tried again rather than waiting on it for ever.
+it('gives up reading a refusal that stalls, and leaves the session be', async () => {
+  const queryClient = new QueryClient();
+  await listening({} as ClientContext, queryClient);
+  await expect.poll(() => heard.fetch).not.toBeNull();
+  // The read's deadline only.
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  queryClient.setQueryData(meQuery.queryKey, null);
+  let cancelled = false;
+  const stalled = new ReadableStream<Uint8Array>({
+    start: (controller) => controller.enqueue(new TextEncoder().encode('{"error":')),
+    cancel: () => {
+      cancelled = true;
+    },
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(
+      async () =>
+        new Response(stalled, { status: 401, headers: { 'content-type': 'application/json' } }),
+    ),
+  );
+  const answer = heard.fetch!('/api/me/tree-changes', {});
+  await vi.advanceTimersByTimeAsync(5_000);
+  const response = await answer;
+  expect(response.status).toBe(401);
+  expect(queryClient.getQueryState(meQuery.queryKey)?.isInvalidated).toBe(false);
+  // The caller's cancel, as `watchStream` makes, ends the request.
+  await response.body?.cancel();
+  expect(cancelled).toBe(true);
 });
