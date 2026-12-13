@@ -1420,13 +1420,11 @@ export class OfflineQueue {
    */
   async reclaim(now = Date.now()): Promise<number> {
     return this.#store.queueExclusive(async () => {
+      // With an entry that can't be read, which may name any file, nothing goes.
+      const files = await this.#namedFiles();
+      if (!files) return 0;
+      const named = new Set([...files].map((blobHash) => this.#blobName(blobHash)));
       const names = (await this.#store.queue.list()).map((item) => item.name);
-      const named = new Set<string>();
-      for (const name of names.filter((n) => n.startsWith(ENTRY))) {
-        const entry = await this.#read(name);
-        if (!entry) return 0;
-        for (const blobHash of filesOf(entry)) named.add(this.#blobName(blobHash));
-      }
       const loose = names.filter((name) => name.startsWith(BLOB) && !named.has(name));
       const marksName = LOOSE + this.#sealer.name('queued loose files');
       const sealed = names.includes(marksName)
