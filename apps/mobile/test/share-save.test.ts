@@ -1,0 +1,243 @@
+// Saving a share (#1046) over the client's own page writer and a queue in
+// memory, against a fake server that, as one older than the hash check
+// (#1048), refuses any upload past its limit, bytes it has too.
+import {
+  checkPayloadSize,
+  createPageWriter,
+  generateIdentity,
+  hash,
+  IdentityId,
+  InstallationId,
+  keptOperations,
+  memoryKeptStore,
+  newId,
+  newPayload,
+  OWNER_REGION,
+  type AttachmentRef,
+  type ClientContext,
+  type ServerWrites,
+} from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
+import { PageId, RevisionId, SpaceId } from '@wikistow/contracts';
+import { describe, expect, it } from 'vite-plus/test';
+import type { PagesLibrary } from '../src/pages.ts';
+import { saveShare, type ShareSaving } from '../src/share-save.ts';
+import type { HeldShare } from '../src/shares-in.ts';
+
+const WEEK = 7 * 24 * 60 * 60 * 1000;
+const noAnswer = () => new ApiError(0, 'network', 'No answer');
+
+/** A server without the hash check: what it was sent, and its upload limit. */
+function olderServer() {
+  const state = {
+    online: true,
+    /** Uploads at most this many bytes, those it has already too. */
+    limit: Infinity,
+    staged: new Set<string>(),
+    saved: [] as AttachmentRef[][],
+    uploads: 0,
+    /** After each upload it took. */
+    uploaded: () => {},
+  };
+  const uploadBlob = async (_page: unknown, blob: Uint8Array) => {
+    if (!state.online) throw noAnswer();
+    state.uploads += 1;
+    if (blob.length > state.limit) throw new ApiError(413, 'payload-too-large', 'Too large');
+    state.staged.add(hash(blob));
+    state.uploaded();
+  };
+  const saveDraft: ServerWrites['saveDraft'] = async ({ revisionId, payload }) => {
+    if (!state.online) throw noAnswer();
+    if (payload.attachments.some((ref) => !state.staged.has(ref.blobHash))) {
+      throw new ApiError(422, 'missing-blob', 'An attachment was not uploaded for this page');
+    }
+    state.saved.push(payload.attachments);
+    return {
+      revisionId: revisionId ?? newId(RevisionId),
+      repaired: false,
+      region: OWNER_REGION,
+      payload,
+      inUse: payload,
+      renamed: [],
+      linksKept: false,
+    };
+  };
+  const server: ServerWrites = {
+    createPage: async ({ pageId }) => {
+      if (!state.online) throw noAnswer();
+      return pageId;
+    },
+    createFolder: async () => {},
+    saveDraft,
+    uploadAttachment: async () => {
+      throw new Error('The share attaches through the queue');
+    },
+    uploadBlob,
+    updateMetadata: async () => {},
+    deleteNode: async () => {},
+  };
+  return { state, server };
+}
+
+/** A phone's session over `store`: opened again after a lock, as the app does. */
+async function phone() {
+  const identity = generateIdentity({ id: newId(IdentityId), kind: 'human' });
+  const installationId = newId(InstallationId);
+  const store = memoryKeptStore();
+  const { state, server } = olderServer();
+  const open = () => keptOperations.KeptContent.open(store, { identity, installationId });
+  let kept = await open();
+  let held = true;
+  const library = {
+    pageWriter: (ctx: ClientContext, isOnline: () => boolean) =>
+      createPageWriter({ queue: ctx.keptContent?.queue ?? null, server, isOnline }),
+    editing: { checkPayloadSize, maxAttachments: 20 } as unknown as PagesLibrary['editing'],
+    newPayload,
+    uploadHeld: (_ctx: ClientContext, page: unknown, blob: Uint8Array) =>
+      server.uploadBlob(page as never, blob),
+    saveDraft: ((_ctx: ClientContext, input: Parameters<ServerWrites['saveDraft']>[0]) =>
+      server.saveDraft(input)) as unknown as PagesLibrary['saveDraft'],
+  };
+  const saving = (): ShareSaving => ({
+    ctx: { keptContent: kept } as unknown as ClientContext,
+    library,
+    online: () => state.online,
+    read: async (path) => new TextEncoder().encode(path.repeat(path.startsWith('big') ? 50 : 1)),
+    stillHeld: () => held,
+  });
+  return {
+    state,
+    saving,
+    queue: () => kept.queue,
+    /** Locked and opened again: a new session, whose queue knows nothing uploaded. */
+    async lock() {
+      kept.close();
+      kept = await open();
+    },
+    signedOut() {
+      held = false;
+    },
+  };
+}
+
+/** A share of files, by their copies' paths. */
+const shareOf = (...paths: string[]): HeldShare => ({
+  shared: {
+    text: 'Seeds',
+    subject: null,
+    files: paths.map((path) => ({ path, name: `${path}.txt`, mediaType: 'text/plain', size: 1 })),
+    refused: 0,
+  },
+  progress: {
+    ids: {
+      pageId: newId(PageId),
+      revisionId: newId(RevisionId),
+      filesRevisionId: newId(RevisionId),
+    },
+    sent: false,
+    target: null,
+    made: false,
+    attached: new Map(),
+    uploaded: new Map(),
+    leftOut: new Set(),
+    filesSent: false,
+    refusal: null,
+    saved: false,
+    dropped: false,
+    running: null,
+    release: null,
+  },
+});
+
+const place = { spaceId: newId(SpaceId), folderId: null, path: ['Home'] };
+
+/**
+ * A share whose first file went up online, and whose second was kept on
+ * the phone only, as the connection went; then the sheet went, as with a
+ * lock, before the draft with them was saved. The server then lowers its
+ * limit below both, so it refuses either sent again.
+ */
+async function halfOnline(device: Awaited<ReturnType<typeof phone>>) {
+  const share = shareOf('big-a', 'big-b');
+  device.state.uploaded = () => {
+    device.state.online = false;
+  };
+  const first = await saveShare(
+    device.saving(),
+    share,
+    place,
+    'Seeds',
+    () => share.progress.attached.size === 2,
+  );
+  expect(first).toEqual({ kind: 'gone' });
+  device.state.uploaded = () => {};
+  device.state.online = true;
+  device.state.limit = 10;
+  const [a, b] = ['big-a', 'big-b'].map((path) => share.progress.attached.get(path)!);
+  return { share, a: a!, b: b! };
+}
+
+describe('saving a share', () => {
+  it('leaves out only the file the server lacks, after a refusal with the draft', async () => {
+    const device = await phone();
+    const { share, a, b } = await halfOnline(device);
+
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+
+    expect(outcome).toMatchObject({ kind: 'saved', leftOut: true });
+    // The one it took online stays, though it'd refuse it now: only those
+    // the phone alone has were checked.
+    expect(device.state.saved.at(-1)?.map((ref) => ref.blobHash)).toEqual([a.blobHash]);
+    expect(share.progress.leftOut).toEqual(new Set(['big-b']));
+    expect(await device.queue().held([b])).toEqual([]);
+  });
+
+  it('still knows after a lock which file the server took at attach (#1071)', async () => {
+    const device = await phone();
+    const { share, a } = await halfOnline(device);
+    await device.lock();
+    // The new session's queue no longer knows it uploaded the first.
+    expect(await device.queue().notUploaded([a])).toHaveLength(1);
+
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+
+    expect(outcome).toMatchObject({ kind: 'saved', leftOut: true });
+    expect(device.state.saved.at(-1)?.map((ref) => ref.blobHash)).toEqual([a.blobHash]);
+    expect(share.progress.leftOut).toEqual(new Set(['big-b']));
+  });
+
+  it('notes only what the server took, not what waits on the phone', async () => {
+    const device = await phone();
+    const { share, a, b } = await halfOnline(device);
+    expect([...share.progress.uploaded.keys()]).toEqual([a.blobHash]);
+    expect(share.progress.uploaded.has(b.blobHash)).toBe(false);
+  });
+
+  it('holds its files across sessions only while it is the share held', async () => {
+    for (const held of [true, false]) {
+      const device = await phone();
+      // Signed out while the file goes up: the share is let go of meanwhile.
+      if (!held) device.state.uploaded = () => device.signedOut();
+      const share = shareOf('a');
+      // The sheet goes once the file is attached, before a draft names it,
+      // as with a lock: only a hold keeps the file from reclaim, in the
+      // session opened after.
+      const outcome = await saveShare(
+        device.saving(),
+        share,
+        place,
+        'Seeds',
+        () => share.progress.attached.size === 1,
+      );
+      expect(outcome).toEqual({ kind: 'gone' });
+      const ref = share.progress.attached.get('a')!;
+      await device.lock();
+      const now = Date.now();
+      await device.queue().reclaim(now);
+      await device.queue().reclaim(now + WEEK + 1);
+      expect(await device.queue().held([ref])).toHaveLength(held ? 1 : 0);
+      expect(share.progress.release === null).toBe(!held);
+      share.progress.release?.();
+    }
+  });
+});

@@ -1,5 +1,3 @@
-import type { AttachmentRef } from '@wikistow/client';
-import { ApiError } from '@wikistow/client/api';
 import type { FolderId, SpaceId } from '@wikistow/contracts';
 import { File } from 'expo-file-system';
 import { useEffect, useRef, useState } from 'react';
@@ -16,7 +14,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isolated, openedName, shown } from '../pages';
-import { sharedMarkdown, sharePlaces, sharedTitle, type SharePlace } from '../share';
+import { sharePlaces, sharedTitle, type SharePlace } from '../share';
+import { saveShare, signedOutError, type Outcome } from '../share-save';
 import { heldShare, type HeldShare } from '../shares-in';
 import { noWord } from '../connection';
 import { colors, space } from '../theme';
@@ -24,22 +23,6 @@ import { filled, type Words } from '../words';
 import { Button } from './parts';
 import { live, type PagesTools } from './PagesTab';
 import { homeSpace } from './WaitingChanges';
-
-const signedOutError = (error: unknown) =>
-  error instanceof ApiError && error.code === 'unauthenticated';
-
-/** A refusal that says the request did nothing: a 4xx, not an answer lost or a 5xx. */
-const refused = (error: unknown) =>
-  error instanceof ApiError && error.status >= 400 && error.status < 500;
-
-/**
- * The server's word that this file can't go in: too large, or of a kind it
- * won't take. Not a full account (`storage-full`), which room made fixes.
- */
-const fileRefused = (error: unknown) =>
-  error instanceof ApiError &&
-  // A proxy's own 413, with a page of its own for an answer, counts too.
-  ((error.status === 413 && error.code !== 'storage-full') || error.code === 'unsupported-image');
 
 const placeKey = (place: { spaceId: string; folderId: string | null }) =>
   `${place.spaceId}/${place.folderId ?? ''}`;
@@ -117,236 +100,6 @@ async function loadPlaces(
     }),
   );
   return { places: lists.flat(), home };
-}
-
-type Outcome =
-  | { kind: 'saved'; pageId: string; waiting: boolean; leftOut: boolean }
-  /** None of its files went in, and it has no text: its page stays, empty. */
-  | { kind: 'empty' }
-  | { kind: 'tooLong' }
-  | { kind: 'failed' }
-  | { kind: 'signedOut' }
-  | { kind: 'gone' };
-
-/**
- * Saves `share` in `place` as the web's clipper saves a clip: the page with
- * its text first (`newPageDraft`), then each file attached, then the draft
- * again with their links, through the page writer, so offline it waits in
- * this phone's queue. Goes on from where an earlier try stopped (its
- * `progress`): the page is made under the IDs chosen first, so one whose
- * answer was lost is found, not made twice, and where it went stays. A
- * file the server refuses, or past a version's files, is left out; any
- * other failure stops, to be tried again. Nothing is put in the trash: a
- * page made stays, as the clipper's does, and the person is told.
- */
-async function saveShare(
-  tools: PagesTools,
-  share: HeldShare,
-  place: SharePlace,
-  title: string,
-  gone: () => boolean,
-  /** Tried again once already, after a file was refused with the draft. */
-  again = false,
-): Promise<Outcome> {
-  const { ctx, library } = tools;
-  const { shared, progress } = share;
-  const writer = library.pageWriter(ctx, () => live(tools));
-  const failure = (error: unknown): Outcome =>
-    signedOutError(error) ? { kind: 'signedOut' } : { kind: 'failed' };
-  const target = progress.target ?? { spaceId: place.spaceId, folderId: place.folderId, title };
-  if (!progress.made) {
-    // Too long for a page is said before anything is made or queued.
-    try {
-      library.editing.checkPayloadSize(
-        library.newPayload({ title: target.title, markdown: sharedMarkdown(shared.text, []) }),
-      );
-    } catch {
-      return { kind: 'tooLong' };
-    }
-    const sentBefore = progress.sent;
-    progress.target = target;
-    progress.sent = true;
-    try {
-      await writer.newPageDraft({
-        spaceId: target.spaceId,
-        parentId: target.folderId,
-        title: target.title,
-        markdown: sharedMarkdown(shared.text, []),
-        ids: { ...progress.ids, sent: sentBefore },
-      });
-    } catch (error) {
-      // Made by an earlier try whose answer was lost: it's there.
-      const made = sentBefore && error instanceof ApiError && error.code === 'duplicate';
-      if (!made) {
-        // Refused, so not made: another place may be chosen.
-        if (refused(error) && !sentBefore) {
-          progress.sent = false;
-          progress.target = null;
-        }
-        return failure(error);
-      }
-    }
-    progress.made = true;
-  }
-  const page = { spaceId: target.spaceId, pageId: progress.ids.pageId };
-  for (const file of shared.files) {
-    if (gone()) return { kind: 'gone' };
-    if (progress.attached.has(file.path) || progress.leftOut.has(file.path)) continue;
-    if (progress.attached.size >= library.editing.maxAttachments) {
-      progress.leftOut.add(file.path);
-      continue;
-    }
-    let bytes: Uint8Array;
-    try {
-      bytes = await new File(`file://${file.path}`).bytes();
-    } catch {
-      progress.leftOut.add(file.path);
-      continue;
-    }
-    try {
-      // As the editor and the clipper attach: online, to the server at
-      // once, which says then if it won't take this one, and held in this
-      // phone's queue too until the draft naming it lands; offline, held
-      // there only.
-      const ref = await writer.attach(page, { name: file.name, mediaType: file.mediaType, bytes });
-      progress.attached.set(file.path, ref);
-      // Held across locks, as this share is, until it's let go of (`letGo`),
-      // unless that happened as it was attached, as when signed out.
-      const queue = ctx.keptContent?.queue;
-      if (queue && heldShare() === share) {
-        queue.hold(progress, [ref]);
-        progress.release = () => queue.release(progress);
-      }
-    } catch (error) {
-      // Refused for good, as one too large: the rest go on without it. Any
-      // other failure, as a time-out or too many requests, is tried again.
-      if (fileRefused(error)) {
-        progress.leftOut.add(file.path);
-        continue;
-      }
-      return failure(error);
-    }
-  }
-  if (gone()) return { kind: 'gone' };
-  const refs = shared.files.flatMap((file): AttachmentRef[] => {
-    const ref = progress.attached.get(file.path);
-    return ref ? [ref] : [];
-  });
-  if (!shared.text?.trim() && refs.length === 0) return { kind: 'empty' };
-  if (refs.length > 0 && !progress.saved) {
-    const payload = {
-      ...library.newPayload({
-        title: target.title,
-        markdown: sharedMarkdown(shared.text, refs),
-      }),
-      attachments: refs,
-    };
-    try {
-      library.editing.checkPayloadSize(payload);
-    } catch {
-      return { kind: 'tooLong' };
-    }
-    if (!live(tools)) {
-      // Offline, a file the queue doesn't hold, as one attached in an
-      // earlier session that kept nothing on this phone, waits to be online:
-      // each attached since is held there, those uploaded online too (#1048).
-      // An earlier try whose answer was lost goes as sent under its ID (#1049).
-      const held = (await ctx.keptContent?.queue.held(refs)) ?? [];
-      if (held.length < refs.length) return { kind: 'failed' };
-    }
-    // A file refused with the draft, not yet put down to one: each file
-    // held here goes up again alone, as held, sealed already, to the
-    // server only, so the one it refuses is left out and let go of, and
-    // the rest stay as they are. Online only, and finished before the
-    // draft is tried again, so a refused file never waits in the queue.
-    if (progress.refusal !== null && !live(tools)) return { kind: 'failed' };
-    if (progress.refusal === 'check') {
-      const queue = ctx.keptContent?.queue;
-      let found = false;
-      // Not those uploaded from here just now, which the server took then,
-      // and which a server that takes no hash may refuse again (#1048).
-      for (const ref of (await queue?.notUploaded(refs)) ?? []) {
-        // One that can't be read can't be checked, nor sent: tried again.
-        const blob = await queue?.blob(ref.blobHash).catch(() => null);
-        if (!blob) return { kind: 'failed' };
-        try {
-          await library.uploadHeld(ctx, page, blob);
-        } catch (error) {
-          if (!fileRefused(error)) return failure(error);
-          found = true;
-          for (const file of shared.files) {
-            if (progress.attached.get(file.path)?.blobHash !== ref.blobHash) continue;
-            progress.attached.delete(file.path);
-            progress.leftOut.add(file.path);
-          }
-          void queue?.sent([ref]).catch(() => {});
-        }
-      }
-      progress.refusal = found ? null : 'online';
-      // Saved again without the one refused.
-      if (found) return saveShare(tools, share, place, title, gone, again);
-    }
-    const filesBefore = progress.filesSent;
-    progress.filesSent = true;
-    try {
-      const drafts = writer.draft(page, { seen: null });
-      const waitingHead = await drafts.waitingHead();
-      if (progress.refusal === 'online') {
-        // Refused for a file none of those held was found to be alone: to
-        // the server only, never into the queue, where it would be refused
-        // again once the share is gone. Its files go up first, as held;
-        // with no answer, it's tried again.
-        if (waitingHead) return { kind: 'failed' };
-        const queue = ctx.keptContent?.queue;
-        for (const ref of (await queue?.notUploaded(refs)) ?? []) {
-          const blob = await queue?.blob(ref.blobHash).catch(() => null);
-          if (!blob) return { kind: 'failed' };
-          await library.uploadHeld(ctx, page, blob);
-        }
-        await library.saveDraft(ctx, {
-          page,
-          basedOn: progress.ids.revisionId,
-          payload,
-          revisionId: progress.ids.filesRevisionId,
-        });
-        void queue?.sent(refs).catch(() => {});
-      } else {
-        // Under the ID chosen once: sent again after an answer was lost, it
-        // is found landed (`duplicate`) rather than refused as stale, from
-        // the queue too, where it waits as sent under it (#1049).
-        await drafts.save({
-          basedOn: waitingHead ?? progress.ids.revisionId,
-          payload,
-          revisionId: progress.ids.filesRevisionId,
-          sent: filesBefore,
-        });
-      }
-    } catch (error) {
-      if (!(error instanceof ApiError && error.code === 'duplicate')) {
-        // Refused, so this try didn't land; one before it still may have.
-        if (refused(error) && !filesBefore) progress.filesSent = false;
-        // A file refused with the draft: found before it's tried again.
-        if (fileRefused(error)) {
-          progress.refusal = 'check';
-          if (!again) return saveShare(tools, share, place, title, gone, true);
-        }
-        return failure(error);
-      }
-      // Landed by an earlier try: its files held here go, as after any save that lands.
-      void ctx.keptContent?.queue.sent(refs).catch(() => {});
-    }
-    progress.refusal = null;
-    progress.saved = true;
-  }
-  // Anything of it still in this phone's queue: not on the server yet, so
-  // nothing to open there.
-  const queued = await ctx.keptContent?.queue.entryNow(page.pageId).catch(() => null);
-  return {
-    kind: 'saved',
-    pageId: page.pageId,
-    waiting: Boolean(queued),
-    leftOut: shared.refused > 0 || progress.leftOut.size > 0,
-  };
 }
 
 type Said = { title: string; notes: string[]; open: { spaceId: SpaceId; pageId: string } | null };
@@ -489,7 +242,19 @@ export function ShareSheet({
       setProblem(null);
       const pageTitle = (progress.target?.title ?? title.trim()) || words.pages.untitled;
       const outcome = await inTurn(() =>
-        saveShare(tools, share, place, pageTitle, () => gone.current),
+        saveShare(
+          {
+            ctx: tools.ctx,
+            library: tools.library,
+            online: () => live(tools),
+            read: (path) => new File(`file://${path}`).bytes(),
+            stillHeld: () => heldShare() === share,
+          },
+          share,
+          place,
+          pageTitle,
+          () => gone.current,
+        ),
       ).catch((): Outcome => ({ kind: 'failed' }));
       if (gone.current || outcome === 'gone' || outcome.kind === 'gone') return;
       setBusy(false);
