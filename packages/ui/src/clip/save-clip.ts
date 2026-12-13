@@ -111,7 +111,7 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
   }
   // A screenshot's page made before a reload or a lock cut it short, with
   // its note and link but not the screenshot: the screenshot
-  // goes in it, if it's still the clip's (`saveOwn`). It isn't put in the
+  // goes in it, if it's still as the clip made it. It isn't put in the
   // trash and made again, which leaves two pages where the person can add
   // pages but not trash them, and none if the new one fails (#681). One
   // in the trash already is made again.
@@ -152,10 +152,7 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
       : failed('no-folder', i18n.t('clip.saved.folderGone'));
   }
 
-  // The day it's clipped, kept with main from before its page is made, so
-  // a page made or finished after a reload keeps it.
-  const clipped = clip.made?.clipped ?? deps.today;
-  const text = await pageText(clip, shot, { ...deps, today: clipped });
+  const text = await pageText(clip, shot, deps);
   if ('outcome' in text) return text;
   const { plan, first, faithful } = text;
 
@@ -173,7 +170,7 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
   if (!making) {
     const { pageId, revisionId } = ids;
     const path = savedTo(place.path);
-    await deps.made?.({ spaceId, pageId, revisionId, path, clipped, making: true }).catch(() => {});
+    await deps.made?.({ spaceId, pageId, revisionId, path, making: true }).catch(() => {});
   }
   let made: { pageId: PageId; revisionId: RevisionId; version: number | null };
   try {
@@ -186,17 +183,12 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
     });
   } catch (error) {
     // Made before the reload, its text in: done, or, without its
-    // screenshot, made only partly, whose screenshot goes in while it's
-    // still as made.
+    // screenshot, made only partly.
     if (making && error instanceof ApiError && error.code === 'duplicate') {
-      const { spaceId: was, pageId, path } = making;
-      const { revisionId } = ids;
+      const { spaceId: was, pageId, revisionId, path } = making;
       const found = { spaceId: was, pageId, path };
-      if (!shot) return saveClip({ ...clip, made: found }, deps);
-      const version = await madeHere(deps.writer, { spaceId: was, pageId }, revisionId);
-      const partly = { ...found, revisionId, version, clipped, partial: true };
-      await deps.made?.(partly).catch(() => {});
-      return saveClip({ ...clip, made: partly }, deps);
+      const partly = { ...found, revisionId, partial: true };
+      return saveClip({ ...clip, made: shot ? partly : found }, deps);
     }
     if (error instanceof PageTooLarge) return failed('too-large', TOO_LONG());
     if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
@@ -210,16 +202,9 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
 
   if (shot) {
     // A screenshot's names its first draft, which a reload adds the screenshot on top of.
-    const partly = {
-      ...madeAs,
-      revisionId: made.revisionId,
-      version: made.version,
-      clipped,
-      partial: true,
-    };
+    const partly = { ...madeAs, revisionId: made.revisionId, partial: true };
     await deps.made?.(partly).catch(() => {});
-    const added = await addShot(own, madeAs.path, shot, title, text, deps, { fresh: true });
-    return added === 'gone' ? failed('failed', SHOT_FAILED_KEPT()) : { ...added, place };
+    return { ...(await addShot(own, madeAs.path, shot, title, text, deps)), place };
   }
   await deps.made?.(madeAs).catch(() => {});
 
@@ -328,33 +313,12 @@ async function saveOwn(
 }
 
 /**
- * The version of the change the clip made its page as on this device,
- * under its first draft `revisionId`, before a reload cut it short, when
- * main hadn't heard it yet: as recorded when it was kept as sent, which
- * nothing typed into it since changes. Null where none waits as made,
- * which leaves a change waiting for it someone else's.
- */
-async function madeHere(
-  writer: PageWriter,
-  page: Own['page'],
-  revisionId: RevisionId,
-): Promise<number | null> {
-  const entry = await writer
-    .draft(page, { seen: null })
-    .entryNow()
-    .catch(() => null);
-  return entry?.newPage?.revisionId === revisionId && entry.sending?.revisionId === revisionId
-    ? entry.sending.version
-    : null;
-}
-
-/**
- * Add the screenshot to the clip's page, made with its note and link:
- * saved, or failed with the page kept as it is, or, unless it was made
- * just now (`fresh`), `'gone'` if it's in the trash, or no longer the
- * person's to change. A page that isn't the clip's any more is left as it
- * is: main still holds it made partly, so a lock that hid the failure
- * meets the same refusal at the unlock, never a page said done.
+ * Add the screenshot to the page the clip made just now, with its note and
+ * link: saved, or failed with the page kept as it is, made partly, which a
+ * reload or a lock finishes (`finishPartly`). A page that isn't the clip's
+ * any more is left as it is: main still holds it made partly, so a lock
+ * that hid the failure meets the same page changed at the unlock, never a
+ * page said done.
  */
 async function addShot(
   own: Own,
@@ -363,8 +327,7 @@ async function addShot(
   title: string,
   text: PageText,
   deps: SaveClipDeps,
-  { fresh }: { fresh: boolean },
-): Promise<Saved | 'gone'> {
+): Promise<Saved> {
   const { spaceId, pageId } = own.page;
   let ref: AttachmentRef;
   try {
@@ -377,7 +340,6 @@ async function addShot(
     // Locked meanwhile, offline: the page, made partly, waits for the
     // unlock to add the screenshot to it (#670, #681).
     if (error instanceof QueueClosed) return failed('failed', SHOT_FAILED());
-    if (!fresh && isGone(error)) return 'gone';
     // Kept with its note and link, made partly, never in the trash (`saveOwn`).
     return error instanceof ApiError && error.status === 413
       ? failed('too-large', i18n.t('clip.saved.shotTooLargeKept'))
@@ -483,8 +445,7 @@ const isGone = (error: unknown) => error instanceof ApiError && error.code === '
 const bodyOf = (markdown: string) => splitFrontmatter(markdown).body;
 
 /**
- * Add the screenshot to its page made partly before a reload or a lock,
- * as `addShot` adds it, if the page is still the clip's (`saveOwn`):
+ * Add the screenshot to its page made partly before a reload or a lock:
  * saved, or failed with the page kept as it is, or `'gone'` if the page
  * is in the trash, or no longer the person's to change.
  */
@@ -495,71 +456,128 @@ async function finishPartly(
   deps: SaveClipDeps,
 ): Promise<Saved | 'gone'> {
   if (!shot) return failed('failed', i18n.t('clip.saved.shotUnreadableKept'));
-  // Its text as made, with the day it was clipped, not today's.
-  const text = await pageText(clip, shot, { ...deps, today: made.clipped ?? deps.today });
+  const text = await pageText(clip, shot, deps);
   if ('outcome' in text) return text;
   const title = clipTitle(clip);
-  const { spaceId, pageId, path, revisionId } = made;
+  const { spaceId, pageId, path } = made;
   const page = { spaceId, pageId };
-  if (!revisionId) return failed('failed', SHOT_FAILED_KEPT());
-  const read = await readPage(page, deps);
-  if (read === 'gone') return 'gone';
-  // Offline, with nothing waiting here: the page may have moved since, into
-  // a folder others can read, which a save waiting on its first draft
-  // would follow once sent. Nothing is added unseen.
-  if (read === 'offline') return failed('failed', OFFLINE());
-  // A change the server refused, which the person sorts out first.
-  if (read === 'refused') return failed('failed', SHOT_FAILED_KEPT());
-  const body = read && read.title === title ? bodyOf(read.markdown) : null;
-  // Saved with the screenshot already, just before a reload: done.
-  if (read && body !== null && read.attachments.some((a) => body === bodyOf(text.shown(a.id)))) {
-    await deps.made?.({ spaceId, pageId, path }).catch(() => {});
-    return {
-      outcome: {
-        ok: true,
-        spaceId,
-        pageId,
-        title,
-        path,
-        images: { saved: 1, skipped: 0 },
-        faithful: text.faithful,
-      },
-      place: null,
-    };
-  }
-  const own: Own = { page, revisionId, version: made.version ?? null };
-  return addShot(own, path, shot, title, text, deps, { fresh: false });
-}
-
-/**
- * The screenshot's page made partly as it is now: the change waiting for
- * it here, or else its draft on the server; `'refused'` for a change
- * waiting here that the server refused; or `'gone'`: in the trash here,
- * or in a folder there, which the server hasn't heard yet, or there, so
- * the clip's folder is looked for again; `'offline'` where nothing waits
- * here and the server can't be heard; or null where it can't be read
- * otherwise. Only read, to tell it done, stopped, gone or unseen: it may
- * stop a write, never let one go, which another window may meet just after.
- */
-async function readPage(
-  page: Own['page'],
-  deps: SaveClipDeps,
-): Promise<PagePayload | 'refused' | 'gone' | 'offline' | null> {
-  if (await deps.trashedHere?.(page).catch(() => false)) return 'gone';
+  const done: Saved = {
+    outcome: {
+      ok: true,
+      spaceId,
+      pageId,
+      title,
+      path,
+      images: { saved: 1, skipped: 0 },
+      faithful: text.faithful,
+    },
+    place: null,
+  };
+  const drafts = deps.writer.draft(page, { seen: null });
+  type Stands = { head: RevisionId; payload: PagePayload };
+  /**
+   * The page as it stands, if it's still the clip's: its change waiting on
+   * this device, read so a save into it since is a conflict (`seen`), or
+   * else its draft on the server; or how that ends it.
+   */
+  const standing = async (): Promise<{ stands: Stands | null } | Saved | 'gone'> => {
+    let stands: Stands | null = null;
+    try {
+      // In the trash here, or in a folder there, which the server hasn't
+      // heard yet: as one gone, so the clip's folder is looked for again.
+      if (await deps.trashedHere?.(page)) return 'gone';
+      const head = await drafts.waitingHead();
+      const entry = await drafts.entryNow();
+      if (entry) {
+        // A change the server refused, which the person sorts out first.
+        if (entry.failure || !head) return failed('failed', SHOT_FAILED_KEPT());
+        // Saved into since it was read, as by another window.
+        if (entry.version !== drafts.seen()) return failed('failed', CHANGED());
+        stands = { head, payload: entry.payload };
+      }
+    } catch {
+      return failed('failed', SHOT_FAILED_KEPT());
+    }
+    if (!stands && deps.current) {
+      try {
+        stands = await deps.current(page);
+      } catch (error) {
+        if (isGone(error)) return 'gone';
+        // Offline, what the server has can't be seen, and its first draft
+        // may be the person's changes, sent from here: nothing is guessed.
+        return failed('failed', noAnswer(error) ? OFFLINE() : SHOT_FAILED_KEPT());
+      }
+    }
+    if (stands) {
+      const { payload } = stands;
+      const body = bodyOf(payload.markdown);
+      // Saved with the screenshot already, just before a reload: done.
+      if (
+        payload.title === title &&
+        payload.attachments.some((a) => body === bodyOf(text.shown(a.id)))
+      ) {
+        await deps.made?.({ spaceId, pageId, path }).catch(() => {});
+        return done;
+      }
+      // Changed since it was made, as the person can while another clip
+      // saves first: theirs, not written over. What else they changed, such
+      // as its properties or cover, is kept below.
+      if (payload.title !== title || body !== bodyOf(text.first))
+        return failed('failed', CHANGED());
+    }
+    return { stands };
+  };
+  // Looked at first, so a page done or changed gets no file it won't show.
+  const before = await standing();
+  if (typeof before === 'string' || 'outcome' in before) return before;
+  let ref: AttachmentRef;
   try {
-    const waiting = await deps.writer.draft(page, { seen: null }).entryNow();
-    if (waiting?.failure) return 'refused';
-    if (waiting) return waiting.payload;
-  } catch {
-    // Unread here: the server's draft is read instead.
-  }
-  if (!deps.current) return null;
-  try {
-    return (await deps.current(page)).payload;
+    ref = await deps.writer.attach(page, {
+      name: `Screenshot.${shot.mediaType === 'image/jpeg' ? 'jpg' : 'png'}`,
+      mediaType: shot.mediaType,
+      bytes: shot.bytes,
+    });
   } catch (error) {
+    // Locked again: it waits for the next unlock, as before.
+    if (error instanceof QueueClosed) return failed('failed', SHOT_FAILED());
     if (isGone(error)) return 'gone';
-    return noAnswer(error) ? 'offline' : null;
+    return error instanceof ApiError && error.status === 413
+      ? failed('too-large', i18n.t('clip.saved.shotTooLargeKept'))
+      : failed('failed', SHOT_FAILED_KEPT());
   }
+  // Not listed after all: what this device kept of it goes (#1048).
+  const unlisted = async <T>(result: T): Promise<T> => {
+    await deps.writer.letGo([ref]).catch(() => {});
+    return result;
+  };
+  // Looked at again once the file is in, as the queue may have sent the
+  // page meanwhile, or been refused it: the save goes on it as it is now.
+  const now = await standing();
+  if (typeof now === 'string' || 'outcome' in now) return unlisted(now);
+  const { stands } = now;
+  // On the page as it stands, keeping all it has but the text, or else,
+  // with no `current`, on the first draft it was made with.
+  const basedOn = stands?.head ?? made.revisionId;
+  if (!basedOn) return unlisted(failed('failed', SHOT_FAILED_KEPT()));
+  const shown = text.shown(ref.id);
+  const payload = stands
+    ? {
+        ...stands.payload,
+        markdown: (splitFrontmatter(stands.payload.markdown).frontmatter ?? '') + bodyOf(shown),
+        attachments: [...stands.payload.attachments, ref],
+      }
+    : { ...newPayload({ title, markdown: shown }), attachments: [ref] };
+  try {
+    // On the page as read, never moved onto a change that landed meanwhile (#1059).
+    await drafts.save({ basedOn, payload, asBased: true });
+  } catch (error) {
+    if (error instanceof QueueClosed) return unlisted(failed('failed', SHOT_FAILED()));
+    if (error instanceof ApiError && error.code === 'stale-head')
+      return unlisted(failed('failed', CHANGED()));
+    return unlisted(failed('failed', SHOT_FAILED_KEPT()));
+  }
+  await deps.made?.({ spaceId, pageId, path }).catch(() => {});
+  return done;
 }
 
 type QueueTree = Parameters<typeof queueOperations.withQueued>[0];

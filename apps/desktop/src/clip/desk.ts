@@ -129,11 +129,6 @@ const Made = z.strictObject({
   making: z.boolean().optional(),
   revisionId: RevisionId.optional(),
   partial: z.boolean().optional(),
-  version: z.number().int().nullable().optional(),
-  clipped: z
-    .string()
-    .regex(/^\d{4}-\d{2}-\d{2}$/)
-    .optional(),
 });
 export const PageState = z.strictObject({
   vault: z.enum(['locked', 'unlocked']),

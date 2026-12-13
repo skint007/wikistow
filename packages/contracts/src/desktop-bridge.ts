@@ -225,10 +225,6 @@ export type DesktopClip = {
  * (#486). `partial`: a screenshot's, made with its note and link but not
  * the screenshot yet, under its first draft (`revisionId`), which a page
  * that loads again adds the screenshot to, rather than finish without it.
- * `version`: the version of the change it was made as on this device, or
- * null if it was made on the server: with `revisionId`, what says the page
- * is still as the clip left it (#1059). `clipped`: the day its properties
- * say it was clipped, which a page finished later keeps.
  */
 export type ClipMade = {
   spaceId: SpaceId;
@@ -237,8 +233,6 @@ export type ClipMade = {
   making?: boolean | undefined;
   revisionId?: RevisionId | undefined;
   partial?: boolean | undefined;
-  version?: number | null | undefined;
-  clipped?: string | undefined;
 };
 
 /** How saving a clip went, as the page tells main, which tells the extension. */

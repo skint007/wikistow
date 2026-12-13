@@ -434,13 +434,6 @@ describe('a screenshot', () => {
     desk.made(request.clip.id, { ...page, partial: false });
     expect(desk.waiting()[0]?.made).toEqual({ ...page, partial: false });
     expect(() => desk.made(request.clip.id, { ...page, partial: 'no' })).toThrow();
-    // With what says the page is still as the clip left it (#1059).
-    const own = { ...page, revisionId: 'rev1', version: 7, clipped: '2026-11-13', partial: true };
-    desk.made(request.clip.id, own);
-    expect(desk.waiting()[0]?.made).toEqual(own);
-    desk.made(request.clip.id, { ...own, version: null });
-    expect(desk.waiting()[0]?.made).toEqual({ ...own, version: null });
-    expect(() => desk.made(request.clip.id, { ...own, clipped: 'today' })).toThrow();
   });
 
   it('goes to the page as its bytes, told PNG or JPEG by them', () => {
