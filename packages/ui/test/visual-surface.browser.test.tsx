@@ -779,6 +779,27 @@ describe('the visual surface', () => {
       await expect.poll(() => m.handle.read()).toBe(`An urgent ${long} today.\n`);
     });
 
+    it('puts long text pasted where it was, though another took out its paragraph (#1056)', async () => {
+      const m = await mount('Before\n\nTyped here\n\n---\n\nAfter\n');
+      m.dom.focus();
+      const view = viewOf(m.dom);
+      let at = -1;
+      view.state.doc.descendants((node, pos) => {
+        if (at < 0 && node.isText && node.text === 'Typed here') at = pos + node.nodeSize;
+      });
+      act(() =>
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at))),
+      );
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('Before\n\n---\n\nAfter\n')).toBe(true);
+      });
+      // Near where it was, the rule after it left as it is.
+      await expect.poll(() => m.handle.read()).toContain(long);
+      expect(m.handle.read()).toContain('\n---\n');
+    });
+
     it('attaches files, and puts their Markdown where they landed', async () => {
       const m = await mount('Before\n');
       await typeAtEnd(m, '');
@@ -978,6 +999,21 @@ describe('the visual surface', () => {
           const now = m.handle.read();
           expect(now).toContain(`${LINK}x`);
           expect(now).toContain('Farm');
+        });
+
+        it('puts long Markdown checked meanwhile in the cells selected, not a column another added (#1056)', async () => {
+          const m = await mount(TABLE);
+          m.dom.focus();
+          cells(m, 'Mon', 'Sow');
+          // Checked in the worker first, it goes in later, as a plugin's does.
+          const long = 'x'.repeat(1_100);
+          act(() => m.handle.insert?.(long));
+          await act(async () => {
+            const wider = '| Day | Task | Where |\n| --- | --- | --- |\n| Mon | Sow | Farm |\n';
+            expect(await m.handle.take?.(wider)).toBe(true);
+          });
+          await expect.poll(() => m.handle.read()).toContain(long);
+          expect(m.handle.read()).toContain('Farm');
         });
 
         it('empties a column once placed, though another changed a cell beside it', async () => {

@@ -795,6 +795,13 @@ describe('the edits that show other text (`replacement`)', () => {
     // A run as long as one in it twice, found once itself.
     const { doc, next } = await reading('A | red | B | red | C | May | D\n');
     expectKept(doc, next('E | red | F | red | G | May | H\n'), 'tie', ' | May | ');
+    // Text they share both sides of where they differ.
+    const edges = await reading('Next: Meeting.\n');
+    expectKept(edges.doc, edges.next('Next: My Meeting this evening.\n'), 'edges', 'Meeting');
+    // A character of two code units the same in both only in its first half.
+    const pairs = await reading('A: red\u{1F605} B: red\u{1F605} C: May!\n');
+    const emoji = 'Q: red\u{1F60E} R: red\u{1F60E} S: May?\n';
+    expectKept(pairs.doc, pairs.next(emoji), 'pairs', 'May');
     // However often the other is in both.
     const many = await reading('A | red | B | red | C | red | D | red | E | May | F\n');
     const changed = 'G | red | H | red | I | red | J | red | K | May | L\n';

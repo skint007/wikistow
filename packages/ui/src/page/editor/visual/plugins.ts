@@ -224,6 +224,22 @@ export function mapFromOutside(selection: Selection, tr: Transaction): Selection
 const mapSelection = (selection: Selection, tr: Transaction) =>
   tr.getMeta(EXTERNAL) ? mapFromOutside(selection, tr) : selection.map(tr.doc, tr.mapping);
 
+/**
+ * A selection text pasted is being checked for (`checkedPaste`): as made
+ * (`bookmark`), which resolves as near as can be once what it covered has
+ * gone, and, while it's a selection of text, as the editor maps the
+ * person's (`text`), which keeps it to the text it covered.
+ */
+type Pending = { bookmark: SelectionBookmark; text?: TextSelection | undefined };
+
+function mapPending({ bookmark, text }: Pending, tr: Transaction): Pending {
+  const mapped = text && mapSelection(text, tr);
+  return {
+    bookmark: bookmark.map(tr.mapping),
+    text: mapped instanceof TextSelection && !mapped.empty ? mapped : undefined,
+  };
+}
+
 function mapHeld(held: Held, tr: Transaction): Held {
   let { ranges, touched } = held;
   for (const map of tr.mapping.maps) {
@@ -303,7 +319,7 @@ export const pasting = (
     // in (`mapKept`).
     const spots = new Set<WeakMap<Node, number>>();
     const held = new Set<WeakMap<Node, Held>>();
-    const selections = new Set<WeakMap<Node, Selection>>();
+    const selections = new Set<WeakMap<Node, Pending>>();
     let destroyed = false;
     // The last drop: ProseMirror takes in what it brings before it decides
     // whether it's a move, which `copies` then says as it will.
@@ -434,14 +450,19 @@ export const pasting = (
     // pasted once it's checked (`keptChecked`): as Markdown if it can be,
     // else as `html` would be, or as its text.
     const checkedPaste = (view: EditorView, text: string, html: string, whole = false) => {
-      const held = new WeakMap<Node, Selection>([[view.state.doc, view.state.selection]]);
+      const { selection } = view.state;
+      const pending: Pending = {
+        bookmark: selection.getBookmark(),
+        text: selection instanceof TextSelection && !selection.empty ? selection : undefined,
+      };
+      const held = new WeakMap([[view.state.doc, pending]]);
       selections.add(held);
       void keptChecked(text).then((kept) => {
         selections.delete(held);
         const { doc, tr } = view.state;
-        const selection = held.get(doc);
-        if (destroyed || !view.dom.isConnected || !selection) return;
-        view.dispatch(tr.setSelection(selection));
+        const pending = held.get(doc);
+        if (destroyed || !view.dom.isConnected || !pending) return;
+        view.dispatch(tr.setSelection(pending.text ?? pending.bookmark.resolve(doc)));
         const pasted = markdownPaste(view, text, kept, undefined, whole);
         if (pasted) view.dispatch(pasted.scrollIntoView());
         else if (html) view.pasteHTML(html);
@@ -472,7 +493,7 @@ export const pasting = (
         apply(tr) {
           mapKept(spots, tr, (at) => tr.mapping.map(at, -1));
           mapKept(held, tr, (range) => mapHeld(range, tr));
-          mapKept(selections, tr, (selection) => mapSelection(selection, tr));
+          mapKept(selections, tr, (pending) => mapPending(pending, tr));
           return null;
         },
       },

@@ -321,8 +321,16 @@ function apart(
     const slice = inPlace(doc, next, [a, aEnd], [b, bEnd]);
     return slice && [{ from: a, to: aEnd, slice }];
   };
+  // A little of the text the same at either end too: where they differ
+  // starts and ends as early and late as can be, which can cut into text
+  // they share, as the `M` and `ing` of `Meeting` when `My ` goes before it
+  // and `this evening` after it.
+  const [before, after] = [Math.min(EDGE, a, b), Math.min(EDGE, mine.content.size - aEnd)];
+  const [from, to] = [a - before, aEnd + after];
+  const [fromB, toB] = [b - before, bEnd + after];
   const pairs: [Range, Range][] = [];
-  if (!partsOf(mine, read, [a, aEnd], [b, bEnd], pairs, budget) || pairs.length < 2) return one();
+  if (!partsOf(mine, read, [from, to], [fromB, toB], pairs, budget) || pairs.length === 0)
+    return one();
   const edits: Edit[] = [];
   const check = new Transform(doc);
   for (const [range, rangeB] of pairs.toReversed()) {
@@ -337,6 +345,9 @@ function apart(
   const made = check.doc;
   return unnumbered(made).eq(read) && linksSame(made, next) ? edits : one();
 }
+
+// How far past where two blocks differ the text they share is compared (`apart`).
+const EDGE = 32;
 
 /** What a replacement may yet spend comparing text to split its edits (`partsOf`). */
 type Budget = { pairs: number };
@@ -382,13 +393,18 @@ function partsOf(
 ): boolean {
   // No run fits, or comparing them costs more than is left (`sharedRun`).
   const [n, m] = [aEnd - a, bEnd - b];
-  if (n < RUN_MIN || m < RUN_MIN || 2 * n * m > budget.pairs) return false;
+  if (n < RUN_MIN || m < RUN_MIN || n * m > budget.pairs) return false;
   const known = new Map<string, number>();
   const [ours, theirs] = [unitsOf(mine, a, aEnd, known), unitsOf(read, b, bEnd, known)];
   if (!ours || !theirs) return false;
   const split = (i: number, endI: number, j: number, endJ: number) => {
     const run = sharedRun(ours, theirs, [i, endI], [j, endJ], budget);
     if (!run) {
+      // Without what it starts and ends with the same, as the edges
+      // compared past where they differ (`apart`).
+      while (i < endI && j < endJ && ours[i] === theirs[j]) [i, j] = [i + 1, j + 1];
+      while (endI > i && endJ > j && ours[endI - 1] === theirs[endJ - 1])
+        [endI, endJ] = [endI - 1, endJ - 1];
       if (i < endI || j < endJ)
         pairs.push([
           [a + i, a + endI],
@@ -431,7 +447,7 @@ function unitsOf(
       const set = idOf(`marks:${JSON.stringify(child.marks.map((mark) => mark.toJSON()))}`);
       const text = child.text ?? '';
       for (let p = Math.max(from, pos); p < Math.min(to, pos + child.nodeSize); p++)
-        units.push(set * UNIT + text.charCodeAt(p - pos));
+        units.push(set * UNIT + pointAt(text, p - pos));
     } else if (child.isLeaf) units.push(-1 - idOf(`leaf:${JSON.stringify(child.toJSON())}`));
     else flat = false;
     return false;
@@ -439,17 +455,30 @@ function unitsOf(
   return flat ? units : null;
 }
 
-// Characters a place, each a UTF-16 code unit.
-const UNIT = 0x10000;
-const unitIs = (unit: number | undefined, low: number, high: number) =>
-  unit !== undefined && unit >= 0 && unit % UNIT >= low && unit % UNIT <= high;
+// A character a place (`pointAt`): past every one.
+const UNIT = 0x220000;
+
+// The character `text` has at `at`, a UTF-16 code unit, as a number: each
+// half of a pair as its whole code point, first or second, so two pairs'
+// halves are the same only where both are, and no run both have starts
+// or ends inside one, as one whose first half they share.
+function pointAt(text: string, at: number): number {
+  const unit = text.charCodeAt(at);
+  const pair = (start: number) => {
+    const point = text.codePointAt(start) ?? unit;
+    return point > 0xffff ? point * 2 + (start === at ? 0 : 1) : unit * 2;
+  };
+  if (unit >= 0xd800 && unit <= 0xdbff) return pair(at);
+  if (unit >= 0xdc00 && unit <= 0xdfff && at > 0) return pair(at - 1);
+  return unit * 2;
+}
 
 /**
  * The longest run `ours` from `i` to `endI` and `theirs` from `j` to
  * `endJ` both have, found once in each, as where it starts in each and
  * its length; null if none is at least `RUN_MIN` long, or comparing them
  * would cost more than `budget` has left. Of runs as long, the first found
- * once in each. It never splits a character of two code units.
+ * once in each.
  */
 function sharedRun(
   ours: readonly number[],
@@ -460,10 +489,9 @@ function sharedRun(
 ): [number, number, number] | null {
   const [n, m] = [endI - i, endJ - j];
   if (n < RUN_MIN || m < RUN_MIN) return null;
-  // Comparing, then finding each run as long again in both, at most.
-  const cost = 2 * n * m;
-  if (cost > budget.pairs) return null;
-  budget.pairs -= cost;
+  // Comparing each with each; each run tried is paid for as it's looked for (`once`).
+  if (n * m > budget.pairs) return null;
+  budget.pairs -= n * m;
   // Longest common substring, a row at a time; where each as long ends.
   let [before, row] = [new Uint32Array(m + 1), new Uint32Array(m + 1)];
   let length = 0;
@@ -479,13 +507,14 @@ function sharedRun(
     }
     [before, row] = [row, before];
   }
+  if (length < RUN_MIN) return null;
+  const size = length;
   for (const [runEnd, runEndB] of ends) {
-    let [start, startB, end] = [runEnd - length, runEndB - length, runEnd];
-    // Not starting on a character's second half, nor ending on its first.
-    if (unitIs(ours[start], 0xdc00, 0xdfff)) [start, startB] = [start + 1, startB + 1];
-    if (unitIs(ours[end - 1], 0xd800, 0xdbff)) end--;
-    const size = end - start;
-    if (size < RUN_MIN) continue;
+    const [start, startB] = [runEnd - size, runEndB - size];
+    // Looked for at every place in both, at most.
+    const scan = (n + m) * size;
+    if (scan > budget.pairs) return null;
+    budget.pairs -= scan;
     const once = (units: readonly number[], from: number, to: number) => {
       let found = 0;
       for (let at = from; at + size <= to && found < 2; at++) {
