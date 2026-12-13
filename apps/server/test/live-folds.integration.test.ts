@@ -1065,6 +1065,26 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await yjsListenerThrows('afterTransactionCleanup');
   });
 
+  it('counts what goes back as unsealed for a listener taking the document as it hears it', async () => {
+    const at = 'Inside.\n\n'.length;
+    const { hook, editor, page, mine, settles } = await foldingOn('Inside.\n\nxx\n');
+    let putBack = 0;
+    mine.document.text('body').observe((event, transaction) => {
+      if (transaction.origin === mine.localOrigin) return;
+      for (const op of event.delta) if (typeof op.insert === 'string') putBack += op.insert.length;
+    });
+    // As recovery would take the document, from a listener hearing what goes back.
+    let taken: ReturnType<typeof mine.putBack> | null = null;
+    mine.onChange((local) => {
+      if (!local && putBack > 0 && !taken) taken = mine.putBack();
+    });
+    hook.arm(() => deleteAt(mine, at));
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await settles('Inside.\n\nx\n');
+    // The document it holds has the x back, which no message sealed yet holds.
+    expect(taken).toMatchObject({ ours: { markdown: 'Inside.\n\nx\n' }, unsealed: true });
+  });
+
   it('stops when an edit made as what goes back is seen fails as it begins', async () => {
     const at = 'Inside.\n\n'.length;
     const { hook, editor, page, mine } = await foldingOn('Inside.\n\nxx\n');

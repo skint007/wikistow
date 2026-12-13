@@ -194,4 +194,21 @@ describe('takenTwice', () => {
     expect(runs(MOST_RUNS * 4)).toBe(`${'y-'.repeat(MOST_RUNS * 4 - 1)}x`);
     expect(runs(MOST_RUNS * 4 + 1)).toBe(`${'y-'.repeat(MOST_RUNS * 4)}`);
   });
+
+  it('stops reading once past four times the number of runs', () => {
+    // 131,072 runs of two, each side taking a different character of each.
+    const doc = new Y.Doc();
+    doc.clientID = 1;
+    doc.getText('body').insert(0, 'xxyy'.repeat(65_536));
+    const base = Y.encodeStateAsUpdate(doc);
+    const each = (from: number) =>
+      byClient(
+        Array.from({ length: 131_072 }, (_, run) => ({
+          client: 1,
+          clock: run * 2 + from,
+          length: 1,
+        })),
+      );
+    expect(takenTwice(base, doc, each(0), each(1))).toEqual([]);
+  });
 });

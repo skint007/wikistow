@@ -83,10 +83,11 @@ export function takenTwice(
   if (theirs.size === 0 || mine.size === 0) return [];
   const doc = new Y.Doc();
   Y.applyUpdate(doc, base);
+  // Runs to put back into, each with the characters either side of it in `base`, if any.
   const backs: Found[] = [];
+  // Past this many, none is put back (below), so reading stops.
+  const tooMany = () => backs.length > MOST_RUNS * 4;
   for (const root of TEXT_ROOTS) {
-    // Runs to put back into, each with the characters either side of it in `base`, if any.
-    const found: Found[] = [];
     // The run being read: its character, how many of it each took out, and where the first went.
     const fresh = (before: Id | null) => ({
       text: '',
@@ -102,7 +103,7 @@ export function takenTwice(
     const end = (after: Id | null, last: Id | null) => {
       const count = Math.min(run.theirs, run.mine) - run.both;
       if (run.at && count > 0 && !run.others) {
-        found.push({
+        backs.push({
           root,
           at: run.at,
           text: run.text.repeat(count),
@@ -113,7 +114,7 @@ export function takenTwice(
       run = fresh(last);
     };
     let last: Id | null = null;
-    for (let item = doc.getText(root)._start; item !== null; item = item.right) {
+    for (let item = doc.getText(root)._start; item !== null && !tooMany(); item = item.right) {
       if (item.deleted || !item.countable) continue;
       if (!(item.content instanceof Y.ContentString)) {
         // An embed isn't a character: it ends a run.
@@ -122,7 +123,7 @@ export function takenTwice(
         continue;
       }
       const text = item.content.str;
-      for (let i = 0; i < text.length;) {
+      for (let i = 0; i < text.length && !tooMany();) {
         const units = (text.codePointAt(i) ?? 0) > 0xffff ? 2 : 1;
         const point = text.slice(i, i + units);
         const at = { client: item.id.client, clock: item.id.clock + i };
@@ -142,12 +143,11 @@ export function takenTwice(
       }
     }
     end(null, last);
-    backs.push(...found);
   }
   const vector = Y.decodeStateVector(Y.encodeStateVector(doc));
   doc.destroy();
   // Too many to look at each one's neighbourhood: left as Yjs merged them.
-  if (backs.length > MOST_RUNS * 4) return [];
+  if (tooMany()) return [];
   const due = backs.filter((run) => !putInBeside(now, vector, run));
   // Many runs or characters at once, as a change of many scattered
   // characters or a long run makes: left as Yjs merged them.

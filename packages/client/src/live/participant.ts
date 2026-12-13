@@ -2444,7 +2444,9 @@ export class LiveParticipant {
       outside: this.#baseOf(outsideSeq),
       outsideSeq,
       seq: this.#ownLog.at(-1)?.seq ?? 0,
-      unsealed: this.#pending.length > 0,
+      // What goes back is in the document before Yjs tells of it, as a
+      // listener hearing of it reads it.
+      unsealed: this.#pending.length > 0 || this.#puttingBack !== null,
       // Into the session again, as a newcomer: of its own, exactly the
       // messages up to the highest `seq` that newcomer's document placed.
       inSession: (placed) => this.#baseOf(placed),
