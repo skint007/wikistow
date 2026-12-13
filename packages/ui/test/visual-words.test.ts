@@ -5,7 +5,9 @@ describe('word ends in the visual editor (#1067)', () => {
   it('counts letters, the marks on them, digits and _ as word characters', () => {
     for (const char of ['a', 'Ж', 'क', 'ि', '7', '𝟙', '_'])
       expect(wordAt(`${char}`, 0), char).toBe(true);
-    for (const char of [' ', '.', '-', '\uFFFC', '😅']) expect(wordAt(char, 0), char).toBe(false);
+    // Numbers other than decimal digits stand beside a word, as a sign does.
+    for (const char of [' ', '.', '-', '\uFFFC', '😅', 'Ⅲ', '½'])
+      expect(wordAt(char, 0), char).toBe(false);
   });
 
   it('reads both halves of a pair as the character they make', () => {

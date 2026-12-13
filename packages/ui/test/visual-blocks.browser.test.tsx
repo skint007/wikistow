@@ -883,17 +883,17 @@ describe('the edits that show other text (`replacement`)', () => {
     }
   });
 
-  it('compares a long word changed inside it within the budget (#1067)', async () => {
+  it('compares a long word changed inside it, or many short ones, within the budget (#1067)', async () => {
     const word = 'ab'.repeat(4_000);
     for (const now of [
       // Put in: one pass for the word.
       `${'ab'.repeat(2_000)}X${'ab'.repeat(2_000)}`,
       // Replaced: more pairs than the budget has, so none compared.
       `${'ab'.repeat(2_000)}XY${'ab'.repeat(1_999)}a`,
-      // Many words, every place a word end in both.
-      'ba '.repeat(160),
+      // One-letter words, every place a word end in both, along long runs found more than once.
+      `y ${'a '.repeat(230)}y`,
     ]) {
-      const was = now.startsWith('ba') ? 'ab '.repeat(160) : word;
+      const was = now.startsWith('y') ? `x ${'a '.repeat(230)}x` : word;
       // A line break kept at the first's end, so each paragraph is compared on its own.
       const { doc, next } = await reading(`Start ${was} end.\n\nAn early Meeting tonight.\n`, [0]);
       const read = next(`Start ${now} end.\n\nAn urgent Meeting today.\n`);
@@ -904,6 +904,17 @@ describe('the edits that show other text (`replacement`)', () => {
       // And what's left of the budget still splits the next paragraph.
       expectKept(doc, read, now.slice(0, 8), 'Meeting');
     }
+    // A word far longer than could be compared is read only as far as could be.
+    const t = await transformer();
+    const long = 'ab'.repeat(500_000);
+    const [doc, read] = [
+      t.parse(`Start ${long}x${long} end.\n`),
+      t.parse(`Start ${long}y${long} end.\n`),
+    ];
+    const started = performance.now();
+    expect(replacement(doc, read)).toHaveLength(1);
+    // Read to its ends, it took 70 to 130 ms.
+    expect(performance.now() - started).toBeLessThan(40);
   });
 
   it('keeps two links read apart from text kept in one (#1056)', async () => {

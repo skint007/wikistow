@@ -1228,6 +1228,17 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe('An urgent Notes today.\n');
       });
 
+      it('leaves a cursor at the start of a selection another put again beside a numeral (#1067)', async () => {
+        const m = await mount('Check Plan now.\n');
+        m.dom.focus();
+        select(m, 'Plan');
+        await act(async () => {
+          expect(await m.handle.take?.('Review PlanⅢ and Plan today.\n')).toBe(true);
+        });
+        // `Ⅲ` is no part of the word, so both are `Plan`: which is theirs can't be told.
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+      });
+
       it('leaves a cursor at the start of a selection another made part of a longer word (#1067)', async () => {
         const m = await mount('Please call Ann now.\n');
         m.dom.focus();
@@ -1513,7 +1524,7 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe('An urgent [link](https://a.test/) X today.\n');
       });
 
-      it('keeps both names when another made the one selected part of a longer one (#1056)', async () => {
+      it('puts the files in place of the name selected, keeping the longer one another put before it (#1067)', async () => {
         const m = await mount('Please call Ann now.\n');
         m.dom.focus();
         select(m, 'Ann');

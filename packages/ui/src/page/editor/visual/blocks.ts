@@ -408,16 +408,29 @@ function partsOf(
 ): [Range, Range][] | null {
   const [said, says] = [placesText(mine), placesText(read)];
   let [from, fromB, to, toB] = [a, b, aEnd, bEnd];
-  // Both have the same text before the change and after it, so each moves as far.
-  while (from > 0 && fromB > 0 && !(wordEnd(said, from) && wordEnd(says, fromB)))
+  const put = a === aEnd || b === bEnd;
+  // What comparing them costs: a pass each for text only put in or taken
+  // out, every pair otherwise.
+  const cost = () => (put ? to - from + toB - fromB : (to - from) * (toB - fromB));
+  // Both have the same text before the change and after it, so each moves
+  // as far; no further once comparing would cost more than is left.
+  while (
+    from > 0 &&
+    fromB > 0 &&
+    cost() <= budget.pairs &&
+    !(wordEnd(said, from) && wordEnd(says, fromB))
+  )
     [from, fromB] = [from - 1, fromB - 1];
-  while (to < said.length && toB < says.length && !(wordEnd(said, to) && wordEnd(says, toB)))
+  while (
+    to < said.length &&
+    toB < says.length &&
+    cost() <= budget.pairs &&
+    !(wordEnd(said, to) && wordEnd(says, toB))
+  )
     [to, toB] = [to + 1, toB + 1];
   const [n, m] = [to - from, toB - fromB];
-  const put = a === aEnd || b === bEnd;
-  // No run fits, or comparing them costs more than is left: a pass each
-  // for text only put in or taken out, every pair otherwise.
-  if (n < RUN_MIN || m < RUN_MIN || (put ? n + m : n * m) > budget.pairs) return null;
+  // No run fits, or comparing them costs more than is left.
+  if (n < RUN_MIN || m < RUN_MIN || cost() > budget.pairs) return null;
   const known = new Map<string, number>();
   const [ours, theirs] = [unitsOf(mine, from, to, known), unitsOf(read, fromB, toB, known)];
   if (!ours || !theirs) return null;
@@ -439,7 +452,7 @@ function partsOf(
       ]);
   };
   if (put) {
-    budget.pairs -= n + m;
+    budget.pairs -= cost();
     // One side is the word: where the other has it once, at word ends.
     const [word, other, otherEnd] =
       a === aEnd ? [ours, theirs, theirsEnd] : [theirs, ours, oursEnd];

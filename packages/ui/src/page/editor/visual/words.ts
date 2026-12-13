@@ -5,8 +5,9 @@ import type { Node, ResolvedPos } from '@milkdown/kit/prose/model';
 // a selection keeps to its text only where its ends stay at word ends.
 
 // A word character: a letter, a mark on one (a Devanagari vowel sign), a
-// digit, or `_`, so an identifier is one word.
-const WORD = /^[\p{L}\p{M}\p{N}_]$/u;
+// decimal digit, or `_`, so an identifier is one word. Not other numbers,
+// as `Ⅲ` or `½`, which stand beside a word as a sign does.
+const WORD = /^[\p{L}\p{M}\p{Nd}_]$/u;
 
 /** One character a place, as `block`'s inline content has them: a leaf, as an image, is U+FFFC, no word character. */
 export function placesText(block: Node): string {
