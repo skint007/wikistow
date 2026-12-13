@@ -861,7 +861,10 @@ describe('attachment uploads', () => {
           pageRoutes.BlobUploadResult,
         ),
       );
-    return { small, upload, uploadAs };
+    // As the app sends it, with its hash.
+    const replay = (blob: Uint8Array) =>
+      rejection(pages.uploadBlob(alice.ctx, { spaceId, pageId }, 'draft', blob));
+    return { small, upload, uploadAs, replay };
   }
 
   it('stop at the size limit and the account’s storage quota, leaving nothing behind', async () => {
@@ -878,12 +881,12 @@ describe('attachment uploads', () => {
   });
 
   it('reserve no storage for bytes stored already, with their hash, and refuse a wrong one (#1049)', async () => {
-    const { uploadAs } = await nearlyFull(100);
+    const { uploadAs, replay } = await nearlyFull(100);
     const blob = crypto.getRandomValues(new Uint8Array(60));
-    expect(await uploadAs(blob, hash(blob))).toBe('no error');
+    expect(await replay(blob)).toBe('no error');
     // 40 bytes left: the same 60 again, as a replay, still go, with their hash only.
     expect(await uploadAs(blob)).toBe('storage-full');
-    expect(await uploadAs(blob, hash(blob))).toBe('no error');
+    expect(await replay(blob)).toBe('no error');
     // New bytes claiming a stored hash are refused once their own is known.
     const other = crypto.getRandomValues(new Uint8Array(30));
     expect(await uploadAs(other, hash(blob))).toBe('invalid-request');

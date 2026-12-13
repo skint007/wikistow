@@ -35,6 +35,7 @@ import {
   deleteNode,
   labelCover,
   loadPage,
+  openRevisionOf,
   publishPage,
   saveDraft,
   uploadBlob,
@@ -2171,9 +2172,26 @@ export class OfflineQueue {
         // Recorded just now, and its own request never went: no try at all,
         // so the next is recorded from the change as it is then.
         if (!asked && !entry.sending) await this.#unrecord(entry.id, attempt.revisionId);
-        // Only an earlier try's stays, as it may have landed.
-        const recorded = !asked && entry.sending !== null;
-        return failure ? this.#stop(entry, failure, { recorded }) : 'offline';
+        // An earlier try's refused at its files, as one too large or an
+        // account full: whether it landed is asked, so the change as it is
+        // now goes on top of it, or in its place, never the refused file
+        // again. Not known, it stays recorded, as it may have landed.
+        if (failure && !asked && entry.sending && !entry.newPage) {
+          const landed = await openRevisionOf(ctx, page, 'draft', attempt.revisionId, {
+            fresh: true,
+          }).then(
+            () => true,
+            (error: unknown) =>
+              error instanceof ApiError && error.code === 'not-found' ? false : null,
+          );
+          if (landed) {
+            await this.#landed(entry, attempt);
+            return;
+          }
+          if (landed === false) await this.#unrecord(entry.id, attempt.revisionId);
+          return this.#stop(entry, failure, { recorded: landed === null });
+        }
+        return failure ? this.#stop(entry, failure) : 'offline';
       }
     }
     await this.#landed(entry, attempt);

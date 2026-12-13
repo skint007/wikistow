@@ -232,9 +232,8 @@ describe('changes made offline', () => {
     expect(now.basedOn).toBe(recorded);
   });
 
-  it('keep the recorded ID when a file is refused before its draft goes, landing it once allowed', async () => {
-    const { ctx, queue, page, based, head, draft, losing, refusing, payload, attach } =
-      await device();
+  it('ask whether a recorded try landed when its file is refused before its draft goes', async () => {
+    const { queue, page, based, head, draft, losing, refusing, payload, attach } = await device();
     // Recorded just now and refused at its file: it never went, so nothing stays recorded.
     const unsent = await attach('unsent.txt');
     const fresh = await queue.saveDraft({
@@ -263,18 +262,40 @@ describe('changes made offline', () => {
     const recorded = waiting?.kind === 'page' ? waiting.sending?.revisionId : undefined;
     expect(await head()).toBe(recorded);
 
-    // Sent again, its file is refused before the draft goes, as by a full account.
+    // Sent again, its file is refused before the draft goes, as by a full
+    // account: it landed, which the server says, so it goes as landed.
     expect(await queue.send(refusing)).toBe('sent');
-    const [stopped] = await queue.entries();
-    expect(stopped?.failure?.kind).toBe('refused');
-    // What may have landed stays recorded, to go again under its ID.
-    expect(stopped?.kind === 'page' && stopped.sending?.revisionId).toBe(recorded);
-
-    await queue.retry(stopped!);
-    expect(await queue.send(ctx)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect(await head()).toBe(recorded);
     expect((await draft()).attachments.map((a) => a.name)).toEqual(['map.txt']);
+
+    // One recorded that never landed, refused so: it goes, and the change as
+    // the person puts it right, without the file, is sent in its place.
+    const big = await attach('big.txt');
+    const kept = await queue.lost({
+      page,
+      basedOn: recorded!,
+      region: null,
+      payload: { ...payload('with a big file'), attachments: [big] },
+      revisionId: newId(RevisionId),
+    });
+    expect(await queue.send(refusing)).toBe('sent');
+    const [stopped] = await queue.entries();
+    expect(stopped?.failure?.kind).toBe('refused');
+    expect(stopped?.kind === 'page' && stopped.sending).toBeNull();
+    await queue.saveDraft({
+      page,
+      basedOn: recorded!,
+      region: null,
+      payload: payload('without it'),
+      seen: kept,
+    });
+    await queue.retry(stopped!);
+    expect(await queue.send(refusing)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft();
+    expect(now.markdown).toBe('without it');
+    expect(now.attachments).toEqual([]);
   });
 
   it('record afresh a change whose file got no answer, its draft never sent', async () => {
@@ -401,9 +422,12 @@ describe('changes made offline', () => {
     expect(recorded).toBeDefined();
     expect(await head()).toBe(recorded);
 
+    // Refused at its file, the publish's draft goes to the page's change,
+    // whose own send finds it landed: what was typed after goes on top of it.
     expect(await queue.send(refusing)).toBe('sent');
     const change = await queue.entryNow(page.pageId);
-    expect(change?.sending?.revisionId).toBe(recorded);
+    expect(change?.basedOn).toBe(recorded);
+    expect(change?.sending).toBeNull();
 
     await queue.discard({ kind: 'publish', id: page.pageId });
     await queue.retry(change!);
