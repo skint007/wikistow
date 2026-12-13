@@ -841,9 +841,13 @@ describe('the edits that show other text (`replacement`)', () => {
     const { doc: page, next } = await reading('Early [ABC](https://a.test/) now.\n');
     // Typed on in the link, which keeps it: a link read from what it has now would be two.
     const link = page.nodeAt(7)?.marks ?? [];
-    const doc = new Transform(page).insert(10, page.type.schema.text('ABC', link)).doc;
+    // Bold, in both, so the text nodes are as many either way and only the link ids tell.
+    const bold = page.type.schema.marks['strong']?.create();
+    expect(bold).toBeDefined();
+    const marks = bold ? bold.addToSet(link) : link;
+    const doc = new Transform(page).insert(10, page.type.schema.text('ABC', marks)).doc;
     expect(doc.textContent).toBe('Early ABCABC now.');
-    const read = next('Late [ABC](https://a.test/)[ABC](https://a.test/) then.\n');
+    const read = next('Late [ABC](https://a.test/)[**ABC**](https://a.test/) then.\n');
     // As made by the parts places map through, which must keep them two too.
     const shown = applied(doc, read).made;
     expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);

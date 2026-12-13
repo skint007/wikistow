@@ -1307,6 +1307,34 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe(`Pick ${LINK}red green (red blue) orange blue now!\n`);
       });
 
+      it('leaves a cursor at the start of a selection text put in beside it could as well have gone over (#1056)', async () => {
+        const m = await mount('Send the invoice to Alex Lee today.\n');
+        m.dom.focus();
+        select(m, 'Alex');
+        await act(async () => {
+          const read = 'Forward the invoice to Alex Jones and Alex Lee today!\n';
+          expect(await m.handle.take?.(read)).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        await type('X');
+        expect(m.handle.read()).toBe('Forward the invoice to XAlex Jones and Alex Lee today!\n');
+      });
+
+      it('puts the files at the start of a selection text put in beside it could as well have gone over (#1056)', async () => {
+        const m = await mount('Send the invoice to Alex Lee today.\n');
+        m.dom.focus();
+        select(m, 'Alex');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          const read = 'Forward the invoice to Alex Jones and Alex Lee today!\n';
+          expect(await m.handle.take?.(read)).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(
+          `Forward the invoice to ${LINK}Alex Jones and Alex Lee today!\n`,
+        );
+      });
+
       it('replaces a link selected though another changed the text either side of it (#1056)', async () => {
         const m = await mount('An early [Meeting](https://a.test/) tonight.\n');
         m.dom.focus();

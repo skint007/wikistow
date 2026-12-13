@@ -60,12 +60,27 @@ export const EXTERNAL = 'wikistow-external';
  * of text both versions have, while the transaction has `steps` steps.
  */
 export const PLACES = 'wikistow-places';
-export type Places = { mapping: Mapping; steps: number };
+export type Places = {
+  mapping: Mapping;
+  steps: number;
+  /**
+   * Ranges, in the document after the first `step` maps, along which text
+   * put in could have gone in anywhere: a selection one touches holds
+   * text that can't be told for certain to be the person's.
+   */
+  loose: readonly (readonly [number, number])[];
+  step: number;
+};
 
 /** How places map through `tr`: as `PLACES` says, if it still holds, else by its steps. */
 export function placesThrough(tr: Transaction): Mapping {
+  return placesOf(tr)?.mapping ?? tr.mapping;
+}
+
+/** `tr`'s `PLACES`, if they still hold. */
+function placesOf(tr: Transaction): Places | null {
   const places = tr.getMeta(PLACES) as Places | undefined;
-  return places && places.steps === tr.steps.length ? places.mapping : tr.mapping;
+  return places && places.steps === tr.steps.length ? places : null;
 }
 
 const edits = new PluginKey<number>('wikistow-edits');
@@ -261,7 +276,14 @@ function inward(from: number, to: number, map: StepMap): [number, number] {
 function keptText(selection: Selection, tr: Transaction, step = 0): TextSelection | null {
   if (!(selection instanceof TextSelection) || selection.empty) return null;
   let [from, to] = [selection.from, selection.to];
-  for (const map of placesThrough(tr).maps.slice(step)) [from, to] = inward(from, to, map);
+  const places = placesOf(tr);
+  const { maps } = places?.mapping ?? tr.mapping;
+  for (let k = step; k < maps.length; k++) {
+    // Text put in that could as well have gone in it or at its ends: a place at its start.
+    if (k === places?.step && places.loose.some(([lo, hi]) => lo <= to && hi >= from)) to = from;
+    const map = maps[k];
+    if (map) [from, to] = inward(from, to, map);
+  }
   const { doc } = tr;
   const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
   // A place: there, or the nearest in text, after it first, never a block such as a rule.
