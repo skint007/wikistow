@@ -697,33 +697,41 @@ describe('saving a screenshot', () => {
     expect(calls[1]?.input).toBe('Screenshot.jpg');
   });
 
-  it('refuses one the server won’t take as too large, putting the page it made in the trash', async () => {
+  // Its page is never put in the trash (#1054): another window may have
+  // changed it meanwhile, which can't be told for sure. It keeps the note
+  // and link, made partly, so trying again adds the screenshot to it.
+  it('keeps its page, made partly, when the server won’t take the screenshot as too large', async () => {
     const { writer, calls } = fakeWriter({ refuse: 'attach' });
     const saved = await saveClip(shot(), deps({ writer }));
-    expect(saved.outcome).toMatchObject({ ok: false, code: 'too-large' });
-    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'deleteNode']);
-    expect(calls[2]?.input).toMatchObject({ spaceId, node: 'page', dropChanges: true });
+    expect(saved.outcome).toMatchObject({
+      ok: false,
+      code: 'too-large',
+      message: expect.stringContaining('Its page keeps your note and link'),
+    });
+    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach']);
   });
 
-  it('fails, putting the page in the trash, if the screenshot can’t be attached', async () => {
+  it('keeps its page, made partly, if the screenshot can’t be attached', async () => {
     const { writer, calls } = fakeWriter({ refuse: 'attach-failed' });
     const saved = await saveClip(shot(), deps({ writer }));
-    expect(saved.outcome).toMatchObject({ ok: false, code: 'failed' });
-    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'deleteNode']);
+    expect(saved.outcome).toMatchObject({
+      ok: false,
+      code: 'failed',
+      message: expect.stringContaining('Its page keeps your note and link'),
+    });
+    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach']);
   });
 
-  it('lets go of the screenshot if its save fails, putting the page in the trash', async () => {
+  it('lets go of the screenshot if its save fails, keeping its page', async () => {
     const { writer, calls } = fakeWriter({ refuse: 'save-failed' });
     const saved = await saveClip(shot(), deps({ writer }));
-    expect(saved.outcome).toMatchObject({ ok: false, code: 'failed' });
+    expect(saved.outcome).toMatchObject({
+      ok: false,
+      code: 'failed',
+      message: expect.stringContaining('Its page keeps your note and link'),
+    });
     // Kept on this device since it went up (#1048), and listed nowhere.
-    expect(calls.map((c) => c.call)).toEqual([
-      'newPageDraft',
-      'attach',
-      'save',
-      'letGo',
-      'deleteNode',
-    ]);
+    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'save', 'letGo']);
   });
 
   it('never writes the screenshot over another window’s change queued while it went up', async () => {
@@ -768,6 +776,34 @@ describe('saving a screenshot', () => {
       message: expect.stringContaining('Its page changed since WikiStow made it'),
     });
     expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'letGo']);
+  });
+
+  it('never writes the screenshot over another window’s change the server has since', async () => {
+    const { writer, calls, revisionId } = fakeWriter();
+    const saved = await saveClip(
+      shot(),
+      deps({
+        writer,
+        current: async () => ({
+          head: revisionId,
+          payload: newPayload({
+            title: 'Mine now',
+            markdown: 'Theirs, made offline from the clip',
+          }),
+        }),
+      }),
+    );
+    expect(saved.outcome).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Its page changed since WikiStow made it'),
+    });
+    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'letGo']);
+  });
+
+  it('saves on the base it read, never moved onto a change landing meanwhile', async () => {
+    const { writer, calls } = fakeWriter();
+    await saveClip(shot(), deps({ writer }));
+    expect(calls[2]).toMatchObject({ call: 'save', input: { asBased: true } });
   });
 
   it('leaves the page to another window that saved into it meanwhile, its answer lost', async () => {
@@ -1015,7 +1051,12 @@ describe('saving a screenshot', () => {
         partly(),
         deps({
           writer: gone.writer,
-          current: () => Promise.reject(new ApiError(404, 'not-found', 'Not found')),
+          // Gone; the page made again in its place is the clip's first draft.
+          current: async (at) => {
+            if (at.pageId === pageId) throw new ApiError(404, 'not-found', 'Not found');
+            const made = gone.calls[0]!.input as { title: string; markdown: string };
+            return { head: gone.revisionId, payload: newPayload(made) };
+          },
         }),
       );
       expect(remade.outcome).toMatchObject({ ok: true });

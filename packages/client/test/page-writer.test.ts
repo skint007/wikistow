@@ -508,6 +508,42 @@ describe('the page writer', () => {
     expect((await queue.entryNow(page.pageId))?.sending?.revisionId).toBe(given);
   });
 
+  it('keeps a retry whose file was refused as sent under its ID, to learn whether it landed', async () => {
+    const { queue } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await queue.attach(page, file);
+    const server = {
+      saveDraft: async () => {
+        throw new Error('Never asked');
+      },
+      uploadBlob: async () => {
+        throw new ApiError(429, 'rate-limited', 'Too many');
+      },
+    } as unknown as ServerWrites;
+    const drafts = createPageWriter({ queue, server, isOnline: () => true }).draft(page, {
+      seen: null,
+    });
+    const given = newId(RevisionId);
+
+    await drafts.save({
+      basedOn,
+      payload: { ...payload, attachments: [ref] },
+      revisionId: given,
+      sent: true,
+    });
+
+    expect((await queue.entryNow(page.pageId))?.sending?.revisionId).toBe(given);
+    // A first try refused so is the caller's to show.
+    const other = pageOnServer();
+    const ref2 = await queue.attach(other.page, file);
+    const fresh = createPageWriter({ queue, server, isOnline: () => true }).draft(other.page, {
+      seen: null,
+    });
+    await expect(
+      fresh.save({ basedOn: other.basedOn, payload: { ...other.payload, attachments: [ref2] } }),
+    ).rejects.toMatchObject({ code: 'rate-limited' });
+  });
+
   it('lets go of a file uploaded online that no draft will list', async () => {
     const { writer, queue } = await writerOn('online');
     const { page } = pageOnServer();

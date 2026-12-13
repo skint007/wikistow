@@ -200,21 +200,7 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
 
   // The page as the clip made it, before anything else goes in.
   const asMade = newPayload({ title, markdown: first });
-  // Into the trash, with its change waiting here, only while it is as the clip made it.
-  const trashOwn = async () => {
-    const own = await ownPage(deps, page, made.revisionId, asMade);
-    if (!own) return;
-    await deps.writer
-      .deleteNode({
-        spaceId,
-        nodeId: made.pageId,
-        node: 'page',
-        name: title,
-        dropChanges: true,
-        ...(own.version !== null && { version: own.version }),
-      })
-      .catch(() => {});
-  };
+  const own = { first: made.revisionId, made: asMade, current: deps.current };
   if (shot) {
     let ref: AttachmentRef;
     try {
@@ -227,18 +213,19 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
       // Locked meanwhile, offline: the page, made partly, waits for the
       // unlock to add the screenshot to it (#670, #681).
       if (error instanceof QueueClosed) return failed('failed', SHOT_FAILED());
-      // A page that was to show a screenshot, without it, isn't the clip:
-      // it goes in the trash, and the extension says why, unless another
-      // window changed it meanwhile.
-      await trashOwn();
+      // Never put in the trash: another window may have changed it
+      // meanwhile, which can't be told for sure. It keeps the note and
+      // link, made partly, so trying again adds the screenshot to it (#681).
       return error instanceof ApiError && error.status === 413
-        ? failed('too-large', i18n.t('clip.saved.shotTooLarge'))
-        : failed('failed', SHOT_FAILED());
+        ? failed('too-large', i18n.t('clip.saved.shotTooLargeKept'))
+        : failed('failed', SHOT_FAILED_KEPT());
     }
     try {
       const drafts = deps.writer.draft(page, { seen: null });
-      const basedOn = await onItsOwn(drafts, made.revisionId, asMade);
+      const basedOn = await onItsOwn(drafts, page, own);
+      // On the base it read, never moved onto another window's change landing meanwhile.
       await drafts.save({
+        asBased: true,
         basedOn,
         payload: { ...newPayload({ title, markdown: shown(ref.id) }), attachments: [ref] },
       });
@@ -252,8 +239,8 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
       if (error instanceof ApiError && error.code === 'stale-head') {
         return failed('failed', CHANGED());
       }
-      await trashOwn();
-      return failed('failed', SHOT_FAILED());
+      // As above, kept, made partly, for trying again.
+      return failed('failed', SHOT_FAILED_KEPT());
     }
     await deps.made?.({ ...madeAs, partial: false }).catch(() => {});
     return {
@@ -291,8 +278,10 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
   if (refs.length > 0) {
     try {
       const drafts = deps.writer.draft(page, { seen: null });
-      const basedOn = await onItsOwn(drafts, made.revisionId, asMade);
+      const basedOn = await onItsOwn(drafts, page, own);
+      // On the base it read, never moved onto another window's change landing meanwhile.
       await drafts.save({
+        asBased: true,
         basedOn,
         payload: { ...newPayload({ title, markdown: plan.written(attached) }), attachments: refs },
       });
@@ -342,48 +331,39 @@ function sameJson(a: unknown, b: unknown): boolean {
 
 /**
  * What the clip's next save goes on: the page's change waiting here, as the
- * clip made it, or else its first draft. A change another window saved into
- * it meanwhile is theirs, refused as one (`stale-head`), never written over.
+ * clip made it, or else its first draft, while the server's draft is still
+ * that, holding the clip's text (`current`; taken as it stands without
+ * it), as a page made offline is made with what was typed into it before
+ * it went. Anything else is another window's, refused as such
+ * (`stale-head`), never written over, as is a page whose draft can't be read.
  */
 async function onItsOwn(
   drafts: ReturnType<PageWriter['draft']>,
-  first: RevisionId,
-  made: PagePayload,
-): Promise<RevisionId> {
-  const head = await drafts.waitingHead();
-  if (!head) return first;
-  const entry = await drafts.entryNow();
-  // Whole, its cover and properties too.
-  if (entry && !sameJson(entry.payload, made)) {
-    throw new ApiError(409, 'stale-head', 'This page was changed in another window');
-  }
-  return head;
-}
-
-/**
- * Whether the clip's page is still only the clip's, as it made it: its
- * change waiting here as made, at that version, or none, and its draft
- * head on the server the first one, when that can be read. Not known counts as
- * not: the page then stays.
- */
-async function ownPage(
-  deps: SaveClipDeps,
   page: { spaceId: SpaceId; pageId: PageId },
-  first: RevisionId,
-  made: PagePayload,
-): Promise<{ version: number | null } | null> {
-  try {
-    const drafts = deps.writer.draft(page, { seen: null });
+  {
+    first,
+    made,
+    current,
+  }: { first: RevisionId; made: PagePayload; current: SaveClipDeps['current'] },
+): Promise<RevisionId> {
+  const theirs = () => new ApiError(409, 'stale-head', 'This page was changed in another window');
+  const head = await drafts.waitingHead();
+  if (head) {
     const entry = await drafts.entryNow();
-    if (entry) {
-      return sameJson(entry.payload, made) ? { version: entry.version } : null;
-    }
-    if (!deps.current) return { version: null };
-    // Saved over since it was made, the head moves on.
-    return (await deps.current(page)).head === first ? { version: null } : null;
-  } catch {
-    return null;
+    // Whole, its cover and properties too.
+    if (entry && !sameJson(entry.payload, made)) throw theirs();
+    return head;
   }
+  if (!current) return first;
+  const stands = await current(page).catch(() => null);
+  if (
+    stands?.head !== first ||
+    stands.payload.title !== made.title ||
+    bodyOf(stands.payload.markdown) !== bodyOf(made.markdown)
+  ) {
+    throw theirs();
+  }
+  return first;
 }
 
 type Shot = NonNullable<DesktopClip['screenshot']>;
@@ -578,7 +558,7 @@ async function finishPartly(
       }
     : { ...newPayload({ title, markdown: shown }), attachments: [ref] };
   try {
-    await drafts.save({ basedOn, payload });
+    await drafts.save({ asBased: true, basedOn, payload });
   } catch (error) {
     if (error instanceof QueueClosed) return unlisted(failed('failed', SHOT_FAILED()));
     if (error instanceof ApiError && error.code === 'stale-head')

@@ -54,6 +54,12 @@ export type DraftSave = Omit<Parameters<typeof saveDraft>[1], 'page' | 'revision
    * queue as sent under that ID, so it reads as landed if it did.
    */
   sent?: boolean;
+  /**
+   * Into the queue, kept on `basedOn` itself, never moved onto a change of
+   * the page that landed meanwhile, as a save on a draft the caller didn't
+   * read from the queue (a clip's on the page it made).
+   */
+  asBased?: boolean;
 };
 
 /** The server operations the writer writes through, as `serverWrites` gives them for a session. */
@@ -230,8 +236,6 @@ export type PageWriter = {
     node: 'page' | 'folder';
     name: string;
     dropChanges?: boolean;
-    /** With `dropChanges`: only the page's waiting change at this version, refused (`stale-head`) if saved into since. */
-    version?: number;
   }): Promise<'trashed' | 'waiting' | 'dropped'>;
   /**
    * Move a page or folder within its space, and within one share, on this
@@ -376,6 +380,7 @@ export function createPageWriter({
                 ...entryOf(input),
                 seen,
                 onTop: onTop === input.basedOn,
+                ...(input.asBased && { asBased: true }),
               });
             } catch (error) {
               otherWindow = error instanceof ApiError && error.code === 'stale-head';
@@ -386,7 +391,13 @@ export function createPageWriter({
           }
           const revisionId = input.revisionId ?? newId(RevisionId);
           const { attachments } = input.payload;
-          const { live: _live, revisionId: _given, sent: _sent, ...save } = input;
+          const {
+            live: _live,
+            revisionId: _given,
+            sent: _sent,
+            asBased: _asBased,
+            ...save
+          } = input;
           // Whether the save's own request went, so may have landed.
           let asked = false;
           try {
@@ -406,7 +417,11 @@ export function createPageWriter({
             if (error instanceof ApiError && error.code === 'duplicate') {
               void queue?.sent(attachments).catch(() => {});
             }
-            if (!queue || !noAnswer(error)) throw error;
+            // A retry whose file was refused before it went: an earlier try
+            // under its ID may have landed, which only sending it under that
+            // ID can tell, so it waits here as sent under it, whatever stopped it.
+            const retry = !asked && input.sent === true && input.revisionId !== undefined;
+            if (!queue || (!noAnswer(error) && !(retry && error instanceof ApiError))) throw error;
             try {
               // No answer to a file before it: this try never went, and waits
               // here as one made offline, on its own base, never moved onto a
@@ -501,14 +516,9 @@ export function createPageWriter({
       }
     },
 
-    async deleteNode({ spaceId, nodeId, node, name, dropChanges = false, version }) {
+    async deleteNode({ spaceId, nodeId, node, name, dropChanges = false }) {
       const own = dropChanges ? await queue?.entry(nodeId) : null;
-      if (version !== undefined && (own?.kind === 'page' ? own.version : undefined) !== version) {
-        throw new ApiError(409, 'stale-head', 'The draft changed on this device meanwhile');
-      }
-      if (own?.kind === 'page' && !own.newPage) {
-        await queue?.discard(own, version !== undefined ? { version } : {});
-      }
+      if (own?.kind === 'page' && !own.newPage) await queue?.discard(own);
       const device = await onDevice(nodeId);
       if (device) return device.delete({ spaceId, id: nodeId, node, name });
       try {
