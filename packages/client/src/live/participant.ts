@@ -46,7 +46,7 @@ import {
   type MapRoot,
   type TextRoot,
 } from './decode.ts';
-import { LiveDocument, samePayload } from './document.ts';
+import { LiveDocument, samePayload, type Misplaced } from './document.ts';
 import { splitFrontmatter } from '../markdown/index.ts';
 import {
   carryInto,
@@ -1128,19 +1128,37 @@ export class LiveParticipant {
       return;
     }
     if (backs.length === 0) return;
+    // Nothing goes back where nothing can go out (the access check may stop
+    // the session), so a stopped document stays as it was.
+    if (!this.#keyed() || !this.#accessHolds() || this.#status.state.kind !== 'live') return;
     // What's put back goes in a message of its own, queued until the copy's
     // is placed, so neither the person's waiting changes nor typing made
-    // while the copy is placed ever join it past what one message holds.
-    // Waiting changes already too large for one stay as they are, and
-    // nothing goes back: the session stops once the copy is placed, as it
-    // would without it.
-    const sealing = this.#keyed() && this.#accessHolds();
-    if (sealing && !this.#sealPending(false)) return;
-    const misplaced = this.document.edit(() => putBack(this.document.doc, backs), PUT_BACK_ORIGIN);
-    if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
+    // since ever join it past what one message holds. Waiting changes
+    // already too large for one stay as they are, and nothing goes back:
+    // the session stops once the copy is placed, as it would without it.
+    if (!this.#sealPending(false)) return;
+    // An edit made as an editor hears what's put back would go into its
+    // update, as Yjs writes one from the client's clock before it: it waits
+    // until that is sealed, on the same text.
+    let misplaced: Misplaced[];
+    this.#puttingBack = true;
+    try {
+      misplaced = this.document.edit(() => putBack(this.document.doc, backs), PUT_BACK_ORIGIN);
+    } finally {
+      this.#puttingBack = false;
+    }
+    if (misplaced.length > 0) {
+      this.#heldEdits = [];
+      return this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
+    }
     // What's put back is at most 1,024 UTF-16 units: it fits one message.
-    else if (sealing) this.#sealPending(false);
+    this.#sealPending(false);
+    for (const change of this.#heldEdits.splice(0)) this.edit(change);
   }
+
+  // While what's put back goes in, and the edits made meanwhile, made once it is sealed.
+  #puttingBack = false;
+  #heldEdits: ((document: LiveDocument) => void)[] = [];
 
   /** Hear every change to the document, `local` for this app's own. */
   onChange(listener: (local: boolean) => void): () => void {
@@ -1151,6 +1169,10 @@ export class LiveParticipant {
   /** Make a change of the person's own, sent within a tenth of a second. */
   edit(change: (document: LiveDocument) => void): void {
     if (this.#status.state.kind !== 'live') return;
+    if (this.#puttingBack) {
+      this.#heldEdits.push(change);
+      return;
+    }
     const misplaced = this.document.edit(() => change(this.document), LOCAL_ORIGIN);
     if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
   }

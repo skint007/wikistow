@@ -634,7 +634,7 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
    * further join first sends, after the fold's copy is made.
    */
   async function foldingOn(text: string) {
-    const { owner, editor, page } = await sharedPage(t);
+    const { owner, editor, page, shareId } = await sharedPage(t);
     const hook = atFurtherJoin(owner);
     const mine = await join(owner, page, { ctx: hook.ctx });
     const theirs = await join(editor, page);
@@ -658,7 +658,7 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
       expect((await draftOf(owner.ctx, page)).payload.markdown).toBe(wanted);
       for (const one of [mine, theirs]) expect(one.status().state).toEqual({ kind: 'live' });
     };
-    return { owner, editor, page, hook, mine, theirs, settles };
+    return { owner, editor, page, shareId, hook, mine, theirs, settles };
   }
 
   // Delete one character of `participant`'s body at `at`, as the person.
@@ -816,7 +816,13 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
   // padded to 128 bytes with a clock and a 0x80 (section 5.10).
   const MOST = 128 * Math.floor((512 * 1024 - 16) / 128) - 9;
 
-  it('sends what goes back in a message of its own, apart from typing made as the fold says it is saved', async () => {
+  /**
+   * The person deletes the first half of a run as the fold, deleting its
+   * second half, goes out, then types almost as much as one message holds,
+   * but not with what goes back too: `when` the fold's Saved notice goes out,
+   * or as an editor hears what goes back. Each window goes on.
+   */
+  async function typesBeside(when: 'notice' | 'hears') {
     const at = 'Inside.\n\n'.length;
     const { editor, page, hook, mine, theirs } = await foldingOn(
       `Inside.\n\n${'x'.repeat(2_000)}\n`,
@@ -827,22 +833,26 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
       if (transaction.origin === mine.localOrigin) return;
       for (const op of event.delta) if (typeof op.insert === 'string') putBack += op.insert.length;
     });
-    // Almost as much as one message holds, but not with what goes back too.
     const typing = 'a'.repeat(MOST - 600);
+    // The largest change of the person's own: the typing.
     let typed = 0;
+    mine.document.doc.on('update', (update: Uint8Array, origin: unknown) => {
+      if (origin === mine.localOrigin) typed = Math.max(typed, update.length);
+    });
+    let typedLots = false;
     const typeLots = () => {
-      const listen = (update: Uint8Array, origin: unknown) => {
-        if (origin === mine.localOrigin) typed = update.length;
-      };
-      mine.document.doc.on('update', listen);
+      typedLots = true;
       mine.edit((document) => document.text('body').insert(0, typing));
-      mine.document.doc.off('update', listen);
     };
-    // The person deletes the run's first half as the fold, deleting its
-    // second, goes out, then types while it is saved and not yet said to be.
+    if (when === 'hears') {
+      // As the draft view writes what the visual editor holds on hearing a change.
+      mine.onChange((local) => {
+        if (!local && putBack > 0 && !typedLots) typeLots();
+      });
+    }
     hook.arm(() => {
       mine.edit((document) => document.text('body').delete(at, 1_000));
-      hook.arm(typeLots, 'notice');
+      if (when === 'notice') hook.arm(typeLots, 'notice');
     });
     await saveOutside(editor, page, () => `Inside.\n\n${'x'.repeat(1_000)}\n`);
     const wanted = `${typing}Inside.\n\n${'x'.repeat(1_000)}\n`;
@@ -850,9 +860,7 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await expect
       .poll(
         () => (mine.status().state.kind === 'live' ? body(theirs) === wanted : mine.status().state),
-        {
-          timeout: 30_000,
-        },
+        { timeout: 30_000 },
       )
       .toBe(true);
     expect(putBack).toBe(1_000);
@@ -861,6 +869,48 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     expect(typed + putBack).toBeGreaterThan(MOST);
     expect(body(mine)).toBe(wanted);
     for (const one of [mine, theirs]) expect(one.status().state).toEqual({ kind: 'live' });
+  }
+
+  it('sends what goes back in a message of its own, apart from typing made as the fold says it is saved', async () => {
+    await typesBeside('notice');
+  });
+
+  it('sends what goes back in a message of its own, apart from typing an editor writes as it hears it', async () => {
+    await typesBeside('hears');
+  });
+
+  it('puts nothing back once the session stops as access to the page is in doubt', async () => {
+    const at = 'Inside.\n\n'.length;
+    const { owner, editor, page, shareId, hook, mine } = await foldingOn('Inside.\n\nxx\n');
+    // The person's deletion of the first x is out before the fold goes in.
+    hook.arm(async () => {
+      deleteAt(mine, at);
+      await mine.flush();
+    });
+    // Just before the fold goes in, a change of the page's share starts.
+    let changing = false;
+    const marks = owner.ctx.marks as { pending?: () => readonly unknown[] };
+    marks.pending = () => (changing ? [{ spaceId: page.spaceId, shareId }] : []);
+    mine.onBeforeRemote((senderId) => {
+      if (hook.ran() && senderId === editor.ctx.identity.public.id) changing = true;
+    });
+    // What the document holds as the session stops.
+    let stopped: string | null = null;
+    mine.subscribe(() => {
+      if (mine.status().state.kind !== 'live') stopped ??= body(mine);
+    });
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await expect
+      .poll(() => mine.status().state, { timeout: 30_000 })
+      .toEqual({
+        kind: 'stopped',
+        why: 'A change of the share is waiting for its answer',
+        saveOver: null,
+        rejoin: true,
+      });
+    // Both x deleted, as Yjs merged them, and nothing changed after.
+    expect(stopped).toBe('Inside.\n\n\n');
+    expect(body(mine)).toBe('Inside.\n\n\n');
   });
 
   it('puts the fold in and says it is saved before stopping over waiting typing too large to send', async () => {
