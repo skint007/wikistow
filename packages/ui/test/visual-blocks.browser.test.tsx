@@ -806,6 +806,26 @@ describe('the edits that show other text (`replacement`)', () => {
     const P = `\u{1F600}${'x'.repeat(31)}`;
     const wide = await reading(`${P}abcd\n`);
     expectKept(wide.doc, wide.next(`${P}Q${P}abcd!\n`), 'emoji edge', '\u{1F600}');
+    // What's put in beside a word, though the run both have takes in its first or last letter.
+    for (const [was, now, kept] of [
+      ['Please call Alice.', 'We should call Andy and Alice.', 'Alice'],
+      ['Call Ann tomorrow.', 'Call Ann and Joan tomorrow morning.', 'Ann'],
+    ] as const) {
+      const words = await reading(`${was}\n`);
+      expectKept(words.doc, words.next(`${now}\n`), was, kept);
+    }
+    // A run only the text the same at the start of what they read has isn't one.
+    const twice = await reading('John Smith was at home. John Smith saw Bob yesterday.\n');
+    const lisa = 'John Smith was at home. Lisa saw Bob earlier.\n';
+    expectKept(twice.doc, twice.next(lisa), 'edge run', 'Bob');
+    // Nothing spent where no run can count, beside where they differ.
+    const fill = (c: string) => c.repeat(60);
+    const beside = await reading(
+      `A meeting ${'x'.repeat(32)}\n\nA ${fill('k')} Meeting ${fill('l')} Z\n`,
+      [0],
+    );
+    const later = `B meeting ${'z'.repeat(2_400)}${'x'.repeat(32)}\n\nB ${fill('k')} Meeting ${fill('l')} Y\n`;
+    expectKept(beside.doc, beside.next(later), 'budget beside', 'Meeting');
     // Text only put in a block before spends nothing of what the rest may use.
     const spent = await reading(`${'y'.repeat(50)}\n\nAn early Meeting tonight.\n`, [0]);
     const put = `${'y'.repeat(25)}${'z'.repeat(4_950)}${'y'.repeat(25)}\n\nAn urgent Meeting today.\n`;

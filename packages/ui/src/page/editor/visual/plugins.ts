@@ -213,11 +213,14 @@ export function mapFromOutside(selection: Selection, tr: Transaction): Selection
   const mapped = selection.map(tr.doc, tr.mapping);
   if (!(selection instanceof TextSelection) || selection.empty) return mapped;
   const [from, to] = [tr.mapping.map(selection.from, 1), tr.mapping.map(selection.to, -1)];
+  if (from >= to) return mapped;
+  // An end whose text went is the nearest text inside it.
   const [$from, $to] = [tr.doc.resolve(from), tr.doc.resolve(to)];
-  if (from >= to || !$from.parent.inlineContent || !$to.parent.inlineContent) return mapped;
-  return selection.anchor < selection.head
-    ? TextSelection.between($from, $to)
-    : TextSelection.between($to, $from);
+  const kept =
+    selection.anchor < selection.head
+      ? TextSelection.between($from, $to)
+      : TextSelection.between($to, $from);
+  return kept.from >= from && kept.to <= to && !kept.empty ? kept : mapped;
 }
 
 /** `selection` through `tr`, as the editor maps the person's: from outside, by `mapFromOutside`. */

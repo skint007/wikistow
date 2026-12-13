@@ -338,8 +338,10 @@ function apart(
   // Of the runs both have, only those reaching where they differ count:
   // the text the same at either end is no run of its own.
   const differ: Range = [before, before + aEnd - a];
-  if (!partsOf(mine, read, [from, to], [fromB, toB], differ, pairs, budget) || !pairs.length)
+  const differB: Range = [before, before + bEnd - b];
+  if (!partsOf(mine, read, [from, to], [fromB, toB], [differ, differB], pairs, budget))
     return one();
+  if (!pairs.length) return one();
   const edits: Edit[] = [];
   const check = new Transform(doc);
   for (const [range, rangeB] of pairs.toReversed()) {
@@ -403,7 +405,7 @@ function partsOf(
   read: Node,
   [a, aEnd]: Range,
   [b, bEnd]: Range,
-  differ: Range,
+  differ: readonly [Range, Range],
   pairs: [Range, Range][],
   budget: Budget,
 ): boolean {
@@ -413,6 +415,7 @@ function partsOf(
   const known = new Map<string, number>();
   const [ours, theirs] = [unitsOf(mine, a, aEnd, known), unitsOf(read, b, bEnd, known)];
   if (!ours || !theirs) return false;
+  const parts: [Range, Range][] = [];
   const split = (i: number, endI: number, j: number, endJ: number) => {
     const run = sharedRun(ours, theirs, [i, endI], [j, endJ], differ, budget);
     if (!run) {
@@ -422,9 +425,9 @@ function partsOf(
       while (endI > i && endJ > j && ours[endI - 1] === theirs[endJ - 1])
         [endI, endJ] = [endI - 1, endJ - 1];
       if (i < endI || j < endJ)
-        pairs.push([
-          [a + i, a + endI],
-          [b + j, b + endJ],
+        parts.push([
+          [i, endI],
+          [j, endJ],
         ]);
       return;
     }
@@ -433,7 +436,78 @@ function partsOf(
     split(at + length, endI, atB + length, endJ);
   };
   split(0, ours.length, 0, theirs.length);
+  // Each part slid along the text the same beside it to where it's least
+  // inside a word (`slid`), between the parts beside it.
+  let [lo, loB] = [0, 0];
+  parts.forEach((part, k) => {
+    const after = parts[k + 1];
+    const [hi, hiB] = after ? [after[0][0], after[1][0]] : [ours.length, theirs.length];
+    const [[i, endI], [j, endJ]] = slid(ours, theirs, part, [lo, hi], [loB, hiB]);
+    pairs.push([
+      [a + i, a + endI],
+      [b + j, b + endJ],
+    ]);
+    [lo, loB] = [endI, endJ];
+  });
   return true;
+}
+
+/**
+ * `part`, where `ours` and `theirs` differ, moved along the text the same
+ * on either side of it, within `ours` from `lo` to `hi` and `theirs` from
+ * `loB` to `hiB`, to where its ends in `ours` are least inside a word: the
+ * same change, as `My ` put in before `Meeting` is `y M` after its `M`,
+ * but there it leaves a selection of `Meeting` as it was. Only what's put
+ * in or taken out alone can move: a part changed on both sides ends where
+ * the two differ.
+ */
+function slid(
+  ours: readonly number[],
+  theirs: readonly number[],
+  [[i, endI], [j, endJ]]: readonly [Range, Range],
+  [lo, hi]: Range,
+  [loB, hiB]: Range,
+): [Range, Range] {
+  const at = (units: readonly number[], k: number) => units[k] ?? -1;
+  const word = (unit: number) =>
+    unit >= 0 && /[\p{L}\p{N}_]/u.test(String.fromCodePoint(Math.floor((unit % UNIT) / 2)));
+  // Ends in `ours` not inside a word count.
+  const score = (start: number, end: number) =>
+    [start, end].filter((p) => !(word(at(ours, p - 1)) && word(at(ours, p)))).length;
+  const back = (k: number) => {
+    const [x, xEnd, y, yEnd] = [i - k, endI - k, j - k, endJ - k];
+    const last = (units: readonly number[], from: number, to: number) =>
+      at(units, to > from ? to - 1 : from - 1);
+    return (
+      x > lo &&
+      y > loB &&
+      at(ours, x - 1) === at(theirs, y - 1) &&
+      last(ours, x, xEnd) === last(theirs, y, yEnd)
+    );
+  };
+  const on = (k: number) => {
+    const [x, xEnd, y, yEnd] = [i + k, endI + k, j + k, endJ + k];
+    const first = (units: readonly number[], from: number, to: number) =>
+      at(units, to > from ? from : to);
+    return (
+      xEnd < hi &&
+      yEnd < hiB &&
+      at(ours, xEnd) === at(theirs, yEnd) &&
+      first(ours, x, xEnd) === first(theirs, y, yEnd)
+    );
+  };
+  // The nearest of those as good as can be.
+  let [best, most] = [0, score(i, endI)];
+  const consider = (k: number) => {
+    const there = score(i + k, endI + k);
+    if (there > most || (there === most && Math.abs(k) < Math.abs(best))) [best, most] = [k, there];
+  };
+  for (let k = 1; back(k - 1); k++) consider(-k);
+  for (let k = 1; on(k - 1); k++) consider(k);
+  return [
+    [i + best, endI + best],
+    [j + best, endJ + best],
+  ];
 }
 
 /**
@@ -501,11 +575,13 @@ function sharedRun(
   theirs: readonly number[],
   [i, endI]: Range,
   [j, endJ]: Range,
-  [differ, differEnd]: Range,
+  [[differ, differEnd], [differB, differEndB]]: readonly [Range, Range],
   budget: Budget,
 ): [number, number, number] | null {
   const [n, m] = [endI - i, endJ - j];
   if (n < RUN_MIN || m < RUN_MIN) return null;
+  // Wholly beside where they differ, in either, nothing here counts.
+  if (endI <= differ || i >= differEnd || endJ <= differB || j >= differEndB) return null;
   // Comparing each with each; each run tried is paid for as it's looked for (`once`).
   if (n * m > budget.pairs) return null;
   budget.pairs -= n * m;
@@ -517,10 +593,12 @@ function sharedRun(
     for (let y = 0; y < m; y++) {
       const run = ours[x] === theirs[j + y] ? (before[y] ?? 0) + 1 : 0;
       row[y + 1] = run;
-      // Reaching into where they differ, in `ours`, or it isn't counted:
+      // Reaching into where they differ, in each, or it isn't counted:
       // a run before it, or after it, is one each shorter run ending
       // there is too.
+      const endB = j + y + 1;
       if (x + 1 <= differ || x + 1 - run >= differEnd) continue;
+      if (endB <= differB || endB - run >= differEndB) continue;
       if (run > length) [length, ends] = [run, []];
       // One a place in `ours`: those it pairs with in `theirs` are the same run.
       if (run === length && run > 0 && ends.length < RUNS_TRIED && ends.at(-1)?.[0] !== x + 1)
