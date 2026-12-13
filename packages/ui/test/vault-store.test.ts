@@ -12,10 +12,11 @@ import {
   type ClientContext,
   type UnlockedVault,
 } from '@wikistow/client';
+import { QueryClient } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
 import { openAiSession } from '../src/ai/session.ts';
-import { vaultStore } from '../src/vault/store.ts';
+import { PLAIN, vaultStore } from '../src/vault/store.ts';
 
 const filled = (length: number) => new Uint8Array(length).fill(7);
 
@@ -128,6 +129,25 @@ describe('the vault store', () => {
     expect(running[0]?.aborted).toBe(true);
     expect(sent).toHaveLength(1);
     expect(session.state()).toMatchObject({ status: 'closed', messages: [] });
+  });
+
+  // Replacing keys opens a new session in place of the open one (#1016): a
+  // space list the old one was still reading, whose keys it wiped, came back
+  // with every name unreadable and stayed shown, as "A space".
+  it('drops what a session it replaces was still reading', async () => {
+    const queryClient = new QueryClient();
+    vaultStore.attach(queryClient);
+    cleanups.push(() => queryClient.clear());
+    openVault();
+    let answer = (_names: string) => {};
+    const reading = queryClient.fetchQuery({
+      queryKey: [PLAIN, 'spaces'],
+      queryFn: () => new Promise<string>((resolve) => (answer = resolve)),
+    });
+    openVault();
+    answer('read by the session replaced');
+    await reading.catch(() => {});
+    expect(queryClient.getQueryData([PLAIN, 'spaces'])).toBeUndefined();
   });
 
   it('makes no object URL for bytes decrypted before a lock', () => {

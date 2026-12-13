@@ -71,9 +71,18 @@ export const vaultStore = {
   attach(client: QueryClient) {
     queryClient = client;
   },
-  /** Open `vault`. Keys it replaces, open or staged, are zeroed. */
+  /**
+   * Open `vault`. Keys it replaces, open or staged, are zeroed, and what the
+   * session it replaces decrypted is dropped, to be read again by this one.
+   */
   unlock(ctx: ClientContext, vault: UnlockedVault) {
-    if (state.status === 'unlocked' && state.ctx !== ctx) closeSession(state.ctx);
+    if (state.status === 'unlocked' && state.ctx !== ctx) {
+      closeSession(state.ctx);
+      // Read again by the new session, as replacing keys opens one (#1016):
+      // a read the old one hasn't finished would open nothing now its keys
+      // are wiped, and shown, every name in it would stay unreadable.
+      queryClient?.removeQueries({ queryKey: [PLAIN] });
+    }
     if (state.status === 'unlocked' && state.vault !== vault) zeroVault(state.vault);
     if (staged === vault) staged = null;
     vaultStore.dropStaged();
