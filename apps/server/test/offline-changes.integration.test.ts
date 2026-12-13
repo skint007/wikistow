@@ -51,7 +51,8 @@ afterAll(() => t.drop());
 /** A person whose session keeps a queue on the device, with a page in a space of theirs. */
 async function device() {
   const person = await personWithVault(t);
-  const ctx = await openSession(person.api, person.vault, { content: memoryKeptStore() });
+  const store = memoryKeptStore();
+  const ctx = await openSession(person.api, person.vault, { content: store });
   const queue = ctx.keptContent?.queue;
   if (!queue) throw new Error('The session keeps nothing');
   const spaceId = await spaces.createSpace(ctx, { name: 'Notes' });
@@ -139,6 +140,7 @@ async function device() {
     queue.attach(page, { name, mediaType: 'text/plain', bytes: utf8(name) });
   return {
     person,
+    store,
     ctx,
     queue,
     spaceId,
@@ -442,6 +444,39 @@ describe('changes made offline', () => {
     const [stopped] = await queue.entries();
     expect(stopped?.kind === 'page' && stopped.basedOn).toBe(landed);
     expect(await queue.held([ref])).toEqual([ref]);
+  });
+
+  it('send what was typed after a landed try though its files fail to go from here', async () => {
+    const { ctx, store, queue, page, based, draft, losing, payload, attach } = await device();
+    const ref = await attach('map.txt');
+    const first = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a map'), attachments: [ref] },
+      seen: null,
+    });
+    const savePath = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(savePath))).toBe('offline');
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('without it'),
+      seen: first,
+    });
+    // The device fails to delete files for now.
+    const remove = store.queue.remove.bind(store.queue);
+    store.queue.remove = async (names) => {
+      if (names.some((name) => name.startsWith('b'))) throw new Error('Busy for now');
+      return remove(names);
+    };
+
+    expect(await queue.send(ctx)).toBe('sent');
+
+    store.queue.remove = remove;
+    expect(await queue.entries()).toEqual([]);
+    expect((await draft()).markdown).toBe('without it');
   });
 
   it('send again the files of a landed draft that what is typed after names, and then let go of them', async () => {

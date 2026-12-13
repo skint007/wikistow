@@ -662,6 +662,15 @@ describe('the page writer', () => {
     expect((await queue.entryNow(page.pageId))?.payload.markdown).toBe('Hi');
   });
 
+  it('tells the files only this device has from those it uploaded just now', async () => {
+    const { writer, queue } = await writerOn('online');
+    const { page } = pageOnServer();
+    const uploaded = await writer.attach(page, file);
+    const here = await queue.attach(page, { ...file, name: 'b.txt', bytes: new Uint8Array([4]) });
+
+    expect(await queue.notUploaded([uploaded, here])).toEqual([here]);
+  });
+
   it('lets go of no file while a waiting change can’t be read, which may name it', async () => {
     const { writer, queue, kept } = await writerOn('online');
     const { page, basedOn, payload } = pageOnServer();

@@ -1428,6 +1428,19 @@ export class OfflineQueue {
   }
 
   /**
+   * Those of `refs` held here that this session hasn't uploaded within the
+   * hour (`UPLOADED_MS`), which the server took and still has: the files
+   * only this device has, as for finding which one the server refuses.
+   */
+  async notUploaded(refs: readonly AttachmentRef[]): Promise<AttachmentRef[]> {
+    return (await this.held(refs)).filter((ref) => {
+      const at = this.#uploaded.get(ref.blobHash);
+      const since = at === undefined ? Infinity : Date.now() - at;
+      return !(since >= 0 && since < UPLOADED_MS);
+    });
+  }
+
+  /**
    * After a save from the draft view landed online naming `refs`, or for
    * files attached that no draft will list: let go of their files here,
    * unless an entry names them.
@@ -1442,6 +1455,7 @@ export class OfflineQueue {
   // entry names them, as one waiting still or one to save as a new page, or
   // one can't be read, which may.
   async #letGo(refs: readonly AttachmentRef[]) {
+    if (refs.length === 0) return;
     const named = await this.#namedFiles();
     if (!named) return;
     const names = refs
@@ -2146,7 +2160,8 @@ export class OfflineQueue {
       // by it: they go from here, unless what was typed after names them
       // still, which sends them again, as the server takes bytes it stores
       // whatever its limits now (as `#landed`).
-      await this.#letGo(draft.payload.attachments);
+      // Best effort: it landed all the same, and a file left goes later.
+      await this.#letGo(draft.payload.attachments).catch(() => {});
     });
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
@@ -2318,7 +2333,8 @@ export class OfflineQueue {
       // change sends them again, which the server takes whatever its limits
       // now, as bytes it stores for the page, and, should it never land, a
       // copy saved as a new page keeps them.
-      await this.#letGo(sent.payload.attachments);
+      // Best effort: it landed all the same, and a file left goes later.
+      await this.#letGo(sent.payload.attachments).catch(() => {});
     });
     this.#emit({
       kind: 'landed',

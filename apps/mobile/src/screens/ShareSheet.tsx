@@ -258,7 +258,9 @@ async function saveShare(
     if (progress.refusal === 'check') {
       const queue = ctx.keptContent?.queue;
       let found = false;
-      for (const ref of (await queue?.held(refs)) ?? []) {
+      // Not those uploaded from here just now, which the server took then,
+      // and which a server that takes no hash may refuse again (#1048).
+      for (const ref of (await queue?.notUploaded(refs)) ?? []) {
         // One that can't be read can't be checked, nor sent: tried again.
         const blob = await queue?.blob(ref.blobHash).catch(() => null);
         if (!blob) return { kind: 'failed' };
@@ -291,7 +293,7 @@ async function saveShare(
         // with no answer, it's tried again.
         if (waitingHead) return { kind: 'failed' };
         const queue = ctx.keptContent?.queue;
-        for (const ref of (await queue?.held(refs)) ?? []) {
+        for (const ref of (await queue?.notUploaded(refs)) ?? []) {
           const blob = await queue?.blob(ref.blobHash).catch(() => null);
           if (!blob) return { kind: 'failed' };
           await library.uploadHeld(ctx, page, blob);
