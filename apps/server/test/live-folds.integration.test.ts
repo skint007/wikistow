@@ -879,20 +879,60 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await typesBeside('hears');
   });
 
-  it('puts nothing back once the session stops as access to the page is in doubt', async () => {
+  it('makes edits written as an editor hears what goes back in order, and keeps a writer’s failure its own', async () => {
+    const at = 'Inside.\n\n'.length;
+    const { hook, editor, page, mine, settles } = await foldingOn('Inside.\n\nxx\n');
+    let putBack = 0;
+    mine.document.text('body').observe((event, transaction) => {
+      if (transaction.origin === mine.localOrigin) return;
+      for (const op of event.delta) if (typeof op.insert === 'string') putBack += op.insert.length;
+    });
+    let heard = false;
+    const hears = (local: boolean) => !local && putBack > 0 && !heard;
+    // One writer fails as it hears what goes back.
+    mine.onChange((local) => {
+      if (hears(local)) {
+        mine.edit(() => {
+          throw new Error('A writer’s own failure');
+        });
+      }
+    });
+    // Another writes twice, each at the end of the text as it is.
+    mine.onChange((local) => {
+      if (!hears(local)) return;
+      heard = true;
+      for (const letter of ['A', 'B']) {
+        const end = body(mine).length;
+        mine.edit((document) => document.text('body').insert(end, letter));
+      }
+    });
+    hook.arm(() => deleteAt(mine, at));
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await settles('Inside.\n\nx\nAB');
+    expect(putBack).toBe(1);
+  });
+
+  /**
+   * A change of the page's share starts just before the fold goes in, after
+   * the person's deletion of the first x is out: the session stops, and
+   * the document it stops with is the one it ends with, `wanted`. With
+   * `recheck`, a listener checks access again at once, before the fold's
+   * change goes in.
+   */
+  async function inDoubt(recheck: boolean, wanted: string) {
     const at = 'Inside.\n\n'.length;
     const { owner, editor, page, shareId, hook, mine } = await foldingOn('Inside.\n\nxx\n');
-    // The person's deletion of the first x is out before the fold goes in.
     hook.arm(async () => {
       deleteAt(mine, at);
       await mine.flush();
     });
-    // Just before the fold goes in, a change of the page's share starts.
     let changing = false;
     const marks = owner.ctx.marks as { pending?: () => readonly unknown[] };
     marks.pending = () => (changing ? [{ spaceId: page.spaceId, shareId }] : []);
     mine.onBeforeRemote((senderId) => {
-      if (hook.ran() && senderId === editor.ctx.identity.public.id) changing = true;
+      if (!hook.ran() || senderId !== editor.ctx.identity.public.id) return;
+      changing = true;
+      if (recheck) void mine.recheck();
     });
     // What the document holds as the session stops.
     let stopped: string | null = null;
@@ -908,9 +948,18 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
         saveOver: null,
         rejoin: true,
       });
-    // Both x deleted, as Yjs merged them, and nothing changed after.
-    expect(stopped).toBe('Inside.\n\n\n');
-    expect(body(mine)).toBe('Inside.\n\n\n');
+    expect(stopped).toBe(wanted);
+    expect(body(mine)).toBe(wanted);
+  }
+
+  it('puts nothing back once the session stops as access to the page is in doubt', async () => {
+    // Both x deleted, as Yjs merged them.
+    await inDoubt(false, 'Inside.\n\n\n');
+  });
+
+  it('puts no copy in once a listener stops the session just before it goes in', async () => {
+    // Only the person's deletion.
+    await inDoubt(true, 'Inside.\n\nx\n');
   });
 
   it('puts the fold in and says it is saved before stopping over waiting typing too large to send', async () => {

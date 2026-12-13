@@ -1001,18 +1001,22 @@ export class LiveParticipant {
           }
         }
       }
-      try {
-        this.#changed();
-      } catch {
-        // Reported by the change's own checks.
-      }
-      for (const listener of this.#changes) {
+      const tell = () => {
         try {
-          listener(local);
+          this.#changed();
         } catch {
-          // A listener's own failure stays its own.
+          // Reported by the change's own checks.
         }
-      }
+        for (const listener of this.#changes) {
+          try {
+            listener(local);
+          } catch {
+            // A listener's own failure stays its own.
+          }
+        }
+      };
+      if (this.#puttingBack) this.#puttingBack.push(tell);
+      else tell();
     });
     this.#status = this.#computeStatus({ kind: 'live' });
     if (this.#stopLater) {
@@ -1106,6 +1110,9 @@ export class LiveParticipant {
    */
   #placeCopy(update: Uint8Array, copied: CopyBase, by: IdentityId): void {
     this.#heardBefore(by);
+    // A listener may stop the session, as by checking access again: what it
+    // stops with is what goes on outside it.
+    if (!this.#keyed() || this.#status.state.kind !== 'live') return;
     this.document.apply(update, COPY_ORIGIN);
     const since = this.#takenOut.slice(copied.made);
     if (!since.some((one) => one.mine) || this.#status.state.kind !== 'live') return;
@@ -1137,28 +1144,25 @@ export class LiveParticipant {
     // already too large for one stay as they are, and nothing goes back:
     // the session stops once the copy is placed, as it would without it.
     if (!this.#sealPending(false)) return;
-    // An edit made as an editor hears what's put back would go into its
-    // update, as Yjs writes one from the client's clock before it: it waits
-    // until that is sealed, on the same text.
-    let misplaced: Misplaced[];
-    this.#puttingBack = true;
+    // Those who hear of a change hear of what's put back only once it is
+    // sealed: an edit made as they hear would go into its update, as Yjs
+    // writes one from the client's clock before it.
+    let misplaced: Misplaced[] = [];
+    this.#puttingBack = [];
     try {
       misplaced = this.document.edit(() => putBack(this.document.doc, backs), PUT_BACK_ORIGIN);
     } finally {
-      this.#puttingBack = false;
+      const held = this.#puttingBack;
+      this.#puttingBack = null;
+      // What's put back is at most 1,024 UTF-16 units: it fits one message.
+      if (misplaced.length === 0) this.#sealPending(false);
+      for (const tell of held) tell();
     }
-    if (misplaced.length > 0) {
-      this.#heldEdits = [];
-      return this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
-    }
-    // What's put back is at most 1,024 UTF-16 units: it fits one message.
-    this.#sealPending(false);
-    for (const change of this.#heldEdits.splice(0)) this.edit(change);
+    if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
   }
 
-  // While what's put back goes in, and the edits made meanwhile, made once it is sealed.
-  #puttingBack = false;
-  #heldEdits: ((document: LiveDocument) => void)[] = [];
+  // While what's put back goes in: telling of it, held until it is sealed.
+  #puttingBack: (() => void)[] | null = null;
 
   /** Hear every change to the document, `local` for this app's own. */
   onChange(listener: (local: boolean) => void): () => void {
@@ -1169,10 +1173,6 @@ export class LiveParticipant {
   /** Make a change of the person's own, sent within a tenth of a second. */
   edit(change: (document: LiveDocument) => void): void {
     if (this.#status.state.kind !== 'live') return;
-    if (this.#puttingBack) {
-      this.#heldEdits.push(change);
-      return;
-    }
     const misplaced = this.document.edit(() => change(this.document), LOCAL_ORIGIN);
     if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
   }
