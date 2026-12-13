@@ -277,6 +277,17 @@ describe('the source surface', () => {
       expect(m.handle.read()).toBe('![photo.png](attachment:a)x notes I want to keep.');
     });
 
+    it('leave the cursor where the person types after deleting it', () => {
+      const m = mount(LINE);
+      act(() => m.view.dispatch({ selection: { anchor: 0, head: 7 } }));
+      paste(m);
+      act(() => m.view.dispatch(m.view.state.replaceSelection('')));
+      act(() => m.view.dispatch(m.view.state.replaceSelection('Call')));
+      act(() => void m.uploads[0]?.place('![photo.png](attachment:a)'));
+      act(() => m.view.dispatch(m.view.state.replaceSelection('s')));
+      expect(m.handle.read()).toBe('![photo.png](attachment:a)Calls notes I want to keep.');
+    });
+
     it('put the cursor moved to its start after the files', () => {
       const m = mount(LINE);
       act(() => m.view.dispatch({ selection: { anchor: 0, head: 7 } }));

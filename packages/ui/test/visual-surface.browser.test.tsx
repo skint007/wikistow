@@ -975,6 +975,19 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe(`My ${LINK}, notes I want to keep, said Ann.\n`);
       });
 
+      it('leaves the cursor where the person types after deleting it', async () => {
+        const m = await mount(LINE);
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        const view = viewOf(m.dom);
+        act(() => view.dispatch(view.state.tr.deleteSelection()));
+        act(() => view.dispatch(view.state.tr.insertText('Call')));
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('s');
+        expect(m.handle.read()).toBe(`${LINK}Calls notes I want to keep.\n`);
+      });
+
       it('keeps it, with the files before it, once typed over with the same text', async () => {
         const m = await mount('A day\n');
         m.dom.focus();

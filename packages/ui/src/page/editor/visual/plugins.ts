@@ -330,8 +330,11 @@ export const pasting = (
         // stay.
         const { selection } = state;
         const start = Math.min(...range.ranges.map((span) => span.from));
+        // Collapsed, as by Backspace, it's the person's cursor wherever they
+        // type, which the files don't take after them.
         const waiting =
-          (selection.empty && selection.from === start) || !!range.mine?.eq(selection);
+          (selection.empty && selection.from === start) ||
+          (!!range.mine && !range.mine.empty && range.mine.eq(selection));
         // One step to undo, of its own: what was selected comes back with it.
         const tr = closeHistory(state.tr);
         let at = start;

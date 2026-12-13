@@ -75,7 +75,11 @@ export function fileDrops(onFiles: () => EditorSurfaceProps['onFiles']) {
       const { main } = state.selection;
       const waiting =
         (state.selection.ranges.length === 1 && main.empty && main.head === from) ||
-        !!spot.mine?.eq(state.selection);
+        // Collapsed, as by Backspace, it's the person's cursor wherever
+        // they type, which the files don't take after them.
+        (!!spot.mine &&
+          spot.mine.ranges.some((range) => !range.empty) &&
+          spot.mine.eq(state.selection));
       view.dispatch({
         changes: { from, to: still ? to : from, insert },
         ...(waiting ? { selection: { anchor: from + insert.length } } : {}),
