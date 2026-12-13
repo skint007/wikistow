@@ -1027,8 +1027,9 @@ export class DraftSession {
   /**
    * Upload `files` as attachments of the page, then `place` their links in
    * the text: by default, or if `place` can't, after everything else, each
-   * its own paragraph. Settles once that's over, never failing: whether
-   * they went in, or none did, as `uploadError` then says.
+   * its own paragraph. Settles once that's over, never failing, whether
+   * they went in or not: refused, as `uploadError` says, or dropped because
+   * the draft left the screen or the vault locked meanwhile.
    */
   attach(files: readonly File[], place?: (links: string[]) => boolean): Promise<void> {
     if (files.length === 0) return Promise.resolve();
