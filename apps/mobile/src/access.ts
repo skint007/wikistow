@@ -157,9 +157,10 @@ export function accessOf(kept: Kept): Map<PageId, Access> {
   kept.keepSpace = (spaceId, space) => {
     const listedAt = asked.get(space.tree) ?? Number.NEGATIVE_INFINITY;
     const done = (async () => {
-      // What changes waiting on this phone are based on, kept for them.
+      // What changes waiting on this phone are based on, kept for them. Not
+      // read, nothing is written: taken for none, their bases would go.
       const bases: ReadonlyMap<PageId, string> =
-        access.size > 0 ? await kept.queue.bases().catch(() => new Map()) : new Map();
+        access.size > 0 ? await kept.queue.bases() : new Map();
       const shown = allowed(spaceId, space, access, bases);
       await write(spaceId, shown.space);
       for (const pageId of shown.superseded) {
