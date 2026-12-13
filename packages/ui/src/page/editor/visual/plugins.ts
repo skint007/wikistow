@@ -228,7 +228,8 @@ function inward(from: number, to: number, map: StepMap): [number, number] {
 /**
  * `selection`, of text, through `tr`, a change from outside, kept to the
  * text it covered (`inward`): what's left of it, its ends moved in to the
- * nearest text, or once none is left, a cursor where it was. Null if it
+ * nearest text, and only that text where another put text inside it and
+ * it's whole once (`wholeIn`), or once none is left, a cursor where it was. Null if it
  * isn't a selection of text, or where it was is no longer in text, which
  * then maps as the editor maps any.
  */
@@ -243,9 +244,45 @@ function keptText(selection: Selection, tr: Transaction): TextSelection | null {
     selection.anchor < selection.head
       ? TextSelection.between($from, $to)
       : TextSelection.between($to, $from);
-  return kept instanceof TextSelection && !kept.empty && kept.from >= from && kept.to <= to
-    ? kept
-    : null;
+  if (!(kept instanceof TextSelection) || kept.empty || kept.from < from || kept.to > to)
+    return null;
+  // Text put in inside it, where it's whole once: just that.
+  const at = wholeIn(tr.before, [selection.from, selection.to], doc, [kept.from, kept.to]);
+  if (at === null) return kept;
+  const end = at + selection.to - selection.from;
+  return selection.anchor < selection.head
+    ? TextSelection.create(doc, at, end)
+    : TextSelection.create(doc, end, at);
+}
+
+/**
+ * Where in `doc`, from `from` to `to`, all in one textblock, what `was`
+ * had from `wasFrom` to `wasTo` is found whole, marks and all, if it's
+ * there once and that range has more: the text another put in inside a
+ * selection, as `ia and Alic` in `Alice` when `Alice now` became `Alicia
+ * and Alice now`, isn't the person's to replace. Null if it isn't so.
+ */
+function wholeIn(
+  was: Node,
+  [wasFrom, wasTo]: readonly [number, number],
+  doc: Node,
+  [from, to]: readonly [number, number],
+): number | null {
+  const $from = doc.resolve(from);
+  if (!$from.parent.isTextblock || !$from.sameParent(doc.resolve(to))) return null;
+  const slice = was.slice(wasFrom, wasTo);
+  if (to - from <= wasTo - wasFrom || doc.slice(from, to).eq(slice)) return null;
+  // A character a place, a leaf as one: the text's places are the document's.
+  const leaf = '\ufffc';
+  const [text, wanted] = [
+    doc.textBetween(from, to, '', leaf),
+    was.textBetween(wasFrom, wasTo, '', leaf),
+  ];
+  if (text.length !== to - from || wanted.length !== wasTo - wasFrom) return null;
+  const found = text.indexOf(wanted);
+  if (found < 0 || text.includes(wanted, found + 1)) return null;
+  const at = from + found;
+  return doc.slice(at, at + wanted.length).eq(slice) ? at : null;
 }
 
 /**
@@ -279,7 +316,8 @@ function mapPending({ bookmark, text }: Pending, tr: Transaction): Pending {
 }
 
 function mapHeld(held: Held, tr: Transaction): Held {
-  let { ranges, touched } = held;
+  let { ranges } = held;
+  let touched = false;
   const outside = !!tr.getMeta(EXTERNAL);
   const [was] = ranges;
   for (const map of tr.mapping.maps) {
@@ -292,11 +330,15 @@ function mapHeld(held: Held, tr: Transaction): Held {
     });
   }
   // And a selection of text as the person's does (`keptText`), so the
-  // files and the cursor stay together.
+  // files and the cursor stay together: its text as it was there, it's
+  // untouched by this change, which only changes what differs.
   if (outside && held.text && was && was.from < was.to && held.ranges.length === 1) {
     const kept = keptText(TextSelection.create(tr.before, was.from, was.to), tr);
     if (kept) ranges = [{ from: kept.from, to: kept.to }];
+    if (kept && tr.doc.slice(kept.from, kept.to).eq(tr.before.slice(was.from, was.to)))
+      touched = false;
   }
+  touched ||= held.touched;
   return {
     ranges,
     touched,

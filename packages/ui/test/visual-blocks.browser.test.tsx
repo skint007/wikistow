@@ -807,6 +807,9 @@ describe('the edits that show other text (`replacement`)', () => {
     const pairs = await reading('A: red\u{1F605} B: red\u{1F605} C: May!\n');
     const emoji = 'Q: red\u{1F60E} R: red\u{1F60E} S: May?\n';
     expectKept(pairs.doc, pairs.next(emoji), 'pairs', 'May');
+    // Nor split between the halves of one: `xy` and a first half the same are two characters.
+    const halves = await reading('Axy\u{1F605}B\n');
+    expect(applied(halves.doc, halves.next('Qxy\u{1F60E}R\n')).edits).toHaveLength(1);
     // However often the other is in both.
     const many = await reading('A | red | B | red | C | red | D | red | E | May | F\n');
     const changed = 'G | red | H | red | I | red | J | red | K | May | L\n';

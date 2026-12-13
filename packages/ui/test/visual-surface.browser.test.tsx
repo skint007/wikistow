@@ -779,6 +779,22 @@ describe('the visual surface', () => {
       await expect.poll(() => m.handle.read()).toBe(`An urgent ${long} today.\n`);
     });
 
+    it('puts long text pasted over a selection in place of just its text, not text another put in inside it (#1056)', async () => {
+      const m = await mount('Please phone Alice now.\n');
+      m.dom.focus();
+      const view = viewOf(m.dom);
+      const at = view.state.doc.textContent.indexOf('Alice') + 1;
+      act(() =>
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at, at + 5))),
+      );
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('We should phone Alicia and Alice now!\n')).toBe(true);
+      });
+      await expect.poll(() => m.handle.read()).toBe(`We should phone Alicia and ${long} now!\n`);
+    });
+
     it('puts long text pasted where it was, though another took out its paragraph (#1056)', async () => {
       const m = await mount('Before\n\nTyped here\n\n---\n\nAfter\n');
       m.dom.focus();
@@ -1225,6 +1241,29 @@ describe('the visual surface', () => {
         act(() => void m.uploads[0]?.place(LINK));
         await type('x');
         expect(m.handle.read()).toBe(`Before\n\n# ${LINK}xAfter\n`);
+      });
+
+      it('keeps the selection to its text, not text another put in inside it (#1056)', async () => {
+        const m = await mount('Please phone Alice now.\n');
+        m.dom.focus();
+        select(m, 'Alice');
+        await act(async () => {
+          expect(await m.handle.take?.('We should phone Alicia and Alice now!\n')).toBe(true);
+        });
+        await type('Bob');
+        expect(m.handle.read()).toBe('We should phone Alicia and Bob now!\n');
+      });
+
+      it('replaces just its text, not text another put in inside it (#1056)', async () => {
+        const m = await mount('Please phone Alice now.\n');
+        m.dom.focus();
+        select(m, 'Alice');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('We should phone Alicia and Alice now!\n')).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`We should phone Alicia and ${LINK} now!\n`);
       });
 
       it('puts the files and the cursor in one place once another replaced the selection and before it (#1056)', async () => {
