@@ -1007,7 +1007,13 @@ export class LiveParticipant {
       } catch {
         // Reported by the change's own checks.
       }
-      for (const listener of this.#changes) this.#tell(() => listener(local), true);
+      for (const listener of this.#changes) {
+        try {
+          listener(local);
+        } catch {
+          // A listener's own failure stays its own.
+        }
+      }
     });
     this.#status = this.#computeStatus({ kind: 'live' });
     if (this.#stopLater) {
@@ -1141,8 +1147,8 @@ export class LiveParticipant {
     // Yjs writes a transaction's update from the client's clock before it to
     // the store as it stands once its observers ran, so an edit made as one
     // hears of what goes back would go into its update. So it is made in a
-    // copy first, and the copy's update is what's sent; and those who hear of
-    // a change hear of it only once it is sealed.
+    // copy first, and the copy's update is what's sealed, alone, as Yjs tells
+    // of it (`#ownPutBack`): Yjs tells of an edit made meanwhile only after.
     const doc = this.document.doc;
     let made: { update: Uint8Array; clock: number } | null = null;
     try {
@@ -1162,20 +1168,24 @@ export class LiveParticipant {
     }
     if (!made) return;
     let misplaced: Misplaced[] = [];
-    this.#holding = true;
     try {
       // The same change on the same state makes the same items: sent as the
-      // copy made it, once the clock says so (Yjs's own `applyUpdate` would
-      // make the transaction another's, and the client ID new).
+      // copy made it while the transaction holds nothing else, as an edit a
+      // listener made as it began (Yjs's own `applyUpdate` would make the
+      // transaction another's, and the client ID new).
       const { clock } = made;
+      const before = Y.getState(doc.store, this.#clientId);
       misplaced = this.document.edit(() => {
+        const transaction = doc._transaction;
+        const alone =
+          transaction !== null &&
+          transaction.deleteSet.clients.size === 0 &&
+          Y.getState(doc.store, this.#clientId) === before;
         putBack(doc, backs);
-        if (Y.getState(doc.store, this.#clientId) === clock) this.#puttingBack = made;
+        if (alone && Y.getState(doc.store, this.#clientId) === clock) this.#puttingBack = made;
       }, PUT_BACK_ORIGIN);
     } finally {
       this.#puttingBack = null;
-      this.#holding = false;
-      this.#tellHeld();
     }
     if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
   }
@@ -1184,8 +1194,8 @@ export class LiveParticipant {
   #puttingBack: { update: Uint8Array; clock: number } | null = null;
 
   // What's put back is the person's own change, sealed alone at once, as
-  // Yjs tells of it, before any edit made as an editor saw it: at most
-  // 1,024 UTF-16 units, it fits one message.
+  // Yjs tells of it, before any edit made as one heard of it, which Yjs
+  // tells of after: at most 1,024 UTF-16 units, it fits one message.
   #ownPutBack(update: Uint8Array): void {
     const made = this.#puttingBack;
     this.#own(made?.update ?? update);
@@ -1196,40 +1206,6 @@ export class LiveParticipant {
       // Yjs doesn't catch what its listeners throw; one not sealed waits.
     }
   }
-
-  /**
-   * Tell a listener (`subscribe`, `onChange`) of something. While what's
-   * put back goes in and is sealed (`#holding`), it waits its turn, and is
-   * told once that is done, in order, so an edit made as one hears goes in
-   * a message after it (#1001). Otherwise it is told at once, as for any
-   * change, `guarded` keeping a listener's own failure its own.
-   */
-  #tell(notice: () => void, guarded: boolean): void {
-    if (this.#holding) {
-      this.#notices.push(notice);
-      return;
-    }
-    if (!guarded) return notice();
-    try {
-      notice();
-    } catch {
-      // A listener's own failure stays its own.
-    }
-  }
-
-  // Tell what waited while what's put back went in, in order.
-  #tellHeld(): void {
-    for (let notice = this.#notices.shift(); notice; notice = this.#notices.shift()) {
-      try {
-        notice();
-      } catch {
-        // A listener's own failure stays its own.
-      }
-    }
-  }
-
-  readonly #notices: (() => void)[] = [];
-  #holding = false;
 
   /** Hear every change to the document, `local` for this app's own. */
   onChange(listener: (local: boolean) => void): () => void {
@@ -5228,7 +5204,7 @@ export class LiveParticipant {
 
   #update(state: ParticipantState = this.#status.state): void {
     this.#status = this.#computeStatus(state);
-    for (const listener of this.#listeners) this.#tell(listener, false);
+    for (const listener of this.#listeners) listener();
   }
 }
 

@@ -909,6 +909,23 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await typesBeside('observes');
   });
 
+  it('sends an edit made as what goes back begins to go in, with it', async () => {
+    const at = 'Inside.\n\n'.length;
+    const { hook, editor, page, mine, settles } = await foldingOn('Inside.\n\nxx ok\n');
+    // As what goes back starts going in, a listener deletes the o, in its transaction.
+    let edited = false;
+    mine.document.doc.on('beforeTransaction', (transaction: { origin: unknown }) => {
+      const origin = transaction.origin;
+      if (edited || typeof origin !== 'symbol' || origin.description !== 'live-put-back') return;
+      edited = true;
+      mine.edit((document) => document.text('body').delete(body(mine).indexOf('o'), 1));
+    });
+    hook.arm(() => deleteAt(mine, at));
+    await saveOutside(editor, page, () => 'Inside.\n\nx ok\n');
+    await settles('Inside.\n\nx k\n');
+    expect(edited).toBe(true);
+  });
+
   it('tells a subscriber of a stop and then a close made as another hears what goes back', async () => {
     const at = 'Inside.\n\n'.length;
     const { hook, editor, page, mine } = await foldingOn('Inside.\n\nxx\n');

@@ -54,8 +54,8 @@ type Found = TakenTwice & { before: Id | null; after: Id | null };
  * stays small and quick to make, and always fits the one message of its
  * own it goes in.
  */
-export const MOST_RUNS = 64;
 // Runs looked at for text put in beside them, at most: four times as many.
+export const MOST_RUNS = 64;
 export const MOST_CHARACTERS = 1024;
 
 /**
