@@ -1012,6 +1012,59 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await throwsAsItHears('observes');
   });
 
+  it('sends an edit made in a transaction of its own under what goes back’s origin once', async () => {
+    const at = 'Inside.\n\n'.length;
+    const { hook, editor, page, mine, settles } = await foldingOn('Inside.\n\nxx\n');
+    // A body observer appends a B as it sees what goes back, in a transaction
+    // of its own under the same origin, which Yjs tells of after.
+    let appended = false;
+    mine.document.text('body').observe((_event, transaction) => {
+      const origin = transaction.origin;
+      if (appended || typeof origin !== 'symbol' || origin.description !== 'live-put-back') return;
+      appended = true;
+      mine.document.doc.transact(() => {
+        mine.document.text('body').insert(body(mine).length, 'B');
+      }, origin);
+    });
+    hook.arm(() => deleteAt(mine, at));
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    // What goes back is sent once, and the B after it.
+    await settles('Inside.\n\nx\nB');
+    expect(appended).toBe(true);
+  });
+
+  /**
+   * A doc `how` listener throws once as Yjs tells of what goes back, which
+   * leaves Yjs's cleanup unfinished: the document tells of no change after,
+   * so the session stops rather than go on sending nothing.
+   */
+  async function yjsListenerThrows(how: 'update' | 'afterTransactionCleanup') {
+    const at = 'Inside.\n\n'.length;
+    const { hook, editor, page, mine } = await foldingOn('Inside.\n\nxx\n');
+    let threw = false;
+    mine.document.doc.on(how, (...args: unknown[]) => {
+      // `update` gives the transaction fourth, `afterTransactionCleanup` first.
+      const transaction = (how === 'update' ? args[3] : args[0]) as { origin: unknown };
+      const origin = transaction.origin;
+      if (threw || typeof origin !== 'symbol' || origin.description !== 'live-put-back') return;
+      threw = true;
+      throw new Error('A listener’s own failure');
+    });
+    hook.arm(() => deleteAt(mine, at));
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await expect.poll(() => mine.status().state.kind, { timeout: 30_000 }).toBe('stopped');
+    expect(threw).toBe(true);
+    expect(mine.document.doc._transactionCleanups.length).toBeGreaterThan(0);
+  }
+
+  it('stops when a doc update listener throws as Yjs tells of what goes back', async () => {
+    await yjsListenerThrows('update');
+  });
+
+  it('stops when a doc cleanup listener throws as Yjs tells of what goes back', async () => {
+    await yjsListenerThrows('afterTransactionCleanup');
+  });
+
   it('tells a subscriber of a stop and then a close made as another hears what goes back', async () => {
     const at = 'Inside.\n\n'.length;
     const { hook, editor, page, mine } = await foldingOn('Inside.\n\nxx\n');

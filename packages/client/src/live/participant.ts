@@ -976,12 +976,15 @@ export class LiveParticipant {
     for (const grant of opening.grants ?? []) this.#grant(grant);
     this.#snapshotNotes = new Map(this.document.map('overlaps').entries());
     this.#snapshotDraft = later?.revisionId ?? record;
-    this.document.doc.on('update', (update: Uint8Array, origin: unknown) => {
-      if (origin === LOCAL_ORIGIN) this.#own(update);
-      else if (origin === PUT_BACK_ORIGIN) this.#ownPutBack(update);
-      // What Yjs placed of someone else's change, or of a copy's once saved: the acknowledged copy's.
-      else if (origin === REMOTE_ORIGIN || origin === COPY_ORIGIN) this.#tookIn(update);
-    });
+    this.document.doc.on(
+      'update',
+      (update: Uint8Array, origin: unknown, _doc: Y.Doc, transaction: Y.Transaction) => {
+        if (origin === LOCAL_ORIGIN) this.#own(update);
+        else if (origin === PUT_BACK_ORIGIN) this.#ownPutBack(update, transaction);
+        // What Yjs placed of someone else's change, or of a copy's once saved: the acknowledged copy's.
+        else if (origin === REMOTE_ORIGIN || origin === COPY_ORIGIN) this.#tookIn(update);
+      },
+    );
     // Yjs doesn't catch what its listeners throw: nothing here may throw past it.
     this.document.doc.on('afterTransaction', (transaction: Y.Transaction) => {
       const { origin } = transaction;
@@ -1115,9 +1118,14 @@ export class LiveParticipant {
     if (!this.#keyed() || this.#accessDoubt() !== null) return;
     try {
       this.#putBackSince(update, copied);
-    } catch {
-      // As an observer that throws as it sees what goes back: what went in
-      // is sent as the person's, and the copy path goes on as without it.
+    } catch (error) {
+      // As an observer that throws as it sees what goes back: Yjs still
+      // finished its cleanup, so what went in is sent as the person's, and
+      // the copy path goes on as without it. A doc `update` or cleanup
+      // listener that throws stops Yjs short of it, and the document then
+      // tells of no later change, so nothing more would be sent: the copy
+      // path stops, as on its own failure to send.
+      if (this.document.doc._transactionCleanups.length > 0) throw error;
     }
   }
 
@@ -1190,7 +1198,9 @@ export class LiveParticipant {
           transaction.deleteSet.clients.size === 0 &&
           Y.getState(doc.store, this.#clientId) === before;
         putBack(doc, backs);
-        if (alone && Y.getState(doc.store, this.#clientId) === clock) this.#puttingBack = made;
+        if (alone && transaction && Y.getState(doc.store, this.#clientId) === clock) {
+          this.#puttingBack = { ...made, transaction };
+        }
       }, PUT_BACK_ORIGIN);
     } finally {
       this.#puttingBack = null;
@@ -1198,8 +1208,9 @@ export class LiveParticipant {
     if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
   }
 
-  // What goes back as it is put in (`#putBackSince`): its update and the clock after it.
-  #puttingBack: { update: Uint8Array; clock: number } | null = null;
+  // What goes back as it is put in (`#putBackSince`): its update, the clock
+  // after it, and the Yjs transaction it went in by, the only one it's for.
+  #puttingBack: { update: Uint8Array; clock: number; transaction: Y.Transaction } | null = null;
 
   // What's put back is the person's own change, sealed alone at once, as
   // Yjs tells of it, before any edit made as one heard of it, which Yjs
@@ -1207,8 +1218,11 @@ export class LiveParticipant {
   // its transaction held another edit too, Yjs's update holds what edits
   // made as one heard of it wrote by now, so it waits in `#pending`, where
   // their own updates, told of after, merge with it, as for any edit.
-  #ownPutBack(update: Uint8Array): void {
-    const made = this.#puttingBack;
+  // Used once, for its own transaction only: a later one under the same
+  // origin, as one opened as a listener heard of it, is any edit's.
+  #ownPutBack(update: Uint8Array, transaction: Y.Transaction): void {
+    const made = this.#puttingBack?.transaction === transaction ? this.#puttingBack : null;
+    if (made) this.#puttingBack = null;
     // Yjs doesn't catch what its listeners throw, and leaves its later
     // transactions untold of once one does: nothing here throws past it.
     this.#own(made?.update ?? update, true);
