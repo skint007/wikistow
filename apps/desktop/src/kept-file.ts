@@ -191,15 +191,20 @@ export function keptFolder(path: string) {
       steps.run(async () => {
         for (const name of names) await rm(item(name), { force: true });
       }),
-    /** Each item, with its size; none for a folder not made yet. */
+    /**
+     * Each item, with its size; none for a folder not made yet. One it
+     * can't look at fails the listing, rather than going unlisted, as a
+     * caller deciding what no item names would delete what it names (#1049).
+     */
     list: () =>
       steps.after(async () => {
-        const names = await readdir(path).catch(() => []);
+        const names = (await readdir(path).catch(missingAsNull)) ?? [];
         const items = await Promise.all(
           names
             .filter((name) => !name.endsWith('.next'))
             .map(async (name) => {
-              const found = await stat(item(name)).catch(() => null);
+              // Gone since it was listed: not there.
+              const found = await stat(item(name)).catch(missingAsNull);
               return found?.isFile() ? { name, size: found.size } : null;
             }),
         );

@@ -1,9 +1,22 @@
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vite-plus/test';
+import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
 import { z } from 'zod';
-import { keptJson, keptJsonSync, moveIntoPlace, writeWhole } from '../src/kept-file.ts';
+import { keptFolder, keptJson, keptJsonSync, moveIntoPlace, writeWhole } from '../src/kept-file.ts';
+
+// A path whose `stat` fails as a file the app can't look at would.
+const unreadable = { path: '' };
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>();
+  return {
+    ...actual,
+    stat: (path: string, ...rest: []) =>
+      path === unreadable.path
+        ? Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' }))
+        : actual.stat(path, ...rest),
+  };
+});
 
 const Counted = z.object({ count: z.number().int() });
 
@@ -81,6 +94,22 @@ describe('keptJson', () => {
     await file.remove();
     await expect(stat(path)).rejects.toThrow();
     await expect(stat(`${path}.next`)).rejects.toThrow();
+  });
+});
+
+describe('keptFolder', () => {
+  it('lists nothing for a folder not made yet, and fails rather than leave an item out (#1049)', async () => {
+    const path = join(await newFolder(), 'items');
+    const folder = keptFolder(path);
+    expect(await folder.list()).toEqual([]);
+    await folder.write('a', new Uint8Array([1]));
+    expect(await folder.list()).toEqual([{ name: 'a', size: 1 }]);
+    unreadable.path = join(path, 'a');
+    try {
+      await expect(folder.list()).rejects.toThrow('EIO');
+    } finally {
+      unreadable.path = '';
+    }
   });
 });
 

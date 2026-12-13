@@ -880,6 +880,26 @@ describe('files no queued change names (#1049)', () => {
     expect(await next.queue.reclaim(later + 7 * DAY)).toBe(1);
   });
 
+  it('stay held whatever key the hold was taken under, as one taken mid-lock', async () => {
+    const { store, who, queue } = await open();
+    const { page } = pageOnServer();
+    const share = {};
+    const held = await queue.attach(page, file);
+    // Held through a queue whose key isn't the file's, as a lock's zeroed one.
+    const other = await keptOperations.KeptContent.open(store, {
+      ...who,
+      identity: generateIdentity({ id: newId(IdentityId), kind: 'human' }),
+    });
+    other.queue.hold(share, [held]);
+    const later = Date.now() + 30 * DAY;
+    await queue.reclaim(Date.now());
+
+    const next = await keptOperations.KeptContent.open(store, who);
+    expect(await next.queue.reclaim(later)).toBe(0);
+    expect(await next.queue.held([held])).toEqual([held]);
+    next.queue.release(share);
+  });
+
   it('go as one listing shows them, never beside entries a failed listing left out', async () => {
     const { store, queue } = await open();
     const { page, basedOn, payload } = pageOnServer();

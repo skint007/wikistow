@@ -374,11 +374,6 @@ const heldFiles = new Map<
 >();
 const loosesName = (sealer: KeptSealer) => LOOSE + sealer.name('queued loose files');
 
-const heldNames = (installationId: InstallationId) =>
-  [...heldFiles.values()].flatMap((held) =>
-    held.installationId === installationId ? [...held.names] : [],
-  );
-
 const LooseJson = z.record(z.string(), z.number());
 
 /**
@@ -1497,9 +1492,14 @@ export class OfflineQueue {
       const files = await this.#namedFiles(new Set(), names);
       if (!files) return 0;
       const named = new Set([...files].map((blobHash) => this.#blobName(blobHash)));
-      // Nor one held for what outlives a session (`hold`), under any name
-      // it is stored by.
-      for (const name of heldNames(this.#installationId)) named.add(name);
+      // Nor one held for what outlives a session (`hold`): under this
+      // session's key, as one held mid-lock may have been named under none,
+      // and any other name it is stored by.
+      for (const held of heldFiles.values()) {
+        if (held.installationId !== this.#installationId) continue;
+        for (const blobHash of held.hashes) named.add(this.#blobName(blobHash));
+        for (const name of held.names) named.add(name);
+      }
       const loose = names.filter((name) => name.startsWith(BLOB) && !named.has(name));
       const marksName = loosesName(this.#sealer);
       const sealed = names.includes(marksName)
