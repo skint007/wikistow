@@ -1,4 +1,4 @@
-import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
+import { Fragment, type Mark, Slice, type Node } from '@milkdown/kit/prose/model';
 import type { Transaction } from '@milkdown/kit/prose/state';
 import { Mapping, Transform } from '@milkdown/kit/prose/transform';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
@@ -345,7 +345,7 @@ function apart(
   // there are none: text kept between two links read may still be in one,
   // which no id says.
   const made = check.doc;
-  return unnumbered(made).eq(read) && linksSame(made, next) ? { ...whole, parts } : whole;
+  return sameButIds(made, read) && linksSame(made, next) ? { ...whole, parts } : whole;
 }
 
 /** What a replacement may yet spend comparing text to split its edits (`sharedRun`). */
@@ -650,16 +650,23 @@ function inOrder(
   return pairs;
 }
 
-// Whether `a` and `b` are the same, whatever ids their links were given:
-// a whole edit keeps those it can, as its parts do (`inPlace`), but not
-// always the same ones, and each part's links were checked (`apart`).
-// Blocks neither changed are the same nodes.
-function alikeBut(a: Node, b: Node): boolean {
-  if (a.childCount !== b.childCount) return false;
-  for (let i = 0; i < a.childCount; i++) {
-    const [x, y] = [a.child(i), b.child(i)];
-    if (x !== y && !unnumbered(x).eq(unnumbered(y))) return false;
+/**
+ * Whether `a` and `b` are the same, whatever ids their links were given,
+ * in one pass over what differs: a node both share is the same at once.
+ * As `unnumbered` on each would say, without a step for every link.
+ */
+function sameButIds(a: Node, b: Node): boolean {
+  if (a === b) return true;
+  if (a.text !== b.text || a.childCount !== b.childCount) return false;
+  // Their marks are compared below, a link's without its id.
+  if (!a.hasMarkup(b.type, b.attrs, a.marks) || a.marks.length !== b.marks.length) return false;
+  const bare = (mark: Mark) =>
+    mark.type.name === 'link' ? mark.type.create({ ...mark.attrs, id: null }) : mark;
+  for (const [i, mark] of a.marks.entries()) {
+    const other = b.marks[i];
+    if (!other || !bare(mark).eq(bare(other))) return false;
   }
+  for (let i = 0; i < a.childCount; i++) if (!sameButIds(a.child(i), b.child(i))) return false;
   return true;
 }
 
@@ -679,7 +686,10 @@ export function replaceIn(tr: Transaction, edits: readonly Edit[], at = 0): Tran
     for (const edit of edits.toReversed())
       for (const part of (edit.parts ?? [edit]).toReversed())
         apart.replace(at + part.from, at + part.to, part.slice);
-    if (alikeBut(apart.doc, tr.doc)) {
+    // The same, whatever ids links were given: the whole edit keeps those
+    // it can, as its parts do (`inPlace`), but not always the same ones,
+    // and each part's links were checked (`apart`).
+    if (sameButIds(apart.doc, tr.doc)) {
       const mapping = new Mapping([...tr.mapping.maps.slice(0, before), ...apart.mapping.maps]);
       tr.setMeta(PLACES, { mapping, steps: tr.steps.length } satisfies Places);
     }

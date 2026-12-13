@@ -693,7 +693,7 @@ describe('the edits that show other text (`replacement`)', () => {
     const apart = new Transform(doc);
     for (const part of parts.toReversed()) apart.replace(part.from, part.to, part.slice);
     expect(unnumbered(apart.doc).eq(unnumbered(tr.doc))).toBe(true);
-    return { doc: tr.doc, edits, parts, mapping: apart.mapping };
+    return { doc: tr.doc, edits, parts, mapping: apart.mapping, made: apart.doc };
   }
 
   const PADDING = Array.from({ length: 600 }, (_, i) => `Line ${i}.\n\n`).join('');
@@ -840,7 +840,8 @@ describe('the edits that show other text (`replacement`)', () => {
     const doc = new Transform(page).insert(10, page.type.schema.text('ABC', link)).doc;
     expect(doc.textContent).toBe('Early ABCABC now.');
     const read = next('Late [ABC](https://a.test/)[ABC](https://a.test/) then.\n');
-    const shown = applied(doc, read).doc;
+    // As made by the parts places map through, which must keep them two too.
+    const shown = applied(doc, read).made;
     expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
     const ids = new Set<unknown>();
     shown.descendants((node) => {
@@ -907,6 +908,25 @@ describe('the edits that show other text (`replacement`)', () => {
       expect(performance.now() - started, was.slice(0, 8)).toBeLessThan(100);
       expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
     }
+  });
+
+  it('checks the parts in about the time a change without them takes, however many links (#1056)', async () => {
+    const t = await transformer();
+    const links = '[a](https://b.test/) '.repeat(1_600);
+    const doc = t.parse(`${links}An early Meeting tonight.\n`);
+    const timed = (text: string) => {
+      const read = t.parse(text);
+      const started = performance.now();
+      const edits = replacement(doc, read) ?? [];
+      replaceIn(EditorState.create({ doc }).tr, edits);
+      return { took: performance.now() - started, edits };
+    };
+    // One character changed: nothing to split, as on main.
+    const plain = timed(`${links}An early Meeting tonight!\n`);
+    const split = timed(`${links}An urgent Meeting today.\n`);
+    expect(split.edits[0]?.parts).toHaveLength(2);
+    // Each check made links' ids null a step a link, it took twice as long and more.
+    expect(split.took).toBeLessThan(plain.took * 1.5 + 50);
   });
 
   it('compares nothing for text only put in (#1056)', async () => {
