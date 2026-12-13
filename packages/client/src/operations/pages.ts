@@ -227,6 +227,7 @@ export async function createPage(
     pageId = newId(PageIdSchema),
     revisionId,
     linkChoices,
+    requestFailed,
   }: {
     spaceId: SpaceId;
     parentId: FolderId | null;
@@ -238,6 +239,8 @@ export async function createPage(
     revisionId?: RevisionId;
     /** The pages picked for ambiguous links, by key (`LinkWrite.chosen`). */
     linkChoices?: ReadonlyMap<string, PageId>;
+    /** Hears how the request itself failed, as `saveDraft`'s does. */
+    requestFailed?: (error: unknown) => void;
   },
 ): Promise<PageId> {
   const generation = ctx.revisions.generation;
@@ -268,10 +271,15 @@ export async function createPage(
         ...(revisionId && { revisionId }),
       },
     );
-    await ctx.api.call(pageRoutes.createPage, {
-      params: { spaceId },
-      body: { pageId, parentId, ...commit },
-    });
+    await ctx.api
+      .call(pageRoutes.createPage, {
+        params: { spaceId },
+        body: { pageId, parentId, ...commit },
+      })
+      .catch((error: unknown) => {
+        requestFailed?.(error);
+        throw error;
+      });
     cacheWritten(ctx, commit, payload, generation);
   });
   return pageId;
@@ -897,6 +905,7 @@ export async function saveDraft(
     revisionId: given,
     renames = true,
     onlyThere = false,
+    requestFailed,
   }: {
     page: PageRef;
     basedOn: RevisionId;
@@ -912,6 +921,13 @@ export async function saveDraft(
     revisionId?: RevisionId;
     /** Whether a link names its page's current title (`writeLinks`); a live session's save renames none. */
     renames?: boolean;
+    /**
+     * Hears how the save request itself failed, as it fails. A failure it
+     * didn't hear came before the request went, or after, as it was tried
+     * again (#1061): only the server's answer to a request says whether a
+     * version sent under `revisionId` landed.
+     */
+    requestFailed?: (error: unknown) => void;
   },
 ): Promise<Written> {
   const generation = ctx.revisions.generation;
@@ -957,10 +973,15 @@ export async function saveDraft(
         target,
         ...(given && { revisionId: given }),
       });
-      const result = await ctx.api.call(pageRoutes.saveDraft, {
-        params: { pageId: page.pageId },
-        body: { ...commit, restoredFrom },
-      });
+      const result = await ctx.api
+        .call(pageRoutes.saveDraft, {
+          params: { pageId: page.pageId },
+          body: { ...commit, restoredFrom },
+        })
+        .catch((error: unknown) => {
+          requestFailed?.(error);
+          throw error;
+        });
       cacheWritten(ctx, commit, linked, generation);
       return result;
     });

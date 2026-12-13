@@ -14,7 +14,7 @@ import {
   type pageRoutes,
 } from '@wikistow/contracts';
 import { z } from 'zod';
-import { ApiError, noAnswer } from '../api/client.ts';
+import { ApiError, noAnswer, outcomeUnknown, refusedForNow } from '../api/client.ts';
 import { COVER_NAMESPACE, coverLeftBehind, reviseCover } from '../cover.ts';
 import type { ChangeSummary } from '../change.ts';
 import { decodeUtf8, utf8 } from '../encoding.ts';
@@ -2250,6 +2250,8 @@ export class OfflineQueue {
     const { revisionId } = recorded.sending;
     this.#emit({ kind: 'recorded', spaceId: entry.spaceId, pageId: entry.id, revisionId });
     let asked = false;
+    // How its own request failed, if it went (`requestFailed`).
+    let own: unknown = NOT_SENT;
     // What refused its files for good, its request sent without them.
     let refusedFiles: unknown = null;
     try {
@@ -2272,6 +2274,9 @@ export class OfflineQueue {
         ...(change.region && { tableRegion: change.region }),
         linkChoices: new Map(Object.entries(change.picks)),
         ...(read && { read }),
+        requestFailed: (error) => {
+          own = error;
+        },
       });
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
@@ -2280,7 +2285,11 @@ export class OfflineQueue {
         const failure = failureOf(missing ? refusedFiles : error);
         if (asked) {
           if (!failure) return 'offline';
-          return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
+          return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure, {
+            tried: tryMayHaveLanded(error, own === error, entry.sending !== null)
+              ? revisionId
+              : null,
+          });
         }
         // Its draft never went, its files unanswered. An earlier try waits
         // as it is. Recorded just now, it is no try at all: the next is
@@ -2360,8 +2369,13 @@ export class OfflineQueue {
       pageId: entry.id,
       revisionId: attempt.revisionId,
     });
-    // Whether its own request went.
+    // Whether its own request was asked for.
     let asked = false;
+    // How that request itself failed, if it went (`requestFailed`).
+    let own: unknown = NOT_SENT;
+    const requestFailed = (error: unknown) => {
+      own = error;
+    };
     // What refused an earlier try's files, whose request went without them.
     let refusedFiles: unknown = null;
     try {
@@ -2377,6 +2391,7 @@ export class OfflineQueue {
           pageId: entry.id,
           revisionId: attempt.revisionId,
           linkChoices: new Map(Object.entries(entry.picks)),
+          requestFailed,
         });
       } else if (entry.basedOn) {
         // Uploads are staged for a day: those of the files added offline go
@@ -2404,6 +2419,7 @@ export class OfflineQueue {
           ...(entry.region && { tableRegion: entry.region }),
           linkChoices: new Map(Object.entries(entry.picks)),
           ...(read && { read }),
+          requestFailed,
         });
       }
     } catch (error) {
@@ -2416,7 +2432,11 @@ export class OfflineQueue {
         if (refusedFiles && error instanceof ApiError && error.code === 'missing-blob') {
           return this.#stop(entry, failureOf(refusedFiles) ?? refused(error));
         }
-        return failure ? this.#stop(entry, failure) : 'offline';
+        if (!failure) return 'offline';
+        // Stopped, its ID kept while it may have landed: the next try goes
+        // under it again, and `duplicate` then says so.
+        const tried = tryMayHaveLanded(error, own === error, entry.sending !== null);
+        return this.#stop(entry, failure, { tried: tried ? attempt.revisionId : null });
       }
     }
     await this.#landed(entry, attempt);
@@ -2502,8 +2522,14 @@ export class OfflineQueue {
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
 
-  // Stopped, waiting for the person. What was recorded didn't land.
-  async #stop(entry: QueueEntry, failure: QueueFailure) {
+  // Stopped, waiting for the person. What was recorded didn't land, unless
+  // it may have (`tried`, its ID): then it stays recorded, and goes again
+  // under that ID, as one whose answer was lost does (#1061).
+  async #stop(
+    entry: QueueEntry,
+    failure: QueueFailure,
+    { tried = null }: { tried?: RevisionId | null } = {},
+  ) {
     await this.#store.queueExclusive(async () => {
       const current = await this.#keyed(entry);
       if (!current) return;
@@ -2515,12 +2541,25 @@ export class OfflineQueue {
       ) {
         return this.#write({ ...current, failure });
       }
-      if (current.kind === 'rename' || current.kind === 'publish') {
-        return this.#write({ ...current, failure, sending: null });
+      if (current.kind === 'rename') return this.#write({ ...current, failure, sending: null });
+      // Only as recorded still: one recorded again or moved meanwhile is no longer this try.
+      const keep = <S extends { revisionId: RevisionId }>(sending: S | null) =>
+        tried !== null && sending?.revisionId === tried ? sending : null;
+      if (current.kind === 'publish') {
+        const sending = keep(current.sending);
+        // Its draft may have landed: the page's change takes that try on,
+        // and goes first, so what was typed after goes on top of it, never
+        // as a conflict with it.
+        if (sending) await this.#handOver(current);
+        return this.#write({ ...current, failure, sending });
       }
       // Put on top of theirs meanwhile (Save mine on top): sent next, on that.
       const rebased = entry.kind === 'page' && current.basedOn !== entry.basedOn;
-      await this.#write({ ...current, failure: rebased ? null : failure, sending: null });
+      await this.#write({
+        ...current,
+        failure: rebased ? null : failure,
+        sending: rebased ? null : keep(current.sending),
+      });
       // Someone changed the page since Publish was pressed: the person looks
       // it over and publishes again, whatever they keep.
       const publish = await this.#publish(current.id);
@@ -2596,6 +2635,22 @@ function failureOf(error: unknown): QueueFailure | null {
   if (code === 'stale-head') return { kind: 'conflict' };
   if (code === 'not-found' || code === 'forbidden') return { kind: 'gone' };
   return { kind: 'refused', message: error instanceof Error ? error.message : String(error) };
+}
+
+// That no request went, as `requestFailed` heard none.
+const NOT_SENT: unique symbol = Symbol('not sent');
+
+/**
+ * Whether a try under a recorded ID that failed with `error` may have
+ * landed, so its ID is kept. Only the server's answer to the request
+ * itself (`own`) says it didn't, and only one given after its check for a
+ * replay: not one for now (429, 5xx), nor one it couldn't read. A failure
+ * before the request went, as opening its base, says nothing of an earlier
+ * try (`earlier`), whose request went before (#1061, #1075).
+ */
+function tryMayHaveLanded(error: unknown, own: boolean, earlier: boolean): boolean {
+  if (own && outcomeUnknown(error)) return true;
+  return earlier && (!own || refusedForNow(error));
 }
 
 /** The server's refusal, as the person reads it. */
