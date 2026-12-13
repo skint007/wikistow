@@ -153,5 +153,13 @@
     "draft": "Draft",
     "unpublished": "Unpublished",
     "leaveEditor": "You’re editing a page. Leave the editor first, then open this one."
+  },
+  "keep": {
+    "name": "Keep for offline",
+    "explanation": "Every page, or only the pages you open here. Pages stay readable on this device after someone removes your access, until the app is back online.",
+    "every": "Every page",
+    "opened": "Pages I open",
+    "everyState": "Every page you can open",
+    "openedState": "Only the pages you open here"
   }
 }

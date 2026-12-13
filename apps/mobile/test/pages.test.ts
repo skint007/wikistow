@@ -2,6 +2,7 @@ import { ApiError } from '@wikistow/client/api';
 import { childrenInOrder } from '@wikistow/client';
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  sizeText,
   initials,
   nodeRows,
   pageAddress,
@@ -396,5 +397,15 @@ describe('a page’s images', () => {
     const wanted = ['a', 'b', 'c', 'd'].map((id) => image(id, 1));
     await readImages(wanted, read, { each: 10, all: 10, atOnce: 1, signal: leaving.signal });
     expect(asked).toEqual(['a']);
+  });
+});
+
+describe('a size as shown', () => {
+  it('says bytes in the largest unit under a thousand and twenty-four', () => {
+    expect(sizeText(0)).toBe('0 B');
+    expect(sizeText(900)).toBe('900 B');
+    expect(sizeText(1536)).toBe('1.5 KB');
+    expect(sizeText(12 * 1024 * 1024)).toBe('12 MB');
+    expect(sizeText(3.25 * 1024 ** 3)).toBe('3.3 GB');
   });
 });

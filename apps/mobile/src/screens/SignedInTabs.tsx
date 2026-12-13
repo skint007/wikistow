@@ -24,6 +24,8 @@ import type { PageId, SpaceId } from '@wikistow/contracts';
 import { checkOpenPage, PagesTab, type PagesParams, type PagesTools } from './PagesTab';
 import { SearchTab } from './SearchTab';
 import { WaitingChanges } from './WaitingChanges';
+import { KeepForOffline } from './KeepForOffline';
+import { keepChoice } from '../device';
 
 /** What following the server needs besides the tab's tools. */
 export type Following = {
@@ -278,15 +280,35 @@ export function SignedInTabs({
     },
     [queries],
   );
-  // Every page, as the desktop keeps them (ADR 0009, decision 1).
-  // A run that ends once the app is offline kept what's shown meanwhile:
-  // it loads again from what's kept.
-  // Told each time the keeper ends a run, as Search builds again (`onKept`).
+  // Every page, as the desktop keeps them, or those opened on this phone,
+  // as **Keep for offline** says (ADR 0009, decision 1). A run that ends
+  // once the app is offline kept what's shown meanwhile: it loads again
+  // from what's kept. Told each pass, as Search checks again (`onKept`).
   const kept = useMemo(() => new Set<() => void>(), []);
+  // The choice, as read from the phone (every page until it says otherwise),
+  // and the pages opened in this session, which `opened` keeps.
+  const [every, setEvery] = useState(true);
+  const scope = useRef<'every' | 'opened'>('every');
+  const openedHere = useRef<{ spaceId: SpaceId; pageId: PageId }[]>([]);
+  useEffect(() => {
+    let gone = false;
+    void keepChoice.read().then(
+      (value) => {
+        if (gone) return;
+        const all = value !== '0';
+        scope.current = all ? 'every' : 'opened';
+        setEvery(all);
+      },
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+  }, []);
   const keeper = useMemo(
     () =>
       makeKeeper(
-        (ctx, spaces) => given.library.keep(ctx, spaces),
+        (ctx, spaces) => given.library.keep(ctx, spaces, scope.current, openedHere.current),
         () => {
           if (given.connection.get().online) return;
           void queries.cancelQueries().then(() => queries.invalidateQueries());
@@ -307,8 +329,27 @@ export function SignedInTabs({
         kept.add(listener);
         return () => void kept.delete(listener);
       },
+      pageOpened: (page) => {
+        const known = openedHere.current.some(
+          (each) => each.spaceId === page.spaceId && each.pageId === page.pageId,
+        );
+        if (known) return;
+        openedHere.current = [...openedHere.current, page];
+        // Every page is kept already; only opened ones are kept for this.
+        if (scope.current === 'opened') keeper.changed(given.ctx, [page.spaceId]);
+      },
     }),
     [given, keeper, kept],
+  );
+  // Chosen under You: kept on the phone, and what's kept follows at once.
+  const chooseKeep = useCallback(
+    async (all: boolean) => {
+      await keepChoice.write(all ? '1' : '0');
+      scope.current = all ? 'every' : 'opened';
+      setEvery(all);
+      keeper.changed(given.ctx);
+    },
+    [keeper, given.ctx],
   );
   useFollowing(queries, pages, following, keeper);
   useSending(queries, pages, following.confirmed);
@@ -371,6 +412,7 @@ export function SignedInTabs({
             {() => (
               <ScrollView testID="you" contentContainerStyle={styles.you}>
                 <WaitingChanges tools={pages} />
+                <KeepForOffline tools={pages} every={every} choose={chooseKeep} />
                 {you}
               </ScrollView>
             )}

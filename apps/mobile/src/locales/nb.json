@@ -153,5 +153,13 @@
     "draft": "Utkast",
     "unpublished": "Upublisert",
     "leaveEditor": "Du redigerer en side. Gå ut av redigeringen først, og åpne så denne."
+  },
+  "keep": {
+    "name": "Behold for frakoblet bruk",
+    "explanation": "Alle sider, eller bare sidene du åpner her. Sidene kan fortsatt leses på denne enheten etter at noen fjerner tilgangen din, til appen er på nett igjen.",
+    "every": "Alle sider",
+    "opened": "Sider jeg åpner",
+    "everyState": "Alle sider du kan åpne",
+    "openedState": "Bare sidene du åpner her"
   }
 }
