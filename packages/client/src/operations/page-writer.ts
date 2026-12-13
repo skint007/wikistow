@@ -12,7 +12,7 @@ import {
   type Position,
   type SpaceId,
 } from '@wikistow/contracts';
-import { ApiError, noAnswer } from '../api/client.ts';
+import { ApiError, noAnswer, refusedForNow } from '../api/client.ts';
 import { newId } from '../ids.ts';
 import {
   ICON_NAMESPACE,
@@ -37,10 +37,6 @@ import type { ClientContext } from './session.ts';
 import { createFolderAs, updateMetadata } from './spaces.ts';
 
 type File = { name: string; mediaType: string; bytes: Uint8Array };
-
-// A refusal that says nothing of the change itself, tried again later.
-const forNow = (error: unknown) =>
-  error instanceof ApiError && (error.status === 429 || error.status >= 500);
 
 /**
  * A draft save as the draft view asks for it; the writer picks its revision
@@ -433,7 +429,7 @@ export function createPageWriter({
             // it waits here as sent under it. Any other refusal, as of the
             // session, the page or the file itself, is the caller's to show.
             const retry = !asked && input.sent === true && input.revisionId !== undefined;
-            if (!queue || (!noAnswer(error) && !(retry && forNow(error)))) throw error;
+            if (!queue || (!noAnswer(error) && !(retry && refusedForNow(error)))) throw error;
             try {
               // No answer to a file before it: this try never went, and waits
               // here as one made offline, on its own base, never moved onto a
