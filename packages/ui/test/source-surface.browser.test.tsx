@@ -1,4 +1,5 @@
 import { insertNewline, undo } from '@codemirror/commands';
+import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -184,7 +185,9 @@ describe('the source surface', () => {
       const m = mount('Before after\n\nElsewhere');
       act(() => m.view.dispatch({ selection: { anchor: 7, head: 12 } }));
       paste(m, photo);
-      expect(m.handle.read()).toBe('Before \n\nElsewhere');
+      // What was selected stays until the files are placed.
+      expect(m.handle.read()).toBe('Before after\n\nElsewhere');
+      // Typed over: what was typed stays, and the files go before it.
       act(() => m.view.dispatch(m.view.state.replaceSelection('typed at the spot ')));
       act(() => m.view.dispatch({ selection: { anchor: m.view.state.doc.length } }));
       act(() => m.view.dispatch(m.view.state.replaceSelection(' and')));
@@ -193,6 +196,118 @@ describe('the source surface', () => {
       expect(m.handle.read()).toBe(
         'Before ![photo.png](attachment:a)typed at the spot \n\nElsewhere and here',
       );
+    });
+  });
+
+  describe('files pasted over a selection (#1037)', () => {
+    const paste = (m: Mounted) => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array([1])], 'photo.png', { type: 'image/png' }));
+      const event = new ClipboardEvent('paste', {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      });
+      act(() => void m.view.contentDOM.dispatchEvent(event));
+    };
+    const LINE = 'Meeting notes I want to keep.';
+
+    it('leave it as it was when none is added', () => {
+      const m = mount(LINE);
+      act(() => m.view.dispatch({ selection: { anchor: 0, head: 7 } }));
+      paste(m);
+      expect(m.uploads).toHaveLength(1);
+      // Every file refused: `place` is never called.
+      expect(m.handle.read()).toBe(LINE);
+      expect(m.changes).toEqual([]);
+      expect(m.view.state.selection.main).toMatchObject({ from: 0, to: 7 });
+    });
+
+    it('replace it once placed, after edits beside it, as an edit undone alone', () => {
+      const m = mount(LINE);
+      act(() => m.view.dispatch({ selection: { anchor: 0, head: 7 } }));
+      paste(m);
+      // Typed just before it and just after it, each its own step.
+      act(() => m.view.dispatch({ changes: { from: 0, insert: 'My ' } }));
+      act(() => m.view.dispatch({ changes: { from: 10, insert: ',' } }));
+      expect(m.handle.read()).toBe('My Meeting, notes I want to keep.');
+      act(() => void m.uploads[0]?.place('![photo.png](attachment:a)'));
+      expect(m.handle.read()).toBe('My ![photo.png](attachment:a), notes I want to keep.');
+      act(() => void undo(m.view));
+      expect(m.handle.read()).toBe('My Meeting, notes I want to keep.');
+    });
+
+    it('replace it as an edit undone apart from what is typed straight after', () => {
+      const m = mount(LINE);
+      act(() => m.view.dispatch({ selection: { anchor: 0, head: 7 } }));
+      paste(m);
+      act(() => void m.uploads[0]?.place('![photo.png](attachment:a)'));
+      act(() => m.view.dispatch(m.view.state.replaceSelection('x')));
+      expect(m.handle.read()).toBe('![photo.png](attachment:a)x notes I want to keep.');
+      act(() => void undo(m.view));
+      expect(m.handle.read()).toBe('![photo.png](attachment:a) notes I want to keep.');
+      act(() => void undo(m.view));
+      expect(m.handle.read()).toBe(LINE);
+    });
+
+    it('leave it, with the files before it, once typed over with the same text', () => {
+      const m = mount('A day');
+      act(() => m.view.dispatch({ selection: { anchor: 0, head: 1 } }));
+      paste(m);
+      act(() => m.view.dispatch(m.view.state.replaceSelection('A')));
+      act(() => m.view.dispatch(m.view.state.replaceSelection('nother')));
+      act(() => void m.uploads[0]?.place('![photo.png](attachment:a)'));
+      expect(m.handle.read()).toBe('![photo.png](attachment:a)Another day');
+    });
+
+    it('replace the main one of several, and leave one cursor after the files', () => {
+      const m = mount(LINE);
+      act(() =>
+        m.view.dispatch({
+          selection: EditorSelection.create(
+            [EditorSelection.range(0, 7), EditorSelection.range(8, 13)],
+            0,
+          ),
+        }),
+      );
+      expect(m.view.state.selection.ranges).toHaveLength(2);
+      paste(m);
+      act(() => void m.uploads[0]?.place('![photo.png](attachment:a)'));
+      act(() => m.view.dispatch(m.view.state.replaceSelection('x')));
+      expect(m.handle.read()).toBe('![photo.png](attachment:a)x notes I want to keep.');
+    });
+
+    it('leave the cursor where the person types after deleting it', () => {
+      const m = mount(LINE);
+      act(() => m.view.dispatch({ selection: { anchor: 0, head: 7 } }));
+      paste(m);
+      act(() => m.view.dispatch(m.view.state.replaceSelection('')));
+      act(() => m.view.dispatch(m.view.state.replaceSelection('Call')));
+      act(() => void m.uploads[0]?.place('![photo.png](attachment:a)'));
+      act(() => m.view.dispatch(m.view.state.replaceSelection('s')));
+      expect(m.handle.read()).toBe('![photo.png](attachment:a)Calls notes I want to keep.');
+    });
+
+    it('put the cursor moved to its start after the files', () => {
+      const m = mount(LINE);
+      act(() => m.view.dispatch({ selection: { anchor: 0, head: 7 } }));
+      paste(m);
+      act(() => m.view.dispatch({ selection: { anchor: 0 } }));
+      act(() => void m.uploads[0]?.place('![photo.png](attachment:a)'));
+      act(() => m.view.dispatch(m.view.state.replaceSelection('x')));
+      expect(m.handle.read()).toBe('![photo.png](attachment:a)x notes I want to keep.');
+    });
+
+    it('leave it, with the files before it, once someone changed it', () => {
+      const m = mount(LINE);
+      act(() => m.view.dispatch({ selection: { anchor: 0, head: 7 } }));
+      paste(m);
+      act(() => m.view.dispatch({ changes: { from: 4, insert: 's' } }));
+      act(() => void m.uploads[0]?.place('![photo.png](attachment:a)'));
+      expect(m.handle.read()).toBe('![photo.png](attachment:a)Meetsing notes I want to keep.');
+      // The person still on it goes after the files: what they type next leaves the edit.
+      act(() => m.view.dispatch(m.view.state.replaceSelection('x')));
+      expect(m.handle.read()).toBe('![photo.png](attachment:a)xMeetsing notes I want to keep.');
     });
   });
 

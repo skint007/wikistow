@@ -1,9 +1,15 @@
-import { createHash, randomBytes } from 'node:crypto';
 import { schema } from '@wikistow/server';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { PASSWORD, resetPassword, signedInPerson } from './support/accounts.ts';
-import { createTestApp, ORIGIN, type TestApp } from './support/harness.ts';
+import {
+  approve,
+  asDesktop as asDesktopOn,
+  desktopCookie as desktopCookieOn,
+  pkce,
+  redeem as redeemOn,
+} from './support/desktop.ts';
+import { type Browser, createTestApp, ORIGIN, type TestApp } from './support/harness.ts';
 
 let t: TestApp;
 beforeAll(async () => {
@@ -11,40 +17,9 @@ beforeAll(async () => {
 });
 afterAll(() => t.drop());
 
-/** A verifier and its challenge, as the desktop app makes them. */
-function pkce() {
-  const verifier = randomBytes(32).toString('base64url');
-  return { verifier, challenge: createHash('sha256').update(verifier).digest('base64url') };
-}
-
-type Person = Awaited<ReturnType<typeof signedInPerson>>;
-
-async function approve(person: Person, challenge: string): Promise<string> {
-  const res = await person.browser.request('/api/desktop/handoffs', {
-    method: 'POST',
-    json: { challenge },
-  });
-  expect(res.status).toBe(200);
-  return ((await res.json()) as { code: string }).code;
-}
-
-/** The desktop app's request: no Origin, no cookies of its own. */
-const redeem = (code: string, verifier: string) =>
-  t.app.request('/api/desktop/sessions', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ code, verifier }),
-  });
-
-async function desktopCookie(person: Person): Promise<string> {
-  const { verifier, challenge } = pkce();
-  const res = await redeem(await approve(person, challenge), verifier);
-  expect(res.status).toBe(200);
-  return ((await res.json()) as { cookie: string }).cookie;
-}
-
-/** A read as the desktop app's main process sends it. */
-const asDesktop = (cookie: string, path: string) => t.app.request(path, { headers: { cookie } });
+const redeem = (code: string, verifier: string) => redeemOn(t, code, verifier);
+const desktopCookie = (person: { browser: Browser }) => desktopCookieOn(t, person);
+const asDesktop = (cookie: string, path: string) => asDesktopOn(t, cookie, path);
 
 describe('desktop sign-in', () => {
   it('redeems a code once, for a desktop session that is never a recent sign-in', async () => {

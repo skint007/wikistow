@@ -2,6 +2,7 @@ import { watchTreeChanges, type ClientContext, type PageId, type SpaceId } from 
 import { ApiError } from '@wikistow/client/api';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { streamFetch } from '../api';
 import { PLAIN } from '../vault/store';
 import { useOffline } from './connection';
 import { contentChanged } from './content-changed';
@@ -34,7 +35,8 @@ import {
  * space again, once. Offline it stops listening too, and what is shown reads
  * what's kept at once; back online
  * (ADR 0009, decision 4) it starts again as when back in view, after what's
- * shown loads again (`refetchOnReconnect`).
+ * shown loads again (`refetchOnReconnect`). A stream refused for want of a
+ * session re-checks who is signed in (`streamFetch`).
  */
 export function useTreeChanges(ctx: ClientContext | null) {
   const queryClient = useQueryClient();
@@ -63,6 +65,7 @@ export function useTreeChanges(ctx: ClientContext | null) {
       void queryClient.invalidateQueries({ queryKey: sharedWithMeQuery(ctx).queryKey });
     };
     void watchTreeChanges({
+      fetch: streamFetch(queryClient),
       signal: stop.signal,
       onChange: (spaceIds) => {
         void contentChanged(
