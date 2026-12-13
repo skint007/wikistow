@@ -32,6 +32,9 @@ import type { LiveSource } from './source/live';
 //   Markdown where they landed, wherever that is by the time they upload.
 //   `place` says whether it could: once the surface has gone (the person
 //   switched editors meanwhile), the session adds the Markdown instead.
+//   Files pasted or uploaded over a selection replace it only when `place`
+//   puts them in, and only if it's still as it was: no file added, `place`
+//   is never called, and the text stays as it was.
 //   A paste that has text as well as files is the text, uploading nothing,
 //   unless the text is only the files' names, as the macOS Finder pastes.
 // - A surface reports its last edit before it unmounts.

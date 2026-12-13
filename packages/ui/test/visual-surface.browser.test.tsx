@@ -4,6 +4,7 @@ import { joinBackward } from '@milkdown/kit/prose/commands';
 import { undo } from '@milkdown/kit/prose/history';
 import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
 import { AllSelection, TextSelection } from '@milkdown/kit/prose/state';
+import type { EditorView } from '@milkdown/kit/prose/view';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { userEvent } from 'vite-plus/test/browser/context';
@@ -763,6 +764,111 @@ describe('the visual surface', () => {
       await type('x');
       act(() => void m.uploads[0]?.place('![bed.png](attachment:a1)'));
       await expect.poll(() => m.handle.read()).toBe('Before![bed.png](attachment:a1)x\n');
+    });
+
+    describe('over a selection (#1037)', () => {
+      const LINE = 'Meeting notes I want to keep.\n';
+      const bed = () => new File([PNG], 'bed.png', { type: 'image/png' });
+      const LINK = '![bed.png](attachment:a1)';
+
+      /** Select the first `text` in `m`, by the editor's selection. */
+      const select = (m: Mounted, text: string) => {
+        const view = viewOf(m.dom);
+        let at = -1;
+        view.state.doc.descendants((node, pos) => {
+          const found = node.isText ? (node.text ?? '').indexOf(text) : -1;
+          if (at < 0 && found >= 0) at = pos + found;
+        });
+        if (at < 0) throw new Error(`No text ${text}`);
+        const { doc, tr } = view.state;
+        act(() => view.dispatch(tr.setSelection(TextSelection.create(doc, at, at + text.length))));
+      };
+
+      it('leaves the text as it was while the files upload, and when none is added', async () => {
+        const m = await mount(LINE);
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        expect(m.uploads).toHaveLength(1);
+        // Every file refused: `place` is never called.
+        await act(async () => {});
+        expect(m.handle.read()).toBe(LINE);
+        expect(m.changes).toEqual([]);
+        expect(m.editing).toEqual([]);
+        const { state } = viewOf(m.dom);
+        expect(state.doc.textBetween(state.selection.from, state.selection.to)).toBe('Meeting');
+      });
+
+      it('replaces it once the files are placed, as an edit undone alone', async () => {
+        const m = await mount(LINE);
+        m.dom.focus();
+        // Typed just before, which a step of its own leaves.
+        const view = viewOf(m.dom);
+        act(() => view.dispatch(view.state.tr.insertText('My ', 1, 1)));
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`My ${LINK} notes I want to keep.\n`);
+        act(() => void undo(view.state, view.dispatch));
+        expect(m.handle.read()).toBe(`My ${LINE}`);
+        act(() => void undo(view.state, view.dispatch));
+        expect(m.handle.read()).toBe(LINE);
+      });
+
+      it('puts the cursor that was on it after the files', async () => {
+        const m = await mount(LINE);
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
+        expect(m.handle.read()).toBe(`${LINK}x notes I want to keep.\n`);
+      });
+
+      it('still replaces it after edits beside it and elsewhere', async () => {
+        const m = await mount(LINE);
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        // Typed just before it and just after it, and taken in from outside, as another's edit.
+        const view = viewOf(m.dom);
+        act(() => view.dispatch(view.state.tr.insertText('My ', 1, 1)));
+        select(m, 'Meeting');
+        const end = view.state.selection.to;
+        act(() => view.dispatch(view.state.tr.insertText(',', end, end)));
+        expect(m.handle.read()).toBe('My Meeting, notes I want to keep.\n');
+        await act(async () => {
+          expect(await m.handle.take?.('My Meeting, notes I want to keep, said Ann.\n')).toBe(true);
+        });
+        expect(m.handle.read()).toBe('My Meeting, notes I want to keep, said Ann.\n');
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`My ${LINK}, notes I want to keep, said Ann.\n`);
+      });
+
+      it.each([
+        [
+          'typed over by the person',
+          (view: EditorView) => view.state.tr.insertText('Call'),
+          'Call notes I want to keep.',
+        ],
+        [
+          'changed inside by another',
+          (view: EditorView) => {
+            const { from } = view.state.selection;
+            return view.state.tr.insertText('s', from + 4, from + 4).setMeta('addToHistory', false);
+          },
+          'Meetsing notes I want to keep.',
+        ],
+      ])('keeps it, with the files before it, once %s', async (_how, edit, now) => {
+        const m = await mount(LINE);
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        const view = viewOf(m.dom);
+        act(() => view.dispatch(edit(view)));
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`${LINK}${now}\n`);
+      });
     });
 
     it('says files had nowhere to go once the editor has gone', async () => {
