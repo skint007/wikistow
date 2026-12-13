@@ -151,6 +151,7 @@
     "indexFailed": "无法为你的页面建立索引：{{error}}",
     "tryAgain": "重试",
     "draft": "草稿",
-    "unpublished": "未发布"
+    "unpublished": "未发布",
+    "leaveEditor": "你正在编辑一个页面。请先退出编辑器，再打开这个页面。"
   }
 }

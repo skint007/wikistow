@@ -174,7 +174,11 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
   useEffect(() => {
     if (!queue) return;
     return queue.subscribe((event) => {
-      if (event.kind === 'saved') return;
+      // Saved into a change waiting: the page, which shows it, loads again.
+      if (event.kind === 'saved') {
+        void queries.invalidateQueries({ queryKey: ['page', event.entry.spaceId] });
+        return;
+      }
       // Resolved: what was kept for it of a page taken away goes (`changeResolved`).
       if (event.kind === 'discarded') {
         void changeResolved(ctx, event.spaceId, event.pageId).catch(() => {});

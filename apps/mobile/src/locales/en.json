@@ -151,6 +151,7 @@
     "indexFailed": "Couldn’t index your pages: {{error}}",
     "tryAgain": "Try again",
     "draft": "Draft",
-    "unpublished": "Unpublished"
+    "unpublished": "Unpublished",
+    "leaveEditor": "You’re editing a page. Leave the editor first, then open this one."
   }
 }

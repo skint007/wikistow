@@ -151,6 +151,7 @@
     "indexFailed": "Deine Seiten konnten nicht indiziert werden: {{error}}",
     "tryAgain": "Noch einmal versuchen",
     "draft": "Entwurf",
-    "unpublished": "Unveröffentlicht"
+    "unpublished": "Unveröffentlicht",
+    "leaveEditor": "Du bearbeitest gerade eine Seite. Verlasse zuerst den Editor und öffne dann diese."
   }
 }

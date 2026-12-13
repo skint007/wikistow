@@ -151,6 +151,7 @@
     "indexFailed": "Impossible d’indexer vos pages : {{error}}",
     "tryAgain": "Réessayer",
     "draft": "Brouillon",
-    "unpublished": "Non publiée"
+    "unpublished": "Non publiée",
+    "leaveEditor": "Vous modifiez une page. Quittez d’abord l’éditeur, puis ouvrez celle-ci."
   }
 }

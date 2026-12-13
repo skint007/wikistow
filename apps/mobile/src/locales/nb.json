@@ -151,6 +151,7 @@
     "indexFailed": "Kunne ikke indeksere sidene dine: {{error}}",
     "tryAgain": "Prøv igjen",
     "draft": "Utkast",
-    "unpublished": "Upublisert"
+    "unpublished": "Upublisert",
+    "leaveEditor": "Du redigerer en side. Gå ut av redigeringen først, og åpne så denne."
   }
 }

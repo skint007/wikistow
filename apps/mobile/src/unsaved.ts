@@ -20,6 +20,9 @@ export type OpenEditor = {
  */
 let open: readonly OpenEditor[] = [];
 
+/** Whether an editor is open now, as Search asks before opening another page. */
+export const editorOpen = (): boolean => open.length > 0;
+
 /** The editor opened: lock and sign-out ask it first. Returns its closing. */
 export function editorOpened(editor: OpenEditor): () => void {
   open = [...open, editor];

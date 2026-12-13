@@ -151,6 +151,7 @@
     "indexFailed": "ページのインデックスを作成できませんでした：{{error}}",
     "tryAgain": "再試行",
     "draft": "下書き",
-    "unpublished": "未公開"
+    "unpublished": "未公開",
+    "leaveEditor": "ページを編集中です。先にエディターを閉じてから、このページを開いてください。"
   }
 }

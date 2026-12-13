@@ -44,7 +44,11 @@ export function found(
    */
   allowed: (page: { pageId: PageId; revisionId: string; draft: boolean }) => boolean = () => true,
 ): Found[] {
-  const hits = index.search(query, { limit: MOST_FOUND }).filter((hit) => allowed(hit.doc));
+  // Those not allowed are left out before the most are taken, so none crowds one out.
+  const hits = index
+    .search(query, { limit: MOST_FOUND * 4 })
+    .filter((hit) => allowed(hit.doc))
+    .slice(0, MOST_FOUND);
   return hits.map((hit) => {
     const { doc } = hit;
     const title =

@@ -1,9 +1,10 @@
 import { useFocusEffect, type NavigationProp, type ParamListBase } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import type { searchOperations } from '@wikistow/client';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Pressable,
   StyleSheet,
@@ -17,8 +18,11 @@ import { colors, space } from '../theme';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import { live, type PagesTools } from './PagesTab';
-import { accessOfPage } from '../access';
-import { onWithdrawn } from '../withdrawals';
+import { ApiError } from '@wikistow/client/api';
+import { accessOfPage, tick } from '../access';
+import { noWord } from '../connection';
+import { editorOpen } from '../unsaved';
+import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import type { PageId } from '@wikistow/contracts';
 
 /** How long after the last of a run of changes the shown index is built again. */
@@ -29,7 +33,7 @@ type PageIndex = searchOperations.PageIndex;
 /** What the index is: being built, built, or failed with why. */
 type Indexing =
   | { state: 'building' }
-  | { state: 'ready'; index: PageIndex }
+  | { state: 'ready'; index: PageIndex; builtAt: number }
   | { state: 'failed'; why: string };
 
 /** The words around a result's match, worked out as it is drawn. */
@@ -84,6 +88,8 @@ export function SearchTab({
     const stop = new AbortController();
     building.current = stop;
     stale.current = false;
+    // What the server takes away from now on holds against this index (`allowed`).
+    const builtAt = tick();
     setIndexing((now) => (now?.state === 'ready' ? now : { state: 'building' }));
     const tools = current.current;
     const { ctx: opened } = tools;
@@ -93,7 +99,13 @@ export function SearchTab({
     const from = live(tools) || !opened.keptContent ? 'server' : 'kept';
     const kept = from === 'server' && last.current ? library.keptPages(last.current) : null;
     void (async () => {
-      const built = await library.indexSpaces(opened, { from, kept, signal: stop.signal });
+      const built = await library
+        .indexSpaces(opened, { from, kept, signal: stop.signal })
+        .catch((error: unknown) => {
+          // No answer, though it seemed online: from what's kept, as the web falls back.
+          if (from !== 'server' || !opened.keptContent || !noWord(error)) throw error;
+          return library.indexSpaces(opened, { from: 'kept', signal: stop.signal });
+        });
       // The drafts waiting on this phone, at the version they're based on,
       // as the page shows them (ADR 0009, decision 7), as the web's index takes them.
       const drafts = (await opened.keptContent?.queue.drafts().catch(() => null)) ?? [];
@@ -107,11 +119,16 @@ export function SearchTab({
       (index) => {
         if (stop.signal.aborted) return;
         last.current = index;
-        setIndexing({ state: 'ready', index });
+        setIndexing({ state: 'ready', index, builtAt });
       },
       (error: unknown) => {
         if (stop.signal.aborted) return;
         stale.current = true;
+        // The server ended the session: signed out, as anywhere in the app.
+        if (error instanceof ApiError && error.code === 'unauthenticated') {
+          current.current.signedOut();
+          return;
+        }
         setIndexing({
           state: 'failed',
           why: error instanceof Error ? error.message : String(error),
@@ -144,6 +161,8 @@ export function SearchTab({
       current.current.onKept?.(changed) ?? (() => {}),
       current.current.ctx.keptContent?.queue.subscribe(changed) ?? (() => {}),
       onWithdrawn(changed),
+      // Online again, or not: built from the server, or from what's kept.
+      current.current.connection.subscribe(changed),
     ];
     return () => {
       for (const stop of stops) stop();
@@ -156,31 +175,45 @@ export function SearchTab({
       if (stale.current) build();
       return () => {
         shownNow.current = false;
+        // Hidden: built when next shown, as it is still stale.
+        clearTimeout(timer.current);
       };
     }, [build]),
   );
 
-  // What the server took away since it was built isn't found: a page
-  // refused, or one this person reads now, but at its publication only.
-  const allowed = useCallback((doc: { pageId: PageId; revisionId: string; draft: boolean }) => {
-    const held = accessOfPage(current.current.ctx, doc.pageId);
-    if (!held) return true;
-    if (held.refused) return false;
-    return !doc.draft && doc.revisionId === held.publishedHead;
-  }, []);
-  const results = useMemo(
-    () =>
-      indexing?.state === 'ready' && query.trim() !== ''
-        ? found(indexing.index, query, words.pages, allowed)
-        : [],
-    [indexing, query, words.pages, allowed],
-  );
-  const open = (hit: Found) =>
+  // What the server took away isn't found: a page refused, or one this
+  // person reads now, but at its publication only. As the server answered
+  // (`accessOfPage`), and whatever it took away since the index was built
+  // (`takenAway`), which holds after what's kept forgets the answer. Found
+  // again at once when something is taken away.
+  const withdrawals = useSyncExternalStore(onWithdrawn, withdrawnCount);
+  const results = useMemo(() => {
+    if (indexing?.state !== 'ready' || query.trim() === '') return [];
+    const { ctx } = current.current;
+    const allowed = (doc: { pageId: PageId; revisionId: string; draft: boolean }) => {
+      const away = takenAway(ctx, doc.pageId);
+      if (away && away.at >= indexing.builtAt && (away.refused || doc.draft)) return false;
+      const held = accessOfPage(ctx, doc.pageId);
+      if (!held) return true;
+      if (held.refused) return false;
+      return !doc.draft && doc.revisionId === held.publishedHead;
+    };
+    return found(indexing.index, query, words.pages, allowed);
+    // `withdrawals`: found again when something is taken away.
+  }, [indexing, query, words.pages, withdrawals]);
+  const open = (hit: Found) => {
+    // One editor at a time: one open stays where it is, and is left first.
+    if (editorOpen()) {
+      navigation.navigate('Pages');
+      Alert.alert(words.search.leaveEditor);
+      return;
+    }
     navigation.navigate('Pages', {
       screen: 'Page',
       params: { spaceId: hit.spaceId, pageId: hit.pageId, title: hit.title.text, emoji: null },
       initial: false,
     });
+  };
 
   return (
     <View style={styles.screen}>

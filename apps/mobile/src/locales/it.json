@@ -151,6 +151,7 @@
     "indexFailed": "Impossibile indicizzare le tue pagine: {{error}}",
     "tryAgain": "Riprova",
     "draft": "Bozza",
-    "unpublished": "Non pubblicata"
+    "unpublished": "Non pubblicata",
+    "leaveEditor": "Stai modificando una pagina. Esci prima dall’editor, poi apri questa."
   }
 }

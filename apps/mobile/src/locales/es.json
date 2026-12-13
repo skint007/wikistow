@@ -151,6 +151,7 @@
     "indexFailed": "No se pudieron indexar tus páginas: {{error}}",
     "tryAgain": "Reintentar",
     "draft": "Borrador",
-    "unpublished": "Sin publicar"
+    "unpublished": "Sin publicar",
+    "leaveEditor": "Estás editando una página. Sal primero del editor y luego abre esta."
   }
 }
