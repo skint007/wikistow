@@ -818,7 +818,6 @@
       "shotFailedKept": "WikiStow 无法保存截图。请重试。它的页面会保留你的备注和链接。",
       "shotUnreadable": "WikiStow 无法读取这张截图。",
       "shotUnreadableKept": "WikiStow 无法读取这张截图。它的页面会保留你的备注和链接。",
-      "shotTooLarge": "这张截图超过了你的 WikiStow 服务器能接受的大小。请选择较小的区域。",
       "shotTooLargeKept": "这张截图超过了你的 WikiStow 服务器能接受的大小。它的页面会保留你的备注和链接。",
       "noFolders": "WikiStow 无法加载你的文件夹。",
       "noChoice": "剪藏未保存：没有选择文件夹。",
@@ -827,8 +826,7 @@
       "failed": "WikiStow 无法保存剪藏。请重试。",
       "unreadable": "WikiStow 无法读取这条剪藏。",
       "properties": "这条剪藏的地址或标签无法写成它的属性。",
-      "changed": "WikiStow 创建它的页面后，该页面发生了变化，因此没有添加截图。请检查页面上是否有截图。",
-      "offline": "WikiStow 在离线时看不到它的页面，因此没有添加截图。它的页面会保留你的备注和链接。"
+      "changed": "WikiStow 创建它的页面后，该页面发生了变化，因此没有添加截图。请检查页面上是否有截图。"
     },
     "receiver": {
       "failed": "WikiStow 无法保存剪藏。",

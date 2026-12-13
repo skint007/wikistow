@@ -259,7 +259,12 @@ describe('the page writer', () => {
           await expect(making).rejects.toMatchObject({ code: 'not-found' });
           return;
         }
-        expect(await making).toEqual({ pageId: ids.pageId, revisionId: ids.revisionId });
+        const made = await making;
+        expect(made).toEqual({
+          pageId: ids.pageId,
+          revisionId: ids.revisionId,
+          version: expected === 'server' ? null : expect.any(Number),
+        });
         if (expected === 'server') {
           expect(sent).toMatchObject({ pageId: ids.pageId, revisionId: ids.revisionId });
           return;
@@ -268,6 +273,7 @@ describe('the page writer', () => {
         expect(entry).toMatchObject({
           newPage: { revisionId: ids.revisionId },
           payload: { markdown: 'Hi' },
+          version: made.version,
         });
         // Kept as sent if a request under them got no answer, or may have
         // gone before (a reload): the server may have it, under them.

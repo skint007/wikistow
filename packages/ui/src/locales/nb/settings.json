@@ -835,7 +835,6 @@
       "shotFailedKept": "WikiStow kunne ikke lagre skjermbildet. Prøv igjen. Siden beholder notatet og lenken din.",
       "shotUnreadable": "WikiStow kunne ikke lese dette skjermbildet.",
       "shotUnreadableKept": "WikiStow kunne ikke lese dette skjermbildet. Siden beholder notatet og lenken din.",
-      "shotTooLarge": "Dette skjermbildet er større enn WikiStow-serveren din tar imot. Velg et mindre område.",
       "shotTooLargeKept": "Dette skjermbildet er større enn WikiStow-serveren din tar imot. Siden beholder notatet og lenken din.",
       "noFolders": "WikiStow kunne ikke laste inn mappene dine.",
       "noChoice": "Klippet ble ikke lagret: ingen mappe ble valgt.",
@@ -844,8 +843,7 @@
       "failed": "WikiStow kunne ikke lagre klippet. Prøv igjen.",
       "unreadable": "WikiStow kunne ikke lese dette klippet.",
       "properties": "Adressen eller taggene til dette klippet kan ikke skrives som egenskaper.",
-      "changed": "Siden ble endret etter at WikiStow laget den, så skjermbildet ble ikke lagt til. Sjekk om den viser det.",
-      "offline": "WikiStow kunne ikke se siden uten nett, så skjermbildet ble ikke lagt til. Siden beholder notatet og lenken din."
+      "changed": "Siden ble endret etter at WikiStow laget den, så skjermbildet ble ikke lagt til. Sjekk om den viser det."
     },
     "receiver": {
       "failed": "WikiStow kunne ikke lagre klippet.",

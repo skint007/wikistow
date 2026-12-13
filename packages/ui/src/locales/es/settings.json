@@ -852,7 +852,6 @@
       "shotFailedKept": "WikiStow no pudo guardar la captura de pantalla. Inténtalo de nuevo. Su página conserva tu nota y el enlace.",
       "shotUnreadable": "WikiStow no pudo leer esta captura de pantalla.",
       "shotUnreadableKept": "WikiStow no pudo leer esta captura de pantalla. Su página conserva tu nota y el enlace.",
-      "shotTooLarge": "Esta captura de pantalla es más grande de lo que acepta tu servidor de WikiStow. Elige una zona más pequeña.",
       "shotTooLargeKept": "Esta captura de pantalla es más grande de lo que acepta tu servidor de WikiStow. Su página conserva tu nota y el enlace.",
       "noFolders": "WikiStow no pudo cargar tus carpetas.",
       "noChoice": "El recorte no se guardó: no se eligió ninguna carpeta.",
@@ -861,8 +860,7 @@
       "failed": "WikiStow no pudo guardar el recorte. Inténtalo de nuevo.",
       "unreadable": "WikiStow no pudo leer este recorte.",
       "properties": "La dirección o las etiquetas de este recorte no se pueden escribir como sus propiedades.",
-      "changed": "Su página cambió desde que WikiStow la creó, así que no se añadió la captura de pantalla. Comprueba si la muestra.",
-      "offline": "WikiStow no pudo ver su página sin conexión, así que no se añadió la captura de pantalla. Su página conserva tu nota y el enlace."
+      "changed": "Su página cambió desde que WikiStow la creó, así que no se añadió la captura de pantalla. Comprueba si la muestra."
     },
     "receiver": {
       "failed": "WikiStow no pudo guardar el recorte.",

@@ -852,7 +852,6 @@
       "shotFailedKept": "WikiStow n’a pas pu enregistrer la capture d’écran. Réessayez. Sa page garde votre note et le lien.",
       "shotUnreadable": "WikiStow n’a pas pu lire cette capture d’écran.",
       "shotUnreadableKept": "WikiStow n’a pas pu lire cette capture d’écran. Sa page garde votre note et le lien.",
-      "shotTooLarge": "Cette capture d’écran est plus grande que ce qu’accepte votre serveur WikiStow. Choisissez une zone plus petite.",
       "shotTooLargeKept": "Cette capture d’écran est plus grande que ce qu’accepte votre serveur WikiStow. Sa page garde votre note et le lien.",
       "noFolders": "WikiStow n’a pas pu charger vos dossiers.",
       "noChoice": "L’extrait n’a pas été enregistré : aucun dossier n’a été choisi.",
@@ -861,8 +860,7 @@
       "failed": "WikiStow n’a pas pu enregistrer l’extrait. Réessayez.",
       "unreadable": "WikiStow n’a pas pu lire cet extrait.",
       "properties": "L’adresse ou les étiquettes de cet extrait ne peuvent pas être écrites comme ses propriétés.",
-      "changed": "Sa page a changé depuis que WikiStow l’a créée, donc la capture d’écran n’a pas été ajoutée. Vérifiez si elle l’affiche.",
-      "offline": "WikiStow n’a pas pu voir sa page hors ligne, donc la capture d’écran n’a pas été ajoutée. Sa page garde votre note et le lien."
+      "changed": "Sa page a changé depuis que WikiStow l’a créée, donc la capture d’écran n’a pas été ajoutée. Vérifiez si elle l’affiche."
     },
     "receiver": {
       "failed": "WikiStow n’a pas pu enregistrer l’extrait.",

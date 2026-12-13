@@ -835,7 +835,6 @@
       "shotFailedKept": "WikiStow konnte den Screenshot nicht speichern. Versuche es erneut. Seine Seite behält deine Notiz und den Link.",
       "shotUnreadable": "WikiStow konnte diesen Screenshot nicht lesen.",
       "shotUnreadableKept": "WikiStow konnte diesen Screenshot nicht lesen. Seine Seite behält deine Notiz und den Link.",
-      "shotTooLarge": "Dieser Screenshot ist größer, als dein WikiStow-Server annimmt. Wähle einen kleineren Bereich.",
       "shotTooLargeKept": "Dieser Screenshot ist größer, als dein WikiStow-Server annimmt. Seine Seite behält deine Notiz und den Link.",
       "noFolders": "WikiStow konnte deine Ordner nicht laden.",
       "noChoice": "Der Clip wurde nicht gespeichert: Es wurde kein Ordner gewählt.",
@@ -844,8 +843,7 @@
       "failed": "WikiStow konnte den Clip nicht speichern. Versuche es erneut.",
       "unreadable": "WikiStow konnte diesen Clip nicht lesen.",
       "properties": "Die Adresse oder die Tags dieses Clips können nicht als seine Eigenschaften geschrieben werden.",
-      "changed": "Seine Seite hat sich geändert, seit WikiStow sie erstellt hat, daher wurde der Screenshot nicht hinzugefügt. Prüfe, ob sie ihn zeigt.",
-      "offline": "WikiStow konnte seine Seite offline nicht sehen, daher wurde der Screenshot nicht hinzugefügt. Seine Seite behält deine Notiz und den Link."
+      "changed": "Seine Seite hat sich geändert, seit WikiStow sie erstellt hat, daher wurde der Screenshot nicht hinzugefügt. Prüfe, ob sie ihn zeigt."
     },
     "receiver": {
       "failed": "WikiStow konnte den Clip nicht speichern.",
