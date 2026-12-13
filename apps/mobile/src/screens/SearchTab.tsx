@@ -110,7 +110,7 @@ export function SearchTab({
     const builtAt = tick();
     const startedAt = Date.now();
     const keptThen = new Set<string>(current.current.ctx.keptContent?.spaceIds() ?? []);
-    seen.current = new Set(keptThen);
+    for (const id of keptThen) seen.current.add(id);
     setIndexing((now) => (now?.state === 'ready' ? now : { state: 'building' }));
     const tools = current.current;
     const { ctx: opened } = tools;
@@ -177,7 +177,8 @@ export function SearchTab({
   const shownNow = useRef(false);
   // Each keeper pass: results are held against the trees it kept at once.
   const [keptRuns, setKeptRuns] = useState(0);
-  // The spaces kept since the last build began, as well as then (`keptThen`).
+  // Every space kept in this session, as each pass and build saw: one gone
+  // since finds nothing, from whatever index is shown.
   const seen = useRef(new Set<string>());
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const changed = useCallback(() => {
