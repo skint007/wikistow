@@ -140,5 +140,17 @@
     "saveAsNew": "내 스페이스에 새 페이지로 저장",
     "saveAsNewNote": "“<1/>”은(는) 본문과 이 기기에 있는 파일과 함께 내 스페이스 맨 위에 들어갑니다.",
     "filesMissing": "다음 파일은 이 기기에 없어서 제외됩니다:"
+  },
+  "search": {
+    "title": "검색",
+    "description": "읽을 수 있는 페이지의 제목, 본문, 속성을 이 기기에서 검색합니다.",
+    "finding": "페이지를 찾는 중…",
+    "nothing": "아직 검색할 페이지가 없습니다.",
+    "noMatch": "일치하는 페이지가 없습니다.",
+    "searchPages": "페이지 검색",
+    "indexFailed": "페이지를 색인하지 못했습니다: {{error}}",
+    "tryAgain": "다시 시도",
+    "draft": "초안",
+    "unpublished": "게시 안 됨"
   }
 }

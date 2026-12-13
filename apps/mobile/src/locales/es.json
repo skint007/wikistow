@@ -140,5 +140,17 @@
     "saveAsNew": "Guardar como página nueva en mi espacio",
     "saveAsNewNote": "«<1/>» va al principio de tu propio espacio, con su texto y los archivos que tiene este dispositivo.",
     "filesMissing": "Estos archivos no están en este dispositivo, así que se omiten:"
+  },
+  "search": {
+    "title": "Buscar",
+    "description": "Títulos, texto y propiedades de las páginas que puedes leer, buscados en este dispositivo.",
+    "finding": "Buscando tus páginas…",
+    "nothing": "Aún no hay páginas para buscar.",
+    "noMatch": "Ninguna página coincide.",
+    "searchPages": "Buscar páginas",
+    "indexFailed": "No se pudieron indexar tus páginas: {{error}}",
+    "tryAgain": "Reintentar",
+    "draft": "Borrador",
+    "unpublished": "Sin publicar"
   }
 }

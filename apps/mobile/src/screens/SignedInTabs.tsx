@@ -1,6 +1,11 @@
 import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { DefaultTheme, NavigationContainer, type Theme } from '@react-navigation/native';
+import {
+  DefaultTheme,
+  NavigationContainer,
+  type NavigatorScreenParams,
+  type Theme,
+} from '@react-navigation/native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   useCallback,
@@ -16,7 +21,8 @@ import { changeResolved } from '../access';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { colors, space } from '../theme';
 import type { PageId, SpaceId } from '@wikistow/contracts';
-import { checkOpenPage, PagesTab, type PagesTools } from './PagesTab';
+import { checkOpenPage, PagesTab, type PagesParams, type PagesTools } from './PagesTab';
+import { SearchTab } from './SearchTab';
 import { WaitingChanges } from './WaitingChanges';
 
 /** What following the server needs besides the tab's tools. */
@@ -215,7 +221,11 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
   }, [ctx, queue, sending]);
 }
 
-type TabParams = { Pages: undefined; You: undefined };
+type TabParams = {
+  Pages: NavigatorScreenParams<PagesParams> | undefined;
+  Search: undefined;
+  You: undefined;
+};
 
 const Tab = createBottomTabNavigator<TabParams>();
 
@@ -314,6 +324,18 @@ export function SignedInTabs({
             }}
           >
             {() => <PagesTab tools={pages} />}
+          </Tab.Screen>
+          <Tab.Screen
+            name="Search"
+            options={{
+              title: words.search.title,
+              tabBarButtonTestID: 'tab-search',
+              tabBarIcon: ({ color, size, focused }) => (
+                <Ionicons name={focused ? 'search' : 'search-outline'} size={size} color={color} />
+              ),
+            }}
+          >
+            {({ navigation }) => <SearchTab tools={pages} navigation={navigation} />}
           </Tab.Screen>
           <Tab.Screen
             name="You"

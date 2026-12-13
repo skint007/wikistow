@@ -65,6 +65,7 @@ export function wordsFor(language: string): Words {
     biometrics: { ...en.biometrics, ...catalog.biometrics },
     pages: { ...en.pages, ...catalog.pages },
     edit: { ...en.edit, ...catalog.edit },
+    search: { ...en.search, ...catalog.search },
   };
 }
 

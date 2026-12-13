@@ -140,5 +140,17 @@
     "saveAsNew": "Salva come nuova pagina nel mio spazio",
     "saveAsNewNote": "«<1/>» va in cima al tuo spazio, con il suo testo e i file presenti su questo dispositivo.",
     "filesMissing": "Questi file non sono su questo dispositivo, quindi vengono esclusi:"
+  },
+  "search": {
+    "title": "Cerca",
+    "description": "Titoli, testo e proprietà delle pagine che puoi leggere, cercati su questo dispositivo.",
+    "finding": "Ricerca delle tue pagine…",
+    "nothing": "Non ci sono ancora pagine da cercare.",
+    "noMatch": "Nessuna pagina corrisponde.",
+    "searchPages": "Cerca nelle pagine",
+    "indexFailed": "Impossibile indicizzare le tue pagine: {{error}}",
+    "tryAgain": "Riprova",
+    "draft": "Bozza",
+    "unpublished": "Non pubblicata"
   }
 }

@@ -1,0 +1,80 @@
+// What the Search tab finds: the pages this person can read, searched on
+// the phone as the web searches them (the client library's `PageIndex`).
+// Kept apart from the screen, so it runs in Node's tests.
+import type { Marked, searchOperations } from '@wikistow/client';
+
+type PageIndex = searchOperations.PageIndex;
+import type { PageId, SpaceId } from '@wikistow/contracts';
+import { shown } from './pages';
+
+/** A page found, as a result shows it. */
+export type Found = {
+  spaceId: SpaceId;
+  pageId: PageId;
+  /** Its title, with what matched marked; the untitled word if it has none. */
+  title: Marked;
+  /** Where it is: its space, then each folder down to its own. */
+  place: string;
+  /** The words around the match, marked. */
+  snippet: Marked;
+  /** A draft readers don't see, or a copy unpublished where it is. */
+  draft: boolean;
+  unpublished: boolean;
+};
+
+/** The words a result needs where a name is missing. */
+export type FoundWords = { untitled: string; unreadableFolder: string };
+
+/** The most results shown, as the web's search lists them. */
+export const MOST_FOUND = 50;
+
+/**
+ * The pages of `index` that `query` finds, best first: each with its
+ * title and the words around the match marked, and where it is. Names are
+ * shown as the tree shows them (`shown`), and a folder whose name doesn't
+ * open by the unreadable word.
+ */
+export function found(index: PageIndex, query: string, words: FoundWords): Found[] {
+  return index.search(query, { limit: MOST_FOUND }).map((hit) => {
+    const { doc } = hit;
+    const title =
+      hit.title.text.trim() === '' ? { text: words.untitled, highlights: [] } : safe(hit.title);
+    return {
+      spaceId: doc.spaceId,
+      pageId: doc.pageId,
+      title,
+      place: doc.path
+        .map((name) => (name === null ? words.unreadableFolder : shown(name)))
+        .join(' / '),
+      snippet: safe(hit.snippet()),
+      draft: doc.draft && !doc.restored,
+      unpublished: doc.unpublished,
+    };
+  });
+}
+
+/**
+ * `marked` as it can be shown (`shown`): a character it writes otherwise
+ * moves what follows, so its marks go rather than mark the wrong text.
+ */
+function safe(marked: Marked): Marked {
+  const text = shown(marked.text);
+  return text === marked.text ? marked : { text, highlights: [] };
+}
+
+/**
+ * `marked` as runs of text, each saying whether it matched: what a result
+ * draws, bold where it matched.
+ */
+export function runs(marked: Marked): { text: string; match: boolean }[] {
+  const out: { text: string; match: boolean }[] = [];
+  let at = 0;
+  for (const { start, end } of [...marked.highlights].sort((a, b) => a.start - b.start)) {
+    if (start < at) continue;
+    if (start > at) out.push({ text: marked.text.slice(at, start), match: false });
+    out.push({ text: marked.text.slice(start, end), match: true });
+    at = end;
+  }
+  if (at < marked.text.length) out.push({ text: marked.text.slice(at), match: false });
+  return out;
+}

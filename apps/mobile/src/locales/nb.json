@@ -140,5 +140,17 @@
     "saveAsNew": "Lagre som ny side i området mitt",
     "saveAsNewNote": "«<1/>» havner øverst i ditt eget område, med teksten og filene denne enheten har.",
     "filesMissing": "Disse filene er ikke på denne enheten, så de blir utelatt:"
+  },
+  "search": {
+    "title": "Søk",
+    "description": "Titler, tekst og egenskaper for sidene du kan lese, søkt på denne enheten.",
+    "finding": "Finner sidene dine…",
+    "nothing": "Det finnes ingen sider å søke i ennå.",
+    "noMatch": "Ingen sider passer.",
+    "searchPages": "Søk i sider",
+    "indexFailed": "Kunne ikke indeksere sidene dine: {{error}}",
+    "tryAgain": "Prøv igjen",
+    "draft": "Utkast",
+    "unpublished": "Upublisert"
   }
 }

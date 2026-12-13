@@ -106,7 +106,7 @@ On the emulator, a fingerprint needs a PIN first: `adb shell locksettings set-pi
 
 ## The Pages tab
 
-Once the vault is open, the app is tabs at the bottom, as Scott chose on #1013: **Pages** and **You** for now (`src/screens/SignedInTabs.tsx`). Search and New come with their steps, so no tab is there with nothing in it. **You** holds what the signed-in screen showed: the account, the vault's switch and **Lock vault**, the server and **Sign out**.
+Once the vault is open, the app is tabs at the bottom, as Scott chose on #1013: **Pages**, **Search** and **You** for now (`src/screens/SignedInTabs.tsx`). New comes with its step, so no tab is there with nothing in it. **You** holds what the signed-in screen showed: the account, the vault's switch and **Lock vault**, the server and **Sign out**.
 
 **Pages** (`src/screens/PagesTab.tsx`) lists the spaces in the order the server gives them, the home space first, then **Shared with me**, as the web's page of that name lists it: each shared space or folder by its own name, with who shared it. A space or shared folder opens to its folders and pages, a folder to its own, each level in the web's order (`childrenInOrder`): a folder's own order where it has one, otherwise by name, folders first. Back is the system's. A page opens to the reader ([Reading a page](#reading-a-page)).
 
@@ -143,6 +143,10 @@ On Android, the WebView's iOS-only props (`allowsLinkPreview`, `dataDetectorType
 **Links.** After `[[`, the editor offers the pages a link here may name, as the web works them out for the draft's title (`draftLinkTargets`), and **Create page** for a title no page has. The app makes that page next to this one (`pageOperations.createPage`), under IDs it keeps until the page is made, so one whose answer was lost is refused as made rather than made twice; it then loads the space's tree again, and the link just written means the new page, as on the web. A page that can't be made says so. A link several pages have the title of shows the web's mark, which opens its chooser in the editor; the page picked there, or in the list after `[[`, is sent with every save (`linkChoices`) until a saved link table holds it, as the web's session sends it, and saved with the text unchanged too.
 
 **Not yet on the phone.** New pages and folders made offline, and moves, have no screens on the phone yet.
+
+## Searching
+
+**Search** finds the pages this person can read by their titles, text and properties, searched on the phone as the web searches them: the client library's `PageIndex`, built with `indexSpaces` (`src/screens/SearchTab.tsx`). The phone keeps every page (ADR 0009), so the index is built from what's kept: it works offline, and asks the server nothing; from the server only where nothing is kept. It is built when the tab is first shown, and again when it is shown after a space's tree loaded again, as when the keeper kept a change. Each result shows its title and the words around the match, bold where they matched, and where the page is: its space and folders, a folder whose name doesn't open as **Unreadable folder**, and **Draft** or **Unpublished** as the web marks them (`src/search.ts`). A name with a character shown otherwise (`[U+…]`) is shown unmarked, rather than marked in the wrong place. A result opens its page in the Pages tab, over its spaces. The web's filters and search by meaning aren't on the phone yet.
 
 ## Offline
 

@@ -8,6 +8,7 @@ import type {
   pageOperations,
   PageWriter,
   queueOperations,
+  searchOperations,
   sharingOperations,
   spaceOperations,
   watchTreeChanges,
@@ -28,6 +29,8 @@ export interface PagesLibrary {
   loadSpaces(ctx: ClientContext): Promise<Space[]>;
   sharedWithMe(ctx: ClientContext): Promise<SharedItem[]>;
   loadTree(ctx: ClientContext, spaceId: SpaceId): Promise<Tree>;
+  /** The pages this person can read, indexed for the Search tab, from the server or what's kept. */
+  indexSpaces: typeof searchOperations.indexSpaces;
   /** The person's spaces in order, with their home space (`homeId`). */
   loadSpaceOrder: typeof spaceOperations.loadSpaceOrder;
   childrenInOrder: typeof import('@wikistow/client').childrenInOrder;
