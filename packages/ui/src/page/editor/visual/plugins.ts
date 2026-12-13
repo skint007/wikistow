@@ -26,7 +26,13 @@ import {
   type Transaction,
 } from '@milkdown/kit/prose/state';
 import { splitListItem } from '@milkdown/kit/prose/schema-list';
-import { AddMarkStep, canSplit, dropPoint, RemoveMarkStep } from '@milkdown/kit/prose/transform';
+import {
+  AddMarkStep,
+  canSplit,
+  dropPoint,
+  RemoveMarkStep,
+  type StepMap,
+} from '@milkdown/kit/prose/transform';
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view';
 import { languageShown, said } from '../said';
 import { fixTables, fixTablesKey } from '@milkdown/kit/prose/tables';
@@ -162,32 +168,54 @@ type HeldRange = { from: number; to: number };
  * Where files upload to: in place of `ranges`, what a selection covered,
  * one for each table cell selected; or, with nothing selected, at the one
  * empty range's start. Text typed at either end of a range stays outside
- * it, and text typed at an empty one goes after the files. A selection's
- * `bookmark` is kept too, mapped as the editor maps the selection, which
+ * it, and text typed at an empty one goes after the files. Any change
+ * inside one, even to the same text, leaves them `touched`. The
+ * selection is kept too, twice: as the editor maps it (`mine`), which
  * says whether the person has left it, and, for a selection other than of
- * text (`text`), a node or table cells, what it is.
+ * text (`text`), a node or table cells, as it was made (`bookmark`), which
+ * says what it was.
  */
 type Held = {
   ranges: readonly HeldRange[];
+  touched: boolean;
+  mine?: Selection | undefined;
   bookmark?: SelectionBookmark | undefined;
   text: boolean;
 };
 
-function mapSpan({ from, to }: HeldRange, tr: Transaction): HeldRange {
+function mapSpan({ from, to }: HeldRange, map: StepMap): HeldRange {
   if (from === to) {
-    const at = tr.mapping.map(from, -1);
+    const at = map.map(from, -1);
     return { from: at, to: at };
   }
-  const [start, end] = [tr.mapping.map(from, 1), tr.mapping.map(to, -1)];
+  const [start, end] = [map.map(from, 1), map.map(to, -1)];
   // Replaced over both ends at once, it's where the replacement starts.
   return start <= end ? { from: start, to: end } : { from: end, to: end };
 }
 
-const mapHeld = (held: Held, tr: Transaction): Held => ({
-  ranges: held.ranges.map((range) => mapSpan(range, tr)),
-  bookmark: held.bookmark?.map(tr.mapping),
-  text: held.text,
-});
+// Whether `map` changes anything inside `span`: text put in at its ends doesn't.
+function changesIn({ from, to }: HeldRange, map: StepMap): boolean {
+  let changed = false;
+  map.forEach((start, end) => {
+    if (start < to && end > from) changed = true;
+  });
+  return changed;
+}
+
+function mapHeld(held: Held, tr: Transaction): Held {
+  let { ranges, touched } = held;
+  for (const map of tr.mapping.maps) {
+    touched ||= ranges.some((range) => changesIn(range, map));
+    ranges = ranges.map((range) => mapSpan(range, map));
+  }
+  return {
+    ranges,
+    touched,
+    mine: held.mine?.map(tr.doc, tr.mapping),
+    bookmark: held.bookmark?.map(tr.mapping),
+    text: held.text,
+  };
+}
 
 /** What `selection` covers, a range for each table cell. */
 const spansOf = (selection: Selection): HeldRange[] =>
@@ -261,16 +289,19 @@ export const pasting = (
     let copiedMarkdown: string | null = null;
 
     // Files uploaded at `from`, or in place of `over`, a selection, once
-    // they're placed: what it held goes then, and only if it's still there
-    // as it was, all of it, every cell of a table's. Changed meanwhile, by
-    // the person or by someone else in a live session, it stays, and the
-    // files go in at its start; refused, nothing goes in, and nothing goes.
+    // they're placed: what it held goes then, and only if nothing in it,
+    // every cell of a table's, has changed. Changed meanwhile, by the
+    // person or by someone else in a live session, even typed over with
+    // the same text, it stays, and the files go in at its start; refused,
+    // nothing goes in, and nothing goes.
     const upload = (view: EditorView, files: File[], from: number, over?: Selection) => {
       const { doc } = view.state;
       const ranges = over ? spansOf(over) : [{ from, to: from }];
       const selected = over ? ranges.map((range) => doc.slice(range.from, range.to)) : null;
       const kept: Held = {
         ranges,
+        touched: false,
+        mine: over,
         bookmark: over?.getBookmark(),
         text: over instanceof TextSelection,
       };
@@ -289,19 +320,21 @@ export const pasting = (
           const was = selected?.[i];
           return !!was && state.doc.slice(span.from, span.to).eq(was);
         };
-        const still = selected && range.ranges.every(unchanged) ? reselect(state.doc, range) : null;
+        const still =
+          selected && !range.touched && range.ranges.every(unchanged)
+            ? reselect(state.doc, range)
+            : null;
         // The person still on the selection, though edits beside it or in
         // it, as another's in a live session, moved it, or still where the
         // files go, goes after them, as after any paste; anywhere else, they
         // stay.
         const { selection } = state;
-        const [first] = range.ranges;
-        const waiting = range.bookmark
-          ? range.bookmark.resolve(state.doc).eq(selection)
-          : selection.empty && selection.from === first?.from;
+        const start = Math.min(...range.ranges.map((span) => span.from));
+        const waiting =
+          (selection.empty && selection.from === start) || !!range.mine?.eq(selection);
         // One step to undo, of its own: what was selected comes back with it.
         const tr = closeHistory(state.tr);
-        let at = Math.min(...range.ranges.map((span) => span.from));
+        let at = start;
         if (still) at = tr.setSelection(still).deleteSelection().selection.from;
         else if (selected) {
           // At the start of what was selected, kept, in its text: not

@@ -1,21 +1,32 @@
 import { isolateHistory } from '@codemirror/commands';
-import type { ChangeDesc, SelectionRange } from '@codemirror/state';
+import type { ChangeDesc, EditorSelection } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { pastedFiles } from '../pasted-files';
 import type { EditorSurfaceProps } from '../surface';
 
 /**
  * Where files pasted or dropped are to go, moved along with edits made
- * while they upload: in place of the text between `from` and `to` if it's
- * still `selected`, else at `from`. Text typed at either end of a
+ * while they upload: in place of the text between `from` and `to`, what
+ * was `selected`, if nothing in it has changed (`touched`, even typed over
+ * with the same text), else at `from`. Text typed at either end of a
  * selection stays outside it, and text typed where there was none goes
- * after the files. The selection itself, `mine`, is kept too, mapped as
- * the editor maps it, which says whether the person has left it.
+ * after the files. The whole selection, `mine`, is kept too, mapped as the
+ * editor maps it, which says whether the person has left it.
  */
-type Spot = { from: number; to: number; selected: string; mine?: SelectionRange };
+type Spot = {
+  from: number;
+  to: number;
+  selected: string;
+  touched?: boolean;
+  mine?: EditorSelection;
+};
 
 function mapSpot(spot: Spot, changes: ChangeDesc) {
   if (spot.mine) spot.mine = spot.mine.map(changes);
+  // Text put in at either end changes nothing in it.
+  changes.iterChangedRanges((start, end) => {
+    if (start < spot.to && end > spot.from) spot.touched = true;
+  });
   if (spot.from === spot.to) {
     spot.from = spot.to = changes.mapPos(spot.from, -1);
     return;
@@ -34,9 +45,10 @@ const filesIn = (data: DataTransfer | null) => Array.from(data?.files ?? []);
 /**
  * Files pasted or dropped into the editor go to `onFiles`, and their
  * Markdown goes in where they landed once they're uploaded. Files pasted
- * over a selection replace it then, if it's still as it was, as pasting
- * text does: refused, they leave it, and changed meanwhile, by the person
- * or by someone else in a live session, it stays and they go before it.
+ * over a selection replace it then, if nothing in it has changed, as
+ * pasting text does: refused, they leave it, and changed meanwhile, by the
+ * person or by someone else in a live session, it stays and they go
+ * before it.
  *
  * Pasting or dropping text is left to the editor: it never uploads
  * anything. A paste with both text and files (a spreadsheet's cells, a
@@ -55,15 +67,15 @@ export function fileDrops(onFiles: () => EditorSurfaceProps['onFiles']) {
       const { state } = view;
       const insert = state.toText(withLineBreaks(markdown, state.lineBreak));
       const { from, to } = spot;
-      const still = to > from && state.sliceDoc(from, to) === spot.selected;
+      const still = to > from && !spot.touched && state.sliceDoc(from, to) === spot.selected;
       // The cursor still where the files went, or the person still on the
       // selection, though edits beside it or in it, as another's in a live
       // session, moved it, goes after them, as after any paste; anywhere
       // else it stays where the person is.
       const { main } = state.selection;
       const waiting =
-        state.selection.ranges.length === 1 &&
-        (spot.mine ? main.eq(spot.mine) : main.empty && main.head === from);
+        (state.selection.ranges.length === 1 && main.empty && main.head === from) ||
+        !!spot.mine?.eq(state.selection);
       view.dispatch({
         changes: { from, to: still ? to : from, insert },
         ...(waiting ? { selection: { anchor: from + insert.length } } : {}),
@@ -82,13 +94,13 @@ export function fileDrops(onFiles: () => EditorSurfaceProps['onFiles']) {
         const files = pastedFiles(event.clipboardData);
         if (files.length === 0) return false;
         event.preventDefault();
-        const { main } = view.state.selection;
-        const { from, to } = main;
+        const { selection } = view.state;
+        const { from, to } = selection.main;
         const selected = view.state.sliceDoc(from, to);
         upload(
           view,
           files,
-          to > from ? { from, to, selected, mine: main } : { from, to, selected },
+          to > from ? { from, to, selected, mine: selection } : { from, to, selected },
         );
         return true;
       },

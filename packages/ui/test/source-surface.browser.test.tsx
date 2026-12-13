@@ -1,4 +1,5 @@
 import { insertNewline, undo } from '@codemirror/commands';
+import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -247,6 +248,43 @@ describe('the source surface', () => {
       expect(m.handle.read()).toBe('![photo.png](attachment:a) notes I want to keep.');
       act(() => void undo(m.view));
       expect(m.handle.read()).toBe(LINE);
+    });
+
+    it('leave it, with the files before it, once typed over with the same text', () => {
+      const m = mount('A day');
+      act(() => m.view.dispatch({ selection: { anchor: 0, head: 1 } }));
+      paste(m);
+      act(() => m.view.dispatch(m.view.state.replaceSelection('A')));
+      act(() => m.view.dispatch(m.view.state.replaceSelection('nother')));
+      act(() => void m.uploads[0]?.place('![photo.png](attachment:a)'));
+      expect(m.handle.read()).toBe('![photo.png](attachment:a)Another day');
+    });
+
+    it('replace the main one of several, and leave one cursor after the files', () => {
+      const m = mount(LINE);
+      act(() =>
+        m.view.dispatch({
+          selection: EditorSelection.create(
+            [EditorSelection.range(0, 7), EditorSelection.range(8, 13)],
+            0,
+          ),
+        }),
+      );
+      expect(m.view.state.selection.ranges).toHaveLength(2);
+      paste(m);
+      act(() => void m.uploads[0]?.place('![photo.png](attachment:a)'));
+      act(() => m.view.dispatch(m.view.state.replaceSelection('x')));
+      expect(m.handle.read()).toBe('![photo.png](attachment:a)x notes I want to keep.');
+    });
+
+    it('put the cursor moved to its start after the files', () => {
+      const m = mount(LINE);
+      act(() => m.view.dispatch({ selection: { anchor: 0, head: 7 } }));
+      paste(m);
+      act(() => m.view.dispatch({ selection: { anchor: 0 } }));
+      act(() => void m.uploads[0]?.place('![photo.png](attachment:a)'));
+      act(() => m.view.dispatch(m.view.state.replaceSelection('x')));
+      expect(m.handle.read()).toBe('![photo.png](attachment:a)x notes I want to keep.');
     });
 
     it('leave it, with the files before it, once someone changed it', () => {

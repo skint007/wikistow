@@ -918,6 +918,23 @@ describe('the visual surface', () => {
           },
         );
 
+        it('puts the person still on a row after the files, though another added a column', async () => {
+          const m = await mount(TABLE);
+          m.dom.focus();
+          cells(m, 'Mon', 'Sow');
+          paste(m, {}, [bed()]);
+          await act(async () => {
+            const wider = '| Day | Task | Where |\n| --- | --- | --- |\n| Mon | Sow | Farm |\n';
+            expect(await m.handle.take?.(wider)).toBe(true);
+          });
+          expect(cellCount(m)).toBe(6);
+          act(() => void m.uploads[0]?.place(LINK));
+          await type('x');
+          const now = m.handle.read();
+          expect(now).toContain(`${LINK}x`);
+          expect(now).toContain('Farm');
+        });
+
         it('empties a column once placed, though another changed a cell beside it', async () => {
           const m = await mount(TABLE);
           m.dom.focus();
@@ -956,6 +973,19 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe('My Meeting, notes I want to keep, said Ann.\n');
         act(() => void m.uploads[0]?.place(LINK));
         expect(m.handle.read()).toBe(`My ${LINK}, notes I want to keep, said Ann.\n`);
+      });
+
+      it('keeps it, with the files before it, once typed over with the same text', async () => {
+        const m = await mount('A day\n');
+        m.dom.focus();
+        select(m, 'A');
+        paste(m, {}, [bed()]);
+        const view = viewOf(m.dom);
+        // The first key puts back the very letter it replaces.
+        act(() => view.dispatch(view.state.tr.insertText('A')));
+        act(() => view.dispatch(view.state.tr.insertText('nother')));
+        act(() => void m.uploads[0]?.place(LINK));
+        expect(m.handle.read()).toBe(`${LINK}Another day\n`);
       });
 
       it.each([
