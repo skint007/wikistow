@@ -258,10 +258,10 @@ function inward(from: number, to: number, map: StepMap): [number, number] {
  * isn't a selection of text, or where it was is no longer in text, which
  * then maps as the editor maps any.
  */
-function keptText(selection: Selection, tr: Transaction): TextSelection | null {
+function keptText(selection: Selection, tr: Transaction, step = 0): TextSelection | null {
   if (!(selection instanceof TextSelection) || selection.empty) return null;
   let [from, to] = [selection.from, selection.to];
-  for (const map of placesThrough(tr).maps) [from, to] = inward(from, to, map);
+  for (const map of placesThrough(tr).maps.slice(step)) [from, to] = inward(from, to, map);
   const { doc } = tr;
   const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
   // A place: there, or the nearest in text, after it first, never a block such as a rule.
@@ -285,8 +285,8 @@ function keptText(selection: Selection, tr: Transaction): TextSelection | null {
  * (`keptText`), so the person's next keystroke can't replace what someone
  * else put at either end of it (#1056).
  */
-export function mapFromOutside(selection: Selection, tr: Transaction): Selection {
-  return keptText(selection, tr) ?? selection.map(tr.doc, placesThrough(tr));
+export function mapFromOutside(selection: Selection, tr: Transaction, step = 0): Selection {
+  return keptText(selection, tr, step) ?? selection.map(tr.doc, placesThrough(tr).slice(step));
 }
 
 /** `selection` through `tr`, as the editor maps the person's: from outside, by `mapFromOutside`. */
@@ -573,7 +573,8 @@ export const pasting = (
       state: {
         init: () => null,
         apply(tr) {
-          mapKept(spots, tr, (at) => placesThrough(tr).map(at, -1));
+          // From outside, after what's put in there, as the person's cursor goes.
+          mapKept(spots, tr, (at) => placesThrough(tr).map(at, tr.getMeta(EXTERNAL) ? 1 : -1));
           mapKept(held, tr, (range) => mapHeld(range, tr));
           mapKept(selections, tr, (pending) => mapPending(pending, tr));
           return null;

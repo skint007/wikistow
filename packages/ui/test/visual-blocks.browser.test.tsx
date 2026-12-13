@@ -1,13 +1,13 @@
 import { splitFrontmatter } from '@wikistow/client';
 import { undo } from '@milkdown/kit/prose/history';
 import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
-import { TextSelection } from '@milkdown/kit/prose/state';
+import { EditorState, TextSelection } from '@milkdown/kit/prose/state';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import type { EditorSurfaceHandle, LinkAssist } from '../src/page/editor/surface.ts';
 import { Transform } from '@milkdown/kit/prose/transform';
-import { replacement, unnumbered } from '../src/page/editor/visual/blocks.ts';
+import { replaceIn, replacement, unnumbered } from '../src/page/editor/visual/blocks.ts';
 import { transformer, withoutEndBreaks } from '../src/page/editor/visual/config.ts';
 import {
   checkFidelity,
@@ -692,7 +692,7 @@ describe('the edits that show other text (`replacement`)', () => {
     const parts = edits.flatMap((edit) => edit.parts ?? [edit]);
     const apart = new Transform(doc);
     for (const part of parts.toReversed()) apart.replace(part.from, part.to, part.slice);
-    expect(apart.doc.eq(tr.doc)).toBe(true);
+    expect(unnumbered(apart.doc).eq(unnumbered(tr.doc))).toBe(true);
     return { doc: tr.doc, edits, parts, mapping: apart.mapping };
   }
 
@@ -876,6 +876,18 @@ describe('the edits that show other text (`replacement`)', () => {
     // Two each would be 1,002: one each, not one over them all.
     expect(edits).toHaveLength(501);
     expect(parts).toHaveLength(501);
+  });
+
+  it('maps the selection only through what it puts in, after steps the change has already (#1056)', async () => {
+    const { doc, next } = await reading('Intro.\n\nAn early Meeting tonight.\n');
+    const at = doc.textContent.indexOf('Meeting') + 3;
+    const state = EditorState.create({ doc, selection: TextSelection.create(doc, at, at + 7) });
+    expect(state.doc.textBetween(at, at + 7)).toBe('Meeting');
+    // A step already in it, before the change from outside.
+    const tr = state.tr.insertText('Hello ', 1);
+    const edits = replacement(tr.doc, next('Hello Intro.\n\nAn urgent Meeting today.\n')) ?? [];
+    replaceIn(tr, edits);
+    expect(tr.doc.textBetween(tr.selection.from, tr.selection.to)).toBe('Meeting');
   });
 
   it('finds the run to keep in one pass, however many runs there are (#1056)', async () => {

@@ -1206,7 +1206,7 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe(`An urgent ${LINK} today.\n`);
       });
 
-      it('undoes an edit without taking out text another put in it meanwhile (#1056)', async () => {
+      it('keeps text another put in among what was typed when undo is asked for, as on main (#1056)', async () => {
         const m = await mount('Choose now.\n');
         m.dom.focus();
         const view = viewOf(m.dom);
@@ -1216,8 +1216,8 @@ describe('the visual surface', () => {
           expect(await m.handle.take?.('Pick red green blue today!\n')).toBe(true);
         });
         act(() => void undo(view.state, view.dispatch));
-        // Their `green`, between the words typed, stays, as on main.
-        expect(m.handle.read()).toContain('green');
+        // Their `green`, between the words typed, stays: undo maps through the change whole.
+        expect(m.handle.read()).toBe('Pick red green blue today!\n');
       });
 
       it('leaves a cursor at the start of a selection another put text at the end of (#1056)', async () => {
@@ -1305,6 +1305,18 @@ describe('the visual surface', () => {
         });
         act(() => void m.uploads[0]?.place(LINK));
         expect(m.handle.read()).toBe(`Pick ${LINK}red green (red blue) orange blue now!\n`);
+      });
+
+      it('keeps the selection where it was though a link beside it is read again (#1056)', async () => {
+        const m = await mount('An early [link](https://a.test/) Meeting tonight.\n');
+        m.dom.focus();
+        select(m, 'Meeting');
+        await act(async () => {
+          const read = 'An urgent [link](https://a.test/) Meeting today.\n';
+          expect(await m.handle.take?.(read)).toBe(true);
+        });
+        await type('X');
+        expect(m.handle.read()).toBe('An urgent [link](https://a.test/) X today.\n');
       });
 
       it('keeps both names when another made the one selected part of a longer one (#1056)', async () => {

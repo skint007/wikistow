@@ -650,6 +650,19 @@ function inOrder(
   return pairs;
 }
 
+// Whether `a` and `b` are the same, whatever ids their links were given:
+// a whole edit keeps those it can, as its parts do (`inPlace`), but not
+// always the same ones, and each part's links were checked (`apart`).
+// Blocks neither changed are the same nodes.
+function alikeBut(a: Node, b: Node): boolean {
+  if (a.childCount !== b.childCount) return false;
+  for (let i = 0; i < a.childCount; i++) {
+    const [x, y] = [a.child(i), b.child(i)];
+    if (x !== y && !unnumbered(x).eq(unnumbered(y))) return false;
+  }
+  return true;
+}
+
 /**
  * `tr` with `edits`, of the document from `at` in it, put in, as a change
  * from outside. Each goes in whole, as undo and the rest map through it;
@@ -666,12 +679,13 @@ export function replaceIn(tr: Transaction, edits: readonly Edit[], at = 0): Tran
     for (const edit of edits.toReversed())
       for (const part of (edit.parts ?? [edit]).toReversed())
         apart.replace(at + part.from, at + part.to, part.slice);
-    if (apart.doc.eq(tr.doc)) {
+    if (alikeBut(apart.doc, tr.doc)) {
       const mapping = new Mapping([...tr.mapping.maps.slice(0, before), ...apart.mapping.maps]);
       tr.setMeta(PLACES, { mapping, steps: tr.steps.length } satisfies Places);
     }
   }
-  const kept = mapFromOutside(was, tr);
+  // Only through what this put in: `was` has been through the steps before.
+  const kept = mapFromOutside(was, tr, before);
   if (!kept.eq(tr.selection)) tr.setSelection(kept);
   return tr;
 }
