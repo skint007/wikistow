@@ -55,9 +55,14 @@ describe('a transaction whose session the database ends', () => {
   it('fails while a statement is under way, and the pool carries on', async () => {
     const { sql } = pool();
     let pid = 0;
+    let statement!: Promise<unknown>;
     const transaction = sql.begin(async (tx) => {
       [{ pid }] = await tx<[{ pid: number }]>`select pg_backend_pid() as pid`;
-      await tx`select pg_sleep(60)`;
+      statement = tx`select pg_sleep(60)`.then(
+        () => 'ran',
+        (error: unknown) => error,
+      );
+      await statement;
     });
     transaction.catch(() => {});
     // Until the statement runs, which a busy runner can delay past the
@@ -75,6 +80,7 @@ describe('a transaction whose session the database ends', () => {
     await terminate(pid);
 
     await expect(transaction).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' });
+    expect(await statement).toMatchObject({ code: 'CONNECTION_CLOSED' });
     expect(await sql`select 1 as one`).toEqual([{ one: 1 }]);
   });
 });
