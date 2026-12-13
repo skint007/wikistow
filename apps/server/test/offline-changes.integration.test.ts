@@ -298,7 +298,7 @@ describe('changes made offline', () => {
     expect(now.attachments).toEqual([]);
   });
 
-  it('keep a recorded try refused at its file when the server can’t say it didn’t land', async () => {
+  it('meet a change saved elsewhere as one when a recorded try’s file is refused', async () => {
     const { ctx, queue, page, based, refusing, payload, attach } = await device();
     const big = await attach('big.txt');
     const revisionId = newId(RevisionId);
@@ -309,13 +309,61 @@ describe('changes made offline', () => {
       payload: { ...payload('with a big file'), attachments: [big] },
       revisionId,
     });
-    // Saved over elsewhere since: the head isn't its base any more, so only
-    // the try's own version could say it landed, and that is not found.
+    // Saved over elsewhere since: its own request, sent without the file,
+    // is refused as a conflict, so the person sorts it out, the file left behind.
     await pages.saveDraft(ctx, { page, basedOn: based, payload: payload('elsewhere') });
     expect(await queue.send(refusing)).toBe('sent');
     const [stopped] = await queue.entries();
-    expect(stopped?.failure?.kind).toBe('refused');
-    expect(stopped?.kind === 'page' && stopped.sending?.revisionId).toBe(revisionId);
+    expect(stopped?.failure).toEqual({ kind: 'conflict' });
+    expect(stopped?.kind === 'page' && stopped.sending).toBeNull();
+  });
+
+  it('let go of the files of a publish’s draft once it lands, for what is typed after', async () => {
+    const { ctx, person, queue, page, based, draft, payload, attach } = await device();
+    const ref = await attach('map.txt');
+    const first = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('ready'), attachments: [ref] },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('typed after'), attachments: [ref] },
+      seen: first,
+    });
+    // The publish's draft uploads its file; any draft upload after is refused.
+    let uploads = 0;
+    const once: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app');
+          const draftUpload =
+            at.pathname.endsWith('/blobs') && at.searchParams.get('audience') === 'draft';
+          if (init?.method === 'PUT' && draftUpload) {
+            uploads += 1;
+            if (uploads > 1) {
+              return Response.json(
+                { error: { code: 'too-large', message: 'No' } },
+                { status: 413 },
+              );
+            }
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(once)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(uploads).toBe(1);
+    const now = await draft();
+    expect(now.markdown).toBe('typed after');
+    expect(now.attachments.map((a) => a.name)).toEqual(['map.txt']);
   });
 
   it('record afresh a change whose file got no answer, its draft never sent', async () => {

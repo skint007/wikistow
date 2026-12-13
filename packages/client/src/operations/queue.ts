@@ -35,7 +35,6 @@ import {
   deleteNode,
   labelCover,
   loadPage,
-  openRevisionOf,
   publishPage,
   saveDraft,
   uploadBlob,
@@ -2086,10 +2085,11 @@ export class OfflineQueue {
       if (after?.basedOn === change.basedOn && !after.sending) {
         await this.#write({ ...after, basedOn: revisionId });
       }
-      // Files the draft as it stood named, and nothing names now, are let go of.
-      const named = new Set((await this.entries()).flatMap(filesOf));
-      const loose = draft.payload.attachments.filter((ref) => !named.has(ref.blobHash));
-      await this.#store.queue.remove(loose.map((ref) => this.#blobName(ref.blobHash)));
+      // The files the draft as it stood named are on the server now, listed
+      // by it: what was typed after needn't send them again (as `#landed`).
+      await this.#store.queue.remove(
+        draft.payload.attachments.map((ref) => this.#blobName(ref.blobHash)),
+      );
     });
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
@@ -2131,9 +2131,10 @@ export class OfflineQueue {
       pageId: entry.id,
       revisionId: attempt.revisionId,
     });
-    // Whether its own request went: a refusal before it, as of a file, leaves
-    // what an earlier try recorded, which it may have landed under.
+    // Whether its own request went.
     let asked = false;
+    // What refused an earlier try's files, whose request went without them.
+    let refusedFiles: unknown = null;
     try {
       if (entry.newPage) {
         asked = true;
@@ -2150,10 +2151,19 @@ export class OfflineQueue {
         });
       } else if (entry.basedOn) {
         // Uploads are staged for a day: those of the files added offline go
-        // up again before each save that names them.
-        await this.upload(attempt.payload.attachments, (blob) =>
-          uploadBlob(ctx, page, 'draft', blob),
-        );
+        // up again before each save that names them. An earlier try's
+        // refused for good, as one too large or an account full: its own
+        // request goes anyway, under its ID, so the server says, in turn
+        // with any save of it still under way, whether it landed
+        // (`duplicate`) or, without the files, that it didn't.
+        try {
+          await this.upload(attempt.payload.attachments, (blob) =>
+            uploadBlob(ctx, page, 'draft', blob),
+          );
+        } catch (error) {
+          if (!entry.sending || !failureOf(error)) throw error;
+          refusedFiles = error;
+        }
         asked = true;
         await saveDraft(ctx, {
           page,
@@ -2172,46 +2182,14 @@ export class OfflineQueue {
         // Recorded just now, and its own request never went: no try at all,
         // so the next is recorded from the change as it is then.
         if (!asked && !entry.sending) await this.#unrecord(entry.id, attempt.revisionId);
-        // An earlier try's refused at its files, as one too large or an
-        // account full: whether it landed is asked, so the change as it is
-        // now goes on top of it, or in its place, never the refused file
-        // again. Not known, it stays recorded, as it may have landed.
-        if (failure && !asked && entry.sending && !entry.newPage) {
-          const landed = await this.#triedLanded(ctx, entry, attempt.revisionId);
-          if (landed) {
-            await this.#landed(entry, attempt);
-            return;
-          }
-          if (landed === false) await this.#unrecord(entry.id, attempt.revisionId);
-          return this.#stop(entry, failure, { recorded: landed === null });
+        // Not landed, and its files can't go: stopped for them, as refused.
+        if (refusedFiles && error instanceof ApiError && error.code === 'missing-blob') {
+          return this.#stop(entry, failureOf(refusedFiles) ?? refused(error));
         }
         return failure ? this.#stop(entry, failure) : 'offline';
       }
     }
     await this.#landed(entry, attempt);
-  }
-
-  /**
-   * Whether the try recorded as `revisionId` for `entry` landed: true if the
-   * server's draft head is it, or opens; false only while the head is still
-   * the draft it was based on, so nothing landed since; else not known, as
-   * for one the person can't read now, or a draft head out of reach.
-   */
-  async #triedLanded(
-    ctx: ClientContext,
-    entry: QueuedPage,
-    revisionId: RevisionId,
-  ): Promise<boolean | null> {
-    const page = { spaceId: entry.spaceId, pageId: entry.id };
-    try {
-      const { draftHead } = (await loadPage(ctx, entry.id)).heads;
-      if (draftHead === revisionId) return true;
-      if (draftHead !== null && draftHead === entry.basedOn) return false;
-      await openRevisionOf(ctx, page, 'draft', revisionId, { fresh: true });
-      return true;
-    } catch {
-      return null;
-    }
   }
 
   // What was recorded as `revisionId` was never sent: it goes, unless recorded again since.
@@ -2292,9 +2270,8 @@ export class OfflineQueue {
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
 
-  // Stopped, waiting for the person. What was recorded didn't land, unless
-  // its request never went (`recorded`): then it stays, to go again under its ID.
-  async #stop(entry: QueueEntry, failure: QueueFailure, { recorded = false } = {}) {
+  // Stopped, waiting for the person. What was recorded didn't land.
+  async #stop(entry: QueueEntry, failure: QueueFailure) {
     await this.#store.queueExclusive(async () => {
       const current = await this.#keyed(entry);
       if (!current) return;
@@ -2311,11 +2288,7 @@ export class OfflineQueue {
       }
       // Put on top of theirs meanwhile (Save mine on top): sent next, on that.
       const rebased = entry.kind === 'page' && current.basedOn !== entry.basedOn;
-      await this.#write({
-        ...current,
-        failure: rebased ? null : failure,
-        sending: recorded && !rebased ? current.sending : null,
-      });
+      await this.#write({ ...current, failure: rebased ? null : failure, sending: null });
       // Someone changed the page since Publish was pressed: the person looks
       // it over and publishes again, whatever they keep.
       const publish = await this.#publish(current.id);
