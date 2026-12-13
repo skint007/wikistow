@@ -17,7 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isolated, openedName, shown } from '../pages';
 import { sharedMarkdown, sharePlaces, sharedTitle, type SharePlace } from '../share';
-import type { HeldShare } from '../shares-in';
+import { heldShare, type HeldShare } from '../shares-in';
 import { noWord } from '../connection';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
@@ -210,6 +210,13 @@ async function saveShare(
       // there only.
       const ref = await writer.attach(page, { name: file.name, mediaType: file.mediaType, bytes });
       progress.attached.set(file.path, ref);
+      // Held across locks, as this share is, until it's let go of (`letGo`),
+      // unless that happened as it was attached, as when signed out.
+      const queue = ctx.keptContent?.queue;
+      if (queue && heldShare() === share) {
+        queue.hold(progress, [ref]);
+        progress.release = () => queue.release(progress);
+      }
     } catch (error) {
       // Refused for good, as one too large: the rest go on without it. Any
       // other failure, as a time-out or too many requests, is tried again.
@@ -240,12 +247,10 @@ async function saveShare(
       return { kind: 'tooLong' };
     }
     if (!live(tools)) {
-      // Offline, an earlier try whose answer was lost isn't known as landed
-      // in the queue, as it gets an ID of its own: that waits to be online.
-      if (progress.filesSent) return { kind: 'failed' };
-      // So does a file the queue doesn't hold, as one attached in an earlier
-      // session that kept nothing on this phone: each attached since is
-      // held there, those uploaded online too (#1048).
+      // Offline, a file the queue doesn't hold, as one attached in an
+      // earlier session that kept nothing on this phone, waits to be online:
+      // each attached since is held there, those uploaded online too (#1048).
+      // An earlier try whose answer was lost goes as sent under its ID (#1049).
       const held = (await ctx.keptContent?.queue.held(refs)) ?? [];
       if (held.length < refs.length) return { kind: 'failed' };
     }
@@ -307,7 +312,8 @@ async function saveShare(
         void queue?.sent(refs).catch(() => {});
       } else {
         // Under the ID chosen once: sent again after an answer was lost, it
-        // is found landed (`duplicate`) rather than refused as stale.
+        // is found landed (`duplicate`) rather than refused as stale, from
+        // the queue too, where it waits as sent under it (#1049).
         await drafts.save({
           basedOn: waitingHead ?? progress.ids.revisionId,
           payload,
