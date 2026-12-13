@@ -1113,8 +1113,7 @@ export class LiveParticipant {
    * the copy is in, or access to the page is in doubt, nothing goes back,
    * and the copy path goes on as it would without this (#1076).
    *
-   * Status listeners each run in a `try` of their own meanwhile
-   * (`#copyGoingIn`). A failure caught here (by `#heardBefore`, or as what
+   * Status listeners each run in a `try` of their own, as always. A failure caught here (by `#heardBefore`, or as what
    * goes back goes in) that left Yjs short of its cleanup, as a doc
    * `update` listener that throws as it hears an edit a listener made, or a
    * `beforeTransaction` listener that throws as one begins, which leaves its
@@ -1123,21 +1122,16 @@ export class LiveParticipant {
    * as on its own failure to send.
    */
   #placeCopy(update: Uint8Array, copied: CopyBase, by: IdentityId): void {
-    this.#copyGoingIn = true;
-    try {
-      this.#heardBefore(by);
-      this.document.apply(update, COPY_ORIGIN);
-      if (this.#keyed() && this.#accessDoubt() === null) {
-        try {
-          this.#putBackSince(update, copied);
-        } catch {
-          // As an observer that throws as it sees what goes back: Yjs still
-          // finished its cleanup, so what went in is sent as the person's,
-          // and the copy path goes on as without it.
-        }
+    this.#heardBefore(by);
+    this.document.apply(update, COPY_ORIGIN);
+    if (this.#keyed() && this.#accessDoubt() === null) {
+      try {
+        this.#putBackSince(update, copied);
+      } catch {
+        // As an observer that throws as it sees what goes back: Yjs still
+        // finished its cleanup, so what went in is sent as the person's,
+        // and the copy path goes on as without it.
       }
-    } finally {
-      this.#copyGoingIn = false;
     }
     // Yjs ends a transaction only once all before it have ended. A
     // transaction that failed as it began (a `beforeTransaction` listener
@@ -1147,9 +1141,6 @@ export class LiveParticipant {
       throw new Error('Yjs never finished a transaction');
     }
   }
-
-  // While a copy's change goes in (`#placeCopy`).
-  #copyGoingIn = false;
 
   // What's too many, put back once a copy's `update` is in (`#placeCopy`).
   #putBackSince(update: Uint8Array, copied: CopyBase): void {
@@ -5307,15 +5298,14 @@ export class LiveParticipant {
   #update(state: ParticipantState = this.#status.state): void {
     this.#status = this.#computeStatus(state);
     for (const listener of this.#listeners) {
-      // As a copy's change goes in, a failure that left Yjs short of its
-      // cleanup would leave its later transactions untold of (`#placeCopy`).
-      if (!this.#copyGoingIn) listener();
-      else {
-        try {
-          listener();
-        } catch {
-          // A listener's failure is its own.
-        }
+      // Each apart: a failure is the listener's own, and one thrown out of
+      // Yjs's `update` event, as `#own` tells of an edit, would leave Yjs
+      // short of its cleanup, so it told of no later change and nothing
+      // more would be sent (#1078).
+      try {
+        listener();
+      } catch {
+        // A listener's failure is its own.
       }
     }
   }

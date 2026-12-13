@@ -1,0 +1,96 @@
+diff --git a/cf/src/index.js b/cf/src/index.js
+index ffbe7aef075d6037c540cbd5e8f7e298d4345cc3..b0988885acda27987bee72cc0a0b1d4019db35d2 100644
+--- a/cf/src/index.js
++++ b/cf/src/index.js
+@@ -238,12 +238,13 @@ function Postgres(a, b) {
+     let savepoints = 0
+       , connection
+       , prepare = null
++      , closed = null
+ 
+     try {
+       await sql.unsafe('begin ' + options.replace(/[^a-z ]/ig, ''), [], { onexecute }).execute()
+       return await Promise.race([
+         scope(connection, fn),
+-        new Promise((_, reject) => connection.onclose = reject)
++        new Promise((_, reject) => connection.onclose = e => reject(closed = e || Errors.connection('CONNECTION_CLOSED', options)))
+       ])
+     } catch (error) {
+       throw error
+@@ -291,6 +292,12 @@ function Postgres(a, b) {
+ 
+       function handler(q) {
+         q.catch(e => uncaughtError || (uncaughtError = e))
++        // Patched (WikiStow #1072): once the connection has closed, the
++        // transaction is gone. Its next query, such as the rollback below,
++        // would write to a socket that is gone, or to the next session the
++        // connection opens, so it fails instead.
++        if (closed)
++          return q.reject(closed)
+         c.queue === full
+           ? queries.push(q)
+           : c.execute(q) || move(c, full)
+diff --git a/cjs/src/index.js b/cjs/src/index.js
+index f09c61c7e998f411560b95c9a8e1ed6a97972c11..3aa51dde6eddd6edcd5eae8188a2f958907063be 100644
+--- a/cjs/src/index.js
++++ b/cjs/src/index.js
+@@ -237,12 +237,13 @@ function Postgres(a, b) {
+     let savepoints = 0
+       , connection
+       , prepare = null
++      , closed = null
+ 
+     try {
+       await sql.unsafe('begin ' + options.replace(/[^a-z ]/ig, ''), [], { onexecute }).execute()
+       return await Promise.race([
+         scope(connection, fn),
+-        new Promise((_, reject) => connection.onclose = reject)
++        new Promise((_, reject) => connection.onclose = e => reject(closed = e || Errors.connection('CONNECTION_CLOSED', options)))
+       ])
+     } catch (error) {
+       throw error
+@@ -290,6 +291,12 @@ function Postgres(a, b) {
+ 
+       function handler(q) {
+         q.catch(e => uncaughtError || (uncaughtError = e))
++        // Patched (WikiStow #1072): once the connection has closed, the
++        // transaction is gone. Its next query, such as the rollback below,
++        // would write to a socket that is gone, or to the next session the
++        // connection opens, so it fails instead.
++        if (closed)
++          return q.reject(closed)
+         c.queue === full
+           ? queries.push(q)
+           : c.execute(q) || move(c, full)
+diff --git a/src/index.js b/src/index.js
+index c7fba3dace20173f4cb13f3f138bb6d213b43683..c8824e6673ed19094ea764c27590665b797a2fa7 100644
+--- a/src/index.js
++++ b/src/index.js
+@@ -237,12 +237,13 @@ function Postgres(a, b) {
+     let savepoints = 0
+       , connection
+       , prepare = null
++      , closed = null
+ 
+     try {
+       await sql.unsafe('begin ' + options.replace(/[^a-z ]/ig, ''), [], { onexecute }).execute()
+       return await Promise.race([
+         scope(connection, fn),
+-        new Promise((_, reject) => connection.onclose = reject)
++        new Promise((_, reject) => connection.onclose = e => reject(closed = e || Errors.connection('CONNECTION_CLOSED', options)))
+       ])
+     } catch (error) {
+       throw error
+@@ -290,6 +291,12 @@ function Postgres(a, b) {
+ 
+       function handler(q) {
+         q.catch(e => uncaughtError || (uncaughtError = e))
++        // Patched (WikiStow #1072): once the connection has closed, the
++        // transaction is gone. Its next query, such as the rollback below,
++        // would write to a socket that is gone, or to the next session the
++        // connection opens, so it fails instead.
++        if (closed)
++          return q.reject(closed)
+         c.queue === full
+           ? queries.push(q)
+           : c.execute(q) || move(c, full)
