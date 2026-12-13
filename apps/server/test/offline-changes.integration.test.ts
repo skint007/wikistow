@@ -1016,10 +1016,11 @@ describe('changes made offline', () => {
   });
 
   it('stop a recorded try whose base is gone as a conflict when the server has no such version', async () => {
-    const { ctx, queue, page, based, payload } = await device();
-    // Recorded as sent before, it never landed; someone saved over its base,
-    // which retention then removed.
-    const revisionId = newId(RevisionId);
+    const { ctx, queue, page, spaceId, based, payload } = await device();
+    // Recorded as sent before, it never landed, under an ID another page's
+    // draft has; someone saved over its base, which retention then removed.
+    const other = await pages.createPage(ctx, { spaceId, parentId: null, title: 'Other' });
+    const revisionId = (await pages.loadPage(ctx, other)).heads.draftHead!;
     await queue.lost({ page, basedOn: based, region: null, payload: payload('mine'), revisionId });
     await pages.saveDraft(ctx, { page, basedOn: based, payload: payload('theirs') });
     await sweepDrafts(t.db, { retentionMs: 0 });
