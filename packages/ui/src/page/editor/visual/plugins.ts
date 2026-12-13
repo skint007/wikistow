@@ -20,7 +20,7 @@ import {
   NodeSelection,
   Plugin,
   PluginKey,
-  type Selection,
+  Selection,
   type SelectionBookmark,
   TextSelection,
   type Transaction,
@@ -156,49 +156,56 @@ function dropIn(tr: Transaction, at: number, slice: Slice): Transaction {
   );
 }
 
+type HeldRange = { from: number; to: number };
+
 /**
- * Where files upload to: in place of what's between `from` and `to`, or,
- * with nothing between, at `from`. Text typed at either end stays outside,
- * and text typed at an empty one goes after the files. A selection's
+ * Where files upload to: in place of `ranges`, what a selection covered,
+ * one for each table cell selected; or, with nothing selected, at the one
+ * empty range's start. Text typed at either end of a range stays outside
+ * it, and text typed at an empty one goes after the files. A selection's
  * `bookmark` is kept too, mapped as the editor maps the selection, which
  * says whether the person has left it, and, for a selection other than of
  * text (`text`), a node or table cells, what it is.
  */
-type Held = { from: number; to: number; bookmark?: SelectionBookmark | undefined; text: boolean };
+type Held = {
+  ranges: readonly HeldRange[];
+  bookmark?: SelectionBookmark | undefined;
+  text: boolean;
+};
 
-function mapHeld(held: Held, tr: Transaction): Held {
-  const bookmark = held.bookmark?.map(tr.mapping);
-  const { from, to, text } = held;
+function mapSpan({ from, to }: HeldRange, tr: Transaction): HeldRange {
   if (from === to) {
     const at = tr.mapping.map(from, -1);
-    return { from: at, to: at, bookmark, text };
+    return { from: at, to: at };
   }
   const [start, end] = [tr.mapping.map(from, 1), tr.mapping.map(to, -1)];
   // Replaced over both ends at once, it's where the replacement starts.
-  return start <= end
-    ? { from: start, to: end, bookmark, text }
-    : { from: end, to: end, bookmark, text };
+  return start <= end ? { from: start, to: end } : { from: end, to: end };
 }
 
-/** All that `selection` covers, from its first range's start to its last's end, as table cells span. */
-function spanOf(selection: Selection): { from: number; to: number } {
-  const { ranges } = selection;
-  return {
-    from: Math.min(...ranges.map((range) => range.$from.pos)),
-    to: Math.max(...ranges.map((range) => range.$to.pos)),
-  };
-}
+const mapHeld = (held: Held, tr: Transaction): Held => ({
+  ranges: held.ranges.map((range) => mapSpan(range, tr)),
+  bookmark: held.bookmark?.map(tr.mapping),
+  text: held.text,
+});
+
+/** What `selection` covers, a range for each table cell. */
+const spansOf = (selection: Selection): HeldRange[] =>
+  selection.ranges.map(({ $from, $to }) => ({ from: $from.pos, to: $to.pos }));
 
 /**
  * The selection `held` was made of, again in `doc`: as text, or as the
- * selection it was (`bookmark`) if that still spans the same.
+ * selection it was (`bookmark`) if that still covers the same ranges.
  */
 function reselect(doc: Node, held: Held): Selection | null {
-  if (held.text) return TextSelection.create(doc, held.from, held.to);
+  const [first] = held.ranges;
+  if (held.text) return first ? TextSelection.create(doc, first.from, first.to) : null;
   const again = held.bookmark?.resolve(doc);
   if (!again) return null;
-  const span = spanOf(again);
-  return span.from === held.from && span.to === held.to ? again : null;
+  const spans = spansOf(again);
+  const same = (span: HeldRange, i: number) =>
+    span.from === held.ranges[i]?.from && span.to === held.ranges[i]?.to;
+  return spans.length === held.ranges.length && spans.every(same) ? again : null;
 }
 
 /** Upload `files` and put them in at the cursor, in place of any selection, as pasted ones go. */
@@ -260,10 +267,10 @@ export const pasting = (
     // files go in at its start; refused, nothing goes in, and nothing goes.
     const upload = (view: EditorView, files: File[], from: number, over?: Selection) => {
       const { doc } = view.state;
-      const span = over ? spanOf(over) : { from, to: from };
-      const selected = over ? doc.slice(span.from, span.to) : null;
+      const ranges = over ? spansOf(over) : [{ from, to: from }];
+      const selected = over ? ranges.map((range) => doc.slice(range.from, range.to)) : null;
       const kept: Held = {
-        ...span,
+        ranges,
         bookmark: over?.getBookmark(),
         text: over instanceof TextSelection,
       };
@@ -278,24 +285,30 @@ export const pasting = (
         const { state } = view;
         const range = spot.get(state.doc);
         if (!slice || range === undefined) return false;
-        const still =
-          selected && range.from < range.to && state.doc.slice(range.from, range.to).eq(selected)
-            ? reselect(state.doc, range)
-            : null;
-        // The person still where the files go, or on what they replace,
-        // goes after them, as after any paste; anywhere else, they stay.
-        // A selection only moved by edits beside it, as one typed by
-        // someone else just after it, the person hasn't left.
+        const unchanged = (span: HeldRange, i: number) => {
+          const was = selected?.[i];
+          return !!was && state.doc.slice(span.from, span.to).eq(was);
+        };
+        const still = selected && range.ranges.every(unchanged) ? reselect(state.doc, range) : null;
+        // The person still on the selection, though edits beside it or in
+        // it, as another's in a live session, moved it, or still where the
+        // files go, goes after them, as after any paste; anywhere else, they
+        // stay.
         const { selection } = state;
-        const on = spanOf(selection);
-        const left = !range.bookmark?.resolve(state.doc).eq(selection);
-        const waiting = still
-          ? !left || (on.from === range.from && on.to === range.to)
-          : range.from === range.to && on.from === range.from && on.to === range.to;
+        const [first] = range.ranges;
+        const waiting = range.bookmark
+          ? range.bookmark.resolve(state.doc).eq(selection)
+          : selection.empty && selection.from === first?.from;
         // One step to undo, of its own: what was selected comes back with it.
         const tr = closeHistory(state.tr);
-        let at = range.from;
+        let at = Math.min(...range.ranges.map((span) => span.from));
         if (still) at = tr.setSelection(still).deleteSelection().selection.from;
+        else if (selected) {
+          // At the start of what was selected, kept, in its text: not
+          // between a table's cells, where they'd make a column.
+          const $at = state.doc.resolve(at);
+          if (!$at.parent.inlineContent) at = Selection.findFrom($at, 1, true)?.from ?? at;
+        }
         const placing = tr.steps.length;
         // Somewhere the files can't go, such as a code block, they go nearby.
         tr.replaceRange(at, at, slice);

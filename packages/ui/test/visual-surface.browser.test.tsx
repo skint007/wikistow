@@ -872,6 +872,14 @@ describe('the visual surface', () => {
           expect(view.state.selection).toBeInstanceOf(CellSelection);
         };
 
+        const cellCount = (m: Mounted) => {
+          let count = 0;
+          viewOf(m.dom).state.doc.descendants((node) => {
+            if (node.type.spec.tableRole?.includes('cell')) count++;
+          });
+          return count;
+        };
+
         it('leaves them as they were when none is added, and empties them once placed', async () => {
           const m = await mount(TABLE);
           m.dom.focus();
@@ -888,21 +896,45 @@ describe('the visual surface', () => {
           expect(now).not.toContain('Sow');
         });
 
-        it('leaves them all once another changed any of them', async () => {
+        it.each(['Mon', 'Sow'])(
+          'leaves them all, the table as it was, once another changed %s',
+          async (changed) => {
+            const m = await mount(TABLE);
+            m.dom.focus();
+            cells(m, 'Mon', 'Sow');
+            paste(m, {}, [bed()]);
+            const edited = m.handle.read().replace(changed, 'Reap');
+            await act(async () => {
+              expect(await m.handle.take?.(edited)).toBe(true);
+            });
+            act(() => void m.uploads[0]?.place(LINK));
+            const now = m.handle.read();
+            expect(now).toContain(LINK);
+            for (const text of ['Mon', 'Sow'].filter((cell) => cell !== changed))
+              expect(now).toContain(text);
+            expect(now).toContain('Reap');
+            // In the first cell's text, not a column of their own.
+            expect(cellCount(m)).toBe(4);
+          },
+        );
+
+        it('empties a column once placed, though another changed a cell beside it', async () => {
           const m = await mount(TABLE);
           m.dom.focus();
-          cells(m, 'Mon', 'Sow');
+          cells(m, 'Day', 'Mon');
           paste(m, {}, [bed()]);
-          // The second cell, past the first range the selection starts with.
-          const edited = m.handle.read().replace('Sow', 'Reap');
+          const edited = m.handle.read().replace('Task', 'Job');
           await act(async () => {
             expect(await m.handle.take?.(edited)).toBe(true);
           });
           act(() => void m.uploads[0]?.place(LINK));
           const now = m.handle.read();
           expect(now).toContain(LINK);
-          expect(now).toContain('Mon');
-          expect(now).toContain('Reap');
+          expect(now).toContain('Job');
+          expect(now).toContain('Sow');
+          expect(now).not.toContain('Day');
+          expect(now).not.toContain('Mon');
+          expect(cellCount(m)).toBe(4);
         });
       });
 
@@ -930,15 +962,19 @@ describe('the visual surface', () => {
         [
           'typed over by the person',
           (view: EditorView) => view.state.tr.insertText('Call'),
-          'Call notes I want to keep.',
+          // The person left it, typing: the cursor stays after what they typed.
+          'Callx notes I want to keep.',
         ],
         [
           'changed inside by another',
           (view: EditorView) => {
             const { from } = view.state.selection;
-            return view.state.tr.insertText('s', from + 4, from + 4).setMeta('addToHistory', false);
+            const s = view.state.schema.text('s');
+            return view.state.tr.insert(from + 4, s).setMeta('addToHistory', false);
           },
-          'Meetsing notes I want to keep.',
+          // The person still on it: the cursor goes after the files, and
+          // what they type next leaves the other's edit.
+          'xMeetsing notes I want to keep.',
         ],
       ])('keeps it, with the files before it, once %s', async (_how, edit, now) => {
         const m = await mount(LINE);
@@ -948,6 +984,7 @@ describe('the visual surface', () => {
         const view = viewOf(m.dom);
         act(() => view.dispatch(edit(view)));
         act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
         expect(m.handle.read()).toBe(`${LINK}${now}\n`);
       });
     });

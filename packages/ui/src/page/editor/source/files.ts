@@ -1,5 +1,5 @@
 import { isolateHistory } from '@codemirror/commands';
-import type { ChangeDesc } from '@codemirror/state';
+import type { ChangeDesc, SelectionRange } from '@codemirror/state';
 import { EditorView, ViewPlugin } from '@codemirror/view';
 import { pastedFiles } from '../pasted-files';
 import type { EditorSurfaceProps } from '../surface';
@@ -9,11 +9,13 @@ import type { EditorSurfaceProps } from '../surface';
  * while they upload: in place of the text between `from` and `to` if it's
  * still `selected`, else at `from`. Text typed at either end of a
  * selection stays outside it, and text typed where there was none goes
- * after the files.
+ * after the files. The selection itself, `mine`, is kept too, mapped as
+ * the editor maps it, which says whether the person has left it.
  */
-type Spot = { from: number; to: number; selected: string };
+type Spot = { from: number; to: number; selected: string; mine?: SelectionRange };
 
 function mapSpot(spot: Spot, changes: ChangeDesc) {
+  if (spot.mine) spot.mine = spot.mine.map(changes);
   if (spot.from === spot.to) {
     spot.from = spot.to = changes.mapPos(spot.from, -1);
     return;
@@ -54,15 +56,14 @@ export function fileDrops(onFiles: () => EditorSurfaceProps['onFiles']) {
       const insert = state.toText(withLineBreaks(markdown, state.lineBreak));
       const { from, to } = spot;
       const still = to > from && state.sliceDoc(from, to) === spot.selected;
-      // The cursor still where the files went, or the selection on what
-      // they replace, goes after them, as after any paste; anywhere else it
-      // stays where the person is.
+      // The cursor still where the files went, or the person still on the
+      // selection, though edits beside it or in it, as another's in a live
+      // session, moved it, goes after them, as after any paste; anywhere
+      // else it stays where the person is.
       const { main } = state.selection;
       const waiting =
-        (still || from === to) &&
         state.selection.ranges.length === 1 &&
-        main.from === from &&
-        main.to === to;
+        (spot.mine ? main.eq(spot.mine) : main.empty && main.head === from);
       view.dispatch({
         changes: { from, to: still ? to : from, insert },
         ...(waiting ? { selection: { anchor: from + insert.length } } : {}),
@@ -81,8 +82,14 @@ export function fileDrops(onFiles: () => EditorSurfaceProps['onFiles']) {
         const files = pastedFiles(event.clipboardData);
         if (files.length === 0) return false;
         event.preventDefault();
-        const { from, to } = view.state.selection.main;
-        upload(view, files, { from, to, selected: view.state.sliceDoc(from, to) });
+        const { main } = view.state.selection;
+        const { from, to } = main;
+        const selected = view.state.sliceDoc(from, to);
+        upload(
+          view,
+          files,
+          to > from ? { from, to, selected, mine: main } : { from, to, selected },
+        );
         return true;
       },
       drop(event, view) {

@@ -256,6 +256,9 @@ describe('the source surface', () => {
       act(() => m.view.dispatch({ changes: { from: 4, insert: 's' } }));
       act(() => void m.uploads[0]?.place('![photo.png](attachment:a)'));
       expect(m.handle.read()).toBe('![photo.png](attachment:a)Meetsing notes I want to keep.');
+      // The person still on it goes after the files: what they type next leaves the edit.
+      act(() => m.view.dispatch(m.view.state.replaceSelection('x')));
+      expect(m.handle.read()).toBe('![photo.png](attachment:a)xMeetsing notes I want to keep.');
     });
   });
 
