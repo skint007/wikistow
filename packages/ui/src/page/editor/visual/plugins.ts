@@ -212,9 +212,23 @@ function changesIn({ from, to }: HeldRange, map: StepMap): boolean {
 export function mapFromOutside(selection: Selection, tr: Transaction): Selection {
   const mapped = selection.map(tr.doc, tr.mapping);
   if (!(selection instanceof TextSelection) || selection.empty) return mapped;
-  const [from, to] = [tr.mapping.map(selection.from, 1), tr.mapping.map(selection.to, -1)];
-  // What it covered gone: a cursor where it was, before what's put in there.
-  const cursor = () => Selection.near(tr.doc.resolve(Math.min(from, to)), -1);
+  // Step by step: a step replacing all it covers leaves it a cursor before
+  // what goes in, where ProseMirror keeps the ends of a range replaced whole.
+  let [from, to] = [selection.from, selection.to];
+  for (const map of tr.mapping.maps) {
+    let whole: number | null = null;
+    map.forEach((start, end, newStart) => {
+      if (whole === null && end > start && start <= from && to <= end) whole = newStart;
+    });
+    [from, to] = whole === null ? [map.map(from, 1), map.map(to, -1)] : [whole, whole];
+  }
+  // What it covered gone: a cursor where it was, in text, before what's put
+  // in there, as files uploading there go (`upload`).
+  const cursor = () => {
+    const $at = tr.doc.resolve(Math.min(from, to));
+    if ($at.parent.inlineContent) return TextSelection.create(tr.doc, $at.pos);
+    return Selection.findFrom($at, 1, true) ?? Selection.findFrom($at, -1, true) ?? mapped;
+  };
   if (from >= to) return cursor();
   // An end whose text went is the nearest text inside it.
   const [$from, $to] = [tr.doc.resolve(from), tr.doc.resolve(to)];

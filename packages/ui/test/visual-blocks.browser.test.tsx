@@ -812,6 +812,15 @@ describe('the edits that show other text (`replacement`)', () => {
       ['Call Ann tomorrow.', 'Call Ann and Joan tomorrow morning.', 'Ann'],
       // A longer run both have ending inside the word.
       ['Please call Alice now.', 'We should call Alicia and Alice today.', 'Alice'],
+      // A run ending a word in one but not in the other, as `Ann` of `Anna`.
+      ['Please call Ann now.', 'We should call Anna and Ann today.', 'Ann '],
+      ['Please call Mark now.', 'We should call Markus and Mark today.', 'Mark '],
+      // A digit of two code units is of its word.
+      [
+        'Use proj\u{1D7D9}_account_notification_settings_read now.',
+        'Use proj\u{1D7D9}_account_notification_settings_write and proj\u{1D7D9}_account_notification_settings_read soon.',
+        'proj\u{1D7D9}_account_notification_settings_read',
+      ],
       // A vowel sign is of its word.
       ['Please call किरण.', 'We should call किशोर and किरण.', 'किरण'],
       // A word longer than what's compared past where they differ.

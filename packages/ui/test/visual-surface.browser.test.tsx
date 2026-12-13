@@ -863,6 +863,43 @@ describe('the visual surface', () => {
       expect(m.handle.read()).toContain('New Plan');
     });
 
+    /** Select `text`, the first found, by the editor's selection. */
+    const selectText = (m: Mounted, text: string) => {
+      const view = viewOf(m.dom);
+      let at = -1;
+      view.state.doc.descendants((node, pos) => {
+        const found = node.isText ? (node.text ?? '').indexOf(text) : -1;
+        if (at < 0 && found >= 0) at = pos + found;
+      });
+      const { doc, tr } = view.state;
+      act(() => view.dispatch(tr.setSelection(TextSelection.create(doc, at, at + text.length))));
+    };
+
+    it('puts long text pasted in text, not over a rule, once another took out its paragraph (#1056)', async () => {
+      const m = await mount('Before\n\n---\n\nTyped here\n\n# After\n');
+      m.dom.focus();
+      selectText(m, 'Typed');
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('Before\n\n---\n\n# After\n')).toBe(true);
+      });
+      await expect.poll(() => m.handle.read()).toContain(long);
+      expect(m.handle.read()).toContain('\n---\n');
+    });
+
+    it('puts long text pasted before what another put in place of all it was over (#1056)', async () => {
+      const m = await mount('Please send Plan by Monday.\n');
+      m.dom.focus();
+      selectText(m, 'Plan');
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('Kindly send List by Friday.\n')).toBe(true);
+      });
+      await expect.poll(() => m.handle.read()).toBe(`Kindly send ${long}List by Friday.\n`);
+    });
+
     it('attaches files, and puts their Markdown where they landed', async () => {
       const m = await mount('Before\n');
       await typeAtEnd(m, '');
@@ -1159,6 +1196,19 @@ describe('the visual surface', () => {
         await type('x');
         // Changed inside, it stays, and the files go before it.
         expect(m.handle.read()).toBe(`An urgent ${LINK}xMeetXing today.\n`);
+      });
+
+      it('puts the cursor after the files where they go, once another took out what was selected (#1056)', async () => {
+        const m = await mount('Before\n\nSelected\n\n# After\n');
+        m.dom.focus();
+        select(m, 'Selected');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('Before\n\n# After\n')).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
+        expect(m.handle.read()).toBe(`Before\n\n# ${LINK}xAfter\n`);
       });
 
       it('leaves the cursor where the person types after deleting it', async () => {
