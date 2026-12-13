@@ -759,7 +759,7 @@ describe('the visual surface', () => {
       expect(m.unfaithful).toEqual([]);
     });
 
-    it('puts long text pasted before a selection another put text at the end of, replacing none (#1056)', async () => {
+    it('puts long text pasted in place of a selection another put a word after (#1067)', async () => {
       const m = await mount('An early Meeting\n');
       m.dom.focus();
       const view = viewOf(m.dom);
@@ -776,11 +776,11 @@ describe('the visual surface', () => {
       await act(async () => {
         expect(await m.handle.take?.('An urgent Meeting today.\n')).toBe(true);
       });
-      // Before it, its text and theirs both kept.
-      await expect.poll(() => m.handle.read()).toBe(`An urgent ${long}Meeting today.\n`);
+      // In its place, their ` today.` kept.
+      await expect.poll(() => m.handle.read()).toBe(`An urgent ${long} today.\n`);
     });
 
-    it('puts long text pasted at the start of a selection another put text inside, replacing none (#1056)', async () => {
+    it('puts long text pasted in place of a selection another put a longer name before (#1067)', async () => {
       const m = await mount('Please phone Alice now.\n');
       m.dom.focus();
       const view = viewOf(m.dom);
@@ -793,9 +793,7 @@ describe('the visual surface', () => {
       await act(async () => {
         expect(await m.handle.take?.('We should phone Alicia and Alice now!\n')).toBe(true);
       });
-      await expect
-        .poll(() => m.handle.read())
-        .toBe(`We should phone ${long}Alicia and Alice now!\n`);
+      await expect.poll(() => m.handle.read()).toBe(`We should phone Alicia and ${long} now!\n`);
     });
 
     it('puts long text pasted where it was, though another took out its paragraph (#1056)', async () => {
@@ -835,7 +833,7 @@ describe('the visual surface', () => {
       await expect.poll(() => m.handle.read()).toBe(`Book ${long}soon\n`);
     });
 
-    it('puts long text pasted at the start of what is left of paragraphs another changed the ends of (#1056)', async () => {
+    it('puts long text pasted in place of what is left of paragraphs another changed the ends of (#1067)', async () => {
       const m = await mount('First\n\nKept\n\nPlan\n');
       m.dom.focus();
       const view = viewOf(m.dom);
@@ -853,8 +851,8 @@ describe('the visual surface', () => {
       await act(async () => {
         expect(await m.handle.take?.('Kept\n\nPlan soon\n')).toBe(true);
       });
-      // In text, replacing neither what's left nor another's ` soon`.
-      await expect.poll(() => m.handle.read()).toBe(`${long}Kept\n\nPlan soon\n`);
+      // In place of what's left, another's ` soon` kept: it starts a word.
+      await expect.poll(() => m.handle.read()).toBe(`${long} soon\n`);
     });
 
     /** Select `text`, the first found, by the editor's selection. */
@@ -1218,17 +1216,72 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe('Pick red green blue today!\n');
       });
 
-      it('leaves a cursor at the start of a selection another put text at the end of (#1056)', async () => {
+      it('keeps a selection another put a word after (#1067)', async () => {
         const m = await mount('An early Meeting\n');
         m.dom.focus();
         select(m, 'Meeting');
         await act(async () => {
           expect(await m.handle.take?.('An urgent Meeting today.\n')).toBe(true);
         });
-        expect(viewOf(m.dom).state.selection.empty).toBe(true);
-        // So the next keystroke replaces neither their ` today.` nor `Meeting`.
+        // So the next keystroke replaces `Meeting`, not their ` today.`.
         await type('Notes');
-        expect(m.handle.read()).toBe('An urgent NotesMeeting today.\n');
+        expect(m.handle.read()).toBe('An urgent Notes today.\n');
+      });
+
+      it('leaves a cursor at the start of a selection another put again beside a numeral (#1067)', async () => {
+        const m = await mount('Check Plan now.\n');
+        m.dom.focus();
+        select(m, 'Plan');
+        await act(async () => {
+          expect(await m.handle.take?.('Review PlanⅢ and Plan today.\n')).toBe(true);
+        });
+        // `Ⅲ` is no part of the word, so both are `Plan`: which is theirs can't be told.
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+      });
+
+      it('leaves a cursor at the start of a selection another made part of a longer word (#1067)', async () => {
+        const m = await mount('Please call Ann now.\n');
+        m.dom.focus();
+        select(m, 'Ann');
+        await act(async () => {
+          expect(await m.handle.take?.('Please call Anna now.\n')).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        await type('X');
+        expect(m.handle.read()).toBe('Please call XAnna now.\n');
+      });
+
+      it('keeps a selection another put words before and after, splitting the word they changed (#1065)', async () => {
+        const m = await mount('Next: May.\n');
+        m.dom.focus();
+        select(m, 'May');
+        await act(async () => {
+          expect(await m.handle.take?.('Next: My May holiday.\n')).toBe(true);
+        });
+        await type('June');
+        expect(m.handle.read()).toBe('Next: My June holiday.\n');
+      });
+
+      it('keeps a selection the diff of another change would have cut into (#1067)', async () => {
+        const m = await mount('Next: Meeting.\n');
+        m.dom.focus();
+        select(m, 'Meeting');
+        await act(async () => {
+          expect(await m.handle.take?.('Next: My Meeting this evening.\n')).toBe(true);
+        });
+        await type('Call');
+        expect(m.handle.read()).toBe('Next: My Call this evening.\n');
+      });
+
+      it('keeps a selected word whose script puts vowel signs on letters (#1067)', async () => {
+        const m = await mount('मिलो किरण से।\n');
+        m.dom.focus();
+        select(m, 'किरण');
+        await act(async () => {
+          expect(await m.handle.take?.('मिलो किशोर और किरण से।\n')).toBe(true);
+        });
+        await type('X');
+        expect(m.handle.read()).toBe('मिलो किशोर और X से।\n');
       });
 
       it('puts the cursor after the files though another changed the selection and its end (#1056)', async () => {
@@ -1258,7 +1311,7 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe(`Before\n\n# ${LINK}xAfter\n`);
       });
 
-      it('leaves a cursor at the start of a selection another put text inside (#1056)', async () => {
+      it('keeps a selection another put a longer name before (#1067)', async () => {
         const m = await mount('Please phone Alice now.\n');
         m.dom.focus();
         select(m, 'Alice');
@@ -1266,7 +1319,19 @@ describe('the visual surface', () => {
           expect(await m.handle.take?.('We should phone Alicia and Alice now!\n')).toBe(true);
         });
         await type('Bob');
-        expect(m.handle.read()).toBe('We should phone BobAlicia and Alice now!\n');
+        expect(m.handle.read()).toBe('We should phone Alicia and Bob now!\n');
+      });
+
+      it('leaves a cursor at the start of a selection another put text inside (#1056)', async () => {
+        const m = await mount('Please phone Alice now.\n');
+        m.dom.focus();
+        select(m, 'Alice');
+        await act(async () => {
+          expect(await m.handle.take?.('Please phone Alxice now.\n')).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        await type('Bob');
+        expect(m.handle.read()).toBe('Please phone BobAlxice now.\n');
       });
 
       it('leaves a cursor at the start of a selection another put the same text inside, in other marks (#1056)', async () => {
@@ -1278,10 +1343,11 @@ describe('the visual surface', () => {
           expect(await m.handle.take?.(read)).toBe(true);
         });
         await type('Bob');
+        // A run as long, ` call Alice `, comes first, and their ` **Smith** and Alice` goes inside.
         expect(m.handle.read()).toBe('We should call BobAlice **Smith** and Alice Smith!\n');
       });
 
-      it('puts the files at the start of a selection another put text inside, replacing none (#1056)', async () => {
+      it('puts the files in place of a selection another put a longer name before (#1067)', async () => {
         const m = await mount('Please phone Alice now.\n');
         m.dom.focus();
         select(m, 'Alice');
@@ -1290,7 +1356,7 @@ describe('the visual surface', () => {
           expect(await m.handle.take?.('We should phone Alicia and Alice now!\n')).toBe(true);
         });
         act(() => void m.uploads[0]?.place(LINK));
-        expect(m.handle.read()).toBe(`We should phone ${LINK}Alicia and Alice now!\n`);
+        expect(m.handle.read()).toBe(`We should phone Alicia and ${LINK} now!\n`);
       });
 
       it('keeps what another put in inside the selection, though it reads as the selection (#1056)', async () => {
@@ -1458,7 +1524,7 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe('An urgent [link](https://a.test/) X today.\n');
       });
 
-      it('keeps both names when another made the one selected part of a longer one (#1056)', async () => {
+      it('puts the files in place of the name selected, keeping the longer one another put before it (#1067)', async () => {
         const m = await mount('Please call Ann now.\n');
         m.dom.focus();
         select(m, 'Ann');
@@ -1467,7 +1533,7 @@ describe('the visual surface', () => {
           expect(await m.handle.take?.('We should call Anna and Ann today.\n')).toBe(true);
         });
         act(() => void m.uploads[0]?.place(LINK));
-        expect(m.handle.read()).toBe(`We should call ${LINK}Anna and Ann today.\n`);
+        expect(m.handle.read()).toBe(`We should call Anna and ${LINK} today.\n`);
       });
 
       it('puts the files and the cursor in one place once another replaced the selection and before it (#1056)', async () => {
