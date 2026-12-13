@@ -840,29 +840,6 @@ describe('the visual surface', () => {
       expect(m.handle.read()).toContain(' soon');
     });
 
-    it('puts long text pasted where its selection was, once another took out what it held (#1056)', async () => {
-      const m = await mount('Before\n\nFirst\n\n---\n\nPlan\n');
-      m.dom.focus();
-      const view = viewOf(m.dom);
-      const starts: Record<string, number> = {};
-      view.state.doc.descendants((node, pos) => {
-        if (node.isText && node.text) starts[node.text] = pos;
-      });
-      const [first, plan] = [starts['First'] ?? -1, starts['Plan'] ?? -1];
-      act(() =>
-        view.dispatch(
-          view.state.tr.setSelection(TextSelection.create(view.state.doc, first, plan)),
-        ),
-      );
-      const long = 'x'.repeat(1_100);
-      paste(m, { 'text/plain': long });
-      await act(async () => {
-        expect(await m.handle.take?.('Before\n\n---\n\nNew Plan\n')).toBe(true);
-      });
-      await expect.poll(() => m.handle.read()).toContain(long);
-      expect(m.handle.read()).toContain('New Plan');
-    });
-
     /** Select `text`, the first found, by the editor's selection. */
     const selectText = (m: Mounted, text: string) => {
       const view = viewOf(m.dom);
@@ -1261,34 +1238,6 @@ describe('the visual surface', () => {
         act(() => void m.uploads[0]?.place(LINK));
         await type('x');
         expect(m.handle.read()).toBe(`Kindly send ${LINK}xList by Friday.\n`);
-      });
-
-      it('puts the cursor after the files once another took out what was selected before code (#1056)', async () => {
-        const m = await mount('Before\n\nSelected\n\n```\nAfter\n```\n');
-        m.dom.focus();
-        select(m, 'Selected');
-        paste(m, {}, [bed()]);
-        await act(async () => {
-          expect(await m.handle.take?.('Before\n\n```\nAfter\n```\n')).toBe(true);
-        });
-        act(() => void m.uploads[0]?.place(LINK));
-        await type('x');
-        expect(m.handle.read()).toBe(`Before\n\n\`\`\`\nAfter\n\`\`\`\n\n${LINK}x\n`);
-      });
-
-      it('puts the cursor after the files in text, not on a rule, once another took out what was selected (#1056)', async () => {
-        const m = await mount('Before\n\nSelected\n\n---\n');
-        m.dom.focus();
-        select(m, 'Selected');
-        paste(m, {}, [bed()]);
-        await act(async () => {
-          expect(await m.handle.take?.('Before\n\n---\n')).toBe(true);
-        });
-        act(() => void m.uploads[0]?.place(LINK));
-        await type('x');
-        const now = m.handle.read();
-        expect(now).toContain(`${LINK}x`);
-        expect(now).toContain('---');
       });
 
       it('keeps the files with the cursor through another change after the selection went (#1056)', async () => {

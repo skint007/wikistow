@@ -795,60 +795,10 @@ describe('the edits that show other text (`replacement`)', () => {
     // A run as long as one in it twice, found once itself.
     const { doc, next } = await reading('A | red | B | red | C | May | D\n');
     expectKept(doc, next('E | red | F | red | G | May | H\n'), 'tie', ' | May | ');
-    // Text they share both sides of where they differ.
-    const edges = await reading('Next: Meeting.\n');
-    expectKept(edges.doc, edges.next('Next: My Meeting this evening.\n'), 'edges', 'Meeting');
-    // Though what's the same at either end is longer than the run between.
-    const longer = await reading('Next up: Meeting tonight.\n');
-    const read = longer.next('Next up: My Meeting this evening tonight.\n');
-    expectKept(longer.doc, read, 'longer edges', 'Meeting');
-    // Compared past where they differ, but never from inside a character of two code units.
-    const P = `\u{1F600}${'x'.repeat(31)}`;
-    const wide = await reading(`${P}abcd\n`);
-    expectKept(wide.doc, wide.next(`${P}Q${P}abcd!\n`), 'emoji edge', '\u{1F600}');
-    // What's put in beside a word, though the run both have takes in its first or last letter.
-    for (const [was, now, kept] of [
-      ['Please call Alice.', 'We should call Andy and Alice.', 'Alice'],
-      ['Call Ann tomorrow.', 'Call Ann and Joan tomorrow morning.', 'Ann'],
-      // A longer run both have ending inside the word.
-      ['Please call Alice now.', 'We should call Alicia and Alice today.', 'Alice'],
-      // A run ending a word in one but not in the other, as `Ann` of `Anna`.
-      ['Please call Ann now.', 'We should call Anna and Ann today.', 'Ann '],
-      ['Please call Mark now.', 'We should call Markus and Mark today.', 'Mark '],
-      // A run inside words as long as one of whole words, which wins.
-      ['Call Alice later.', 'Tell Alicia and Alice today.', 'Alice '],
-      // A run of whole words though a longer one, inside words, is there too.
-      ['Meet Alice later.', 'Greet Alicia and Alice today.', 'Alice '],
-      // A digit of two code units is of its word.
-      [
-        'Use proj\u{1D7D9}_account_notification_settings_read now.',
-        'Use proj\u{1D7D9}_account_notification_settings_write and proj\u{1D7D9}_account_notification_settings_read soon.',
-        'proj\u{1D7D9}_account_notification_settings_read',
-      ],
-      // A vowel sign is of its word.
-      ['Please call किरण.', 'We should call किशोर and किरण.', 'किरण'],
-      // A word longer than what's compared past where they differ.
-      [
-        'Use customer_account_notification_settings_read now.',
-        'Use customer_account_notification_settings_write and customer_account_notification_settings_read soon.',
-        'customer_account_notification_settings_read',
-      ],
-    ] as const) {
-      const words = await reading(`${was}\n`);
-      expectKept(words.doc, words.next(`${now}\n`), was, kept);
-    }
     // A run only the text the same at the start of what they read has isn't one.
     const twice = await reading('John Smith was at home. John Smith saw Bob yesterday.\n');
     const lisa = 'John Smith was at home. Lisa saw Bob earlier.\n';
     expectKept(twice.doc, twice.next(lisa), 'edge run', 'Bob');
-    // Nothing spent where no run can count, beside where they differ.
-    const fill = (c: string) => c.repeat(60);
-    const beside = await reading(
-      `A meeting ${'x'.repeat(32)}\n\nA ${fill('k')} Meeting ${fill('l')} Z\n`,
-      [0],
-    );
-    const later = `B meeting ${'z'.repeat(2_400)}${'x'.repeat(32)}\n\nB ${fill('k')} Meeting ${fill('l')} Y\n`;
-    expectKept(beside.doc, beside.next(later), 'budget beside', 'Meeting');
     // Text only put in a block before spends nothing of what the rest may use.
     const spent = await reading(`${'y'.repeat(50)}\n\nAn early Meeting tonight.\n`, [0]);
     const put = `${'y'.repeat(25)}${'z'.repeat(4_950)}${'y'.repeat(25)}\n\nAn urgent Meeting today.\n`;
@@ -861,6 +811,18 @@ describe('the edits that show other text (`replacement`)', () => {
     const many = await reading('A | red | B | red | C | red | D | red | E | May | F\n');
     const changed = 'G | red | H | red | I | red | J | red | K | May | L\n';
     expectKept(many.doc, many.next(changed), 'ties', ' | May | ');
+    // Nor a longer one found twice in just one of them, either one.
+    for (const [was, now] of [
+      ['A | reddish | B | May | C | reddish | D', 'E | May | F | reddish | G'],
+      ['E | May | F | reddish | G', 'A | reddish | B | May | C | reddish | D'],
+    ] as const) {
+      const one = await reading(`${was}\n`);
+      expectKept(one.doc, one.next(`${now}\n`), was, ' | May | ');
+    }
+    // A longer run found twice doesn't hide a shorter one found once.
+    const report = await reading('X the report to A call Eve B the report to C.\n');
+    const eve = 'Y the report to D call Eve E the report to F.\n';
+    expectKept(report.doc, report.next(eve), 'longer twice', ' call Eve ');
   });
 
   it('keeps two links read apart from text kept in one (#1056)', async () => {
@@ -905,6 +867,25 @@ describe('the edits that show other text (`replacement`)', () => {
     expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
     // Two each would be 1,002: one each, not one over them all.
     expect(edits).toHaveLength(501);
+  });
+
+  it('finds the run to keep in one pass, however many runs there are (#1056)', async () => {
+    const t = await transformer();
+    for (const [was, now] of [
+      // Thousands of runs one short, each starting at a letter of a word.
+      ['ab'.repeat(4_000), 'baa'],
+      // About as many pairs as are compared, a long run found once.
+      [`${'ab'.repeat(250)}`, `${'ba'.repeat(250)}`],
+      // As many again, every run found more than once.
+      [`x${'abc'.repeat(166)}`, `y${'abc'.repeat(166)}z`.replace(/b/g, 'B')],
+    ] as const) {
+      const [doc, read] = [t.parse(`Start ${was} end.\n`), t.parse(`Start ${now} end.\n`)];
+      const started = performance.now();
+      const { doc: shown } = applied(doc, read);
+      // Looked for again for each, as runs ending inside a word were, it took over a second.
+      expect(performance.now() - started, was.slice(0, 8)).toBeLessThan(100);
+      expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+    }
   });
 
   it('compares nothing for text only put in (#1056)', async () => {
