@@ -106,6 +106,26 @@ describe('access the server took away', () => {
     expect(spaces.get(SPACE)!.pages.has(SHARED)).toBe(false);
   });
 
+  it('lets go once resolved without the answer held, as after the app starts again', async () => {
+    // Kept for the change while the tree no longer lists the page; no answer remembered.
+    const space = listed();
+    const kept = {
+      ...space,
+      tree: { ...space.tree, pages: space.tree.pages.filter((page) => page.id !== SHARED) },
+    } as KeptSpace;
+    const { ctx, spaces } = keptWith(kept);
+    await changeResolved(ctx, SPACE, SHARED);
+    expect(spaces.get(SPACE)!.pages.has(SHARED)).toBe(false);
+    // A page the tree lists keeps its heads.
+    await changeResolved(ctx, SPACE, OTHER);
+    expect(
+      spaces
+        .get(SPACE)!
+        .pages.get(OTHER)
+        ?.versions.map((each) => each.id),
+    ).toEqual(['pub-x']);
+  });
+
   it('lets go once the server opens the page to an editor again', async () => {
     const { kept, ctx, ids } = keptWith(listed());
     const stale = await listedAfter();

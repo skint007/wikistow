@@ -6,7 +6,7 @@ import { isolated, shown } from '../pages';
 import { colors, space } from '../theme';
 import type { Words } from '../words';
 import { Button } from './parts';
-import type { PagesTools } from './PagesTab';
+import { live, type PagesTools } from './PagesTab';
 
 type QueueFailure = queueOperations.QueueFailure;
 type QueuedPage = queueOperations.QueuedPage;
@@ -21,8 +21,9 @@ export const failureText = (words: Words, failure: QueueFailure | null): string 
 
 /** The person's home space, from the server, or offline as kept: where a change saved as a new page goes. */
 async function homeSpace(tools: PagesTools): Promise<string | null> {
-  const { ctx, library, connection } = tools;
-  if (connection.get().online) {
+  const { ctx, library } = tools;
+  // From the server once the session is confirmed (`live`), else as kept.
+  if (live(tools)) {
     const order = await library.loadSpaceOrder(ctx).catch((error: unknown) => {
       // The session ended stands: the caller signs out.
       if (error instanceof ApiError && error.code === 'unauthenticated') throw error;

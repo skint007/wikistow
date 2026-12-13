@@ -882,7 +882,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // lists are made: the links written for them mean them.
   const reloadLinks = (): Promise<void> => {
     const editing = session.current;
-    if (prepared?.kind !== 'draft' || !editing) return Promise.resolve();
+    // From the server only, as reads go: offline, the tree it has stays.
+    if (prepared?.kind !== 'draft' || !editing || !live(current.current)) {
+      return Promise.resolve();
+    }
     const { library, ctx } = current.current;
     const asked = (refreshes.current += 1);
     const reload = (async () => {

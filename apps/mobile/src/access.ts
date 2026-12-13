@@ -109,12 +109,30 @@ export async function changeResolved(
   pageId: PageId,
 ): Promise<void> {
   const kept = ctx.keptContent;
-  if (!kept || kept.closed || !answered.get(kept)?.has(pageId)) return;
-  const space = kept.space(spaceId);
-  if (!space) return;
+  if (!kept || kept.closed) return;
+  // In the keeper's turn, from what's kept then: never over a listing it
+  // wrote meanwhile. Whatever the phone remembers of the server's answers,
+  // the page keeps only the versions its tree lists and those changes still
+  // waiting are based on.
   await kept.store.exclusive(async () => {
     if (kept.closed) return;
-    await kept.keepSpace(spaceId, space);
+    const space = kept.space(spaceId);
+    const page = space?.pages.get(pageId);
+    if (!space || !page) return;
+    const bases = await kept.queue.bases().catch(() => null);
+    if (!bases || kept.closed) return;
+    const listed = space.tree.pages.find((each) => each.id === pageId);
+    const needed = new Set<string>(
+      [listed?.draftHead, listed?.publishedHead, bases.get(pageId)].filter(
+        (id): id is NonNullable<typeof id> => !!id,
+      ),
+    );
+    const versions = page.versions.filter((version) => needed.has(version.id));
+    if (versions.length === page.versions.length) return;
+    const pages = new Map(space.pages);
+    if (versions.length > 0) pages.set(pageId, { ...page, versions });
+    else pages.delete(pageId);
+    await kept.keepSpace(spaceId, { ...space, pages });
     await kept.collect();
   });
 }
