@@ -289,6 +289,26 @@ export function mapFromOutside(selection: Selection, tr: Transaction, step = 0):
   return keptText(selection, tr, step) ?? selection.map(tr.doc, placesThrough(tr).slice(step));
 }
 
+/**
+ * Whether `a` and `b` are the same, whatever ids their links were given,
+ * in one pass over what differs: a node both share is the same at once.
+ * As `unnumbered` on each would say, without a step for every link.
+ */
+export function sameButIds(a: Node, b: Node): boolean {
+  if (a === b) return true;
+  if (a.text !== b.text || a.childCount !== b.childCount) return false;
+  // Their marks are compared below, a link's without its id.
+  if (!a.hasMarkup(b.type, b.attrs, a.marks) || a.marks.length !== b.marks.length) return false;
+  const bare = (mark: Mark) =>
+    mark.type.name === 'link' ? mark.type.create({ ...mark.attrs, id: null }) : mark;
+  for (const [i, mark] of a.marks.entries()) {
+    const other = b.marks[i];
+    if (!other || !bare(mark).eq(bare(other))) return false;
+  }
+  for (let i = 0; i < a.childCount; i++) if (!sameButIds(a.child(i), b.child(i))) return false;
+  return true;
+}
+
 /** `selection` through `tr`, as the editor maps the person's: from outside, by `mapFromOutside`. */
 const mapSelection = (selection: Selection, tr: Transaction) =>
   tr.getMeta(EXTERNAL) ? mapFromOutside(selection, tr) : selection.map(tr.doc, tr.mapping);
@@ -438,7 +458,17 @@ export const pasting = (
         if (!slice || range === undefined) return false;
         const unchanged = (span: HeldRange, i: number) => {
           const was = selected?.[i];
-          return !!was && state.doc.slice(span.from, span.to).eq(was);
+          // A link in it read again from outside has a new id, but it's the same.
+          const now = state.doc.slice(span.from, span.to);
+          return (
+            !!was &&
+            now.openStart === was.openStart &&
+            now.openEnd === was.openEnd &&
+            sameButIds(
+              state.doc.type.create(null, now.content),
+              state.doc.type.create(null, was.content),
+            )
+          );
         };
         const still =
           selected && !range.touched && range.ranges.every(unchanged)

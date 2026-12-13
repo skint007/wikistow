@@ -1,9 +1,9 @@
-import { Fragment, type Mark, Slice, type Node } from '@milkdown/kit/prose/model';
+import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
 import type { Transaction } from '@milkdown/kit/prose/state';
 import { Mapping, Transform } from '@milkdown/kit/prose/transform';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 import { withoutEndBreaks } from './config';
-import { mapFromOutside, PLACES, type Places } from './plugins';
+import { mapFromOutside, PLACES, sameButIds, type Places } from './plugins';
 import { BLOCK_TIMED, withLf } from './fidelity';
 import { inText, spansOf, type Span } from './sources';
 
@@ -343,9 +343,9 @@ function apart(
   }
   // The parts put in make what was read, its links each where they are, or
   // there are none: text kept between two links read may still be in one,
-  // which no id says.
+  // which no id says. Against `next`, whose links side by side stay two.
   const made = check.doc;
-  return sameButIds(made, read) && linksSame(made, next) ? { ...whole, parts } : whole;
+  return sameButIds(made, next) && linksSame(made, next) ? { ...whole, parts } : whole;
 }
 
 /** What a replacement may yet spend comparing text to split its edits (`sharedRun`). */
@@ -648,26 +648,6 @@ function inOrder(
     [i, j] = [k + 1, l + 1];
   }
   return pairs;
-}
-
-/**
- * Whether `a` and `b` are the same, whatever ids their links were given,
- * in one pass over what differs: a node both share is the same at once.
- * As `unnumbered` on each would say, without a step for every link.
- */
-function sameButIds(a: Node, b: Node): boolean {
-  if (a === b) return true;
-  if (a.text !== b.text || a.childCount !== b.childCount) return false;
-  // Their marks are compared below, a link's without its id.
-  if (!a.hasMarkup(b.type, b.attrs, a.marks) || a.marks.length !== b.marks.length) return false;
-  const bare = (mark: Mark) =>
-    mark.type.name === 'link' ? mark.type.create({ ...mark.attrs, id: null }) : mark;
-  for (const [i, mark] of a.marks.entries()) {
-    const other = b.marks[i];
-    if (!other || !bare(mark).eq(bare(other))) return false;
-  }
-  for (let i = 0; i < a.childCount; i++) if (!sameButIds(a.child(i), b.child(i))) return false;
-  return true;
 }
 
 /**

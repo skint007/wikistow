@@ -827,6 +827,10 @@ describe('the edits that show other text (`replacement`)', () => {
       const one = await reading(`${was}\n`);
       expectKept(one.doc, one.next(`${now}\n`), was, ' | May | ');
     }
+    // Two links side by side in both, unchanged, which read without ids as one.
+    const pair = '[ABC](https://a.test/)[ABC](https://a.test/) ';
+    const side = await reading(`${pair}An early Meeting tonight.\n`);
+    expectKept(side.doc, side.next(`${pair}An urgent Meeting today.\n`), 'links', 'Meeting');
     // A longer run found twice doesn't hide a shorter one found once.
     const report = await reading('X the report to A call Eve B the report to C.\n');
     const eve = 'Y the report to D call Eve E the report to F.\n';

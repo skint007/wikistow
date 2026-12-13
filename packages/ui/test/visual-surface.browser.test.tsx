@@ -1307,6 +1307,20 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe(`Pick ${LINK}red green (red blue) orange blue now!\n`);
       });
 
+      it('replaces a link selected though another changed the text either side of it (#1056)', async () => {
+        const m = await mount('An early [Meeting](https://a.test/) tonight.\n');
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          const read = 'An urgent [Meeting](https://a.test/) today.\n';
+          expect(await m.handle.take?.(read)).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        // Read again, the link has a new id, but it's the same text.
+        expect(m.handle.read()).toBe(`An urgent ${LINK} today.\n`);
+      });
+
       it('keeps the selection where it was though a link beside it is read again (#1056)', async () => {
         const m = await mount('An early [link](https://a.test/) Meeting tonight.\n');
         m.dom.focus();
