@@ -84,7 +84,9 @@ export type PagesTools = {
 };
 
 /** Whether the tab reads from the server now, rather than what the phone kept. */
-const live = ({ connection, ctx }: PagesTools) => connection.get().online && !ctx.unconfirmed;
+/** Online, and the session confirmed: what reads and writes the server go by. */
+export const live = ({ connection, ctx }: PagesTools) =>
+  connection.get().online && !ctx.unconfirmed;
 
 const Tools = createContext<PagesTools | null>(null);
 

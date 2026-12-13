@@ -43,7 +43,7 @@ import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { catalogFor, filled } from '../words';
 import { Button, Problem } from './parts';
 import { failureText, oneRecovery, saveAsNew, useConfirm } from './WaitingChanges';
-import type { PageInfoOf, PagesParams, PagesTools } from './PagesTab';
+import { live, type PageInfoOf, type PagesParams, type PagesTools } from './PagesTab';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
 const EDITOR = require('../../assets/editor/index.html') as number;
@@ -299,7 +299,8 @@ type Props = NativeStackScreenProps<PagesParams, 'Edit'> & {
 /**
  * A page's draft in the web app's editor (`apps/mobile-editor`), in a
  * WebView with script: the source and visual editors, and Properties.
- * Saved as drafts as the web saves them (`EditSession`), online only.
+ * Saved as drafts as the web saves them (`EditSession`): to the server, or
+ * into this phone's queue offline (`createPageWriter`).
  * Opened once: the tools made afresh, as when the connection comes back,
  * keep the draft and what saving it has done.
  */
@@ -415,9 +416,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           // Saves go as the web's do (`createPageWriter`): to the server, or
           // into this phone's queue offline, with no answer, or while the
           // page has a change waiting, which this opened on.
-          const { library: lib, ctx: opened, connection } = current.current;
-          const writer = lib
-            .pageWriter(opened, () => connection.get().online)
+          // Online as reads go (`live`): a session opened offline and not yet
+          // confirmed saves into the queue, as it may be about to lock.
+          const writer = current.current.library
+            .pageWriter(current.current.ctx, () => live(current.current))
             .draft(draft.ref, { seen: draft.waiting?.version ?? null });
           drafts.current = writer;
           setFailure(draft.waiting?.failure ?? null);
@@ -840,6 +842,16 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     });
     // Once, for the screen: what it calls reads only refs and setters.
   }, []);
+
+  // Going offline or back: Create page is offered only online (`canCreate`).
+  useEffect(
+    () =>
+      current.current.connection.subscribe(() => {
+        if (readied.current) sendLinks();
+      }),
+    // Once: what it calls reads refs.
+    [],
+  );
 
   // After each save: its table keeps only the entries its links use.
   useEffect(() => {

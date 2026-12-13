@@ -1,6 +1,6 @@
 import type { queueOperations } from '@wikistow/client';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Modal, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { ApiError } from '@wikistow/client/api';
 import { isolated, shown } from '../pages';
 import { colors, space } from '../theme';
@@ -53,10 +53,19 @@ export function useConfirm(words: Words): [ReactNode, Ask] {
     resolve: (go: boolean) => void;
   } | null>(null);
   const open = useRef<((go: boolean) => void) | null>(null);
-  useEffect(() => () => open.current?.(false), []);
+  // Gone, a question asked after is no at once: nobody could answer it.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      open.current?.(false);
+    };
+  }, []);
   const ask = useCallback<Ask>(
     (title, message, go) =>
       new Promise<boolean>((resolve) => {
+        if (!mounted.current) return resolve(false);
         open.current?.(false);
         open.current = resolve;
         setAsking({ title, message, go, resolve });
@@ -78,7 +87,10 @@ export function useConfirm(words: Words): [ReactNode, Ask] {
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="confirm">
           <Text style={styles.sheetTitle}>{asking?.title}</Text>
-          <Text style={styles.detail}>{asking?.message}</Text>
+          {/* However long the files it names: the choices stay in reach. */}
+          <ScrollView style={styles.sheetText}>
+            <Text style={styles.detail}>{asking?.message}</Text>
+          </ScrollView>
           <View style={styles.actions}>
             <Button label={words.edit.cancel} quiet onPress={() => answer(false)} />
             <Button label={asking?.go ?? ''} onPress={() => answer(true)} />
@@ -271,10 +283,12 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.4)',
   },
   sheet: {
+    maxHeight: '90%',
     backgroundColor: colors.card,
     borderRadius: 12,
     padding: space.medium,
     gap: space.medium,
   },
   sheetTitle: { fontSize: 17, fontWeight: '700', color: colors.foreground },
+  sheetText: { flexGrow: 0, flexShrink: 1 },
 });
