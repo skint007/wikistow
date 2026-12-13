@@ -26,14 +26,14 @@ async function save(fields: Partial<DesktopClip>) {
   const writer = {
     async newPageDraft({ markdown }: { markdown: string }) {
       writes.push({ markdown });
-      return { pageId: newId(PageId), revisionId: newId(RevisionId) };
+      return { pageId: newId(PageId), revisionId: newId(RevisionId), version: null };
     },
     async attach(_page: unknown, file: { name: string; mediaType: string }) {
       return { id: 'A1', name: file.name, mediaType: file.mediaType } as AttachmentRef;
     },
     letGo: async () => {},
     draft: () => ({
-      waitingHead: async () => null,
+      entryNow: async () => null,
       save: async (input: DraftSave) => void (writes[0]!.saved = input),
     }),
   } as unknown as PageWriter;

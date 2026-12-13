@@ -852,7 +852,6 @@
       "shotFailedKept": "WikiStow non è riuscito a salvare lo screenshot. Riprova. La sua pagina mantiene la tua nota e il link.",
       "shotUnreadable": "WikiStow non è riuscito a leggere questo screenshot.",
       "shotUnreadableKept": "WikiStow non è riuscito a leggere questo screenshot. La sua pagina mantiene la tua nota e il link.",
-      "shotTooLarge": "Questo screenshot è più grande di quanto accetta il tuo server WikiStow. Scegli un’area più piccola.",
       "shotTooLargeKept": "Questo screenshot è più grande di quanto accetta il tuo server WikiStow. La sua pagina mantiene la tua nota e il link.",
       "noFolders": "WikiStow non è riuscito a caricare le tue cartelle.",
       "noChoice": "Il ritaglio non è stato salvato: non è stata scelta nessuna cartella.",
