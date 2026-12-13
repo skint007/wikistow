@@ -15,8 +15,8 @@ export type OpenEditor = {
 };
 
 /**
- * The editors open now, oldest first: one open under another, as when a
- * page opened from Search goes over an editor, is asked too.
+ * The editors open now, oldest first. One at a time is what the app opens
+ * (Search leaves an open editor be, `editorOpen`); any other is asked too.
  */
 let open: readonly OpenEditor[] = [];
 

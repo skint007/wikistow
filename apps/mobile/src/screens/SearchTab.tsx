@@ -33,7 +33,14 @@ type PageIndex = searchOperations.PageIndex;
 /** What the index is: being built, built, or failed with why. */
 type Indexing =
   | { state: 'building' }
-  | { state: 'ready'; index: PageIndex; builtAt: number }
+  | {
+      state: 'ready';
+      index: PageIndex;
+      builtAt: number;
+      /** When its build began, by the clock, and the spaces kept then: what's kept after holds against it. */
+      startedAt: number;
+      keptThen: ReadonlySet<string>;
+    }
   | { state: 'failed'; why: string };
 
 /** The words around a result's match, worked out as it is drawn. */
@@ -98,8 +105,11 @@ export function SearchTab({
     const stop = new AbortController();
     building.current = stop;
     stale.current = false;
-    // What the server takes away from now on holds against this index (`allowed`).
+    // What the server takes away from now on holds against this index (`allowed`),
+    // and what's kept after: a listing newer than the build, or a space gone since.
     const builtAt = tick();
+    const startedAt = Date.now();
+    const keptThen = new Set<string>(current.current.ctx.keptContent?.spaceIds() ?? []);
     setIndexing((now) => (now?.state === 'ready' ? now : { state: 'building' }));
     const tools = current.current;
     const { ctx: opened } = tools;
@@ -130,7 +140,7 @@ export function SearchTab({
         (index) => {
           if (stop.signal.aborted) return;
           last.current = index;
-          setIndexing({ state: 'ready', index, builtAt });
+          setIndexing({ state: 'ready', index, builtAt, startedAt, keptThen });
         },
         (error: unknown) => {
           if (stop.signal.aborted) return;
@@ -164,12 +174,17 @@ export function SearchTab({
   // the server took away. Built again at once while shown, a moment after
   // the last of a run of changes; otherwise when next shown.
   const shownNow = useRef(false);
+  // Each keeper run: results are held against the trees it kept at once.
+  const [keptRuns, setKeptRuns] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const changed = useCallback(() => {
     stale.current = true;
-    if (!shownNow.current) return;
-    clearTimeout(timer.current);
-    timer.current = setTimeout(build, REBUILD_MS);
+    // The first of a run of changes sets when: later ones don't put it off.
+    if (!shownNow.current || timer.current !== undefined) return;
+    timer.current = setTimeout(() => {
+      timer.current = undefined;
+      build();
+    }, REBUILD_MS);
   }, [build]);
   useEffect(() => {
     const stops = [
@@ -179,7 +194,10 @@ export function SearchTab({
           changed();
         }
       }),
-      current.current.onKept?.(changed) ?? (() => {}),
+      current.current.onKept?.(() => {
+        setKeptRuns((count) => count + 1);
+        changed();
+      }) ?? (() => {}),
       current.current.ctx.keptContent?.queue.subscribe(changed) ?? (() => {}),
       onWithdrawn(changed),
       // Online again, or not: built from the server, or from what's kept.
@@ -198,6 +216,7 @@ export function SearchTab({
         shownNow.current = false;
         // Hidden: built when next shown, as it is still stale.
         clearTimeout(timer.current);
+        timer.current = undefined;
       };
     }, [build]),
   );
@@ -211,22 +230,11 @@ export function SearchTab({
   const results = useMemo(() => {
     if (indexing?.state !== 'ready' || query.trim() === '') return [];
     const { ctx } = current.current;
-    // The trees as kept now, which the keeper keeps current: a page they no
-    // longer list, or list at other versions, isn't found from an index
-    // built before.
-    const listed = new Map<
-      string,
-      Map<string, { draftHead: string | null; publishedHead: string | null }>
-    >();
-    const listing = (spaceId: string) => {
-      let pages = listed.get(spaceId);
-      if (!pages) {
-        const space = ctx.keptContent?.space(spaceId as SpaceId);
-        pages = new Map(space?.tree.pages.map((page) => [page.id, page]) ?? []);
-        listed.set(spaceId, pages);
-      }
-      return pages;
-    };
+    // The trees as kept now, which the keeper keeps current, where they were
+    // listed after the index was built: a page they no longer list, or list
+    // at other versions, isn't found from it. A space kept then and gone now
+    // finds nothing; one not kept yet, as at first unlock, or listed before
+    // the build, leaves the index as built.
     type Indexed = {
       spaceId: SpaceId;
       pageId: PageId;
@@ -234,12 +242,32 @@ export function SearchTab({
       draft: boolean;
       unpublished: boolean;
     };
+    const trees = new Map<
+      string,
+      Map<string, { draftHead: string | null; publishedHead: string | null }> | 'gone' | null
+    >();
+    const newer = (spaceId: string) => {
+      if (trees.has(spaceId)) return trees.get(spaceId) ?? null;
+      const space = ctx.keptContent?.space(spaceId as SpaceId);
+      const found = !space
+        ? indexing.keptThen.has(spaceId)
+          ? ('gone' as const)
+          : null
+        : Date.parse(space.listedAt) > indexing.startedAt
+          ? new Map(space.tree.pages.map((page) => [page.id, page]))
+          : null;
+      trees.set(spaceId, found);
+      return found;
+    };
     const inTree = (doc: Indexed) => {
-      if (!ctx.keptContent) return true;
-      const page = listing(doc.spaceId).get(doc.pageId);
+      const tree = newer(doc.spaceId);
+      if (tree === null) return true;
+      if (tree === 'gone') return false;
+      const page = tree.get(doc.pageId);
       if (!page) return false;
       if (doc.unpublished) return page.draftHead === null && page.publishedHead === null;
-      if (doc.draft) return page.draftHead !== null;
+      // A draft at the draft the tree lists now; a change waiting keeps its base, which is that.
+      if (doc.draft) return doc.revisionId === page.draftHead;
       return doc.revisionId === page.publishedHead || doc.revisionId === page.draftHead;
     };
     const allowed = (doc: Indexed) => {
@@ -252,8 +280,9 @@ export function SearchTab({
       return !doc.draft && doc.revisionId === held.publishedHead;
     };
     return found(indexing.index, query, words.pages, allowed);
-    // `withdrawals`: found again when something is taken away.
-  }, [indexing, query, words.pages, withdrawals]);
+    // `withdrawals` and `keptRuns`: found again when something is taken
+    // away, or the keeper kept what changed.
+  }, [indexing, query, words.pages, withdrawals, keptRuns]);
   const open = (hit: Found) => {
     // One editor at a time: one open stays where it is, and is left first.
     if (editorOpen()) {

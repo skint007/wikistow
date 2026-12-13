@@ -247,7 +247,7 @@ const THEME: Theme = {
 
 /**
  * The app once the vault is open: tabs at the bottom (#1013, Navigation B),
- * Pages and You for now; Search and New come with their steps. Everything
+ * Pages, Search and You for now; New comes with its step. Everything
  * loaded is held for this open vault only: locking draws the locked screen
  * in its place, and the cache of what was loaded is emptied.
  */
