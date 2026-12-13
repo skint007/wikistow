@@ -51,8 +51,8 @@ type Found = TakenTwice & { before: Id | null; after: Id | null };
  * At most this many runs, and characters (UTF-16 units), are put back at
  * once: past either, as after a change of many scattered characters or of
  * a long run, none are, and Yjs's merge stays. So the change put back
- * stays small and quick to make, and adds little to the person's own
- * waiting to be sent with it, which goes in one message.
+ * stays small and quick to make, and always fits the one message of its
+ * own it goes in.
  */
 export const MOST_RUNS = 64;
 // Runs looked at for text put in beside them, at most: four times as many.
