@@ -773,13 +773,14 @@ export class OfflineQueue {
    * typed after goes on top of it, never as a conflict with itself. Only
    * from within `queueExclusive`.
    */
-  async #handOver(publish: QueuedPublish) {
-    if (!publish.draft || !publish.sending) return;
+  async #handOver(publish: QueuedPublish): Promise<boolean> {
+    if (!publish.draft || !publish.sending) return false;
     const change = await this.#page(publish.id);
-    if (!change || change.sending) return;
+    if (!change || change.sending) return false;
     const { revisionId } = publish.sending;
     const { version, payload } = publish.draft;
     await this.#write({ ...change, sending: { revisionId, version, payload, partial: false } });
+    return true;
   }
 
   /**
@@ -2547,11 +2548,13 @@ export class OfflineQueue {
         tried !== null && sending?.revisionId === tried ? sending : null;
       if (current.kind === 'publish') {
         const sending = keep(current.sending);
-        // Its draft may have landed: the page's change takes that try on,
+        // Its draft may have landed: the page's change takes that try over,
         // and goes first, so what was typed after goes on top of it, never
-        // as a conflict with it.
-        if (sending) await this.#handOver(current);
-        return this.#write({ ...current, failure, sending });
+        // as a conflict with it. The publish keeps it no more, so the try
+        // is the change's alone, gone with it if it is discarded or moved
+        // onto another base, never handed over again.
+        const handed = sending !== null && (await this.#handOver(current));
+        return this.#write({ ...current, failure, sending: handed ? null : sending });
       }
       // Put on top of theirs meanwhile (Save mine on top): sent next, on that.
       const rebased = entry.kind === 'page' && current.basedOn !== entry.basedOn;
@@ -2644,13 +2647,18 @@ const NOT_SENT: unique symbol = Symbol('not sent');
  * Whether a try under a recorded ID that failed with `error` may have
  * landed, so its ID is kept. Only the server's answer to the request
  * itself (`own`) says it didn't, and only one given after its check for a
- * replay: not one for now (429, 5xx), nor one it couldn't read. A failure
- * before the request went, as opening its base, says nothing of an earlier
- * try (`earlier`), whose request went before (#1061, #1075).
+ * replay: not one for now (429, 5xx), nor one it couldn't read, nor that
+ * the page is out of reach (`not-found`, `forbidden`), which the server
+ * checks first. A failure before the request went, as opening its base,
+ * says nothing of an earlier try (`earlier`), whose request went before
+ * (#1061, #1075).
  */
 function tryMayHaveLanded(error: unknown, own: boolean, earlier: boolean): boolean {
   if (own && outcomeUnknown(error)) return true;
-  return earlier && (!own || refusedForNow(error));
+  if (!earlier) return false;
+  const outOfReach =
+    error instanceof ApiError && (error.code === 'not-found' || error.code === 'forbidden');
+  return !own || refusedForNow(error) || outOfReach;
 }
 
 /** The server's refusal, as the person reads it. */
