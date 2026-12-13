@@ -77,23 +77,35 @@ it('tells what changed in each space the server names', async () => {
 });
 
 // The server ends a stream whose session was revoked on another device
-// (#1029); the next try is refused, and the tab asks who is signed in.
-it('asks again who is signed in when the stream is refused for want of a session', async () => {
+// (#1029); the next try is refused, and the tab asks who is signed in, but
+// not for a refusal that isn't WikiStow's, as a proxy's.
+it('asks again who is signed in when WikiStow refuses the stream for want of a session', async () => {
   const queryClient = new QueryClient();
-  queryClient.setQueryData(meQuery.queryKey, null);
   await listening({} as ClientContext, queryClient);
   await expect.poll(() => heard.fetch).not.toBeNull();
-  const refused = (status: number) =>
+  const answering = (response: () => Response) =>
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response(null, { status })),
+      vi.fn(async () => response()),
     );
-  const checked = () => queryClient.getQueryState(meQuery.queryKey)?.isInvalidated;
+  const refusal = (status: number, code: string) => () =>
+    Response.json({ error: { code, message: 'Refused' } }, { status });
+  // Whether the stream's answer had the account checked again: from a
+  // fresh account each time, so one check doesn't hide the next.
+  const checks = async (response: () => Response) => {
+    queryClient.setQueryData(meQuery.queryKey, null);
+    answering(response);
+    const answer = await heard.fetch!('/api/me/tree-changes', {});
+    // The body is still the caller's to read.
+    await answer.text();
+    return queryClient.getQueryState(meQuery.queryKey)?.isInvalidated;
+  };
 
-  refused(503);
-  expect((await heard.fetch!('/api/me/tree-changes', {})).status).toBe(503);
-  expect(checked()).toBe(false);
-  refused(401);
-  expect((await heard.fetch!('/api/me/tree-changes', {})).status).toBe(401);
-  expect(checked()).toBe(true);
+  expect(await checks(refusal(401, 'unauthenticated'))).toBe(true);
+  expect(await checks(refusal(403, 'account-suspended'))).toBe(true);
+  expect(await checks(() => new Response('<h1>Sign in to the proxy</h1>', { status: 401 }))).toBe(
+    false,
+  );
+  expect(await checks(refusal(500, 'internal'))).toBe(false);
+  expect(await checks(refusal(403, 'forbidden'))).toBe(false);
 });

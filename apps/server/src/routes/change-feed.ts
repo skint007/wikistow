@@ -19,7 +19,8 @@ const BUSY_GATHER_MS = 3000;
  * How often the open streams' sessions are checked while nothing is told,
  * as often as a quiet stream sends its blank line (`STREAM_KEEPALIVE_MS`).
  * One read asks of every open stream at once, so the check costs a feed
- * one query each time, however many streams are open (#1029).
+ * one query each time for up to 5,000 sessions (`liveSessionIds`), not one
+ * a stream (#1029).
  */
 export const SESSION_CHECK_MS = 15_000;
 
@@ -133,7 +134,8 @@ export function mountChangeFeed<Route extends StreamRouteDef, C, S, R>(
   }
 
   // The check between gatherings, on a timer kept only while a stream is
-  // open, and never two at once.
+  // open, and never two of the timer's at once (a gathering checks for
+  // itself as well).
   let checkTimer: ReturnType<typeof setInterval> | null = null;
   let checking = false;
   function checkSessions() {

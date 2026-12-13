@@ -2,6 +2,7 @@ import { ApiError, createApiClient } from '@wikistow/client/api';
 import {
   accountRoutes,
   ANSWER_WAIT_HEADER,
+  ApiErrorBody,
   contactsRoutes,
   pageRoutes,
   peopleRoutes,
@@ -223,17 +224,36 @@ export const meQuery = queryOptions({
 
 /**
  * `fetch` for a change stream (`watchTreeChanges`, `watchCommentChanges`).
- * A stream refused for want of a session, as when another device revoked
- * this one's and the server ended the stream (#1029), re-checks who is
- * signed in, as a refused query does (`createAppRouter`), which sends this
- * tab back to sign-in.
+ * A stream WikiStow refuses for want of a session, as when another device
+ * revoked this one's and the server ended the stream (#1029), or for a
+ * suspended account, re-checks who is signed in, as a refused query does
+ * (`createAppRouter`), which sends this tab back to sign-in. A refusal
+ * that isn't WikiStow's, as a proxy's 401 page, leaves the session be.
  */
 export function streamFetch(queryClient: QueryClient) {
   return async (url: string, init: RequestInit) => {
     const response = await globalThis.fetch(url, init);
-    if (response.status === 401) void queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
+    if (
+      (response.status === 401 || response.status === 403) &&
+      SESSION_ENDED.has((await refusalCode(response)) ?? '')
+    ) {
+      void queryClient.invalidateQueries({ queryKey: meQuery.queryKey });
+    }
     return response;
   };
+}
+
+const SESSION_ENDED = new Set<string>(['unauthenticated', 'account-suspended']);
+
+// WikiStow's error code in a refusal, read from a copy so the caller still
+// has the body; null for an answer that isn't WikiStow's.
+async function refusalCode(response: Response): Promise<string | null> {
+  try {
+    const body = ApiErrorBody.safeParse(await response.clone().json());
+    return body.success ? body.data.error.code : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Public facts about the installation, such as whether anyone may register. */

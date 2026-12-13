@@ -40,13 +40,17 @@ const soonOr = <T, U>(promise: Promise<T>, otherwise: U) =>
   ]);
 
 // The pages `person`'s app hears of, in order, once its stream is open.
-async function hearing(person: Person, signal: AbortSignal) {
+// `opens` counts the streams it opened, a dropped one's again included.
+async function hearing(person: Person, signal: AbortSignal, opens = { count: 0 }) {
   const heard: PageId[] = [];
   const { promise: open, resolve } = Promise.withResolvers<void>();
   void watchCommentChanges({
     fetch: async (url, init) => {
       const response = await person.browser.fetch(url, init);
-      if (response.ok) resolve();
+      if (response.ok) {
+        opens.count++;
+        resolve();
+      }
       return response;
     },
     signal,
@@ -173,7 +177,8 @@ it('ends a quiet stream whose session was revoked elsewhere, so its next try is 
   // database keep real time.
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   try {
-    const byOwner = await hearing(owner, stop.signal);
+    const ownerOpens = { count: 0 };
+    const byOwner = await hearing(owner, stop.signal, ownerOpens);
     const opened = async (path: string) =>
       sentBy(await asDesktop(t, desktop, path, { method: 'GET', signal: stop.signal }));
     const [trees, comments] = await Promise.all([
@@ -196,6 +201,7 @@ it('ends a quiet stream whose session was revoked elsewhere, so its next try is 
     // A stream on a session still signed in stays open through the check.
     await postComment(owner.ctx, lib.page, { audience: 'published', text: 'Still here' });
     await expect.poll(() => byOwner, SOON).toEqual([lib.page.pageId]);
+    expect(ownerOpens.count).toBe(1);
   } finally {
     // The last stream ending clears the fake timer, before real time is back.
     stop.abort();
