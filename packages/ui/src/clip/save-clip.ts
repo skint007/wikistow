@@ -17,6 +17,7 @@ import {
   QueueClosed,
   RevisionId,
   linkSpans,
+  LINKS_NAMESPACE,
   noAnswer,
   splitFrontmatter,
   queueOperations,
@@ -202,6 +203,7 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
     revisionId: made.revisionId,
     version: made.version,
     first: newPayload({ title, markdown: first }),
+    again: making !== null,
   };
   const madeAs = { spaceId, pageId: made.pageId, path: savedTo(place.path) };
 
@@ -273,6 +275,8 @@ type Own = {
   version: number | null;
   /** Its first draft as the clip wrote it. */
   first: PagePayload;
+  /** Made again after a reload, under the IDs kept, which the server may have had already. */
+  again: boolean;
 };
 
 /**
@@ -293,7 +297,11 @@ type Own = {
  *
  * A read may stop the save, never let it go. A change waiting here that
  * the server refused stops it (`'refused'`), for the person to sort out
- * first. And a page the clip made on this device, sent since, may have
+ * first, and one at another version than the clip's is theirs, as it may
+ * be sent before the save goes. A page made here again after a reload may
+ * be on the server already, under its first draft with what another
+ * window typed, which nothing here can tell (`'unseen'`). And a page the
+ * clip made on this device, sent since, may have
  * gone with what another window typed into it before it went, under the
  * clip's first draft: then the server's draft must be that first draft,
  * holding the clip's text, which no one can change once saved
@@ -310,6 +318,12 @@ async function saveOwn(
   const drafts = deps.writer.draft(own.page, { seen: own.version });
   const waiting = await drafts.entryNow();
   if (waiting?.failure) return 'refused';
+  // Saved into or made since, as by another window: theirs, whether or
+  // not it is sent before this save would go.
+  if (waiting && waiting.version !== own.version) return 'theirs';
+  // Made here again after a reload, the page may be on the server already,
+  // under its first draft with what another window typed: unseen.
+  if (own.version !== null && own.again) return 'unseen';
   if (own.version !== null && !waiting) {
     if (!deps.current) return 'unseen';
     const now = await deps.current(own.page).catch((error: unknown) => {
@@ -330,12 +344,16 @@ async function saveOwn(
   }
 }
 
-/** Whether `payload` is the clip's first draft, `first`, as written: its title, text, no files nor cover. */
+/**
+ * Whether `payload` is the clip's first draft, `first`, as written: its
+ * title, text, no files, and no extensions but the link table the server's
+ * save works out from the text (`writeLinks`), never a cover.
+ */
 const isFirst = (payload: PagePayload, first: PagePayload) =>
   payload.title === first.title &&
   payload.markdown === first.markdown &&
   payload.attachments.length === 0 &&
-  Object.keys(payload.extensions).length === 0;
+  Object.keys(payload.extensions).every((namespace) => namespace === LINKS_NAMESPACE);
 
 /**
  * Add the screenshot to the page the clip made just now, with its note and

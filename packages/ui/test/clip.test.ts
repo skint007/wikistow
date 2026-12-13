@@ -507,9 +507,9 @@ describe('saving a clip', () => {
   it('saves its images into its change waiting here only as it made it', async () => {
     // Its change still waiting here, as made.
     const waiting = { head: newId(RevisionId), payload: newPayload({ title: '', markdown: '' }) };
-    const { writer, seen } = fakeWriter({ version: 7, waiting });
+    const { writer, seen } = fakeWriter({ version: 1, waiting });
     await saveClip(clip({ html: '<img src="https://cdn.test/a.png">' }), deps({ writer }));
-    expect(seen).toEqual([7]);
+    expect(seen).toEqual([1]);
   });
 
   it('refuses a page too long for one version before making anything', async () => {
@@ -793,6 +793,14 @@ describe('saving a screenshot', () => {
     const cover = { ...clipped, extensions: { 'wikistow.cover': { emoji: '🌲' } } };
     for (const [answer, outcome] of [
       [(head: RevisionId) => ({ head, payload: clipped }), { ok: true }],
+      // With the link table the server's save works out from its text.
+      [
+        (head: RevisionId) => ({
+          head,
+          payload: { ...clipped, extensions: { 'wikistow.links': { v: 1, links: [] } } },
+        }),
+        { ok: true },
+      ],
       [
         (head: RevisionId) => ({ head, payload: typed }),
         { ok: false, message: expect.stringContaining('Its page changed') },
@@ -827,6 +835,41 @@ describe('saving a screenshot', () => {
       deps({ writer: online.writer, current: () => Promise.reject(new Error('Not read')) }),
     );
     expect(saved.outcome).toMatchObject({ ok: true });
+  });
+
+  it('adds nothing on a change waiting here that another window saved into, however soon it goes', async () => {
+    // Version 1 waits, saved into since the clip made it at 5.
+    const waiting = { head: newId(RevisionId), payload: newPayload({ title: '', markdown: '' }) };
+    const { writer, calls } = fakeWriter({ version: 5, waiting });
+    const saved = await saveClip(shot(), deps({ writer }));
+    expect(saved.outcome).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Its page changed since WikiStow made it'),
+    });
+    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'letGo']);
+  });
+
+  it('adds nothing to a page made here again after a reload, which the server may have already', async () => {
+    // Its change made afresh here, waiting as made.
+    const waiting = { head: newId(RevisionId), payload: newPayload({ title: '', markdown: '' }) };
+    const { writer, calls } = fakeWriter({ version: 1, waiting });
+    const making = {
+      spaceId,
+      pageId: newId(PageId),
+      revisionId: newId(RevisionId),
+      path: 'Home / News',
+      making: true,
+    };
+    const saved = await saveClip(shot({ made: making }), deps({ writer }));
+    expect(saved.outcome).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('couldn’t see its page offline'),
+    });
+    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'letGo']);
+    // Made again on the server, it wasn't there: its first draft is the clip's.
+    const online = fakeWriter();
+    const again = await saveClip(shot({ made: making }), deps({ writer: online.writer }));
+    expect(again.outcome).toMatchObject({ ok: true });
   });
 
   it('adds nothing if its change waiting here is refused while the screenshot goes in', async () => {
