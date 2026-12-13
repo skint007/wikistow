@@ -305,7 +305,7 @@ type Own = {
  * gone with what another window typed into it before it went, under the
  * clip's first draft: then the server's draft must be that first draft,
  * holding the clip's text, which no one can change once saved
- * (`'theirs'` otherwise), or, unread, as offline, nothing is saved
+ * (`'theirs'` otherwise), or, unanswered, as offline, nothing is saved
  * (`'unseen'`). The trash can't be told any of this, as the server's
  * trash checks no draft: so the clip never puts its page there. Throws
  * as the save does otherwise, `QueueClosed` for a lock.
@@ -326,9 +326,11 @@ async function saveOwn(
   if (own.version !== null && own.again) return 'unseen';
   if (own.version !== null && !waiting) {
     if (!deps.current) return 'unseen';
+    // Unanswered, as offline: unseen. Another failure throws, as a save's would.
     const now = await deps.current(own.page).catch((error: unknown) => {
       if (error instanceof ApiError && error.code === 'not-found') return 'gone' as const;
-      return null;
+      if (noAnswer(error)) return null;
+      throw error;
     });
     if (now === null) return 'unseen';
     if (now === 'gone' || now.head !== own.revisionId || !isFirst(now.payload, own.first)) {

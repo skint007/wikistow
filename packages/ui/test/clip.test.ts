@@ -817,6 +817,11 @@ describe('saving a screenshot', () => {
         () => Promise.reject(new ApiError(0, 'network', 'No answer')),
         { ok: false, message: expect.stringContaining('couldn’t see its page offline') },
       ],
+      // A server that answers with a failure isn't offline.
+      [
+        () => Promise.reject(new ApiError(500, 'internal', 'Failed')),
+        { ok: false, message: expect.stringContaining('Its page keeps your note and link.') },
+      ],
     ] as const) {
       const { writer, calls, revisionId } = fakeWriter({ version: 5 });
       const saved = await saveClip(
