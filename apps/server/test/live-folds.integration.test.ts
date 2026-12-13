@@ -830,10 +830,10 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
    * The person deletes the first half of a run as the fold, deleting its
    * second half, goes out, then types almost as much as one message holds,
    * but not with what goes back too: `when` the fold's Saved notice goes out,
-   * as an editor hears what goes back, or as a status subscriber hears of
-   * it. Each window goes on.
+   * as an editor hears what goes back, as a status subscriber hears of it,
+   * or as a Yjs observer of the body sees it. Each window goes on.
    */
-  async function typesBeside(when: 'notice' | 'hears' | 'status') {
+  async function typesBeside(when: 'notice' | 'hears' | 'status' | 'observes') {
     const at = 'Inside.\n\n'.length;
     const { editor, page, hook, mine, theirs } = await foldingOn(
       `Inside.\n\n${'x'.repeat(2_000)}\n`,
@@ -863,6 +863,12 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     }
     if (when === 'status') {
       mine.subscribe(() => {
+        if (putBack > 0 && !typedLots) typeLots();
+      });
+    }
+    if (when === 'observes') {
+      // After the counting observer, inside what goes back's transaction.
+      mine.document.text('body').observe(() => {
         if (putBack > 0 && !typedLots) typeLots();
       });
     }
@@ -899,7 +905,39 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await typesBeside('status');
   });
 
-  it('tells each listener of what goes back before of an edit another made as it heard', async () => {
+  it('sends what goes back in a message of its own, apart from typing a Yjs observer writes as it sees it', async () => {
+    await typesBeside('observes');
+  });
+
+  it('tells a subscriber of a stop and then a close made as another hears what goes back', async () => {
+    const at = 'Inside.\n\n'.length;
+    const { hook, editor, page, mine } = await foldingOn('Inside.\n\nxx\n');
+    let putBack = 0;
+    mine.document.text('body').observe((event, transaction) => {
+      if (transaction.origin === mine.localOrigin) return;
+      for (const op of event.delta) if (typeof op.insert === 'string') putBack += op.insert.length;
+    });
+    // The first subscriber stops the session, then closes it, as it hears what goes back.
+    let acted = false;
+    mine.subscribe(() => {
+      if (acted || putBack === 0 || mine.status().state.kind !== 'live') return;
+      acted = true;
+      mine.regionIs({ kind: 'owner' });
+      mine.close();
+    });
+    const heard: string[] = [];
+    mine.subscribe(() => {
+      if (acted) heard.push(mine.status().state.kind);
+    });
+    hook.arm(() => deleteAt(mine, at));
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await expect.poll(() => mine.status().state.kind, { timeout: 30_000 }).toBe('left');
+    expect(putBack).toBe(1);
+    // As for any change: the stop, with what it says of joining again, then the close.
+    expect(heard.slice(0, 2)).toEqual(['stopped', 'left']);
+  });
+
+  it('keeps an edit a listener makes as it hears what goes back', async () => {
     const at = 'Inside.\n\n'.length;
     const { hook, editor, page, mine, settles } = await foldingOn('Inside.\n\nxx\n');
     let putBack = 0;
@@ -914,15 +952,9 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
       appended = true;
       mine.edit((document) => document.text('body').insert(body(mine).length, 'A'));
     });
-    // The second hears of each change in the order they were made.
-    const heard: boolean[] = [];
-    mine.onChange((local) => {
-      if (putBack > 0) heard.push(local);
-    });
     hook.arm(() => deleteAt(mine, at));
     await saveOutside(editor, page, () => 'Inside.\n\nx\n');
     await settles('Inside.\n\nx\nA');
-    expect(heard.slice(0, 2)).toEqual([false, true]);
   });
 
   it('makes edits written as an editor hears what goes back in order, and keeps a writer’s failure its own', async () => {

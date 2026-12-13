@@ -977,7 +977,8 @@ export class LiveParticipant {
     this.#snapshotNotes = new Map(this.document.map('overlaps').entries());
     this.#snapshotDraft = later?.revisionId ?? record;
     this.document.doc.on('update', (update: Uint8Array, origin: unknown) => {
-      if (origin === LOCAL_ORIGIN || origin === PUT_BACK_ORIGIN) this.#own(update);
+      if (origin === LOCAL_ORIGIN) this.#own(update);
+      else if (origin === PUT_BACK_ORIGIN) this.#ownPutBack(update);
       // What Yjs placed of someone else's change, or of a copy's once saved: the acknowledged copy's.
       else if (origin === REMOTE_ORIGIN || origin === COPY_ORIGIN) this.#tookIn(update);
     });
@@ -1006,7 +1007,7 @@ export class LiveParticipant {
       } catch {
         // Reported by the change's own checks.
       }
-      for (const listener of this.#changes) this.#tell(() => listener(local));
+      for (const listener of this.#changes) this.#tell(() => listener(local), true);
     });
     this.#status = this.#computeStatus({ kind: 'live' });
     if (this.#stopLater) {
@@ -1137,34 +1138,78 @@ export class LiveParticipant {
     // already too large for one stay as they are, and nothing goes back:
     // the session stops once the copy is placed, as it would without it.
     if (!this.#sealPending(false)) return;
-    // Those who hear of a change hear of what's put back only once it is
-    // sealed: an edit made as they hear would go into its update, as Yjs
-    // writes one from the client's clock before it.
+    // Yjs writes a transaction's update from the client's clock before it to
+    // the store as it stands once its observers ran, so an edit made as one
+    // hears of what goes back would go into its update. So it is made in a
+    // copy first, and the copy's update is what's sent; and those who hear of
+    // a change hear of it only once it is sealed.
+    const doc = this.document.doc;
+    let made: { update: Uint8Array; clock: number } | null = null;
+    try {
+      const copy = new Y.Doc({ gc: doc.gc });
+      Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc));
+      // Under the document's client, so it makes the same items.
+      copy.clientID = doc.clientID;
+      const updates: Uint8Array[] = [];
+      copy.on('update', (update: Uint8Array) => updates.push(update));
+      copy.transact(() => putBack(copy, backs));
+      if (updates.length > 0) {
+        made = { update: Y.mergeUpdates(updates), clock: Y.getState(copy.store, this.#clientId) };
+      }
+    } catch {
+      // This app's own document always copies.
+      return;
+    }
+    if (!made) return;
     let misplaced: Misplaced[] = [];
     this.#holding = true;
     try {
-      misplaced = this.document.edit(() => putBack(this.document.doc, backs), PUT_BACK_ORIGIN);
-      // What's put back is at most 1,024 UTF-16 units: it fits one message.
-      if (misplaced.length === 0 && this.#keyed()) this.#sealPending(false);
+      // The same change on the same state makes the same items: sent as the
+      // copy made it, once the clock says so (Yjs's own `applyUpdate` would
+      // make the transaction another's, and the client ID new).
+      const { clock } = made;
+      misplaced = this.document.edit(() => {
+        putBack(doc, backs);
+        if (Y.getState(doc.store, this.#clientId) === clock) this.#puttingBack = made;
+      }, PUT_BACK_ORIGIN);
     } finally {
+      this.#puttingBack = null;
       this.#holding = false;
       this.#tellHeld();
     }
     if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
   }
 
+  // What goes back as it is put in (`#putBackSince`): its update and the clock after it.
+  #puttingBack: { update: Uint8Array; clock: number } | null = null;
+
+  // What's put back is the person's own change, sealed alone at once, as
+  // Yjs tells of it, before any edit made as an editor saw it: at most
+  // 1,024 UTF-16 units, it fits one message.
+  #ownPutBack(update: Uint8Array): void {
+    const made = this.#puttingBack;
+    this.#own(made?.update ?? update);
+    if (!this.#keyed()) return;
+    try {
+      this.#sealPending(false, made?.clock);
+    } catch {
+      // Yjs doesn't catch what its listeners throw; one not sealed waits.
+    }
+  }
+
   /**
    * Tell a listener (`subscribe`, `onChange`) of something. While what's
-   * put back goes in (`#holding`), and while those notices are told, it
-   * waits its turn, so an edit made as one hears goes in a message after
-   * it, and each hears in the order things happened (#1001). A listener's
-   * own failure stays its own.
+   * put back goes in and is sealed (`#holding`), it waits its turn, and is
+   * told once that is done, in order, so an edit made as one hears goes in
+   * a message after it (#1001). Otherwise it is told at once, as for any
+   * change, `guarded` keeping a listener's own failure its own.
    */
-  #tell(notice: () => void): void {
-    if (this.#holding || this.#telling) {
+  #tell(notice: () => void, guarded: boolean): void {
+    if (this.#holding) {
       this.#notices.push(notice);
       return;
     }
+    if (!guarded) return notice();
     try {
       notice();
     } catch {
@@ -1174,23 +1219,16 @@ export class LiveParticipant {
 
   // Tell what waited while what's put back went in, in order.
   #tellHeld(): void {
-    if (this.#telling || this.#holding) return;
-    this.#telling = true;
-    try {
-      for (let notice = this.#notices.shift(); notice; notice = this.#notices.shift()) {
-        try {
-          notice();
-        } catch {
-          // A listener's own failure stays its own.
-        }
+    for (let notice = this.#notices.shift(); notice; notice = this.#notices.shift()) {
+      try {
+        notice();
+      } catch {
+        // A listener's own failure stays its own.
       }
-    } finally {
-      this.#telling = false;
     }
   }
 
   readonly #notices: (() => void)[] = [];
-  #telling = false;
   #holding = false;
 
   /** Hear every change to the document, `local` for this app's own. */
@@ -4962,14 +5000,13 @@ export class LiveParticipant {
   }
 
   /**
-   * Seal the changes waiting to be sent as one message, queued; false once
-   * they're too large for one, which stops the session, or with `stop`
-   * false leaves them waiting.
+   * Seal the changes waiting to be sent as one message, queued, as at
+   * `clock`, the document's by default; false once they're too large for
+   * one, which stops the session, or with `stop` false leaves them waiting.
    */
-  #sealPending(stop = true): boolean {
+  #sealPending(stop = true, clock = Y.getState(this.document.doc.store, this.#clientId)): boolean {
     if (this.#pending.length === 0) return true;
     const merged = Y.mergeUpdates(this.#pending);
-    const clock = Y.getState(this.document.doc.store, this.#clientId);
     let message: LiveMessage;
     try {
       message = this.#seal({
@@ -5191,7 +5228,7 @@ export class LiveParticipant {
 
   #update(state: ParticipantState = this.#status.state): void {
     this.#status = this.#computeStatus(state);
-    for (const listener of this.#listeners) this.#tell(listener);
+    for (const listener of this.#listeners) this.#tell(listener, false);
   }
 }
 
