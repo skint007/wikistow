@@ -533,6 +533,28 @@ describe('the page writer', () => {
     });
 
     expect((await queue.entryNow(page.pageId))?.sending?.revisionId).toBe(given);
+    // A retry refused for the page or the session itself is the caller's to show.
+    const gone = {
+      ...server,
+      uploadBlob: async () => {
+        throw new ApiError(404, 'not-found', 'Gone');
+      },
+    } as unknown as ServerWrites;
+    const lostPage = pageOnServer();
+    const ref3 = await queue.attach(lostPage.page, file);
+    const refusedRetry = createPageWriter({ queue, server: gone, isOnline: () => true }).draft(
+      lostPage.page,
+      { seen: null },
+    );
+    await expect(
+      refusedRetry.save({
+        basedOn: lostPage.basedOn,
+        payload: { ...lostPage.payload, attachments: [ref3] },
+        revisionId: newId(RevisionId),
+        sent: true,
+      }),
+    ).rejects.toMatchObject({ code: 'not-found' });
+    expect(await queue.entryNow(lostPage.page.pageId)).toBeNull();
     // A first try refused so is the caller's to show.
     const other = pageOnServer();
     const ref2 = await queue.attach(other.page, file);

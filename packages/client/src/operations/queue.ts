@@ -1376,6 +1376,10 @@ export class OfflineQueue {
       await put(blob);
       this.#uploaded.set(ref.blobHash, started);
     }
+    // Only the recent are kept: the rest would be uploaded again anyway.
+    for (const [blobHash, at] of this.#uploaded) {
+      if (Date.now() - at >= UPLOADED_MS) this.#uploaded.delete(blobHash);
+    }
   }
 
   /**

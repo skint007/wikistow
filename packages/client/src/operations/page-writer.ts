@@ -38,6 +38,10 @@ import { createFolderAs, updateMetadata } from './spaces.ts';
 
 type File = { name: string; mediaType: string; bytes: Uint8Array };
 
+// A refusal that says nothing of the change itself, tried again later.
+const forNow = (error: unknown) =>
+  error instanceof ApiError && (error.status === 429 || error.status >= 500);
+
 /**
  * A draft save as the draft view asks for it; the writer picks its revision
  * ID, unless the caller gives one (`revisionId`), as a caller that sends a
@@ -54,12 +58,6 @@ export type DraftSave = Omit<Parameters<typeof saveDraft>[1], 'page' | 'revision
    * queue as sent under that ID, so it reads as landed if it did.
    */
   sent?: boolean;
-  /**
-   * Into the queue, kept on `basedOn` itself, never moved onto a change of
-   * the page that landed meanwhile, as a save on a draft the caller didn't
-   * read from the queue (a clip's on the page it made).
-   */
-  asBased?: boolean;
 };
 
 /** The server operations the writer writes through, as `serverWrites` gives them for a session. */
@@ -380,7 +378,6 @@ export function createPageWriter({
                 ...entryOf(input),
                 seen,
                 onTop: onTop === input.basedOn,
-                ...(input.asBased && { asBased: true }),
               });
             } catch (error) {
               otherWindow = error instanceof ApiError && error.code === 'stale-head';
@@ -391,13 +388,7 @@ export function createPageWriter({
           }
           const revisionId = input.revisionId ?? newId(RevisionId);
           const { attachments } = input.payload;
-          const {
-            live: _live,
-            revisionId: _given,
-            sent: _sent,
-            asBased: _asBased,
-            ...save
-          } = input;
+          const { live: _live, revisionId: _given, sent: _sent, ...save } = input;
           // Whether the save's own request went, so may have landed.
           let asked = false;
           try {
@@ -417,11 +408,13 @@ export function createPageWriter({
             if (error instanceof ApiError && error.code === 'duplicate') {
               void queue?.sent(attachments).catch(() => {});
             }
-            // A retry whose file was refused before it went: an earlier try
-            // under its ID may have landed, which only sending it under that
-            // ID can tell, so it waits here as sent under it, whatever stopped it.
+            // A retry whose file was refused for now (too many requests, the
+            // server failing) before it went: an earlier try under its ID may
+            // have landed, which only sending it under that ID can tell, so
+            // it waits here as sent under it. Any other refusal, as of the
+            // session, the page or the file itself, is the caller's to show.
             const retry = !asked && input.sent === true && input.revisionId !== undefined;
-            if (!queue || (!noAnswer(error) && !(retry && error instanceof ApiError))) throw error;
+            if (!queue || (!noAnswer(error) && !(retry && forNow(error)))) throw error;
             try {
               // No answer to a file before it: this try never went, and waits
               // here as one made offline, on its own base, never moved onto a
