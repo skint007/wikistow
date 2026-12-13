@@ -910,6 +910,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     const editing = session.current;
     const { tree, pages } = linking.current;
     if (prepared?.kind !== 'draft' || !editing || !tree) return;
+    // Made on the server: offline, not made, and the editor told it can't be.
+    if (!current.current.connection.get().online) {
+      Alert.alert(filled(words.edit.pageNotMade, { title: isolated(title) }));
+      lastLinks.current = '';
+      sendLinks();
+      return;
+    }
     // In the page's folder as the tree has it now: moved since it opened, there.
     const place = madeIn(tree, prepared.ref.pageId);
     if (!place) return;
@@ -1143,26 +1150,34 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
   // The change waiting here, its page gone or out of reach, kept as a page
   // of its own in the home space, as under You; the editor then goes, as
-  // after Discard. Its session stops once the person says so, its last
-  // save into the change done first, so the new page has it.
+  // after Discard. Everything the editor holds is saved into the change
+  // first, held while the person chooses (`settle`), so the new page has
+  // it; not saved, or the person stays, and the editor goes on.
   const saveWaitingAsNew = () =>
     void (async () => {
       const queue = current.current.ctx.keptContent?.queue;
-      await session.current?.flush().catch(() => {});
+      const spoke = await settle();
+      const editing = session.current;
       const entry = await queue?.entryNow(pageId).catch(() => null);
-      if (!entry) return;
-      const saved = await saveAsNewPage(current.current, entry, async () => {
+      if (!editing || editing.closed) return;
+      if (!spoke || !editing.done || !entry) {
+        if (!spoke || !editing.done) Alert.alert(words.edit.notSaved);
+        resume();
+        return;
+      }
+      const saved = await saveAsNewPage(current.current, entry, () => {
         dropping.current = true;
-        const editing = session.current;
-        editing?.close();
-        await editing?.flush().catch(() => {});
+        editing.close();
       });
       if (saved) {
         setFree(true);
         setDropped(true);
       } else if (dropping.current) {
-        // Not saved after all: kept, and this editor's session closed: opened again on it.
+        // Not saved after all, and this editor's session closed: opened again on the change.
+        dropping.current = false;
         reopenFresh();
+      } else {
+        resume();
       }
     })();
 

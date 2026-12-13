@@ -896,7 +896,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     taken.at > data.asked &&
     (taken.refused || (data.kind === 'page' && data.audience === 'draft'));
   const refusedHere = taken?.refused === true && query.data?.kind !== 'page';
-  const opened = gone ? undefined : query.data;
+  // As the reader shows it (`shownData`): not a load the phone can no longer show, as offline before it was kept.
+  const opened = gone ? undefined : shownData(query);
   const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;
   // The space's pages, for its wikilinks: the tree the Pages tab loads.
   const tree = useQuery(treeOptions(tools, pageSpace));

@@ -1,6 +1,7 @@
 import type { queueOperations } from '@wikistow/client';
 import { useEffect, useState } from 'react';
 import { Alert, Share, StyleSheet, Text, View } from 'react-native';
+import { ApiError } from '@wikistow/client/api';
 import { isolated, shown } from '../pages';
 import { colors, space } from '../theme';
 import type { Words } from '../words';
@@ -22,7 +23,11 @@ export const failureText = (words: Words, failure: QueueFailure | null): string 
 async function homeSpace(tools: PagesTools): Promise<string | null> {
   const { ctx, library, connection } = tools;
   if (connection.get().online) {
-    const order = await library.loadSpaceOrder(ctx).catch(() => null);
+    const order = await library.loadSpaceOrder(ctx).catch((error: unknown) => {
+      // The session ended stands: the caller signs out.
+      if (error instanceof ApiError && error.code === 'unauthenticated') throw error;
+      return null;
+    });
     if (order) return order.homeId;
   }
   try {
@@ -42,19 +47,48 @@ async function homeSpace(tools: PagesTools): Promise<string | null> {
 export async function saveAsNewPage(
   tools: PagesTools,
   entry: QueuedPage,
-  /** Once the person said so, before it is saved: an editor on it stops, its last save done. */
-  confirmed: () => Promise<void> = async () => {},
+  /** Once the person said so, before it is saved: an editor on it stops. */
+  confirmed: () => void = () => {},
+): Promise<boolean> {
+  const queue = tools.ctx.keptContent?.queue;
+  // One at a time: two would make two pages of one change.
+  if (!queue || recovering) return false;
+  recovering = true;
+  try {
+    return await saveAsNew(tools, entry, confirmed);
+  } finally {
+    recovering = false;
+  }
+}
+let recovering = false;
+
+async function saveAsNew(
+  tools: PagesTools,
+  entry: QueuedPage,
+  confirmed: () => void,
 ): Promise<boolean> {
   const { ctx, words } = tools;
-  const queue = ctx.keptContent?.queue;
-  const homeId = await homeSpace(tools);
-  if (!queue || !homeId) {
+  const kept = ctx.keptContent;
+  const queue = kept?.queue;
+  if (!kept || !queue) return false;
+  let homeId: string | null;
+  try {
+    homeId = await homeSpace(tools);
+  } catch {
+    // The session ended: its sign-out goes on, and nothing is shown.
+    tools.signedOut();
+    return false;
+  }
+  // Locked meanwhile: no name of it shown over the locked vault.
+  if (kept.closed) return false;
+  const files = await queue.filesHere(ctx, entry).catch(() => null);
+  if (kept.closed) return false;
+  if (!homeId || !files) {
     Alert.alert(words.edit.notSaved);
     return false;
   }
-  const files = await queue.filesHere(ctx, entry).catch(() => null);
   const title = isolated(shown(entry.payload.title) || words.pages.untitled);
-  const missing = files?.missing.map((ref) => isolated(shown(ref.name))) ?? [];
+  const missing = files.missing.map((ref) => isolated(shown(ref.name)));
   const note =
     words.edit.saveAsNewNote.replace('<1/>', title) +
     (missing.length > 0 ? `\n\n${words.edit.filesMissing} ${missing.join(', ')}` : '');
@@ -69,8 +103,8 @@ export async function saveAsNewPage(
       { cancelable: true, onDismiss: () => resolve(false) },
     ),
   );
-  if (!go) return false;
-  await confirmed();
+  if (!go || kept.closed) return false;
+  confirmed();
   try {
     await queue.saveAsNewPage(ctx, entry.id, homeId as QueuedPage['spaceId']);
     return true;
