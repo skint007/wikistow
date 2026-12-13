@@ -585,6 +585,12 @@ describe('after replacing keys (section 4.6)', () => {
       bytes: utf8('a'),
     });
     before.queue.hold(share, [ref]);
+    // Failing to remove the old copy stops nothing.
+    const remove = store.queue.remove.bind(store.queue);
+    store.queue.remove = async (names) => {
+      if (names.some((name) => name.startsWith('b'))) throw new Error('Busy for now');
+      return remove(names);
+    };
 
     await keptOperations.sealKeptAgain(store, {
       identity: second,
@@ -592,11 +598,56 @@ describe('after replacing keys (section 4.6)', () => {
       retired: [first],
     });
 
+    store.queue.remove = remove;
     const after = await keptOperations.KeptContent.open(store, {
       identity: second,
       installationId,
     });
     expect(await after.queue.held([ref])).toEqual([ref]);
+    after.queue.release(share);
+  });
+
+  it('keeps a held file that failed to move under its old name, for its share (#1049)', async () => {
+    const store = memoryKeptStore();
+    const id = IdentityId.parse('kept-person');
+    const first = generateIdentity({ kind: 'human', id });
+    const second = generateIdentity({ kind: 'human', id, keyVersion: 2 });
+    const installationId = InstallationId.parse('kept-installation');
+    const before = await keptOperations.KeptContent.open(store, {
+      identity: first,
+      installationId,
+    });
+    const page = { spaceId: newId(SpaceId), pageId: newId(PageId) };
+    const share = {};
+    const ref = await before.queue.attach(page, {
+      name: 'a.txt',
+      mediaType: 'text/plain',
+      bytes: utf8('a'),
+    });
+    before.queue.hold(share, [ref]);
+    const files = async () =>
+      (await store.queue.list()).filter((item) => item.name.startsWith('b')).length;
+    // Its copy under the new key can't be written.
+    const write = store.queue.write.bind(store.queue);
+    store.queue.write = async (name, bytes) => {
+      if (name.startsWith('b')) throw new Error('Full');
+      return write(name, bytes);
+    };
+    await keptOperations.sealKeptAgain(store, {
+      identity: second,
+      installationId,
+      retired: [first],
+    });
+    store.queue.write = write;
+
+    const after = await keptOperations.KeptContent.open(store, {
+      identity: second,
+      installationId,
+    });
+    const DAY = 24 * 60 * 60 * 1000;
+    await after.queue.reclaim(Date.now());
+    expect(await after.queue.reclaim(Date.now() + 8 * DAY)).toBe(0);
+    expect(await files()).toBe(1);
     after.queue.release(share);
   });
 

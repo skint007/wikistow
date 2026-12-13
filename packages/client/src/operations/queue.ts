@@ -366,12 +366,17 @@ const LOOSE_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 // Files held by what outlives a session in this process, as a phone share
 // held across a lock (`OfflineQueue.hold`), by holder: never reclaimed while
 // held, and carried along when the queue is sealed under a new key.
-const heldFiles = new Map<object, { installationId: InstallationId; hashes: Set<string> }>();
+// Each holds the files' hashes, and the names they are stored under, the
+// earlier key's too while a rotation hasn't moved them.
+const heldFiles = new Map<
+  object,
+  { installationId: InstallationId; hashes: Set<string>; names: Set<string> }
+>();
 const loosesName = (sealer: KeptSealer) => LOOSE + sealer.name('queued loose files');
 
-const heldHashes = (installationId?: InstallationId) =>
+const heldNames = (installationId: InstallationId) =>
   [...heldFiles.values()].flatMap((held) =>
-    installationId === undefined || held.installationId === installationId ? [...held.hashes] : [],
+    held.installationId === installationId ? [...held.names] : [],
   );
 
 const LooseJson = z.record(z.string(), z.number());
@@ -494,23 +499,28 @@ export async function sealQueueAgain(
     // that stops leaves at most this one under both.
     await store.queue.remove([name]);
   }
+  if (moved.size > 0) await store.queue.remove([...moved]);
   // Files held for what outlives a session (`hold`), which no change names
-  // yet, move too, so `reclaim` under `to` knows them. Best effort: one
-  // that doesn't move stays under `from`, as before.
-  for (const blobHash of heldHashes()) {
-    const old = blobNameOf(from, blobHash);
-    if (!listed.has(old) || moved.has(old)) continue;
-    try {
-      const opened = from.open(old, await readListed(store.queue, old));
-      if (!opened) continue;
-      const renamed = blobNameOf(to, blobHash);
-      await store.queue.write(renamed, to.seal(renamed, opened));
-      moved.add(old);
-    } catch {
-      // Left as it was.
+  // yet, move too, so the session under `to` can send them. Best effort:
+  // one that doesn't move stays under `from`, where its hold keeps it.
+  const heldMoved: string[] = [];
+  for (const held of heldFiles.values()) {
+    for (const blobHash of held.hashes) {
+      const old = blobNameOf(from, blobHash);
+      if (!listed.has(old) || moved.has(old)) continue;
+      try {
+        const opened = from.open(old, await readListed(store.queue, old));
+        if (!opened) continue;
+        const renamed = blobNameOf(to, blobHash);
+        await store.queue.write(renamed, to.seal(renamed, opened));
+        held.names.add(renamed);
+        heldMoved.push(old);
+      } catch {
+        // Left as it was.
+      }
     }
   }
-  if (moved.size > 0) await store.queue.remove([...moved]);
+  if (heldMoved.length > 0) await store.queue.remove(heldMoved).catch(() => {});
   // The earlier key's reclaim marks go, as best effort: under `to`, each
   // loose file is seen afresh.
   const oldMarks = loosesName(from);
@@ -1364,8 +1374,12 @@ export class OfflineQueue {
     const held = heldFiles.get(holder) ?? {
       installationId: this.#installationId,
       hashes: new Set<string>(),
+      names: new Set<string>(),
     };
-    for (const ref of refs) held.hashes.add(ref.blobHash);
+    for (const ref of refs) {
+      held.hashes.add(ref.blobHash);
+      held.names.add(this.#blobName(ref.blobHash));
+    }
     heldFiles.set(holder, held);
   }
 
@@ -1483,8 +1497,9 @@ export class OfflineQueue {
       const files = await this.#namedFiles(new Set(), names);
       if (!files) return 0;
       const named = new Set([...files].map((blobHash) => this.#blobName(blobHash)));
-      // Nor one held for what outlives a session (`hold`).
-      for (const blobHash of heldHashes(this.#installationId)) named.add(this.#blobName(blobHash));
+      // Nor one held for what outlives a session (`hold`), under any name
+      // it is stored by.
+      for (const name of heldNames(this.#installationId)) named.add(name);
       const loose = names.filter((name) => name.startsWith(BLOB) && !named.has(name));
       const marksName = loosesName(this.#sealer);
       const sealed = names.includes(marksName)

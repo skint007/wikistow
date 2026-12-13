@@ -17,7 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isolated, openedName, shown } from '../pages';
 import { sharedMarkdown, sharePlaces, sharedTitle, type SharePlace } from '../share';
-import type { HeldShare } from '../shares-in';
+import { heldShare, type HeldShare } from '../shares-in';
 import { noWord } from '../connection';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
@@ -210,9 +210,10 @@ async function saveShare(
       // there only.
       const ref = await writer.attach(page, { name: file.name, mediaType: file.mediaType, bytes });
       progress.attached.set(file.path, ref);
-      // Held across locks, as this share is, until it's let go of (`letGo`).
+      // Held across locks, as this share is, until it's let go of (`letGo`),
+      // unless that happened as it was attached, as when signed out.
       const queue = ctx.keptContent?.queue;
-      if (queue) {
+      if (queue && heldShare() === share) {
         queue.hold(progress, [ref]);
         progress.release = () => queue.release(progress);
       }
