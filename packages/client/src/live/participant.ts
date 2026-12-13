@@ -1111,23 +1111,40 @@ export class LiveParticipant {
    * Only while the session goes on: once it stopped or closed by the time
    * the copy is in, or access to the page is in doubt, nothing goes back,
    * and the copy path goes on as it would without this (#1076).
+   *
+   * Status listeners each run in a `try` of their own meanwhile
+   * (`#copyGoingIn`). A failure caught here (by `#heardBefore`, or as what
+   * goes back goes in) that left Yjs short of its cleanup, as a doc
+   * `update` listener that throws as it hears an edit a listener made,
+   * throws out of this once the copy is in: the document then tells of no
+   * later change, so nothing more would be sent, and the copy path stops,
+   * as on its own failure to send.
    */
   #placeCopy(update: Uint8Array, copied: CopyBase, by: IdentityId): void {
-    this.#heardBefore(by);
-    this.document.apply(update, COPY_ORIGIN);
-    if (!this.#keyed() || this.#accessDoubt() !== null) return;
+    this.#copyGoingIn = true;
     try {
-      this.#putBackSince(update, copied);
-    } catch (error) {
-      // As an observer that throws as it sees what goes back: Yjs still
-      // finished its cleanup, so what went in is sent as the person's, and
-      // the copy path goes on as without it. A doc `update` or cleanup
-      // listener that throws stops Yjs short of it, and the document then
-      // tells of no later change, so nothing more would be sent: the copy
-      // path stops, as on its own failure to send.
-      if (this.document.doc._transactionCleanups.length > 0) throw error;
+      this.#heardBefore(by);
+      this.document.apply(update, COPY_ORIGIN);
+      if (this.#keyed() && this.#accessDoubt() === null) {
+        try {
+          this.#putBackSince(update, copied);
+        } catch {
+          // As an observer that throws as it sees what goes back: Yjs still
+          // finished its cleanup, so what went in is sent as the person's,
+          // and the copy path goes on as without it.
+        }
+      }
+    } finally {
+      this.#copyGoingIn = false;
+    }
+    // Yjs ends a transaction only once all before it have ended.
+    if (this.document.doc._transactionCleanups.length > 0) {
+      throw new Error('Yjs never finished a transaction');
     }
   }
+
+  // While a copy's change goes in (`#placeCopy`).
+  #copyGoingIn = false;
 
   // What's too many, put back once a copy's `update` is in (`#placeCopy`).
   #putBackSince(update: Uint8Array, copied: CopyBase): void {
@@ -1225,7 +1242,7 @@ export class LiveParticipant {
     if (made) this.#puttingBack = null;
     // Yjs doesn't catch what its listeners throw, and leaves its later
     // transactions untold of once one does: nothing here throws past it.
-    this.#own(made?.update ?? update, true);
+    this.#own(made?.update ?? update);
     if (!made || !this.#keyed()) return;
     try {
       this.#sealPending(false, made.clock);
@@ -4935,13 +4952,12 @@ export class LiveParticipant {
 
   // ---- Sending ----
 
-  // `apart`: each status listener in a `try` of its own (`#ownPutBack`).
-  #own(update: Uint8Array, apart = false): void {
+  #own(update: Uint8Array): void {
     if (this.#stopSending) return;
     this.#pending.push(update);
     // Yjs tells of the update after the transaction's other listeners: what
     // shows as saved is worked out again now it is pending.
-    this.#update(undefined, apart);
+    this.#update();
     try {
       const decoded = decodeUpdate(update);
       for (const [client, ranges] of decoded.deletes) {
@@ -5230,10 +5246,12 @@ export class LiveParticipant {
     };
   }
 
-  #update(state: ParticipantState = this.#status.state, apart = false): void {
+  #update(state: ParticipantState = this.#status.state): void {
     this.#status = this.#computeStatus(state);
     for (const listener of this.#listeners) {
-      if (!apart) listener();
+      // As a copy's change goes in, a failure that left Yjs short of its
+      // cleanup would leave its later transactions untold of (`#placeCopy`).
+      if (!this.#copyGoingIn) listener();
       else {
         try {
           listener();

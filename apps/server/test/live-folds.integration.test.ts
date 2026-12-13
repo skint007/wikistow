@@ -1065,6 +1065,64 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await yjsListenerThrows('afterTransactionCleanup');
   });
 
+  /**
+   * As the visual editor writes the deletion of the first x it holds, just
+   * before the fold goes in, `how` throws each time it hears of that edit:
+   * a status subscriber, or a doc `update` listener, once.
+   */
+  async function throwsAsHeldTypingGoesIn(how: 'status' | 'update') {
+    const at = 'Inside.\n\n'.length;
+    const folding = await foldingOn('Inside.\n\nxx\n');
+    const { editor, page, hook, mine } = folding;
+    let held = false;
+    let writing = false;
+    mine.onBeforeRemote((senderId) => {
+      if (!held || senderId !== editor.ctx.identity.public.id) return;
+      held = false;
+      writing = true;
+      try {
+        deleteAt(mine, at);
+      } finally {
+        writing = false;
+      }
+    });
+    let threw = false;
+    const fails = () => {
+      if (!writing || (how === 'update' && threw)) return;
+      threw = true;
+      throw new Error('A listener’s own failure');
+    };
+    if (how === 'status') mine.subscribe(fails);
+    else mine.document.doc.on('update', fails);
+    hook.arm(() => (held = true));
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await expect.poll(() => hook.ran(), { timeout: 30_000 }).toBe(true);
+    return { ...folding, threw: () => threw };
+  }
+
+  it('sends the fold and what goes back when a status subscriber throws as it hears typing written just before', async () => {
+    const { mine, settles, threw } = await throwsAsHeldTypingGoesIn('status');
+    await settles('Inside.\n\nx\n');
+    expect(threw()).toBe(true);
+    // Later edits still go out.
+    mine.edit((document) => document.text('body').insert(body(mine).length, 'A'));
+    await settles('Inside.\n\nx\nA');
+  });
+
+  it('stops when a doc update listener throws as Yjs tells of typing written just before the fold', async () => {
+    const { mine, threw } = await throwsAsHeldTypingGoesIn('update');
+    await expect
+      .poll(() => mine.status().state, { timeout: 30_000 })
+      .toEqual({
+        kind: 'stopped',
+        why: 'a change made outside the live session couldn’t be sent',
+        saveOver: null,
+        rejoin: true,
+      });
+    expect(threw()).toBe(true);
+    expect(mine.document.doc._transactionCleanups.length).toBeGreaterThan(0);
+  });
+
   it('tells a subscriber of a stop and then a close made as another hears what goes back', async () => {
     const at = 'Inside.\n\n'.length;
     const { hook, editor, page, mine } = await foldingOn('Inside.\n\nxx\n');
