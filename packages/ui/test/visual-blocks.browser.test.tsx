@@ -937,6 +937,20 @@ describe('the edits that show other text (`replacement`)', () => {
     expect(split.took).toBeLessThan(plain.took * 1.5 + 50);
   });
 
+  it('tells the text selected is found once without writing its marks out a character at a time (#1056)', async () => {
+    const t = await transformer();
+    const url = `https://a.test/${'A'.repeat(20_000)}Z`;
+    const doc = t.parse(`<${url}> An early Meeting tonight.\n`);
+    const at = doc.textContent.indexOf('Z ') + 1;
+    const state = EditorState.create({ doc, selection: TextSelection.create(doc, at, at + 1) });
+    const edits = replacement(doc, t.parse(`<${url}> An urgent Meeting today.\n`)) ?? [];
+    expect(edits[0]?.parts).toBeDefined();
+    const started = performance.now();
+    replaceIn(state.tr, edits);
+    // Its URL written out for each character, it took a quarter of a second and most of a gigabyte.
+    expect(performance.now() - started).toBeLessThan(60);
+  });
+
   it('compares nothing for text only put in (#1056)', async () => {
     const t = await transformer();
     const images = Array.from({ length: 4_000 }, (_, i) => `![](attachment:i${i})`).join('');

@@ -833,8 +833,7 @@ describe('the visual surface', () => {
         expect(await m.handle.take?.('Book Plan soon\n')).toBe(true);
         expect(await m.handle.take?.('Book soon\n')).toBe(true);
       });
-      await expect.poll(() => m.handle.read()).toContain(long);
-      expect(m.handle.read()).toContain('soon');
+      await expect.poll(() => m.handle.read()).toBe(`Book ${long}soon\n`);
     });
 
     it('puts long text pasted at the start of what is left of paragraphs another changed the ends of (#1056)', async () => {
@@ -1383,6 +1382,21 @@ describe('the visual surface', () => {
         expect(viewOf(m.dom).state.selection.empty).toBe(true);
         await type('X');
         expect(m.handle.read()).toBe('Kindly review XPlan B and Plan A!\n');
+      });
+
+      it('leaves a cursor at the start of a selection whose text is found once after, but elsewhere (#1056)', async () => {
+        const m = await mount('Please review Plan A before the meeting.\n');
+        m.dom.focus();
+        select(m, 'Plan A');
+        await act(async () => {
+          const read = 'Kindly review Plan before the meeting and Plan A after lunch!\n';
+          expect(await m.handle.take?.(read)).toBe(true);
+        });
+        expect(viewOf(m.dom).state.selection.empty).toBe(true);
+        await type('X');
+        expect(m.handle.read()).toBe(
+          'Kindly review XPlan before the meeting and Plan A after lunch!\n',
+        );
       });
 
       it('replaces a link selected though another changed the text either side of it (#1056)', async () => {
