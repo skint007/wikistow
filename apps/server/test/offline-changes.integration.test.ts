@@ -275,6 +275,71 @@ describe('changes made offline', () => {
     expect((await draft()).attachments.map((a) => a.name)).toEqual(['map.txt']);
   });
 
+  it('record afresh a change whose file got no answer, its draft never sent', async () => {
+    const { ctx, person, queue, page, based, draft, payload, attach } = await device();
+    const removed = await attach('removed.txt');
+    const version = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a file'), attachments: [removed] },
+      seen: null,
+    });
+    const unanswered: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (init?.method === 'PUT' && new URL(url, 'http://app').pathname.endsWith('/blobs')) {
+            throw new TypeError('No answer');
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(unanswered)).toBe('offline');
+    expect((await queue.entryNow(page.pageId))?.sending).toBeNull();
+
+    // The file taken out meanwhile goes with nothing.
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('without it'),
+      seen: version,
+    });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft();
+    expect(now.markdown).toBe('without it');
+    expect(now.attachments).toEqual([]);
+  });
+
+  it('let go of a file only a landed version named once what came after lands', async () => {
+    const { ctx, queue, page, based, losing, payload, attach } = await device();
+    const ref = await attach('first.txt');
+    const version = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with it'), attachments: [ref] },
+      seen: null,
+    });
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(path))).toBe('offline');
+    const [waiting] = await queue.entries();
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('without it'),
+      seen: waiting?.kind === 'page' ? waiting.version : version,
+    });
+
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await queue.held([ref])).toEqual([]);
+  });
+
   it('hand a publish’s draft refused at its file to the page’s change, to land under its ID', async () => {
     const { ctx, queue, page, based, head, draft, losing, refusing, payload, attach } =
       await device();

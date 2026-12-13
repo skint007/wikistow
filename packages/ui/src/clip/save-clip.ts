@@ -221,7 +221,7 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
     }
     try {
       const drafts = deps.writer.draft(page, { seen: null });
-      const basedOn = (await drafts.waitingHead()) ?? made.revisionId;
+      const basedOn = await onItsOwn(drafts, made.revisionId, { title, markdown: first });
       await drafts.save({
         basedOn,
         payload: { ...newPayload({ title, markdown: shown(ref.id) }), attachments: [ref] },
@@ -277,7 +277,7 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
   if (refs.length > 0) {
     try {
       const drafts = deps.writer.draft(page, { seen: null });
-      const basedOn = (await drafts.waitingHead()) ?? made.revisionId;
+      const basedOn = await onItsOwn(drafts, made.revisionId, { title, markdown: first });
       await drafts.save({
         basedOn,
         payload: { ...newPayload({ title, markdown: plan.written(attached) }), attachments: refs },
@@ -304,6 +304,25 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
     },
     place,
   };
+}
+
+/**
+ * What the clip's next save goes on: the page's change waiting here, as the
+ * clip made it, or else its first draft. A change another window saved into
+ * it meanwhile is theirs, refused as one (`stale-head`), never written over.
+ */
+async function onItsOwn(
+  drafts: ReturnType<PageWriter['draft']>,
+  first: RevisionId,
+  made: { title: string; markdown: string },
+): Promise<RevisionId> {
+  const head = await drafts.waitingHead();
+  if (!head) return first;
+  const entry = await drafts.entryNow();
+  if (entry && (entry.payload.title !== made.title || entry.payload.markdown !== made.markdown)) {
+    throw new ApiError(409, 'stale-head', 'This page was changed in another window');
+  }
+  return head;
 }
 
 type Shot = NonNullable<DesktopClip['screenshot']>;

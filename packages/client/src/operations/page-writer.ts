@@ -379,6 +379,8 @@ export function createPageWriter({
           const revisionId = input.revisionId ?? newId(RevisionId);
           const { attachments } = input.payload;
           const { live: _live, revisionId: _given, ...save } = input;
+          // Whether the save's own request went, so may have landed.
+          let asked = false;
           try {
             // Files the queue holds go up first, and are let go of once
             // saved: added while the page's changes went into the queue,
@@ -387,6 +389,7 @@ export function createPageWriter({
             await queue?.upload(attachments, (blob) => server.uploadBlob(page, blob), {
               skipRecent: true,
             });
+            asked = true;
             const written = await server.saveDraft({ page, ...save, revisionId });
             void queue?.sent(attachments).catch(() => {});
             return written;
@@ -397,7 +400,15 @@ export function createPageWriter({
             }
             if (!queue || !noAnswer(error)) throw error;
             try {
-              seen = await queue.lost({ ...entryOf(input), revisionId });
+              // No answer to a file before it: the save never went, and waits
+              // here as any made offline; else as sent under its ID.
+              seen = asked
+                ? await queue.lost({ ...entryOf(input), revisionId })
+                : await queue.saveDraft({
+                    ...entryOf(input),
+                    seen,
+                    onTop: onTop === input.basedOn,
+                  });
             } catch (lost) {
               // Another tab or window's change went in meanwhile: theirs, to merge with.
               otherWindow = lost instanceof ApiError && lost.code === 'stale-head';

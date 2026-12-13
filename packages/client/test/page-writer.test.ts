@@ -445,6 +445,42 @@ describe('the page writer', () => {
     await expect.poll(() => queue.held([ref])).toEqual([]);
   });
 
+  it('uploads nothing for a session that ended while the file was being kept', async () => {
+    const { queue } = await writerOn('online');
+    const { page } = pageOnServer();
+    const put: Uint8Array[] = [];
+
+    const attaching = queue.attachOnline(page, file, async (blob) => void put.push(blob));
+    queue.close();
+
+    await expect(attaching).rejects.toMatchObject({ name: 'QueueClosed' });
+    expect(put).toEqual([]);
+  });
+
+  it('keeps a save whose file got no answer as one never sent', async () => {
+    const { queue } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await queue.attach(page, file);
+    const server = {
+      saveDraft: async () => {
+        throw new Error('Never asked');
+      },
+      uploadBlob: async () => {
+        throw new ApiError(0, 'network', 'No answer');
+      },
+    } as unknown as ServerWrites;
+    const drafts = createPageWriter({ queue, server, isOnline: () => true }).draft(page, {
+      seen: null,
+    });
+
+    await drafts.save({ basedOn, payload: { ...payload, attachments: [ref] } });
+
+    // Waiting here, its ID the queue's to pick once it is sent.
+    const entry = await queue.entryNow(page.pageId);
+    expect(entry?.payload.attachments).toEqual([ref]);
+    expect(entry?.sending).toBeNull();
+  });
+
   it('lets go of a file uploaded online that no draft will list', async () => {
     const { writer, queue } = await writerOn('online');
     const { page } = pageOnServer();

@@ -726,6 +726,19 @@ describe('saving a screenshot', () => {
     ]);
   });
 
+  it('never writes the screenshot over another window’s change queued while it went up', async () => {
+    const theirs = newPayload({ title: 'Mine now', markdown: 'Theirs' });
+    const { writer, calls } = fakeWriter({
+      whileAttaching: { waiting: { head: newId(RevisionId), payload: theirs } },
+    });
+    const saved = await saveClip(shot(), deps({ writer }));
+    expect(saved.outcome).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Its page changed since WikiStow made it'),
+    });
+    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'letGo']);
+  });
+
   it('leaves the page to another window that saved into it meanwhile, its answer lost', async () => {
     const { writer, calls } = fakeWriter({ refuse: 'save' });
     const saved = await saveClip(shot(), deps({ writer }));

@@ -1301,6 +1301,11 @@ export class OfflineQueue {
       ...file,
     });
     await this.#keepBlob(ref.blobHash, blob);
+    // Locked while it was kept: nothing goes up for a session that ended.
+    if (this.#closed) {
+      await this.sent([ref]).catch(() => {});
+      throw new QueueClosed();
+    }
     const started = Date.now();
     try {
       await put(blob);
@@ -2034,17 +2039,29 @@ export class OfflineQueue {
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         const failure = failureOf(error);
-        if (!failure) return 'offline';
-        // Refused before its draft went, as of a file, after an earlier try
-        // that may have landed: the page's change takes that save on, to go
-        // again under its ID, as the publish stops.
-        if (!asked && entry.sending) {
-          await this.#store.queueExclusive(async () => {
-            const current = await this.#publish(entry.id);
-            if (current?.sending?.revisionId === revisionId) await this.#handOver(current);
-          });
+        if (asked) {
+          if (!failure) return 'offline';
+          return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
         }
-        return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
+        // Its draft never went. Recorded just now, that is no try at all: the
+        // next is recorded afresh. After an earlier try, which may have
+        // landed, refused: the page's change takes that save on first, to
+        // go again under its ID, and then the publish stops (a lock between
+        // leaves the publish to `#landed`). With no answer, it waits as it is.
+        if (!failure && entry.sending) return 'offline';
+        await this.#store.queueExclusive(async () => {
+          const current = await this.#publish(entry.id);
+          // Published again meanwhile: that one is the next round's.
+          if (current?.sending?.revisionId !== revisionId) return;
+          if (entry.sending) await this.#handOver(current);
+          await this.#write({
+            ...current,
+            sending: null,
+            ...(failure && { failure: failure.kind === 'conflict' ? PUBLISH_CHANGED : failure }),
+          });
+        });
+        this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
+        return failure ? undefined : 'offline';
       }
     }
     await this.#store.queueExclusive(async () => {
@@ -2139,12 +2156,24 @@ export class OfflineQueue {
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         const failure = failureOf(error);
-        // Only an earlier try's: one recorded just now never went at all.
+        // Recorded just now, and its own request never went: no try at all,
+        // so the next is recorded from the change as it is then.
+        if (!asked && !entry.sending) await this.#unrecord(entry.id, attempt.revisionId);
+        // Only an earlier try's stays, as it may have landed.
         const recorded = !asked && entry.sending !== null;
         return failure ? this.#stop(entry, failure, { recorded }) : 'offline';
       }
     }
     await this.#landed(entry, attempt);
+  }
+
+  // What was recorded as `revisionId` was never sent: it goes, unless recorded again since.
+  async #unrecord(pageId: PageId, revisionId: RevisionId) {
+    await this.#store.queueExclusive(async () => {
+      const current = await this.#page(pageId);
+      if (current?.sending?.revisionId === revisionId)
+        await this.#write({ ...current, sending: null });
+    });
   }
 
   // Record what the next request sends, before it is sent: unless a tab in
@@ -2177,7 +2206,14 @@ export class OfflineQueue {
       // A publish of the draft as it stood then publishes what landed.
       const publish = await this.#publish(entry.id);
       if (publish?.draft?.version === sent.version && !sent.partial) {
-        await this.#write({ ...publish, draftHead: sent.revisionId, draft: null });
+        // Its own ID, handed over before it stopped, is its draft's now, never its publish's.
+        const own = publish.sending?.revisionId === sent.revisionId;
+        await this.#write({
+          ...publish,
+          draftHead: sent.revisionId,
+          draft: null,
+          ...(own && { sending: null }),
+        });
       }
       const current = await this.#page(entry.id);
       if (!current) return;
@@ -2194,6 +2230,10 @@ export class OfflineQueue {
         sending: null,
         live: null,
       });
+      // Files only what landed named, which nothing names now, are let go of.
+      const named = new Set((await this.entries()).flatMap(filesOf));
+      const loose = sent.payload.attachments.filter((ref) => !named.has(ref.blobHash));
+      await this.#store.queue.remove(loose.map((ref) => this.#blobName(ref.blobHash)));
     });
     this.#emit({
       kind: 'landed',
