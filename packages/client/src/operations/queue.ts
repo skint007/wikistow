@@ -2368,10 +2368,11 @@ export class OfflineQueue {
     });
     // Whether its own request was asked for.
     let asked = false;
-    // How that request itself failed, if it went (`requestFailed`).
-    let own: unknown = NOT_SENT;
+    // Whether it may have landed, as each of its requests' answers says
+    // (`requestFailed`): a failure before or between them says nothing.
+    let unsure = earlier;
     const requestFailed = (error: unknown) => {
-      own = error;
+      unsure = mayStillHaveLanded(unsure, error);
     };
     // What refused an earlier try's files, whose request went without them.
     let refusedFiles: unknown = null;
@@ -2432,7 +2433,7 @@ export class OfflineQueue {
         // A draft stopped, its ID kept while it may have landed: the next
         // try goes under it again, and `duplicate` then says so. A page made
         // offline is sent under the IDs it was made with whatever is kept.
-        const tried = !entry.newPage && tryMayHaveLanded(error, own === error, earlier);
+        const tried = !entry.newPage && unsure;
         return this.#stop(entry, failure, { tried: tried ? attempt.revisionId : null });
       }
     }
@@ -2630,27 +2631,22 @@ function failureOf(error: unknown): QueueFailure | null {
   return { kind: 'refused', message: error instanceof Error ? error.message : String(error) };
 }
 
-// That no request went, as `requestFailed` heard none.
-const NOT_SENT: unique symbol = Symbol('not sent');
-
 /**
- * Whether a draft of a page the server has, tried under a recorded ID, that failed with
- * `error` may have landed, so its ID is kept. A first try did only if its
- * request went and its outcome is unknown (`outcomeUnknown`): a refusal of
- * a new ID, for now (429) or not, says it didn't. An earlier try, whose
- * request went before (`earlier`), did unless the server's answer to this
- * request itself (`own`) says so, and only one given after its check for a
- * replay does: not one for now (429, 5xx), nor one it couldn't read, nor
- * that the page is out of reach (`not-found`, `forbidden`), which the
- * server checks first. A failure before the request went, as opening its
- * base, says nothing (#1061, #1075).
+ * Whether a draft of a page the server has, tried under a recorded ID, may
+ * have landed (`unsure`, before: whether it was sent before), once one of
+ * its requests failed with `error`. An answer whose outcome is unknown
+ * (`outcomeUnknown`: none it could read, or a 5xx) says it may have. Only a
+ * refusal the server gives after its check for a replay says it didn't: not
+ * one for now (429), nor that the page is out of reach (`not-found`,
+ * `forbidden`), which it checks first; those leave it as it was. So does a
+ * failure before or between its requests, as opening its base, which
+ * `requestFailed` never hears (#1061, #1075).
  */
-function tryMayHaveLanded(error: unknown, own: boolean, earlier: boolean): boolean {
-  if (own && outcomeUnknown(error)) return true;
-  if (!earlier) return false;
+function mayStillHaveLanded(unsure: boolean, error: unknown): boolean {
+  if (outcomeUnknown(error)) return true;
   const outOfReach =
     error instanceof ApiError && (error.code === 'not-found' || error.code === 'forbidden');
-  return !own || refusedForNow(error) || outOfReach;
+  return refusedForNow(error) || outOfReach ? unsure : false;
 }
 
 /** The server's refusal, as the person reads it. */

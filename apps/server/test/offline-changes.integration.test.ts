@@ -771,6 +771,64 @@ describe('changes made offline', () => {
     expect((await draft()).markdown).toBe('mine');
   });
 
+  it('let go of a recorded try’s ID once the server said it didn’t land, whatever fails after', async () => {
+    const { ctx, person, queue, page, based, head, draft, payload } = await device();
+    // Recorded as sent before, it never landed.
+    const kept = await queue.lost({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('first words, wrong'),
+      revisionId: newId(RevisionId),
+    });
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    // Its request is refused for a key version moved on, after the server
+    // checked it hadn't landed; the keys read again are then refused for now.
+    let refused = false;
+    const keysMoved: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app').pathname;
+          if (init?.method === 'POST' && at === path) {
+            refused = true;
+            return Response.json(
+              { error: { code: 'key-version', message: 'Moved on' } },
+              { status: 409 },
+            );
+          }
+          if (refused && (init?.method ?? 'GET') === 'GET') {
+            return Response.json(
+              { error: { code: 'rate-limited', message: 'Too many requests' } },
+              { status: 429 },
+            );
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(keysMoved)).toBe('sent');
+    expect(refused).toBe(true);
+    const [stopped] = await queue.entries();
+    expect(stopped?.failure?.kind).toBe('refused');
+    // So the person's fix goes on its own, never the text it replaced.
+    expect(stopped?.kind === 'page' && stopped.sending).toBeNull();
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('first words, right'),
+      seen: kept,
+    });
+    await queue.retry(stopped!);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft();
+    expect(now.markdown).toBe('first words, right');
+    expect(now.basedOn).toBe(based);
+    expect(await head()).not.toBeNull();
+  });
+
   it('keep the ID of a try another window recorded as it was picked to send', async () => {
     const { ctx, queue, page, based, head, draft, busyReading, payload } = await device();
     const first = await queue.saveDraft({
