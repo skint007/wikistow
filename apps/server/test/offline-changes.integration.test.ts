@@ -608,26 +608,44 @@ describe('changes made offline', () => {
   });
 
   it('send a change whose file uploaded online a server that takes no hash refuses again', async () => {
-    const { ctx, queue, page, based, draft, oldServer, payload } = await device();
+    const { ctx, person, queue, page, based, draft, payload, attach } = await device();
     const writer = createPageWriter({ queue, server: serverWrites(ctx), isOnline: () => true });
     const ref = await writer.attach(page, {
       name: 'map.txt',
       mediaType: 'text/plain',
       bytes: utf8('north'),
     });
-    // Saved offline: its file is held, and the server has it.
+    // Saved offline with a file added offline too: the first is held, and
+    // the server has it; the second only this device has.
+    const added = await attach('added.txt');
     await queue.saveDraft({
       page,
       basedOn: based,
       region: null,
-      payload: { ...payload('with a map'), attachments: [ref] },
+      payload: { ...payload('with a map'), attachments: [ref, added] },
       seen: null,
     });
-    expect(await queue.send(oldServer())).toBe('sent');
+    // A server that takes no hash, with no room for the first again.
+    const old: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app');
+          if (init?.method === 'PUT' && at.searchParams.get('hash') === ref.blobHash) {
+            return Response.json(
+              { error: { code: 'storage-full', message: 'Full' } },
+              { status: 413 },
+            );
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(old)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     const now = await draft();
     expect(now.markdown).toBe('with a map');
-    expect(now.attachments.map((a) => a.name)).toEqual(['map.txt']);
+    expect(now.attachments.map((a) => a.name)).toEqual(['map.txt', 'added.txt']);
   });
 
   it('make a page whose answer was lost only once', async () => {

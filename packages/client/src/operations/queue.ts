@@ -797,7 +797,9 @@ export class OfflineQueue {
     asBased = false,
   }: DraftSave): Promise<{ entry: QueuedPage; made: boolean }> {
     const picks = Object.fromEntries(linkChoices ?? []);
-    const before = await this.#page(page.pageId);
+    // Read strictly: one that fails to read for now isn't written over.
+    const read = await this.#readStrict(this.#entryName({ kind: 'page', id: page.pageId }));
+    const before = read?.kind === 'page' ? read : null;
     if (before && before.version !== seen) {
       throw new ApiError(409, 'stale-head', 'This page was changed in another window');
     }
@@ -1395,6 +1397,10 @@ export class OfflineQueue {
     put: (blob: Uint8Array) => Promise<void>,
     { skipRecent = false }: { skipRecent?: boolean } = {},
   ): Promise<void> {
+    // The first refusal for good, thrown once the rest went up: a server
+    // that takes no `hash` may refuse one it has, and the draft's own
+    // request, sent anyway, says whether it needs it (`missing-blob`).
+    let refused: { error: unknown } | null = null;
     for (const ref of await this.held(refs)) {
       // From when it started, so one whose answer came late, as in a tab
       // suspended meanwhile, never counts as fresher than it is.
@@ -1404,13 +1410,21 @@ export class OfflineQueue {
       const blob = await this.blob(ref.blobHash);
       if (!blob) continue;
       const started = Date.now();
-      await put(blob);
+      try {
+        await put(blob);
+      } catch (error) {
+        // No answer, or a session that ended: the rest wait too.
+        if (!failureOf(error)) throw error;
+        refused ??= { error };
+        continue;
+      }
       this.#uploaded.set(ref.blobHash, started);
     }
     // Only the recent are kept: the rest would be uploaded again anyway.
     for (const [blobHash, at] of this.#uploaded) {
       if (Date.now() - at >= UPLOADED_MS) this.#uploaded.delete(blobHash);
     }
+    if (refused) throw refused.error;
   }
 
   /**

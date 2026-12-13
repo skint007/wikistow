@@ -637,6 +637,31 @@ describe('the page writer', () => {
     expect(entry?.sending).toBeNull();
   });
 
+  it('keeps a save from writing over a change that fails to read for now', async () => {
+    const { queue, kept } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+    const read = kept.store.queue.read.bind(kept.store.queue);
+    kept.store.queue.read = async (name) => {
+      if (name.startsWith('e')) throw new Error('Busy for now');
+      return read(name);
+    };
+
+    await expect(
+      queue.saveDraft({
+        page,
+        basedOn,
+        region: null,
+        payload: { ...payload, markdown: 'Mine' },
+        seen: null,
+        asBased: true,
+      }),
+    ).rejects.toThrow('Busy for now');
+
+    kept.store.queue.read = read;
+    expect((await queue.entryNow(page.pageId))?.payload.markdown).toBe('Hi');
+  });
+
   it('lets go of no file while a waiting change can’t be read, which may name it', async () => {
     const { writer, queue, kept } = await writerOn('online');
     const { page, basedOn, payload } = pageOnServer();
