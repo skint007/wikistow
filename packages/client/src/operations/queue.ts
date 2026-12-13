@@ -746,28 +746,47 @@ export class OfflineQueue {
   }
 
   /**
-   * Every entry, in the order made. One that doesn't open counts as none;
-   * one that can't be read for now fails the lot (`QueueReadFailed`).
+   * Every entry, in the order made, for what shows them. One that doesn't
+   * open, or can't be read for now, counts as none: the queue's own reads,
+   * which decide what it writes, sends or deletes, never do (`#entries`).
    */
   async entries(): Promise<QueueEntry[]> {
+    return this.#entries({ lenient: true });
+  }
+
+  // Every entry, in the order made. One that can't be read for now fails
+  // the lot (`QueueReadFailed`), unless `lenient`.
+  async #entries({ lenient = false } = {}): Promise<QueueEntry[]> {
     const names = (await this.#store.queue.list())
       .map((item) => item.name)
       .filter((name) => name.startsWith(ENTRY));
-    const entries = await Promise.all(names.map((name) => this.#read(name)));
+    const entries = await Promise.all(
+      names.map((name) => (lenient ? orNone(this.#read(name)) : this.#read(name))),
+    );
     return entries.filter((entry) => entry !== null).sort((a, b) => a.at - b.at);
   }
 
-  /** A page's or folder's own entry, made offline or holding its draft, or null. */
+  /**
+   * A page's or folder's own entry, made offline or holding its draft, or
+   * null, for what shows it: one that can't be read for now counts as none.
+   */
   async entry(id: PageId | FolderId): Promise<QueuedPage | QueuedFolder | null> {
+    return orNone(this.#entry(id));
+  }
+
+  async #entry(id: PageId | FolderId): Promise<QueuedPage | QueuedFolder | null> {
     const entry = await this.#read(this.#entryName({ kind: 'page', id }));
     return entry?.kind === 'page' || entry?.kind === 'folder' ? entry : null;
   }
 
-  /** Every entry waiting for a page or folder: its own, and each change to it, in the order made. */
+  /**
+   * Every entry waiting for a page or folder: its own, and each change to
+   * it, in the order made. One that can't be read for now counts as none.
+   */
   async waiting(id: PageId | FolderId): Promise<QueueEntry[]> {
     const read = await Promise.all([
       this.entry(id),
-      ...CHANGE_KINDS.map((kind) => this.#keyed({ kind, id })),
+      ...CHANGE_KINDS.map((kind) => orNone(this.#keyed({ kind, id }))),
     ]);
     return read.filter((entry) => entry !== null).sort((a, b) => a.at - b.at);
   }
@@ -779,7 +798,7 @@ export class OfflineQueue {
   }
 
   async #page(pageId: PageId): Promise<QueuedPage | null> {
-    const entry = await this.entry(pageId);
+    const entry = await this.#entry(pageId);
     return entry?.kind === 'page' ? entry : null;
   }
 
@@ -800,9 +819,10 @@ export class OfflineQueue {
    * typed after goes on top of it, never as a conflict with itself. Only
    * from within `queueExclusive`.
    */
-  async #handOver(publish: QueuedPublish) {
+  async #handOver(publish: QueuedPublish, read?: QueuedPage | null) {
     if (!publish.draft || !publish.sending) return;
-    const change = await this.#page(publish.id);
+    // As read already, by a caller that reads all before it writes.
+    const change = read === undefined ? await this.#page(publish.id) : read;
     if (!change || change.sending) return;
     const { revisionId } = publish.sending;
     const { version, payload } = publish.draft;
@@ -1021,7 +1041,7 @@ export class OfflineQueue {
    * holds the page's live lock lets it go (ADR 0015 decision 1).
    */
   async entryNow(pageId: PageId): Promise<QueuedPage | null> {
-    return this.#store.queueExclusive(() => this.#page(pageId));
+    return this.#store.queueExclusive(() => orNone(this.#page(pageId)));
   }
 
   /**
@@ -1153,7 +1173,7 @@ export class OfflineQueue {
     metadataRevisionId?: MetadataRevisionId;
   }): Promise<void> {
     await this.#store.queueExclusive(async () => {
-      const own = await this.entry(folderId);
+      const own = await this.#entry(folderId);
       if (own?.kind === 'folder') {
         const metadata = reviseMetadata({ kind: 'current', metadata: own.metadata }, changes);
         return this.#write({ ...own, metadata });
@@ -1204,36 +1224,62 @@ export class OfflineQueue {
     /** A request for it already went, and got no answer. */
     tried?: boolean;
   }): Promise<'dropped' | 'waiting'> {
-    const toTrash = async (entry: Omit<QueuedDelete, 'kind' | 'failure' | 'at'>) => {
-      if (await this.#keyed({ kind: 'delete', id: entry.id })) return;
-      await this.#write({ kind: 'delete', ...entry, failure: null, at: this.#at() });
-    };
+    // Every read comes before any write: one that fails for now
+    // (`QueueReadFailed`) then leaves the queue as it was.
     const { outcome, gone } = await this.#store.queueExclusive(async () => {
-      const own = await this.entry(id);
+      const own = await this.#entry(id);
       if (own && droppedOnDelete(own)) {
-        const entries = await this.entries();
+        const entries = await this.#entries();
         const parents = new Map<string, FolderId | null>(
           entries.flatMap((entry) => (madeOffline(entry) ? [[entry.id, parentOf(entry)]] : [])),
         );
         const inside = (at: string | null | undefined): boolean =>
           at === id || (at != null && inside(parents.get(at)));
         const gone = entries.filter((entry) => madeOffline(entry) && inside(entry.id));
-        for (const entry of gone) await this.#remove(entry);
         // What was moved into it goes to the trash with it, as it would online.
-        for (const entry of entries) {
-          if (entry.kind !== 'move' || !inside(entry.parentId)) continue;
+        const moved = entries.filter(
+          (entry): entry is QueuedMove => entry.kind === 'move' && inside(entry.parentId),
+        );
+        const trashed = new Set(
+          entries.flatMap((entry) => (entry.kind === 'delete' ? [entry.id] : [])),
+        );
+        for (const entry of gone) await this.#remove(entry);
+        for (const entry of moved) {
           await this.#remove(entry);
-          await toTrash({ id: entry.id, node: entry.node, spaceId, name: entry.name });
+          if (trashed.has(entry.id)) continue;
+          const { id: movedId, node: movedNode, name: movedName } = entry;
+          await this.#write({
+            kind: 'delete',
+            id: movedId,
+            node: movedNode,
+            spaceId,
+            name: movedName,
+            failure: null,
+            at: this.#at(),
+          });
         }
         return { outcome: 'dropped' as const, gone };
       }
-      await toTrash({ id, node, spaceId, name, ...(tried && { tried: true }) });
+      const waiting = await this.#keyed({ kind: 'delete', id });
       // A folder deleted isn't put in order first.
       const order = node === 'folder' ? await this.#keyed({ kind: 'order', id }) : null;
-      if (order) await this.#remove(order);
       // A page deleted isn't published first.
       const publish = node === 'page' ? await this.#keyed({ kind: 'publish', id }) : null;
-      if (publish?.kind === 'publish') await this.#handOver(publish);
+      const change = publish?.kind === 'publish' ? await this.#page(publish.id) : null;
+      if (!waiting) {
+        await this.#write({
+          kind: 'delete',
+          id,
+          node,
+          spaceId,
+          name,
+          ...(tried && { tried: true }),
+          failure: null,
+          at: this.#at(),
+        });
+      }
+      if (order) await this.#remove(order);
+      if (publish?.kind === 'publish') await this.#handOver(publish, change);
       if (publish) await this.#remove(publish);
       return { outcome: 'waiting' as const, gone: [] };
     });
@@ -1266,7 +1312,7 @@ export class OfflineQueue {
     position?: Position | null;
   }): Promise<void> {
     await this.#store.queueExclusive(async () => {
-      const own = await this.entry(id);
+      const own = await this.#entry(id);
       // Made here, it is placed as the server places something new.
       if (own?.kind === 'folder' && !mayHaveLanded(own)) return this.#write({ ...own, parentId });
       if (own?.kind === 'page' && own.newPage && !mayHaveLanded(own)) {
@@ -1838,7 +1884,7 @@ export class OfflineQueue {
     // Each round sends one request, and every one either removes an entry,
     // moves it a step on, or stops it; a page typed into meanwhile takes more.
     for (let round = 0; round < 10_000 && !this.#closed; round += 1) {
-      const entries = (await this.entries()).filter(
+      const entries = (await this.#entries()).filter(
         (entry) => !holding.has(entry.id) || entry.kind === 'folder',
       );
       const folders = new Map(
@@ -1990,7 +2036,7 @@ export class OfflineQueue {
     // Recorded before its request, as one whose answer is lost may be made.
     // Gone meanwhile, as when deleted, it isn't sent.
     const current = await this.#store.queueExclusive(async () => {
-      const current = await this.entry(folderId);
+      const current = await this.#entry(folderId);
       if (current?.kind !== 'folder' || current.failure) return null;
       if (!current.tried) await this.#write({ ...current, tried: true });
       return current;
@@ -2012,7 +2058,7 @@ export class OfflineQueue {
       }
       // Made by an earlier request whose answer was lost: renamed since,
       // the name and look it holds now go too.
-      const now = await this.entry(folderId);
+      const now = await this.#entry(folderId);
       if (now?.kind === 'folder') {
         const owed = await this.#renameMade(ctx, now);
         if (owed === 'offline') return 'offline';
@@ -2022,7 +2068,7 @@ export class OfflineQueue {
     }
     // It goes, unless renamed while this went: then the next round sends that.
     await this.#store.queueExclusive(async () => {
-      const now = await this.entry(folderId);
+      const now = await this.#entry(folderId);
       if (now?.kind === 'folder' && JSON.stringify(now.metadata) === JSON.stringify(metadata)) {
         await this.#remove(now);
       }
@@ -2596,11 +2642,13 @@ export class OfflineQueue {
       // meanwhile, as by a window's save under its own ID, stays as it is.
       const sending =
         own && (current.sending?.revisionId !== own.attempt || own.keep) ? current.sending : null;
-      await this.#write({ ...current, failure: rebased ? null : failure, sending });
       // Someone changed the page since Publish was pressed: the person looks
-      // it over and publishes again, whatever they keep.
-      const publish = await this.#publish(current.id);
-      if (!rebased && failure.kind === 'conflict' && publish && !publish.failure) {
+      // it over and publishes again, whatever they keep. Read before
+      // anything is written, so a read that fails for now changes nothing.
+      const publish =
+        !rebased && failure.kind === 'conflict' ? await this.#publish(current.id) : null;
+      await this.#write({ ...current, failure: rebased ? null : failure, sending });
+      if (publish && !publish.failure) {
         await this.#write({ ...publish, failure: PUBLISH_CHANGED, sending: null });
       }
     });
@@ -2722,6 +2770,13 @@ async function landedAs(
     );
   });
 }
+
+// A read for what shows the queue: one that fails for now counts as none.
+const orNone = <T>(read: Promise<T | null>): Promise<T | null> =>
+  read.catch((error: unknown) => {
+    if (error instanceof QueueReadFailed) return null;
+    throw error;
+  });
 
 /** The server's refusal, as the person reads it. */
 const refused = (error: unknown): QueueFailure => ({

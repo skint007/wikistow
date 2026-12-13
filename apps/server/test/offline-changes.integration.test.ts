@@ -2179,6 +2179,20 @@ describe('a device whose storage fails for now', () => {
     expect(still?.kind === 'publish' && still.sending?.revisionId).toBe(recorded);
   });
 
+  it('leaves the queue as it was when a delete can’t read what waits for the page', async () => {
+    const { store, queue, page, spaceId, based } = await device();
+    const before = await names(store);
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    const publish = new Set(await added(store, before));
+    failReads(store, publish);
+    // Its publish can't be read, so nothing is written: no delete waits half made.
+    await expect(
+      queue.delete({ spaceId, id: page.pageId, node: 'page', name: 'Plan' }),
+    ).rejects.toBeInstanceOf(QueueReadFailed);
+    publish.clear();
+    expect((await queue.entries()).map((entry) => entry.kind)).toEqual(['publish']);
+  });
+
   it('waits to send while a change can’t be read, never deciding without it (#1069)', async () => {
     const { ctx, store, queue, page, based, draft, payload } = await device();
     const before = await names(store);
