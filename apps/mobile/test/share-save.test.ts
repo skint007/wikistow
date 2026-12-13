@@ -216,11 +216,12 @@ describe('saving a share', () => {
   it('holds its files across sessions only while it is the share held', async () => {
     for (const held of [true, false]) {
       const device = await phone();
-      if (!held) device.signedOut();
+      // Signed out while the file goes up: the share is let go of meanwhile.
+      if (!held) device.state.uploaded = () => device.signedOut();
       const share = shareOf('a');
-      device.state.online = false;
       // The sheet goes once the file is attached, before a draft names it,
-      // as with a lock: only a hold keeps the file from reclaim.
+      // as with a lock: only a hold keeps the file from reclaim, in the
+      // session opened after.
       const outcome = await saveShare(
         device.saving(),
         share,
@@ -230,6 +231,7 @@ describe('saving a share', () => {
       );
       expect(outcome).toEqual({ kind: 'gone' });
       const ref = share.progress.attached.get('a')!;
+      await device.lock();
       const now = Date.now();
       await device.queue().reclaim(now);
       await device.queue().reclaim(now + WEEK + 1);
