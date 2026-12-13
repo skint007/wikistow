@@ -3,6 +3,7 @@
 // told from a change that never landed, and a page changed or trashed
 // meanwhile waits for the person rather than being overwritten.
 import {
+  ApiError,
   createApiClient,
   createPageWriter,
   memoryKeptStore,
@@ -23,6 +24,7 @@ import {
   RevisionId,
   serverWrites,
   spaceOperations as spaces,
+  type ServerWrites,
   trashOperations as trash,
   utf8,
   type ClientContext,
@@ -338,6 +340,38 @@ describe('changes made offline', () => {
     expect(await queue.send(ctx)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
     expect(await queue.held([ref])).toEqual([]);
+  });
+
+  it('wait on its own base when a file gets no answer while another window’s change lands', async () => {
+    const { ctx, queue, page, based, head, payload, attach } = await device();
+    const ref = await attach('mine.txt');
+    const server: ServerWrites = {
+      ...serverWrites(ctx),
+      // While the file goes up, another window's change on the same base
+      // goes into the queue and lands; then the upload's answer is lost.
+      uploadBlob: async () => {
+        await queue.saveDraft({
+          page,
+          basedOn: based,
+          region: null,
+          payload: payload('theirs'),
+          seen: null,
+        });
+        await queue.send(ctx);
+        throw new ApiError(0, 'network', 'No answer');
+      },
+    };
+    const writer = createPageWriter({ queue, server, isOnline: () => true });
+    await writer
+      .draft(page, { seen: null })
+      .save({ basedOn: based, payload: { ...payload('mine'), attachments: [ref] } });
+    const theirs = await head();
+
+    // Mine waits on the base it was typed on, so it meets theirs as a conflict.
+    expect((await queue.entryNow(page.pageId))?.basedOn).toBe(based);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await queue.entryNow(page.pageId))?.failure).toEqual({ kind: 'conflict' });
+    expect(await head()).toBe(theirs);
   });
 
   it('hand a publish’s draft refused at its file to the page’s change, to land under its ID', async () => {
@@ -896,6 +930,54 @@ describe('moves and publishes made offline', () => {
       ? { markdown: opened.opened.payload.markdown, count: heads.publishedCount }
       : null;
   };
+
+  it('send nothing of a publish’s draft replaced while its file went up unanswered', async () => {
+    const { ctx, person, queue, page, based, payload, attach } = await device();
+    const ref = await attach('removed.txt');
+    const first = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a file'), attachments: [ref] },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    // Typed after: the publish's own draft goes first.
+    const typed = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a file, and more'), attachments: [ref] },
+      seen: first,
+    });
+    // As the file goes up, the person takes it out and publishes again.
+    const replacing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (init?.method === 'PUT' && new URL(url, 'http://app').pathname.endsWith('/blobs')) {
+            await queue.saveDraft({
+              page,
+              basedOn: based,
+              region: null,
+              payload: payload('without it'),
+              seen: typed,
+            });
+            await queue.publish({ page, title: 'Plan', draftHead: based });
+            throw new TypeError('No answer');
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(replacing)).toBe('offline');
+    // Handed to the page's change as the publish was replaced, it never went: nothing stays recorded.
+    expect((await queue.entryNow(page.pageId))?.sending).toBeNull();
+
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toMatchObject({ markdown: 'without it' });
+  });
 
   it('move a page after its draft, into a folder made offline, landing a lost answer once', async () => {
     const { ctx, queue, spaceId, page, based, draft, losing, payload } = await device();

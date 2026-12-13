@@ -481,6 +481,33 @@ describe('the page writer', () => {
     expect(entry?.sending).toBeNull();
   });
 
+  it('keeps a retry whose file got no answer as sent under its ID', async () => {
+    const { queue } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const ref = await queue.attach(page, file);
+    const server = {
+      saveDraft: async () => {
+        throw new Error('Never asked');
+      },
+      uploadBlob: async () => {
+        throw new ApiError(0, 'network', 'No answer');
+      },
+    } as unknown as ServerWrites;
+    const drafts = createPageWriter({ queue, server, isOnline: () => true }).draft(page, {
+      seen: null,
+    });
+    const given = newId(RevisionId);
+
+    await drafts.save({
+      basedOn,
+      payload: { ...payload, attachments: [ref] },
+      revisionId: given,
+      sent: true,
+    });
+
+    expect((await queue.entryNow(page.pageId))?.sending?.revisionId).toBe(given);
+  });
+
   it('lets go of a file uploaded online that no draft will list', async () => {
     const { writer, queue } = await writerOn('online');
     const { page } = pageOnServer();

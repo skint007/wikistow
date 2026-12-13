@@ -2051,8 +2051,16 @@ export class OfflineQueue {
         if (!failure && entry.sending) return 'offline';
         await this.#store.queueExclusive(async () => {
           const current = await this.#publish(entry.id);
-          // Published again meanwhile: that one is the next round's.
-          if (current?.sending?.revisionId !== revisionId) return;
+          // Published again meanwhile, this attempt handed to the page's
+          // change (`#handOver`): recorded just now, it never went, so it
+          // goes from there too. The new publish is the next round's.
+          if (current?.sending?.revisionId !== revisionId) {
+            const change = entry.sending ? null : await this.#page(entry.id);
+            if (change?.sending?.revisionId === revisionId) {
+              await this.#write({ ...change, sending: null });
+            }
+            return;
+          }
           if (entry.sending) await this.#handOver(current);
           await this.#write({
             ...current,

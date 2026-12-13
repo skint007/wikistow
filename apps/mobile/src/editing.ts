@@ -45,6 +45,11 @@ export type SaveDraft = (input: {
   tableRegion?: Region;
   payload: PagePayload;
   revisionId: RevisionId;
+  /**
+   * Sent under `revisionId` before, its answer lost or unreadable: into the
+   * queue, it waits as being sent under it, so it reads as landed if it did (#1049).
+   */
+  sent?: boolean;
   /** The pages picked for links, by key (`chooseLink`), until a saved table holds them. */
   linkChoices?: ReadonlyMap<string, PageId>;
 }) => Promise<Written>;
@@ -157,8 +162,9 @@ export class EditSession {
       this.#retire(attempt.linkChoices, written.inUse);
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
-        // Refused, or never sent: nothing of it can land, so it isn't sent again.
-        if (!mayHaveLanded(error)) this.#attempt = null;
+        // Refused, or never sent: nothing of it can land, so it isn't sent
+        // again. Otherwise it goes again as one that may have landed.
+        this.#attempt = mayHaveLanded(error) ? { ...attempt, sent: true } : null;
         throw error;
       }
       // Sent before, and landed then: it is the draft now, as the server

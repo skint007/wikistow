@@ -48,6 +48,12 @@ type File = { name: string; mediaType: string; bytes: Uint8Array };
 export type DraftSave = Omit<Parameters<typeof saveDraft>[1], 'page' | 'revisionId'> & {
   live?: KeptLive | null;
   revisionId?: RevisionId;
+  /**
+   * With `revisionId`: a request under it may have gone already, its answer
+   * lost or unreadable. One whose file then gets no answer waits in the
+   * queue as sent under that ID, so it reads as landed if it did.
+   */
+  sent?: boolean;
 };
 
 /** The server operations the writer writes through, as `serverWrites` gives them for a session. */
@@ -224,6 +230,8 @@ export type PageWriter = {
     node: 'page' | 'folder';
     name: string;
     dropChanges?: boolean;
+    /** With `dropChanges`: only the page's waiting change at this version, refused (`stale-head`) if saved into since. */
+    version?: number;
   }): Promise<'trashed' | 'waiting' | 'dropped'>;
   /**
    * Move a page or folder within its space, and within one share, on this
@@ -378,7 +386,7 @@ export function createPageWriter({
           }
           const revisionId = input.revisionId ?? newId(RevisionId);
           const { attachments } = input.payload;
-          const { live: _live, revisionId: _given, ...save } = input;
+          const { live: _live, revisionId: _given, sent: _sent, ...save } = input;
           // Whether the save's own request went, so may have landed.
           let asked = false;
           try {
@@ -400,15 +408,19 @@ export function createPageWriter({
             }
             if (!queue || !noAnswer(error)) throw error;
             try {
-              // No answer to a file before it: the save never went, and waits
-              // here as any made offline; else as sent under its ID.
-              seen = asked
-                ? await queue.lost({ ...entryOf(input), revisionId })
-                : await queue.saveDraft({
-                    ...entryOf(input),
-                    seen,
-                    onTop: onTop === input.basedOn,
-                  });
+              // No answer to a file before it: this try never went, and waits
+              // here as one made offline, on its own base, never moved onto a
+              // change that landed meanwhile (`asBased`), unless an earlier
+              // try under its ID may have (`sent`). Else as sent under its ID.
+              seen =
+                asked || (input.sent && input.revisionId)
+                  ? await queue.lost({ ...entryOf(input), revisionId })
+                  : await queue.saveDraft({
+                      ...entryOf(input),
+                      seen,
+                      onTop: onTop === input.basedOn,
+                      asBased: true,
+                    });
             } catch (lost) {
               // Another tab or window's change went in meanwhile: theirs, to merge with.
               otherWindow = lost instanceof ApiError && lost.code === 'stale-head';
@@ -489,9 +501,14 @@ export function createPageWriter({
       }
     },
 
-    async deleteNode({ spaceId, nodeId, node, name, dropChanges = false }) {
+    async deleteNode({ spaceId, nodeId, node, name, dropChanges = false, version }) {
       const own = dropChanges ? await queue?.entry(nodeId) : null;
-      if (own?.kind === 'page' && !own.newPage) await queue?.discard(own);
+      if (version !== undefined && (own?.kind === 'page' ? own.version : undefined) !== version) {
+        throw new ApiError(409, 'stale-head', 'The draft changed on this device meanwhile');
+      }
+      if (own?.kind === 'page' && !own.newPage) {
+        await queue?.discard(own, version !== undefined ? { version } : {});
+      }
       const device = await onDevice(nodeId);
       if (device) return device.delete({ spaceId, id: nodeId, node, name });
       try {

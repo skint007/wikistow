@@ -739,6 +739,37 @@ describe('saving a screenshot', () => {
     expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'letGo']);
   });
 
+  it('trashes nothing when the screenshot is refused after another window changed the page', async () => {
+    const theirs = newPayload({ title: 'Mine now', markdown: 'Theirs' });
+    const { writer, calls } = fakeWriter({
+      refuse: 'attach',
+      whileAttaching: { waiting: { head: newId(RevisionId), payload: theirs } },
+    });
+    const saved = await saveClip(shot(), deps({ writer }));
+    expect(saved.outcome).toMatchObject({ ok: false, code: 'too-large' });
+    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach']);
+  });
+
+  it('never writes the screenshot over a cover another window gave the page meanwhile', async () => {
+    // The page as the clip makes it, then given an icon in another window.
+    const made = fakeWriter();
+    await saveClip(shot(), deps({ writer: made.writer }));
+    const first = newPayload(made.calls[0]!.input as { title: string; markdown: string });
+    const covered = {
+      ...first,
+      extensions: { ...first.extensions, 'wikistow.icon': { emoji: '🌱' } },
+    };
+    const { writer, calls } = fakeWriter({
+      whileAttaching: { waiting: { head: newId(RevisionId), payload: covered } },
+    });
+    const saved = await saveClip(shot(), deps({ writer }));
+    expect(saved.outcome).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Its page changed since WikiStow made it'),
+    });
+    expect(calls.map((c) => c.call)).toEqual(['newPageDraft', 'attach', 'letGo']);
+  });
+
   it('leaves the page to another window that saved into it meanwhile, its answer lost', async () => {
     const { writer, calls } = fakeWriter({ refuse: 'save' });
     const saved = await saveClip(shot(), deps({ writer }));

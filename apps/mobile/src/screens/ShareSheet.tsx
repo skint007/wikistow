@@ -310,6 +310,7 @@ async function saveShare(
           basedOn: waitingHead ?? progress.ids.revisionId,
           payload,
           revisionId: progress.ids.filesRevisionId,
+          sent: filesBefore,
         });
       }
     } catch (error) {
