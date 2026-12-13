@@ -106,11 +106,13 @@ export function createApp({
   const jsonLimit = bodyLimit({ maxSize: JSON_BODY_LIMIT, onError: tooLarge });
   // Attachment uploads stream to disk, so their limit is checked from the
   // stated length (and again while streaming) rather than by buffering the
-  // body, which Hono's limiter does when no length is given. Everything else
-  // is small JSON.
+  // body, which Hono's limiter does when no length is given. One naming its
+  // hash may be bytes the server stores already, which go again whatever
+  // the limit is now: the route checks its length, before reading any of
+  // it. Everything else is small JSON.
   const blobLimit: MiddlewareHandler<AppEnv> = async (c, next) => {
     const length = Number(c.req.header('content-length'));
-    if (length > config.limits.uploadBytes) return tooLarge(c);
+    if (length > config.limits.uploadBytes && !c.req.query('hash')) return tooLarge(c);
     await next();
   };
   app.use('/api/*', (c, next) => {

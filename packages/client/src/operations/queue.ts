@@ -1390,13 +1390,17 @@ export class OfflineQueue {
   async sent(refs: readonly AttachmentRef[]): Promise<void> {
     const held = await this.held(refs);
     if (held.length === 0) return;
-    await this.#store.queueExclusive(async () => {
-      const named = new Set((await this.entries()).flatMap(filesOf));
-      const names = held
-        .filter((ref) => !named.has(ref.blobHash))
-        .map((ref) => this.#blobName(ref.blobHash));
-      await this.#store.queue.remove(names);
-    });
+    await this.#store.queueExclusive(() => this.#letGo(held));
+  }
+
+  // Inside `queueExclusive`: the files of `refs` held here go, unless an
+  // entry names them, as one waiting still or one to save as a new page.
+  async #letGo(refs: readonly AttachmentRef[]) {
+    const named = new Set((await this.entries()).flatMap(filesOf));
+    const names = refs
+      .filter((ref) => !named.has(ref.blobHash))
+      .map((ref) => this.#blobName(ref.blobHash));
+    await this.#store.queue.remove(names);
   }
 
   /**
@@ -2086,10 +2090,10 @@ export class OfflineQueue {
         await this.#write({ ...after, basedOn: revisionId });
       }
       // The files the draft as it stood named are on the server now, listed
-      // by it: what was typed after needn't send them again (as `#landed`).
-      await this.#store.queue.remove(
-        draft.payload.attachments.map((ref) => this.#blobName(ref.blobHash)),
-      );
+      // by it: they go from here, unless what was typed after names them
+      // still, which sends them again, as the server takes bytes it stores
+      // whatever its limits now (as `#landed`).
+      await this.#letGo(draft.payload.attachments);
     });
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
@@ -2255,11 +2259,12 @@ export class OfflineQueue {
         sending: null,
         live: null,
       });
-      // What landed named is on the server now, listed by it: what was typed
-      // after needn't send those files again, and this device lets them go.
-      await this.#store.queue.remove(
-        sent.payload.attachments.map((ref) => this.#blobName(ref.blobHash)),
-      );
+      // What landed named is on the server now, listed by it: those files
+      // go from here, unless what was typed after names them still. That
+      // change sends them again, which the server takes whatever its limits
+      // now, as bytes it stores for the page, and, should it never land, a
+      // copy saved as a new page keeps them.
+      await this.#letGo(sent.payload.attachments);
     });
     this.#emit({
       kind: 'landed',

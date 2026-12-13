@@ -831,7 +831,9 @@ describe('attachment uploads', () => {
   /** An account in a small installation, with exactly `room` bytes of storage left. */
   async function nearlyFull(room: number) {
     const storageBytes = 100_000;
-    const small = await scratchApp({ limits: { uploadBytes: 64, storageBytes } });
+    // Read on each request, so a test can lower them.
+    const limits = { uploadBytes: 64, storageBytes };
+    const small = await scratchApp({ limits });
     const alice = await personWithVault(small);
     const spaceId = await spaceOperations.createSpace(alice.ctx, { name: 'Small' });
     const pageId = await pages.createPage(alice.ctx, { spaceId, parentId: null, title: 'P' });
@@ -864,7 +866,7 @@ describe('attachment uploads', () => {
     // As the app sends it, with its hash.
     const replay = (blob: Uint8Array) =>
       rejection(pages.uploadBlob(alice.ctx, { spaceId, pageId }, 'draft', blob));
-    return { small, upload, uploadAs, replay };
+    return { small, limits, upload, uploadAs, replay };
   }
 
   it('stop at the size limit and the account’s storage quota, leaving nothing behind', async () => {
@@ -891,6 +893,24 @@ describe('attachment uploads', () => {
     const other = crypto.getRandomValues(new Uint8Array(30));
     expect(await uploadAs(other, hash(blob))).toBe('invalid-request');
     expect(await uploadAs(other, hash(other))).toBe('no error');
+  });
+
+  it('take bytes stored already, with their hash, whatever the size limit is now (#1048)', async () => {
+    const { limits, uploadAs, replay } = await nearlyFull(1000);
+    const blob = crypto.getRandomValues(new Uint8Array(60));
+    expect(await replay(blob)).toBe('no error');
+    // The limit lowered since: the same bytes still go again, as a later
+    // change that still lists them sends them, but only with their hash.
+    limits.uploadBytes = 32;
+    expect(await uploadAs(blob)).toBe('payload-too-large');
+    expect(await replay(blob)).toBe('no error');
+    // New bytes are held to the limit, whatever hash they claim, and never
+    // larger than the stored bytes they claim to be.
+    const other = crypto.getRandomValues(new Uint8Array(60));
+    expect(await uploadAs(other, hash(other))).toBe('payload-too-large');
+    expect(await uploadAs(other, hash(blob))).toBe('invalid-request');
+    const larger = crypto.getRandomValues(new Uint8Array(61));
+    expect(await uploadAs(larger, hash(blob))).toBe('payload-too-large');
   });
 });
 

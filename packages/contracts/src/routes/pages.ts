@@ -306,8 +306,9 @@ export const BLOB_UPLOAD_PATH = '/api/pages/:pageId/blobs';
 export const BLOB_DOWNLOAD_PATH = '/api/blobs/:hash';
 /**
  * `hash`, if given, is the upload's own blob hash: bytes the server stores
- * already for that page and audience reserve no storage, as a replay after a
- * lost answer or from the offline queue (#1049). Bytes that hash otherwise
+ * already for that page and audience go again whatever the limits are now,
+ * up to their stored size, and reserve no storage, as a replay after a lost
+ * answer or from the offline queue (#1048, #1049). Bytes that hash otherwise
  * are refused.
  */
 export const BlobUploadQuery = z.object({

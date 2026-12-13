@@ -86,12 +86,24 @@ async function device() {
     return { ...opened.opened.payload, basedOn: opened.record.basedOn };
   };
   const payload = (markdown: string) => newPayload({ title: 'Plan', markdown });
-  // The same session, whose uploads are refused, as by a full account.
+  // The same session, whose uploads of new bytes are refused, as by a full
+  // account or a lowered upload limit. Bytes the server stores already, named
+  // by their hash, go, as the server takes them whatever its limits.
   const refusing: ClientContext = {
     ...ctx,
     api: createApiClient({
       fetch: async (url, init) => {
-        if (init?.method === 'PUT' && new URL(url, 'http://app').pathname.endsWith('/blobs')) {
+        const at = new URL(url, 'http://app');
+        const given = at.searchParams.get('hash');
+        const stored =
+          given !== null &&
+          (
+            await t.db
+              .select({ hash: schema.blobs.hash })
+              .from(schema.blobs)
+              .where(eq(schema.blobs.hash, given))
+          ).length > 0;
+        if (init?.method === 'PUT' && at.pathname.endsWith('/blobs') && !stored) {
           return Response.json(
             { error: { code: 'storage-full', message: 'Full' } },
             { status: 413 },
@@ -318,8 +330,8 @@ describe('changes made offline', () => {
     expect(stopped?.kind === 'page' && stopped.sending).toBeNull();
   });
 
-  it('let go of the files of a publish’s draft once it lands, for what is typed after', async () => {
-    const { ctx, person, queue, page, based, draft, payload, attach } = await device();
+  it('keep the files of a publish’s landed draft that what is typed after names, to save as a new page', async () => {
+    const { ctx, person, queue, spaceId, page, based, draft, payload, attach } = await device();
     const ref = await attach('map.txt');
     const first = await queue.saveDraft({
       page,
@@ -336,34 +348,101 @@ describe('changes made offline', () => {
       payload: { ...payload('typed after'), attachments: [ref] },
       seen: first,
     });
-    // The publish's draft uploads its file; any draft upload after is refused.
-    let uploads = 0;
-    const once: ClientContext = {
+    // The publish's draft lands; the page is out of reach for what goes after.
+    const savePath = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    let saves = 0;
+    const cut: ClientContext = {
       ...ctx,
       api: createApiClient({
         fetch: async (url, init) => {
           const at = new URL(url, 'http://app');
-          const draftUpload =
-            at.pathname.endsWith('/blobs') && at.searchParams.get('audience') === 'draft';
-          if (init?.method === 'PUT' && draftUpload) {
-            uploads += 1;
-            if (uploads > 1) {
-              return Response.json(
-                { error: { code: 'too-large', message: 'No' } },
-                { status: 413 },
-              );
-            }
+          const sending = init?.method !== undefined && init.method !== 'GET';
+          if (sending && at.pathname === savePath && ++saves > 1) {
+            return Response.json({ error: { code: 'forbidden', message: 'No' } }, { status: 403 });
+          }
+          if (sending && at.pathname.endsWith('/publications')) {
+            return Response.json({ error: { code: 'forbidden', message: 'No' } }, { status: 403 });
           }
           return person.browser.fetch(url, init);
         },
       }),
     };
-    expect(await queue.send(once)).toBe('sent');
+    await queue.send(cut);
+    expect((await draft()).markdown).toBe('ready');
+    // The change typed after still names the file, so it stays here, and a
+    // copy saved as a new page keeps it.
+    expect(await queue.held([ref])).toEqual([ref]);
+    const copy = await queue.saveAsNewPage(ctx, page.pageId, spaceId);
+    expect(await queue.send(ctx)).toBe('sent');
+    const saved = await draft({ spaceId, pageId: copy });
+    expect(saved.markdown).toBe('typed after');
+    expect(saved.attachments.map((a) => a.name)).toEqual(['map.txt']);
+  });
+
+  it('keep the files of a landed try that what is typed after names, while it can’t land', async () => {
+    const { ctx, person, queue, page, based, head, losing, payload, attach } = await device();
+    const ref = await attach('map.txt');
+    const first = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a map'), attachments: [ref] },
+      seen: null,
+    });
+    const savePath = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(savePath))).toBe('offline');
+    const landed = await head();
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('typed after'), attachments: [ref] },
+      seen: first,
+    });
+    // The try is found landed; what goes on top of it is refused.
+    let saves = 0;
+    const cut: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const sending = init?.method !== undefined && init.method !== 'GET';
+          if (sending && new URL(url, 'http://app').pathname === savePath && ++saves > 1) {
+            return Response.json({ error: { code: 'forbidden', message: 'No' } }, { status: 403 });
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    await queue.send(cut);
+    const [stopped] = await queue.entries();
+    expect(stopped?.kind === 'page' && stopped.basedOn).toBe(landed);
+    expect(await queue.held([ref])).toEqual([ref]);
+  });
+
+  it('send again the files of a landed draft that what is typed after names, and then let go of them', async () => {
+    const { ctx, queue, page, based, draft, payload, attach } = await device();
+    const ref = await attach('map.txt');
+    const first = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('ready'), attachments: [ref] },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('typed after'), attachments: [ref] },
+      seen: first,
+    });
+    expect(await queue.send(ctx)).toBe('sent');
     expect(await queue.entries()).toEqual([]);
-    expect(uploads).toBe(1);
     const now = await draft();
     expect(now.markdown).toBe('typed after');
     expect(now.attachments.map((a) => a.name)).toEqual(['map.txt']);
+    expect(await queue.held([ref])).toEqual([]);
   });
 
   it('record afresh a change whose file got no answer, its draft never sent', async () => {
@@ -491,7 +570,8 @@ describe('changes made offline', () => {
 
     // Refused at its file, the publish's draft goes to the page's change,
     // whose own send finds it landed: what was typed after goes on top of
-    // it, its file there already, so the uploads refused still don't stop it.
+    // it, its file stored there already, so it goes again though new bytes
+    // are refused.
     expect(await queue.send(refusing)).toBe('sent');
     expect(await queue.entryNow(page.pageId)).toBeNull();
     const now = await draft();
