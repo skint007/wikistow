@@ -2423,8 +2423,11 @@ export class OfflineQueue {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         const failure = failureOf(error);
         // Recorded just now, and its own request never went: no try at all,
-        // so the next is recorded from the change as it is then.
-        if (!asked && !earlier) await this.#unrecord(entry.id, attempt.revisionId);
+        // so the next is recorded from the change as it is then. So too a
+        // draft known not to have landed (`unsure`), whatever came after,
+        // such as no answer: the next round never takes it for one that may have.
+        const tryGone = entry.newPage ? !asked && !earlier : !unsure;
+        if (tryGone) await this.#unrecord(entry.id, attempt.revisionId);
         // Not landed, and its files can't go: stopped for them, as refused.
         if (refusedFiles && error instanceof ApiError && error.code === 'missing-blob') {
           return this.#stop(entry, failureOf(refusedFiles) ?? refused(error));
@@ -2635,18 +2638,20 @@ function failureOf(error: unknown): QueueFailure | null {
  * Whether a draft of a page the server has, tried under a recorded ID, may
  * have landed (`unsure`, before: whether it was sent before), once one of
  * its requests failed with `error`. An answer whose outcome is unknown
- * (`outcomeUnknown`: none it could read, or a 5xx) says it may have. Only a
- * refusal the server gives after its check for a replay says it didn't: not
- * one for now (429), nor that the page is out of reach (`not-found`,
- * `forbidden`), which it checks first; those leave it as it was. So does a
+ * (`outcomeUnknown`: none, none it could read, or a 5xx) says it may have.
+ * Only a refusal the server gives after its check for a replay says it
+ * didn't: not one for now (429), nor a session that ended (401), nor that
+ * the page is out of reach (`not-found`, `forbidden`), which it checks
+ * first; those leave it as it was. So does a
  * failure before or between its requests, as opening its base, which
  * `requestFailed` never hears (#1061, #1075).
  */
 function mayStillHaveLanded(unsure: boolean, error: unknown): boolean {
   if (outcomeUnknown(error)) return true;
-  const outOfReach =
-    error instanceof ApiError && (error.code === 'not-found' || error.code === 'forbidden');
-  return refusedForNow(error) || outOfReach ? unsure : false;
+  const before =
+    error instanceof ApiError &&
+    (error.status === 401 || error.code === 'not-found' || error.code === 'forbidden');
+  return refusedForNow(error) || before ? unsure : false;
 }
 
 /** The server's refusal, as the person reads it. */
