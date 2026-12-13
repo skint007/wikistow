@@ -837,6 +837,75 @@ describe('the edits that show other text (`replacement`)', () => {
     expectKept(report.doc, report.next(eve), 'longer twice', ' call Eve ');
   });
 
+  it('keeps text both have in whole words (#1067)', async () => {
+    for (const [page, text, kept] of [
+      // A run ending inside the word, as ` call Alic`, isn't one.
+      ['Please call Alice now.', 'We should call Alicia and Alice today.', 'Alice'],
+      ['Please call Ann now.', 'We should call Anna and Ann today.', 'Ann'],
+      ['Ask Mark now.', 'Ask Markus and Mark later.', 'Mark'],
+      ['Call Alice later.', 'Tell Alicia and Alice today.', 'Alice'],
+      ['Meet Alice later.', 'Greet Alicia and Alice today.', 'Alice'],
+      // Text only put in, slid inside the word: `ndy and A` after `A`.
+      ['Ask Alice.', 'Ask Andy and Alice.', 'Alice'],
+      ['Meeting.', 'Meetings and Meeting.', 'Meeting'],
+      // The diff's greedy edges inside the word: `eet`, and `y M` put in `May` (#1065).
+      ['Next: Meeting.', 'Next: My Meeting this evening.', 'Meeting'],
+      ['Next: May.', 'Next: My May holiday.', 'May'],
+      // A vowel sign is part of the word it's in.
+      ['मिलो किरण से।', 'मिलो किशोर और किरण से।', 'किरण'],
+      // However long the word.
+      [
+        'Set customer_account_notification_settings_read now.',
+        'Set the customer_account_notification_settings_read flag now.',
+        'customer_account_notification_settings_read',
+      ],
+    ] as const) {
+      const { doc, next } = await reading(`${page}\n`);
+      expectKept(doc, next(`${text}\n`), text, kept);
+    }
+  });
+
+  it('keeps no text a word found more than once, or part of one, would be (#1067)', async () => {
+    for (const [page, text] of [
+      // Only part of a longer word in what was read.
+      ['Call Ann.', 'Call Anna.'],
+      ['Next: May.', 'Next: Mayday.'],
+      // Twice, at word ends.
+      ['Next: May.', 'Next: My May and May.'],
+    ] as const) {
+      const { doc, next } = await reading(`${page}\n`);
+      const { parts, edits } = applied(doc, next(`${text}\n`));
+      expect(
+        edits.some((edit) => edit.parts),
+        text,
+      ).toBe(false);
+      expect(parts, text).toHaveLength(1);
+    }
+  });
+
+  it('compares a long word changed inside it within the budget (#1067)', async () => {
+    const word = 'ab'.repeat(4_000);
+    for (const now of [
+      // Put in: one pass for the word.
+      `${'ab'.repeat(2_000)}X${'ab'.repeat(2_000)}`,
+      // Replaced: more pairs than the budget has, so none compared.
+      `${'ab'.repeat(2_000)}XY${'ab'.repeat(1_999)}a`,
+      // Many words, every place a word end in both.
+      'ba '.repeat(160),
+    ]) {
+      const was = now.startsWith('ba') ? 'ab '.repeat(160) : word;
+      // A line break kept at the first's end, so each paragraph is compared on its own.
+      const { doc, next } = await reading(`Start ${was} end.\n\nAn early Meeting tonight.\n`, [0]);
+      const read = next(`Start ${now} end.\n\nAn urgent Meeting today.\n`);
+      const started = performance.now();
+      const { doc: shown } = applied(doc, read);
+      expect(performance.now() - started, now.slice(0, 8)).toBeLessThan(100);
+      expect(unnumbered(withoutEndBreaks(shown).doc).eq(unnumbered(read))).toBe(true);
+      // And what's left of the budget still splits the next paragraph.
+      expectKept(doc, read, now.slice(0, 8), 'Meeting');
+    }
+  });
+
   it('keeps two links read apart from text kept in one (#1056)', async () => {
     const { doc: page, next } = await reading('Early [ABC](https://a.test/) now.\n');
     // Typed on in the link, which keeps it: a link read from what it has now would be two.

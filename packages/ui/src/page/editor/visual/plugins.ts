@@ -46,6 +46,7 @@ import { BLOCK_TIMED, checkFidelity, fidelityOf, withLf } from './fidelity';
 import type { VisualHost } from './host';
 import { addressOf, ATOM, literalLinks } from './literals';
 import { unstyled } from './pasted-html';
+import { placesText, wordEnd, wordEndIn } from './words';
 import { inlineHtml } from './read-alone';
 import { COPIED, copiedLinkId, linkId } from './schema';
 import { ambiguity } from './wikilink-node';
@@ -237,39 +238,45 @@ function changesIn({ from, to }: HeldRange, map: StepMap): boolean {
 /**
  * The range `from` to `to` through `map`, a step of a change from outside,
  * keeping to the text it covered. Text put in, or put in place of some,
- * inside it or at either end, which the person's next keystroke would
- * replace or join, leaves a place at its start instead: which text is
- * whose can't be told for certain there, as `ia and Alic` put in `Alice`
- * when `Alice now` became `Alicia and Alice now`, or `a` after `Ann` when
- * it became `Anna`. Text only taken out leaves the rest. Once a place, it
- * maps as the person's cursor does.
+ * inside it, which the person's next keystroke would replace, leaves a
+ * place at its start instead: which text is whose can't be told for
+ * certain there, as `ia and Alic` put in `Alice` when `Alice now` became
+ * `Alicia and Alice now`. Text put in at either end stays outside it, and
+ * that end is `touched`: `keptText` keeps it only at a word end, so `a`
+ * after `Ann`, when it became `Anna`, leaves a place too. Text only taken
+ * out leaves the rest. Once a place, it maps as the person's cursor does.
  */
-function inward(from: number, to: number, map: StepMap): [number, number] {
+function inward(from: number, to: number, map: StepMap): Inward {
   if (from >= to) {
     const at = map.map(from, 1);
-    return [at, at];
+    return { from: at, to: at, touched: [false, false] };
   }
   let [start, end]: (number | null)[] = [null, null];
-  let put = false;
+  let [inside, atStart, atEnd] = [false, false, false];
   map.forEach((oldStart, oldEnd, newStart, newEnd) => {
     if (start === null && oldStart <= from && from <= oldEnd) start = newEnd;
     if (end === null && oldStart <= to && to <= oldEnd) end = newStart;
-    put ||= newEnd > newStart && oldStart <= to && oldEnd >= from;
+    if (newEnd === newStart) return;
+    inside ||= oldStart < to && oldEnd > from;
+    atStart ||= oldEnd === from;
+    atEnd ||= oldStart === to;
   });
   const [mapped, mappedEnd] = [start ?? map.map(from, 1), end ?? map.map(to, -1)];
-  if (put || mapped >= mappedEnd) {
+  if (inside || mapped >= mappedEnd) {
     const at = Math.min(mapped, mappedEnd);
-    return [at, at];
+    return { from: at, to: at, touched: [false, false] };
   }
-  return [mapped, mappedEnd];
+  return { from: mapped, to: mappedEnd, touched: [atStart, atEnd] };
 }
+
+type Inward = { from: number; to: number; touched: readonly [start: boolean, end: boolean] };
 
 /**
  * `selection`, of text, through `tr`, a change from outside, kept to the
  * text it covered (`inward`): what's left of it, its ends moved in to the
- * nearest text; or once none is left, or another put text in it or at
- * either end, a cursor at its start, in the nearest text if that's
- * between blocks. Null if it
+ * nearest text; or once none is left, or another put text in it, or at
+ * an end that then isn't a word end (`wordEndIn`, #1067), a cursor at its
+ * start, in the nearest text if that's between blocks. Null if it
  * isn't a selection of text, or where it was is no longer in text, which
  * then maps as the editor maps any.
  */
@@ -277,6 +284,10 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
   if (!keepable(selection)) return null;
   let [from, to] = [selection.from, selection.to];
   let wanted: number[] | null = null;
+  // Where a copy of it counts (`copyCounts`).
+  let ends: readonly [boolean, boolean] = [false, false];
+  // Whether another put text at its start, or its end (`inward`).
+  let [atStart, atEnd] = [false, false];
   const known = new Map<string, number>();
   const places = placesOf(tr);
   const { maps } = places?.mapping ?? tr.mapping;
@@ -292,22 +303,33 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
       if (!one && places.split.some(([lo, hi]) => lo < to && hi > from)) to = from;
       else if (inSplit && one) {
         const at = from - was.start();
+        const text = placesText(was.parent);
+        ends = [wordEnd(text, at), wordEnd(text, to - was.start())];
         wanted = unitsIn(was.parent, at, to - was.start(), known);
         const all = unitsIn(was.parent, 0, was.parent.content.size, known);
-        if (onlyAt(all, wanted) !== at) to = from;
+        if (onlyAt(all, wanted, copyCounts(text, wanted.length, ends)) !== at) to = from;
       }
     }
     const map = maps[k];
-    if (map) [from, to] = inward(from, to, map);
+    if (!map) continue;
+    const through = inward(from, to, map);
+    [from, to] = [through.from, through.to];
+    [atStart, atEnd] = [atStart || through.touched[0], atEnd || through.touched[1]];
   }
   const { doc } = tr;
+  // At an end another put text at, still a word end: else their text and
+  // the person's are one word, of which which part is whose can't be told.
+  const joined = (touched: boolean, at: number) => touched && !wordEndIn(doc.resolve(at));
+  if (from < to && (joined(atStart, from) || joined(atEnd, to))) to = from;
   // And found once after, in the textblock it's in now, just where it is.
   if (wanted && from < to) {
     const $now = doc.resolve(from);
     const block = $now.parent;
     const all = block.isTextblock ? unitsIn(block, 0, block.content.size, known) : [];
     // Whole: an end another cut short leaves the rest to them.
-    if (to - from !== wanted.length || onlyAt(all, wanted) !== from - $now.start()) to = from;
+    const counts = copyCounts(placesText(block), wanted.length, ends);
+    if (to - from !== wanted.length || onlyAt(all, wanted, counts) !== from - $now.start())
+      to = from;
   }
   // A node selected, still there whole, or a place before it.
   if (selection instanceof NodeSelection) {
@@ -331,6 +353,17 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
     return null;
   return kept;
 }
+
+/**
+ * Whether a copy of a selection, `length` long, at a place in `text`
+ * counts as one that could be the person's: at a word end at each end
+ * where theirs is (`ends`, #1067). So `Ann` in `Anna` isn't one of `Ann`,
+ * but `nn` there is one of `nn`.
+ */
+const copyCounts =
+  (text: string, length: number, [start, end]: readonly [boolean, boolean]) =>
+  (at: number) =>
+    (!start || wordEnd(text, at)) && (!end || wordEnd(text, at + length));
 
 /**
  * `selection` through `tr`, a change from outside (`EXTERNAL`): as the
@@ -398,10 +431,15 @@ function unitsIn(block: Node, from: number, to: number, known: Map<string, numbe
 }
 
 /**
- * Where `wanted` is found in `units`, if just once; else -1 (Knuth–Morris–
- * Pratt, so each unit is looked at a few times at most).
+ * Where `wanted` is found in `units`, if just once, counting only where
+ * `counts` says; else -1 (Knuth–Morris–Pratt, so each unit is looked at a
+ * few times at most).
  */
-function onlyAt(units: readonly number[], wanted: readonly number[]): number {
+export function onlyAt(
+  units: readonly number[],
+  wanted: readonly number[],
+  counts: (at: number) => boolean = () => true,
+): number {
   if (wanted.length === 0) return -1;
   const back = new Int32Array(wanted.length);
   for (let k = 1, length = 0; k < wanted.length;) {
@@ -414,8 +452,10 @@ function onlyAt(units: readonly number[], wanted: readonly number[]): number {
     if (units[k] === wanted[length]) {
       [k, length] = [k + 1, length + 1];
       if (length < wanted.length) continue;
-      if (found >= 0) return -1;
-      found = k - length;
+      if (counts(k - length)) {
+        if (found >= 0) return -1;
+        found = k - length;
+      }
       length = back[length - 1] ?? 0;
     } else if (length > 0) length = back[length - 1] ?? 0;
     else k++;
