@@ -926,6 +926,92 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     expect(edited).toBe(true);
   });
 
+  /**
+   * As what goes back starts going in, a listener deletes the o, in its
+   * transaction, and then `how` appends an A as it hears what goes back:
+   * a Yjs observer of the body or a status subscriber. All of it is sent.
+   */
+  async function joinsAndAppends(how: 'observes' | 'status') {
+    const at = 'Inside.\n\n'.length;
+    const { hook, editor, page, mine, settles } = await foldingOn('Inside.\n\nxx ok\n');
+    let putBack = 0;
+    mine.document.text('body').observe((event, transaction) => {
+      if (transaction.origin === mine.localOrigin) return;
+      for (const op of event.delta) if (typeof op.insert === 'string') putBack += op.insert.length;
+    });
+    let edited = false;
+    mine.document.doc.on('beforeTransaction', (transaction: { origin: unknown }) => {
+      const origin = transaction.origin;
+      if (edited || typeof origin !== 'symbol' || origin.description !== 'live-put-back') return;
+      edited = true;
+      mine.edit((document) => document.text('body').delete(body(mine).indexOf('o'), 1));
+    });
+    let appended = false;
+    const append = () => {
+      if (putBack === 0 || appended) return;
+      appended = true;
+      mine.edit((document) => document.text('body').insert(body(mine).length, 'A'));
+    };
+    if (how === 'observes') mine.document.text('body').observe(append);
+    else mine.subscribe(append);
+    hook.arm(() => deleteAt(mine, at));
+    await saveOutside(editor, page, () => 'Inside.\n\nx ok\n');
+    await settles('Inside.\n\nx k\nA');
+    expect(edited && appended).toBe(true);
+    expect(putBack).toBe(1);
+  }
+
+  it('sends an edit made as what goes back begins to go in, and one an observer makes as it sees it, with it', async () => {
+    await joinsAndAppends('observes');
+  });
+
+  it('sends an edit made as what goes back begins to go in, and one a subscriber makes as it hears it, with it', async () => {
+    await joinsAndAppends('status');
+  });
+
+  /**
+   * `how` throws as it hears what goes back, each time until Yjs has told of
+   * its update: a status subscriber or a Yjs observer of the body. The fold
+   * still goes out, and both go on.
+   */
+  async function throwsAsItHears(how: 'status' | 'observes') {
+    const at = 'Inside.\n\n'.length;
+    const { hook, editor, page, mine, settles } = await foldingOn('Inside.\n\nxx\n');
+    let putBack = 0;
+    mine.document.text('body').observe((event, transaction) => {
+      if (transaction.origin === mine.localOrigin) return;
+      for (const op of event.delta) if (typeof op.insert === 'string') putBack += op.insert.length;
+    });
+    // After the app's own listener: what goes back has been told of.
+    let told = false;
+    mine.document.doc.on('update', () => {
+      if (putBack > 0) told = true;
+    });
+    let threw = false;
+    const fails = () => {
+      if (putBack === 0 || told) return;
+      threw = true;
+      throw new Error('A listener’s own failure');
+    };
+    if (how === 'observes') mine.document.text('body').observe(fails);
+    else mine.subscribe(fails);
+    hook.arm(() => deleteAt(mine, at));
+    await saveOutside(editor, page, () => 'Inside.\n\nx\n');
+    await settles('Inside.\n\nx\n');
+    expect(threw).toBe(true);
+    // Later edits still go out.
+    mine.edit((document) => document.text('body').insert(body(mine).length, 'A'));
+    await settles('Inside.\n\nx\nA');
+  }
+
+  it('sends the fold and what goes back when a status subscriber throws as it hears it', async () => {
+    await throwsAsItHears('status');
+  });
+
+  it('sends the fold and what goes back when a Yjs observer throws as it sees it', async () => {
+    await throwsAsItHears('observes');
+  });
+
   it('tells a subscriber of a stop and then a close made as another hears what goes back', async () => {
     const at = 'Inside.\n\n'.length;
     const { hook, editor, page, mine } = await foldingOn('Inside.\n\nxx\n');

@@ -1112,7 +1112,13 @@ export class LiveParticipant {
   #placeCopy(update: Uint8Array, copied: CopyBase, by: IdentityId): void {
     this.#heardBefore(by);
     this.document.apply(update, COPY_ORIGIN);
-    if (this.#keyed() && this.#accessDoubt() === null) this.#putBackSince(update, copied);
+    if (!this.#keyed() || this.#accessDoubt() !== null) return;
+    try {
+      this.#putBackSince(update, copied);
+    } catch {
+      // As an observer that throws as it sees what goes back: what went in
+      // is sent as the person's, and the copy path goes on as without it.
+    }
   }
 
   // What's too many, put back once a copy's `update` is in (`#placeCopy`).
@@ -1170,9 +1176,11 @@ export class LiveParticipant {
     let misplaced: Misplaced[] = [];
     try {
       // The same change on the same state makes the same items: sent as the
-      // copy made it while the transaction holds nothing else, as an edit a
-      // listener made as it began (Yjs's own `applyUpdate` would make the
-      // transaction another's, and the client ID new).
+      // copy made it while the transaction holds nothing else, such as an
+      // edit a listener made as it began. Otherwise Yjs's own update waits
+      // to be sealed with what joins it, as any edit's does (Yjs's own
+      // `applyUpdate` would make the transaction another's, and the client
+      // ID new).
       const { clock } = made;
       const before = Y.getState(doc.store, this.#clientId);
       misplaced = this.document.edit(() => {
@@ -1195,15 +1203,20 @@ export class LiveParticipant {
 
   // What's put back is the person's own change, sealed alone at once, as
   // Yjs tells of it, before any edit made as one heard of it, which Yjs
-  // tells of after: at most 1,024 UTF-16 units, it fits one message.
+  // tells of after: at most 1,024 UTF-16 units, it fits one message. When
+  // its transaction held another edit too, Yjs's update holds what edits
+  // made as one heard of it wrote by now, so it waits in `#pending`, where
+  // their own updates, told of after, merge with it, as for any edit.
   #ownPutBack(update: Uint8Array): void {
     const made = this.#puttingBack;
-    this.#own(made?.update ?? update);
-    if (!this.#keyed()) return;
+    // Yjs doesn't catch what its listeners throw, and leaves its later
+    // transactions untold of once one does: nothing here throws past it.
+    this.#own(made?.update ?? update, true);
+    if (!made || !this.#keyed()) return;
     try {
-      this.#sealPending(false, made?.clock);
+      this.#sealPending(false, made.clock);
     } catch {
-      // Yjs doesn't catch what its listeners throw; one not sealed waits.
+      // One not sealed waits.
     }
   }
 
@@ -4908,12 +4921,13 @@ export class LiveParticipant {
 
   // ---- Sending ----
 
-  #own(update: Uint8Array): void {
+  // `apart`: each status listener in a `try` of its own (`#ownPutBack`).
+  #own(update: Uint8Array, apart = false): void {
     if (this.#stopSending) return;
     this.#pending.push(update);
     // Yjs tells of the update after the transaction's other listeners: what
     // shows as saved is worked out again now it is pending.
-    this.#update();
+    this.#update(undefined, apart);
     try {
       const decoded = decodeUpdate(update);
       for (const [client, ranges] of decoded.deletes) {
@@ -5202,9 +5216,18 @@ export class LiveParticipant {
     };
   }
 
-  #update(state: ParticipantState = this.#status.state): void {
+  #update(state: ParticipantState = this.#status.state, apart = false): void {
     this.#status = this.#computeStatus(state);
-    for (const listener of this.#listeners) listener();
+    for (const listener of this.#listeners) {
+      if (!apart) listener();
+      else {
+        try {
+          listener();
+        } catch {
+          // A listener's failure is its own.
+        }
+      }
+    }
   }
 }
 
