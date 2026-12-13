@@ -236,6 +236,19 @@ describe('the source surface', () => {
       expect(m.handle.read()).toBe('My Meeting, notes I want to keep.');
     });
 
+    it('replace it as an edit undone apart from what is typed straight after', () => {
+      const m = mount(LINE);
+      act(() => m.view.dispatch({ selection: { anchor: 0, head: 7 } }));
+      paste(m);
+      act(() => void m.uploads[0]?.place('![photo.png](attachment:a)'));
+      act(() => m.view.dispatch(m.view.state.replaceSelection('x')));
+      expect(m.handle.read()).toBe('![photo.png](attachment:a)x notes I want to keep.');
+      act(() => void undo(m.view));
+      expect(m.handle.read()).toBe('![photo.png](attachment:a) notes I want to keep.');
+      act(() => void undo(m.view));
+      expect(m.handle.read()).toBe(LINE);
+    });
+
     it('leave it, with the files before it, once someone changed it', () => {
       const m = mount(LINE);
       act(() => m.view.dispatch({ selection: { anchor: 0, head: 7 } }));

@@ -67,8 +67,9 @@ export function fileDrops(onFiles: () => EditorSurfaceProps['onFiles']) {
         changes: { from, to: still ? to : from, insert },
         ...(waiting ? { selection: { anchor: from + insert.length } } : {}),
         userEvent: 'input.paste',
-        // One step to undo, of its own: what was selected comes back with it.
-        annotations: isolateHistory.of('before'),
+        // One step to undo, of its own, apart from what's typed before
+        // and after: what was selected comes back with it.
+        annotations: isolateHistory.of('full'),
       });
       return true;
     });

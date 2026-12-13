@@ -4,6 +4,7 @@ import { joinBackward } from '@milkdown/kit/prose/commands';
 import { undo } from '@milkdown/kit/prose/history';
 import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
 import { AllSelection, TextSelection } from '@milkdown/kit/prose/state';
+import { CellSelection } from '@milkdown/kit/prose/tables';
 import type { EditorView } from '@milkdown/kit/prose/view';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -823,6 +824,86 @@ describe('the visual surface', () => {
         act(() => void m.uploads[0]?.place(LINK));
         await type('x');
         expect(m.handle.read()).toBe(`${LINK}x notes I want to keep.\n`);
+        // What's typed straight after is undone alone.
+        const view = viewOf(m.dom);
+        act(() => void undo(view.state, view.dispatch));
+        expect(m.handle.read()).toBe(`${LINK} notes I want to keep.\n`);
+      });
+
+      it('puts it after the files though another typed just after it meanwhile', async () => {
+        const m = await mount(LINE);
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        // Another's comma, which the selection takes in as the editor maps it.
+        const view = viewOf(m.dom);
+        const end = view.state.selection.to;
+        act(() =>
+          view.dispatch(
+            view.state.tr.insert(end, view.state.schema.text(',')).setMeta('addToHistory', false),
+          ),
+        );
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
+        expect(m.handle.read()).toBe(`${LINK}x, notes I want to keep.\n`);
+      });
+
+      describe('of table cells', () => {
+        const TABLE = '| Day | Task |\n| --- | --- |\n| Mon | Sow |\n';
+
+        /** Select the cells `a` to `b`, by their text, as a drag across them does. */
+        const cells = (m: Mounted, a: string, b: string) => {
+          const view = viewOf(m.dom);
+          const cell = (text: string) => {
+            let found = -1;
+            view.state.doc.descendants((node, pos) => {
+              if (
+                found < 0 &&
+                node.type.spec.tableRole?.includes('cell') &&
+                node.textContent === text
+              )
+                found = pos;
+            });
+            if (found < 0) throw new Error(`No cell ${text}`);
+            return found;
+          };
+          const { doc, tr } = view.state;
+          act(() => view.dispatch(tr.setSelection(CellSelection.create(doc, cell(a), cell(b)))));
+          expect(view.state.selection).toBeInstanceOf(CellSelection);
+        };
+
+        it('leaves them as they were when none is added, and empties them once placed', async () => {
+          const m = await mount(TABLE);
+          m.dom.focus();
+          const was = m.handle.read();
+          cells(m, 'Mon', 'Sow');
+          paste(m, {}, [bed()]);
+          expect(m.uploads).toHaveLength(1);
+          await act(async () => {});
+          expect(m.handle.read()).toBe(was);
+          act(() => void m.uploads[0]?.place(LINK));
+          const now = m.handle.read();
+          expect(now).toContain(LINK);
+          expect(now).not.toContain('Mon');
+          expect(now).not.toContain('Sow');
+        });
+
+        it('leaves them all once another changed any of them', async () => {
+          const m = await mount(TABLE);
+          m.dom.focus();
+          cells(m, 'Mon', 'Sow');
+          paste(m, {}, [bed()]);
+          // The second cell, past the first range the selection starts with.
+          const edited = m.handle.read().replace('Sow', 'Reap');
+          await act(async () => {
+            expect(await m.handle.take?.(edited)).toBe(true);
+          });
+          act(() => void m.uploads[0]?.place(LINK));
+          const now = m.handle.read();
+          expect(now).toContain(LINK);
+          expect(now).toContain('Mon');
+          expect(now).toContain('Reap');
+        });
       });
 
       it('still replaces it after edits beside it and elsewhere', async () => {

@@ -159,32 +159,46 @@ function dropIn(tr: Transaction, at: number, slice: Slice): Transaction {
 /**
  * Where files upload to: in place of what's between `from` and `to`, or,
  * with nothing between, at `from`. Text typed at either end stays outside,
- * and text typed at an empty one goes after the files. A selection other
- * than of text, of a node or table cells, is kept as its `bookmark`.
+ * and text typed at an empty one goes after the files. A selection's
+ * `bookmark` is kept too, mapped as the editor maps the selection, which
+ * says whether the person has left it, and, for a selection other than of
+ * text (`text`), a node or table cells, what it is.
  */
-type Held = { from: number; to: number; bookmark?: SelectionBookmark | undefined };
+type Held = { from: number; to: number; bookmark?: SelectionBookmark | undefined; text: boolean };
 
-function mapHeld({ from, to, bookmark }: Held, tr: Transaction): Held {
-  const kept = bookmark?.map(tr.mapping);
+function mapHeld(held: Held, tr: Transaction): Held {
+  const bookmark = held.bookmark?.map(tr.mapping);
+  const { from, to, text } = held;
   if (from === to) {
     const at = tr.mapping.map(from, -1);
-    return { from: at, to: at, bookmark: kept };
+    return { from: at, to: at, bookmark, text };
   }
   const [start, end] = [tr.mapping.map(from, 1), tr.mapping.map(to, -1)];
   // Replaced over both ends at once, it's where the replacement starts.
   return start <= end
-    ? { from: start, to: end, bookmark: kept }
-    : { from: end, to: end, bookmark: kept };
+    ? { from: start, to: end, bookmark, text }
+    : { from: end, to: end, bookmark, text };
+}
+
+/** All that `selection` covers, from its first range's start to its last's end, as table cells span. */
+function spanOf(selection: Selection): { from: number; to: number } {
+  const { ranges } = selection;
+  return {
+    from: Math.min(...ranges.map((range) => range.$from.pos)),
+    to: Math.max(...ranges.map((range) => range.$to.pos)),
+  };
 }
 
 /**
- * The selection `range` was made of, again in `doc`: as text, or as the
- * selection it was (`bookmark`) if that's still over the same range.
+ * The selection `held` was made of, again in `doc`: as text, or as the
+ * selection it was (`bookmark`) if that still spans the same.
  */
-function reselect(doc: Node, range: Held): Selection | null {
-  if (!range.bookmark) return TextSelection.create(doc, range.from, range.to);
-  const again = range.bookmark.resolve(doc);
-  return again.from === range.from && again.to === range.to ? again : null;
+function reselect(doc: Node, held: Held): Selection | null {
+  if (held.text) return TextSelection.create(doc, held.from, held.to);
+  const again = held.bookmark?.resolve(doc);
+  if (!again) return null;
+  const span = spanOf(again);
+  return span.from === held.from && span.to === held.to ? again : null;
 }
 
 /** Upload `files` and put them in at the cursor, in place of any selection, as pasted ones go. */
@@ -241,14 +255,19 @@ export const pasting = (
 
     // Files uploaded at `from`, or in place of `over`, a selection, once
     // they're placed: what it held goes then, and only if it's still there
-    // as it was. Changed meanwhile, by the person or by someone else in a
-    // live session, it stays, and the files go in at its start; refused,
-    // nothing goes in, and nothing goes.
+    // as it was, all of it, every cell of a table's. Changed meanwhile, by
+    // the person or by someone else in a live session, it stays, and the
+    // files go in at its start; refused, nothing goes in, and nothing goes.
     const upload = (view: EditorView, files: File[], from: number, over?: Selection) => {
       const { doc } = view.state;
-      const selected = over ? doc.slice(over.from, over.to) : null;
-      const bookmark = over && !(over instanceof TextSelection) ? over.getBookmark() : undefined;
-      const spot = new WeakMap<Node, Held>([[doc, { from, to: over?.to ?? from, bookmark }]]);
+      const span = over ? spanOf(over) : { from, to: from };
+      const selected = over ? doc.slice(span.from, span.to) : null;
+      const kept: Held = {
+        ...span,
+        bookmark: over?.getBookmark(),
+        text: over instanceof TextSelection,
+      };
+      const spot = new WeakMap<Node, Held>([[doc, kept]]);
       held.add(spot);
       onFiles()(files, (markdown) => {
         held.delete(spot);
@@ -265,11 +284,14 @@ export const pasting = (
             : null;
         // The person still where the files go, or on what they replace,
         // goes after them, as after any paste; anywhere else, they stay.
+        // A selection only moved by edits beside it, as one typed by
+        // someone else just after it, the person hasn't left.
         const { selection } = state;
-        const waiting =
-          (still !== null || range.from === range.to) &&
-          selection.from === range.from &&
-          selection.to === range.to;
+        const on = spanOf(selection);
+        const left = !range.bookmark?.resolve(state.doc).eq(selection);
+        const waiting = still
+          ? !left || (on.from === range.from && on.to === range.to)
+          : range.from === range.to && on.from === range.from && on.to === range.to;
         // One step to undo, of its own: what was selected comes back with it.
         const tr = closeHistory(state.tr);
         let at = range.from;
@@ -282,6 +304,8 @@ export const pasting = (
           waiting ? TextSelection.near(tr.doc.resolve(after)) : selection.map(tr.doc, tr.mapping),
         );
         view.dispatch(tr.scrollIntoView());
+        // And what's typed next is a step of its own too.
+        view.dispatch(closeHistory(view.state.tr));
         return true;
       });
     };
@@ -389,6 +413,15 @@ export const pasting = (
             dropped = event;
             return false;
           },
+          // Files pasted, before any plugin's `handlePaste`: the table
+          // plugin's would empty the cells selected first.
+          paste: (view, event) => {
+            const files = pastedFiles(event.clipboardData);
+            if (!view.editable || files.length === 0) return false;
+            event.preventDefault();
+            uploadHere(view, files);
+            return true;
+          },
         },
         // Not a move within the page, whose links and footnotes are its own.
         transformPasted: (slice, view) => {
@@ -398,11 +431,6 @@ export const pasting = (
         },
         handlePaste(view, event, slice) {
           const data = event.clipboardData;
-          const files = pastedFiles(data);
-          if (files.length > 0) {
-            uploadHere(view, files);
-            return true;
-          }
           const text = data?.getData('text/plain') ?? '';
           const html = data?.getData('text/html') ?? '';
           const markdown = !view.state.selection.$from.parent.type.spec.code && text;
