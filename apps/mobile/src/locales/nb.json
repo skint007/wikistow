@@ -160,6 +160,9 @@
     "every": "Alle sider",
     "opened": "Sider jeg åpner",
     "everyState": "Alle sider du kan åpne",
-    "openedState": "Bare sidene du åpner her"
+    "openedState": "Bare sidene du åpner her",
+    "progress": "Beholder sider for frakoblet bruk: {{done}} av {{total}}",
+    "pagesCount": "Sider: {{count}}",
+    "notChanged": "Kunne ikke endre denne innstillingen. Prøv igjen."
   }
 }

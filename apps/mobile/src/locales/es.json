@@ -160,6 +160,9 @@
     "every": "Todas las páginas",
     "opened": "Las páginas que abro",
     "everyState": "Todas las páginas que puedes abrir",
-    "openedState": "Solo las páginas que abres aquí"
+    "openedState": "Solo las páginas que abres aquí",
+    "progress": "Guardando páginas sin conexión: {{done}} de {{total}}",
+    "pagesCount": "Páginas: {{count}}",
+    "notChanged": "No se pudo cambiar este ajuste. Inténtalo de nuevo."
   }
 }

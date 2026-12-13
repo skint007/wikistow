@@ -160,6 +160,9 @@
     "every": "모든 페이지",
     "opened": "내가 연 페이지",
     "everyState": "열 수 있는 모든 페이지",
-    "openedState": "여기서 연 페이지만"
+    "openedState": "여기서 연 페이지만",
+    "progress": "오프라인용으로 페이지 보관 중: {{total}}개 중 {{done}}개",
+    "pagesCount": "페이지: {{count}}",
+    "notChanged": "이 설정을 변경하지 못했습니다. 다시 시도하세요."
   }
 }

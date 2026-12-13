@@ -160,6 +160,9 @@
     "every": "Jede Seite",
     "opened": "Seiten, die ich öffne",
     "everyState": "Jede Seite, die du öffnen kannst",
-    "openedState": "Nur die Seiten, die du hier öffnest"
+    "openedState": "Nur die Seiten, die du hier öffnest",
+    "progress": "Seiten werden für offline behalten: {{done}} von {{total}}",
+    "pagesCount": "Seiten: {{count}}",
+    "notChanged": "Die Einstellung konnte nicht geändert werden. Versuche es erneut."
   }
 }

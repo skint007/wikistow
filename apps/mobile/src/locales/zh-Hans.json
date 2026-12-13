@@ -160,6 +160,9 @@
     "every": "所有页面",
     "opened": "我打开的页面",
     "everyState": "你能打开的所有页面",
-    "openedState": "仅你在这里打开的页面"
+    "openedState": "仅你在这里打开的页面",
+    "progress": "正在离线保留页面：{{done}} / {{total}}",
+    "pagesCount": "页面：{{count}}",
+    "notChanged": "无法更改此设置。请重试。"
   }
 }

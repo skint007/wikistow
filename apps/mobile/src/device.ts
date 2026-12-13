@@ -170,8 +170,14 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     keptSpaceList: keptOperations.keptSpaceList,
     keptTree: keptOperations.keptTree,
     NotKept: keptOperations.NotKept,
-    keep: async (ctx, spaces, scope, opened) => {
-      await keptOperations.keep(ctx, { scope, spaces, opened, source: listedSource(ctx) });
+    keep: async (ctx, spaces, scope, opened, onProgress) => {
+      await keptOperations.keep(ctx, {
+        scope,
+        spaces,
+        opened,
+        source: listedSource(ctx),
+        ...(onProgress && { onProgress }),
+      });
       const kept = ctx.keptContent;
       if (spaces === 'all' || !kept || kept.closed) return;
       // A space shared, unshared or renamed names only itself in the tree's
@@ -186,6 +192,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
           spaces: 'all',
           opened,
           source: listedSource(ctx),
+          ...(onProgress && { onProgress }),
         });
       }
       await kept.store.exclusive(async () => {

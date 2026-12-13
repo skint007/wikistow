@@ -160,6 +160,9 @@
     "every": "Todas as páginas",
     "opened": "Páginas que eu abro",
     "everyState": "Todas as páginas que você pode abrir",
-    "openedState": "Só as páginas que você abre aqui"
+    "openedState": "Só as páginas que você abre aqui",
+    "progress": "Mantendo páginas para uso offline: {{done}} de {{total}}",
+    "pagesCount": "Páginas: {{count}}",
+    "notChanged": "Não foi possível alterar esta configuração. Tente de novo."
   }
 }

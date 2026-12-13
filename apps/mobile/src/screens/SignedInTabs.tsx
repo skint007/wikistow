@@ -289,36 +289,45 @@ export function SignedInTabs({
   // and the pages opened in this session, which `opened` keeps.
   const [every, setEvery] = useState(true);
   const scope = useRef<'every' | 'opened'>('every');
-  const openedHere = useRef<{ spaceId: SpaceId; pageId: PageId }[]>([]);
-  useEffect(() => {
-    let gone = false;
-    void keepChoice.read().then(
-      (value) => {
-        if (gone) return;
-        const all = value !== '0';
-        scope.current = all ? 'every' : 'opened';
-        setEvery(all);
-      },
-      () => {},
-    );
-    return () => {
-      gone = true;
-    };
-  }, []);
+  // Pages opened that the phone doesn't keep yet, for the next pass to
+  // keep (`opened`); one kept already is marked opened at once.
+  const pending = useRef<{ spaceId: SpaceId; pageId: PageId }[]>([]);
+  // The choice read from the phone, which the keeper's first run waits for.
+  const choiceRead = useMemo(
+    () =>
+      keepChoice.read().then(
+        (value) => {
+          const all = value !== '0';
+          scope.current = all ? 'every' : 'opened';
+          setEvery(all);
+        },
+        () => {},
+      ),
+    [],
+  );
+  // How far the keeper is, while it runs, for the card under You.
+  const [progress, setProgress] = useState<{ pages: number; total: number } | null>(null);
   const keeper = useMemo(
     () =>
       makeKeeper(
-        (ctx, spaces) => given.library.keep(ctx, spaces, scope.current, openedHere.current),
+        async (ctx, spaces) => {
+          await choiceRead;
+          const opened = pending.current;
+          await given.library.keep(ctx, spaces, scope.current, opened, setProgress);
+          // Kept, and marked opened by it: not passed again.
+          pending.current = pending.current.filter((page) => !opened.includes(page));
+        },
         () => {
           if (given.connection.get().online) return;
           void queries.cancelQueries().then(() => queries.invalidateQueries());
         },
         // After each pass, not only the run's end: a run of changes keeps passing.
         () => {
+          setProgress(null);
           for (const listener of kept) listener();
         },
       ),
-    [given.library, given.connection, queries, kept],
+    [given.library, given.connection, queries, kept, choiceRead],
   );
   // The tab keeps a space at once when access to it changed under it.
   const pages = useMemo<PagesTools>(
@@ -329,14 +338,23 @@ export function SignedInTabs({
         kept.add(listener);
         return () => void kept.delete(listener);
       },
+      // As the web's: a page kept already is marked opened, kept so,
+      // whatever the choice, across sessions; one not kept is kept by the
+      // next pass (`opened`).
       pageOpened: (page) => {
-        const known = openedHere.current.some(
-          (each) => each.spaceId === page.spaceId && each.pageId === page.pageId,
-        );
-        if (known) return;
-        openedHere.current = [...openedHere.current, page];
-        // Every page is kept already; only opened ones are kept for this.
-        if (scope.current === 'opened') keeper.changed(given.ctx, [page.spaceId]);
+        const kept = given.ctx.keptContent;
+        const before = kept?.page(page.spaceId, page.pageId);
+        if (!kept || before?.opened) return;
+        void (before ? kept.markOpened(page) : Promise.resolve(false))
+          .then((marked) => {
+            if (marked) return;
+            const known = pending.current.some(
+              (each) => each.spaceId === page.spaceId && each.pageId === page.pageId,
+            );
+            if (!known) pending.current = [...pending.current, page];
+            keeper.changed(given.ctx, [page.spaceId]);
+          })
+          .catch(() => {});
       },
     }),
     [given, keeper, kept],
@@ -412,7 +430,12 @@ export function SignedInTabs({
             {() => (
               <ScrollView testID="you" contentContainerStyle={styles.you}>
                 <WaitingChanges tools={pages} />
-                <KeepForOffline tools={pages} every={every} choose={chooseKeep} />
+                <KeepForOffline
+                  tools={pages}
+                  every={every}
+                  choose={chooseKeep}
+                  progress={progress}
+                />
                 {you}
               </ScrollView>
             )}

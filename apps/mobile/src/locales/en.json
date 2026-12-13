@@ -160,6 +160,9 @@
     "every": "Every page",
     "opened": "Pages I open",
     "everyState": "Every page you can open",
-    "openedState": "Only the pages you open here"
+    "openedState": "Only the pages you open here",
+    "progress": "Keeping pages for offline: {{done}} of {{total}}",
+    "pagesCount": "Pages: {{count}}",
+    "notChanged": "Couldn’t change this setting. Try again."
   }
 }

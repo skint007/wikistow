@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { version } from '../../package.json';
 import { sizeText } from '../pages';
 import { colors, space } from '../theme';
+import { filled } from '../words';
 import { Button } from './parts';
 import type { PagesTools } from './PagesTab';
 
@@ -17,21 +18,24 @@ export function KeepForOffline({
   tools,
   every,
   choose,
+  progress,
 }: {
   tools: PagesTools;
   every: boolean;
   choose: (every: boolean) => Promise<void>;
+  /** How far the keeper is while it runs. */
+  progress: { pages: number; total: number } | null;
 }) {
   const { ctx, words } = tools;
-  const [size, setSize] = useState<number | null>(null);
+  const [usage, setUsage] = useState<{ pages: number; bytes: number } | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let gone = false;
     const measure = () =>
       void ctx.keptContent
         ?.usage()
-        .then((usage) => {
-          if (!gone) setSize(usage.bytes);
+        .then((now) => {
+          if (!gone) setUsage(now);
         })
         .catch(() => {});
     measure();
@@ -45,15 +49,25 @@ export function KeepForOffline({
     if (all === every || busy) return;
     setBusy(true);
     void choose(all)
-      .catch(() => {})
+      .catch(() => Alert.alert(words.keep.notChanged))
       .finally(() => setBusy(false));
   };
   const state = every ? words.keep.everyState : words.keep.openedState;
+  const kept = usage
+    ? ` · ${filled(words.keep.pagesCount, { count: usage.pages.toLocaleString() })} · ${sizeText(usage.bytes)}`
+    : '';
   return (
     <>
       <View style={styles.card} testID="keep-for-offline">
         <Text style={styles.label}>{words.keep.name}</Text>
-        <Text style={styles.detail}>{size === null ? state : `${state} · ${sizeText(size)}`}</Text>
+        <Text style={styles.detail}>
+          {progress
+            ? filled(words.keep.progress, {
+                done: progress.pages.toLocaleString(),
+                total: progress.total.toLocaleString(),
+              })
+            : `${state}${kept}`}
+        </Text>
         <View style={styles.choices}>
           <Button
             testID="keep-every"

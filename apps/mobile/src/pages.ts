@@ -50,6 +50,8 @@ export interface PagesLibrary {
     /** Every page, or those opened on this phone (`opened` now, and those marked before). */
     scope: keptOperations.KeepScope,
     opened: readonly { spaceId: SpaceId; pageId: PageId }[],
+    /** How far it got, as the keeper keeps pages. */
+    onProgress?: (progress: keptOperations.KeepProgress) => void,
   ): Promise<void>;
   watchTreeChanges: typeof watchTreeChanges;
   /** What a page's screen reads it with (`reader.ts`). */
