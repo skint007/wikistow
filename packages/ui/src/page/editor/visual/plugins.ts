@@ -220,6 +220,10 @@ export function mapFromOutside(selection: Selection, tr: Transaction): Selection
     : TextSelection.between($to, $from);
 }
 
+/** `selection` through `tr`, as the editor maps the person's: from outside, by `mapFromOutside`. */
+const mapSelection = (selection: Selection, tr: Transaction) =>
+  tr.getMeta(EXTERNAL) ? mapFromOutside(selection, tr) : selection.map(tr.doc, tr.mapping);
+
 function mapHeld(held: Held, tr: Transaction): Held {
   let { ranges, touched } = held;
   for (const map of tr.mapping.maps) {
@@ -230,9 +234,7 @@ function mapHeld(held: Held, tr: Transaction): Held {
     ranges,
     touched,
     // As the editor maps the person's selection, to tell if they left it.
-    mine:
-      held.mine &&
-      (tr.getMeta(EXTERNAL) ? mapFromOutside(held.mine, tr) : held.mine.map(tr.doc, tr.mapping)),
+    mine: held.mine && mapSelection(held.mine, tr),
     bookmark: held.bookmark?.map(tr.mapping),
     text: held.text,
   };
@@ -301,7 +303,7 @@ export const pasting = (
     // in (`mapKept`).
     const spots = new Set<WeakMap<Node, number>>();
     const held = new Set<WeakMap<Node, Held>>();
-    const selections = new Set<WeakMap<Node, SelectionBookmark>>();
+    const selections = new Set<WeakMap<Node, Selection>>();
     let destroyed = false;
     // The last drop: ProseMirror takes in what it brings before it decides
     // whether it's a move, which `copies` then says as it will.
@@ -432,14 +434,14 @@ export const pasting = (
     // pasted once it's checked (`keptChecked`): as Markdown if it can be,
     // else as `html` would be, or as its text.
     const checkedPaste = (view: EditorView, text: string, html: string, whole = false) => {
-      const held = new WeakMap([[view.state.doc, view.state.selection.getBookmark()]]);
+      const held = new WeakMap<Node, Selection>([[view.state.doc, view.state.selection]]);
       selections.add(held);
       void keptChecked(text).then((kept) => {
         selections.delete(held);
         const { doc, tr } = view.state;
-        const bookmark = held.get(doc);
-        if (destroyed || !view.dom.isConnected || !bookmark) return;
-        view.dispatch(tr.setSelection(bookmark.resolve(doc)));
+        const selection = held.get(doc);
+        if (destroyed || !view.dom.isConnected || !selection) return;
+        view.dispatch(tr.setSelection(selection));
         const pasted = markdownPaste(view, text, kept, undefined, whole);
         if (pasted) view.dispatch(pasted.scrollIntoView());
         else if (html) view.pasteHTML(html);
@@ -470,7 +472,7 @@ export const pasting = (
         apply(tr) {
           mapKept(spots, tr, (at) => tr.mapping.map(at, -1));
           mapKept(held, tr, (range) => mapHeld(range, tr));
-          mapKept(selections, tr, (bookmark) => bookmark.map(tr.mapping));
+          mapKept(selections, tr, (selection) => mapSelection(selection, tr));
           return null;
         },
       },

@@ -1,4 +1,4 @@
-import { Fragment, Mark, Slice, type Node } from '@milkdown/kit/prose/model';
+import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
 import type { Transaction } from '@milkdown/kit/prose/state';
 import { Transform } from '@milkdown/kit/prose/transform';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
@@ -380,13 +380,11 @@ function partsOf(
   pairs: [Range, Range][],
   budget: Budget,
 ): boolean {
-  if ((aEnd - a) * (bEnd - b) > budget.pairs) return false;
-  const marks: Mark[][] = [];
-  const leaves: Node[] = [];
-  const [ours, theirs] = [
-    unitsOf(mine, a, aEnd, marks, leaves),
-    unitsOf(read, b, bEnd, marks, leaves),
-  ];
+  // No run fits, or comparing them costs more than is left (`sharedRun`).
+  const [n, m] = [aEnd - a, bEnd - b];
+  if (n < RUN_MIN || m < RUN_MIN || 2 * n * m > budget.pairs) return false;
+  const known = new Map<string, number>();
+  const [ours, theirs] = [unitsOf(mine, a, aEnd, known), unitsOf(read, b, bEnd, known)];
   if (!ours || !theirs) return false;
   const split = (i: number, endI: number, j: number, endJ: number) => {
     const run = sharedRun(ours, theirs, [i, endI], [j, endJ], budget);
@@ -408,33 +406,33 @@ function partsOf(
 
 /**
  * `node`'s inline content from `from` to `to`, one number a place: a
- * character with its marks (by `marks`), or an inline leaf, as an image or
- * line break (by `leaves`), the same for those the same. Null if it holds
- * an inline node with content.
+ * character with its marks, or an inline leaf, as an image or line break,
+ * the same for those the same, each mark set and leaf numbered as `known`
+ * has it, by what it writes as JSON. Null if it holds an inline node with
+ * content.
  */
 function unitsOf(
   node: Node,
   from: number,
   to: number,
-  marks: Mark[][],
-  leaves: Node[],
+  known: Map<string, number>,
 ): number[] | null {
   const units: number[] = [];
   let flat = true;
-  const idOf = <T>(known: T[], item: T, same: (x: T) => boolean) => {
-    const found = known.findIndex(same);
-    if (found >= 0) return found;
-    known.push(item);
-    return known.length - 1;
+  const idOf = (key: string) => {
+    const found = known.get(key);
+    if (found !== undefined) return found;
+    known.set(key, known.size);
+    return known.size - 1;
   };
   node.nodesBetween(from, to, (child, pos) => {
     if (!flat || !child.isInline) return flat;
     if (child.isText) {
-      const set = idOf(marks, [...child.marks], (known) => Mark.sameSet(known, child.marks));
+      const set = idOf(`marks:${JSON.stringify(child.marks.map((mark) => mark.toJSON()))}`);
       const text = child.text ?? '';
       for (let p = Math.max(from, pos); p < Math.min(to, pos + child.nodeSize); p++)
         units.push(set * UNIT + text.charCodeAt(p - pos));
-    } else if (child.isLeaf) units.push(-1 - idOf(leaves, child, (known) => known.eq(child)));
+    } else if (child.isLeaf) units.push(-1 - idOf(`leaf:${JSON.stringify(child.toJSON())}`));
     else flat = false;
     return false;
   });
@@ -475,7 +473,9 @@ function sharedRun(
       const run = ours[x] === theirs[j + y] ? (before[y] ?? 0) + 1 : 0;
       row[y + 1] = run;
       if (run > length) [length, ends] = [run, []];
-      if (run === length && run > 0 && ends.length < RUNS_TRIED) ends.push([x + 1, j + y + 1]);
+      // One a place in `ours`: those it pairs with in `theirs` are the same run.
+      if (run === length && run > 0 && ends.length < RUNS_TRIED && ends.at(-1)?.[0] !== x + 1)
+        ends.push([x + 1, j + y + 1]);
     }
     [before, row] = [row, before];
   }
@@ -500,7 +500,8 @@ function sharedRun(
   return null;
 }
 
-// Of runs the longest both have, as many as are tried to find one found once in each.
+// Of the places in `ours` the longest runs both have end, as many as are
+// tried to find one found once in each.
 const RUNS_TRIED = 16;
 
 // Past this many edits, one is made where it can be (`within`): applying

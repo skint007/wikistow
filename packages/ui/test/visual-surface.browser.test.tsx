@@ -759,6 +759,26 @@ describe('the visual surface', () => {
       expect(m.unfaithful).toEqual([]);
     });
 
+    it('puts long text pasted over a selection in its place, not over text another put at its end (#1056)', async () => {
+      const m = await mount('An early Meeting\n');
+      m.dom.focus();
+      const view = viewOf(m.dom);
+      let at = -1;
+      view.state.doc.descendants((node, pos) => {
+        if (at < 0 && node.isText) at = pos + (node.text ?? '').indexOf('Meeting');
+      });
+      act(() =>
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at, at + 7))),
+      );
+      // Checked in the worker first, it goes in later.
+      const long = 'x'.repeat(1_100);
+      paste(m, { 'text/plain': long });
+      await act(async () => {
+        expect(await m.handle.take?.('An urgent Meeting today.\n')).toBe(true);
+      });
+      await expect.poll(() => m.handle.read()).toBe(`An urgent ${long} today.\n`);
+    });
+
     it('attaches files, and puts their Markdown where they landed', async () => {
       const m = await mount('Before\n');
       await typeAtEnd(m, '');
@@ -1026,6 +1046,20 @@ describe('the visual surface', () => {
         expect(state.doc.textBetween(state.selection.from, state.selection.to)).toBe('Meeting');
         await type('Notes');
         expect(m.handle.read()).toBe('An urgent Notes today.\n');
+      });
+
+      it('puts the cursor after the files though another changed the selection and its end (#1056)', async () => {
+        const m = await mount('An early Meeting\n');
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          expect(await m.handle.take?.('An urgent MeetXing today.\n')).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        await type('x');
+        // Changed inside, it stays, and the files go before it.
+        expect(m.handle.read()).toBe(`An urgent ${LINK}xMeetXing today.\n`);
       });
 
       it('leaves the cursor where the person types after deleting it', async () => {

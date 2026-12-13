@@ -795,6 +795,10 @@ describe('the edits that show other text (`replacement`)', () => {
     // A run as long as one in it twice, found once itself.
     const { doc, next } = await reading('A | red | B | red | C | May | D\n');
     expectKept(doc, next('E | red | F | red | G | May | H\n'), 'tie', ' | May | ');
+    // However often the other is in both.
+    const many = await reading('A | red | B | red | C | red | D | red | E | May | F\n');
+    const changed = 'G | red | H | red | I | red | J | red | K | May | L\n';
+    expectKept(many.doc, many.next(changed), 'ties', ' | May | ');
   });
 
   it('keeps two links read apart from text kept in one (#1056)', async () => {
@@ -813,18 +817,44 @@ describe('the edits that show other text (`replacement`)', () => {
     expect(ids.size).toBe(2);
   });
 
-  it('splits changes in many long paragraphs in good time (#1056)', async () => {
+  it('splits changes in many paragraphs only as far as its budget goes (#1056)', async () => {
     const t = await transformer();
-    // Each paragraph as long as can be compared whole, each number found once in it.
-    const numbers = Array.from({ length: 100 }, (_, i) => String(100 + i));
+    // Each paragraph short enough to be compared, each number found once in it.
+    const numbers = Array.from({ length: 60 }, (_, i) => String(100 + i));
     const page = (sep: string) =>
       Array.from({ length: 80 }, () => `${numbers.join(sep)}.`).join('\n\n') + '\n';
     const [doc, read] = [t.parse(page(', ')), t.parse(page('; '))];
     const started = performance.now();
-    const shown = applied(doc, read).doc;
-    // Split all the way, without a budget, it took a second.
+    const { doc: shown, edits } = applied(doc, read);
+    // Split all the way, without a budget, it took about a second.
     expect(performance.now() - started).toBeLessThan(250);
     expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+    // Some split, the rest one each.
+    expect(edits.length).toBeGreaterThan(80);
+    expect(edits.length).toBeLessThan(200);
+  });
+
+  it('makes one edit a paragraph where splitting would make too many (#1056)', async () => {
+    const t = await transformer();
+    const page = (a: string, b: string) =>
+      Array.from({ length: 501 }, () => `${a} unchanged ${b}`).join('\n\n') + '\n';
+    const [doc, read] = [t.parse(page('A', 'B')), t.parse(page('C', 'D'))];
+    const { doc: shown, edits } = applied(doc, read);
+    expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+    // Two each would be 1,002: one each, not one over them all.
+    expect(edits).toHaveLength(501);
+  });
+
+  it('compares nothing for text only put in (#1056)', async () => {
+    const t = await transformer();
+    const images = Array.from({ length: 4_000 }, (_, i) => `![](attachment:i${i})`).join('');
+    const [doc, read] = [t.parse('Start end.\n'), t.parse(`Start ${images} end.\n`)];
+    const started = performance.now();
+    const { doc: shown, edits } = applied(doc, read);
+    // Each image compared with every other, it took most of a second.
+    expect(performance.now() - started).toBeLessThan(250);
+    expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+    expect(edits).toHaveLength(1);
   });
 
   function expectKept(doc: Node, read: Node, text: string, kept: string) {
