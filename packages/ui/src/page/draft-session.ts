@@ -1027,13 +1027,15 @@ export class DraftSession {
   /**
    * Upload `files` as attachments of the page, then `place` their links in
    * the text: by default, or if `place` can't, after everything else, each
-   * its own paragraph.
+   * its own paragraph. Settles once that's over, never failing, whether
+   * they went in or not: refused, as `uploadError` says, or dropped because
+   * the draft left the screen or the vault locked meanwhile.
    */
-  attach(files: readonly File[], place?: (links: string[]) => boolean) {
-    if (files.length === 0) return;
+  attach(files: readonly File[], place?: (links: string[]) => boolean): Promise<void> {
+    if (files.length === 0) return Promise.resolve();
     this.#attaching += 1;
     this.#set({ uploading: true, uploadError: null });
-    this.track(
+    return this.track(
       this.#addFiles(files, (links) => {
         if (!place?.(links)) this.#append(links);
       }).finally(() => {
@@ -1055,12 +1057,16 @@ export class DraftSession {
     checkPayloadSize(withoutLinkTable(next));
   }
 
-  /** Count `work` as an upload in progress, which saves and leaving wait for: a banner image, say. */
-  track(work: Promise<unknown>) {
+  /**
+   * Count `work` as an upload in progress, which saves and leaving wait for:
+   * a banner image, say. Settles, never failing, once it's no longer counted.
+   */
+  track(work: Promise<unknown>): Promise<void> {
     const upload: Promise<void> = Promise.allSettled([work]).then(() => {
       this.#uploads.delete(upload);
     });
     this.#uploads.add(upload);
+    return upload;
   }
 
   async #addFiles(files: readonly File[], place: (links: string[]) => void) {
@@ -2455,7 +2461,7 @@ export class DraftSession {
       return this.#fromDocument(true);
     }
     // With a file: one change, its text too, saved by this app first (section 5.10, **Files**).
-    this.track(
+    void this.track(
       participant
         .commitOwn({
           texts,

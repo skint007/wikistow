@@ -921,7 +921,7 @@ describe('a draft session in a live session', () => {
   it('adds a file only through its uploader’s own save', async () => {
     const { draft, joins } = session();
     await draft.joinLive();
-    draft.attach([new File(['x'], 'photo.png', { type: 'image/png' })]);
+    void draft.attach([new File(['x'], 'photo.png', { type: 'image/png' })]);
     await draft.flush();
     expect([...(joins[0]?.document.map('attachments').keys() ?? [])]).toEqual(['a-photo_png']);
     expect(joins[0]?.document.text('body').toJSON()).toContain('(attachment:a-photo_png)');
@@ -939,7 +939,7 @@ describe('a draft session in a live session', () => {
       const live = joins[0];
       if (!live) throw new Error('not joined');
       live.stopOnCommit = when;
-      draft.attach([new File(['x'], 'photo.png', { type: 'image/png' })]);
+      void draft.attach([new File(['x'], 'photo.png', { type: 'image/png' })]);
       await draft.flush();
       await pass(10);
       const sent = when === 'sent';

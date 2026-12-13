@@ -34,7 +34,9 @@ import type { LiveSource } from './source/live';
 //   switched editors meanwhile), the session adds the Markdown instead.
 //   Files pasted or uploaded over a selection replace it only when `place`
 //   puts them in, and only if it's still as it was: no file added, `place`
-//   is never called, and the text stays as it was.
+//   is never called, and the text stays as it was. `onFiles` returns a
+//   promise that settles once the upload is over, files placed or not;
+//   the surface then forgets where they were to go.
 //   A paste that has text as well as files is the text, uploading nothing,
 //   unless the text is only the files' names, as the macOS Finder pastes.
 // - A surface reports its last edit before it unmounts.
@@ -102,6 +104,11 @@ export type AttachmentAssist = {
   url(ref: AttachmentRef): Promise<string | null>;
 };
 
+/** Call `done` once `upload`, what `onFiles` returned, is over, if it says when. */
+export function whenUploaded(upload: Promise<unknown> | void, done: () => void) {
+  if (upload instanceof Promise) void upload.then(done, done);
+}
+
 export type EditorSurfaceProps = {
   initial: string;
   onChange: (markdown: string) => void;
@@ -109,7 +116,12 @@ export type EditorSurfaceProps = {
   onEditing?: () => void;
   links: LinkAssist;
   attachments: AttachmentAssist;
-  onFiles: (files: File[], place: (markdown: string) => boolean) => void;
+  /**
+   * Upload `files`, then `place` their Markdown: a promise that settles once
+   * that's over, whether or not anything was placed. Without one, the
+   * surface keeps where they go until `place` is called.
+   */
+  onFiles: (files: File[], place: (markdown: string) => boolean) => Promise<unknown> | void;
   /** The page's line break, its frontmatter's, for text with none of its own yet; LF if not given. */
   lineBreak?: LineBreak;
   /**

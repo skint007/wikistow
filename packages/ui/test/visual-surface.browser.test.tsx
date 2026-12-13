@@ -70,7 +70,8 @@ type Mounted = {
   changes: string[];
   /** Each time it said the person edited: how many edits it had reported then. */
   editing: number[];
-  uploads: { files: File[]; place: (markdown: string) => boolean }[];
+  /** Each upload asked for: its files, and `place`; `over` says it's over, placed or refused. */
+  uploads: { files: File[]; place: (markdown: string) => boolean; over: () => void }[];
   /** What it wrote that doesn't read as it shows. */
   unfaithful: string[];
   unmount: () => void;
@@ -114,7 +115,9 @@ async function mount(
           onEditing={() => editing.push(changes.length)}
           links={links}
           attachments={attachments}
-          onFiles={(files, place) => uploads.push({ files, place })}
+          onFiles={(files, place) =>
+            new Promise<void>((over) => void uploads.push({ files, place, over }))
+          }
           onUnfaithful={(markdown) => unfaithful.push(markdown)}
         />
       </StrictMode>,
@@ -767,6 +770,16 @@ describe('the visual surface', () => {
       await expect.poll(() => m.handle.read()).toBe('Before![bed.png](attachment:a1)x\n');
     });
 
+    it('puts a file pasted in a code block after it, linked (#1055)', async () => {
+      const m = await mount('```\nlet a = 1;\n```\n');
+      await typeAtEnd(m, '');
+      paste(m, {}, [new File(['%PDF'], 'plan.pdf', { type: 'application/pdf' })]);
+      act(() => void m.uploads[0]?.place('[plan.pdf](attachment:a2)'));
+      // The cursor after it, as after any paste.
+      await type('x');
+      expect(m.handle.read()).toBe('```\nlet a = 1;\n```\n\n[plan.pdf](attachment:a2)x\n');
+    });
+
     describe('over a selection (#1037)', () => {
       const LINE = 'Meeting notes I want to keep.\n';
       const bed = () => new File([PNG], 'bed.png', { type: 'image/png' });
@@ -798,6 +811,18 @@ describe('the visual surface', () => {
         expect(m.editing).toEqual([]);
         const { state } = viewOf(m.dom);
         expect(state.doc.textBetween(state.selection.from, state.selection.to)).toBe('Meeting');
+      });
+
+      it('forgets where they go once the upload is over with none added (#1053)', async () => {
+        const m = await mount(LINE);
+        m.dom.focus();
+        select(m, 'Meeting');
+        paste(m, {}, [bed()]);
+        const [upload] = m.uploads;
+        await act(async () => upload?.over());
+        // Nothing goes there now: a place it kept would take these.
+        expect(upload?.place(LINK)).toBe(false);
+        expect(m.handle.read()).toBe(LINE);
       });
 
       it('replaces it once the files are placed, as an edit undone alone', async () => {

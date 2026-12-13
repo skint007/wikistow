@@ -498,7 +498,8 @@ function SamplePage({ workshop, sample }: { workshop: Workshop; sample: Sample }
               setProperty={setOne}
               links={INERT.links()}
               attachments={INERT.attachments()}
-              onFiles={() => {}}
+              // Nothing uploads here: each paste is over at once.
+              onFiles={() => Promise.resolve()}
               page={shown.page}
               toolbar={<Place name="editor.toolbar" shown={shown} />}
             />
