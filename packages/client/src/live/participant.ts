@@ -753,7 +753,6 @@ export class LiveParticipant {
   readonly #me: JoinRef;
   readonly #clientId: number;
   readonly #abort = new AbortController();
-  readonly #listeners = new Set<(status: ParticipantStatus) => void>();
   readonly #changes = new Set<(local: boolean) => void>();
   #status: ParticipantStatus;
 
@@ -1068,19 +1067,26 @@ export class LiveParticipant {
   }
 
   /**
-   * Hear each status in turn, with the status told: one a listener makes
-   * as it hears another, as by stopping or closing, is told once every
-   * listener has heard that one (#1105), while `status()` says the latest.
+   * Hear each status in turn, as it is told, with the status told, while
+   * `status()` says the latest: one a listener makes as it hears another,
+   * as by stopping or closing, too, after that one (#1105).
    */
   subscribe = (listener: (status: ParticipantStatus) => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => void this.#listeners.delete(listener);
+    const subscription = { listener, heard: this.#notices.length };
+    this.#subscriptions.add(subscription);
+    return () => void this.#subscriptions.delete(subscription);
   };
 
-  status = (): ParticipantStatus => (this.#heldNotices ? this.#shown : this.#status);
+  // The statuses told while one is (`#telling` deep), and how many of them
+  // each subscription has heard.
+  readonly #subscriptions = new Set<{
+    listener: (status: ParticipantStatus) => void;
+    heard: number;
+  }>();
+  #notices: ParticipantStatus[] = [];
+  #telling = 0;
 
-  // Each notice a listener's stop or close made while one was told, in turn.
-  #telling: ParticipantStatus[] | null = null;
+  status = (): ParticipantStatus => (this.#heldNotices ? this.#shown : this.#status);
 
   // While a copy goes in (`#placeCopy`), from a stop or close made then
   // until it is in: each status worked out, in turn, told once it is in
@@ -5485,32 +5491,35 @@ export class LiveParticipant {
     this.#tell(this.#status);
   }
 
-  // Tell every status listener of `status`, which they're given. One a
-  // listener makes meanwhile, as it stops or closes, is told next, once
-  // every listener has heard this one (#1105); each to the listeners there
-  // as it is told, so one that subscribes again as it hears it hears it once.
+  // Tell every status listener of `status`, which they're given, at once, as
+  // one a listener makes as it hears another, by stopping or closing, is
+  // too: each in turn, so a listener not yet told of the one it was made on
+  // is told of that first (#1105). A listener subscribed meanwhile hears
+  // only what comes after.
   #tell(status: ParticipantStatus): void {
-    if (this.#telling) return void this.#telling.push(status);
-    const queue: ParticipantStatus[] = [];
-    this.#telling = queue;
+    this.#shown = status;
+    this.#notices.push(status);
+    this.#telling++;
     try {
-      for (let next: ParticipantStatus | undefined = status; next; next = queue.shift()) {
-        this.#shown = next;
-        for (const listener of [...this.#listeners]) {
-          if (!this.#listeners.has(listener)) continue;
+      for (const subscription of [...this.#subscriptions]) {
+        while (this.#subscriptions.has(subscription) && subscription.heard < this.#notices.length) {
+          const next = this.#notices[subscription.heard++]!;
           // Each apart: a failure is the listener's own, and one thrown out of
           // Yjs's `update` event, as `#own` tells of an edit, would leave Yjs
           // short of its cleanup, so it told of no later change and nothing
           // more would be sent (#1078).
           try {
-            listener(next);
+            subscription.listener(next);
           } catch {
             // A listener's failure is its own.
           }
         }
       }
     } finally {
-      this.#telling = null;
+      if (--this.#telling === 0) {
+        this.#notices = [];
+        for (const subscription of this.#subscriptions) subscription.heard = 0;
+      }
     }
   }
 }

@@ -1545,6 +1545,23 @@ describe('a subscriber that closes as it hears the session stop (#1105)', () => 
     expect(heard).toEqual(['stopped', 'left']);
     expect(mine.status().state.kind).toBe('left');
   });
+
+  it('tells every subscriber of a stop made as one hears an edit before the stop returns', async () => {
+    const { owner, page } = await sharedPage(t);
+    const mine = await join(owner, page);
+    // As a draft session acts on a stop at once: what a later subscriber
+    // heard by the time the stop returned.
+    let byThen: string[] | null = null;
+    mine.subscribe((told) => {
+      if (byThen || told.state.kind !== 'live') return;
+      mine.regionIs({ kind: 'owner' });
+      byThen = [...heard];
+    });
+    const heard: string[] = [];
+    mine.subscribe((told) => heard.push(told.state.kind));
+    type(mine, 'One.\n');
+    expect(byThen).toEqual(['live', 'stopped']);
+  });
 });
 
 describe('a save from outside on an older session draft, the stream breaking (#1004)', () => {
