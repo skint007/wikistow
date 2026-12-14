@@ -1489,6 +1489,26 @@ describe('saving a screenshot', () => {
         expect(saved).toMatchObject({ outcome: { ok: false, message: unsure }, unsure: true });
         expect(blind.calls).toEqual([]);
       }
+      // Nor where something else stops it: a change waiting here, or the page changed since.
+      const { whole: shown } = await written();
+      const renamed = { ...shown, title: 'Renamed' };
+      for (const run of [
+        {
+          writer: fakeWriter({ waiting: { head: revisionId, payload: first, kind: 'draft' } })
+            .writer,
+        },
+        {
+          writer: fakeWriter().writer,
+          current: async () => ({
+            head: newId(RevisionId),
+            payload: renamed,
+            region: OWNER_REGION,
+          }),
+        },
+      ]) {
+        const saved = await saveClip(again, deps(run));
+        expect(saved).toMatchObject({ outcome: { ok: false, message: unsure }, unsure: true });
+      }
       // Read, it was in after all: done.
       const landed = fakeWriter();
       const done = await saveClip(

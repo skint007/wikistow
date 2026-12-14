@@ -133,7 +133,10 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
   // in the trash already is made again.
   if (clip.made?.partial) {
     const finished = await finishPartly(clip, clip.made, shot, deps);
-    return finished === 'gone' ? saveClip({ ...clip, made: null }, deps) : finished;
+    if (finished === 'gone') return saveClip({ ...clip, made: null }, deps);
+    // A save of it before may have landed, unanswered: whatever stops this
+    // one can't say it didn't, so nothing short of the page shown done does.
+    return clip.made.unsure && !finished.outcome.ok ? UNSURE() : finished;
   }
   // Made before a reload cut it short: its text is saved, so it's done.
   if (clip.made && !clip.made.making) {
@@ -604,9 +607,6 @@ async function finishPartly(
         stands = await deps.current(page);
       } catch (error) {
         if (isGone(error)) return 'gone';
-        // A save before it may have landed, unanswered: what can't be read
-        // can't say it didn't.
-        if (made.unsure) return UNSURE();
         // Offline, what the server has can't be seen, and its first draft
         // may be the person's changes, sent from here: nothing is guessed.
         return failed('failed', noAnswer(error) ? OFFLINE() : SHOT_FAILED_KEPT());
