@@ -476,6 +476,121 @@ describe('changes made offline', () => {
     expect((await draft(at)).markdown).toBe('no file');
   });
 
+  it('let go of a file try of an offline page whose region isn’t known, recorded before a stop that didn’t finish (#1170)', async () => {
+    const { ctx, store, queue, spaceId, draft } = await device();
+    const pageId = newId(PageId);
+    const revisionId = newId(RevisionId);
+    await pages.createPage(ctx, { spaceId, parentId: null, title: 'Shot', pageId, revisionId });
+    const lost = await queue.newPage({
+      spaceId,
+      parentId: null,
+      payload: newPayload({ title: 'Shot', markdown: '' }),
+      pageId,
+      revisionId,
+    });
+    const at = { spaceId, pageId };
+    const ref = await queue.attach(at, {
+      name: 'shot.png',
+      mediaType: 'text/plain',
+      bytes: utf8('pixels'),
+    });
+    await queue.saveDraft({
+      page: at,
+      basedOn: revisionId,
+      region: null,
+      payload: { ...lost.payload, attachments: [ref] },
+      seen: lost.version,
+    });
+    // Made, then its file's try recorded, and the app ends before it stops.
+    const name = (await store.queue.list())
+      .map((item) => item.name)
+      .find((one) => one.startsWith('e'))!;
+    const write = store.queue.write.bind(store.queue);
+    let writes = 0;
+    store.queue.write = async (at_, bytes) => {
+      if (at_ === name && ++writes === 3) throw new Error('Ended');
+      return write(at_, bytes);
+    };
+    await expect(queue.send(ctx)).rejects.toThrow();
+    store.queue.write = write;
+    const [recorded] = (await queue.entries()) as QueuedPage[];
+    expect(recorded?.sending).not.toBeNull();
+    // Sent again, it stops, its try let go, so with the file taken out the rest goes.
+    expect(await queue.send(ctx)).toBe('sent');
+    const [stopped] = (await queue.entries()) as QueuedPage[];
+    expect(stopped).toMatchObject({ sending: null, failure: { kind: 'refused' } });
+    await queue.saveDraft({
+      page: at,
+      basedOn: stopped!.basedOn!,
+      region: null,
+      payload: { ...stopped!.payload, attachments: [], markdown: 'no file' },
+      seen: stopped!.version,
+    });
+    await queue.retry({ kind: 'page', id: pageId });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await draft(at)).markdown).toBe('no file');
+  });
+
+  it('keep the region a creation sent again is made in, not one an earlier try that never got there was sealed in (#1170)', async () => {
+    const { person, ctx, queue, spaceId, draft } = await device();
+    const folder = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Trips' });
+    const made = await queue.newPage({
+      spaceId,
+      parentId: folder,
+      payload: newPayload({ title: 'Shot', markdown: 'Look at this' }),
+    });
+    const at = { spaceId, pageId: made.id };
+    const ref = await queue.attach(at, {
+      name: 'shot.png',
+      mediaType: 'text/plain',
+      bytes: utf8('pixels'),
+    });
+    await queue.saveDraft({
+      page: at,
+      basedOn: made.newPage!.revisionId,
+      region: null,
+      payload: { ...made.payload, attachments: [ref] },
+      seen: made.version,
+    });
+    // Its creation, sealed where the folder is, gets no answer and never
+    // got there; then the folder is shared, and sent again, it is made in the share.
+    const createPath = pageRoutes.createPage.path.replace(':spaceId', spaceId);
+    const dropping: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) =>
+          init?.method === 'POST' && new URL(url, 'http://app').pathname === createPath
+            ? Promise.reject(new TypeError('Dropped'))
+            : person.browser.fetch(url, init),
+      }),
+    };
+    expect(await queue.send(dropping)).toBe('offline');
+    await sharing.shareFolder(ctx, {
+      preview: await sharing.previewShare(ctx, { spaceId, rootId: folder }),
+      people: [],
+    });
+    // Its file goes where it was made, as it is still there.
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await draft(at)).attachments.map((a) => a.name)).toEqual(['shot.png']);
+  });
+
+  it('make an offline page whose creation’s answer was lost though the region kept for it is damaged (#1170)', async () => {
+    const d = await device();
+    const { ctx, store, queue, losing } = d;
+    const { at, createPath } = await offlinePage(d);
+    expect(await queue.send(losing(createPath))).toBe('offline');
+    const [kept] = (await store.queue.list()).filter((item) => item.name.startsWith('r'));
+    const sealed = (await store.queue.read(kept!.name))!;
+    sealed[sealed.length - 1]! ^= 1;
+    await store.queue.write(kept!.name, sealed);
+    // The page goes all the same: only files would need the region.
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await pages.loadPage(ctx, at.pageId)).heads.draftHead).not.toBeNull();
+  });
+
   it('keep a file added while an offline page’s creation is under way where it was made (#1171)', async () => {
     const d = await device();
     const { person, ctx, queue, draft } = d;

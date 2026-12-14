@@ -29,7 +29,7 @@ import { newId } from '../ids.ts';
 import type { KeptItems, KeptSealer, KeptStore } from '../kept-store.ts';
 import { NodeMetadata, reviseMetadata } from '../metadata.ts';
 import { parsePayload, type AttachmentRef, type PagePayload } from '../payload.ts';
-import { OWNER_REGION, RegionJson, regionInTree, type Region } from '../regions.ts';
+import { OWNER_REGION, RegionJson, regionInTree, sameRegion, type Region } from '../regions.ts';
 import { resealAttachment, sealAttachment } from '../revision.ts';
 import type { ReadWikilinks } from '../link-table.ts';
 import { moveNode, previewMove } from './moves.ts';
@@ -733,18 +733,36 @@ export class OfflineQueue {
   #blobName = (blobHash: string) => blobNameOf(this.#sealer, blobHash);
   #madeInName = (pageId: PageId) => MADE_IN + this.#sealer.name(`queued made in ${pageId}`);
 
+  // What is kept beside `entry` of the region its page was made in: null if
+  // nothing is, or only for another entry of the page, and `'damaged'` if
+  // it is there and can't be opened or read. One that can't be read for now
+  // throws (`QueueReadFailed`).
+  async #keptMadeIn(entry: QueuedPage): Promise<{ region: Region | null } | 'damaged' | null> {
+    const name = this.#madeInName(entry.id);
+    const sealed = await this.#readSealed(name);
+    if (sealed === null) return null;
+    const opened = this.#sealer.open(name, sealed);
+    if (!opened) return 'damaged';
+    let kept: z.output<typeof MadeInJson>;
+    try {
+      kept = MadeInJson.parse(JSON.parse(decodeUtf8(opened, 'made in')));
+    } catch {
+      return 'damaged';
+    }
+    return kept.at === entry.at ? { region: kept.region } : null;
+  }
+
   // The region `entry`'s page was made in, kept beside it, `'unknown'` if
   // one kept says none is known, or null if none is kept, or one only for
   // another entry of the page. One that can't be read for now, or there and
   // unreadable, as damaged, throws, so nothing goes past it (#1133).
   async #madeIn(entry: QueuedPage): Promise<Region | 'unknown' | null> {
-    const name = this.#madeInName(entry.id);
-    const sealed = await this.#readSealed(name);
-    if (sealed === null) return null;
-    const opened = this.#sealer.open(name, sealed);
-    if (!opened) throw new QueueReadFailed({ cause: new Error(`${name} could not be opened`) });
-    const kept = MadeInJson.parse(JSON.parse(decodeUtf8(opened, 'made in')));
-    if (kept.at !== entry.at) return null;
+    const kept = await this.#keptMadeIn(entry);
+    if (kept === 'damaged') {
+      const name = this.#madeInName(entry.id);
+      throw new QueueReadFailed({ cause: new Error(`${name} could not be read`) });
+    }
+    if (kept === null) return null;
     return kept.region ?? 'unknown';
   }
 
@@ -760,15 +778,24 @@ export class OfflineQueue {
   // page is made, so its files' saves go only there, whatever answer comes
   // back, or none (#1170). A first try (`fresh`) keeps it, over one kept for
   // a try known not to have landed. A try again under the IDs of one that
-  // may have landed (`!fresh`), sealed afresh, keeps the region kept for
-  // that one, or, with none kept, as one sent by an app from before this,
-  // says none is known. Only for the entry as recorded, still there.
+  // may have landed (`!fresh`), sealed afresh, keeps what is kept only if
+  // that is this same region, or none known. Otherwise, as one sealed
+  // elsewhere, one kept by none, as by an app from before this, or one
+  // damaged, either try may be the one that lands: none is known, so its
+  // files go nowhere, while the page itself still goes. Once made by a
+  // request answered, the region it was made in is kept (`#landed`). Only
+  // for the entry as recorded, still there. One that can't be read for now
+  // throws, so the request waits.
   async #sealedIn(entry: QueuedPage, region: Region, fresh: boolean) {
     await this.#store.queueExclusive(async () => {
       const current = await this.#page(entry.id);
       if (current?.at !== entry.at) return;
       if (fresh) return this.#keepMadeIn(current, region);
-      if ((await this.#madeIn(current)) === null) await this.#keepMadeIn(current, null);
+      const kept = await this.#keptMadeIn(current);
+      if (kept !== null && kept !== 'damaged') {
+        if (kept.region === null || sameRegion(kept.region, region)) return;
+      }
+      await this.#keepMadeIn(current, null);
     });
   }
 
@@ -2927,6 +2954,8 @@ export class OfflineQueue {
     let refusedFiles: unknown = null;
     // The region its files are held to, kept since its creation (#1133).
     let heldTo: Region | null = null;
+    // The region a creation answered was made in, kept from then (#1170).
+    let madeIn: Region | null = null;
     try {
       if (entry.newPage) {
         const { title, markdown, extensions } = attempt.payload;
@@ -2942,6 +2971,7 @@ export class OfflineQueue {
           // Kept before its request goes, whatever it holds: files added
           // while it is under way go only there too (#1170, #1171).
           sealedIn: (region) => this.#sealedIn(entry, region, !earlier),
+          madeIn: (region) => void (madeIn = region),
           requestFailed,
         });
       } else if (entry.basedOn) {
@@ -2954,12 +2984,15 @@ export class OfflineQueue {
         // ones uploaded online), or, without them, that it didn't.
         // The region its files are held to is read first: one that can't be
         // read throws, so not a byte goes up for a draft that waits (#1133).
-        // Made offline where none is known: stopped, its files sent nowhere (#1170).
+        // Made offline where none is known: stopped, its files sent nowhere
+        // (#1170). Its try goes, kept or not: no try holding its files ever
+        // goes while that is so, so none can have landed, and once the
+        // person takes them out, what is left goes as any draft.
         const kept = hasFiles(attempt.payload) ? await this.#madeIn(entry) : null;
         if (kept === 'unknown') {
           return this.#stop(entry, NOWHERE_FOR_FILES, {
             attempt: attempt.revisionId,
-            keep: unsure,
+            keep: false,
           });
         }
         heldTo = kept;
@@ -3053,7 +3086,7 @@ export class OfflineQueue {
         }
       }
     }
-    await this.#landed(entry, attempt);
+    await this.#landed(entry, attempt, madeIn);
   }
 
   // What was recorded as `revisionId` is known not to have landed: it goes,
@@ -3113,7 +3146,7 @@ export class OfflineQueue {
 
   // It landed: the entry goes, unless it was saved into meanwhile, or this
   // was a new page's first step. Then it is based on what landed, and sent next.
-  async #landed(entry: QueuedPage, sent: Sending) {
+  async #landed(entry: QueuedPage, sent: Sending, madeIn: Region | null = null) {
     const own = await this.#store.queueExclusive(async () => {
       // Both read before either is written (#1107). The publish is written
       // first: should the change's write fail, it still holds its try, which
@@ -3163,7 +3196,12 @@ export class OfflineQueue {
       // since, go only into the region it was made in, kept before its
       // request went (`#sealedIn`), for as long as the entry is there, so no
       // draft of its files, nor a publish's of them, goes anywhere else
-      // (#1133, #1170, #1171).
+      // (#1133, #1170, #1171). Made by this request, answered, rather than
+      // found made (`duplicate`): the region it was made in, which an
+      // earlier try's, sealed elsewhere, may not be. Kept first: should the
+      // entry's write fail, the next send finds it made, and keeps this
+      // only if sealed here again.
+      if (madeIn) await this.#keepMadeIn(current, madeIn);
       await this.#write({
         ...current,
         newPage: null,
