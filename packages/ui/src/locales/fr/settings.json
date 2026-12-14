@@ -429,7 +429,7 @@
     "making": "Création de nouvelles clés…",
     "lockedMeanwhile": "Votre coffre s’est verrouillé, donc rien n’a été envoyé. Déverrouillez-le et recommencez.",
     "exists": "Vos clés ont déjà été remplacées, peut-être sur un autre appareil. Verrouillez votre coffre et déverrouillez-le à nouveau.",
-    "refused": "{{error}} Rien n’a changé, et la clé de récupération ci-dessus ne fonctionnera pas : recommencez et enregistrez la nouvelle.",
+    "refused": "WikiStow n’a pas pu ajouter la page au dossier choisi. Il n’existe peut-être plus, ou vous ne pouvez peut-être plus y ajouter de pages. Choisissez-en un autre.",
     "noAnswer": "Aucune réponse claire. Réessayez : les mêmes clés sont envoyées.",
     "lockedBefore": "Votre coffre s’est verrouillé avant l’envoi des nouvelles clés, donc rien n’a changé.",
     "again": "Recommencer",

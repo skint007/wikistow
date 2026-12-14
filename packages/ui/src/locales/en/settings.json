@@ -420,7 +420,7 @@
     "making": "Making new keys…",
     "lockedMeanwhile": "Your vault locked, so nothing was sent. Unlock it and start again.",
     "exists": "Your keys were replaced already, maybe on another device. Lock your vault and unlock again.",
-    "refused": "{{error}} Nothing changed, and the recovery key above won’t work: start again, and save the new one.",
+    "refused": "WikiStow couldn’t add the page to the folder you chose. It may be gone, or you may not be able to add pages to it any more. Choose another.",
     "noAnswer": "There was no clear answer. Try again: the same keys are sent.",
     "lockedBefore": "Your vault locked before the new keys were sent, so nothing changed.",
     "again": "Start again",

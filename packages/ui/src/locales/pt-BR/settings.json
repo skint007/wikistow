@@ -429,7 +429,7 @@
     "making": "Criando novas chaves…",
     "lockedMeanwhile": "Seu cofre foi bloqueado, então nada foi enviado. Desbloqueie e comece de novo.",
     "exists": "Suas chaves já foram substituídas, talvez em outro dispositivo. Bloqueie seu cofre e desbloqueie de novo.",
-    "refused": "{{error}} Nada mudou, e a chave de recuperação acima não vai funcionar: comece de novo e salve a nova.",
+    "refused": "O WikiStow não conseguiu adicionar a página à pasta que você escolheu. Ela pode não existir mais, ou talvez você não possa mais adicionar páginas a ela. Escolha outra.",
     "noAnswer": "Não houve uma resposta clara. Tente de novo: as mesmas chaves são enviadas.",
     "lockedBefore": "Seu cofre foi bloqueado antes de as novas chaves serem enviadas, então nada mudou.",
     "again": "Começar de novo",

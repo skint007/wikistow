@@ -429,7 +429,7 @@
     "making": "Creando claves nuevas…",
     "lockedMeanwhile": "Tu bóveda se bloqueó, así que no se envió nada. Desbloquéala y empieza de nuevo.",
     "exists": "Tus claves ya se reemplazaron, quizá en otro dispositivo. Bloquea tu bóveda y desbloquéala de nuevo.",
-    "refused": "{{error}} No cambió nada, y la clave de recuperación de arriba no funcionará: empieza de nuevo y guarda la nueva.",
+    "refused": "WikiStow no pudo añadir la página a la carpeta que elegiste. Puede que ya no exista o que ya no puedas añadirle páginas. Elige otra.",
     "noAnswer": "No hubo una respuesta clara. Inténtalo de nuevo: se envían las mismas claves.",
     "lockedBefore": "Tu bóveda se bloqueó antes de enviar las claves nuevas, así que no cambió nada.",
     "again": "Empezar de nuevo",

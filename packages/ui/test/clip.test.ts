@@ -1262,6 +1262,43 @@ describe('saving a screenshot', () => {
     expect(calls[0]?.input).not.toMatchObject({ ids: { pageId: asking.pageId } });
   });
 
+  it('asks no more once a place refuses a clip with IDs kept from before a reload, which may be made already (#1166)', async () => {
+    const was = newId(FolderId);
+    const other = newId(FolderId);
+    const making = {
+      spaceId,
+      pageId: newId(PageId),
+      revisionId: newId(RevisionId),
+      path: 'Home / Was',
+      making: true,
+      folderId: was,
+    };
+    // Its place, where the page may be made already, isn't listed for now:
+    // the person chooses another, which refuses it.
+    const elsewhere: ClipPlace = { spaceId, folderId: other, path: ['Home', 'Other'] };
+    const { writer, calls } = fakeWriter({ refuseIn: [other] });
+    const answers: (ClipPlace | null)[] = [
+      elsewhere,
+      { spaceId, folderId: was, path: ['Home', 'Was'] },
+    ];
+    const why: (string | undefined)[] = [];
+    const saved = await saveClip(
+      clip({ made: making }),
+      deps({
+        writer,
+        choose: async (_clip, _title, reason) => {
+          why.push(reason);
+          return answers.shift() ?? null;
+        },
+      }),
+    );
+    // Asked once, as its place can't be found; never asked again, where the
+    // person might choose its place under new IDs and make a second page.
+    expect(why).toEqual([undefined]);
+    expect(saved.outcome).toMatchObject({ ok: false, code: 'not-allowed' });
+    expect(calls.filter((c) => c.call === 'newPageDraft')).toHaveLength(1);
+  });
+
   it('says a proxy’s 404 isn’t allowed rather than ask again, as it says nothing of the place (#1166)', async () => {
     const { writer } = fakeWriter({
       refuseIn: [folderId],

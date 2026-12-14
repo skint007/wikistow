@@ -179,18 +179,19 @@ async function save(clip: DesktopClip, deps: SaveClipDeps, pageGone: boolean): P
   // About to be made before a reload cut it short, under the IDs kept: in
   // the place the person chose, if they did, never the folder the clip was
   // sent to, which may have been shared since (#1137).
-  let making = clip.made?.making ? clip.made : null;
+  const making = clip.made?.making ? clip.made : null;
   // Refused where it was to go, and a reload cut short asking where else:
   // asked again, never made under those IDs (#1166).
   const reasking = making?.refused === true;
   const refusedChosen = reasking && making?.folderId !== undefined;
-  if (reasking) making = null;
+  // IDs kept from before a reload, which a request then may have used.
+  const used = reasking ? null : making;
   const kept =
-    making &&
-    (making.folderId === undefined
+    used &&
+    (used.folderId === undefined
       ? clip.folder
-      : { spaceId: making.spaceId, folderId: making.folderId });
-  const remembered = making?.folderId !== undefined;
+      : { spaceId: used.spaceId, folderId: used.folderId });
+  const remembered = used?.folderId !== undefined;
   const asks = clip.waited === true || remembered || pageGone || reasking;
   let place: ClipPlace | null;
   /** Chosen by the person, just now or before a reload. */
@@ -238,7 +239,7 @@ async function save(clip: DesktopClip, deps: SaveClipDeps, pageGone: boolean): P
     // a page may be made already, where it was to go (#1137). So are they
     // once a place refused the page: never used, they count as unsent, and
     // nothing is found under them where the person chooses now (#1166).
-    const resumed = making && kept && samePlace(place, kept) ? making : null;
+    const resumed = used && kept && samePlace(place, kept) ? used : null;
     const ids = {
       pageId: resumed?.pageId ?? newId(PageId),
       revisionId: resumed?.revisionId ?? newId(RevisionId),
@@ -282,19 +283,20 @@ async function save(clip: DesktopClip, deps: SaveClipDeps, pageGone: boolean): P
       // says, asks again: not a proxy's page, which says nothing of where
       // it is, and may stand for a page made, nor a refusal of the person.
       // A clip that can't ask, as one sent just now to its folder, says so.
+      // So does one with IDs kept from before a reload, which a request then
+      // may have used, wherever this refusal came from: the server checks
+      // the place before it finds a page made under them, which may have
+      // moved anywhere since, and asked again, the person may choose its
+      // place, under new IDs. So, as before, nothing is made again: only a
+      // clip whose IDs were never used asks again (#1166).
       const placeRefused = error.code === 'not-found' || error.code === 'forbidden';
-      if (!placeRefused || !asks) return failed('not-allowed', i18n.t('clip.saved.notAllowed'));
-      // Under IDs a request before a reload may have used, a refusal says
-      // nothing of them: the server checks the place before it finds a page
-      // made under them, which may have moved anywhere since, even to
-      // another space under another ID. So, as before, nothing is made
-      // again. Only IDs never used, as those made since, ask again (#1166).
-      if (resumed) return failed('not-allowed', i18n.t('clip.saved.notAllowed'));
+      if (!placeRefused || !asks || used) {
+        return failed('not-allowed', i18n.t('clip.saved.notAllowed'));
+      }
     }
-    // Asked again: the IDs kept are let go of, whatever is chosen. Main
-    // hears it is asking first, so a reload asks again too, never making
-    // it under IDs that may be sent or in the place that refused it.
-    making = null;
+    // Asked again, under new IDs whatever is chosen, never used. Main hears
+    // it is asking first, so a reload asks again too, never making it in
+    // the place that refused it as if it had been chosen.
     const asking = {
       pageId: newId(PageId),
       revisionId: newId(RevisionId),

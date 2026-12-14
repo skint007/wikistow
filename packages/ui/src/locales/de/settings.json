@@ -420,7 +420,7 @@
     "making": "Neue Schlüssel werden erstellt…",
     "lockedMeanwhile": "Dein Tresor wurde gesperrt, daher wurde nichts gesendet. Entsperre ihn und beginne von vorn.",
     "exists": "Deine Schlüssel wurden bereits ersetzt, vielleicht auf einem anderen Gerät. Sperre deinen Tresor und entsperre ihn erneut.",
-    "refused": "{{error}} Nichts hat sich geändert, und der Wiederherstellungsschlüssel oben funktioniert nicht: Beginne von vorn und speichere den neuen.",
+    "refused": "WikiStow konnte die Seite nicht im gewählten Ordner anlegen. Er ist vielleicht weg, oder du kannst ihm keine Seiten mehr hinzufügen. Wähle einen anderen.",
     "noAnswer": "Es gab keine klare Antwort. Versuche es erneut: Es werden dieselben Schlüssel gesendet.",
     "lockedBefore": "Dein Tresor wurde gesperrt, bevor die neuen Schlüssel gesendet wurden, daher hat sich nichts geändert.",
     "again": "Von vorn beginnen",
