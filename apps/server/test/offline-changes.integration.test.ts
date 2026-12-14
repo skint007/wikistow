@@ -3129,6 +3129,127 @@ describe('moves and publishes made offline', () => {
     }
   });
 
+  it('send nothing of a publish’s draft withdrawn while its files went up (#1132)', async () => {
+    const { ctx, person, queue, page, based, head, payload, attach } = await device();
+    const ref = await attach('one.txt');
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a file'), attachments: [ref] },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // As its file goes up, answered, the person discards the change and dismisses the publish.
+    let withdrawn = false;
+    const withdrawing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await person.browser.fetch(url, init);
+          const at = new URL(url, 'http://app');
+          if (init?.method === 'PUT' && at.pathname.endsWith('/blobs') && !withdrawn) {
+            withdrawn = true;
+            await queue.discard({ kind: 'page', id: page.pageId });
+            await queue.discard({ kind: 'publish', id: page.pageId });
+          }
+          return answer;
+        },
+      }),
+    };
+    expect(await queue.send(withdrawing)).toBe('sent');
+    expect(withdrawn).toBe(true);
+    expect(await queue.entries()).toEqual([]);
+    // Nothing of it saved, nor published.
+    expect(await head()).toBe(based);
+    expect((await pages.loadPage(ctx, page.pageId)).heads.publishedHead).toBeNull();
+  });
+
+  it('send nothing of a publish’s fresh draft try dismissed while its files went up, the change alone after (#1132)', async () => {
+    const { ctx, person, queue, page, based, draft, payload, attach } = await device();
+    const ref = await attach('one.txt');
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a file'), attachments: [ref] },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // As its file goes up, answered, the person dismisses the publish only:
+    // its try, recorded just now, goes onto the page's change.
+    let dismissed = false;
+    const dismissing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await person.browser.fetch(url, init);
+          const at = new URL(url, 'http://app');
+          if (init?.method === 'PUT' && at.pathname.endsWith('/blobs') && !dismissed) {
+            dismissed = true;
+            await queue.discard({ kind: 'publish', id: page.pageId });
+          }
+          return answer;
+        },
+      }),
+    };
+    expect(await queue.send(dismissing)).toBe('sent');
+    expect(dismissed).toBe(true);
+    expect(await queue.entries()).toEqual([]);
+    // What was typed after went alone, on its base: nothing of the dismissed draft before it.
+    const now = await draft();
+    expect(now.markdown).toBe('more');
+    expect(now.basedOn).toBe(based);
+    expect((await pages.loadPage(ctx, page.pageId)).heads.publishedHead).toBeNull();
+  });
+
+  it('let go of a publish’s draft try refused as signed out on its first go, so a dismissal hands nothing on (#1122)', async () => {
+    const { ctx, queue, page, based, draft, failing, payload } = await device();
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // Its first try is refused as signed out, which the server says before
+    // it checks for a replay: it never landed.
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(failing(path, 'unauthenticated', 401))).toBe('offline');
+    const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+    expect(publish).toMatchObject({ failure: null, sending: null });
+
+    // Dismissed: what was typed after goes on its own, with no extra version before it.
+    await queue.discard({ kind: 'publish', id: page.pageId });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft();
+    expect(now.markdown).toBe('more');
+    expect(now.basedOn).toBe(based);
+  });
+
   it('stop a publish of a page changed meanwhile, or given a public link, with why', async () => {
     const { ctx, queue, page, based } = await device();
     await queue.publish({ page, title: 'Plan', draftHead: based });
