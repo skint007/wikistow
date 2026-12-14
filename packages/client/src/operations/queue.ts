@@ -1875,8 +1875,8 @@ export class OfflineQueue {
        */
       held?: (pageId: PageId) => Promise<boolean>;
     } = {},
-  ): Promise<'sent' | 'offline' | 'busy'> {
-    let outcome: 'sent' | 'offline' = 'sent';
+  ): Promise<SendOutcome> {
+    let outcome: Exclude<SendOutcome, 'busy'> = 'sent';
     const ran = await this.#store.sending(async () => {
       try {
         outcome = await this.#sendAll(ctx, read, held);
@@ -1895,7 +1895,7 @@ export class OfflineQueue {
     ctx: ClientContext,
     read: ReadWikilinks | undefined,
     held: ((pageId: PageId) => Promise<boolean>) | undefined,
-  ): Promise<'sent' | 'offline'> {
+  ): Promise<Exclude<SendOutcome, 'busy'>> {
     // Pages held back in this run: their draft entries, and what waits behind them.
     const holding = new Set<string>();
     // Each round sends one request, and every one either removes an entry,
@@ -1959,13 +1959,15 @@ export class OfflineQueue {
         }
       }
       this.#held = held;
-      let sent: Awaited<ReturnType<OfflineQueue['send']>> | 'held' | void;
+      let sent: Sent | 'held';
       try {
         sent = await this.#sendOne(ctx, next, entries, read, held);
       } finally {
         this.#held = undefined;
       }
       if (sent === 'offline') return 'offline';
+      // The server's limit: what is left goes once it has passed (#1111).
+      if (typeof sent === 'object') return sent;
       if (sent === 'held') holding.add(next.id);
     }
     return 'sent';
@@ -1977,7 +1979,7 @@ export class OfflineQueue {
     entries: readonly QueueEntry[],
     read: ReadWikilinks | undefined,
     held?: (pageId: PageId) => Promise<boolean>,
-  ): Promise<'offline' | 'held' | void> {
+  ): Promise<Sent | 'held'> {
     switch (entry.kind) {
       case 'folder':
         return this.#sendFolder(ctx, entry, entries);
@@ -2271,7 +2273,7 @@ export class OfflineQueue {
     entry: QueuedPublish,
     entries: readonly QueueEntry[],
     read: ReadWikilinks | undefined,
-  ): Promise<'offline' | void> {
+  ): Promise<Sent> {
     const page = { spaceId: entry.spaceId, pageId: entry.id };
     const change = entries.find(
       (other): other is QueuedPage => other.kind === 'page' && other.id === entry.id,
@@ -2291,6 +2293,29 @@ export class OfflineQueue {
     // Published again meanwhile, with a draft of its own to save first: the next round sends it.
     if (recorded.draft || recorded.draftHead !== draftHead) return;
     const { sending } = recorded;
+    // Its files, sealed again for readers, may pass the server's upload
+    // limit. It isn't waited out here: a publish withdrawn or replaced
+    // meanwhile would still upload its files, which count against the
+    // account for a day, and a public link turned on meanwhile would go
+    // unchecked. This send ends instead, asking to go again once the limit
+    // has passed (`later`), and the next goes from the top (#1111).
+    let limited: number | null = null;
+    const limiting: ClientContext = {
+      ...ctx,
+      api: {
+        ...ctx.api,
+        upload: async (...args) => {
+          try {
+            return await ctx.api.upload(...args);
+          } catch (error) {
+            if (error instanceof ApiError && error.code === 'rate-limited') {
+              limited = (error.retryAfterSeconds ?? 1) * 1000;
+            }
+            throw error;
+          }
+        },
+      },
+    };
     try {
       const { heads } = await loadPage(ctx, entry.id);
       // Published already: by this, whose answer was lost.
@@ -2304,7 +2329,7 @@ export class OfflineQueue {
           params: { spaceId: entry.spaceId },
         });
         if (links.some((link) => link.pageId === entry.id)) return this.#stop(entry, LINKED);
-        await publishPage(ctx, page, {
+        await publishPage(limiting, page, {
           expected: { draftHead, publishedHead: heads.publishedHead },
           revisionId: sending.revisionId,
           // The entry as recorded: one published again meanwhile says what it ticked, or nothing.
@@ -2313,6 +2338,9 @@ export class OfflineQueue {
         });
       }
     } catch (error) {
+      // Its request never went: it waits as it is, under its ID.
+      const later = error instanceof ApiError && error.code === 'rate-limited' ? limited : null;
+      if (later !== null) return { later };
       const failure = failureOf(error);
       if (!failure) return 'offline';
       return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
@@ -2842,6 +2870,17 @@ async function landedAs(
     );
   });
 }
+
+/**
+ * How a send ended: all it could send went (`'sent'`), or what is left waits
+ * for an answer, the connection or the next session (`'offline'`), or for
+ * another sender (`'busy'`), or, past the server's limit, to be sent again
+ * `later` milliseconds from now (#1111), which the caller schedules.
+ */
+export type SendOutcome = 'sent' | 'offline' | 'busy' | { later: number };
+
+// How one entry's send ended: as `SendOutcome`, or with nothing to say.
+type Sent = 'offline' | { later: number } | void;
 
 // How long one upload of a queued draft waits out the server's rate limit, in all.
 const PATIENCE_MS = 2 * 60 * 1000;

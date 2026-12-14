@@ -331,6 +331,81 @@ describe('changes made offline', () => {
     expect((await pages.loadPage(ctx, page.pageId)).heads.draftHead).toBe(based);
   });
 
+  it('publish once the upload limit its files passed has gone, from the top, as each case asks (#1111)', async () => {
+    const cases = ['waited', 'withdrawn', 'given a link'] as const;
+    for (const when of cases) {
+      const { ctx, person, queue, page, based, payload, attach } = await device();
+      const files = [await attach('one.txt'), await attach('two.txt')];
+      await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: { ...payload('with files'), attachments: files },
+        seen: null,
+      });
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      // The publish's files, sealed again for readers, pass the server's
+      // limit for the minute, from the second on.
+      const asked: string[] = [];
+      const busy: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            const at = new URL(url, 'http://app');
+            const published =
+              init?.method === 'PUT' &&
+              at.pathname.endsWith('/blobs') &&
+              at.searchParams.get('audience') === 'published';
+            if (published) asked.push(at.pathname);
+            if (published && asked.length > 1) {
+              return Response.json(
+                { error: { code: 'rate-limited', message: 'Too many requests' } },
+                { status: 429, headers: { 'retry-after': '42' } },
+              );
+            }
+            return person.browser.fetch(url, init);
+          },
+        }),
+      };
+      // The send ends, asking to go again once the limit has passed: not stopped.
+      expect(await queue.send(busy), when).toEqual({ later: 42_000 });
+      expect(asked, when).toHaveLength(2);
+      const [publish, ...rest] = await queue.entries();
+      expect(rest, when).toEqual([]);
+      expect(publish, when).toMatchObject({ kind: 'publish', failure: null });
+      expect((await pages.loadPage(ctx, page.pageId)).heads.publishedHead, when).toBeNull();
+
+      // Meanwhile, the person withdraws it, or the page is published online
+      // and given a public link.
+      if (when === 'withdrawn') await queue.discard(publish!);
+      if (when === 'given a link') {
+        await pages.publishPage(ctx, page);
+        await links.turnOn(ctx, page.pageId);
+      }
+      expect(await queue.send(ctx), when).toBe('sent');
+      const { heads } = await pages.loadPage(ctx, page.pageId);
+      if (when === 'waited') {
+        expect(await queue.entries(), when).toEqual([]);
+        const opened = await pages.openRevisionOf(ctx, page, 'published', heads.publishedHead!);
+        if (opened.opened.kind !== 'current') throw new Error('Not readable');
+        expect(opened.opened.payload.attachments.map((a) => a.name)).toEqual([
+          'one.txt',
+          'two.txt',
+        ]);
+      }
+      if (when === 'withdrawn') {
+        expect(await queue.entries(), when).toEqual([]);
+        expect(heads.publishedHead, when).toBeNull();
+      }
+      if (when === 'given a link') {
+        expect((await queue.entries())[0]?.failure, when).toMatchObject({
+          message: expect.stringContaining('public link'),
+        });
+        expect(heads.publishedCount, when).toBe(1);
+      }
+    }
+  });
+
   it('stop waiting out the upload limit when the vault locks, sending nothing more', async () => {
     const { ctx, person, queue, page, based, payload, attach } = await device();
     const files = [await attach('one.txt'), await attach('two.txt')];
