@@ -116,8 +116,11 @@ export async function saveShare(
         ids: { ...progress.ids, sent: sentBefore },
       });
     } catch (error) {
-      // Made by an earlier try whose answer was lost: it's there.
-      const made = sentBefore && error instanceof ApiError && error.code === 'duplicate';
+      // Its IDs are its own, chosen at random for this share: taken, they
+      // name the page it made, by an earlier try whose answer was lost, or
+      // by this one, as when the writer's fallback finds a change another
+      // window kept for it once made. It's there either way (#1127).
+      const made = error instanceof ApiError && error.code === 'duplicate';
       if (!made) {
         // Refused, so not made: another place may be chosen.
         if (refused(error) && !sentBefore) {

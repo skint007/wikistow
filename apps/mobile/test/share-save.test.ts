@@ -38,6 +38,8 @@ function olderServer() {
     uploads: 0,
     /** After each upload it took. */
     uploaded: () => {},
+    /** After a page is made, before it answers: throwing loses the answer. */
+    made: async (_page: { pageId: PageId; revisionId: RevisionId }) => {},
   };
   const uploadBlob = async (_page: unknown, blob: Uint8Array) => {
     if (!state.online) throw noAnswer();
@@ -63,8 +65,9 @@ function olderServer() {
     };
   };
   const server: ServerWrites = {
-    createPage: async ({ pageId }) => {
+    createPage: async ({ pageId, revisionId }) => {
       if (!state.online) throw noAnswer();
+      await state.made({ pageId, revisionId });
       return pageId;
     },
     createFolder: async () => {},
@@ -204,6 +207,35 @@ describe('saving a share', () => {
     expect(outcome).toMatchObject({ kind: 'saved', leftOut: true });
     expect(device.state.saved.at(-1)?.map((ref) => ref.blobHash)).toEqual([a.blobHash]);
     expect(share.progress.leftOut).toEqual(new Set(['big-b']));
+  });
+
+  it('finishes a share whose page the server made, its answer lost, as another window kept a change to it (#1127)', async () => {
+    const device = await phone();
+    const share = shareOf('a');
+    // The page is made, and another window keeps a change to it on the
+    // phone, before the answer is lost: the writer's fallback finds that
+    // change, and says the share's IDs are taken.
+    device.state.made = async ({ pageId, revisionId }) => {
+      device.state.made = async () => {};
+      await device.queue().saveDraft({
+        page: { spaceId: place.spaceId, pageId },
+        basedOn: revisionId,
+        region: null,
+        payload: newPayload({ title: 'Seeds', markdown: 'Seeds, and theirs' }),
+        seen: null,
+      });
+      throw noAnswer();
+    };
+
+    const first = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+    const outcome =
+      first.kind === 'failed'
+        ? await saveShare(device.saving(), share, place, 'Seeds', () => false)
+        : first;
+
+    // Its page is there: the share goes on from it, never stuck as failed.
+    expect(outcome).toMatchObject({ kind: 'saved', pageId: share.progress.ids.pageId });
+    expect(share.progress).toMatchObject({ sent: true, made: true, saved: true });
   });
 
   it('notes only what the server took, not what waits on the phone', async () => {
