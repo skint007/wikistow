@@ -101,9 +101,21 @@ export type SaveClipDeps = {
 export type Saved = {
   outcome: ClipOutcome;
   place: ClipPlace | null;
-  /** A failure that may not be one: the server didn't say whether it saved. */
+  /**
+   * A failure that may not be one: the server didn't say whether it saved.
+   * Said as it is, and done with, even after a lock.
+   */
   unsure?: true;
 };
+
+/**
+ * Whether a clip whose save a lock or a session's end cut short
+ * (`interrupted`) waits to be saved again at the next unlock: one that
+ * failed, unless it may have saved (`unsure`), which trying again could
+ * say, offline, that it wasn't.
+ */
+export const waitsForUnlock = (saved: Saved, interrupted: boolean) =>
+  interrupted && !saved.outcome.ok && !saved.unsure;
 
 const failed = (code: Exclude<ClipOutcome, { ok: true }>['code'], message: string): Saved => ({
   outcome: { ok: false, code, message },
@@ -685,15 +697,11 @@ async function finishPartly(
       return unlisted(failed('failed', CHANGED()));
     if ((error instanceof ApiError || error instanceof CryptoError) && code === 'region-mismatch')
       return unlisted(failed('failed', MOVED()));
-    // Unanswered, or its answer unread, it may have landed all the same:
-    // read again, the server's draft says whether, else the person is
-    // told to look. Landed, its file is there: what this device kept goes.
+    // Unanswered, or its answer unread, it may have landed all the same,
+    // which only the person can see, once the server answers: told so,
+    // and never tried again, here or at a later unlock (`unsure`), which
+    // might say, offline, that it wasn't added. The clip is done with.
     if (outcomeUnknown(error)) {
-      const after = await deps.current?.(page).catch(() => null);
-      if (after?.payload.attachments.some((a) => a.id === ref.id)) {
-        await deps.made?.({ spaceId, pageId, path }).catch(() => {});
-        return unlisted(done);
-      }
       return unlisted({ ...failed('failed', i18n.t('clip.saved.shotUnsure')), unsure: true });
     }
     return unlisted(failed('failed', SHOT_FAILED_KEPT()));

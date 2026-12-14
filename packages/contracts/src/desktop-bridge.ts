@@ -225,9 +225,10 @@ export type DesktopClip = {
  * (#486). `partial`: a screenshot's, made with its note and link but not
  * the screenshot yet, under its first draft (`revisionId`), which a page
  * that loads again adds the screenshot to, rather than finish without it.
- * `region`: the region its folder was in as the clip made it, the owners'
- * or a share's, which a screenshot added later goes only into (#1095);
- * none where the clip couldn't read its space's tree.
+ * `region`: the region the server made it in, the owners' or a share's,
+ * which a screenshot added later goes only into (#1095); none for a page
+ * made on this device, to be sealed where its folder is once sent, or a
+ * record from before the server said.
  */
 export type ClipMade = {
   spaceId: SpaceId;

@@ -42,7 +42,7 @@ import {
   textHtml,
 } from '../src/clip/clip-page';
 import { rememberedPlaces, searchPlaces, type ClipPlace } from '../src/clip/clip-places';
-import { hiddenByTrash, saveClip, type SaveClipDeps } from '../src/clip/save-clip';
+import { hiddenByTrash, saveClip, waitsForUnlock, type SaveClipDeps } from '../src/clip/save-clip';
 
 const spaceId = newId(SpaceId);
 const folderId = newId(FolderId);
@@ -1457,42 +1457,38 @@ describe('saving a screenshot', () => {
       }
     });
 
-    it('says it can’t tell whether the screenshot went in when the save gets no answer, unless the server shows it (#1095)', async () => {
-      const { first, whole } = await written();
-      const reads: PagePayload[] = [];
-      const current = async () => ({
-        head: revisionId,
-        payload: reads.shift() ?? first,
-        region: OWNER_REGION,
-      });
-      // No answer, or an answer to it that can't be read.
+    it('says it can’t tell whether the screenshot went in when the save gets no answer, and is done with it (#1095)', async () => {
+      const { first } = await written();
+      const current = async () => ({ head: revisionId, payload: first, region: OWNER_REGION });
+      // No answer, or an answer to it that can't be read: it may have landed.
       for (const refuse of ['save-offline', 'save-unread'] as const) {
-        reads.push(first, first);
         const lost = fakeWriter({ refuse });
-        const unsure = await saveClip(partly(), deps({ writer: lost.writer, current }));
+        const told: ClipMade[] = [];
+        const unsure = await saveClip(
+          partly(),
+          deps({ writer: lost.writer, current, made: async (page) => void told.push(page) }),
+        );
         expect(unsure).toMatchObject({
           outcome: {
             ok: false,
             message: expect.stringContaining('can’t tell whether the screenshot was added'),
           },
-          // Never said unsaved: it may be.
+          // Never said unsaved, and done with, even after a lock.
           unsure: true,
         });
         expect(lost.calls.map((c) => c.call)).toEqual(['attach', 'save', 'letGo']);
+        expect(told).toEqual([]);
       }
-      // Landed all the same: the server's draft shows it, and what this device kept of it goes.
-      reads.length = 0;
-      reads.push(first, first, whole);
-      const landed = fakeWriter({ refuse: 'save-offline' });
-      const told: ClipMade[] = [];
-      const done = await saveClip(
+      // A lock meanwhile: done with all the same, while any other failure waits for the unlock.
+      const lost = fakeWriter({ refuse: 'save-offline' });
+      const unsure = await saveClip(partly(), deps({ writer: lost.writer, current }));
+      expect(waitsForUnlock(unsure, true)).toBe(false);
+      const failed = await saveClip(
         partly(),
-        deps({ writer: landed.writer, current, made: async (page) => void told.push(page) }),
+        deps({ writer: fakeWriter({ refuse: 'attach-failed' }).writer }),
       );
-      expect(done.outcome).toMatchObject({ ok: true, pageId });
-      expect(done).not.toHaveProperty('unsure');
-      expect(told).toEqual([{ spaceId, pageId, path: 'Home / News' }]);
-      expect(landed.calls.map((c) => c.call)).toEqual(['attach', 'save', 'letGo']);
+      expect(waitsForUnlock(failed, true)).toBe(true);
+      expect(waitsForUnlock(failed, false)).toBe(false);
     });
 
     it('keeps it if the screenshot is gone, making nothing', async () => {
