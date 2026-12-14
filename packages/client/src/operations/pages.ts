@@ -228,6 +228,7 @@ export async function createPage(
     revisionId,
     linkChoices,
     madeIn,
+    requestFailed,
   }: {
     spaceId: SpaceId;
     parentId: FolderId | null;
@@ -241,6 +242,8 @@ export async function createPage(
     linkChoices?: ReadonlyMap<string, PageId>;
     /** Hears the region the server made it in, once it did. */
     madeIn?: (region: Region) => void;
+    /** Hears how the request itself failed, as it fails, as `saveDraft`'s does (#1084). */
+    requestFailed?: (error: unknown) => void;
   },
 ): Promise<PageId> {
   const generation = ctx.revisions.generation;
@@ -271,10 +274,15 @@ export async function createPage(
         ...(revisionId && { revisionId }),
       },
     );
-    await ctx.api.call(pageRoutes.createPage, {
-      params: { spaceId },
-      body: { pageId, parentId, ...commit },
-    });
+    await ctx.api
+      .call(pageRoutes.createPage, {
+        params: { spaceId },
+        body: { pageId, parentId, ...commit },
+      })
+      .catch((error: unknown) => {
+        requestFailed?.(error);
+        throw error;
+      });
     cacheWritten(ctx, commit, payload, generation);
     madeIn?.(target.region);
   });

@@ -1141,7 +1141,10 @@ export class OfflineQueue {
    * or are `pageId` and `revisionId`. A `revisionId` given is one a request
    * that got no answer already used for `payload`: it is recorded as being
    * sent, so what is typed into the page later goes on top of it. With
-   * `sent: false`, it is one the caller chose and never sent.
+   * `sent: false`, it is one the caller chose and never sent. Refused as
+   * `duplicate`, as the server refuses a taken ID, where the page has an
+   * entry already, as one another window queued for the page the server
+   * made from a request whose answer was lost: that is never written over (#1089).
    */
   async newPage({
     spaceId,
@@ -1174,7 +1177,13 @@ export class OfflineQueue {
       failure: null,
       at: this.#at(),
     };
-    await this.#store.queueExclusive(() => this.#write(entry));
+    await this.#store.queueExclusive(async () => {
+      // Read strictly: one that fails to read for now isn't written over.
+      if (await this.#readStrict(this.#entryName({ kind: 'page', id: pageId }))) {
+        throw new ApiError(409, 'duplicate', 'That page ID is taken');
+      }
+      await this.#write(entry);
+    });
     this.#emit({ kind: 'changed', spaceId, id: pageId });
     return entry;
   }
@@ -2607,6 +2616,7 @@ export class OfflineQueue {
           pageId: entry.id,
           revisionId: attempt.revisionId,
           linkChoices: new Map(Object.entries(entry.picks)),
+          requestFailed,
         });
       } else if (entry.basedOn) {
         // Uploads are staged for a day: those of the files added offline go
@@ -2650,12 +2660,20 @@ export class OfflineQueue {
       if (error instanceof TryWithdrawn) return;
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         const failure = failureOf(error);
-        // A page made offline goes under the IDs it was made with in any case.
-        if (entry.newPage) return failure ? this.#stop(entry, failure) : 'offline';
-        // A draft: its try goes only once known not to have landed
-        // (`unsure`), and stopped, it goes in the stop's own write, which
-        // touches no other try, as one a window recorded meanwhile.
+        // Its try goes only once known not to have landed (`unsure`), and
+        // stopped, it goes in the stop's own write, which touches no other
+        // try, as one a window recorded meanwhile.
         const own = { attempt: attempt.revisionId, keep: unsure };
+        // A page made offline goes under the IDs it was made with in any
+        // case, and what that first carried while it may have landed: what
+        // was typed since goes on top of it (#1084). Known not to have
+        // landed, its try goes, as a draft's does, so a move or delete of
+        // it still folds into it.
+        if (entry.newPage) {
+          if (failure) return this.#stop(entry, failure, own);
+          if (!unsure) await this.#unrecord(entry, attempt.revisionId);
+          return 'offline';
+        }
         // Not landed, and its files can't go: stopped for them, as refused.
         if (refusedFiles && error instanceof ApiError && error.code === 'missing-blob') {
           return this.#stop(entry, failureOf(refusedFiles) ?? refused(error), own);
@@ -2677,7 +2695,7 @@ export class OfflineQueue {
           // No answer: known not to have landed, whatever came after, it
           // goes, so the next round never takes it for one that may have.
           // Else it waits as it is, its ID kept.
-          if (!unsure) await this.#unrecord(entry.id, attempt.revisionId);
+          if (!unsure) await this.#unrecord(entry, attempt.revisionId);
           return 'offline';
         }
       }
@@ -2687,11 +2705,10 @@ export class OfflineQueue {
 
   // What was recorded as `revisionId` is known not to have landed: it goes,
   // unless recorded again since.
-  async #unrecord(pageId: PageId, revisionId: RevisionId) {
+  async #unrecord(entry: QueuedPage, revisionId: RevisionId) {
     await this.#store.queueExclusive(async () => {
-      const current = await this.#page(pageId);
-      if (current?.sending?.revisionId === revisionId)
-        await this.#write({ ...current, sending: null });
+      const current = await this.#page(entry.id);
+      if (sentFor(current, entry, revisionId)) await this.#write({ ...current, sending: null });
     });
   }
 
@@ -2703,7 +2720,9 @@ export class OfflineQueue {
   ): Promise<{ sending: Sending; made: boolean } | 'held' | null> {
     return this.#store.queueExclusive(async () => {
       const current = await this.#page(entry.id);
-      if (!current || current.failure) return null;
+      // Gone, stopped, or discarded and made again since it was picked:
+      // the next round picks what is there, as it is (#1091).
+      if (!current || current.failure || current.at !== entry.at) return null;
       // Recorded meanwhile, as by a window's save under its own ID: not made here.
       if (current.sending) return { sending: current.sending, made: false };
       if (!current.newPage && held && (await held(current.id).catch(() => false))) return 'held';
@@ -2747,7 +2766,9 @@ export class OfflineQueue {
         // goes, so no dismissal hands it to the change on its new one (#1083).
         await this.#write({ ...publish, sending: null });
       }
-      if (!current) return;
+      // Only the entry and try it was sent for: one discarded and made
+      // again meanwhile, or holding another try, isn't this one's (#1091).
+      if (!sentFor(current, entry, sent.revisionId)) return;
       if (current.version === sent.version && !sent.partial) {
         const base = current.basedOn ?? current.newPage?.revisionId;
         if (base) this.#landedOn.set(entry.id, { base, landed: sent.revisionId, at: Date.now() });
@@ -2780,9 +2801,11 @@ export class OfflineQueue {
 
   // Stopped, waiting for the person. What was recorded didn't land, unless
   // a page's draft may have (`own.keep`): then it stays recorded, and goes
-  // again under that ID, as one whose answer was lost does (#1061).
+  // again under that ID, as one whose answer was lost does (#1061, #1084).
   // A publish's own try isn't kept so: one that may have landed waits
-  // unstopped instead (#1083).
+  // unstopped instead (#1083). A page's try (`own.attempt`) stops only the
+  // entry and try it was sent for: one discarded and made again meanwhile,
+  // or holding another try, is left as it is (#1091).
   async #stop(
     entry: QueueEntry,
     failure: QueueFailure,
@@ -2802,12 +2825,11 @@ export class OfflineQueue {
       if (current.kind === 'rename' || current.kind === 'publish') {
         return this.#write({ ...current, failure, sending: null });
       }
+      if (own && !sentFor(current, entry, own.attempt)) return;
       // Put on top of theirs meanwhile (Save mine on top): sent next, on that.
       const rebased = entry.kind === 'page' && current.basedOn !== entry.basedOn;
-      // A draft's own try (`own`) goes unless kept; any other recorded
-      // meanwhile, as by a window's save under its own ID, stays as it is.
-      const sending =
-        own && (current.sending?.revisionId !== own.attempt || own.keep) ? current.sending : null;
+      // Its own try (`own`) goes unless kept.
+      const sending = own?.keep ? current.sending : null;
       // Someone changed the page since Publish was pressed: the person looks
       // it over and publishes again, whatever they keep. Read before
       // anything is written, so a read that fails for now changes nothing.
@@ -3003,6 +3025,19 @@ const publishesFirst = (publish: QueuedPublish | undefined, change: QueuedPage):
   publish !== undefined &&
   publish.failure === null &&
   (publish.draft === null || (publish.draft.version < change.version && change.sending === null));
+
+/**
+ * Whether `current`, a page's entry as it is now, is still `entry`, the one
+ * read before sending it, with `revisionId` its try: not one made again
+ * since (another `at`), nor one whose try went, or is another, as one a
+ * window recorded meanwhile or one put on top of theirs (#1091).
+ */
+const sentFor = (
+  current: QueueEntry | null,
+  entry: QueueEntry,
+  revisionId: RevisionId,
+): current is QueuedPage =>
+  current?.kind === 'page' && current.at === entry.at && current.sending?.revisionId === revisionId;
 
 /** Where a page or folder made offline goes. */
 const parentOf = (entry: QueuedFolder | QueuedPage): FolderId | null =>

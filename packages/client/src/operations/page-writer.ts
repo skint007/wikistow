@@ -179,7 +179,9 @@ export type PageWriter = {
    * A new page with that title, at the space root or in a folder. It is
    * made on this device, to be made on the server once it answers, offline
    * or in a folder made offline and not sent yet, as is one whose request
-   * got no answer, under the IDs it was sent with.
+   * got no answer, under the IDs it was sent with: unless a change to it
+   * waits there already, as another window's once the server made it,
+   * which is kept, and the page counts as made (#1089).
    */
   newPage(input: { spaceId: SpaceId; parentId: FolderId | null; title: string }): Promise<PageId>;
   /**
@@ -332,8 +334,18 @@ export function createPageWriter({
         });
       } catch (error) {
         if (!queue || !noAnswer(error)) throw error;
-        const entry = await queue.newPage({ spaceId, parentId, payload, pageId, revisionId });
-        return { pageId, revisionId, version: entry.version, region: null };
+        try {
+          const entry = await queue.newPage({ spaceId, parentId, payload, pageId, revisionId });
+          return { pageId, revisionId, version: entry.version, region: null };
+        } catch (queued) {
+          // An entry for the page already, which `newPage` never writes
+          // over (#1089). Under IDs made just now, only one made from the
+          // page the server made, as another window's edit of it: it's
+          // there, in a region its lost answer never said. Under the
+          // caller's, refused as `duplicate`, as above.
+          const taken = queued instanceof ApiError && queued.code === 'duplicate';
+          if (!taken || ids) throw queued;
+        }
       }
       return { pageId, revisionId, version: null, region };
     },
