@@ -363,6 +363,8 @@ const ENTRY = 'e';
 const BLOB = 'b';
 // When each file no entry names was first seen so (`reclaim`).
 const LOOSE = 'l';
+// When the queue goes again, past the server's limit (`send`, #1134).
+const LATER = 'w';
 
 // How long a file no entry names stays, from when a session first saw it
 // so: a draft view may hold one it attached, about to save it, for as long
@@ -382,6 +384,16 @@ const heldFiles = new Map<
 const loosesName = (sealer: KeptSealer) => LOOSE + sealer.name('queued loose files');
 
 const LooseJson = z.record(z.string(), z.number());
+
+// The deadline a send past the server's limit left (#1134), beside the queue,
+// so every sender reads it: in this browser's other tabs and the desktop
+// app's other windows too. An item of its own, never a field of an entry,
+// which older tabs parse strictly. `at` is when it was set, so a clock set
+// back since doesn't hold the queue for longer than it was asked to wait.
+const laterName = (sealer: KeptSealer) => LATER + sealer.name('queued send later');
+const LaterJson = z.object({ at: z.number(), notBefore: z.number() });
+// Longer than any `Retry-After` the server gives: a deadline past it is taken for none.
+const LATER_MAX_MS = 24 * 60 * 60 * 1000;
 
 /**
  * How many changes `store` holds that haven't been sent, read before any
@@ -529,6 +541,9 @@ export async function sealQueueAgain(
   // loose file is seen afresh.
   const oldMarks = loosesName(from);
   if (listed.has(oldMarks)) await store.queue.remove([oldMarks]).catch(() => {});
+  // So does its send-later deadline: under `to`, a send finds the limit afresh.
+  const oldLater = laterName(from);
+  if (listed.has(oldLater)) await store.queue.remove([oldLater]).catch(() => {});
 }
 
 /** An item `list` showed: its bytes, or a throw when it can't be read. */
@@ -1935,6 +1950,13 @@ export class OfflineQueue {
   ): Promise<SendOutcome> {
     let outcome: Exclude<SendOutcome, 'busy'> = 'sent';
     const ran = await this.#store.sending(async () => {
+      // Past the server's limit, as a send from here or another tab or
+      // window found: nothing goes before then, from any of them (#1134).
+      const left = await this.#laterLeft();
+      if (left !== null && left > 0) {
+        outcome = { later: left };
+        return;
+      }
       try {
         outcome = await this.#sendAll(ctx, read, held);
       } catch (error) {
@@ -1944,8 +1966,47 @@ export class OfflineQueue {
         if (!(error instanceof QueueClosed || error instanceof QueueReadFailed)) throw error;
         outcome = 'offline';
       }
+      await this.#keepLater(outcome, left !== null);
     });
     return ran ? outcome : 'busy';
+  }
+
+  // How long is left of the deadline a send past the server's limit left
+  // (#1134), or null if none is kept: 0 if past, set by a clock since set
+  // back, or unreadable, which only costs a try the server refuses again.
+  async #laterLeft(): Promise<number | null> {
+    const name = laterName(this.#sealer);
+    try {
+      const sealed = await this.#store.queue.read(name);
+      if (sealed === null) return null;
+      const opened = this.#sealer.open(name, sealed);
+      if (!opened) return 0;
+      const { at, notBefore } = LaterJson.parse(JSON.parse(decodeUtf8(opened, 'send later')));
+      const now = Date.now();
+      if (at > now || notBefore - now > LATER_MAX_MS) return 0;
+      return Math.max(0, notBefore - now);
+    } catch {
+      return 0;
+    }
+  }
+
+  // Kept for every sender, past the server's limit, else gone, if one was
+  // `kept` before this send. Best effort, as one not kept only costs another
+  // sender a try the server refuses, and a lock meanwhile keeps nothing
+  // more (`#writable`).
+  async #keepLater(outcome: Exclude<SendOutcome, 'busy'>, kept: boolean) {
+    const name = laterName(this.#sealer);
+    try {
+      if (typeof outcome === 'object') {
+        const at = Date.now();
+        const later = { at, notBefore: at + outcome.later };
+        await this.#writable().write(name, this.#sealer.seal(name, utf8(JSON.stringify(later))));
+      } else if (kept) {
+        await this.#store.queue.remove([name]);
+      }
+    } catch {
+      // Not kept: each sender finds the limit for itself.
+    }
   }
 
   async #sendAll(
