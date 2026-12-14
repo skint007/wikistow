@@ -3,7 +3,6 @@ import { accountRoutes } from '@wikistow/contracts';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { api, meQuery } from '../src/api.ts';
 import { authClient } from '../src/auth/client.ts';
-import { inSessionTurn, sessionTurn } from '../src/auth/session-turn.ts';
 import { forgetKept, keptMe } from '../src/data/kept-store.ts';
 
 // The browser's requests that may change its session cookie take turns
@@ -187,21 +186,24 @@ it('reads who is signed in in its turn from any caller, as after replacing keys'
   expect(sent[1]).toEqual({ path: accountRoutes.me.path, session: 'new' });
 });
 
-it('gives the turn up when a request in it gets no answer', async () => {
-  let given: unknown = null;
-  const stalled: typeof fetch = (_input, init) =>
-    new Promise((_resolve, reject) => {
-      init?.signal?.addEventListener('abort', () => {
-        given = new Headers(init.headers).get('x-wikistow-wait');
-        reject(init.signal?.reason);
-      });
-    });
-  const stalling = inSessionTurn(stalled, 20)('/api/auth/sign-out', { method: 'POST' });
-  const next = sessionTurn(async () => 'next');
-  await expect(stalling).rejects.toThrow();
-  expect(await next).toBe('next');
-  // The desktop app is told how long the page waits.
-  expect(given).toBe('20');
+it('goes on from what’s kept when the turn doesn’t come in time', async () => {
+  // Signed in, the account kept, as the app keeps it.
+  const { sent } = server();
+  expect(await new QueryClient().fetchQuery(meQuery)).toMatchObject({ account: ME.account });
+  // Another tab's request in the turn gets no answer.
+  const otherTab = held();
+  let inTurn!: () => void;
+  const turnTaken = new Promise<void>((resolve) => (inTurn = resolve));
+  const holding = navigator.locks.request('wikistow-session', async () => {
+    inTurn();
+    await otherTab.promise;
+  });
+  await turnTaken;
+  // As with no answer: what's kept, without sending anything.
+  expect(await new QueryClient().fetchQuery(meQuery)).toMatchObject({ account: ME.account });
+  expect(sent).toHaveLength(1);
+  otherTab.release();
+  await holding;
 });
 
 it('is signed out at once by a refusal', async () => {

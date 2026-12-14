@@ -72,21 +72,6 @@ async function withDeadline(
   told: Pick<Wait, 'gone' | 'answered' | 'progressed'> = {},
 ): Promise<Response> {
   const path = new URL(url, 'http://app').pathname;
-  // Reading who is signed in renews the session, so it goes in the session
-  // turn (`session-turn.ts`), whichever client sends it, until its headers
-  // and cookie have come (#1182).
-  if (path === accountRoutes.me.path && (init.method ?? 'GET') === 'GET') {
-    return sessionTurn(() => sendWithin(path, url, init, told), init.signal ?? undefined);
-  }
-  return sendWithin(path, url, init, told);
-}
-
-function sendWithin(
-  path: string,
-  url: string,
-  init: RequestInit,
-  told: Pick<Wait, 'gone' | 'answered' | 'progressed'>,
-): Promise<Response> {
   const reading = reads(path, init);
   const ms = !reading
     ? null
@@ -174,15 +159,40 @@ function givenUpOr(waiting: Promise<void>, signal: AbortSignal | null | undefine
   return Promise.race([waiting, givenUp]).finally(() => signal.removeEventListener('abort', given));
 }
 
+/**
+ * `send`, but a read of who is signed in goes in the session turn
+ * (`session-turn.ts`), whichever client sends it, until its headers and
+ * cookie have come, as it renews the session (#1182). It waits for the turn
+ * no longer than it would for an answer: past that, it counts as none, and
+ * the app goes on from what's kept, as with no answer.
+ */
+function inMeTurn(send: (url: string, init: RequestInit) => Promise<Response>) {
+  return (url: string, init: RequestInit): Promise<Response> => {
+    const path = new URL(url, 'http://app').pathname;
+    if (path !== accountRoutes.me.path || (init.method ?? 'GET') !== 'GET') return send(url, init);
+    const late = AbortSignal.timeout(BEFORE_VAULT_MS);
+    const waiting = init.signal ? AbortSignal.any([init.signal, late]) : late;
+    let turned = false;
+    const inTurn = () => {
+      turned = true;
+      return send(url, init);
+    };
+    return sessionTurn(inTurn, waiting).catch((error: unknown) => {
+      if (!turned && late.aborted) throw new TypeError('No turn in time');
+      throw error;
+    });
+  };
+}
+
 /** The typed API client. The browser sends the session cookie itself. */
-export const api = createApiClient({ fetch: connected });
+export const api = createApiClient({ fetch: inMeTurn(connected) });
 
 /**
  * The same, but telling `connection` nothing, for reads whose failure says
  * nothing of the server as a whole, as the keys check before an unlock:
  * its timing out mustn't send the unlock that follows to what's kept.
  */
-export const quietApi = createApiClient({ fetch: withDeadline });
+export const quietApi = createApiClient({ fetch: inMeTurn(withDeadline) });
 
 // Offline, the app asks the installation's public facts to learn when the server is back.
 const probing = createApiClient({ fetch: withDeadline });
@@ -215,7 +225,7 @@ export function serverTrouble(error: unknown): ServerTrouble | null {
  * out, suspended, or email unverified). With no answer from the server, the
  * answer this device kept, so the app goes on offline (ADR 0009, decision
  * 5). Any other failure, or no answer and none kept, throws, which `/_app`
- * shows as `SessionError`. Read in the session turn (`withDeadline`), as it
+ * shows as `SessionError`. Read in the session turn (`inMeTurn`), as it
  * renews the session: so it goes with the newest cookie, never the one a
  * request replacing the session is ending (#1143, #1182).
  */

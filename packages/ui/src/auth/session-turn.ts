@@ -1,5 +1,4 @@
 import { inTurn } from '@wikistow/client';
-import { ANSWER_WAIT_HEADER } from '@wikistow/contracts';
 
 /**
  * The session turn: the browser's requests that may change its session
@@ -25,7 +24,10 @@ import { ANSWER_WAIT_HEADER } from '@wikistow/contracts';
 const LOCK = 'wikistow-session';
 const here = inTurn();
 
-/** `work` in the session turn, unless `signal` gives it up while it waits. */
+/**
+ * `work` in the session turn, unless `signal` gives it up while it waits,
+ * as a read of who is signed in does past its deadline (`api.ts`).
+ */
 export function sessionTurn<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   if (typeof navigator !== 'undefined' && navigator.locks) {
     return navigator.locks.request(LOCK, signal ? { signal } : {}, () => work());
@@ -37,29 +39,15 @@ export function sessionTurn<T>(work: () => Promise<T>, signal?: AbortSignal): Pr
 }
 
 /**
- * How long one of Better Auth's requests holds the turn waiting for its
- * answer's headers before it is given up, so one that stalls doesn't keep
- * every tab from signing out or reading who is signed in.
- */
-export const AUTH_TURN_MS = 30_000;
-
-/**
  * `send`, for Better Auth's client: each request but a read in the session
- * turn, until its answer's headers, and with them its cookies, have come,
- * or for `AUTH_TURN_MS` at most. The desktop app sends the request on
- * itself and isn't told when a page gives one up, so the wait goes with it
- * (`ANSWER_WAIT_HEADER`), as the API's reads say theirs.
+ * turn, until its answer's headers, and with them its cookies, have come.
+ * None is given up for the turn's sake: one given up could still change the
+ * session on the server after the next one went (#1174).
  */
-export function inSessionTurn(send: typeof fetch, waitMs = AUTH_TURN_MS): typeof fetch {
+export function inSessionTurn(send: typeof fetch): typeof fetch {
   return (input, init) => {
     const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
     if (method.toUpperCase() === 'GET') return send(input, init);
-    return sessionTurn(() => {
-      const headers = new Headers(init?.headers);
-      headers.set(ANSWER_WAIT_HEADER, `${waitMs}`);
-      const late = AbortSignal.timeout(waitMs);
-      const signal = init?.signal ? AbortSignal.any([init.signal, late]) : late;
-      return send(input, { ...init, headers, signal });
-    });
+    return sessionTurn(() => send(input, init));
   };
 }
