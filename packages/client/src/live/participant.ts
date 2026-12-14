@@ -4246,17 +4246,42 @@ export class LiveParticipant {
     if (!placed) return void this.#foldNotices.set(id, { revision, join, state, at });
     this.#foldNotices.delete(id);
     if (placed.join !== join || this.#drafts.get(revision)?.foldedBy) return;
-    const counting = { since: Date.now() };
+    const counting: { since: number; done: Promise<void> } = {
+      since: Date.now(),
+      done: Promise.resolve(),
+    };
     this.#counting.set(revision, counting);
-    void this.#countFold(revision, grant, placed.decoded, state).finally(() => {
+    const run = this.#countFold(revision, grant, placed.decoded, state).finally(() => {
       if (this.#counting.get(revision) === counting) this.#counting.delete(revision);
       this.#compare();
     });
+    counting.done = run.then(
+      () => {},
+      () => {},
+    );
+    void run;
   }
 
-  // Folds whose Saved notice is being counted now, and since when: the
-  // latest count of each.
-  readonly #counting = new Map<RevisionId, { since: number }>();
+  // Folds whose Saved notice is being counted now, since when, and once
+  // that count settles: the latest count of each.
+  readonly #counting = new Map<RevisionId, { since: number; done: Promise<void> }>();
+
+  // A count settling of a fold `draft` descends from, down to `base` (the
+  // draft its fold merged from, as found now), which may yet change what
+  // `draft`'s fold merged from: once it counts, the base is that fold's.
+  #countingBeneath(
+    draft: OpenedDraft,
+    base: RevisionId | null,
+  ): Promise<void> | null {
+    let at = draft.basedOn;
+    for (let steps = 0; at && steps < 256; steps++) {
+      const counting = this.#countingNow(at) ? this.#counting.get(at) : undefined;
+      if (counting) return counting.done;
+      if (at === base) return null;
+      at = this.#basedOn.get(at) ?? this.#outsiderDrafts.get(at)?.basedOn ?? null;
+    }
+    return null;
+  }
 
   // Whether a notice of `revision`'s fold is being counted, for at most 30 s:
   // one whose drafts never open holds nothing back for good.
@@ -4282,7 +4307,20 @@ export class LiveParticipant {
       this.#basedOn.set(revision, draft.basedOn);
     }
     if (!sameKeys(draft, this.#opened)) return;
-    const base = await this.#foldBase(draft);
+    let base = await this.#foldBase(draft);
+    // A fold beneath it whose notice is being counted still, as on a
+    // reconnect, may change the base: this counts once that settles, within
+    // its own 30 s (#1208), so its notice isn't dropped meanwhile.
+    for (;;) {
+      const counted = base && typeof base !== 'string' ? base.revisionId : null;
+      const beneath = this.#countingBeneath(draft, counted);
+      const own = this.#counting.get(revision);
+      const left = own ? HOLD_MS - (Date.now() - own.since) : 0;
+      if (!beneath || left <= 0 || this.#abort.signal.aborted) break;
+      await Promise.race([beneath, sleep(left, this.#abort.signal)]);
+      if (this.#abort.signal.aborted) return;
+      base = await this.#foldBase(draft);
+    }
     // One filed as a session draft before its join went counts now as the fold says.
     const existing = this.#drafts.get(revision);
     // Only one it filed as a session draft claiming what it lacks: never an honest one it holds.
