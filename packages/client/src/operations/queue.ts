@@ -2457,10 +2457,13 @@ export class OfflineQueue {
           const ms = (error.retryAfterSeconds ?? 1) * 1000;
           if (Date.now() + ms > until) throw error;
           await pause(ms, () => new QueueClosed(), signal);
-          // Suspended meanwhile, as a phone may be, past what it waits for.
-          if (Date.now() > until) throw error;
-          if (this.#closed) throw new QueueClosed();
+          // Withdrawn meanwhile: nothing more of it goes, whatever else.
           if (!(await still())) throw new TryWithdrawn();
+          // Checked last, with nothing awaited after, right before it goes
+          // again: a lock, or a wait past what it waits for, as a phone
+          // suspended meanwhile.
+          if (this.#closed) throw new QueueClosed();
+          if (Date.now() > until) throw error;
         }
       }
     };
