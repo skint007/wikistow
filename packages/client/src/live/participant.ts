@@ -46,7 +46,7 @@ import {
   type MapRoot,
   type TextRoot,
 } from './decode.ts';
-import { LiveDocument, samePayload, type Misplaced } from './document.ts';
+import { deletionsOf, LiveDocument, samePayload, type Misplaced } from './document.ts';
 import { splitFrontmatter } from '../markdown/index.ts';
 import {
   carryInto,
@@ -2670,13 +2670,8 @@ export class LiveParticipant {
    */
   #tookInDeletes(update: Uint8Array): void {
     try {
-      // Its delete set alone: as if every clock of each client it adds to were known.
-      const known = new Map<number, number>();
-      for (const client of Y.parseUpdateMeta(update).to.keys()) {
-        known.set(client, Number.MAX_SAFE_INTEGER);
-      }
-      const deletes = Y.diffUpdate(update, Y.encodeStateVector(known));
-      if (decodeUpdate(deletes).deletes.size > 0) this.#tookIn(deletes);
+      const deletes = deletionsOf(update);
+      if (deletes) this.#tookIn(deletes);
     } catch {
       // One that doesn't decode was refused as it went in.
     }
