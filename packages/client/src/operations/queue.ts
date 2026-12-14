@@ -2587,8 +2587,9 @@ export class OfflineQueue {
     const recorded = await this.#record(picked, held);
     if (recorded === 'held') return 'held';
     if (!recorded) return;
-    // Sent as recorded, with the link choices, base and region of the
-    // payload it records, never those of the entry as it was picked (#1130).
+    // Sent as recorded, on its base and region then (#1141): a try recorded
+    // now with the link choices of the payload it records, one listed
+    // already with the choices it was listed with (#1130).
     const { entry } = recorded;
     const attempt = recorded.sending;
     // Recorded before this round, as by a try whose answer was lost, or by
