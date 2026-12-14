@@ -5368,6 +5368,9 @@ export class LiveParticipant {
     this.#lastSentAt = Date.now();
     for (let tries = 0; ; tries++) {
       if (this.#stopSending || this.#abort.signal.aborted) return ask?.answer(null);
+      // Each try again too, as `#sendAgain` does (#1194): what is sealed but
+      // not stored is kept by recovery once this stops.
+      if (tries > 0 && !this.#accessHolds()) return ask?.answer(null);
       try {
         const { positions, grant } = await this.#transport.send({
           joinId: this.#me.joinId,

@@ -1440,6 +1440,47 @@ describe('a further join’s send asked to wait as the session stops (#1074)', (
   });
 });
 
+describe('a main join’s send asked to wait as access comes into doubt (#1194)', () => {
+  it('never sends the change again once a change of the share is pending, and keeps it', async () => {
+    const { owner, page, shareId } = await sharedPage(t);
+    let changing = false;
+    const sent: number[] = [];
+    const mine = await join(owner, page, (ports) => {
+      const api = ports.ctx.api;
+      const call = ((route, ...args) => {
+        const [input] = args as unknown as [
+          { body?: { parent?: unknown; messages?: { message: { kind: string; seq: number } }[] } }?,
+        ];
+        const update = input?.body?.messages?.find(({ message }) => message.kind === 'update');
+        if ((route as unknown) === liveRoutes.sendMessages && !input?.body?.parent && update) {
+          sent.push(update.message.seq);
+          if (sent.length === 1) {
+            // A change of the share starts as the app waits to send again.
+            changing = true;
+            return Promise.reject(new ApiError(429, 'rate-limited', 'Too many'));
+          }
+        }
+        return api.call(route, ...args);
+      }) as typeof api.call;
+      ports.ctx = { ...ports.ctx, api: { ...api, call } };
+    });
+    const marks = owner.ctx.marks as { pending?: () => readonly unknown[] };
+    marks.pending = () => (changing ? [{ spaceId: page.spaceId, shareId }] : []);
+    type(mine, 'Typed.\n');
+    await expect.poll(() => mine.status().state.kind, { timeout: 10_000 }).toBe('stopped');
+    expect(mine.status().state).toEqual({
+      kind: 'stopped',
+      why: 'A change of the share is waiting for its answer',
+      saveOver: null,
+      rejoin: true,
+    });
+    // Sent once, refused, and never again once access was in doubt.
+    expect(sent).toHaveLength(1);
+    expect(mine.settled()).toMatchObject({ saved: false });
+    expect(mine.settled().payload?.markdown).toContain('Typed.');
+  });
+});
+
 describe('a file’s change that only deletes, its save landed but never sent (#1073)', () => {
   it('is folded in by the window still there, which stays live', async () => {
     const { owner, page } = await sharedPage(t);
