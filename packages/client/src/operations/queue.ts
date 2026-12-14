@@ -2510,6 +2510,22 @@ export class OfflineQueue {
         if (!failureOf(error)) throw error;
         refusedFiles = error;
       }
+      // Its files up, maybe after a while: sent only if still this try, of
+      // this draft, as for a page's change (`#sendPage`). Not one withdrawn
+      // meanwhile, its change discarded and the publish dismissed, nor one
+      // published again, this try handed to the page's change (#1132).
+      const now = await this.#store.queueExclusive(() => this.#publish(entry.id));
+      // Locked meanwhile: it waits as it is, for the next session.
+      if (this.#closed) return 'offline';
+      if (now?.sending?.revisionId !== revisionId || now.draft?.version !== draft.version) {
+        // Recorded just now and never sent, it is no try at all, wherever it
+        // went, as onto the page's change when the publish was dismissed or
+        // pressed again (`#handOver`): that change records afresh, and what
+        // was typed after goes alone. An earlier try, which may have landed,
+        // stays where it went.
+        if (!unsure) await this.#unrecordPublish(entry, revisionId);
+        return;
+      }
       asked = true;
       await saveDraft(ctx, {
         page,
@@ -2527,7 +2543,13 @@ export class OfflineQueue {
         const missing = refusedFiles && error instanceof ApiError && error.code === 'missing-blob';
         const failure = failureOf(missing ? refusedFiles : error);
         if (asked) {
-          if (!failure) return 'offline';
+          if (!failure) {
+            // Known not to have landed (`unsure`), as a first try refused as
+            // signed out: its try goes, so a dismissal never hands it to the
+            // change as one that may have, as for a page's change (#1122).
+            if (!unsure) await this.#unrecordPublish(entry, revisionId);
+            return 'offline';
+          }
           // Refused for now (429, 5xx) while it may have landed (`unsure`):
           // it waits as one whose answer was lost does, its ID kept, and goes
           // again under it, before what was typed after, never stopped
@@ -2563,21 +2585,7 @@ export class OfflineQueue {
           // as it is. Recorded just now, it is no try at all: the next is
           // recorded afresh.
           if (entry.sending) return 'offline';
-          await this.#store.queueExclusive(async () => {
-            const current = await this.#publish(entry.id);
-            // Published again meanwhile, this attempt handed to the page's
-            // change (`#handOver`): it never went, so it goes from there too.
-            // The new publish is the next round's.
-            if (current?.sending?.revisionId !== revisionId) {
-              const change = await this.#page(entry.id);
-              if (change?.sending?.revisionId === revisionId) {
-                await this.#write({ ...change, sending: null });
-              }
-              return;
-            }
-            await this.#write({ ...current, sending: null });
-          });
-          this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
+          await this.#unrecordPublish(entry, revisionId, { tell: true });
           return 'offline';
         }
       }
@@ -2608,6 +2616,29 @@ export class OfflineQueue {
       await this.#letGo(draft.payload.attachments).catch(() => {});
     });
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
+  }
+
+  // A publish's draft try `revisionId`, known not to have landed, goes,
+  // wherever it is now: on the publish, or, published again meanwhile, on
+  // the page's change it was handed to (`#handOver`), which then records
+  // afresh. The new publish is the next round's.
+  // Told (`changed`) only with `tell`: the sender starts again on each
+  // `changed`, so a try let go as a send ends, as one refused as signed
+  // out, would send again at once, and again, as `#unrecord` never tells.
+  async #unrecordPublish(entry: QueuedPublish, revisionId: RevisionId, { tell = false } = {}) {
+    await this.#store.queueExclusive(async () => {
+      // Both read before either is written; each holding it lets it go, as
+      // one a window handed over without yet replacing the publish may.
+      const current = await this.#publish(entry.id);
+      const change = await this.#page(entry.id);
+      if (current?.sending?.revisionId === revisionId) {
+        await this.#write({ ...current, sending: null });
+      }
+      if (change?.sending?.revisionId === revisionId) {
+        await this.#write({ ...change, sending: null });
+      }
+    });
+    if (tell) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
 
   // Record what the next publish request sends, before it is sent; one that
