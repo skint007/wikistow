@@ -46,7 +46,7 @@ import {
   type MapRoot,
   type TextRoot,
 } from './decode.ts';
-import { LiveDocument, samePayload, type Misplaced } from './document.ts';
+import { deletionsOf, LiveDocument, samePayload, type Misplaced } from './document.ts';
 import { splitFrontmatter } from '../markdown/index.ts';
 import {
   carryInto,
@@ -1164,6 +1164,7 @@ export class LiveParticipant {
     try {
       this.#heardBefore(by);
       this.document.apply(update, COPY_ORIGIN);
+      this.#tookInDeletes(update);
       try {
         this.#putBackSince(update, copied);
       } catch {
@@ -2674,6 +2675,22 @@ export class LiveParticipant {
   }
 
   /**
+   * Every deletion someone else's change or a copy's names, into the
+   * acknowledged copy's log too: Yjs leaves out of the update it tells of a
+   * deletion of text already taken out here, which this join's own updates
+   * past a base's `seq` hold, so the base would show that text as the
+   * other kept it (#1099).
+   */
+  #tookInDeletes(update: Uint8Array): void {
+    try {
+      const deletes = deletionsOf(update);
+      if (deletes) this.#tookIn(deletes);
+    } catch {
+      // One that doesn't decode was refused as it went in.
+    }
+  }
+
+  /**
    * The draft head as the stream last named it, opened, for putting typing
    * back onto it as a writer outside the session; null when it can't be
    * opened, or isn't a head to put typing back onto: one the session's
@@ -3082,6 +3099,7 @@ export class LiveParticipant {
           false,
         );
       }
+      if (key(opened) !== key(this.#me)) this.#tookInDeletes(opened.content);
       const ref = { senderId: opened.senderId, joinId: opened.joinId };
       const changes =
         (held.decoded?.structs.length ?? 0) > 0 || (held.decoded?.deletes.size ?? 0) > 0;

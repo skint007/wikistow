@@ -1564,6 +1564,39 @@ describe('a subscriber that closes as it hears the session stop (#1105)', () => 
   });
 });
 
+describe('recovery’s base after a peer deletes what this window already deleted (#1099)', () => {
+  it('holds the peer’s deletion though Yjs leaves it out of the change it placed', async () => {
+    const { owner, page } = await sharedPage(t);
+    const mine = await join(owner, page);
+    const theirs = await join(owner, page);
+    mine.edit((document) => document.text('body').insert(0, 'base'));
+    await expect.poll(() => body(theirs), { timeout: 30_000 }).toMatch(/^base/);
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    const start = body(mine);
+    let taken: ReturnType<LiveParticipant['putBack']> | null = null;
+    let armed = false;
+    mine.onBeforeRemote(() => {
+      if (!armed) return;
+      armed = false;
+      // The same `a`, taken out here just before the peer's change goes in, never sent yet.
+      mine.edit((document) => document.text('body').delete(1, 1));
+      queueMicrotask(() => (taken = mine.putBack()));
+    });
+    armed = true;
+    theirs.edit((document) => {
+      const text = document.text('body');
+      text.delete(1, 1);
+      text.insert(4 - 1, ' peer');
+    });
+    await expect.poll(() => taken, { timeout: 30_000 }).not.toBeNull();
+    const peer = `bse peer${start.slice(4)}`;
+    expect(body(mine)).toBe(peer);
+    // Of this window's own, only what the compared draft holds, not its
+    // deletion; the peer's is there, as is its text.
+    expect(taken!.outside?.markdown).toBe(peer);
+  });
+});
+
 describe('a save from outside on an older session draft, the stream breaking (#1004)', () => {
   it('stops within 30 s though each stream breaks before its backlog is in', async () => {
     const { owner, page } = await sharedPage(t);

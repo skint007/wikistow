@@ -2506,7 +2506,10 @@ export class OfflineQueue {
       // its old base, to meet its own landed draft as a conflict.
       const current = await this.#publish(entry.id);
       const after = await this.#page(entry.id);
-      if (after?.basedOn === change.basedOn && !after.sending) {
+      // Only the change it was sent before: one discarded and made again on
+      // the same base meanwhile keeps its base, and meets what landed as a
+      // conflict, as anything else typed on that base does (#1131).
+      if (after?.at === change.at && after.basedOn === change.basedOn && !after.sending) {
         await this.#write({ ...after, basedOn: revisionId });
       }
       if (current?.draft?.version === draft.version) {
@@ -2576,16 +2579,18 @@ export class OfflineQueue {
 
   async #sendPage(
     ctx: ClientContext,
-    entry: QueuedPage,
+    picked: QueuedPage,
     read: ReadWikilinks | undefined,
     held?: (pageId: PageId) => Promise<boolean>,
   ): Promise<'offline' | 'held' | void> {
-    const page = { spaceId: entry.spaceId, pageId: entry.id };
-    const recorded = entry.sending
-      ? { sending: entry.sending, made: false }
-      : await this.#record(entry, held);
+    const page = { spaceId: picked.spaceId, pageId: picked.id };
+    const recorded = await this.#record(picked, held);
     if (recorded === 'held') return 'held';
     if (!recorded) return;
+    // Sent as recorded, on its base and region then (#1141): a try recorded
+    // now with the link choices of the payload it records, one listed
+    // already with the choices it was listed with (#1130).
+    const { entry } = recorded;
     const attempt = recorded.sending;
     // Recorded before this round, as by a try whose answer was lost, or by
     // a window that saved under its own ID meanwhile: it may have landed.
@@ -2714,17 +2719,33 @@ export class OfflineQueue {
 
   // Record what the next request sends, before it is sent: unless a tab in
   // the page's live session holds it back, which `entryNow` reads in turn with this.
+  // Returns the entry as recorded, which the request goes with.
   async #record(
     entry: QueuedPage,
     held?: (pageId: PageId) => Promise<boolean>,
-  ): Promise<{ sending: Sending; made: boolean } | 'held' | null> {
+  ): Promise<{ entry: QueuedPage; sending: Sending; made: boolean } | 'held' | null> {
     return this.#store.queueExclusive(async () => {
       const current = await this.#page(entry.id);
       // Gone, stopped, or discarded and made again since it was picked:
-      // the next round picks what is there, as it is (#1091).
+      // the next round picks what is there, as it is (#1091). Put on another
+      // base since (Save mine on top), it goes on that one, never once on
+      // its old base first (#1141).
       if (!current || current.failure || current.at !== entry.at) return null;
-      // Recorded meanwhile, as by a window's save under its own ID: not made here.
-      if (current.sending) return { sending: current.sending, made: false };
+      if (current.basedOn !== entry.basedOn) return null;
+      // Recorded already, as by a try whose answer was lost, or by a
+      // window's save under its own ID meanwhile: not made here.
+      if (current.sending) {
+        // Recorded before it was listed: with the link choices the entry
+        // held then, as before, not those of a save made since. Recorded
+        // since, by a window's save under its own ID: with that save's.
+        const { sending } = current;
+        const listed = entry.sending?.revisionId === sending.revisionId;
+        return {
+          entry: listed ? { ...current, picks: entry.picks } : current,
+          sending,
+          made: false,
+        };
+      }
       if (!current.newPage && held && (await held(current.id).catch(() => false))) return 'held';
       const partial = current.newPage !== null && hasFiles(current.payload);
       const sending: Sending = {
@@ -2733,29 +2754,33 @@ export class OfflineQueue {
         payload: partial ? withoutFiles(current.payload) : current.payload,
         partial,
       };
-      await this.#write({ ...current, sending });
-      return { sending, made: true };
+      const recorded = { ...current, sending };
+      await this.#write(recorded);
+      return { entry: recorded, sending, made: true };
     });
   }
 
   // It landed: the entry goes, unless it was saved into meanwhile, or this
   // was a new page's first step. Then it is based on what landed, and sent next.
   async #landed(entry: QueuedPage, sent: Sending) {
-    await this.#store.queueExclusive(async () => {
+    const own = await this.#store.queueExclusive(async () => {
       // Both read before either is written (#1107). The publish is written
       // first: should the change's write fail, it still holds its try, which
       // goes again under the same ID, and the server answers it as a replay.
       const publish = await this.#publish(entry.id);
       const current = await this.#page(entry.id);
+      // Only the entry and try it was sent for: one discarded and made
+      // again meanwhile, or holding another try, isn't this one's (#1091, #1131).
+      const own = sentFor(current, entry, sent.revisionId);
       // A publish of the draft as it stood then publishes what landed.
       if (publish?.draft?.version === sent.version && !sent.partial) {
         // Its own ID, handed over before it stopped, is its draft's now, never its publish's.
-        const own = publish.sending?.revisionId === sent.revisionId;
+        const handed = publish.sending?.revisionId === sent.revisionId;
         await this.#write({
           ...publish,
           draftHead: sent.revisionId,
           draft: null,
-          ...(own && { sending: null }),
+          ...(handed && { sending: null }),
         });
       } else if (current && current.version === sent.version && !sent.partial) {
         // The change another draft of it was taken from goes: that publish
@@ -2766,13 +2791,12 @@ export class OfflineQueue {
         // goes, so no dismissal hands it to the change on its new one (#1083).
         await this.#write({ ...publish, sending: null });
       }
-      // Only the entry and try it was sent for: one discarded and made
-      // again meanwhile, or holding another try, isn't this one's (#1091).
-      if (!sentFor(current, entry, sent.revisionId)) return;
+      if (!own) return false;
       if (current.version === sent.version && !sent.partial) {
         const base = current.basedOn ?? current.newPage?.revisionId;
         if (base) this.#landedOn.set(entry.id, { base, landed: sent.revisionId, at: Date.now() });
-        return this.#remove(current);
+        await this.#remove(current);
+        return true;
       }
       // What was typed after grows from what landed, not from a session's base.
       await this.#write({
@@ -2789,13 +2813,22 @@ export class OfflineQueue {
       // copy saved as a new page keeps them.
       // Best effort: it landed all the same, and a file left goes later.
       await this.#letGo(sent.payload.attachments).catch(() => {});
+      return true;
     });
-    this.#emit({
-      kind: 'landed',
-      spaceId: entry.spaceId,
-      pageId: entry.id,
-      revisionId: sent.revisionId,
-    });
+    // Its draft session takes what landed as its base. What landed for an
+    // entry discarded, or made again, meanwhile is someone else's change to
+    // whatever is open on the page now: the page loads again, and a session
+    // meets it as a conflict, never saving on top of it unseen (#1125).
+    if (own) {
+      this.#emit({
+        kind: 'landed',
+        spaceId: entry.spaceId,
+        pageId: entry.id,
+        revisionId: sent.revisionId,
+      });
+    } else {
+      this.#emit({ kind: 'sent', spaceId: entry.spaceId });
+    }
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
 

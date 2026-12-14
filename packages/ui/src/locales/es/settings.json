@@ -876,6 +876,7 @@
     "choose": {
       "title": "¿Dónde va «{{title}}»?",
       "description": "La carpeta en la que se recortó ya no existe, o ya no puedes añadirle páginas.",
+      "pageGone": "Su página, creada antes de añadir la captura de pantalla, está en la papelera o ya no puedes cambiarla. Puede que su carpeta se haya compartido desde entonces, así que elige dónde volver a crearla.",
       "find": "Buscar una carpeta",
       "folders": "Carpetas",
       "noMatch": "Ninguna carpeta en la que puedas añadir páginas coincide.",

@@ -24,7 +24,7 @@ export const pause = (ms: number, stopped: () => Error, signal?: AbortSignal) =>
 /**
  * `ctx` with an API that waits out `rate-limited` and tries again, as long
  * as the server's `Retry-After` says (a second if it doesn't), for up to
- * `PATIENCE_MS` a request. A wait ends early when `signal` aborts, throwing
+ * `PATIENCE_MS` a request, checked again after each wait. A wait ends early when `signal` aborts, throwing
  * `stopped()`.
  */
 export function patient(
@@ -42,6 +42,9 @@ export function patient(
         const ms = (error.retryAfterSeconds ?? 1) * 1000;
         if (Date.now() + ms > until) throw error;
         await pause(ms, stopped, signal);
+        // A device suspended meanwhile, as a phone in the background, wakes
+        // long after the pause asked: past the deadline, it doesn't go again.
+        if (Date.now() > until) throw error;
       }
     }
   };
