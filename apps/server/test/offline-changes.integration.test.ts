@@ -586,7 +586,7 @@ describe('changes made offline', () => {
     expect(heads.publishedHead).not.toBeNull();
   });
 
-  it('leave a publish made again while a moved one’s file goes up alone, to publish once its page goes (#1133)', async () => {
+  it('leave a publish made again while a moved one’s draft is being sent alone, to publish once its page goes (#1133)', async () => {
     const { ctx, person, queue, at, made, move, draft } = await madeThenMoved('dropped');
     const [waiting] = (await queue.entries()) as QueuedPage[];
     await queue.publish({ page: at, title: 'Shot', draftHead: made.newPage!.revisionId });
@@ -599,18 +599,18 @@ describe('changes made offline', () => {
       seen: waiting!.version,
     });
     await move();
-    // While the publish's draft, holding the file, uploads it, the person
-    // publishes again, what they have now, without it.
+    // While the publish's draft, holding the file, is being sent, its file
+    // up and the share's keys read for it, the person publishes again, what
+    // they have now, without it.
+    let uploaded = false;
     let again = false;
     const publishing: ClientContext = {
       ...ctx,
       api: createApiClient({
         fetch: async (url, init) => {
-          if (
-            !again &&
-            init?.method === 'PUT' &&
-            new URL(url, 'http://app').pathname.endsWith('/blobs')
-          ) {
+          const { pathname } = new URL(url, 'http://app');
+          if (init?.method === 'PUT' && pathname.endsWith('/blobs')) uploaded = true;
+          if (uploaded && !again && pathname === `/api/spaces/${at.spaceId}/target`) {
             again = true;
             await queue.publish({ page: at, title: 'Shot', draftHead: waiting!.basedOn! });
           }
