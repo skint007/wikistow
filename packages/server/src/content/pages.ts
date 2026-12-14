@@ -435,6 +435,23 @@ export async function createPage(
     if (await replayedCreation(tx, input.revision, input)) {
       return { revisionId: input.revision.record.revisionId };
     }
+    // The page is there already, in this space: made by an earlier try
+    // whose first draft retention has since removed, so the replay finds no
+    // version. Answered as taken now, as the node insert below would, before
+    // any check that would say the page was never made (#1120). In another
+    // space, the later checks refuse it as before.
+    // Only with no version under that ID: any other is checked as before.
+    const [stored] = await tx
+      .select({ id: revisions.id })
+      .from(revisions)
+      .where(eq(revisions.id, input.revision.record.revisionId));
+    const [made] = stored
+      ? []
+      : await tx
+          .select({ id: nodes.id })
+          .from(nodes)
+          .where(and(eq(nodes.id, input.pageId), eq(nodes.spaceId, input.spaceId)));
+    if (made) throw new ContentError('duplicate', 'That page ID is taken');
     const parent =
       input.parentId === null
         ? (

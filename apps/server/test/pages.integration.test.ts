@@ -520,7 +520,7 @@ describe('page commits are checked on the server', () => {
         body: { ...commit, pageId: page.pageId, parentId: null },
       }),
     );
-    expect(asCreation).not.toBe('no error');
+    expect(asCreation).toBe('stale-head');
     // A new page elsewhere under a version ID taken is refused as taken.
     const elsewhere = await spaceOperations.createSpace(alice.ctx, { name: 'Elsewhere' });
     const taken = await rejection(
