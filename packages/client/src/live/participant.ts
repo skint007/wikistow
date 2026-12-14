@@ -3790,7 +3790,11 @@ export class LiveParticipant {
     }
     // In every app, not only the one that folds: each files a gone join's draft beneath it alike.
     await this.#fileGoneBeneath(draft);
+    // Another fold may have gone in, or been counted, meanwhile.
     if (this.#leaving || !this.#keyed() || this.#head !== head) return;
+    if (this.#folding || this.#folded.has(head) || !this.#outsiders.has(head)) {
+      return this.#armFold();
+    }
     const saver = this.#saver();
     const mine = saver !== null && key(saver) === key(this.#me);
     const grant = this.#grants.get(head);
@@ -3859,7 +3863,8 @@ export class LiveParticipant {
     draft: OpenedDraft,
     { folded = false }: { folded?: boolean } = {},
   ): Promise<void> {
-    if (this.#filingBeneath && !folded) return this.#filingBeneath;
+    const shared = folded ? undefined : this.#filingBeneath.get(draft.revisionId);
+    if (shared) return shared;
     const run = (async () => {
       for (let steps = 0; steps < 16; steps++) {
         const base = await this.#foldBase(draft);
@@ -3874,19 +3879,26 @@ export class LiveParticipant {
         // Its own fold may yet be counted, which lowers its claim: as for a head, wait for that.
         const placed = this.#placedAt.get(base.revisionId);
         if (placed || this.#noticeBeforeGrant(base.revisionId)) return;
+        // Only one claiming a struct this app lacks, which a gone join made:
+        // a draft lacking only deletions may hold a present writer's, still
+        // on its way, which a fold would make again beside it.
+        const lacks = [...base.state.vector].some(
+          ([client, clock]) => (state.vector.get(client) ?? 0) < clock,
+        );
+        if (!lacks) return;
         const gone = this.#goneFrom(base, state, { folded });
         if (!gone) return;
         this.#asOutsider(base, base.opened, gone);
       }
     })();
     if (folded) return run;
-    this.#filingBeneath = run.finally(() => {
-      this.#filingBeneath = null;
-    });
-    return this.#filingBeneath;
+    const tracked = run.finally(() => this.#filingBeneath.delete(draft.revisionId));
+    this.#filingBeneath.set(draft.revisionId, tracked);
+    return tracked;
   }
 
-  #filingBeneath: Promise<void> | null = null;
+  // A look beneath each draft from outside under way, by that draft.
+  readonly #filingBeneath = new Map<RevisionId, Promise<void>>();
 
   /**
    * The latest session draft `draft` descends from, by signed `basedOn`,
@@ -3984,10 +3996,15 @@ export class LiveParticipant {
       // and as long as `#compare` gives a head, whose gone joins' changes
       // are filed as from outside meanwhile (#1098).
       const since = this.#outsiderSince;
-      if (since?.head === head && Date.now() - since.at < HOLD_MS) return this.#armFold();
-      const out = this.#heldOpen(base);
-      if (!this.#connected || !this.#caughtUp || Date.now() <= out) return this.#armFold();
-      if (this.#fadingUntil(base, held) > Date.now()) return this.#armFold();
+      const waited = since?.head === head ? Date.now() - since.at : Infinity;
+      if (waited < HOLD_MS) return this.#armFold();
+      // At most as long as the 30 s rule and the longest wait for joins to fade
+      // on one stream, however often the stream opens again meanwhile.
+      if (waited < HOLD_MS + FADE_CAP_MS) {
+        const out = this.#heldOpen(base);
+        if (!this.#connected || !this.#caughtUp || Date.now() <= out) return this.#armFold();
+        if (this.#fadingUntil(base, held) > Date.now()) return this.#armFold();
+      }
       return this.#stop(
         'the page was saved from outside on changes this app doesn’t have',
         null,
@@ -4073,13 +4090,7 @@ export class LiveParticipant {
     // never came (#986). Its save binds them, and they go into `links` once
     // the fold is in, never in the fold's own change, where a choice made
     // meanwhile would meet them as concurrent.
-    // So for a draft saved on one, filed as from outside beneath it (#1098).
-    const goneDraft =
-      this.#goneJoins.has(head) ||
-      [...this.#goneJoins.keys()].some(
-        (revision) => !this.#folded.has(revision) && this.#chainHas(head, revision),
-      );
-    const gone = goneDraft
+    const gone = this.#goneJoins.has(head)
       ? goneChoices(this.document, base, draft.payload)
       : new Map<string, GoneChoice>();
     const covers = this.#covers;
