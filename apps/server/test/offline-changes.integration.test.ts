@@ -2644,9 +2644,11 @@ describe('moves and publishes made offline', () => {
     expect(now.basedOn).toBe(landed);
   });
 
-  it('stop a publish’s recorded draft refused unreadably, as by a proxy’s page, holding nothing else back (#1083)', async () => {
-    for (const status of [413, 302]) {
-      const { ctx, person, queue, page, based, losing, payload } = await device();
+  it('stop a publish’s draft refused unreadably, as by a proxy’s page, holding nothing else back (#1083, #1136)', async () => {
+    // A proxy's page in place of the server's answer to the save, whose
+    // listing the server answers.
+    for (const status of [413, 302, 200]) {
+      const { ctx, person, queue, page, based, head, payload } = await device();
       const ready = await queue.saveDraft({
         page,
         basedOn: based,
@@ -2662,26 +2664,242 @@ describe('moves and publishes made offline', () => {
         payload: payload('more'),
         seen: ready,
       });
-      // Its answer lost, the publish holds its ID.
       const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
-      expect(await queue.send(losing(path))).toBe('offline');
-      // Tried again, a proxy refuses it with a page of its own: no answer of
-      // WikiStow's, nor one that says to try later.
+      const listing = pageRoutes.fetchRevisions.path;
+      // The base is opened through the listing too, before each save goes:
+      // only a listing of the publish's own try counts as the check.
+      let saved = false;
+      let attempt: string | undefined;
+      let checks = 0;
       const proxied: ClientContext = {
         ...ctx,
         api: createApiClient({
-          fetch: async (url, init) =>
-            init?.method === 'POST' && new URL(url, 'http://app').pathname === path
+          fetch: async (url, init) => {
+            const at = new URL(url, 'http://app').pathname;
+            if (init?.method === 'POST' && at === listing && attempt) {
+              const { ids } = JSON.parse(init.body as string) as { ids: string[] };
+              if (ids.includes(attempt)) checks += 1;
+            }
+            if (init?.method === 'POST' && at === path && !saved) {
+              saved = true;
+              const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+              attempt = publish?.kind === 'publish' ? publish.sending?.revisionId : undefined;
+            }
+            return init?.method === 'POST' && at === path
               ? new Response('<html>Not here</html>', {
                   status,
                   headers: { 'content-type': 'text/html' },
                 })
-              : person.browser.fetch(url, init),
+              : person.browser.fetch(url, init);
+          },
         }),
       };
-      expect(await queue.send(proxied), String(status)).toBe('sent');
+      const label = `${status}`;
+      expect(await queue.send(proxied), label).toBe('sent');
+      expect(attempt, label).toBeDefined();
+      expect(checks, label).toBe(1);
       const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
-      expect(publish?.failure, String(status)).toMatchObject({ kind: 'refused' });
+      expect(publish?.failure, label).toMatchObject({ kind: 'refused' });
+      expect(publish?.sending, label).toBeNull();
+      // Nothing of it landed, as the proxy took what was typed after too.
+      expect(await head(), label).toBe(based);
+    }
+  });
+
+  it('leave a publish pressed again while its draft’s unreadable answer is checked as it is (#1136)', async () => {
+    const { ctx, person, queue, page, based, payload } = await device();
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    const listing = pageRoutes.fetchRevisions.path;
+    // A proxy's page answers its draft, and while the server is asked
+    // whether that landed, the person presses Publish again.
+    let attempt: string | undefined;
+    let pressed = false;
+    const proxied: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app').pathname;
+          if (init?.method === 'POST' && at === path && !attempt) {
+            const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+            attempt = publish?.kind === 'publish' ? publish.sending?.revisionId : undefined;
+            return new Response('<html>Too large</html>', {
+              status: 413,
+              headers: { 'content-type': 'text/html' },
+            });
+          }
+          if (init?.method === 'POST' && at === listing && attempt && !pressed) {
+            const { ids } = JSON.parse(init.body as string) as { ids: string[] };
+            if (ids.includes(attempt)) {
+              pressed = true;
+              await queue.publish({ page, title: 'Plan', draftHead: based });
+            }
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    await queue.send(proxied);
+    expect(pressed).toBe(true);
+    // The publish pressed again isn't stopped for the one it took the place of.
+    const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+    expect(publish?.failure ?? null).toBeNull();
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toMatchObject({ markdown: 'more' });
+  });
+
+  it('land a publish’s draft whose answer couldn’t be read as itself, once the server lists it (#1136)', async () => {
+    for (const lost of [false, true]) {
+      const { ctx, person, queue, page, based, draft, losing, payload } = await device();
+      const ready = await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('ready'),
+        seen: null,
+      });
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('more'),
+        seen: ready,
+      });
+      const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+      const label = lost ? 'a proxy’s page after a lost answer' : 'a success it couldn’t read';
+      // Its answer garbled, its request landed, once: what goes after is answered.
+      let garbled = 0;
+      let sending: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            const answer = await person.browser.fetch(url, init);
+            const at = new URL(url, 'http://app').pathname;
+            if (init?.method === 'POST' && at === path && garbled++ === 0) {
+              return new Response('{"half', { headers: { 'content-type': 'application/json' } });
+            }
+            return answer;
+          },
+        }),
+      };
+      if (lost) {
+        // Landed, its answer lost, then tried again under its ID, a proxy
+        // answers with a page of its own, once.
+        expect(await queue.send(losing(path))).toBe('offline');
+        let proxied = 0;
+        sending = {
+          ...ctx,
+          api: createApiClient({
+            fetch: async (url, init) =>
+              init?.method === 'POST' &&
+              new URL(url, 'http://app').pathname === path &&
+              proxied++ === 0
+                ? new Response('<html>Too large</html>', {
+                    status: 413,
+                    headers: { 'content-type': 'text/html' },
+                  })
+                : person.browser.fetch(url, init),
+          }),
+        };
+      }
+      // Landed: published as itself, and what was typed after on top, never
+      // met as a conflict with its own draft.
+      expect(await queue.send(sending), label).toBe('sent');
+      expect(await queue.send(ctx), label).toBe('sent');
+      expect(await queue.entries(), label).toEqual([]);
+      expect(await published(ctx, page), label).toEqual({ markdown: 'ready', count: 1 });
+      const now = await draft();
+      expect(now.markdown, label).toBe('more');
+      expect(now.basedOn, label).not.toBe(based);
+    }
+  });
+
+  it('keep a publish’s draft whose answer couldn’t be read waiting under its ID while the server can’t be asked (#1136)', async () => {
+    // The listing that would say whether it landed: unanswered, refused for
+    // now, failing at the server, or answered by a proxy's login page.
+    const listings = [
+      () => {
+        throw new TypeError('Lost');
+      },
+      () =>
+        Response.json(
+          { error: { code: 'rate-limited', message: 'Too many requests' } },
+          { status: 429, headers: { 'retry-after': '1' } },
+        ),
+      () => Response.json({ error: { code: 'internal', message: 'Failed' } }, { status: 500 }),
+      // A proxy's login page, which every request of the person's meets.
+      () => new Response('<html>Sign in</html>', { headers: { 'content-type': 'text/html' } }),
+    ];
+    for (const [n, answer] of listings.entries()) {
+      const label = String(n);
+      const { ctx, person, queue, page, based, payload } = await device();
+      const ready = await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('ready'),
+        seen: null,
+      });
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('more'),
+        seen: ready,
+      });
+      const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+      const listing = pageRoutes.fetchRevisions.path;
+      // Its answer garbled, its request landed; the listing asked after it
+      // answers as this case says (its base is opened through the listing
+      // too, before).
+      let garbled = false;
+      let checks = 0;
+      const waiting: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            const at = new URL(url, 'http://app').pathname;
+            if (init?.method === 'POST' && at === listing && garbled) {
+              checks += 1;
+              return answer();
+            }
+            const reply = await person.browser.fetch(url, init);
+            if (init?.method === 'POST' && at === path) {
+              garbled = true;
+              return new Response('{"half', { headers: { 'content-type': 'application/json' } });
+            }
+            return reply;
+          },
+        }),
+      };
+      expect(await queue.send(waiting), label).toBe('offline');
+      expect(checks, label).toBe(1);
+      const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+      expect(publish, label).toMatchObject({
+        failure: null,
+        sending: { revisionId: expect.any(String) },
+      });
+      // Tried again: the server answers it as a replay, and it is published.
+      expect(await queue.send(ctx), label).toBe('sent');
+      expect(await queue.entries(), label).toEqual([]);
+      expect(await published(ctx, page), label).toEqual({ markdown: 'ready', count: 1 });
     }
   });
 
