@@ -846,7 +846,7 @@
       "changed": "Its page changed since WikiStow made it, so the screenshot wasn’t added. Check whether it shows it.",
       "offline": "WikiStow couldn’t see its page offline, so the screenshot wasn’t added. Its page keeps your note and link.",
       "moved": "Its page was moved into or out of a share since WikiStow made it, so the screenshot wasn’t added. Its page keeps your note and link.",
-      "shotUnsure": "Your WikiStow server didn’t answer, so WikiStow can’t tell whether the screenshot was added. Check its page before you clip it again."
+      "shotUnsure": "WikiStow couldn’t confirm whether the screenshot was added. Check its page before you clip it again."
     },
     "receiver": {
       "failed": "WikiStow couldn’t save the clip.",

@@ -136,6 +136,7 @@ const Made = z.strictObject({
       z.strictObject({ kind: z.literal('share'), spaceId: SpaceId, shareId: ShareId }),
     ])
     .optional(),
+  unsure: z.boolean().optional(),
 });
 export const PageState = z.strictObject({
   vault: z.enum(['locked', 'unlocked']),

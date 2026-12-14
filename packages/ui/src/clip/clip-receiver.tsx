@@ -48,7 +48,7 @@ import {
   searchPlaces,
   type ClipPlace,
 } from './clip-places';
-import { hiddenByTrash, saveClip, waitsForUnlock, type Places, type Saved } from './save-clip';
+import { hiddenByTrash, saveClip, type Places, type Saved } from './save-clip';
 import { MarkdownWorker, READ_BUDGET_MS } from '../page/markdown-worker';
 
 /** How long a space's tree loaded for clipping is taken as current. */
@@ -311,7 +311,7 @@ function Receiver({ bridge }: { bridge: DesktopBridge }) {
       const locked = vaultStore.epoch() !== started;
       // Locked meanwhile, or its session ended as another took its place,
       // it couldn't save: it waits for the next unlock, or that session.
-      if (waitsForUnlock(saved, locked || ctx.keptContent?.closed === true)) return;
+      if (!outcome.ok && (locked || ctx.keptContent?.closed)) return;
       // Saved, though the vault locked since: no folder's name leaves it now.
       if (outcome.ok && locked) outcome = { ...outcome, path: '' };
       await bridge.clipDone(next.id, outcome).catch(() => {});

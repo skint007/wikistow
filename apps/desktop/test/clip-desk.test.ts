@@ -294,6 +294,9 @@ describe('a clip', () => {
     };
     desk.made(request.clip.id, inShare);
     expect(desk.waiting()[0]?.made).toEqual(inShare);
+    // Its screenshot's save unanswered, so it may be in.
+    desk.made(request.clip.id, { ...inShare, unsure: true });
+    expect(desk.waiting()[0]?.made).toEqual({ ...inShare, unsure: true });
     desk.made(request.clip.id, { ...page, region: { kind: 'owner' } });
     expect(desk.waiting()[0]?.made).toEqual({ ...page, region: { kind: 'owner' } });
     expect(() =>

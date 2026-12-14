@@ -101,21 +101,9 @@ export type SaveClipDeps = {
 export type Saved = {
   outcome: ClipOutcome;
   place: ClipPlace | null;
-  /**
-   * A failure that may not be one: the server didn't say whether it saved.
-   * Said as it is, and done with, even after a lock.
-   */
+  /** A failure that may not be one: the server didn't say whether it saved. */
   unsure?: true;
 };
-
-/**
- * Whether a clip whose save a lock or a session's end cut short
- * (`interrupted`) waits to be saved again at the next unlock: one that
- * failed, unless it may have saved (`unsure`), which trying again could
- * say, offline, that it wasn't.
- */
-export const waitsForUnlock = (saved: Saved, interrupted: boolean) =>
-  interrupted && !saved.outcome.ok && !saved.unsure;
 
 const failed = (code: Exclude<ClipOutcome, { ok: true }>['code'], message: string): Saved => ({
   outcome: { ok: false, code, message },
@@ -525,6 +513,12 @@ const OFFLINE = () => i18n.t('clip.saved.offline');
 
 const MOVED = () => i18n.t('clip.saved.moved');
 
+/** A screenshot whose save the server may have taken, unanswered. */
+const UNSURE = (): Saved => ({
+  ...failed('failed', i18n.t('clip.saved.shotUnsure')),
+  unsure: true,
+});
+
 /** A screenshot that couldn't be added to its page, which keeps the note and link. */
 const SHOT_FAILED_KEPT = () => i18n.t('clip.saved.shotFailedKept');
 
@@ -610,6 +604,9 @@ async function finishPartly(
         stands = await deps.current(page);
       } catch (error) {
         if (isGone(error)) return 'gone';
+        // A save before it may have landed, unanswered: what can't be read
+        // can't say it didn't.
+        if (made.unsure) return UNSURE();
         // Offline, what the server has can't be seen, and its first draft
         // may be the person's changes, sent from here: nothing is guessed.
         return failed('failed', noAnswer(error) ? OFFLINE() : SHOT_FAILED_KEPT());
@@ -698,11 +695,12 @@ async function finishPartly(
     if ((error instanceof ApiError || error instanceof CryptoError) && code === 'region-mismatch')
       return unlisted(failed('failed', MOVED()));
     // Unanswered, or its answer unread, it may have landed all the same,
-    // which only the person can see, once the server answers: told so,
-    // and never tried again, here or at a later unlock (`unsure`), which
-    // might say, offline, that it wasn't added. The clip is done with.
+    // which only the person can see once the server answers: told so.
+    // Main hears it too, so if a lock hides this, the next unlock reads the
+    // page afresh, and says the same if it can't (`ClipMade.unsure`).
     if (outcomeUnknown(error)) {
-      return unlisted({ ...failed('failed', i18n.t('clip.saved.shotUnsure')), unsure: true });
+      await deps.made?.({ ...made, unsure: true }).catch(() => {});
+      return unlisted(UNSURE());
     }
     return unlisted(failed('failed', SHOT_FAILED_KEPT()));
   }

@@ -42,7 +42,7 @@ import {
   textHtml,
 } from '../src/clip/clip-page';
 import { rememberedPlaces, searchPlaces, type ClipPlace } from '../src/clip/clip-places';
-import { hiddenByTrash, saveClip, waitsForUnlock, type SaveClipDeps } from '../src/clip/save-clip';
+import { hiddenByTrash, saveClip, type SaveClipDeps } from '../src/clip/save-clip';
 
 const spaceId = newId(SpaceId);
 const folderId = newId(FolderId);
@@ -1457,38 +1457,54 @@ describe('saving a screenshot', () => {
       }
     });
 
-    it('says it can’t tell whether the screenshot went in when the save gets no answer, and is done with it (#1095)', async () => {
-      const { first } = await written();
+    it('says it can’t confirm the screenshot went in when the save gets no answer, and main hears so (#1095)', async () => {
+      const { first, whole } = await written();
       const current = async () => ({ head: revisionId, payload: first, region: OWNER_REGION });
+      const unsure = expect.stringContaining('couldn’t confirm whether the screenshot was added');
       // No answer, or an answer to it that can't be read: it may have landed.
       for (const refuse of ['save-offline', 'save-unread'] as const) {
         const lost = fakeWriter({ refuse });
         const told: ClipMade[] = [];
-        const unsure = await saveClip(
+        const saved = await saveClip(
           partly(),
           deps({ writer: lost.writer, current, made: async (page) => void told.push(page) }),
         );
-        expect(unsure).toMatchObject({
-          outcome: {
-            ok: false,
-            message: expect.stringContaining('can’t tell whether the screenshot was added'),
-          },
-          // Never said unsaved, and done with, even after a lock.
-          unsure: true,
-        });
+        // Never said unsaved.
+        expect(saved).toMatchObject({ outcome: { ok: false, message: unsure }, unsure: true });
         expect(lost.calls.map((c) => c.call)).toEqual(['attach', 'save', 'letGo']);
-        expect(told).toEqual([]);
+        // Main still holds it made partly, and that it may be in.
+        expect(told).toEqual([{ ...partly().made, unsure: true }]);
       }
-      // A lock meanwhile: done with all the same, while any other failure waits for the unlock.
-      const lost = fakeWriter({ refuse: 'save-offline' });
-      const unsure = await saveClip(partly(), deps({ writer: lost.writer, current }));
-      expect(waitsForUnlock(unsure, true)).toBe(false);
-      const failed = await saveClip(
-        partly(),
-        deps({ writer: fakeWriter({ refuse: 'attach-failed' }).writer }),
+      // A lock hid that: the next unlock reads the page, and says the same where it can't.
+      const again = partly({ made: { ...partly().made!, unsure: true } });
+      for (const error of [
+        new ApiError(0, 'network', 'No answer'),
+        new ApiError(500, 'internal', 'No'),
+      ]) {
+        const blind = fakeWriter();
+        const saved = await saveClip(
+          again,
+          deps({ writer: blind.writer, current: () => Promise.reject(error) }),
+        );
+        expect(saved).toMatchObject({ outcome: { ok: false, message: unsure }, unsure: true });
+        expect(blind.calls).toEqual([]);
+      }
+      // Read, it was in after all: done.
+      const landed = fakeWriter();
+      const done = await saveClip(
+        again,
+        deps({
+          writer: landed.writer,
+          current: async () => ({ head: newId(RevisionId), payload: whole, region: OWNER_REGION }),
+        }),
       );
-      expect(waitsForUnlock(failed, true)).toBe(true);
-      expect(waitsForUnlock(failed, false)).toBe(false);
+      expect(done.outcome).toMatchObject({ ok: true, pageId });
+      expect(landed.calls).toEqual([]);
+      // Read, it wasn't: it goes in now.
+      const missed = fakeWriter();
+      const added = await saveClip(again, deps({ writer: missed.writer, current }));
+      expect(added.outcome).toMatchObject({ ok: true, pageId });
+      expect(missed.calls.map((c) => c.call)).toEqual(['attach', 'save']);
     });
 
     it('keeps it if the screenshot is gone, making nothing', async () => {
@@ -1905,7 +1921,7 @@ describe('a page made partly on the server, after a lock', () => {
       );
       expect(saved.outcome).toMatchObject({
         ok: false,
-        message: expect.stringContaining('can’t tell whether the screenshot was added'),
+        message: expect.stringContaining('couldn’t confirm whether the screenshot was added'),
       });
       expect(saves).toHaveLength(online ? 1 : 0);
       expect(await kept.queue.entries()).toEqual([]);

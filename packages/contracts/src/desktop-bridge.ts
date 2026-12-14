@@ -228,7 +228,9 @@ export type DesktopClip = {
  * `region`: the region the server made it in, the owners' or a share's,
  * which a screenshot added later goes only into (#1095); none for a page
  * made on this device, to be sealed where its folder is once sent, or a
- * record from before the server said.
+ * record from before the server said. `unsure`: a save of its screenshot
+ * got no answer it could read, so it may be in: a page that loads again
+ * reads it, and says so if it can't.
  */
 export type ClipMade = {
   spaceId: SpaceId;
@@ -238,6 +240,7 @@ export type ClipMade = {
   revisionId?: RevisionId | undefined;
   partial?: boolean | undefined;
   region?: ClipRegion | undefined;
+  unsure?: boolean | undefined;
 };
 
 /** A region of a space (protocol section 6.8): its owners', or one share's. */
