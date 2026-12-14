@@ -1582,6 +1582,38 @@ describe('the visual surface', () => {
         },
       );
 
+      it('counts copies of a selection without writing out a long link once a run it marks (#1164)', async () => {
+        // What's written as JSON while another's change is taken in, a
+        // count, not a time (docs/testing.md): with a link's URL written
+        // once a run of text it marks, twice as many runs and twice the URL
+        // write four times as much.
+        const written = async (runs: number) => {
+          const page = `Review API docs [${'a **b** '.repeat(runs)}](https://a.test/${'u'.repeat(4 * runs)})\n`;
+          const m = await mount(page);
+          m.dom.focus();
+          select(m, 'API');
+          paste(m, {}, [bed()]);
+          const stringify = JSON.stringify;
+          let chars = 0;
+          JSON.stringify = ((...args: Parameters<typeof stringify>) => {
+            const out = stringify(...args);
+            chars += out?.length ?? 0;
+            return out;
+          }) as typeof stringify;
+          try {
+            await act(async () => {
+              expect(await m.handle.take?.(page.replace(/\n$/, '!\n'))).toBe(true);
+            });
+          } finally {
+            JSON.stringify = stringify;
+          }
+          m.unmount();
+          return chars;
+        };
+        const [few, more] = [await written(300), await written(600)];
+        expect(more).toBeLessThan(few * 3);
+      });
+
       it('keeps a selection whose copies another changed none of, though one was already there (#1164)', async () => {
         const m = await mount('API and API docs.\n');
         m.dom.focus();
@@ -1904,6 +1936,20 @@ describe('the visual surface', () => {
           // After the rule, where the cursor was and the paste waits.
           expect(view.state.selection.head).toBe(view.state.doc.content.size);
           await expect.poll(() => m.handle.read()).toBe(`---\n\n${long}\n`);
+        });
+
+        it('puts long text pasted at the cursor where undo puts the cursor back, with no text on the page (#1181)', async () => {
+          const { m, view } = await noText();
+          await take(m, '---\n');
+          await type('x');
+          const long = 'x'.repeat(1_100);
+          paste(m, { 'text/plain': long });
+          await take(m, '---\n\nAfter\n');
+          await take(m, '---\n');
+          act(() => void undo(view.state, view.dispatch));
+          // Before the rule, where undo put the cursor, which the paste was at.
+          expect(view.state.selection.head).toBe(0);
+          await expect.poll(() => m.handle.read()).toBe(`${long}\n\n---\n`);
         });
 
         it('puts long text pasted over a selection across a rule where it was, once another left the page no text (#1181)', async () => {

@@ -375,7 +375,7 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
   let ends: readonly [boolean, boolean] = [false, false];
   // Whether another put text at its start, or its end (`inward`).
   let [atStart, atEnd] = [false, false];
-  const known = new Map<string, number>();
+  const known = numbering();
   const places = placesOf(tr);
   const { maps } = places?.mapping ?? tr.mapping;
   for (let k = step; k < maps.length; k++) {
@@ -454,7 +454,7 @@ function copiedIn(
   after: Node,
   from: number,
   to: number,
-  known: Map<string, number>,
+  known: Numbering,
 ): boolean {
   const [was, $now] = [before.resolve(selection.from), after.resolve(from)];
   const [old, block] = [was.parent, $now.parent];
@@ -516,31 +516,59 @@ export function sameButIds(a: Node, b: Node): boolean {
 }
 
 /**
+ * The numbers `unitsIn` gives what it reads, kept across its calls: each
+ * mark, a link's without its id, told from others by `eq`, once each mark
+ * met (`marks`), never written out, so a long link's URL isn't copied once
+ * a run of text it marks (#1164); and each mark set, and each inline leaf
+ * with its attributes, by a key made of those numbers (`keys`).
+ */
+type Numbering = {
+  keys: Map<string, number>;
+  marks: Map<Mark, number>;
+  /** The marks told apart so far, by type, each with its number, of `count` given. */
+  distinct: Map<MarkType, [Mark, number][]>;
+  count: number;
+};
+
+const numbering = (): Numbering => ({
+  keys: new Map(),
+  marks: new Map(),
+  distinct: new Map(),
+  count: 0,
+});
+
+/**
  * `block`'s inline content from `from` to `to`, one number a place: a code
  * unit with its marks, a link's without its id, which each reading gives
- * anew, or an inline leaf; each mark set and leaf numbered by its JSON in
- * `known`, once a node, so a long link's URL is written once, not once a
- * character.
+ * anew, or an inline leaf; each mark set and leaf numbered in `known`.
  */
-function unitsIn(block: Node, from: number, to: number, known: Map<string, number>): number[] {
+function unitsIn(block: Node, from: number, to: number, known: Numbering): number[] {
   const units: number[] = [];
   const idOf = (key: string) => {
-    if (!known.has(key)) known.set(key, known.size);
-    return known.get(key) ?? 0;
+    if (!known.keys.has(key)) known.keys.set(key, known.keys.size);
+    return known.keys.get(key) ?? 0;
   };
-  const marksOf = (node: Node) =>
-    JSON.stringify(
-      node.marks.map((mark) =>
-        mark.type.name === 'link'
-          ? { ...mark.toJSON(), attrs: { ...mark.attrs, id: null } }
-          : mark.toJSON(),
-      ),
-    );
+  const markOf = (mark: Mark) => {
+    const seen = known.marks.get(mark);
+    if (seen !== undefined) return seen;
+    const bare = mark.type.name === 'link' ? mark.type.create({ ...mark.attrs, id: null }) : mark;
+    const alike = known.distinct.get(mark.type) ?? [];
+    known.distinct.set(mark.type, alike);
+    let id = alike.find(([other]) => other.eq(bare))?.[1];
+    if (id === undefined) {
+      id = known.count++;
+      alike.push([bare, id]);
+    }
+    known.marks.set(mark, id);
+    return id;
+  };
+  const marksOf = (node: Node) => node.marks.map(markOf).join(',');
   block.forEach((child, offset) => {
     const end = offset + child.nodeSize;
     if (end <= from || offset >= to) return;
     if (!child.isText) {
-      units.push(-1 - idOf(`leaf:${JSON.stringify({ ...child.toJSON(), marks: marksOf(child) })}`));
+      const attrs = JSON.stringify(child.attrs);
+      units.push(-1 - idOf(`leaf:${child.type.name}:${attrs}:${marksOf(child)}`));
       return;
     }
     const [marks, text] = [idOf(`marks:${marksOf(child)}`), child.text ?? ''];
@@ -654,6 +682,23 @@ function mapPending({ place, bookmark, text, at }: Pending, tr: Transaction): Pe
   // Of text, with none left on the page, as after its text went by undo: where it started.
   if (start !== undefined && textNear(tr.doc, 0) === null) return { place: placeAt(tr.doc, start) };
   return { bookmark: bookmark.map(placesThrough(tr)), at: start };
+}
+
+/**
+ * Each of `pending`, a long paste waiting at the place the person was,
+ * `was`, moved to the place undo or redo gives back, `tr`, while the page
+ * has no text (#1181): between blocks, the place the person's undo gives
+ * back, recorded before another's changes, needn't be where the paste's
+ * was mapped to, on the other side of a rule, say. With text, as on
+ * main, the paste stays where it was pasted.
+ */
+function followUndo(pending: Set<WeakMap<Node, Pending>>, tr: Transaction, was: Selection) {
+  if (!isHistoryTransaction(tr) || !isPlace(tr.selection) || textNear(tr.doc, 0) !== null) return;
+  for (const versions of pending) {
+    const before = versions.get(tr.before);
+    if (before?.place?.eq(was) && versions.has(tr.doc))
+      versions.set(tr.doc, { place: tr.selection });
+  }
 }
 
 /** A selection to put what's pasted in place of, made again from `pending`. */
@@ -951,11 +996,12 @@ export const pasting = (
     return new Plugin({
       state: {
         init: () => null,
-        apply(tr) {
+        apply(tr, _value, old) {
           // From outside, after what's put in there, as the person's cursor goes.
           mapKept(spots, tr, (at) => placesThrough(tr).map(at, tr.getMeta(EXTERNAL) ? 1 : -1));
           mapKept(held, tr, (range) => mapHeld(range, tr));
           mapKept(selections, tr, (pending) => mapPending(pending, tr));
+          followUndo(selections, tr, old.selection);
           return null;
         },
       },
