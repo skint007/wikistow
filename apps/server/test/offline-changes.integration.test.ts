@@ -31,6 +31,7 @@ import {
   trashOperations as trash,
   utf8,
   type ClientContext,
+  type QueuedPage,
 } from '@wikistow/client';
 import {
   JoinId,
@@ -253,6 +254,386 @@ describe('changes made offline', () => {
     expect(sent.basedOn).toBe(made.newPage.revisionId);
     const file = await pages.readAttachment(ctx, at, 'draft', sent.attachments[0]!);
     expect(new TextDecoder().decode(file)).toBe('tent');
+  });
+
+  it('send an offline page’s files only into the region its first step made it in, stopping once it moved (#1133)', async () => {
+    const { person, store, ctx, queue, spaceId, draft } = await device();
+    const made = await queue.newPage({
+      spaceId,
+      parentId: null,
+      payload: newPayload({ title: 'Shot', markdown: 'Look at this' }),
+    });
+    if (!made.newPage) throw new Error('Not a new page');
+    const at = { spaceId, pageId: made.id };
+    const ref = await queue.attach(at, {
+      name: 'shot.png',
+      mediaType: 'text/plain',
+      bytes: utf8('pixels'),
+    });
+    await queue.saveDraft({
+      page: at,
+      basedOn: made.newPage.revisionId,
+      region: null,
+      payload: { ...made.payload, attachments: [ref] },
+      seen: made.version,
+    });
+    // Made, then the connection drops before the draft with its file goes.
+    const dropping: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) =>
+          init?.method === 'POST' &&
+          new URL(url, 'http://app').pathname === `/api/pages/${made.id}/drafts`
+            ? Promise.reject(new TypeError('Dropped'))
+            : person.browser.fetch(url, init),
+      }),
+    };
+    expect(await queue.send(dropping)).toBe('offline');
+    expect(await queue.entries()).toMatchObject([{ newPage: null }]);
+    expect((await store.queue.list()).filter((item) => item.name.startsWith('r'))).toHaveLength(1);
+    // Meanwhile, another device moves the new page into a shared folder.
+    const shared = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Shared' });
+    await sharing.shareFolder(ctx, {
+      preview: await sharing.previewShare(ctx, { spaceId, rootId: shared }),
+      people: [],
+    });
+    const preview = await moves.previewMove(ctx, { spaceId, nodeId: made.id, parentId: shared });
+    await moves.moveNode(ctx, { preview });
+    // Its file stays here, stopped with why, rather than following the move.
+    expect(await queue.send(ctx)).toBe('sent');
+    const [stopped, ...others] = await queue.entries();
+    expect(others).toEqual([]);
+    expect(stopped?.failure).toMatchObject({
+      kind: 'refused',
+      message: expect.stringContaining('shared folder'),
+    });
+    // Its try, which can't land where the page is now, goes; its region
+    // stays, so nothing sends its file there, Try again included.
+    expect(stopped).toMatchObject({ sending: null });
+    expect((await draft(at)).attachments).toEqual([]);
+    await queue.retry({ kind: 'page', id: made.id });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toMatchObject([{ failure: { kind: 'refused' } }]);
+    expect((await draft(at)).attachments).toEqual([]);
+    // Moved back where it was made, it goes.
+    const back = await moves.previewMove(ctx, { spaceId, nodeId: made.id, parentId: null });
+    await moves.moveNode(ctx, { preview: back });
+    await queue.retry({ kind: 'page', id: made.id });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await draft(at)).attachments.map((a) => a.name)).toEqual(['shot.png']);
+    // The region was kept beside the entry, which an older app reads as it
+    // always did, and goes with it.
+    expect((await store.queue.list()).filter((item) => !item.name.startsWith('b'))).toEqual([]);
+  });
+
+  // A page made offline with a file, made on the server but for its file:
+  // its upload gets no answer, so its draft never goes (`'dropped'`), its
+  // draft's request gets none, so it may have gone (`'tried'`), or its draft
+  // lands with its answer lost (`'lost'`). Then moved into a shared folder.
+  async function madeThenMoved(answer: 'dropped' | 'tried' | 'lost') {
+    const d = await device();
+    const { person, ctx, queue, spaceId } = d;
+    const made = await queue.newPage({
+      spaceId,
+      parentId: null,
+      payload: newPayload({ title: 'Shot', markdown: 'Look at this' }),
+    });
+    if (!made.newPage) throw new Error('Not a new page');
+    const at = { spaceId, pageId: made.id };
+    const ref = await queue.attach(at, {
+      name: 'shot.png',
+      mediaType: 'text/plain',
+      bytes: utf8('pixels'),
+    });
+    await queue.saveDraft({
+      page: at,
+      basedOn: made.newPage.revisionId,
+      region: null,
+      payload: { ...made.payload, attachments: [ref] },
+      seen: made.version,
+    });
+    const path = `/api/pages/${made.id}/drafts`;
+    const dropping: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) =>
+          init?.method === 'PUT' && new URL(url, 'http://app').pathname.endsWith('/blobs')
+            ? Promise.reject(new TypeError('Dropped'))
+            : person.browser.fetch(url, init),
+      }),
+    };
+    const trying: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) =>
+          init?.method === 'POST' && new URL(url, 'http://app').pathname === path
+            ? Promise.reject(new TypeError('Dropped'))
+            : person.browser.fetch(url, init),
+      }),
+    };
+    const sending = { dropped: dropping, tried: trying, lost: d.losing(path) }[answer];
+    expect(await queue.send(sending)).toBe('offline');
+    const move = async () => {
+      const shared = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Shared' });
+      await sharing.shareFolder(ctx, {
+        preview: await sharing.previewShare(ctx, { spaceId, rootId: shared }),
+        people: [],
+      });
+      const preview = await moves.previewMove(ctx, { spaceId, nodeId: made.id, parentId: shared });
+      await moves.moveNode(ctx, { preview });
+    };
+    return { ...d, made, at, move };
+  }
+
+  // The region kept beside an offline page's entry, damaged on this device,
+  // and a session that counts what it uploads and what the queue says.
+  async function damagedRegion(d: Awaited<ReturnType<typeof madeThenMoved>>) {
+    const { person, ctx, store, queue } = d;
+    const [kept] = (await store.queue.list()).filter((item) => item.name.startsWith('r'));
+    const sealed = (await store.queue.read(kept!.name))!;
+    sealed[sealed.length - 1]! ^= 1;
+    await store.queue.write(kept!.name, sealed);
+    const seen = { uploads: 0, events: [] as string[] };
+    queue.subscribe((event) => void seen.events.push(event.kind));
+    const counting: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (init?.method === 'PUT' && new URL(url, 'http://app').pathname.endsWith('/blobs')) {
+            seen.uploads += 1;
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    return { counting, seen };
+  }
+
+  it('wait, uploading no file, while the region kept for an offline page can’t be read (#1133)', async () => {
+    const d = await madeThenMoved('dropped');
+    const { queue, at, move, draft } = d;
+    const { counting, seen } = await damagedRegion(d);
+    await move();
+    expect(await queue.send(counting)).toBe('offline');
+    expect((await draft(at)).attachments).toEqual([]);
+    expect(await queue.entries()).toMatchObject([{ failure: null }]);
+    // Not a byte of its file goes up while its draft waits.
+    expect(seen.uploads).toBe(0);
+  });
+
+  it('wait, unrecorded and unannounced, with an offline page’s publish while its region can’t be read (#1133)', async () => {
+    const d = await madeThenMoved('dropped');
+    const { queue, at, made, move, draft } = d;
+    const [waiting] = (await queue.entries()) as QueuedPage[];
+    // Published with its file, then typed into: the publish's draft goes first.
+    await queue.publish({ page: at, title: 'Shot', draftHead: made.newPage!.revisionId });
+    await queue.saveDraft({
+      page: at,
+      basedOn: waiting!.basedOn!,
+      region: null,
+      payload: { ...waiting!.payload, markdown: 'Look at this, again' },
+      seen: waiting!.version,
+    });
+    const { counting, seen } = await damagedRegion(d);
+    await move();
+    expect(await queue.send(counting)).toBe('offline');
+    // It waits as it was: no try recorded, no file sent, and no `changed`,
+    // which would ask for another send a second later, without end.
+    expect(seen.events).toEqual([]);
+    expect(seen.uploads).toBe(0);
+    expect(await queue.entries()).toMatchObject([
+      { kind: 'page', failure: null },
+      { kind: 'publish', failure: null, sending: null },
+    ]);
+    expect((await draft(at)).attachments).toEqual([]);
+  });
+
+  it('land a lost file draft of an offline page as itself though the page moved since (#1133)', async () => {
+    const { ctx, queue, at, move, draft } = await madeThenMoved('lost');
+    await move();
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await draft(at)).attachments.map((a) => a.name)).toEqual(['shot.png']);
+  });
+
+  it('wait to land a lost file draft of an offline page while the check of it fails (#1133)', async () => {
+    const { ctx, queue, at, move, draft, failing, unreadable } = await madeThenMoved('lost');
+    await move();
+    // The check whether it landed is rate limited, or its answer can't be
+    // read: only its answer decides, so it waits as it is.
+    const check = '/api/revisions/batch';
+    for (const refusing of [failing(check, 'rate-limited', 429), unreadable(check)]) {
+      expect(await queue.send(refusing)).toBe('offline');
+      expect(await queue.entries()).toMatchObject([{ failure: null }]);
+    }
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await draft(at)).attachments.map((a) => a.name)).toEqual(['shot.png']);
+  });
+
+  it('hold an offline page’s publish to its region too, so Try again publishes no file removed since a move (#1133)', async () => {
+    const { ctx, queue, at, made, move, draft } = await madeThenMoved('tried');
+    await queue.publish({ page: at, title: 'Shot', draftHead: made.newPage!.revisionId });
+    const [waiting] = (await queue.entries()) as QueuedPage[];
+    // The person takes the file out again.
+    await queue.saveDraft({
+      page: at,
+      basedOn: waiting!.basedOn!,
+      region: null,
+      payload: { ...waiting!.payload, attachments: [] },
+      seen: waiting!.version,
+    });
+    await move();
+    expect(await queue.send(ctx)).toBe('sent');
+    // The page's draft stops; the publish waits behind it, held to the page's region in turn.
+    const stopped = await queue.entries();
+    expect(stopped.map((entry) => [entry.kind, entry.failure?.kind ?? null])).toEqual([
+      ['page', 'refused'],
+      ['publish', null],
+    ]);
+    // Its file taken out, Try again sends the rest where the page is now,
+    // and the publish of the draft that held it stops, publishing nothing.
+    await queue.retry({ kind: 'page', id: made.id });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await draft(at)).attachments).toEqual([]);
+    expect(await queue.entries()).toMatchObject([
+      { kind: 'publish', failure: { kind: 'refused' } },
+    ]);
+    expect((await pages.loadPage(ctx, made.id)).heads.publishedHead).toBeNull();
+  });
+
+  it('land an offline page’s publish draft whose answer was lost though it moved since, holding what came after (#1133)', async () => {
+    const { ctx, queue, at, made, move, draft, losing } = await madeThenMoved('dropped');
+    const [waiting] = (await queue.entries()) as QueuedPage[];
+    await queue.publish({ page: at, title: 'Shot', draftHead: made.newPage!.revisionId });
+    await queue.saveDraft({
+      page: at,
+      basedOn: waiting!.basedOn!,
+      region: null,
+      payload: { ...waiting!.payload, markdown: 'Look at this, again' },
+      seen: waiting!.version,
+    });
+    expect(await queue.send(losing(`/api/pages/${made.id}/drafts`))).toBe('offline');
+    await move();
+    expect(await queue.send(ctx)).toBe('sent');
+    // The publish's draft landed before the move, as itself, and publishes.
+    // What was typed after, holding the file still, stops: held to the
+    // region the page was made in for as long as its change waits.
+    const now = await draft(at);
+    expect(now.markdown).toBe('Look at this');
+    expect(now.attachments.map((a) => a.name)).toEqual(['shot.png']);
+    expect((await queue.entries()).map((entry) => [entry.kind, entry.failure?.kind])).toEqual([
+      ['page', 'refused'],
+    ]);
+  });
+
+  it('stop an offline page’s publish, and its file, both, once it moved before its file went (#1133)', async () => {
+    const { ctx, queue, at, made, move, draft } = await madeThenMoved('dropped');
+    const [waiting] = (await queue.entries()) as QueuedPage[];
+    await queue.publish({ page: at, title: 'Shot', draftHead: made.newPage!.revisionId });
+    await queue.saveDraft({
+      page: at,
+      basedOn: waiting!.basedOn!,
+      region: null,
+      payload: { ...waiting!.payload, markdown: 'Look at this, again' },
+      seen: waiting!.version,
+    });
+    await move();
+    expect(await queue.send(ctx)).toBe('sent');
+    const stopped = await queue.entries();
+    expect(stopped.map((entry) => [entry.kind, entry.failure])).toEqual([
+      ['page', expect.objectContaining({ message: expect.stringContaining('shared folder') })],
+      ['publish', expect.objectContaining({ message: expect.stringContaining('Publish') })],
+    ]);
+    expect((await draft(at)).attachments).toEqual([]);
+  });
+
+  it('leave a publish made again meanwhile alone when an offline page’s publish draft is sent stale (#1133)', async () => {
+    const { ctx, queue, at, made, payload } = await madeThenMoved('dropped');
+    const [waiting] = (await queue.entries()) as QueuedPage[];
+    await queue.publish({ page: at, title: 'Shot', draftHead: made.newPage!.revisionId });
+    await queue.saveDraft({
+      page: at,
+      basedOn: waiting!.basedOn!,
+      region: null,
+      payload: { ...waiting!.payload, markdown: 'Look at this, again' },
+      seen: waiting!.version,
+    });
+    // As its publish's draft is picked to send, the person discards the
+    // change, types anew and publishes that.
+    let again = false;
+    const held = async () => {
+      if (!again) {
+        again = true;
+        await queue.discard({ kind: 'page', id: made.id });
+        await queue.saveDraft({
+          page: at,
+          basedOn: waiting!.basedOn!,
+          region: null,
+          payload: payload('anew'),
+          seen: null,
+        });
+        await queue.publish({ page: at, title: 'Plan', draftHead: waiting!.basedOn! });
+      }
+      return false;
+    };
+    expect(await queue.send(ctx, { held })).toBe('sent');
+    expect(again).toBe(true);
+    // The stale send stops nothing of what was made again: that publishes.
+    expect(await queue.entries()).toEqual([]);
+    const { heads } = await pages.loadPage(ctx, made.id);
+    expect(heads.publishedHead).not.toBeNull();
+  });
+
+  it('leave a publish made again while a moved one’s draft is being sent alone, to publish once its page goes (#1133)', async () => {
+    const { ctx, person, queue, at, made, move, draft } = await madeThenMoved('dropped');
+    const [waiting] = (await queue.entries()) as QueuedPage[];
+    await queue.publish({ page: at, title: 'Shot', draftHead: made.newPage!.revisionId });
+    // The person takes the file out again.
+    await queue.saveDraft({
+      page: at,
+      basedOn: waiting!.basedOn!,
+      region: null,
+      payload: { ...waiting!.payload, attachments: [] },
+      seen: waiting!.version,
+    });
+    await move();
+    // While the publish's draft, holding the file, is being sent, its file
+    // up and the share's keys read for it, the person publishes again, what
+    // they have now, without it.
+    let uploaded = false;
+    let again = false;
+    const publishing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const { pathname } = new URL(url, 'http://app');
+          if (init?.method === 'PUT' && pathname.endsWith('/blobs')) uploaded = true;
+          if (uploaded && !again && pathname === `/api/spaces/${at.spaceId}/target`) {
+            again = true;
+            await queue.publish({ page: at, title: 'Shot', draftHead: waiting!.basedOn! });
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(publishing)).toBe('sent');
+    expect(again).toBe(true);
+    // The stale publish stops nothing of the new one; the page's change,
+    // which took on the stale try with its file, stops for it.
+    expect(
+      (await queue.entries()).map((entry) => [entry.kind, entry.failure?.kind ?? null]),
+    ).toEqual([
+      ['page', 'refused'],
+      ['publish', null],
+    ]);
+    // Try again sends what the person has, without the file, and the new publish goes.
+    await queue.retry({ kind: 'page', id: made.id });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await draft(at)).attachments).toEqual([]);
+    expect((await pages.loadPage(ctx, made.id)).heads.publishedHead).not.toBeNull();
   });
 
   it('wait out the upload rate limit and go on sending, rather than stop (#1068)', async () => {
