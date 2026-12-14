@@ -2884,7 +2884,6 @@ export class LiveParticipant {
   // fold from outside that found its base older than the last head. Only
   // that one: a placed fold's notice may be the next line.
   #backlogIn(): void {
-    this.#fileFoldedLastAgain();
     this.#compare();
     const head = this.#head;
     const waited = head && this.#olderSince?.head === head && this.#outsiders.has(head);
@@ -3731,9 +3730,6 @@ export class LiveParticipant {
 
   // A session draft is head: what it descends from can't be head again.
   #sawHead(draft: SessionDraft): void {
-    if (this.#lastHead && !holdsState(draft.state, this.#lastHead.state)) {
-      this.#fileFoldedLast(draft);
-    }
     if (!this.#lastHead || holdsState(draft.state, this.#lastHead.state)) {
       if (this.#lastHead !== draft) this.#lastHeadBefore = this.#lastHead;
       this.#lastHead = draft;
@@ -3748,43 +3744,6 @@ export class LiveParticipant {
     ) {
       this.#ancestors.add(at);
     }
-  }
-
-  /**
-   * The last head, a session draft this app hasn't filed as from outside,
-   * once another app's fold of it is placed, and a session draft `later`
-   * is held back against its claims: as for counting that fold, its claims of
-   * a gone join's changes make it from outside, so it is filed as such, and
-   * the latest session draft before it is the bar again (#1203). Each
-   * window files a gone join's draft by its own 30 s rule, from when it
-   * opened it, so another may fold it and save on the fold before this one
-   * does. Only once caught up, with no notice of its fold being counted,
-   * and only for a session draft held back, never a draft from outside
-   * folded on it: a fold placed without a save counts by its notice as
-   * before. True once filed.
-   */
-  #fileFoldedLast(later: SessionDraft): boolean {
-    const last = this.#lastHead;
-    if (!last?.opened || last.foldedBy || last.compared || last === later) return false;
-    if (this.#head === last.revisionId || !this.#caughtUp) return false;
-    if (!this.#placedAt.has(last.revisionId) || this.#countingNow(last.revisionId)) return false;
-    let state: LiveState;
-    try {
-      state = this.document.state();
-    } catch {
-      return false;
-    }
-    if (holdsState(state, last.state)) return false;
-    const gone = this.#goneFrom(last, state, { folded: true });
-    if (!gone) return false;
-    this.#asOutsider(last, last.opened, gone);
-    return true;
-  }
-
-  // A head held back against the last head's claims, seen again once that one is filed (#1203).
-  #fileFoldedLastAgain(): void {
-    const later = this.#heldBack ? this.#drafts.get(this.#heldBack) : undefined;
-    if (later && this.#fileFoldedLast(later)) this.#sawHead(later);
   }
 
   // A fold grant, as the server told of it: who holds it, and once placed, where.
@@ -3817,8 +3776,6 @@ export class LiveParticipant {
       // A note its update placed before this line came counts now.
       const id = revision.data;
       if (this.#status) queueMicrotask(() => this.#noteChanged(id));
-      // The last head, folded by another app and saved on (#1203).
-      if (this.#status && this.#lastHead?.revisionId === id) this.#fileFoldedLastAgain();
     }
     // A Saved notice that came first.
     for (const notice of [...this.#foldNotices.values()]) {
@@ -4385,14 +4342,17 @@ export class LiveParticipant {
       const beneath = this.#countingBeneath(draft, counted);
       const own = this.#counting.get(revision);
       const left = own ? HOLD_MS - (Date.now() - own.since) : 0;
-      if (this.#abort.signal.aborted || left <= 0) break;
+      if (this.#abort.signal.aborted) return;
+      // Past its deadline: as on main at first; once it waited, nothing more is counted.
+      if (left <= 0) {
+        if (tries === 0) break;
+        return;
+      }
       if (beneath) {
         await Promise.race([beneath, sleep(left, this.#abort.signal)]);
         if (this.#abort.signal.aborted) return;
-        // Still counting at its deadline: nothing better to count against.
         const after = this.#counting.get(revision);
-        const out = !after || Date.now() - after.since >= HOLD_MS;
-        if (out && this.#countingBeneath(draft, counted)) return;
+        if (!after || Date.now() - after.since >= HOLD_MS) return;
       } else if (!this.#walkedPastSessionDraft(draft, counted)) {
         break;
       }
