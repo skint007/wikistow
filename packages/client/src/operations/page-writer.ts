@@ -105,7 +105,11 @@ export type DraftWriter = {
    * Save the draft: on the server, or into the page's waiting change,
    * offline or while there is one. A save that got no answer is kept as a
    * change under the revision ID it was sent with. A save into the queue
-   * comes back as written on its base, as typed.
+   * comes back as written on its base, as typed. A save only for its
+   * region (`onlyThere`) goes to the server or nowhere, since the queue
+   * seals in the region the page is in when it goes: offline, or with no
+   * answer, it fails as unanswered (`noAnswer`), and with a change waiting
+   * as `stale-head`.
    */
   save(input: DraftSave): Promise<Written>;
   /**
@@ -380,6 +384,13 @@ export function createPageWriter({
           // A conflict with another window's change is the last save's only.
           otherWindow = false;
           const device = await onDevice(page.pageId);
+          // Saved only in its region (`onlyThere`), it never waits here: the
+          // queue seals a draft in the region its page is in when it goes.
+          if (device && input.onlyThere) {
+            throw isOnline()
+              ? new ApiError(409, 'stale-head', 'This page has a change waiting on this device')
+              : new ApiError(0, 'network', 'Offline: a save only for its region isn’t kept');
+          }
           if (device) {
             try {
               seen = await device.saveDraft({
@@ -447,7 +458,8 @@ export function createPageWriter({
             // it waits here as sent under it. Any other refusal, as of the
             // session, the page or the file itself, is the caller's to show.
             const retry = !asked && input.sent === true && input.revisionId !== undefined;
-            if (!queue || (!noAnswer(error) && !(retry && refusedForNow(error)))) throw error;
+            if (!queue || input.onlyThere) throw error;
+            if (!noAnswer(error) && !(retry && refusedForNow(error))) throw error;
             try {
               // No answer to a file before it: this try never went, and waits
               // here as one made offline, on its own base, never moved onto a

@@ -15,6 +15,7 @@ import {
   revisePayload,
   type ClientContext,
   type PageId,
+  type RevisionId,
   type SpaceId,
 } from '@wikistow/client';
 import type { DesktopBridge, DesktopClip } from '@wikistow/contracts';
@@ -180,7 +181,32 @@ async function currentDraft(ctx: ClientContext, page: { spaceId: SpaceId; pageId
         ? new Error('Its draft can’t be read', { cause: error })
         : error;
     });
-  return { head: heads.draftHead, payload: revisePayload(draft.opened, {}) };
+  return {
+    head: heads.draftHead,
+    payload: revisePayload(draft.opened, {}),
+    // Fetched afresh, as the server holds it: the region it was sealed in.
+    region: draft.region,
+  };
+}
+
+/**
+ * The region a version of a page's draft was sealed in (`SaveClipDeps.regionOf`).
+ * One the server can't serve says nothing of the page itself, so it isn't
+ * taken as the page gone.
+ */
+async function draftRegion(
+  ctx: ClientContext,
+  page: { spaceId: SpaceId; pageId: PageId },
+  revisionId: RevisionId,
+) {
+  const opened = await pageOperations
+    .openRevisionOf(ctx, page, 'draft', revisionId, { fresh: true })
+    .catch((error: unknown) => {
+      throw error instanceof ApiError && error.status === 404
+        ? new Error('That draft can’t be read', { cause: error })
+        : error;
+    });
+  return opened.region;
 }
 
 /** Mounted once in the desktop app's shell. */
@@ -285,6 +311,7 @@ function Receiver({ bridge }: { bridge: DesktopBridge }) {
         spans,
         made: (page) => bridge.clipMade(next.id, page),
         current: (page) => currentDraft(ctx, page),
+        regionOf: (page, revisionId) => draftRegion(ctx, page, revisionId),
         trashedHere: (page) => trashedHere(ctx, page),
         image: (url) => bridge.clipImage(next.id, url),
         today: localDay(),

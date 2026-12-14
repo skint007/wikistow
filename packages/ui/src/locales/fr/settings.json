@@ -861,7 +861,8 @@
       "unreadable": "WikiStow n’a pas pu lire cet extrait.",
       "properties": "L’adresse ou les étiquettes de cet extrait ne peuvent pas être écrites comme ses propriétés.",
       "changed": "Sa page a changé depuis que WikiStow l’a créée, donc la capture d’écran n’a pas été ajoutée. Vérifiez si elle l’affiche.",
-      "offline": "WikiStow n’a pas pu voir sa page hors ligne, donc la capture d’écran n’a pas été ajoutée. Sa page garde votre note et le lien."
+      "offline": "WikiStow n’a pas pu voir sa page hors ligne, donc la capture d’écran n’a pas été ajoutée. Sa page garde votre note et le lien.",
+      "moved": "Sa page a été déplacée dans un partage ou hors d’un partage depuis que WikiStow l’a créée, donc la capture d’écran n’a pas été ajoutée. Sa page garde votre note et le lien."
     },
     "receiver": {
       "failed": "WikiStow n’a pas pu enregistrer l’extrait.",
