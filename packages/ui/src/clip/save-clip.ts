@@ -684,6 +684,9 @@ async function finishPartly(
   // which the server checks with the save, so a move made since is
   // refused, and never kept on this device to go later, unchecked (#1095).
   const there = stands?.region && { basedOnRegion: stands.region, onlyThere: true };
+  // Main hears first that it may be in: a reload or a lock before the
+  // answer leaves the next unlock unable to say it isn't (`unsure`).
+  if (there) await deps.made?.({ ...made, unsure: true }).catch(() => {});
   try {
     // On the page as read, never moved onto a change that landed meanwhile (#1059).
     await drafts.save({ basedOn, payload, asBased: true, ...there });
@@ -695,13 +698,10 @@ async function finishPartly(
     if ((error instanceof ApiError || error instanceof CryptoError) && code === 'region-mismatch')
       return unlisted(failed('failed', MOVED()));
     // Unanswered, or its answer unread, it may have landed all the same,
-    // which only the person can see once the server answers: told so.
-    // Main hears it too, so if a lock hides this, the next unlock reads the
-    // page afresh, and says the same if it can't (`ClipMade.unsure`).
-    if (outcomeUnknown(error)) {
-      await deps.made?.({ ...made, unsure: true }).catch(() => {});
-      return unlisted(UNSURE());
-    }
+    // which only the person can see once the server answers: told so. If
+    // a lock hides this, the next unlock reads the page afresh, and says
+    // the same if it can't, as main heard (`ClipMade.unsure`).
+    if (outcomeUnknown(error)) return unlisted(UNSURE());
     return unlisted(failed('failed', SHOT_FAILED_KEPT()));
   }
   await deps.made?.({ spaceId, pageId, path }).catch(() => {});

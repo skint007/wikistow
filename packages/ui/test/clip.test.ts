@@ -1358,13 +1358,23 @@ describe('saving a screenshot', () => {
     it('adds it on the server only in the region its folder was in as the clip made it, which the save names (#1095)', async () => {
       const { first } = await written();
       const { writer, calls } = fakeWriter();
+      const made = {
+        spaceId,
+        pageId,
+        revisionId,
+        path: 'Home / News',
+        partial: true,
+        region: share,
+      };
+      // What main holds when the save goes, as a reload just then would leave it.
+      const told: { page: ClipMade; saves: number }[] = [];
       const saved = await saveClip(
-        partly({
-          made: { spaceId, pageId, revisionId, path: 'Home / News', partial: true, region: share },
-        }),
+        partly({ made }),
         deps({
           writer,
           current: async () => ({ head: revisionId, payload: first, region: share }),
+          made: async (page) =>
+            void told.push({ page, saves: calls.filter((c) => c.call === 'save').length }),
         }),
       );
       expect(saved.outcome).toMatchObject({ ok: true, pageId });
@@ -1374,6 +1384,11 @@ describe('saving a screenshot', () => {
         basedOnRegion: share,
         onlyThere: true,
       });
+      // Main hears it may be in before the save goes, then that it is.
+      expect(told).toEqual([
+        { page: { ...made, unsure: true }, saves: 0 },
+        { page: { spaceId, pageId, path: 'Home / News' }, saves: 1 },
+      ]);
     });
 
     it('says the page moved, adding nothing, if it opens in another region now (#1095)', async () => {
