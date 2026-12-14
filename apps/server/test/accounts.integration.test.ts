@@ -442,16 +442,48 @@ describe('a suspended account', () => {
 });
 
 describe('session renewal', () => {
-  it('sends the renewed cookie, so active people stay signed in', async () => {
-    const { browser, email } = await signedInAccount();
+  /** Two days into a seven-day session: due for renewal. Its expiry, to compare. */
+  async function ageing(email: string) {
     const [user] = await t.db.select().from(schema.users).where(eq(schema.users.email, email));
-    // Two days into a seven-day session: due for renewal.
-    await t.db
+    const [aged] = await t.db
       .update(schema.sessions)
       .set({ expiresAt: sql`now() + interval '5 days'` })
-      .where(eq(schema.sessions.userId, user?.id ?? ''));
+      .where(eq(schema.sessions.userId, user?.id ?? ''))
+      .returning({ id: schema.sessions.id, expiresAt: schema.sessions.expiresAt });
+    const expiry = async () => {
+      const [row] = await t.db
+        .select({ expiresAt: schema.sessions.expiresAt })
+        .from(schema.sessions)
+        .where(eq(schema.sessions.id, aged?.id ?? ''));
+      return row?.expiresAt.getTime();
+    };
+    return { before: aged?.expiresAt.getTime(), expiry };
+  }
+  const renewed = (res: Response) => /session_token=[^;]+/.test(res.headers.getSetCookie().join());
+
+  it('sends the renewed cookie, so active people stay signed in', async () => {
+    const { browser, email } = await signedInAccount();
+    const { before, expiry } = await ageing(email);
     const viaApp = await browser.request('/api/me');
-    expect(viaApp.headers.getSetCookie().join()).toMatch(/session_token=/);
+    expect(renewed(viaApp)).toBe(true);
+    expect(await expiry()).toBeGreaterThan(before ?? Infinity);
+  });
+
+  // A browser sends `/api/me` in its session turn, one at a time with what
+  // replaces or ends the session. A renewal on any other read could land
+  // after a replacement and put the ended session's cookie back (#1182).
+  it('renews only on reading who is signed in, or a POST of the session', async () => {
+    const { browser, email } = await signedInAccount();
+    const { before, expiry } = await ageing(email);
+    for (const path of ['/api/ai', '/api/auth/get-session', '/api/auth/list-sessions']) {
+      const read = await browser.request(path);
+      expect(read.status, path).toBe(200);
+      expect(renewed(read), path).toBe(false);
+    }
+    expect(await expiry()).toBe(before);
+    const posted = await browser.request('/api/auth/get-session', { method: 'POST', json: {} });
+    expect(renewed(posted)).toBe(true);
+    expect(await expiry()).toBeGreaterThan(before ?? Infinity);
   });
 });
 

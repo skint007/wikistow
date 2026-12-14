@@ -1,6 +1,6 @@
 import { ANSWER_WAIT_HEADER } from '@wikistow/contracts';
 import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import { cookieChange, forward } from '../src/forward.ts';
+import { cookieChange, cookiesAfter, forward } from '../src/forward.ts';
 
 const SERVER = 'https://wiki.example.com';
 const COOKIE = '__Secure-better-auth.session_token=abc.def';
@@ -16,7 +16,7 @@ describe('forward', () => {
       ],
     });
     const send: typeof fetch = async () => reply;
-    const { response, cookie } = await forward(
+    const { response, setCookies } = await forward(
       new Request('app://wikistow/api/me'),
       { origin: SERVER, cookie: COOKIE },
       send,
@@ -24,7 +24,9 @@ describe('forward', () => {
     expect(response.status).toBe(201);
     expect(response.headers.get('content-type')).toBe('application/json');
     expect(await response.json()).toEqual({ ok: true });
-    expect(cookie).toBe('__Secure-better-auth.session_token=new.sig; other=1');
+    expect(cookiesAfter(COOKIE, COOKIE, setCookies)).toBe(
+      '__Secure-better-auth.session_token=new.sig; other=1',
+    );
   });
 });
 
@@ -113,5 +115,49 @@ describe('cookieChange', () => {
   it('drops what the server clears, and notices when nothing changed', () => {
     expect(cookieChange(COOKIE, [`${name}=; Max-Age=0; Path=/`])).toBeNull();
     expect(cookieChange(COOKIE, [])).toBeUndefined();
+  });
+});
+
+describe('cookiesAfter', () => {
+  const token = (value: string) => `__Secure-better-auth.session_token=${value}`;
+  const DEVICE = 'wikistow-device';
+
+  // Turning two-factor off replaces the session; an answer to New backup
+  // codes, sent first, changes the device cookie meanwhile (#1184).
+  it('keeps a replacement session when another cookie changed meanwhile', () => {
+    const sent = token('old.sig');
+    const now = cookiesAfter(sent, sent, [`${DEVICE}=1; Path=/; HttpOnly`]);
+    expect(now).toBe(`${token('old.sig')}; ${DEVICE}=1`);
+    const replaced = cookiesAfter(now ?? null, sent, [`${token('new.sig')}; Path=/; HttpOnly`]);
+    expect(replaced).toBe(`${token('new.sig')}; ${DEVICE}=1`);
+  });
+
+  it('never puts back a session replaced meanwhile, nor clears the new one', () => {
+    const now = `${token('new.sig')}; ${DEVICE}=1`;
+    // A renewal of the old session, its answer landing after the new cookie.
+    expect(cookiesAfter(now, token('old.sig'), [`${token('old.sig')}; Max-Age=604800`])).toBe(
+      undefined,
+    );
+    // A refusal of the old session that expires its cookies.
+    expect(
+      cookiesAfter(now, token('old.sig'), [
+        '__Secure-better-auth.session_token=; Max-Age=0',
+        '__Secure-better-auth.dont_remember=; Max-Age=0',
+      ]),
+    ).toBe(undefined);
+    // Its other cookies still count.
+    expect(cookiesAfter(now, token('old.sig'), [`${DEVICE}=2`])).toBe(
+      `${token('new.sig')}; ${DEVICE}=2`,
+    );
+  });
+
+  it('keeps no session an answer brings after the one it went with signed out', () => {
+    // A replacement sent before the sign-out, whose answer lands after it:
+    // the device cookie stays, the session went.
+    expect(cookiesAfter(`${DEVICE}=1`, token('old.sig'), [token('new.sig')])).toBe(undefined);
+    // A sign-in from no session is taken.
+    expect(cookiesAfter(`${DEVICE}=1`, `${DEVICE}=1`, [token('in.sig')])).toBe(
+      `${DEVICE}=1; ${token('in.sig')}`,
+    );
   });
 });

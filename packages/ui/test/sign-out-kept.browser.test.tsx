@@ -232,3 +232,80 @@ it('notes whose what’s kept is between keeps, not while another account’s re
   await keep({ ...OTHER, session: { createdAt: '2026-12-05T01:00:00.000Z' } } as MeAnswer);
   expect(await keptHere()).toBe(false);
 });
+
+const gate = () => {
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  return { open, opened };
+};
+
+// A queue turn bound to what's kept as it was asked for: another tab's
+// sign-out deletes the database, and the turn, part way through or still
+// waiting, would otherwise write into one opened afresh (#1169).
+it('writes nothing of a queue turn under way once another tab signed out (#1169)', async () => {
+  const { store } = await keptStore();
+  const written = gate();
+  const goOn = gate();
+  const turn = store.queueExclusive(async () => {
+    await store.queue.write('e-first', new Uint8Array([1]));
+    written.open();
+    await goOn.opened;
+    // As a rotation's `sealQueueAgain` reads an item and writes it anew.
+    await store.queue.read('e-first');
+    await store.queue.write('e-again', new Uint8Array([2]));
+  });
+  await written.opened;
+  await signedOutInAnotherTab();
+  goOn.open();
+  await expect(turn).rejects.toThrow('deleted at a sign-out');
+  expect(await keptHere()).toBe(false);
+});
+
+it('writes nothing of a queue turn asked for before another tab signed out (#1169)', async () => {
+  const { store } = await keptStore();
+  // This tab has the database open, as a tab with a vault open does.
+  await store.queue.list();
+  const otherTab = gate();
+  const taken = gate();
+  const holding = navigator.locks.request('wikistow-kept-queue', async () => {
+    taken.open();
+    await otherTab.opened;
+  });
+  await taken.opened;
+  const turn = store.queueExclusive(() => store.queue.write('e-late', new Uint8Array([3])));
+  await signedOutInAnotherTab();
+  otherTab.open();
+  await holding;
+  await expect(turn).rejects.toThrow('deleted at a sign-out');
+  expect(await keptHere()).toBe(false);
+});
+
+it('writes nothing of a turn asked for before a sign-out this tab heard of, with no database open (#1169)', async () => {
+  const { store } = await keptStore();
+  // Nothing open here, so only the sign-out heard says what's kept went.
+  const heard = gate();
+  const stop = onSignedOutElsewhere(heard.open);
+  const otherTab = gate();
+  const taken = gate();
+  const holding = navigator.locks.request('wikistow-kept-queue', async () => {
+    taken.open();
+    await otherTab.opened;
+  });
+  await taken.opened;
+  const turn = store.queueExclusive(() => store.queue.write('e-heard', new Uint8Array([5])));
+  await signedOutInAnotherTab();
+  await heard.opened;
+  otherTab.open();
+  await holding;
+  stop();
+  await expect(turn).rejects.toThrow('deleted at a sign-out');
+  expect(await keptHere()).toBe(false);
+});
+
+it('takes queue turns again after a sign-out', async () => {
+  const { store } = await keptStore();
+  await store.queue.list();
+  await signedOutInAnotherTab();
+  await store.queueExclusive(() => store.queue.write('e-next', new Uint8Array([4])));
+  expect(await store.queue.read('e-next')).toEqual(new Uint8Array([4]));
+});
