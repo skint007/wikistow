@@ -1273,9 +1273,13 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
     if (when === 'landed') acted = changing;
     expect(acted).toBe(true);
     if (how === 'doubt') {
-      // Not stopped yet as it goes in: nothing goes back, as on `main` (#1146).
+      // Not stopped yet as it goes in: what goes back is sealed alone, never
+      // sent as the session stops at the copy path's send (#1146).
       expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('x\n');
-      expect(body(mine)).toBe('\n');
+      expect(body(mine)).toBe('x\n');
+      expect(mine.settled()).toMatchObject({ payload: { markdown: 'x\n' }, saved: false });
+      const taken = mine.putBack();
+      expect(taken.seq).toBeGreaterThan(taken.outsideSeq);
       return { went, state: mine.status().state };
     }
     // Its save holds the copy's change; the document, what both meant.
@@ -1314,7 +1318,7 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
     expect(mine.settled()).toMatchObject({ payload: { markdown: 'Axx\n' }, saved: false });
   });
 
-  it('puts nothing back while access is in doubt as a file’s change goes in, as before (#1146)', async () => {
+  it('puts back while access is in doubt as a file’s change goes in, never sent once it stops (#1146)', async () => {
     expect(await stopsAsCopyGoesIn('file', 'doubt', 'landed')).toEqual({
       went: 'landed',
       state: {
@@ -1324,6 +1328,34 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
         rejoin: true,
       },
     });
+  });
+
+  it('puts back while access is in doubt as a file’s change goes in, sent once the doubt clears (#1146)', async () => {
+    // In doubt from the copy's save landing, once the person's edit is in,
+    // until what goes back goes in.
+    let typed = false;
+    let raised = false;
+    let changing = false;
+    const { owner, page, shareId, hook, mine, settles } = await onRun(() => {
+      // The copy's save, once: later saves land once it cleared.
+      if (!typed || raised) return;
+      raised = true;
+      changing = true;
+    });
+    const marks = owner.ctx.marks as { pending?: () => readonly unknown[] };
+    marks.pending = () => (changing ? [{ spaceId: page.spaceId, shareId }] : []);
+    let heard = 0;
+    mine.onChange((local) => {
+      // The copy's change, then what goes back.
+      if (!local && hook.ran() && ++heard === 2) changing = false;
+    });
+    hook.arm(() => {
+      mine.edit((document) => document.text('body').delete(0, 1));
+      typed = true;
+    });
+    expect(await mine.commitOwn((document) => document.text('body').delete(1, 1))).toBe(true);
+    expect(heard).toBe(2);
+    await settles();
   });
 
   it('puts back into the closed document when a listener closes the window as it hears a file’s change', async () => {

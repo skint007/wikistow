@@ -1146,7 +1146,9 @@ export class LiveParticipant {
    * what goes back goes into the document then, never sealed, and
    * `putBack()` counts it as unsealed, so the document it stopped with
    * holds what both meant. With access to the page in doubt but the session
-   * not stopped yet, nothing goes back, as on `main` (#1146). A stop or close
+   * not stopped yet, it goes back as while access holds, in a message of its
+   * own, sealed and queued: sent once the doubt clears, or never, as the
+   * session stops at its next send (#1146). A stop or close
    * made meanwhile is told once the copy and what goes back are in, each
    * status in turn; it wipes the key and stops sending at once. The copy
    * path goes on as after any stop.
@@ -1234,10 +1236,9 @@ export class LiveParticipant {
     }
     if (backs.length === 0) return;
     const doc = this.document.doc;
-    // With access in doubt but not stopped yet, nothing goes back, as on
-    // `main`: the copy path's next send stops the session, and one cleared
-    // meanwhile would send it beside typing past what one message holds.
-    if (this.#keyed() && this.#accessDoubt() !== null) return;
+    // With access in doubt but not stopped yet, as while it holds: sealed
+    // alone and queued, it waits for the doubt to clear, never joining
+    // typing made meanwhile, or the session stops before sending it (#1146).
     if (!this.#keyed()) {
       // Never sent: into the document, and into what waits unsealed.
       const misplaced = this.document.edit(() => putBack(doc, backs), PUT_BACK_ORIGIN);
