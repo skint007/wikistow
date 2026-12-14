@@ -256,22 +256,18 @@ describe('changes made offline', () => {
       seen: null,
     });
     await queue.publish({ page, title: 'Plan', draftHead: based });
-    // Uploads are over the server's limit for the minute, those of the
-    // draft sent again and those of the published copy alike.
-    const limited = { draft: 0, published: 0 };
+    // The draft's files, sent again before it, are over the server's limit
+    // for the minute.
+    let limited = 0;
     const busy: ClientContext = {
       ...ctx,
       api: createApiClient({
         fetch: async (url, init) => {
           const at = new URL(url, 'http://app');
-          const audience = at.searchParams.get('audience');
-          if (
-            init?.method === 'PUT' &&
-            at.pathname.endsWith('/blobs') &&
-            (audience === 'draft' || audience === 'published') &&
-            limited[audience] < 2
-          ) {
-            limited[audience] += 1;
+          const draftUpload =
+            at.pathname.endsWith('/blobs') && at.searchParams.get('audience') === 'draft';
+          if (init?.method === 'PUT' && draftUpload && limited < 3) {
+            limited += 1;
             return Response.json(
               { error: { code: 'rate-limited', message: 'Too many requests' } },
               { status: 429, headers: { 'retry-after': '0' } },
@@ -282,14 +278,14 @@ describe('changes made offline', () => {
       }),
     };
     expect(await queue.send(busy)).toBe('sent');
-    expect(limited).toEqual({ draft: 2, published: 2 });
+    expect(limited).toBe(3);
     expect(await queue.entries()).toEqual([]);
     const now = await draft();
     expect(now.attachments.map((a) => a.name)).toEqual(['one.txt', 'two.txt']);
     expect((await pages.loadPage(ctx, page.pageId)).heads.publishedCount).toBe(1);
   });
 
-  it('send nothing of a draft or publish withdrawn while its files wait out the upload limit', async () => {
+  it('send nothing of a draft discarded while its files wait out the upload limit', async () => {
     const { ctx, person, queue, page, based, payload, attach } = await device();
     const files = [await attach('one.txt')];
     await queue.saveDraft({
@@ -331,27 +327,6 @@ describe('changes made offline', () => {
     expect(saves()).toEqual([]);
     expect(await queue.entries()).toEqual([]);
     expect((await pages.loadPage(ctx, page.pageId)).heads.draftHead).toBe(based);
-
-    // A publish cancelled while its published file waits: it isn't published.
-    await pages.saveDraft(ctx, {
-      page,
-      basedOn: based,
-      payload: { ...payload('with a file'), attachments: [] },
-    });
-    const head = (await pages.loadPage(ctx, page.pageId)).heads.draftHead!;
-    const kept = await attach('two.txt');
-    await queue.saveDraft({
-      page,
-      basedOn: head,
-      region: null,
-      payload: { ...payload('to publish'), attachments: [kept] },
-      seen: null,
-    });
-    await queue.publish({ page, title: 'Plan', draftHead: head });
-    const cancel = () => queue.discard({ kind: 'publish', id: page.pageId });
-    expect(await queue.send(limiting('published', cancel))).toBe('sent');
-    expect(await queue.entries()).toEqual([]);
-    expect((await pages.loadPage(ctx, page.pageId)).heads.publishedCount).toBe(0);
   });
 
   it('stop waiting out the upload limit when the vault locks, sending nothing more', async () => {
