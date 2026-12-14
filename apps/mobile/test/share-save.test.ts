@@ -38,6 +38,8 @@ function olderServer() {
     uploads: 0,
     /** After each upload it took. */
     uploaded: () => {},
+    /** Refuses every upload as the account full. */
+    full: false,
     /** Drafts saved, their answers then lost, before any answers again. */
     losingSaves: 0,
     /** After a page is made, before it answers: throwing loses the answer. */
@@ -46,6 +48,7 @@ function olderServer() {
   const uploadBlob = async (_page: unknown, blob: Uint8Array) => {
     if (!state.online) throw noAnswer();
     state.uploads += 1;
+    if (state.full) throw new ApiError(413, 'storage-full', 'Full');
     if (blob.length > state.limit) throw new ApiError(413, 'payload-too-large', 'Too large');
     state.staged.add(hash(blob));
     state.uploaded();
@@ -415,9 +418,11 @@ describe('saving a share', () => {
     });
     share.progress.uploaded.clear();
     await device.lock();
-    // The server, older than the hash check, refuses it again past a lowered
-    // limit, though it has it: the draft goes all the same, with it.
+    // The server, older than the hash check, refuses it again, though it
+    // has it, past a lowered limit or as the account is full: the draft goes
+    // all the same, with it.
     device.state.limit = 10;
+    device.state.full = true;
     const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
     expect(outcome).toMatchObject({ kind: 'saved', leftOut: false });
     expect(device.state.saved.at(-1)).toEqual([share.progress.attached.get('big-a')]);

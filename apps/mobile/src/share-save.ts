@@ -146,7 +146,10 @@ export async function saveShare(
   const saved = async (): Promise<Outcome> => {
     // Anything of it still in this phone's queue: not on the server yet, so
     // nothing to open there.
-    const queued = await ctx.keptContent?.queue.entryNow(page.pageId).catch(() => null);
+    // Found made, nothing of it went there: what waits there is another's, not read.
+    const queued = progress.found
+      ? null
+      : await ctx.keptContent?.queue.entryNow(page.pageId).catch(() => null);
     return {
       kind: 'saved',
       pageId: page.pageId,
@@ -285,7 +288,11 @@ export async function saveShare(
           try {
             await sendHeld(ref, blob);
           } catch (error) {
-            if (!fileRefused(error)) throw error;
+            // Any 413, a full account too, which a file the server holds
+            // already takes no room in.
+            const refusedHere =
+              fileRefused(error) || (error instanceof ApiError && error.status === 413);
+            if (!refusedHere) throw error;
             refusedFile = error;
           }
         }
