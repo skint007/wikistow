@@ -272,16 +272,28 @@ function inward(from: number, to: number, map: StepMap): Inward {
 type Inward = { from: number; to: number; touched: readonly [start: boolean, end: boolean] };
 
 /**
+ * `at` in `doc`, or once its textblock has gone, the nearest place in text,
+ * after it first (`textNear`): never a block such as a rule, which what's
+ * typed or pasted next would replace (#1067). Null if `doc` has no text.
+ */
+function textNear(doc: Node, at: number): number | null {
+  const $at = doc.resolve(at);
+  if ($at.parent.inlineContent) return at;
+  return (Selection.findFrom($at, 1, true) ?? Selection.findFrom($at, -1, true))?.head ?? null;
+}
+
+/**
  * `selection`, of text, through `tr`, a change from outside, kept to the
  * text it covered (`inward`): what's left of it, its ends moved in to the
  * nearest text; or once none is left, or another put text in it, or at
  * an end that then isn't a word end (`wordEndIn`, #1067), a cursor at its
- * start, in the nearest text if that's between blocks. Null if it
- * isn't a selection of text, or where it was is no longer in text, which
- * then maps as the editor maps any.
+ * start, in the nearest text if that's between blocks (`textNear`). A
+ * cursor maps as the editor maps it, but in text too. Null if it isn't a
+ * selection of text, or where it was is no longer in text, which then
+ * maps as the editor maps any.
  */
 function keptText(selection: Selection, tr: Transaction, step = 0): Selection | null {
-  if (!keepable(selection)) return null;
+  if (!keepable(selection) && !(selection instanceof TextSelection)) return null;
   let [from, to] = [selection.from, selection.to];
   let wanted: number[] | null = null;
   // Where a copy of it counts (`copyCounts`).
@@ -341,9 +353,8 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
   const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
   // A place: there, or the nearest in text, after it first, never a block such as a rule.
   if (from === to) {
-    if ($from.parent.inlineContent) return TextSelection.create(doc, from);
-    const near = Selection.findFrom($from, 1, true) ?? Selection.findFrom($from, -1, true);
-    return near instanceof TextSelection ? TextSelection.create(doc, near.head) : null;
+    const near = textNear(doc, from);
+    return near === null ? null : TextSelection.create(doc, near);
   }
   const kept =
     selection.anchor < selection.head
@@ -501,6 +512,13 @@ function mapHeld(held: Held, tr: Transaction): Held {
       return { from: at, to: at };
     });
   }
+  // A place whose textblock went, in the nearest text, as the person's
+  // cursor goes (`keptText`, #1067), so the files go where it is.
+  if (outside)
+    ranges = ranges.map((range) => {
+      const at = range.from === range.to ? textNear(tr.doc, range.from) : null;
+      return at === null ? range : { from: at, to: at };
+    });
   // And a selection of text, or an inline node, as the person's does
   // (`keptText`), so the files and the cursor stay together.
   const one = was && was.from < was.to && held.ranges.length === 1 ? was : null;
