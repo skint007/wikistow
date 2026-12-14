@@ -38,6 +38,8 @@ function olderServer() {
     uploads: 0,
     /** After each upload it took. */
     uploaded: () => {},
+    /** Drafts saved, their answers then lost, before any answers again. */
+    losingSaves: 0,
     /** After a page is made, before it answers: throwing loses the answer. */
     made: async (_page: { pageId: PageId; revisionId: RevisionId }) => {},
   };
@@ -54,6 +56,10 @@ function olderServer() {
       throw new ApiError(422, 'missing-blob', 'An attachment was not uploaded for this page');
     }
     state.saved.push(payload.attachments);
+    if (state.losingSaves > 0) {
+      state.losingSaves -= 1;
+      throw noAnswer();
+    }
     return {
       revisionId: revisionId ?? newId(RevisionId),
       repaired: false,
@@ -261,6 +267,56 @@ describe('saving a share', () => {
     expect(waiting).toMatchObject({
       payload: { markdown: 'Seeds, and theirs', attachments: [] },
     });
+  });
+
+  /** A change another window keeps for the page as it is made, its answer then lost (#1127). */
+  const theirsAsMade = (device: Awaited<ReturnType<typeof phone>>, goOffline = false) => {
+    device.state.made = async ({ pageId, revisionId }) => {
+      device.state.made = async () => {};
+      await device.queue().saveDraft({
+        page: { spaceId: place.spaceId, pageId },
+        basedOn: revisionId,
+        region: null,
+        payload: newPayload({ title: 'Seeds', markdown: 'Seeds, and theirs' }),
+        seen: null,
+      });
+      if (goOffline) device.state.online = false;
+      throw noAnswer();
+    };
+  };
+
+  it('says a share of text found made is on the server, beside another window’s change (#1127)', async () => {
+    const device = await phone();
+    const share = shareOf();
+    theirsAsMade(device);
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+    expect(outcome).toMatchObject({ kind: 'saved', waiting: false });
+    expect(await device.queue().entry(share.progress.ids.pageId)).toMatchObject({
+      payload: { markdown: 'Seeds, and theirs' },
+    });
+  });
+
+  it('never sends again a file the server took for a found share’s draft, whose answer was lost (#1127)', async () => {
+    const device = await phone();
+    const share = shareOf('big-a');
+    // Made, then offline: its file is kept on the phone only.
+    theirsAsMade(device, true);
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    // Online, its file goes up, and the draft's answer is lost.
+    device.state.online = true;
+    device.state.losingSaves = 1;
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    const uploads = device.state.uploads;
+    // The server lowers its limit below it: it isn't sent again, nor left out.
+    device.state.limit = 10;
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+    expect(outcome).toMatchObject({ kind: 'saved', waiting: false, leftOut: false });
+    expect(device.state.uploads).toBe(uploads);
+    expect(device.state.saved.at(-1)).toEqual([share.progress.attached.get('big-a')]);
   });
 
   it('notes only what the server took, not what waits on the phone', async () => {

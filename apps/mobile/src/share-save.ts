@@ -130,6 +130,9 @@ export async function saveShare(
         return failure(error);
       }
       progress.found = true;
+      // Found, it was made on the server, with its text: a change waiting
+      // for it is another's, unless this share saves into it after (#1127).
+      progress.onServer = true;
     }
     progress.made = true;
   }
@@ -262,7 +265,11 @@ export async function saveShare(
         for (const ref of await onlyHere(queue, progress, refs)) {
           const blob = await queue?.blob(ref.blobHash).catch(() => null);
           if (!blob) return { kind: 'failed' };
+          const started = Date.now();
           await library.uploadHeld(ctx, page, blob);
+          // Taken: a try after, as after a lost answer, doesn't send it
+          // again, which a server past a lowered limit would refuse (#1071).
+          progress.uploaded.set(ref.blobHash, started);
         }
         await library.saveDraft(ctx, {
           page,

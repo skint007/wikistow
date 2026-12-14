@@ -42,7 +42,7 @@ export type ShareProgress = {
   refusal: 'check' | 'online' | null;
   /** The draft with the files is saved. */
   saved: boolean;
-  /** Saved to the server only, beside a change waiting that isn't the share's own (`found`). */
+  /** On the server, beside a change waiting that isn't the share's own (`found`): its text, or its draft saved there only. */
   onServer: boolean;
   /** The person chose not to save it, after its page may have been made. */
   dropped: boolean;
