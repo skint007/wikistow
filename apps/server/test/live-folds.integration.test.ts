@@ -365,8 +365,20 @@ describe('a draft saved from outside a live session', () => {
   it('ends the session when a fold’s save is too large only for the session’s state (#1096)', async () => {
     const { owner, editor, page } = await sharedPage(t);
     // Quotes take two bytes each in the payload: the page some 30 KB under its limit.
+    // In an extension, not the body: a fold merges a 251 KB body in about
+    // half its one-second budget, and on a loaded machine past it, which
+    // stops the session as "couldn't merge" instead (#1193).
     const bulk = '"'.repeat(251_000);
-    await saveOutside(owner, page, () => `Inside.\n\n${bulk}\n`);
+    const start = await draftOf(owner.ctx, page);
+    await pages.saveDraft(owner.ctx, {
+      page,
+      basedOn: start.revisionId,
+      payload: {
+        ...start.payload,
+        markdown: 'Inside.\n',
+        extensions: { ...start.payload.extensions, 'example.bulk': bulk },
+      },
+    });
     // Its own saves held from here on, so the fold's is the first with the state below.
     let holding = false;
     const tried: { whole: number; bare: number }[] = [];
@@ -393,7 +405,9 @@ describe('a draft saved from outside a live session', () => {
       }
     });
     await mine.flush();
-    await saveOutside(editor, page, (now) => `${now}Outside.\n`);
+    // A paragraph of its own: one beside the typed letters overlaps them, and
+    // the fold keeps the session's text, without it, which the hold above holds.
+    await saveOutside(editor, page, (now) => `${now}\nOutside.\n`);
     await expect
       .poll(() => mine.status().state, { timeout: 30_000 })
       .toEqual({
