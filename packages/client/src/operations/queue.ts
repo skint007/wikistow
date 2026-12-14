@@ -2470,31 +2470,55 @@ export class OfflineQueue {
           // Refused for now (429, 5xx) while it may have landed (`unsure`):
           // it waits as one whose answer was lost does, its ID kept, and goes
           // again under it, before what was typed after, never stopped
-          // holding it (#1083). Any other answer, one that couldn't be read
-          // among them, as a proxy's page, stops it as on main (#1136).
+          // holding it (#1083).
           if (unsure && refusedForNow(error)) return 'offline';
-          return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
-        }
-        // Its draft never went, its files unanswered. An earlier try waits
-        // as it is. Recorded just now, it is no try at all: the next is
-        // recorded afresh.
-        if (entry.sending) return 'offline';
-        await this.#store.queueExclusive(async () => {
-          const current = await this.#publish(entry.id);
-          // Published again meanwhile, this attempt handed to the page's
-          // change (`#handOver`): it never went, so it goes from there too.
-          // The new publish is the next round's.
-          if (current?.sending?.revisionId !== revisionId) {
-            const change = await this.#page(entry.id);
-            if (change?.sending?.revisionId === revisionId) {
-              await this.#write({ ...change, sending: null });
+          // An answer it couldn't read, as a success a proxy rewrote, or a
+          // proxy's own page (a 413, a redirect, a login page fetch followed):
+          // the server's listing says which (`landedAs`). The answer itself
+          // is never waited on, as a proxy refusing only this request would
+          // keep it waiting for good, holding back the queue behind it
+          // (#1136). Only the listing, read, stops it: one unanswered,
+          // refused for now (429 or 5xx), or unreadable itself, as when a
+          // proxy's login page answers every request, so nothing else could
+          // go either, waits under its ID.
+          let landed = false;
+          if (unsure && unreadable(error)) {
+            try {
+              landed = await landedAs(ctx, page, revisionId, error);
+            } catch (check) {
+              if (!failureOf(check) || refusedForNow(check) || unreadable(check)) return 'offline';
             }
-            return;
           }
-          await this.#write({ ...current, sending: null });
-        });
-        this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
-        return 'offline';
+          // Stopped only while it still holds this try: one published again
+          // meanwhile, this try handed to the page's change, is left as it is.
+          if (!landed) {
+            return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure, {
+              attempt: revisionId,
+              keep: false,
+            });
+          }
+        } else {
+          // Its draft never went, its files unanswered. An earlier try waits
+          // as it is. Recorded just now, it is no try at all: the next is
+          // recorded afresh.
+          if (entry.sending) return 'offline';
+          await this.#store.queueExclusive(async () => {
+            const current = await this.#publish(entry.id);
+            // Published again meanwhile, this attempt handed to the page's
+            // change (`#handOver`): it never went, so it goes from there too.
+            // The new publish is the next round's.
+            if (current?.sending?.revisionId !== revisionId) {
+              const change = await this.#page(entry.id);
+              if (change?.sending?.revisionId === revisionId) {
+                await this.#write({ ...change, sending: null });
+              }
+              return;
+            }
+            await this.#write({ ...current, sending: null });
+          });
+          this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
+          return 'offline';
+        }
       }
     }
     await this.#store.queueExclusive(async () => {
@@ -2838,7 +2862,8 @@ export class OfflineQueue {
   // A publish's own try isn't kept so: one that may have landed waits
   // unstopped instead (#1083). A page's try (`own.attempt`) stops only the
   // entry and try it was sent for: one discarded and made again meanwhile,
-  // or holding another try, is left as it is (#1091).
+  // or holding another try, is left as it is (#1091). So does a publish's
+  // draft try, which stops only the publish still holding it (#1136).
   async #stop(
     entry: QueueEntry,
     failure: QueueFailure,
@@ -2856,6 +2881,9 @@ export class OfflineQueue {
         return this.#write({ ...current, failure });
       }
       if (current.kind === 'rename' || current.kind === 'publish') {
+        // A publish's try (`own.attempt`): published again meanwhile, it is the new one's to send.
+        if (own && current.kind === 'publish' && current.sending?.revisionId !== own.attempt)
+          return;
         return this.#write({ ...current, failure, sending: null });
       }
       if (own && !sentFor(current, entry, own.attempt)) return;
@@ -2933,6 +2961,10 @@ export type QueueChoices = Pick<
  */
 /** The server takes this many positions at once. */
 const ORDER_BATCH = 1000;
+
+// An answer that came back but couldn't be read, below 500 (a 5xx is refused for now).
+const unreadable = (error: unknown): boolean =>
+  error instanceof ApiError && error.code === 'unreadable-response' && error.status < 500;
 
 function failureOf(error: unknown): QueueFailure | null {
   // A session that ended waits for the next one, which sends it (decision
