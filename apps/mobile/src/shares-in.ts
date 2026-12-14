@@ -20,6 +20,11 @@ export type ShareProgress = {
   target: { spaceId: SpaceId; folderId: FolderId | null; title: string } | null;
   /** The page is made, here or on the server. */
   made: boolean;
+  /**
+   * Found made (`duplicate`), not made by this try: a change waiting for
+   * it, as one another window kept, may not be this share's (#1127).
+   */
+  found: boolean;
   attached: Map<string, AttachmentRef>;
   /**
    * When the upload of each file the server took at attach started, by its
@@ -86,6 +91,7 @@ export function nextShare(
             attached: new Map(),
             uploaded: new Map(),
             leftOut: new Set(),
+            found: false,
             filesSent: false,
             refusal: null,
             saved: false,

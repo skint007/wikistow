@@ -143,6 +143,7 @@ const shareOf = (...paths: string[]): HeldShare => ({
     attached: new Map(),
     uploaded: new Map(),
     leftOut: new Set(),
+    found: false,
     filesSent: false,
     refusal: null,
     saved: false,
@@ -235,13 +236,16 @@ describe('saving a share', () => {
 
     // Its page is there: the share goes on from it, never stuck as failed.
     expect(outcome).toMatchObject({ kind: 'saved', pageId: share.progress.ids.pageId });
-    expect(share.progress).toMatchObject({ sent: true, made: true, saved: true });
-    // Its file goes on top of the other window's change, which keeps its text.
+    expect(share.progress).toMatchObject({ sent: true, made: true, found: true, saved: true });
+    // Its file went to the server with the draft naming it, never into the
+    // other window's change, which waits as that window kept it, to meet
+    // the share's draft as a conflict.
     const ref = share.progress.attached.get('a')!;
+    expect(device.state.saved.at(-1)).toEqual([ref]);
     const waiting = await device.queue().entry(share.progress.ids.pageId);
-    expect(waiting?.kind === 'page' && waiting.payload.markdown).toMatch(/^Seeds, and theirs\n\n/);
-    expect(waiting?.kind === 'page' && waiting.payload.markdown).toContain(ref.id);
-    expect(waiting?.kind === 'page' && waiting.payload.attachments).toEqual([ref]);
+    expect(waiting).toMatchObject({
+      payload: { markdown: 'Seeds, and theirs', attachments: [] },
+    });
   });
 
   it('notes only what the server took, not what waits on the phone', async () => {
