@@ -749,7 +749,7 @@ function plan(number: number, release: string | undefined) {
 function ship(release: string | undefined) {
   const title = releaseName(release);
   const v = title && parseVersion(title);
-  if (!title || (!v && !NAMED[title]))
+  if (!title || (!v && !named(title)))
     fail([
       `Give the release that shipped, such as 0.32.0 or ${Object.keys(NAMED)
         .map((n) => `"${n}"`)
@@ -1016,7 +1016,7 @@ async function check() {
   for (const m of milestones()) {
     if (m.state !== 'open') continue;
     const v = parseVersion(m.title);
-    if (!v && m.title !== LATER && !NAMED[m.title])
+    if (!v && m.title !== LATER && !named(m.title))
       problems.push(`Milestone “${m.title}” is open but isn't ${RELEASE_HINT}.`);
     else if (v && stable && compare(v, stable) <= 0)
       problems.push(
