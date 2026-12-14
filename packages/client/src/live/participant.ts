@@ -3326,7 +3326,11 @@ export class LiveParticipant {
       }
       // The drafts beneath it, down to the one a fold merges from, opened
       // once here: every app looks at them as they are, without a read
-      // between its checks (`#fileBeneath`, #1098).
+      // between its checks (`#fileBeneath`, #1098). The fold's wait counts
+      // from now, before those reads.
+      if (this.#head === head && this.#outsiderSince?.head !== head) {
+        this.#outsiderSince = { head, at: Date.now() };
+      }
       await this.#foldBase(draft);
       return;
     }
@@ -3756,6 +3760,16 @@ export class LiveParticipant {
         false,
       );
     }
+    if (
+      grant.position !== null &&
+      subject.success &&
+      this.#foldedPast.has(subject.data) &&
+      !first
+    ) {
+      // A fold of a draft a fold that went in walked past (#1098): its gone
+      // join's changes would go in a second time.
+      return this.#stop('a change from outside was folded in twice', null, false);
+    }
     if (grant.position !== null) {
       if (first && first.position !== grant.position) {
         // A second fold of one revision: its change would put theirs in twice.
@@ -3911,10 +3925,11 @@ export class LiveParticipant {
         at = opened.basedOn;
         continue;
       }
-      if (!this.#mayFileBeneath(base, state, holder)) return filed;
+      if (!this.#mayFileBeneath(base, state, { folded, holder })) return filed;
       const gone = this.#goneFrom(base, state, { folded });
       if (!gone || !base.opened) return filed;
       this.#asOutsider(base, base.opened, gone);
+      this.#filedBeneath.add(base.revisionId);
       filed = true;
       at = base.opened.basedOn;
     }
@@ -3928,10 +3943,21 @@ export class LiveParticipant {
    * join made (a draft lacking only deletions may hold a present writer's,
    * still on its way, which a fold would make again beside it), and nothing
    * may yet lower its claim: its own fold placed or noticed and not counted
-   * yet, or a grant of it its holder may still place (#1098).
+   * yet, or a grant of it its holder may still place (#1098). Outside
+   * counting, only once the 30 s rule has passed for it, the stream open
+   * and caught up all that while: every line carries the head as it is
+   * now, so a grant of it given before the head moved on may still be on
+   * its way behind the line that told of the head.
    */
-  #mayFileBeneath(base: SessionDraft, state: LiveState, holder?: string): boolean {
+  #mayFileBeneath(
+    base: SessionDraft,
+    state: LiveState,
+    { folded, holder }: { folded: boolean; holder?: string | undefined },
+  ): boolean {
     if (!base.opened || base.foldedBy || holdsState(state, base.state)) return false;
+    if (!folded && (!this.#connected || !this.#caughtUp || Date.now() <= this.#heldOpen(base))) {
+      return false;
+    }
     const lacks = [...base.state.vector].some(
       ([client, clock]) => (state.vector.get(client) ?? 0) < clock,
     );
@@ -3962,6 +3988,29 @@ export class LiveParticipant {
 
   // Drafts `#foldBase` opened beneath heads from outside, by revision: the latest few.
   readonly #openedBeneath = new Map<RevisionId, OpenedDraft>();
+  // Session drafts `#fileBeneath` filed as from outside, beneath a head from outside.
+  readonly #filedBeneath = new Set<RevisionId>();
+  // Those a fold this app placed or counted walked past: a fold of one of
+  // them placed now would put its gone join's changes in a second time.
+  readonly #foldedPast = new Set<RevisionId>();
+
+  // The drafts `#fileBeneath` filed beneath `draft`, which a fold of it walks past.
+  #filedUnder(draft: OpenedDraft): RevisionId[] {
+    const under: RevisionId[] = [];
+    let at = draft.basedOn;
+    for (let steps = 0; at && steps < 256; steps++) {
+      if (this.#outsiders.has(at)) {
+        if (this.#filedBeneath.has(at)) under.push(at);
+        at = this.#basedOn.get(at) ?? this.#outsiderDrafts.get(at)?.basedOn ?? null;
+        continue;
+      }
+      if (this.#drafts.has(at)) break;
+      const opened = this.#outsiderDrafts.get(at) ?? this.#openedBeneath.get(at);
+      if (!opened || this.#sessionDraftOf(at, opened) !== 'no') break;
+      at = opened.basedOn;
+    }
+    return under;
+  }
 
   /**
    * `opened`, at `revision`, as a fold's base: a session draft filed so,
@@ -4016,8 +4065,10 @@ export class LiveParticipant {
           return null;
         }
         this.#openedBeneath.set(at, opened);
+        // The head's own chain stays, however long, so a walk of it needs no read again.
+        const head = this.#head;
         for (const old of [...this.#openedBeneath.keys()].slice(0, -64)) {
-          this.#openedBeneath.delete(old);
+          if (!head || !this.#chainHas(head, old)) this.#openedBeneath.delete(old);
         }
         this.#basedOn.set(at, opened.basedOn);
         // Filed or counted meanwhile, as the read went on: taken as it is filed now.
@@ -4130,6 +4181,20 @@ export class LiveParticipant {
       if (backlog || noticeDue || this.#countingNow(last.revisionId)) return this.#armFold();
       return this.#stop('the server served an older version of this page', head, false);
     }
+    // A draft filed beneath it whose grant was told of only since (#1098):
+    // its holder may place it, so nothing is folded past it meanwhile.
+    const pastLive = () => this.#filedUnder(draft).some((revision) => this.#grantLive(revision));
+    if (pastLive()) {
+      const since = this.#outsiderSince;
+      if (since?.head === head && Date.now() - since.at < HOLD_MS + FADE_CAP_MS) {
+        return this.#armFold();
+      }
+      return this.#stop(
+        'the page was saved from outside on changes this app doesn’t have',
+        null,
+        false,
+      );
+    }
     await this.flush();
     if (!this.#keyed()) return;
     if (this.#head !== head || this.#pending.length > 0 || this.#queue.length > 0) {
@@ -4144,7 +4209,8 @@ export class LiveParticipant {
       this.#head !== head ||
       this.#pending.length > 0 ||
       this.#queue.length > 0 ||
-      this.#placing
+      this.#placing ||
+      pastLive()
     ) {
       return this.#armFold();
     }
@@ -4303,6 +4369,7 @@ export class LiveParticipant {
     this.#placing = true;
     try {
       this.#folded.add(head);
+      for (const revision of this.#filedUnder(draft)) this.#foldedPast.add(revision);
       if (folded.parts.length > 0) {
         this.#notes.set(head, {
           revision: head,
@@ -4475,6 +4542,7 @@ export class LiveParticipant {
       openedAt: Date.now(),
       foldedBy: key(grant.holder),
     });
+    for (const past of this.#filedUnder(draft)) this.#foldedPast.add(past);
     this.#outsiders.delete(revision);
     this.#folded.add(revision);
     const counted = this.#drafts.get(revision);
