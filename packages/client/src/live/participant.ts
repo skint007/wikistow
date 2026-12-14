@@ -1175,10 +1175,17 @@ export class LiveParticipant {
   #tellHeld(): void {
     const held = this.#heldNotices;
     if (!held) return;
-    held[held.length - 1] = this.#status = this.#computeStatus(this.#status.state);
-    // One told meanwhile, as a listener stops or closes, waits its turn.
-    for (let next = held.shift(); next; next = held.shift()) this.#tell(next);
-    this.#heldNotices = null;
+    try {
+      held[held.length - 1] = this.#status = this.#computeStatus(this.#status.state);
+    } catch {
+      // Told as they were worked out.
+    }
+    try {
+      // One told meanwhile, as a listener stops or closes, waits its turn.
+      for (let next = held.shift(); next; next = held.shift()) this.#tell(next);
+    } finally {
+      this.#heldNotices = null;
+    }
   }
 
   // What's too many, put back once a copy's `update` is in (`#placeCopy`).
@@ -1205,7 +1212,10 @@ export class LiveParticipant {
     }
     if (backs.length === 0) return;
     const doc = this.document.doc;
-    if (!this.#keyed() || this.#accessDoubt() !== null) {
+    // Access in doubt stops the session now, as any send then would, so
+    // what goes back can never be sent once the doubt clears.
+    if (this.#keyed()) this.#accessHolds();
+    if (!this.#keyed()) {
       // Never sent: into the document, and into what waits unsealed.
       const misplaced = this.document.edit(() => putBack(doc, backs), PUT_BACK_ORIGIN);
       if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
@@ -1300,7 +1310,9 @@ export class LiveParticipant {
 
   /** Make a change of the person's own, sent within a tenth of a second. */
   edit(change: (document: LiveDocument) => void): void {
-    if (this.#status.state.kind !== 'live') return;
+    // While a stop made as a copy goes in isn't told yet, as `status()`
+    // says: kept, never sent, as an editor writes what it holds (#1076).
+    if (this.status().state.kind !== 'live') return;
     const misplaced = this.document.edit(() => change(this.document), LOCAL_ORIGIN);
     if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
   }
@@ -5144,15 +5156,6 @@ export class LiveParticipant {
 
   #own(update: Uint8Array): void {
     this.#pending.push(update);
-    if (this.#stopSending) {
-      // Never sealed once stopped, but kept, so putting typing back counts
-      // it as unsealed (`putBack()`) and settling as unsaved (#1076).
-      this.#status = this.#computeStatus(this.#status.state);
-      return;
-    }
-    // Yjs tells of the update after the transaction's other listeners: what
-    // shows as saved is worked out again now it is pending.
-    this.#update();
     try {
       const decoded = decodeUpdate(update);
       for (const [client, ranges] of decoded.deletes) {
@@ -5165,6 +5168,16 @@ export class LiveParticipant {
     } catch {
       // Yjs's own output decodes; one that doesn't is refused when sealed.
     }
+    if (this.#stopSending) {
+      // Never sealed once stopped, but kept, so putting typing back counts
+      // it as unsealed (`putBack()`), its deletions as the person's
+      // (`settle()`), and settling as unsaved (#1076).
+      this.#status = this.#computeStatus(this.#status.state);
+      return;
+    }
+    // Yjs tells of the update after the transaction's other listeners: what
+    // shows as saved is worked out again now it is pending.
+    this.#update();
     this.#schedule();
   }
 

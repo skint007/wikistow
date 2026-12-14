@@ -1281,6 +1281,23 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
     return { went, state: mine.status().state };
   }
 
+  it('counts a deletion alone an editor writes once stopped as the person’s', async () => {
+    const { owner, page } = await sharedPage(t);
+    const draft = await draftOf(owner.ctx, page);
+    await pages.saveDraft(owner.ctx, {
+      page,
+      basedOn: draft.revisionId,
+      payload: { ...draft.payload, markdown: 'xx\n' },
+    });
+    const mine = await join(owner, page);
+    mine.regionIs({ kind: 'owner' });
+    expect((await mine.settle()).mine).toBe(false);
+    // As an editor binding writes what it held, after the stop.
+    mine.document.edit(() => mine.document.text('body').delete(0, 1), mine.localOrigin);
+    expect(await mine.settle()).toMatchObject({ mine: true, saved: false });
+    expect(mine.putBack().unsealed).toBe(true);
+  });
+
   it('counts typing an editor writes into the document once closed as unsealed', async () => {
     const { mine } = await onRun();
     mine.close();

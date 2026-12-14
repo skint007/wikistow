@@ -1625,6 +1625,14 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
   async function stopsAsItGoesIn(
     how: 'doubt' | 'region' | 'close' | 'recheck',
     when: 'hears' | 'before',
+    {
+      then = () => {},
+      wanted = 'Inside.\n\nx\n',
+    }: {
+      /** Run as the stop is made: as an editor writes what it holds. */
+      then?: (mine: LiveParticipant) => void;
+      wanted?: string;
+    } = {},
   ) {
     const at = 'Inside.\n\n'.length;
     const { owner, editor, page, shareId, hook, mine } = await foldingOn('Inside.\n\nxx\n');
@@ -1644,6 +1652,7 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
       if (how === 'recheck') void mine.recheck();
       if (how === 'region') mine.regionIs({ kind: 'owner' });
       if (how === 'close') mine.close();
+      then(mine);
     };
     if (when === 'hears') {
       mine.onChange((local) => {
@@ -1669,19 +1678,15 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await expect.poll(() => mine.status().state.kind, { timeout: 30_000 }).not.toBe('live');
     expect(acted).toBe(true);
     expect(putBack).toBe(1);
-    expect(body(mine)).toBe('Inside.\n\nx\n');
+    expect(body(mine)).toBe(wanted);
     expect(mine.putBack().unsealed).toBe(true);
-    expect(mine.settled()).toMatchObject({ payload: { markdown: 'Inside.\n\nx\n' }, saved: false });
-    expect(heard[0]).toEqual({
-      kind: mine.status().state.kind,
-      body: 'Inside.\n\nx\n',
-      unsealed: true,
-    });
-    return mine.status().state;
+    expect(mine.settled()).toMatchObject({ payload: { markdown: wanted }, saved: false });
+    expect(heard[0]).toEqual({ kind: mine.status().state.kind, body: wanted, unsealed: true });
+    return { state: mine.status().state, mine };
   }
 
   it('puts back into the stopped document when access to the page is in doubt as the fold goes in', async () => {
-    expect(await stopsAsItGoesIn('doubt', 'hears')).toEqual({
+    expect((await stopsAsItGoesIn('doubt', 'hears')).state).toEqual({
       kind: 'stopped',
       why: 'A change of the share is waiting for its answer',
       saveOver: null,
@@ -1690,24 +1695,32 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
   });
 
   it('puts back into the stopped document when a listener stops the session as it hears the fold', async () => {
-    expect((await stopsAsItGoesIn('region', 'hears')).kind).toBe('stopped');
+    expect((await stopsAsItGoesIn('region', 'hears')).state.kind).toBe('stopped');
   });
 
   it('puts back into the closed document when a listener closes the window as it hears the fold', async () => {
-    expect((await stopsAsItGoesIn('close', 'hears')).kind).toBe('left');
+    expect((await stopsAsItGoesIn('close', 'hears')).state.kind).toBe('left');
   });
 
   it('puts back into the stopped document when a listener stops the session just before the fold goes in', async () => {
-    expect((await stopsAsItGoesIn('region', 'before')).kind).toBe('stopped');
+    expect((await stopsAsItGoesIn('region', 'before')).state.kind).toBe('stopped');
   });
 
   it('puts back into the stopped document when a listener rechecks access just before the fold goes in', async () => {
-    expect(await stopsAsItGoesIn('recheck', 'before')).toEqual({
+    expect((await stopsAsItGoesIn('recheck', 'before')).state).toEqual({
       kind: 'stopped',
       why: 'A change of the share is waiting for its answer',
       saveOver: null,
       rejoin: true,
     });
+  });
+
+  it('keeps what an editor writes as a listener stops the session just before the fold goes in', async () => {
+    const { state } = await stopsAsItGoesIn('region', 'before', {
+      then: (mine) => mine.edit((document) => document.text('body').insert(0, 'A')),
+      wanted: 'AInside.\n\nx\n',
+    });
+    expect(state.kind).toBe('stopped');
   });
 
   it('puts the fold in and says it is saved before stopping over waiting typing too large to send', async () => {
