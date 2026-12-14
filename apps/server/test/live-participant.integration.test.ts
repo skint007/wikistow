@@ -1596,6 +1596,48 @@ describe('a subscriber that closes as it hears the session stop (#1105)', () => 
   });
 });
 
+describe('recovery’s base after a peer types right after unsaved typing (#1100)', () => {
+  it('says it may count the peer’s text as the person’s, so nothing merges from it on its own', async () => {
+    const { owner, page } = await sharedPage(t);
+    // Saves held from a point on, so no compared draft holds what is typed after it.
+    let held = false;
+    const holding = (ports: ParticipantPorts) => {
+      const save = ports.saveDraft.bind(ports);
+      ports.saveDraft = (input) => (held ? new Promise<never>(() => {}) : save(input));
+    };
+    const mine = await join(owner, page, holding);
+    const theirs = await join(owner, page, holding);
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    const start = body(mine);
+    held = true;
+    // Sent, but in no compared draft.
+    mine.edit((document) => document.text('body').insert(0, 'Hello'));
+    await expect.poll(() => body(theirs), { timeout: 30_000 }).toBe(`Hello${start}`);
+    // Elsewhere first: the base holds that as the peer's, and is sure.
+    theirs.edit((document) =>
+      document.text('body').insert(document.text('body').length, '\n\nEnd.'),
+    );
+    await expect.poll(() => body(mine), { timeout: 30_000 }).toBe(`Hello${start}\n\nEnd.`);
+    expect(mine.putBack()).toMatchObject({
+      uncertain: false,
+      outside: expect.objectContaining({ markdown: `${start}\n\nEnd.` }),
+    });
+    // Put in right after the person's typing, so Yjs places it only beside that typing.
+    theirs.edit((document) => document.text('body').insert(5, '\n\nPeer.\n\n'));
+    await expect
+      .poll(() => body(mine), { timeout: 30_000 })
+      .toBe(`Hello\n\nPeer.\n\n${start}\n\nEnd.`);
+    const taken = mine.putBack();
+    expect(taken.seq).toBeGreaterThan(taken.outsideSeq);
+    // The base lacks the peer's text, which would read as the person's: it says so.
+    expect(taken.uncertain).toBe(true);
+    expect(taken.outside?.markdown).toBe(`${start}\n\nEnd.`);
+    // Into the session again: as uncertain without the person's typing, sure with it.
+    expect(taken.inSession(taken.outsideSeq)).toBeNull();
+    expect(taken.inSession(taken.seq)?.markdown).toBe(`Hello\n\nPeer.\n\n${start}\n\nEnd.`);
+  });
+});
+
 describe('recovery’s base after a peer deletes what this window already deleted (#1099)', () => {
   it('holds the peer’s deletion though Yjs leaves it out of the change it placed', async () => {
     const { owner, page } = await sharedPage(t);

@@ -80,6 +80,8 @@ class FakeParticipant {
   readonly sessionId = LiveSessionId.parse('session-1');
   /** The base a put-back merges from: what others typed that this app took in, and its own the session saved. */
   outside: PagePayload | null = null;
+  /** Whether that base may count another's text as the person's (#1100). */
+  uncertain = false;
   /** The draft head, for putting typing back onto it. */
   head: { revisionId: RevisionId; payload: PagePayload } | null = null;
   /**
@@ -250,9 +252,10 @@ class FakeParticipant {
       ours: this.currentPayload(),
       outside: this.outside ?? this.base,
       outsideSeq: 0,
+      uncertain: this.uncertain,
       seq: 1,
       unsealed: false,
-      inSession: () => this.outside ?? this.base,
+      inSession: () => (this.uncertain ? null : (this.outside ?? this.base)),
     };
   }
   placedThrough() {
@@ -267,7 +270,10 @@ class FakeParticipant {
   async sentThrough() {
     return { joinId: this.ownJoin, seq: 9 };
   }
+  /** Whether the draft head can't be read, as offline. */
+  noHead = false;
   async headDraft() {
+    if (this.noHead) return null;
     return this.head ?? { revisionId: R0, payload: this.base };
   }
 
@@ -342,7 +348,8 @@ function session(
   const joins: FakeParticipant[] = [];
   // What each join opened on.
   const openings: { revisionId: RevisionId; payload: PagePayload }[] = [];
-  const kept: { payload: PagePayload; live: KeptLive; basedOn: RevisionId }[] = [];
+  const kept: { payload: PagePayload; live: KeptLive; basedOn: RevisionId; stopped?: boolean }[] =
+    [];
   const withdrawn: number[] = [];
   // Files let go of, by ID.
   const letGo: string[] = [];
@@ -1402,6 +1409,86 @@ describe('putting typing back from a live session', () => {
     expect(saves.at(-1)?.payload.markdown).toBe('A, saved\n\nB\n\nMine');
     // Its text grows from the head now: no session base goes with it.
     expect(saves.at(-1)?.live ?? null).toBeNull();
+  });
+
+  it('offers Merge… instead of merging from a base that may count another’s text as the person’s (#1100)', async () => {
+    const opened = page('A\n\nB');
+    const { draft, saves, joins, surface } = session(opened);
+    await draft.joinLive();
+    const live = joins[0];
+    if (!live) throw new Error('not joined');
+    live.theirs('A\n\nB\n\nTheirs');
+    surface.text = 'A\n\nB\n\nTheirs\n\nMine';
+    draft.edit(surface.text);
+    // Yjs held theirs back from the base: it reads as the person's there.
+    live.outside = page('A\n\nB');
+    live.uncertain = true;
+    live.head = { revisionId: RevisionId.parse('r-head'), payload: page('A, saved\n\nB') };
+    live.settled = {
+      base: { revisionId: R0, payload: opened },
+      payload: live.currentPayload(),
+      saved: false,
+      mine: true,
+      provisional: false,
+      atHead: false,
+    };
+    live.end({ kind: 'stopped', why: 'it can’t catch up', saveOver: null, rejoin: false });
+    await pass(10);
+    // Nothing is saved on its own: the person settles it, their text as it is.
+    expect(saves).toHaveLength(0);
+    expect(draft.snapshot().status).toBe('conflict');
+    expect(draft.hasUnsaved()).toBe(true);
+    const versions = await draft.mergeVersions();
+    expect(versions?.theirs).toBe('r-head');
+    expect(versions?.basePayload?.markdown).toBe('A\n\nB');
+    expect(versions?.yours.markdown).toBe('A\n\nB\n\nTheirs\n\nMine');
+  });
+
+  it('keeps it stopped on this device for Merge…, not for the next join, when the head can’t be read (#1100)', async () => {
+    const opened = page('A');
+    const { draft, saves, joins, kept, held, type } = session(opened);
+    await draft.joinLive();
+    const live = joins[0];
+    if (!live) throw new Error('not joined');
+    live.outside = page('A');
+    live.uncertain = true;
+    live.noHead = true;
+    type('A, typed');
+    live.settled = {
+      base: { revisionId: R0, payload: opened },
+      payload: live.currentPayload(),
+      saved: false,
+      mine: true,
+      provisional: false,
+      atHead: false,
+    };
+    live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
+    await pass(10);
+    expect(kept.at(-1)).toMatchObject({ stopped: true, basedOn: R0 });
+    expect(kept.at(-1)?.payload.markdown).toBe('A, typed');
+    expect(saves).toHaveLength(0);
+    expect(draft.snapshot().status).toBe('conflict');
+    // Not held for a join that would put it in by block.
+    expect(held()).toBe(0);
+    const versions = await draft.mergeVersions();
+    expect(versions?.basePayload?.markdown).toBe('A');
+    expect(versions?.yours.markdown).toBe('A, typed');
+  });
+
+  it('keeps a document whose base may count another’s text stopped, for Merge… (#1100)', async () => {
+    const { draft, joins, kept, type } = session(page('A'));
+    await draft.joinLive();
+    const live = joins[0];
+    if (!live) throw new Error('not joined');
+    live.outside = page('A');
+    type('A, typed');
+    expect(await draft.keepOnDevice()).toBe(true);
+    expect(kept.at(-1)?.stopped).toBe(false);
+    live.uncertain = true;
+    type('A, typed more');
+    expect(await draft.keepOnDevice()).toBe(true);
+    expect(kept.at(-1)?.stopped).toBe(true);
+    expect(kept.at(-1)?.payload.markdown).toBe('A, typed more');
   });
 
   it('puts typing done while leaving back with the rest, in one save (#661)', async () => {
