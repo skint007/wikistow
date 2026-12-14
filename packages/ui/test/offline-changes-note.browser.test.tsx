@@ -21,9 +21,12 @@ vi.mock('@tanstack/react-router', async (importOriginal) => ({
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let unmount: (() => void) | null = null;
+// The person's home space, where Save as a new page in my space puts a page, if the order is loaded.
+let homeId: string | null = null;
 afterEach(() => {
   unmount?.();
   unmount = null;
+  homeId = null;
   document.body.replaceChildren();
 });
 
@@ -60,7 +63,10 @@ async function show(entry: queueOperations.QueuedPublish, ...others: queueOperat
   const ctx = { keptContent: { queue } } as unknown as ClientContext;
   const queryClient = new QueryClient();
   queryClient.setQueryData(queueQuery(ctx).queryKey, [...others, entry]);
-  queryClient.setQueryData(spaceOrderQuery(ctx).queryKey, null as never);
+  queryClient.setQueryData(
+    spaceOrderQuery(ctx).queryKey,
+    (homeId ? { homeId, spaceIds: [homeId] } : null) as never,
+  );
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -166,7 +172,8 @@ it('reads the queue afresh when Try again finds the publish changed meanwhile', 
 
 // A page's change stopped as a conflict: Try again only for one made with
 // no live session. Typing from a session, its base kept beside it, waits
-// for Merge…, which the page's link opens (#1200).
+// for Merge…, which the page's link opens, or goes into a page of its own,
+// as the page may be gone or out of reach since (#1200).
 for (const fromSession of [false, true]) {
   it(`offers ${fromSession ? 'no Try again for typing from a live session' : 'Try again'} where a page’s change stopped as a conflict`, async () => {
     const stopped = change({ kind: 'conflict' }) as queueOperations.QueuedPage;
@@ -184,9 +191,12 @@ for (const fromSession of [false, true]) {
           },
         }
       : stopped;
+    homeId = 'space-home';
     const { queue, buttons } = await show(entry as unknown as queueOperations.QueuedPublish);
     expect(buttons()).toEqual(
-      fromSession ? ['Copy text', 'Discard'] : ['Try again', 'Copy text', 'Discard'],
+      fromSession
+        ? ['Save as a new page in my space', 'Copy text', 'Discard']
+        : ['Try again', 'Copy text', 'Discard'],
     );
     expect(queue.retry).not.toHaveBeenCalled();
   });
