@@ -1072,17 +1072,16 @@ export class LiveParticipant {
    * as by stopping or closing, too, after that one (#1105).
    */
   subscribe = (listener: (status: ParticipantStatus) => void): (() => void) => {
-    const subscription = { listener, heard: this.#notices.length };
-    this.#subscriptions.add(subscription);
-    return () => void this.#subscriptions.delete(subscription);
+    // Once each, as a listener subscribed twice is still one.
+    if (!this.#subscriptions.has(listener)) {
+      this.#subscriptions.set(listener, { heard: this.#notices.length });
+    }
+    return () => void this.#subscriptions.delete(listener);
   };
 
   // The statuses told while one is (`#telling` deep), and how many of them
-  // each subscription has heard.
-  readonly #subscriptions = new Set<{
-    listener: (status: ParticipantStatus) => void;
-    heard: number;
-  }>();
+  // each listener has heard since it subscribed.
+  readonly #subscriptions = new Map<(status: ParticipantStatus) => void, { heard: number }>();
   #notices: ParticipantStatus[] = [];
   #telling = 0;
 
@@ -5501,15 +5500,20 @@ export class LiveParticipant {
     this.#notices.push(status);
     this.#telling++;
     try {
-      for (const subscription of [...this.#subscriptions]) {
-        while (this.#subscriptions.has(subscription) && subscription.heard < this.#notices.length) {
+      for (const [listener, subscription] of [...this.#subscriptions]) {
+        // Only while it is that subscription: one made again as it heard
+        // hears only what comes after.
+        while (
+          this.#subscriptions.get(listener) === subscription &&
+          subscription.heard < this.#notices.length
+        ) {
           const next = this.#notices[subscription.heard++]!;
           // Each apart: a failure is the listener's own, and one thrown out of
           // Yjs's `update` event, as `#own` tells of an edit, would leave Yjs
           // short of its cleanup, so it told of no later change and nothing
           // more would be sent (#1078).
           try {
-            subscription.listener(next);
+            listener(next);
           } catch {
             // A listener's failure is its own.
           }
@@ -5518,7 +5522,7 @@ export class LiveParticipant {
     } finally {
       if (--this.#telling === 0) {
         this.#notices = [];
-        for (const subscription of this.#subscriptions) subscription.heard = 0;
+        for (const subscription of this.#subscriptions.values()) subscription.heard = 0;
       }
     }
   }
