@@ -879,8 +879,9 @@ function current(revision: OpenedRevision): PagePayload {
  * so a write meant for the people of one share never goes to another's. If someone saved since, the server answers
  * `stale-head` and nothing is overwritten. `linkChoices` are the pages the
  * writer picked for ambiguous links, by key (`LinkWrite.chosen`). A draft
- * larger than a version may hold is refused before anything else
- * (`PageTooLarge`). No draft holds what changes made while reading changed
+ * larger than a version may hold is refused before anything is sent
+ * (`PageTooLarge`): before anything else when it is without its link table
+ * and `wikistow.live`, else once its links are worked out. No draft holds what changes made while reading changed
  * (`wikistow.change`), which only their publication says (ADR 0008).
  * The version's ID is new, or `revisionId`, as for a save whose answer was
  * lost: sent again under it, the server answers `duplicate` once it landed
@@ -928,7 +929,10 @@ export async function saveDraft(
 ): Promise<Written> {
   const generation = ctx.revisions.generation;
   const { value: repairedPayload, repaired } = repairText(withoutChange(payload));
-  checkPayloadSize(withoutLinkTable(repairedPayload));
+  // Too large without the link table, which `writeLinks` works out afresh,
+  // and a live session's state, which it could start again without: too
+  // large however it is saved. The payload as saved is checked once linked.
+  checkPayloadSize(withoutLiveState(withoutLinkTable(repairedPayload)));
   const linkTree = linkTreeFor(ctx, page.spaceId, tree);
   let linksKept = false;
   const treeOrNone = async () => {

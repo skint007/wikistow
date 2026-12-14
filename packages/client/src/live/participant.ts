@@ -1745,9 +1745,10 @@ export class LiveParticipant {
           ),
         cutoff.signal,
       );
-    } catch {
+    } catch (error) {
       clearTimeout(cutoffTimer);
       void this.#transport.leave(further).catch(() => {});
+      this.#grewTooLarge(error);
       return false;
     }
     const done = made as {
@@ -2004,7 +2005,9 @@ export class LiveParticipant {
           continue;
         }
         // Nothing of it went to anyone: a refused save leaves nothing behind.
-        return giveUp();
+        const given = giveUp();
+        this.#grewTooLarge(error);
+        return given;
       }
       // It landed: whatever happens next, the draft holds it, and others
       // fold in what they lack once this join goes, as for a restore.
@@ -3966,9 +3969,10 @@ export class LiveParticipant {
           }),
         );
       }
-    } catch {
+    } catch (error) {
       // Nothing of it went to anyone: a refused save leaves nothing behind.
       void this.#transport.leave(further).catch(() => {});
+      if (this.#grewTooLarge(error)) return;
       return this.#armFold();
     }
     if (!this.#keyed()) {
@@ -4792,18 +4796,10 @@ export class LiveParticipant {
       this.#update();
       return true;
     } catch (error) {
-      const grown =
-        (error instanceof PageTooLarge && error.part === 'payload' && this.#tooLarge === null) ||
-        (error instanceof ApiError && error.code === 'payload-too-large');
-      if (grown) {
-        // The page fits without `wikistow.live`, which takes it past the
-        // limit: the session starts again, small, and the page saves as it
-        // is (section 5.10, **Saving**).
-        this.#stop('the live session grew too large, so it starts again', null, true, true);
-        return false;
-      }
+      if (this.#grewTooLarge(error)) return false;
       if (error instanceof PageTooLarge) {
-        this.#tooLarge = error;
+        // Too large however it is saved: as the person can make it fit.
+        this.#tooLarge = new PageTooLarge(error.part, error.withoutLive, error.limit);
       } else if (error instanceof ApiError && error.code === 'stale-head') {
         // Someone saved first: the stream names the new head.
         const detail = error.detail as { draftHead?: unknown } | undefined;
@@ -4878,6 +4874,24 @@ export class LiveParticipant {
     return table === undefined
       ? payload
       : { ...payload, extensions: { ...payload.extensions, [LINKS_NAMESPACE]: table } };
+  }
+
+  /**
+   * Whether a save failed only for `wikistow.live`, the session's state: the
+   * page as it was to be saved, its link table worked out, fits without it,
+   * or the server refused its size. Then the session ends for everyone, so
+   * the next starts small, and the page saves as it is (section 5.10,
+   * **Saving**). The same for autosave and every copy's save; a page too
+   * large without it fails as any save does, and the session goes on.
+   */
+  #grewTooLarge(error: unknown): boolean {
+    const grown =
+      (error instanceof PageTooLarge &&
+        error.part === 'payload' &&
+        error.withoutLive <= error.limit) ||
+      (error instanceof ApiError && error.code === 'payload-too-large');
+    if (grown) this.#stop('the live session grew too large, so it starts again', null, true, true);
+    return grown;
   }
 
   // The choices between pages of one title the session made, which a save's link table keeps.

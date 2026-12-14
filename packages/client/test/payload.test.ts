@@ -52,4 +52,27 @@ describe('the size of a version', () => {
     const wide = '€'.repeat(Math.ceil((MAX_MARKDOWN_BYTES + 1) / 3));
     expect(() => checkPayloadSize(markdown(wide))).toThrow(PageTooLarge);
   });
+
+  it('says how large a payload past the limit is without a live session’s state', () => {
+    const { MAX_PAYLOAD_BYTES } = pageRoutes;
+    // Each quote is escaped, two bytes of JSON: just under the limit.
+    const page = markdown('"'.repeat(MAX_PAYLOAD_BYTES / 2 - 200));
+    const size = (payload: object) => new TextEncoder().encode(JSON.stringify(payload)).length;
+    const bare = size(page);
+    expect(bare).toBeLessThanOrEqual(MAX_PAYLOAD_BYTES);
+    const live = { ...page, extensions: { 'wikistow.live': { state: 'x'.repeat(400) } } };
+    const refusal = (payload: Parameters<typeof checkPayloadSize>[0]) => {
+      try {
+        checkPayloadSize(payload);
+      } catch (error) {
+        if (error instanceof PageTooLarge) return error;
+        throw error;
+      }
+      throw new Error('fits');
+    };
+    expect(refusal(live)).toMatchObject({ part: 'payload', bytes: size(live), withoutLive: bare });
+    // Without one, as large as it is.
+    const other = { ...page, extensions: { 'some.extension': { state: 'x'.repeat(400) } } };
+    expect(refusal(other)).toMatchObject({ bytes: size(other), withoutLive: size(other) });
+  });
 });
