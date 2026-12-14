@@ -2579,16 +2579,17 @@ export class OfflineQueue {
 
   async #sendPage(
     ctx: ClientContext,
-    entry: QueuedPage,
+    picked: QueuedPage,
     read: ReadWikilinks | undefined,
     held?: (pageId: PageId) => Promise<boolean>,
   ): Promise<'offline' | 'held' | void> {
-    const page = { spaceId: entry.spaceId, pageId: entry.id };
-    const recorded = entry.sending
-      ? { sending: entry.sending, made: false }
-      : await this.#record(entry, held);
+    const page = { spaceId: picked.spaceId, pageId: picked.id };
+    const recorded = await this.#record(picked, held);
     if (recorded === 'held') return 'held';
     if (!recorded) return;
+    // Sent as recorded, with the link choices, base and region of the
+    // payload it records, never those of the entry as it was picked (#1130).
+    const { entry } = recorded;
     const attempt = recorded.sending;
     // Recorded before this round, as by a try whose answer was lost, or by
     // a window that saved under its own ID meanwhile: it may have landed.
@@ -2717,17 +2718,22 @@ export class OfflineQueue {
 
   // Record what the next request sends, before it is sent: unless a tab in
   // the page's live session holds it back, which `entryNow` reads in turn with this.
+  // Returns the entry as recorded, which the request goes with.
   async #record(
     entry: QueuedPage,
     held?: (pageId: PageId) => Promise<boolean>,
-  ): Promise<{ sending: Sending; made: boolean } | 'held' | null> {
+  ): Promise<{ entry: QueuedPage; sending: Sending; made: boolean } | 'held' | null> {
     return this.#store.queueExclusive(async () => {
       const current = await this.#page(entry.id);
       // Gone, stopped, or discarded and made again since it was picked:
-      // the next round picks what is there, as it is (#1091).
+      // the next round picks what is there, as it is (#1091). Put on another
+      // base since (Save mine on top), it goes on that one, never once on
+      // its old base first (#1141).
       if (!current || current.failure || current.at !== entry.at) return null;
-      // Recorded meanwhile, as by a window's save under its own ID: not made here.
-      if (current.sending) return { sending: current.sending, made: false };
+      if (current.basedOn !== entry.basedOn) return null;
+      // Recorded already, as by a try whose answer was lost, or by a
+      // window's save under its own ID meanwhile: not made here.
+      if (current.sending) return { entry: current, sending: current.sending, made: false };
       if (!current.newPage && held && (await held(current.id).catch(() => false))) return 'held';
       const partial = current.newPage !== null && hasFiles(current.payload);
       const sending: Sending = {
@@ -2736,8 +2742,9 @@ export class OfflineQueue {
         payload: partial ? withoutFiles(current.payload) : current.payload,
         partial,
       };
-      await this.#write({ ...current, sending });
-      return { sending, made: true };
+      const recorded = { ...current, sending };
+      await this.#write(recorded);
+      return { entry: recorded, sending, made: true };
     });
   }
 

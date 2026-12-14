@@ -15,6 +15,8 @@ import {
   positionsBetween,
   QueueReadFailed,
   FolderId as FolderIdSchema,
+  linkKey,
+  linkTableOf,
   moveOperations as moves,
   PageId,
   pageOperations as pages,
@@ -1349,6 +1351,93 @@ describe('changes made offline', () => {
     const change = (await queue.entries()).find((entry) => entry.kind === 'page');
     expect(change).toMatchObject({ basedOn: based, failure: { kind: 'conflict' } });
     expect(change?.kind === 'page' && change.payload.markdown).toBe('anew');
+  });
+
+  it('send a change put on another base after it was listed on that base, once (#1141)', async () => {
+    const { ctx, person, queue, page, based, head, draft, payload } = await device();
+    const mine = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('mine'),
+      seen: null,
+    });
+    // As the sender picks it, someone saves over the base, and the person
+    // puts theirs on top of that (Save mine on top).
+    let theirs: RevisionId | null = null;
+    const held = async () => {
+      if (!theirs) {
+        await pages.saveDraft(ctx, { page, basedOn: based, payload: payload('theirs') });
+        theirs = await head();
+        await queue.saveDraft({
+          page,
+          basedOn: theirs!,
+          region: null,
+          payload: payload('mine on top'),
+          seen: mine,
+          onTop: true,
+        });
+      }
+      return false;
+    };
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    let saves = 0;
+    const counting: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (init?.method === 'POST' && new URL(url, 'http://app').pathname === path) saves += 1;
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(counting, { held })).toBe('sent');
+    expect(theirs).not.toBeNull();
+    // It goes once, on the base it was put on, never first on the old one.
+    expect(saves).toBe(1);
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft();
+    expect(now.markdown).toBe('mine on top');
+    expect(now.basedOn).toBe(theirs);
+  });
+
+  it('send a change with the link choices of the payload it records (#1130)', async () => {
+    const { ctx, queue, page, spaceId, based, draft, payload } = await device();
+    const notes = () => pages.createPage(ctx, { spaceId, parentId: null, title: 'Notes' });
+    const first = await notes();
+    const second = await notes();
+    const key = linkKey({ target: 'Notes' });
+    const linking = payload('See [[Notes]].\n');
+    const mine = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: linking,
+      seen: null,
+      linkChoices: new Map([[key, first]]),
+    });
+    // As the sender picks it, another window saves into it, pointing the
+    // link at the other page.
+    let chose = false;
+    const held = async () => {
+      if (!chose) {
+        chose = true;
+        await queue.saveDraft({
+          page,
+          basedOn: based,
+          region: null,
+          payload: linking,
+          seen: mine,
+          linkChoices: new Map([[key, second]]),
+        });
+      }
+      return false;
+    };
+    expect(await queue.send(ctx, { held })).toBe('sent');
+    expect(chose).toBe(true);
+    expect(await queue.entries()).toEqual([]);
+    // What landed links where the payload it recorded chose.
+    expect(linkTableOf(await draft()).get(key)).toBe(second);
   });
 
   it('land a recorded try whose base draft retention removed as itself, never as a conflict (#1060)', async () => {
