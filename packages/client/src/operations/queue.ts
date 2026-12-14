@@ -14,7 +14,13 @@ import {
   pageRoutes,
 } from '@wikistow/contracts';
 import { z } from 'zod';
-import { ApiError, noAnswer, outcomeUnknown, refusedForNow } from '../api/client.ts';
+import {
+  ApiError,
+  noAnswer,
+  outcomeUnknown,
+  refusedForNow,
+  type ApiClient,
+} from '../api/client.ts';
 import { COVER_NAMESPACE, coverLeftBehind, reviseCover } from '../cover.ts';
 import type { ChangeSummary } from '../change.ts';
 import { decodeUtf8, utf8 } from '../encoding.ts';
@@ -28,7 +34,7 @@ import { resealAttachment, sealAttachment } from '../revision.ts';
 import type { ReadWikilinks } from '../link-table.ts';
 import { moveNode, previewMove } from './moves.ts';
 import { arrange } from './order.ts';
-import { patient } from './patience.ts';
+import { pause } from './patience.ts';
 import { positionsBetween } from '../positions.ts';
 import {
   attachmentTarget,
@@ -2433,12 +2439,32 @@ export class OfflineQueue {
     });
   }
 
-  // `ctx` for uploading a page's draft's files again before it (#1048), which may
-  // pass the server's upload limit: each waits it out as its `Retry-After`
-  // says, and goes on (#1068). Bytes go under their hash, so sending them
-  // again is safe. A lock ends a wait.
-  #waitingOut(ctx: ClientContext): ClientContext {
-    return patient(ctx, () => new QueueClosed(), this.#closing.signal);
+  // `ctx` for uploading a page's draft's files again before it (#1048),
+  // which may pass the server's upload limit: each waits it out as its
+  // `Retry-After` says (a second if it doesn't), for up to `PATIENCE_MS`,
+  // and goes again only while `still` holds, so a try withdrawn meanwhile
+  // sends no more bytes, which would count against the account for a day
+  // (`TryWithdrawn`). A lock ends a wait (#1068).
+  #waitingOut(ctx: ClientContext, still: () => Promise<boolean>): ClientContext {
+    const signal = this.#closing.signal;
+    const upload: ApiClient['upload'] = async (...args) => {
+      const until = Date.now() + PATIENCE_MS;
+      for (;;) {
+        try {
+          return await ctx.api.upload(...args);
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.code !== 'rate-limited') throw error;
+          const ms = (error.retryAfterSeconds ?? 1) * 1000;
+          if (Date.now() + ms > until) throw error;
+          await pause(ms, () => new QueueClosed(), signal);
+          // Suspended meanwhile, as a phone may be, past what it waits for.
+          if (Date.now() > until) throw error;
+          if (this.#closed) throw new QueueClosed();
+          if (!(await still())) throw new TryWithdrawn();
+        }
+      }
+    };
+    return { ...ctx, api: { ...ctx.api, upload } };
   }
 
   async #sendPage(
@@ -2493,8 +2519,11 @@ export class OfflineQueue {
         // whether it landed (`duplicate`), whether it has the files (as
         // ones uploaded online), or, without them, that it didn't.
         try {
+          const still = async () =>
+            (await this.#store.queueExclusive(() => this.#page(entry.id)))?.sending?.revisionId ===
+            attempt.revisionId;
           await this.upload(attempt.payload.attachments, (blob) =>
-            uploadBlob(this.#waitingOut(ctx), page, 'draft', blob),
+            uploadBlob(this.#waitingOut(ctx, still), page, 'draft', blob),
           );
         } catch (error) {
           if (!failureOf(error)) throw error;
@@ -2519,6 +2548,8 @@ export class OfflineQueue {
         });
       }
     } catch (error) {
+      // Withdrawn while its files waited: nothing more of it goes.
+      if (error instanceof TryWithdrawn) return;
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
         const failure = failureOf(error);
         // A page made offline goes under the IDs it was made with in any case.
@@ -2744,6 +2775,7 @@ function failureOf(error: unknown): QueueFailure | null {
   // for now: none is the server's refusal.
   if (noAnswer(error) || (error instanceof ApiError && error.status === 401)) return null;
   if (error instanceof QueueClosed || error instanceof QueueReadFailed) return null;
+  if (error instanceof TryWithdrawn) return null;
   const code = error instanceof ApiError || error instanceof CryptoError ? error.code : null;
   if (code === 'stale-head') return { kind: 'conflict' };
   if (code === 'not-found' || code === 'forbidden') return { kind: 'gone' };
@@ -2798,6 +2830,13 @@ async function landedAs(
     );
   });
 }
+
+// How long one upload of a queued draft waits out the server's rate limit, in all.
+const PATIENCE_MS = 2 * 60 * 1000;
+
+// A queued draft's try withdrawn, as discarded or moved onto another base,
+// while its files waited out the upload limit: nothing more of it is sent.
+class TryWithdrawn extends Error {}
 
 // A read for what shows the queue: one that fails for now counts as none.
 const orNone = <T>(read: Promise<T | null>): Promise<T | null> =>

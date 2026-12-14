@@ -325,6 +325,8 @@ describe('changes made offline', () => {
     const [change] = await queue.entries();
     expect(await queue.send(limiting('draft', () => queue.discard(change!)))).toBe('sent');
     expect(saves()).toEqual([]);
+    // Nor are its files sent again: only the upload refused went.
+    expect(asked.filter((request) => request.startsWith('PUT'))).toHaveLength(1);
     expect(await queue.entries()).toEqual([]);
     expect((await pages.loadPage(ctx, page.pageId)).heads.draftHead).toBe(based);
   });
