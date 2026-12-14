@@ -5284,6 +5284,9 @@ export class LiveParticipant {
         saved = false;
       }
     }
+    // Saved, by anyone: a size refusal of this app's own saves no longer
+    // stands, as one made with a link table worked out from older links.
+    if (saved) this.#tooLarge = null;
     const saver = this.#saver();
     const me = key(this.#me);
     const failing = [...this.#presence]
