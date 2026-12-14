@@ -1679,9 +1679,11 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await expect.poll(() => mine.status().state.kind, { timeout: 30_000 }).not.toBe('live');
     expect(acted).toBe(true);
     if (how === 'doubt') {
-      // Not stopped yet as it goes in: nothing goes back, as on `main` (#1146).
-      expect(putBack).toBe(0);
-      expect(body(mine)).toBe('Inside.\n\n\n');
+      // Not stopped yet as it goes in: what goes back is sealed alone, never
+      // sent as the session stops at its next send (#1146).
+      expect(putBack).toBe(1);
+      expect(body(mine)).toBe(wanted);
+      expect(mine.settled()).toMatchObject({ payload: { markdown: wanted }, saved: false });
       return { state: mine.status().state, mine };
     }
     expect(putBack).toBe(1);
@@ -1692,7 +1694,7 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     return { state: mine.status().state, mine };
   }
 
-  it('puts nothing back while access to the page is in doubt as the fold goes in, as before (#1146)', async () => {
+  it('puts back while access to the page is in doubt as the fold goes in, never sent once it stops (#1146)', async () => {
     expect((await stopsAsItGoesIn('doubt', 'hears')).state).toEqual({
       kind: 'stopped',
       why: 'A change of the share is waiting for its answer',
