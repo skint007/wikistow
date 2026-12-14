@@ -884,20 +884,17 @@ export class LiveParticipant {
   #bytesSinceSnapshot = 0;
   #snapshotBytes: number;
   #tooLarge: PageTooLarge | null = null;
-  // A save's refusal of the page as too large however it is saved, made of
-  // the document at `state` on the head `head`: it stands only while both
-  // do, as a link table worked out on another head, or another document,
-  // may fit (#1096).
-  #refused: { error: PageTooLarge; state: LiveState; head: RevisionId } | null = null;
+  // A save's refusal of the page as too large however it is saved, on the
+  // head `head` at `at`: it stands only while the document doesn't change
+  // (`#changed()` drops it), the head stays, and for 30 s, as a link table
+  // worked out on another head, another document, or once links read again
+  // (a read that timed out keeps the table it had), may fit (#1096).
+  #refused: { error: PageTooLarge; head: RevisionId; at: number } | null = null;
 
   #refusal(): PageTooLarge | null {
     const refused = this.#refused;
-    if (!refused || this.#head !== refused.head) return null;
-    try {
-      return sameState(this.document.state(), refused.state) ? refused.error : null;
-    } catch {
-      return null;
-    }
+    if (!refused || this.#head !== refused.head || Date.now() - refused.at >= HOLD_MS) return null;
+    return refused.error;
   }
 
   // The acknowledged copy (ADR 0015 decision 6), kept as what makes it, so
@@ -4442,6 +4439,7 @@ export class LiveParticipant {
 
   #changed(): void {
     this.#changedAt = Date.now();
+    this.#refused = null;
     this.#unsavedSince ??= this.#changedAt;
     try {
       // As a save checks it: without the link table it works out.
@@ -4708,7 +4706,7 @@ export class LiveParticipant {
 
   async #saveOnce(force: boolean): Promise<boolean> {
     if (this.#status.state.kind !== 'live' || this.#stopSending || this.#tooLarge) return false;
-    if (this.#refusal()) {
+    if (!force && this.#refusal()) {
       // Looked at again in a while: the head may move on meanwhile.
       this.#retryAt = Date.now() + 2 * DEBOUNCE_MS;
       this.#scheduleSave();
@@ -4832,8 +4830,8 @@ export class LiveParticipant {
         // Too large however it is saved: as the person can make it fit.
         this.#refused = {
           error: new PageTooLarge(error.part, error.withoutLive, error.limit),
-          state: savedState,
           head: headId,
+          at: Date.now(),
         };
       } else if (error instanceof ApiError && error.code === 'stale-head') {
         // Someone saved first: the stream names the new head.
