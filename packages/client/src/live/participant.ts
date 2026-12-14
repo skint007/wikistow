@@ -261,10 +261,22 @@ export type PutBack = {
   outside: PagePayload | null;
   /** The highest `seq` of the join's own messages `outside` holds. */
   outsideSeq: number;
+  /**
+   * Whether `outside` may count someone else's text as the join's own:
+   * built, it still held back a change of another's, as one put in right
+   * beside the join's typing that it lacks (#1100). A merge from it is then
+   * the person's to make, with **Merge…**, never made on its own.
+   */
+  uncertain: boolean;
   /** The join's latest message sealed, and whether typing waited unsealed beyond it. */
   seq: number;
   unsealed: boolean;
-  /** Into the session again: its own messages up to `placed`, the highest `seq` a newcomer's document placed (`placedThrough`). */
+  /**
+   * Into the session again: its own messages up to `placed`, the highest
+   * `seq` a newcomer's document placed (`placedThrough`). Null when it
+   * can't be read, or may count another's text as the join's own, as
+   * `uncertain` says of `outside`.
+   */
   inSession(placed: number): PagePayload | null;
 };
 
@@ -2524,17 +2536,22 @@ export class LiveParticipant {
     // the latest session draft it compared holds, since a head it hasn't
     // compared may lack what the session served.
     const outsideSeq = checked ? this.#ownThrough(checked.state) : 0;
+    const outside = this.#baseOf(outsideSeq);
     return {
       sessionId: this.sessionId,
       joinId: this.#me.joinId,
       ours,
-      outside: this.#baseOf(outsideSeq),
+      outside: outside.payload,
       outsideSeq,
+      uncertain: outside.uncertain,
       seq: this.#ownLog.at(-1)?.seq ?? 0,
       unsealed: this.#pending.length > 0 || this.#untold(),
       // Into the session again, as a newcomer: of its own, exactly the
       // messages up to the highest `seq` that newcomer's document placed.
-      inSession: (placed) => this.#baseOf(placed),
+      inSession: (placed) => {
+        const base = this.#baseOf(placed);
+        return base.uncertain ? null : base.payload;
+      },
     };
   }
 
@@ -2632,8 +2649,11 @@ export class LiveParticipant {
   }
 
   // A base for putting typing back: the document as this join started, all
-  // it took in from others, and its own updates up to `seq`.
-  #baseOf(seq: number): PagePayload | null {
+  // it took in from others, and its own updates up to `seq`. Uncertain when
+  // Yjs still holds back structs of others' (#1100): one put in right beside
+  // this join's own typing past `seq` waits for that typing, so the base
+  // lacks it, and a merge from the base would count it as the person's.
+  #baseOf(seq: number): { payload: PagePayload | null; uncertain: boolean } {
     try {
       const base = new LiveDocument(BASE_CLIENT);
       base.apply(this.#startUpdate, 'base');
@@ -2642,9 +2662,10 @@ export class LiveParticipant {
         if (entry.seq > seq) break;
         base.apply(entry.update, 'base');
       }
-      return this.#payload(this.headPayload, base);
+      const uncertain = base.doc.store.pendingStructs !== null;
+      return { payload: this.#payload(this.headPayload, base), uncertain };
     } catch {
-      return null;
+      return { payload: null, uncertain: false };
     }
   }
 

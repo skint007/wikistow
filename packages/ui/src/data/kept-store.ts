@@ -79,14 +79,55 @@ const storedBytes = (value: unknown) =>
     ? value.sealed
     : null;
 
-function browserItems(store: 'items' | 'queue'): KeptItems {
+/**
+ * `change` to `store`, in one transaction with a check that the lease this
+ * tab's turn holds (`guard`), if any, is still its own: a tab whose turn
+ * stalled past its lease, as under a dialog that stops the page's scripts,
+ * writes nothing once another tab has taken it (#1140).
+ */
+async function guarded(
+  store: 'items' | 'queue',
+  guard: () => { key: string; token: string } | null,
+  change: (store: IDBObjectStore) => void,
+): Promise<void> {
+  const lease = guard();
+  if (!lease) {
+    await transact(store, 'readwrite', change);
+    return;
+  }
+  const db = await database();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction([store, 'meta'], 'readwrite');
+    let lost = false;
+    const read = tx.objectStore('meta').get(lease.key);
+    read.onsuccess = () => {
+      const held: unknown = read.result;
+      if (isLease(held) && held.token === lease.token) {
+        change(tx.objectStore(store));
+        return;
+      }
+      lost = true;
+      tx.abort();
+    };
+    tx.oncomplete = () => resolve();
+    const failed = () =>
+      reject(lost ? new Error('Another tab took the queue’s turn meanwhile') : tx.error);
+    tx.onerror = failed;
+    tx.onabort = failed;
+  });
+}
+
+function browserItems(
+  store: 'items' | 'queue',
+  guard: () => { key: string; token: string } | null = () => null,
+): KeptItems {
   return {
     read: async (name) => storedBytes(await transact(store, 'readonly', (s) => s.get(name))),
     write: async (name, sealed) => {
-      await transact(store, 'readwrite', (s) => void s.put({ sealed, size: sealed.length }, name));
+      await guarded(store, guard, (s) => void s.put({ sealed, size: sealed.length }, name));
     },
     remove: async (names) => {
-      await transact(store, 'readwrite', (s) => {
+      await guarded(store, guard, (s) => {
         for (const name of names) s.delete(name);
       });
     },
@@ -125,14 +166,150 @@ const browserUnlock: KeptBytes = {
 
 const hasLocks = () => typeof navigator !== 'undefined' && navigator.locks !== undefined;
 
+// A lease seen unrenewed this long, as by a tab that closed holding it, may
+// be taken by another. Timed on each tab's own monotonic clock, never by the
+// time of day, which a correction can move under a live holder.
+const LEASE_MS = 10_000;
+const RENEW_MS = 2_000;
+// How soon a tab finding the lease held asks again.
+const RETRY_MS = 25;
+
+// Who holds it, and how many times they have renewed it.
+type Lease = { token: string; beat: number };
+// This tab's turns so far, so each lease it takes is its own.
+let turns = 0;
+const isLease = (value: unknown): value is Lease =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof Reflect.get(value, 'token') === 'string' &&
+  typeof Reflect.get(value, 'beat') === 'number';
+
+/**
+ * The lease `key` in `meta` for `token`, in one transaction, which the
+ * browser runs in turn with every other tab's on `meta`: taken if it is
+ * free, or `stale` says its holder is gone; renewed (its beat counted on)
+ * if it is `token`'s already, and with `'renew only'`, only then, so a
+ * turn that lost it never takes it back. What was held there, if not taken.
+ */
+async function claimLease(
+  key: string,
+  token: string,
+  stale: ((held: Lease) => boolean) | 'renew only',
+): Promise<{ claimed: boolean; held: Lease | null }> {
+  const db = await database();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction('meta', 'readwrite');
+    const store = tx.objectStore('meta');
+    let claimed = false;
+    let other: Lease | null = null;
+    const read = store.get(key);
+    read.onsuccess = () => {
+      const held: unknown = read.result;
+      if (isLease(held) && held.token === token) {
+        store.put({ token, beat: held.beat + 1 } satisfies Lease, key);
+        claimed = true;
+      } else if (stale !== 'renew only' && (!isLease(held) || stale(held))) {
+        store.put({ token, beat: 0 } satisfies Lease, key);
+        claimed = true;
+      } else if (isLease(held)) {
+        other = held;
+      }
+    };
+    tx.oncomplete = () => resolve({ claimed, held: other });
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+async function releaseLease(key: string, token: string): Promise<void> {
+  const db = await database();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction('meta', 'readwrite');
+    const store = tx.objectStore('meta');
+    const read = store.get(key);
+    read.onsuccess = () => {
+      const held: unknown = read.result;
+      if (isLease(held) && held.token === token) store.delete(key);
+    };
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+/**
+ * One piece of work at a time across the browser's tabs, for a browser
+ * without Web Locks, as a page served over plain HTTP has none (#1140): a
+ * lease in the database, taken in one transaction, renewed while the work
+ * runs, and given back after. Within this tab, in turn, as `inTurn`.
+ * Another tab may take it once it has seen it unrenewed for `leaseMs`, as
+ * a tab closed holding it leaves it; writes from a turn that lost it so fail.
+ */
+export function leaseTurn(name: string, { leaseMs = LEASE_MS, renewMs = RENEW_MS } = {}) {
+  const here = inTurn();
+  const key = `lock ${name}`;
+  // The lease this tab's turn holds now, which its writes check (`guarded`).
+  let holding: { key: string; token: string } | null = null;
+  const turn = <T>(work: () => Promise<T>): Promise<T> =>
+    here(async () => {
+      turns += 1;
+      const token = `${THIS_TAB}-${turns}`;
+      // The lease as last seen held by another, and since when: gone once
+      // seen unrenewed for a whole lease.
+      let seen: (Lease & { since: number }) | null = null;
+      const gone = (held: Lease) =>
+        seen !== null &&
+        seen.token === held.token &&
+        seen.beat === held.beat &&
+        performance.now() - seen.since >= leaseMs;
+      for (;;) {
+        const { claimed, held } = await claimLease(key, token, gone);
+        if (claimed) break;
+        if (held && (seen?.token !== held.token || seen.beat !== held.beat)) {
+          seen = { ...held, since: performance.now() };
+        }
+        await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
+      }
+      const renewing = setInterval(() => {
+        claimLease(key, token, 'renew only')
+          .then(({ claimed }) => {
+            // Lost, as after a stall past it: its writes fail from now on.
+            if (!claimed) clearInterval(renewing);
+          })
+          .catch(() => {});
+      }, renewMs);
+      holding = { key, token };
+      try {
+        return await work();
+      } finally {
+        holding = null;
+        clearInterval(renewing);
+        await releaseLease(key, token).catch(() => {});
+      }
+    });
+  return Object.assign(turn, { holding: () => holding });
+}
+
+/**
+ * The queue's items and its turns across tabs without Web Locks (#1140):
+ * each write checks the lease its turn holds, if any.
+ */
+export function leasedQueue(name: string, options?: { leaseMs?: number; renewMs?: number }) {
+  const turn = leaseTurn(name, options);
+  return { turn, items: browserItems('queue', turn.holding) };
+}
+
 /** The browser's store: the `wikistow-kept` database, which its tabs share. */
 function browserKeptStore(): KeptStore {
   const turn = inTurn();
-  const queueTurn = inTurn();
+  // The queue's turns hold for moments only, and keep tabs apart as they
+  // read and write it, so they take turns across tabs even without Web
+  // Locks (#1140).
+  const { turn: queueTurn, items: queueItems } = leasedQueue(`${DATABASE}-queue`);
   const sendingHere = onlyOnce();
   return {
     items: browserItems('items'),
-    queue: browserItems('queue'),
+    queue: queueItems,
     unlock: browserUnlock,
     account: async () => {
       const kept = await transact('meta', 'readonly', (s) => s.get(ACCOUNT));
