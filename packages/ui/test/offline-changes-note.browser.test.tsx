@@ -8,6 +8,12 @@ import { queueQuery } from '../src/data/offline-changes.ts';
 import { spaceOrderQuery } from '../src/data/queries.ts';
 import { OfflineChangesNote } from '../src/shell/offline-changes-note.tsx';
 
+// A page's link, drawn with no router: these tests press only the note's buttons.
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  Link: ({ children }: { children: React.ReactNode }) => <a href="#page">{children}</a>,
+}));
+
 // A publish made offline that stopped: OK only, as sent again it would stop
 // again, unless its draft as it stood waits still, with what was typed after
 // behind it: then Try again sends both in order (#1117).
@@ -157,3 +163,31 @@ it('reads the queue afresh when Try again finds the publish changed meanwhile', 
   await press('Try again');
   await expect.poll(() => read.mock.calls.length).toBeGreaterThan(0);
 });
+
+// A page's change stopped as a conflict: Try again only for one made with
+// no live session. Typing from a session, its base kept beside it, waits
+// for Merge…, which the page's link opens (#1200).
+for (const fromSession of [false, true]) {
+  it(`offers ${fromSession ? 'no Try again for typing from a live session' : 'Try again'} where a page’s change stopped as a conflict`, async () => {
+    const stopped = change({ kind: 'conflict' }) as queueOperations.QueuedPage;
+    const entry = fromSession
+      ? {
+          ...stopped,
+          live: {
+            base: stopped.payload,
+            typed: stopped.payload,
+            sessionId: 'session-1',
+            joinId: 'join-1',
+            baseSeq: 0,
+            seq: 1,
+            putIn: null,
+          },
+        }
+      : stopped;
+    const { queue, buttons } = await show(entry as unknown as queueOperations.QueuedPublish);
+    expect(buttons()).toEqual(
+      fromSession ? ['Copy text', 'Discard'] : ['Try again', 'Copy text', 'Discard'],
+    );
+    expect(queue.retry).not.toHaveBeenCalled();
+  });
+}

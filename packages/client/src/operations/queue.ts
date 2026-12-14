@@ -377,6 +377,34 @@ const MADE_IN = 'r';
  */
 const MadeInJson = z.strictObject({ at: z.number(), region: RegionJson });
 
+// That the base kept beside a page's entry may count another's text as the
+// person's (#1199): an item of its own, as `MADE_IN` is.
+const IN_DOUBT = 'd';
+
+/**
+ * Beside a page's entry made from a live session's document: its base
+ * (`live`) may count another's text as the person's, as Yjs held that text
+ * back from it (#1100), for as long as that entry (`at`) holds the base kept
+ * for that join at those `seq`s (#1199). A later join never merges from it
+ * on its own.
+ */
+const InDoubtJson = z.strictObject({
+  at: z.number(),
+  sessionId: LiveSessionId,
+  joinId: JoinId,
+  baseSeq: z.number().int().nonnegative(),
+  seq: z.number().int().nonnegative().nullable(),
+});
+
+// Whether `doubt` is of the base `entry` holds now.
+const doubtHolds = (doubt: z.output<typeof InDoubtJson>, entry: QueuedPage) =>
+  doubt.at === entry.at &&
+  entry.live != null &&
+  doubt.sessionId === entry.live.sessionId &&
+  doubt.joinId === entry.live.joinId &&
+  doubt.baseSeq === entry.live.baseSeq &&
+  doubt.seq === entry.live.seq;
+
 // How long a file no entry names stays, from when a session first saw it
 // so: a draft view may hold one it attached, about to save it, for as long
 // as it is open, and longer than the day the server keeps an upload nothing
@@ -625,6 +653,11 @@ type DraftSave = {
   /** Made from a live session's document: what is kept beside it; left as it was when absent. */
   live?: KeptLive | null;
   /**
+   * With `live`: whether that base may count another's text as the person's
+   * (`inDoubt`, #1199), recorded beside the entry; left as it was when absent.
+   */
+  liveInDoubt?: boolean;
+  /**
    * Kept stopped as a conflict, never sent until the person merges it (a
    * provisional document), or, false, sendable whatever stopped it before;
    * left as it was when absent.
@@ -743,6 +776,44 @@ export class OfflineQueue {
     if (!opened) throw new QueueReadFailed({ cause: new Error(`${name} could not be opened`) });
     const kept = MadeInJson.parse(JSON.parse(decodeUtf8(opened, 'made in')));
     return kept.at === entry.at ? kept.region : null;
+  }
+
+  #inDoubtName = (pageId: PageId) => IN_DOUBT + this.#sealer.name(`queued in doubt ${pageId}`);
+
+  /**
+   * Whether the base kept beside `entry` (`live`) may count another's text
+   * as the person's (#1199). One there that can't be opened or parsed, as
+   * damaged, counts as in doubt; a read that fails for now throws.
+   */
+  async inDoubt(entry: QueuedPage): Promise<boolean> {
+    if (!entry.live) return false;
+    const name = this.#inDoubtName(entry.id);
+    const sealed = await this.#readSealed(name);
+    if (sealed === null) return false;
+    const opened = this.#sealer.open(name, sealed);
+    if (!opened) return true;
+    try {
+      return doubtHolds(InDoubtJson.parse(JSON.parse(decodeUtf8(opened, 'in doubt'))), entry);
+    } catch {
+      return true;
+    }
+  }
+
+  // Record, before `entry` is written, that its base is in doubt (`true`).
+  // Only from within `queueExclusive`.
+  async #doubt(entry: QueuedPage, inDoubt: boolean | undefined) {
+    if (inDoubt !== true || !entry.live) return;
+    const { sessionId, joinId, baseSeq, seq } = entry.live;
+    const name = this.#inDoubtName(entry.id);
+    const kept = { at: entry.at, sessionId, joinId, baseSeq, seq };
+    await this.#writable().write(name, this.#sealer.seal(name, utf8(JSON.stringify(kept))));
+  }
+
+  // Once `entry` is written with a base not in doubt (`false`): what said so
+  // goes, as best it can. One left only makes a later join ask for Merge….
+  async #undoubt(entry: QueuedPage, inDoubt: boolean | undefined) {
+    if (inDoubt !== false) return;
+    await this.#store.queue.remove([this.#inDoubtName(entry.id)]).catch(() => {});
   }
 
   // A new entry's first version: never one an entry for the page had before,
@@ -1014,6 +1085,7 @@ export class OfflineQueue {
     onTop = false,
     linkChoices,
     live,
+    liveInDoubt,
     stopped,
     asBased = false,
     revisionId: tried,
@@ -1101,8 +1173,11 @@ export class OfflineQueue {
     const kept: QueuedPage =
       stopped === undefined ? sent : { ...sent, failure: stopped ? { kind: 'conflict' } : null };
     let dropped: QueuedPublish | null | undefined;
+    // What says its base is in doubt goes first: a write that fails then leaves no entry that hides it.
+    await this.#doubt(kept, liveInDoubt);
     if (publish === undefined) await this.#write(kept);
     else dropped = await this.#orphanThen(publish, () => this.#write(kept));
+    await this.#undoubt(kept, liveInDoubt);
     return {
       entry: kept,
       made: !before || rebased || stopped !== undefined,
@@ -1127,6 +1202,7 @@ export class OfflineQueue {
     revisionId,
     linkChoices,
     live,
+    liveInDoubt,
   }: {
     page: PageRef;
     basedOn: RevisionId;
@@ -1135,6 +1211,8 @@ export class OfflineQueue {
     revisionId: RevisionId;
     linkChoices?: ReadonlyMap<string, PageId>;
     live?: KeptLive | null;
+    /** As `saveDraft` takes it. */
+    liveInDoubt?: boolean;
   }): Promise<number> {
     const first = this.#firstVersion();
     const entry = await this.#store.queueExclusive(async () => {
@@ -1159,7 +1237,9 @@ export class OfflineQueue {
         at: this.#at(),
         live: live ?? null,
       };
+      await this.#doubt(entry, liveInDoubt);
       await this.#orphanThen(publish, () => this.#write(entry));
+      await this.#undoubt(entry, liveInDoubt);
       return entry;
     });
     this.#emit({ kind: 'recorded', spaceId: page.spaceId, pageId: page.pageId, revisionId });
@@ -1659,10 +1739,11 @@ export class OfflineQueue {
   async #remove(...gone: QueueEntry[]) {
     const entryNames = gone.map((entry) => this.#entryName(entry));
     await this.#store.queue.remove(entryNames);
-    // A page's region kept beside it goes too, as best it can: one left
-    // names an entry that is gone, so it counts for none (#1133).
+    // A page's region kept beside it goes too, as best it can, and so does
+    // what says its base is in doubt: one left names an entry that is gone,
+    // so it counts for none (#1133, #1199).
     const regions = gone.flatMap((entry) =>
-      entry.kind === 'page' ? [this.#madeInName(entry.id)] : [],
+      entry.kind === 'page' ? [this.#madeInName(entry.id), this.#inDoubtName(entry.id)] : [],
     );
     if (regions.length > 0) await this.#store.queue.remove(regions).catch(() => {});
     await this.#letGoFiles(gone.flatMap(filesOf)).catch(() => {});
@@ -1895,14 +1976,23 @@ export class OfflineQueue {
     this.#emit({ kind: 'discarded', spaceId: page.spaceId, pageId: page.pageId });
   }
 
-  /** Send a stopped change again at the next `send`, as for a page restored from the trash. */
-  async retry(key: QueueKey): Promise<void> {
+  /**
+   * Send a stopped change again at the next `send`, as for a page restored
+   * from the trash. Not a page's change made from a live session's document
+   * that stopped as a conflict (#1200): its base may count another's text
+   * as the person's, so only **Merge…** settles it, never a join putting it
+   * in by block on its own, nor a send of the whole document over a draft
+   * it never compared. Whether it was tried again.
+   */
+  async retry(key: QueueKey): Promise<boolean> {
     const entry = await this.#store.queueExclusive(async () => {
       const entry = await this.#keyed(key);
-      if (entry?.failure) await this.#write({ ...entry, failure: null });
+      if (!entry?.failure || liveConflict(entry)) return null;
+      await this.#write({ ...entry, failure: null });
       return entry;
     });
     if (entry) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: key.id });
+    return entry !== null;
   }
 
   /**
@@ -3453,6 +3543,14 @@ const waitsForPublish = (publish: QueuedPublish | undefined, change: QueuedPage)
  */
 export const heldBehind = (publish: QueuedPublish, change: QueuedPage): boolean =>
   mayGoIfTriedAgain(publish) && typedAfter(publish, change);
+
+/**
+ * Whether `entry` is a page's change made from a live session's document
+ * that stopped as a conflict, which only **Merge…** settles, never Try
+ * again (`OfflineQueue.retry`, #1200), so both decide alike.
+ */
+export const liveConflict = (entry: QueueEntry): boolean =>
+  entry.kind === 'page' && entry.failure?.kind === 'conflict' && entry.live != null;
 
 /**
  * Whether `current`, a page's entry as it is now, is still `entry`, the one

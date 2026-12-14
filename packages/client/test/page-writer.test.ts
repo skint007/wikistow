@@ -26,6 +26,7 @@ import {
   type pageOperations,
   type ServerWrites,
 } from '../src/index.ts';
+import { JoinId, LiveSessionId } from '@wikistow/contracts';
 
 type Connection = 'online' | 'offline' | 'no answer' | 'refused';
 
@@ -878,6 +879,92 @@ describe('the page writer', () => {
     const fresh = pageOnServer();
     await online.writer.draft(fresh.page, { seen: null }).save({ ...fresh, ...only });
     expect(online.calls()).toEqual(['saveDraft']);
+  });
+});
+
+describe('typing from a live session kept here', () => {
+  const liveOf = ({ payload }: { payload: ReturnType<typeof newPayload> }) => ({
+    base: newPayload({ title: 'Lisbon', markdown: 'Hi' }),
+    typed: payload,
+    sessionId: LiveSessionId.parse('session-1'),
+    joinId: JoinId.parse('join-1'),
+    baseSeq: 0,
+    seq: 2,
+    putIn: null,
+  });
+
+  it('says beside it that its base may count another’s text as the person’s, for as long as it holds that base (#1199)', async () => {
+    const { writer, queue } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const drafts = writer.draft(page, { seen: null });
+    const live = liveOf({ payload });
+    await drafts.save({ basedOn, payload, live, liveInDoubt: true });
+    const entry = async () => {
+      const now = await queue.entryNow(page.pageId);
+      if (!now) throw new Error('not kept');
+      return now;
+    };
+    expect(await queue.inDoubt(await entry())).toBe(true);
+    // Typed into since, the base kept beside it as it was: still in doubt.
+    await drafts.save({ basedOn, payload: { ...payload, markdown: 'Hi, more' } });
+    expect(await queue.inDoubt(await entry())).toBe(true);
+    // Put in, at a later join's message: the base the session holds is no
+    // longer the one kept, and the entry's text grows from it.
+    await queue.markPutIn(page.pageId, (await entry()).version, {
+      ...live,
+      putIn: { sessionId: live.sessionId, joinId: JoinId.parse('join-2'), seq: 4 },
+    });
+    expect(await queue.inDoubt(await entry())).toBe(true);
+    await drafts.save({ basedOn, payload: { ...payload, markdown: 'Hi, after' } });
+    const after = await entry();
+    expect(after.live?.joinId).toBe('join-2');
+    expect(await queue.inDoubt(after)).toBe(false);
+    // Kept again with a base not in doubt: what said so goes.
+    await drafts.keep({ basedOn, region: null, payload, live, liveInDoubt: true });
+    expect(await queue.inDoubt(await entry())).toBe(true);
+    await drafts.keep({ basedOn, region: null, payload, live, liveInDoubt: false });
+    expect(await queue.inDoubt(await entry())).toBe(false);
+    // The entry itself carries nothing new, as older tabs read it strictly.
+    expect(Object.keys((await entry()).live ?? {}).sort((a, b) => a.localeCompare(b))).toEqual([
+      'base',
+      'baseSeq',
+      'joinId',
+      'putIn',
+      'seq',
+      'sessionId',
+      'typed',
+    ]);
+  });
+
+  it('forgets the doubt with the entry: one made again for the page isn’t in doubt (#1199)', async () => {
+    const { writer, queue } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const live = liveOf({ payload });
+    const first = writer.draft(page, { seen: null });
+    await first.keep({ basedOn, region: null, payload, live, liveInDoubt: true });
+    const kept = await queue.entryNow(page.pageId);
+    expect(kept && (await queue.inDoubt(kept))).toBe(true);
+    expect(await first.withdraw(kept!.version)).toBe(true);
+    await writer.draft(page, { seen: null }).keep({ basedOn, region: null, payload, live });
+    const again = await queue.entryNow(page.pageId);
+    expect(again && (await queue.inDoubt(again))).toBe(false);
+  });
+
+  it('keeps a live change’s conflict through Try again, for Merge… alone to settle (#1200)', async () => {
+    const { writer, queue } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const live = liveOf({ payload });
+    await writer
+      .draft(page, { seen: null })
+      .keep({ basedOn, region: null, payload, live, stopped: true });
+    const key = { kind: 'page', id: page.pageId } as const;
+    expect(await queue.retry(key)).toBe(false);
+    expect(await queue.entry(page.pageId)).toMatchObject({ failure: { kind: 'conflict' } });
+    // One made with no session is tried again, as before.
+    const other = pageOnServer();
+    await queue.saveDraft({ ...other, region: null, seen: null, stopped: true });
+    expect(await queue.retry({ kind: 'page', id: other.page.pageId })).toBe(true);
+    expect(await queue.entry(other.page.pageId)).toMatchObject({ failure: null });
   });
 });
 

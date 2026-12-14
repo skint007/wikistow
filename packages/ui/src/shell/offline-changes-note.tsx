@@ -137,15 +137,18 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
                 >
                   <Name>{nameOf(entry)}</Name>
                 </Link>
-                {/* For a page that went, or can't be edited, since: Try again says so. */}
+                {/* For a page that went, or can't be edited, since: Try again says so.
+                    Not for typing from a live session, which only Merge… settles (#1200). */}
                 <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void act(() => queue.retry(entry))}
-                  >
-                    {t('offlineNote.tryAgain')}
-                  </Button>
+                  {!queueOperations.liveConflict(entry) && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void act(() => queue.retry(entry))}
+                    >
+                      {t('offlineNote.tryAgain')}
+                    </Button>
+                  )}
                   <Button size="sm" variant="ghost" onClick={() => void act(() => copy(entry))}>
                     {t('offlineNote.copy')}
                   </Button>
