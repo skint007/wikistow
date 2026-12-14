@@ -138,13 +138,14 @@ function differing(mine: Node, read: Node): [Range, Range] | null {
 
 /**
  * `range`, where `mine` and `read` differ (`differing`), if it only puts
- * in or only takes out, and does so across blocks: moved out past the
- * edges of the blocks it starts or ends in, where it's then whole blocks,
+ * in or only takes out, and does so across blocks: moved to the start or
+ * end of a block it's in, the nearest first, where it's then whole blocks,
  * the same once made (#1168). `differing` starts it inside the first block
- * that's alike in both, so `After` put in before a paragraph is `After`,
- * the paragraph's end and the next one's start, put in inside it; undo
- * maps a step of the person's that put the paragraph in through that, and
- * takes out `After` too. Else as it is.
+ * that's alike in both, after any text they start with alike, so `Meeting`
+ * put in before a paragraph `Mine` is `eeting`, the paragraph's end, the
+ * next one's start and `M`, put in after the `M` of `Mine`; undo maps a
+ * step of the person's that put `Mine` in through that, and takes out
+ * `Meeting` too. Else as it is.
  */
 function wholeBlocks(mine: Node, read: Node, range: [Range, Range]): [Range, Range] {
   const [[a, aEnd], [b, bEnd]] = range;
@@ -156,6 +157,7 @@ function wholeBlocks(mine: Node, read: Node, range: [Range, Range]): [Range, Ran
   if (some.resolve(from).sameParent(some.resolve(to))) return range;
   // Moved by `by`, whole blocks that make the same.
   const fits = (by: number) => {
+    if (from + by < 0 || to + by > some.content.size) return false;
     const slice = some.slice(from + by, to + by);
     if (slice.openStart > 0 || slice.openEnd > 0) return false;
     const made = putIn
@@ -163,20 +165,17 @@ function wholeBlocks(mine: Node, read: Node, range: [Range, Range]): [Range, Ran
       : new Transform(mine).delete(from + by, to + by);
     return made.doc.eq(read);
   };
-  // Out past each block's edge it's at, back, then forward.
-  for (const way of [-1, 1]) {
-    for (let by = way; ; by += way) {
-      const $at = other.resolve(at + by - way);
-      const edge = way < 0 ? $at.parentOffset === 0 : $at.parentOffset === $at.parent.content.size;
-      if ($at.depth === 0 || !edge) break;
+  const $at = other.resolve(at);
+  for (let depth = $at.depth; depth > 0; depth--)
+    for (const edge of [$at.before(depth), $at.after(depth)]) {
+      const by = edge - at;
       if (!fits(by)) continue;
       const [place, moved]: [Range, Range] = [
-        [at + by, at + by],
+        [edge, edge],
         [from + by, to + by],
       ];
       return putIn ? [place, moved] : [moved, place];
     }
-  }
   return range;
 }
 

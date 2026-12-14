@@ -609,11 +609,19 @@ const mapSelection = (selection: Selection, tr: Transaction) =>
  * change as the person's cursor is (`mapPlace`), so the two stay together;
  * else as made (`bookmark`), and while it's one of text, as the person's
  * maps (`text`), which keeps it to the text it covered, the bookmark made
- * again from it.
+ * again from it. One made of text keeps where it starts too (`at`), mapped
+ * as a place: once no text is left on the page, it's a place there, as a
+ * selection of text whose text all went is, never the bookmark, which
+ * would then select a rule (#1181).
  */
 type Pending =
-  | { place: Selection; bookmark?: undefined; text?: undefined }
-  | { place?: undefined; bookmark: SelectionBookmark; text?: Selection | undefined };
+  | { place: Selection; bookmark?: undefined; text?: undefined; at?: undefined }
+  | {
+      place?: undefined;
+      bookmark: SelectionBookmark;
+      text?: Selection | undefined;
+      at?: number | undefined;
+    };
 
 /**
  * A place, `at`, through `tr`, any change: as a cursor maps, after what's
@@ -635,16 +643,17 @@ const keepable = (selection: Selection) =>
   (selection instanceof TextSelection && !selection.empty) ||
   (selection instanceof NodeSelection && selection.node.isInline);
 
-function mapPending({ place, bookmark, text }: Pending, tr: Transaction): Pending {
+function mapPending({ place, bookmark, text, at }: Pending, tr: Transaction): Pending {
   if (place) return { place: mapPlace(place.head, tr) };
   const outside = !!tr.getMeta(EXTERNAL);
   const kept = text && (outside ? keptText(text, tr) : text.map(tr.doc, tr.mapping));
   // Kept, or from outside, a place where it was; else as the bookmark maps.
-  if (kept && keepable(kept)) return { bookmark: kept.getBookmark(), text: kept };
+  if (kept && keepable(kept)) return { bookmark: kept.getBookmark(), text: kept, at: kept.from };
   if (kept && (outside || kept instanceof TextSelection)) return { place: kept };
-  // Its text gone, as by undo, and none left on the page: where it was.
-  if (text && textNear(tr.doc, 0) === null) return { place: mapPlace(text.head, tr) };
-  return { bookmark: bookmark.map(placesThrough(tr)) };
+  const start = at === undefined ? undefined : placesThrough(tr).map(at, 1);
+  // Of text, with none left on the page, as after its text went by undo: where it started.
+  if (start !== undefined && textNear(tr.doc, 0) === null) return { place: placeAt(tr.doc, start) };
+  return { bookmark: bookmark.map(placesThrough(tr)), at: start };
 }
 
 /** A selection to put what's pasted in place of, made again from `pending`. */
@@ -904,7 +913,9 @@ export const pasting = (
       const { selection } = view.state;
       const pending: Pending = isPlace(selection)
         ? { place: selection }
-        : { bookmark: selection.getBookmark(), text: keepable(selection) ? selection : undefined };
+        : keepable(selection)
+          ? { bookmark: selection.getBookmark(), text: selection, at: selection.from }
+          : { bookmark: selection.getBookmark() };
       const held = new WeakMap([[view.state.doc, pending]]);
       selections.add(held);
       void keptChecked(text).then((kept) => {
@@ -1724,11 +1735,11 @@ const changedRange = (trs: readonly Transaction[], marks = false) =>
  * editor makes one only for a cursor whose text another took out, with no
  * text left on the page (`keptText`, #1116). Not the plugin's keys and
  * clicks, which would move the person onto one anywhere beside a rule.
- * And undo or redo, with no text left on the page, gives back such a
- * place, not a block it didn't put back itself, as a rule (#1176): the
- * cursor it kept from before another took out the text is in no text
- * now, and ProseMirror then selects the nearest block (`Selection.near`),
- * which the next keystroke would replace.
+ * And undo or redo, with no text left on the page, leaves such a place
+ * where the person was, not a block it didn't put back itself, as a rule
+ * (#1176): the cursor it kept from before another took out the text is
+ * in no text now, and ProseMirror then selects the nearest block
+ * (`Selection.near`), which the next keystroke would replace.
  */
 export const gapShown = $prose(() => {
   const { props } = gapCursor();
@@ -1737,7 +1748,7 @@ export const gapShown = $prose(() => {
       ...(props.decorations && { decorations: props.decorations }),
       ...(props.handleDOMEvents && { handleDOMEvents: props.handleDOMEvents }),
     },
-    appendTransaction(trs, _old, state) {
+    appendTransaction(trs, old, state) {
       const { selection, doc } = state;
       const block =
         (selection instanceof NodeSelection && !selection.node.isInline) ||
@@ -1746,7 +1757,10 @@ export const gapShown = $prose(() => {
       // A node selected that it put back, as a rule deleted, is the person's.
       const { from, to } = selection;
       if (changedRanges(trs).some((range) => range.from <= from && to <= range.to)) return null;
-      return state.tr.setSelection(placeAt(doc, from));
+      // Where the person was, mapped as a place is, so a long paste waiting
+      // there goes in where they are (`mapPlace`), on that side of a rule.
+      const at = trs.reduce((place, tr) => tr.mapping.map(place, 1), old.selection.head);
+      return state.tr.setSelection(placeAt(doc, at));
     },
   });
 });

@@ -1892,6 +1892,38 @@ describe('the visual surface', () => {
           expect(m.handle.read()).toBe('y\n\n---\n');
         });
 
+        it('gives back a place on undo on the side of the rule a long paste waits, with no text on the page (#1176)', async () => {
+          const m = await mount('---\n\nMine\n');
+          m.dom.focus();
+          const view = viewOf(m.dom);
+          await typeAtEnd(m, 'x');
+          await take(m, '---\n');
+          const long = 'x'.repeat(1_100);
+          paste(m, { 'text/plain': long });
+          act(() => void undo(view.state, view.dispatch));
+          // After the rule, where the cursor was and the paste waits.
+          expect(view.state.selection.head).toBe(view.state.doc.content.size);
+          await expect.poll(() => m.handle.read()).toBe(`---\n\n${long}\n`);
+        });
+
+        it('puts long text pasted over a selection across a rule where it was, once another left the page no text (#1181)', async () => {
+          const m = await mount('Before\n\nFirst\n\n---\n\nPlan\n');
+          m.dom.focus();
+          const view = viewOf(m.dom);
+          const [first, plan] = [at(m, 'First'), at(m, 'Plan') + 4];
+          act(() =>
+            view.dispatch(
+              view.state.tr.setSelection(TextSelection.create(view.state.doc, first, plan)),
+            ),
+          );
+          const long = 'x'.repeat(1_100);
+          paste(m, { 'text/plain': long });
+          await take(m, 'Before\n\n---\n');
+          await take(m, '---\n');
+          await expect.poll(() => m.handle.read()).toContain(long);
+          expect(m.handle.read()).toContain('---');
+        });
+
         it('still selects a rule undo puts back, with no text on the page (#1176)', async () => {
           const m = await mount('Mine\n\n---\n\n---\n');
           m.dom.focus();
@@ -1906,6 +1938,15 @@ describe('the visual surface', () => {
           expect(m.handle.read()).toBe('---\n\n---\n');
           expect(view.state.selection).toBeInstanceOf(NodeSelection);
           expect(view.state.selection.from).toBe(0);
+        });
+
+        it('keeps a paragraph another put before one typed between blocks, starting alike, when the typing is undone (#1168)', async () => {
+          const { m, view } = await noText();
+          await take(m, '---\n');
+          await type('Mine');
+          await take(m, 'Meeting\n\nMine\n\n---\n');
+          act(() => void undo(view.state, view.dispatch));
+          expect(m.handle.read()).toBe('Meeting\n\n---\n');
         });
 
         it.each([
