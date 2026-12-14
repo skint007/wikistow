@@ -20,6 +20,7 @@ import {
   PageId,
   QueueReadFailed,
   RevisionId,
+  ShareId,
   SpaceId,
   sealAttachment,
   type pageOperations,
@@ -53,9 +54,11 @@ async function writerOn(connection: Connection) {
     return Promise.resolve(value);
   };
   const server: ServerWrites = {
-    createPage: ({ pageId, revisionId, markdown }) => {
+    createPage: async ({ pageId, revisionId, markdown, madeIn }) => {
       Object.assign(sent, { pageId, revisionId, markdown });
-      return answer('createPage', pageId);
+      const made = await answer('createPage', pageId);
+      madeIn?.(OWNER_REGION);
+      return made;
     },
     createFolder: ({ folderId }) => {
       sent.folderId = folderId;
@@ -265,6 +268,8 @@ describe('the page writer', () => {
           pageId: ids.pageId,
           revisionId: ids.revisionId,
           version: expected === 'server' ? null : expect.any(Number),
+          // Made on the server, in the region it says; else here, to be sealed once sent.
+          region: expected === 'server' ? OWNER_REGION : null,
         });
         if (expected === 'server') {
           expect(sent).toMatchObject({ pageId: ids.pageId, revisionId: ids.revisionId });
@@ -793,6 +798,25 @@ describe('the page writer', () => {
     expect(drafts.conflictWithDevice()).toBe(false);
     await drafts.save({ basedOn, payload: { ...payload, markdown: 'Mine' } });
     expect(await queue.entry(page.pageId)).toMatchObject({ payload: { markdown: 'Mine' } });
+  });
+
+  it('says the region the server made a page in, and none for one made here (#1095)', async () => {
+    const spaceId = newId(SpaceId);
+    const input = { spaceId, parentId: null, title: 'Lisbon', markdown: 'Hi' };
+    const online = await writerOn('online');
+    const share = { kind: 'share', spaceId, shareId: newId(ShareId) } as const;
+    const writer = createPageWriter({
+      queue: online.queue,
+      server: {
+        createPage: async ({ madeIn }) => madeIn?.(share),
+      } as ServerWrites,
+      isOnline: () => true,
+    });
+    expect(await writer.newPageDraft(input)).toMatchObject({ version: null, region: share });
+    for (const connection of ['offline', 'no answer'] as const) {
+      const { writer } = await writerOn(connection);
+      expect(await writer.newPageDraft(input)).toMatchObject({ region: null });
+    }
   });
 
   it('never keeps a save only for its region here, which the queue would send wherever the page is then (#1095)', async () => {

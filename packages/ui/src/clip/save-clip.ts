@@ -20,6 +20,7 @@ import {
   linkSpans,
   LINKS_NAMESPACE,
   noAnswer,
+  outcomeUnknown,
   splitFrontmatter,
   queueOperations,
   sameRegion,
@@ -97,7 +98,12 @@ export type SaveClipDeps = {
 };
 
 /** How saving went, and where it went. */
-export type Saved = { outcome: ClipOutcome; place: ClipPlace | null };
+export type Saved = {
+  outcome: ClipOutcome;
+  place: ClipPlace | null;
+  /** A failure that may not be one: the server didn't say whether it saved. */
+  unsure?: true;
+};
 
 const failed = (code: Exclude<ClipOutcome, { ok: true }>['code'], message: string): Saved => ({
   outcome: { ok: false, code, message },
@@ -175,16 +181,12 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
     revisionId: making?.revisionId ?? newId(RevisionId),
     sent: making !== null,
   };
-  // The region its folder is in as it's made, which a screenshot added
-  // after a lock goes only into (#1095).
-  const inRegion = place.region ? { region: place.region } : {};
   if (!making) {
     const { pageId, revisionId } = ids;
     const path = savedTo(place.path);
-    const making = { spaceId, pageId, revisionId, path, making: true, ...inRegion };
-    await deps.made?.(making).catch(() => {});
+    await deps.made?.({ spaceId, pageId, revisionId, path, making: true }).catch(() => {});
   }
-  let made: { pageId: PageId; revisionId: RevisionId; version: number | null };
+  let made: Awaited<ReturnType<PageWriter['newPageDraft']>>;
   try {
     made = await deps.writer.newPageDraft({
       spaceId,
@@ -197,9 +199,9 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
     // Made before the reload, its text in: done, or, without its
     // screenshot, made only partly.
     if (making && error instanceof ApiError && error.code === 'duplicate') {
-      const { spaceId: was, pageId, revisionId, path, region } = making;
+      const { spaceId: was, pageId, revisionId, path } = making;
       const found = { spaceId: was, pageId, path };
-      const partly = { ...found, revisionId, partial: true, ...(region && { region }) };
+      const partly = { ...found, revisionId, partial: true };
       return saveClip({ ...clip, made: shot ? partly : found }, deps);
     }
     if (error instanceof PageTooLarge) return failed('too-large', TOO_LONG());
@@ -220,7 +222,10 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
 
   if (shot) {
     // A screenshot's names its first draft, which a reload adds the screenshot on top of.
-    const partly = { ...madeAs, revisionId: made.revisionId, partial: true, ...inRegion };
+    // With the region the server made it in, which a screenshot added
+    // after a lock goes only into (#1095); none for one made here.
+    const { revisionId, region } = made;
+    const partly = { ...madeAs, revisionId, partial: true, ...(region && { region }) };
     await deps.made?.(partly).catch(() => {});
     return { ...(await addShot(own, madeAs.path, shot, title, text, deps)), place };
   }
@@ -335,7 +340,7 @@ async function saveOwn(
   // Made here again after a reload, the page may be on the server already,
   // under its first draft with what another window typed: unseen.
   if (own.version !== null && own.again) return 'unseen';
-  let saving = payload;
+  let saving: { payload: PagePayload; tableRegion?: Region } = { payload };
   if (own.version !== null && !waiting) {
     if (!deps.current) return 'unseen';
     // Unanswered, as offline: unseen. Another failure throws, as a save's would.
@@ -351,10 +356,11 @@ async function saveOwn(
     // Its link table as it was sent, which may name the page another
     // window picked for a link before it went, where the text alone names
     // none: carried, so the save keeps that pick (`writeLinks`, #1102).
-    saving = withLinkTable(payload, now.payload);
+    // With the region it opens in, which its entries were checked for.
+    saving = { payload: withLinkTable(payload, now.payload), tableRegion: now.region };
   }
   try {
-    await drafts.save({ basedOn: own.revisionId, payload: saving, asBased: true });
+    await drafts.save({ basedOn: own.revisionId, ...saving, asBased: true });
     return 'saved';
   } catch (error) {
     if (error instanceof ApiError && error.code === 'stale-head') return 'theirs';
@@ -679,15 +685,16 @@ async function finishPartly(
       return unlisted(failed('failed', CHANGED()));
     if ((error instanceof ApiError || error instanceof CryptoError) && code === 'region-mismatch')
       return unlisted(failed('failed', MOVED()));
-    // Unanswered, it may have landed all the same: read again, the
-    // server's draft says whether, else the person is told to look.
-    if (noAnswer(error)) {
+    // Unanswered, or its answer unread, it may have landed all the same:
+    // read again, the server's draft says whether, else the person is
+    // told to look. Landed, its file is there: what this device kept goes.
+    if (outcomeUnknown(error)) {
       const after = await deps.current?.(page).catch(() => null);
       if (after?.payload.attachments.some((a) => a.id === ref.id)) {
         await deps.made?.({ spaceId, pageId, path }).catch(() => {});
-        return done;
+        return unlisted(done);
       }
-      return unlisted(failed('failed', i18n.t('clip.saved.shotUnsure')));
+      return unlisted({ ...failed('failed', i18n.t('clip.saved.shotUnsure')), unsure: true });
     }
     return unlisted(failed('failed', SHOT_FAILED_KEPT()));
   }

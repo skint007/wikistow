@@ -73,6 +73,8 @@ export type ServerWrites = {
     markdown?: string;
     pageId: PageId;
     revisionId: RevisionId;
+    /** Hears the region the server made it in. */
+    madeIn?: (region: Region) => void;
   }): Promise<unknown>;
   createFolder(input: Parameters<typeof createFolderAs>[1]): Promise<void>;
   saveDraft(input: Parameters<typeof saveDraft>[1]): Promise<Written>;
@@ -194,6 +196,8 @@ export type PageWriter = {
    *
    * `version`: the version of its change waiting on this device, if it was
    * made there, for a save into it as made (`draft`'s `seen`), or null.
+   * `region`: the region the server made it in, or null if it waits here,
+   * to be sealed in its folder's region once sent.
    */
   newPageDraft(input: {
     spaceId: SpaceId;
@@ -201,7 +205,12 @@ export type PageWriter = {
     title: string;
     markdown: string;
     ids?: { pageId: PageId; revisionId: RevisionId; sent: boolean };
-  }): Promise<{ pageId: PageId; revisionId: RevisionId; version: number | null }>;
+  }): Promise<{
+    pageId: PageId;
+    revisionId: RevisionId;
+    version: number | null;
+    region: Region | null;
+  }>;
   /** A new folder, made where `newPage` would make a page. */
   newFolder(input: {
     spaceId: SpaceId;
@@ -305,10 +314,12 @@ export function createPageWriter({
       const device = await onDevice(parentId);
       if (device) {
         const entry = await device.newPage({ spaceId, parentId, payload, ...ids });
-        return { pageId: entry.id, revisionId: entry.newPage!.revisionId, version: entry.version };
+        const { id, newPage, version } = entry;
+        return { pageId: id, revisionId: newPage!.revisionId, version, region: null };
       }
       const pageId = ids?.pageId ?? newId(PageId);
       const revisionId = ids?.revisionId ?? newId(RevisionId);
+      let region: Region | null = null;
       try {
         await server.createPage({
           spaceId,
@@ -317,13 +328,14 @@ export function createPageWriter({
           ...(markdown && { markdown }),
           pageId,
           revisionId,
+          madeIn: (made) => void (region = made),
         });
       } catch (error) {
         if (!queue || !noAnswer(error)) throw error;
         const entry = await queue.newPage({ spaceId, parentId, payload, pageId, revisionId });
-        return { pageId, revisionId, version: entry.version };
+        return { pageId, revisionId, version: entry.version, region: null };
       }
-      return { pageId, revisionId, version: null };
+      return { pageId, revisionId, version: null, region };
     },
 
     async newFolder({ spaceId, parentId, name, look, picture }) {

@@ -318,11 +318,11 @@ function Receiver({ bridge }: { bridge: DesktopBridge }) {
       waiting.set(waiting.get().filter((one) => one.id !== next.id));
       if (!outcome.ok) {
         const title = clipTitle(next);
-        showNotice({
-          ctx,
-          message: i18n.t('clip.receiver.notSaved', { title, message: outcome.message }),
-          failed: true,
-        });
+        // Not said unsaved when it may have saved: its own words say so.
+        const message = saved.unsure
+          ? outcome.message
+          : i18n.t('clip.receiver.notSaved', { title, message: outcome.message });
+        showNotice({ ctx, message, failed: true });
         return;
       }
       if (place) keepRecentPlace(ctx, accountId, place);

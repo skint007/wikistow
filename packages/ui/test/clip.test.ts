@@ -41,12 +41,7 @@ import {
   planImages,
   textHtml,
 } from '../src/clip/clip-page';
-import {
-  clipPlaces,
-  rememberedPlaces,
-  searchPlaces,
-  type ClipPlace,
-} from '../src/clip/clip-places';
+import { rememberedPlaces, searchPlaces, type ClipPlace } from '../src/clip/clip-places';
 import { hiddenByTrash, saveClip, type SaveClipDeps } from '../src/clip/save-clip';
 
 const spaceId = newId(SpaceId);
@@ -196,38 +191,6 @@ describe('a clip’s images', () => {
   });
 });
 
-describe('the places a clip can go', () => {
-  it('each say the region they are in, which a screenshot added later goes only into (#1095)', () => {
-    const shared = newId(FolderId);
-    const inside = newId(FolderId);
-    const own = newId(FolderId);
-    const shareId = newId(ShareId);
-    const named = (name: string) => ({ opened: { kind: 'current', metadata: { name } } });
-    const tree = {
-      space: { role: 'owner', metadata: named('Home') },
-      shares: [{ spaceId, shareId, rootId: shared, role: 'owner' }],
-      folders: [
-        { id: shared, parentId: null, metadata: named('Shared') },
-        { id: inside, parentId: shared, metadata: named('Inside') },
-        { id: own, parentId: null, metadata: named('Mine') },
-      ],
-      pages: [],
-    } as unknown as Parameters<typeof clipPlaces>[0][number]['tree'];
-    const regions = new Map(
-      clipPlaces([{ spaceId, tree }]).map((place) => [place.folderId, place.region]),
-    );
-    const inShare = { kind: 'share', spaceId, shareId };
-    expect(regions).toEqual(
-      new Map<FolderId | null, unknown>([
-        [null, OWNER_REGION],
-        [shared, inShare],
-        [inside, inShare],
-        [own, OWNER_REGION],
-      ]),
-    );
-  });
-});
-
 describe('the folder search', () => {
   const place = (...path: string[]): ClipPlace => ({
     spaceId,
@@ -293,6 +256,7 @@ function fakeWriter({
     | 'save-failed'
     | 'save-moved'
     | 'save-offline'
+    | 'save-unread'
     | 'delete'
     | 'delete-forbidden';
   /** Pages made already, which making again is refused as. */
@@ -328,7 +292,9 @@ function fakeWriter({
       if (input.ids && made.includes(input.ids.pageId)) {
         throw new ApiError(409, 'duplicate', 'That page ID is taken');
       }
-      return { pageId: input.ids?.pageId ?? newId(PageId), revisionId, version };
+      // Made on the server in the owners' region, or here, to be sealed once sent.
+      const region = version === null ? OWNER_REGION : null;
+      return { pageId: input.ids?.pageId ?? newId(PageId), revisionId, version, region };
     },
     async attach(
       page: { pageId: PageId },
@@ -372,6 +338,7 @@ function fakeWriter({
           if (refuse === 'save-failed') throw new ApiError(500, 'internal', 'Failed');
           if (refuse === 'save-moved') throw new CryptoError('region-mismatch', 'Moved');
           if (refuse === 'save-offline') throw new ApiError(0, 'network', 'No answer');
+          if (refuse === 'save-unread') throw new ApiError(200, 'unreadable-response', 'Not JSON');
           return {} as never;
         },
       };
@@ -457,7 +424,7 @@ describe('a page in the trash on this device', () => {
 });
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
-const here: ClipPlace = { spaceId, folderId, path: ['Home', 'News'], region: OWNER_REGION };
+const here: ClipPlace = { spaceId, folderId, path: ['Home', 'News'] };
 
 function deps(overrides: Partial<SaveClipDeps> = {}): SaveClipDeps & { asked: string[] } {
   const asked: string[] = [];
@@ -592,6 +559,8 @@ describe('saving a clip', () => {
     const save = calls.at(-1)!.input as DraftSave;
     expect(save.payload.markdown).toContain('![](attachment:att1)');
     expect(save.payload.extensions).toEqual({ [LINKS_NAMESPACE]: table });
+    // With the region it was checked for, so a save that waits here and goes after a move drops what it can't check.
+    expect(save.tableRegion).toEqual(OWNER_REGION);
     // As the save works the table out, the pick stands, where the text alone names neither Twin.
     const tree = {
       shares: [],
@@ -689,8 +658,7 @@ describe('saving a clip', () => {
     const { pageId, revisionId } = ids;
     expect(ids).toEqual({ pageId, revisionId, sent: false });
     expect(told).toEqual([
-      // With the region its folder is in, which a screenshot added later goes only into.
-      { spaceId, pageId, revisionId, path: 'Home / News', making: true, region: OWNER_REGION },
+      { spaceId, pageId, revisionId, path: 'Home / News', making: true },
       { spaceId, pageId, path: 'Home / News' },
     ]);
     expect(when).toEqual(['', 'newPageDraft']);
@@ -1081,7 +1049,17 @@ describe('saving a screenshot', () => {
     const { writer, revisionId } = fakeWriter();
     const told: ClipMade[] = [];
     await saveClip(shot(), deps({ writer, made: async (page) => void told.push(page) }));
+    // With the region the server made it in, which a screenshot added later goes only into.
     expect(told[1]).toMatchObject({ revisionId, partial: true, region: OWNER_REGION });
+    // Made here, it has none yet: it is sealed where its folder is once sent.
+    const here = fakeWriter({ version: 3 });
+    const kept: ClipMade[] = [];
+    await saveClip(
+      shot(),
+      deps({ writer: here.writer, made: async (page) => void kept.push(page) }),
+    );
+    expect(kept[1]).toMatchObject({ partial: true });
+    expect(kept[1]).not.toHaveProperty('region');
   });
 
   // A page made partly is never put in the trash (#681): a person who can
@@ -1481,20 +1459,29 @@ describe('saving a screenshot', () => {
 
     it('says it can’t tell whether the screenshot went in when the save gets no answer, unless the server shows it (#1095)', async () => {
       const { first, whole } = await written();
-      const reads: PagePayload[] = [first];
+      const reads: PagePayload[] = [];
       const current = async () => ({
         head: revisionId,
         payload: reads.shift() ?? first,
         region: OWNER_REGION,
       });
-      const lost = fakeWriter({ refuse: 'save-offline' });
-      const unsure = await saveClip(partly(), deps({ writer: lost.writer, current }));
-      expect(unsure.outcome).toMatchObject({
-        ok: false,
-        message: expect.stringContaining('can’t tell whether the screenshot was added'),
-      });
-      expect(lost.calls.map((c) => c.call)).toEqual(['attach', 'save', 'letGo']);
-      // Landed all the same: the server's draft shows it.
+      // No answer, or an answer to it that can't be read.
+      for (const refuse of ['save-offline', 'save-unread'] as const) {
+        reads.push(first, first);
+        const lost = fakeWriter({ refuse });
+        const unsure = await saveClip(partly(), deps({ writer: lost.writer, current }));
+        expect(unsure).toMatchObject({
+          outcome: {
+            ok: false,
+            message: expect.stringContaining('can’t tell whether the screenshot was added'),
+          },
+          // Never said unsaved: it may be.
+          unsure: true,
+        });
+        expect(lost.calls.map((c) => c.call)).toEqual(['attach', 'save', 'letGo']);
+      }
+      // Landed all the same: the server's draft shows it, and what this device kept of it goes.
+      reads.length = 0;
       reads.push(first, first, whole);
       const landed = fakeWriter({ refuse: 'save-offline' });
       const told: ClipMade[] = [];
@@ -1503,7 +1490,9 @@ describe('saving a screenshot', () => {
         deps({ writer: landed.writer, current, made: async (page) => void told.push(page) }),
       );
       expect(done.outcome).toMatchObject({ ok: true, pageId });
+      expect(done).not.toHaveProperty('unsure');
       expect(told).toEqual([{ spaceId, pageId, path: 'Home / News' }]);
+      expect(landed.calls.map((c) => c.call)).toEqual(['attach', 'save', 'letGo']);
     });
 
     it('keeps it if the screenshot is gone, making nothing', async () => {
