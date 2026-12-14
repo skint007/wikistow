@@ -2884,6 +2884,7 @@ export class LiveParticipant {
   // fold from outside that found its base older than the last head. Only
   // that one: a placed fold's notice may be the next line.
   #backlogIn(): void {
+    this.#fileFoldedLastAgain();
     this.#compare();
     const head = this.#head;
     const waited = head && this.#olderSince?.head === head && this.#outsiders.has(head);
@@ -3731,7 +3732,7 @@ export class LiveParticipant {
   // A session draft is head: what it descends from can't be head again.
   #sawHead(draft: SessionDraft): void {
     if (this.#lastHead && !holdsState(draft.state, this.#lastHead.state)) {
-      this.#fileFoldedLast(false);
+      this.#fileFoldedLast(draft);
     }
     if (!this.#lastHead || holdsState(draft.state, this.#lastHead.state)) {
       if (this.#lastHead !== draft) this.#lastHeadBefore = this.#lastHead;
@@ -3751,29 +3752,39 @@ export class LiveParticipant {
 
   /**
    * The last head, a session draft this app hasn't filed as from outside,
-   * once the head moved on and another app's fold of it is placed: as for
-   * counting that fold, its claims of a gone join's changes make it from
-   * outside, so it is filed as such, and a head held back against its claim
-   * is seen again (`again`) on what it descends from (#1203). Each window
-   * files a gone join's draft by its own 30 s rule, from when it opened it,
-   * so another may fold it and save on it before this one does.
+   * once another app's fold of it is placed and saved on, the save `later`
+   * held back against its claims: as for counting that fold, its claims of
+   * a gone join's changes make it from outside, so it is filed as such, and
+   * the latest session draft before it is the bar again (#1203). Each
+   * window files a gone join's draft by its own 30 s rule, from when it
+   * opened it, so another may fold it and save on the fold before this one
+   * does. Only once caught up, with no notice of its fold being counted,
+   * and only for a save on it, which holds the fold's change: a fold placed
+   * without a save counts by its notice as before. True once filed.
    */
-  #fileFoldedLast(again = true): void {
+  #fileFoldedLast(later: SessionDraft): boolean {
     const last = this.#lastHead;
-    if (!last?.opened || last.foldedBy || last.compared || this.#head === last.revisionId) return;
-    if (!this.#placedAt.has(last.revisionId)) return;
+    if (!last?.opened || last.foldedBy || last.compared || last === later) return false;
+    if (this.#head === last.revisionId || !this.#caughtUp) return false;
+    if (!this.#placedAt.has(last.revisionId) || this.#countingNow(last.revisionId)) return false;
+    if (!this.#chainHas(later.revisionId, last.revisionId)) return false;
     let state: LiveState;
     try {
       state = this.document.state();
     } catch {
-      return;
+      return false;
     }
-    if (holdsState(state, last.state)) return;
+    if (holdsState(state, last.state)) return false;
     const gone = this.#goneFrom(last, state, { folded: true });
-    if (!gone) return;
+    if (!gone) return false;
     this.#asOutsider(last, last.opened, gone);
-    const later = again && this.#heldBack ? this.#drafts.get(this.#heldBack) : undefined;
-    if (later && later !== this.#lastHead) this.#sawHead(later);
+    return true;
+  }
+
+  // A head held back against the last head's claims, seen again once that one is filed (#1203).
+  #fileFoldedLastAgain(): void {
+    const later = this.#heldBack ? this.#drafts.get(this.#heldBack) : undefined;
+    if (later && this.#fileFoldedLast(later)) this.#sawHead(later);
   }
 
   // A fold grant, as the server told of it: who holds it, and once placed, where.
@@ -3806,8 +3817,8 @@ export class LiveParticipant {
       // A note its update placed before this line came counts now.
       const id = revision.data;
       if (this.#status) queueMicrotask(() => this.#noteChanged(id));
-      // The last head, folded by another app after the head moved on (#1203).
-      if (this.#status && this.#lastHead?.revisionId === id) this.#fileFoldedLast();
+      // The last head, folded by another app and saved on (#1203).
+      if (this.#status && this.#lastHead?.revisionId === id) this.#fileFoldedLastAgain();
     }
     // A Saved notice that came first.
     for (const notice of [...this.#foldNotices.values()]) {
@@ -4308,6 +4319,17 @@ export class LiveParticipant {
   // that count settles: the latest count of each.
   readonly #counting = new Map<RevisionId, { since: number; done: Promise<void> }>();
 
+  // Whether `draft`'s chain, down to `base`, holds a session draft now that
+  // `#foldBase` walked past, as one counted while it read (#1208).
+  #walkedPastSessionDraft(draft: OpenedDraft, base: RevisionId | null): boolean {
+    let at = draft.basedOn;
+    for (let steps = 0; at && at !== base && steps < 256; steps++) {
+      if (!this.#outsiders.has(at) && this.#drafts.has(at)) return true;
+      at = this.#basedOn.get(at) ?? this.#outsiderDrafts.get(at)?.basedOn ?? null;
+    }
+    return false;
+  }
+
   // A count settling of a fold `draft` descends from, down to `base` (the
   // draft its fold merged from, as found now), which may yet change what
   // `draft`'s fold merged from: once it counts, the base is that fold's.
@@ -4350,14 +4372,19 @@ export class LiveParticipant {
     // A fold beneath it whose notice is being counted still, as on a
     // reconnect, may change the base: this counts once that settles, within
     // its own 30 s (#1208), so its notice isn't dropped meanwhile.
-    for (;;) {
+    // One that settled while the walk read past it counts too: the base is found again.
+    for (let tries = 0; tries < 8; tries++) {
       const counted = base && typeof base !== 'string' ? base.revisionId : null;
       const beneath = this.#countingBeneath(draft, counted);
       const own = this.#counting.get(revision);
       const left = own ? HOLD_MS - (Date.now() - own.since) : 0;
-      if (!beneath || left <= 0 || this.#abort.signal.aborted) break;
-      await Promise.race([beneath, sleep(left, this.#abort.signal)]);
-      if (this.#abort.signal.aborted) return;
+      if (this.#abort.signal.aborted || left <= 0) break;
+      if (beneath) {
+        await Promise.race([beneath, sleep(left, this.#abort.signal)]);
+        if (this.#abort.signal.aborted) return;
+      } else if (!this.#walkedPastSessionDraft(draft, counted)) {
+        break;
+      }
       base = await this.#foldBase(draft);
     }
     // One filed as a session draft before its join went counts now as the fold says.
