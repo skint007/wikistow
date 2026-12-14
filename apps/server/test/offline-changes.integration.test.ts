@@ -2561,6 +2561,52 @@ describe('moves and publishes made offline', () => {
     }
   });
 
+  it('let go of files only a stopped publish’s draft named once its change went or moved, keeping those the change names again (#1139)', async () => {
+    const cases = ['discarded', 'on top, naming it', 'on top, without it'] as const;
+    for (const when of cases) {
+      const { ctx, queue, page, based, head, payload, attach } = await device();
+      const ref = await attach('earlier.txt');
+      const ready = await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: { ...payload('with it'), attachments: [ref] },
+        seen: null,
+      });
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      // Typed after: the file taken out, so only the publish's draft names it.
+      const typed = await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('without it'),
+        seen: ready,
+      });
+      expect(await queue.held([ref]), when).toEqual([ref]);
+      if (when === 'discarded') {
+        await queue.discard({ kind: 'page', id: page.pageId });
+      } else {
+        // Someone saved meanwhile, and the person puts theirs on top.
+        await pages.saveDraft(ctx, { page, basedOn: based, payload: payload('theirs') });
+        const theirs = await head();
+        if (!theirs) throw new Error('No draft');
+        const attachments = when === 'on top, naming it' ? [ref] : [];
+        await queue.saveDraft({
+          page,
+          basedOn: theirs,
+          region: null,
+          payload: { ...payload('mine on top'), attachments },
+          seen: typed,
+          onTop: true,
+        });
+      }
+      const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+      expect(publish, when).toMatchObject({ draft: null, failure: { kind: 'refused' } });
+      // Gone at once, not left for reclaim, unless the change names it again.
+      expect(await queue.held([ref]), when).toEqual(when === 'on top, naming it' ? [ref] : []);
+    }
+  });
+
   it('stop a publish of a page changed meanwhile, or given a public link, with why', async () => {
     const { ctx, queue, page, based } = await device();
     await queue.publish({ page, title: 'Plan', draftHead: based });
