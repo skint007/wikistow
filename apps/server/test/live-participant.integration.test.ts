@@ -1331,9 +1331,17 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
   });
 
   it('puts back while access is in doubt as a file’s change goes in, sent once the doubt clears (#1146)', async () => {
-    const { owner, page, shareId, hook, mine, settles } = await onRun();
-    // In doubt from the copy's save on, until what goes back goes in.
+    // In doubt from the copy's save landing, once the person's edit is in,
+    // until what goes back goes in.
+    let typed = false;
+    let raised = false;
     let changing = false;
+    const { owner, page, shareId, hook, mine, settles } = await onRun(() => {
+      // The copy's save, once: later saves land once it cleared.
+      if (!typed || raised) return;
+      raised = true;
+      changing = true;
+    });
     const marks = owner.ctx.marks as { pending?: () => readonly unknown[] };
     marks.pending = () => (changing ? [{ spaceId: page.spaceId, shareId }] : []);
     let heard = 0;
@@ -1343,7 +1351,7 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
     });
     hook.arm(() => {
       mine.edit((document) => document.text('body').delete(0, 1));
-      changing = true;
+      typed = true;
     });
     expect(await mine.commitOwn((document) => document.text('body').delete(1, 1))).toBe(true);
     expect(heard).toBe(2);
