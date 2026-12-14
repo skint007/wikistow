@@ -359,6 +359,10 @@ function session(
   let held = 0;
   let joinable = true;
   let saving: Promise<void> | null = null;
+  // Keeps wait for this; one sent while another waits is recorded (`keptTogether`).
+  let keeping: Promise<void> | null = null;
+  let keepsInFlight = 0;
+  let keptTogether = false;
   let reading: Promise<void> | null = null;
   // Saves go into this device's queue while offline, and land from there.
   let offline = false;
@@ -455,8 +459,15 @@ function session(
       return landed ? { payload: landed, region: OWNER_REGION } : null;
     },
     async keep(input) {
+      keepsInFlight++;
+      if (keepsInFlight > 1) keptTogether = true;
       kept.push(input);
-      return 40 + kept.length;
+      const version = 40 + kept.length;
+      await keeping;
+      // Answered a few turns later, as the device's storage answers.
+      for (let turn = 0; turn < 5; turn++) await Promise.resolve();
+      keepsInFlight--;
+      return version;
     },
     async withdraw(version) {
       withdrawn.push(version);
@@ -551,6 +562,17 @@ function session(
         release();
       };
     },
+    /** Keeps wait until the function this returns lets them go. */
+    holdKeeps: () => {
+      let release = () => {};
+      keeping = new Promise((resolve) => (release = resolve));
+      return () => {
+        keeping = null;
+        release();
+      };
+    },
+    /** Whether a keep was sent while another still waited, as the queue refuses one. */
+    keptTogether: () => keptTogether,
     /** Saves wait for the answer until the function this returns lets them go. */
     holdSaves: () => {
       let release = () => {};
@@ -1573,6 +1595,40 @@ describe('putting typing back from a live session', () => {
     });
     expect(kept.at(-1)?.live.base.markdown).toBe('A\n\nB');
     expect((await draft.mergeVersions())?.yours.markdown).toBe('A\n\nB, mine, late');
+  });
+
+  it('keeps typing held for Merge… after the keeps under way, and none of the document after it (#1202)', async () => {
+    const opened = page('A\n\nB');
+    const s = session(opened);
+    await s.draft.joinLive();
+    const live = s.joins[0];
+    if (!live) throw new Error('not joined');
+    const release = s.holdKeeps();
+    s.type('A\n\nB, mine');
+    // Two keeps of the document, the second waiting for the first.
+    void s.draft.keepOnDevice();
+    s.type('A\n\nB, mine now');
+    void s.draft.keepOnDevice();
+    live.headGone = true;
+    live.settled = {
+      base: { revisionId: R0, payload: opened },
+      payload: live.currentPayload(),
+      saved: false,
+      mine: true,
+      provisional: true,
+      atHead: false,
+    };
+    live.end({ kind: 'stopped', why: 'it can’t take part', saveOver: null, rejoin: false });
+    await pass(10);
+    s.surface.text = 'A\n\nB, mine now, late';
+    release();
+    await pass(10);
+    await pass(10);
+    expect(s.keptTogether()).toBe(false);
+    expect(s.kept.at(-1)).toMatchObject({
+      stopped: true,
+      payload: { markdown: 'A\n\nB, mine now, late' },
+    });
   });
 
   it('puts typing done while leaving back with the rest, in one save (#661)', async () => {

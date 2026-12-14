@@ -404,6 +404,15 @@ const InDoubtJson = z.strictObject({ bases: z.array(BaseMarkJson) });
 // The most bases kept in doubt for a page: far more than one session's keeps change base.
 const DOUBT_MARKS = 32;
 
+// The bases a record opened to marks, or null if it doesn't parse, as damaged.
+const doubtBases = (opened: Uint8Array): BaseMark[] | null => {
+  try {
+    return InDoubtJson.parse(JSON.parse(decodeUtf8(opened, 'in doubt'))).bases;
+  } catch {
+    return null;
+  }
+};
+
 const inDoubtNameOf = (sealer: KeptSealer, pageId: string) =>
   IN_DOUBT + sealer.name(`queued in doubt ${pageId}`);
 
@@ -548,10 +557,14 @@ export async function sealQueueAgain(
         return null;
       });
       const live = parsed.success && parsed.data.kind === 'page' ? parsed.data.live : null;
-      // One that doesn't open is damaged: the entry's own base stays marked.
+      // One that doesn't open or parse is damaged: the entry's own base stays marked.
       const opened = sealedDoubt && from.open(doubtName, sealedDoubt);
       const kept =
-        opened ?? (sealedDoubt && live ? utf8(JSON.stringify({ bases: [markOf(live)] })) : null);
+        opened && doubtBases(opened)
+          ? opened
+          : sealedDoubt && live
+            ? utf8(JSON.stringify({ bases: [markOf(live)] }))
+            : null;
       if (kept) doubt = { old: doubtName, renamed: inDoubtNameOf(to, id), plaintext: kept };
     }
     moving.push({ name, plaintext, renamed: entryNameOf(to, kind, id), files: named, doubt });
@@ -563,10 +576,19 @@ export async function sealQueueAgain(
   if (unread !== null && moving.length > 0) throw unread;
   const moved = new Set<string>();
   for (const { name, plaintext, renamed, files: named, doubt } of moving) {
-    // Under `to` before its entry, so the entry never moves without it; one
-    // there already, written under `to` meanwhile, is newer and stays.
-    if (doubt && !listed.has(doubt.renamed)) {
-      await store.queue.write(doubt.renamed, to.seal(doubt.renamed, doubt.plaintext));
+    // Under `to` before its entry, so the entry never moves without it,
+    // with the bases one there already marks, as one an interrupted run
+    // copied, or a session under `to` wrote, so none is lost.
+    if (doubt) {
+      const there = listed.has(doubt.renamed) ? await readListed(store.queue, doubt.renamed) : null;
+      const opened = there && to.open(doubt.renamed, there);
+      const marks = [
+        ...((opened && doubtBases(opened)) ?? []),
+        ...(doubtBases(doubt.plaintext) ?? []),
+      ];
+      const union = marks.filter((mark, at) => marks.findIndex((m) => sameMark(m, mark)) === at);
+      const merged = utf8(JSON.stringify({ bases: union }));
+      await store.queue.write(doubt.renamed, to.seal(doubt.renamed, merged));
     }
     if (listed.has(renamed)) {
       // The same change, copied by a run that stopped before removing it:
@@ -854,12 +876,8 @@ export class OfflineQueue {
     const sealed = await this.#readSealed(name);
     if (sealed === null) return null;
     const opened = this.#sealer.open(name, sealed);
-    if (!opened) return 'damaged';
-    try {
-      return InDoubtJson.parse(JSON.parse(decodeUtf8(opened, 'in doubt')));
-    } catch {
-      return 'damaged';
-    }
+    const bases = opened && doubtBases(opened);
+    return bases ? { bases } : 'damaged';
   }
 
   async #writeDoubt(pageId: PageId, doubt: z.output<typeof InDoubtJson>) {
@@ -879,7 +897,14 @@ export class OfflineQueue {
     const bases =
       read === 'damaged' ? (before?.live ? [markOf(before.live)] : []) : (read?.bases ?? []);
     if (bases.some((kept) => sameMark(kept, mark))) return;
-    await this.#writeDoubt(entry.id, { bases: [...bases, mark].slice(-DOUBT_MARKS) });
+    // Past the limit, the oldest go, never the base the entry holds now.
+    const held = before?.live ? markOf(before.live) : null;
+    const others = [...bases, mark].filter((kept) => !held || !sameMark(kept, held));
+    const keepsHeld = held !== null && bases.some((kept) => sameMark(kept, held));
+    const kept = keepsHeld
+      ? [held, ...others.slice(-(DOUBT_MARKS - 1))]
+      : others.slice(-DOUBT_MARKS);
+    await this.#writeDoubt(entry.id, { bases: kept });
   }
 
   // Once `entry` is written with a base not in doubt (`false`): that base's

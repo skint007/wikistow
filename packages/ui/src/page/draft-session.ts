@@ -1922,6 +1922,8 @@ export class DraftSession {
     // One in flight kept the document as it was then: this one keeps it as it is now.
     if (this.#keeping) return this.#keeping.then(() => this.#keepNow(participant));
     const run = (async () => {
+      // Its typing held for Merge… is kept already, as the view has it: never the document over it.
+      if (this.#keptHeld === participant) return false;
       const putBack = participant.putBack();
       if (!putBack.ours || !putBack.outside) return false;
       // Nothing of the person's, typed or put in: nothing to keep.
@@ -1971,8 +1973,11 @@ export class DraftSession {
   async #keepHeld(participant: LiveParticipant) {
     const live = this.#keptLive;
     if (!this.#ports.keep || !live) return;
-    // After a keep under way, which the queue would otherwise refuse as another window's.
-    await this.#keeping?.catch(() => false);
+    // No keep of the document starts from here on, and those under way go
+    // first, as each waits for the one before it: one sent beside this
+    // would be refused as another window's, or keep less than this does.
+    this.#keptHeld = participant;
+    while (this.#keeping) await this.#keeping.catch(() => false);
     // An edit the editor hasn't reported yet, as the visual editor's, typed as the head was read.
     this.#pull();
     try {
@@ -1988,6 +1993,9 @@ export class DraftSession {
       // Held in memory still.
     }
   }
+
+  // The participant whose typing held for Merge… `#keepHeld` keeps (#1202).
+  #keptHeld: LiveParticipant | null = null;
 
   // Show the shared document as it is now; `show` puts its text in the editor too.
   /**

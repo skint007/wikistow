@@ -962,6 +962,28 @@ describe('typing from a live session kept here', () => {
     kept.store.queue.write = write;
   });
 
+  it('keeps the entry’s own base marked past the most it keeps, through writes that fail (#1199)', async () => {
+    const { writer, queue, kept } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const drafts = writer.draft(page, { seen: null });
+    const live = liveOf({ payload });
+    await drafts.keep({ basedOn, region: null, payload, live, liveInDoubt: true });
+    const first = await queue.entryNow(page.pageId);
+    const write = kept.store.queue.write.bind(kept.store.queue);
+    kept.store.queue.write = async (name, bytes) => {
+      if (name.startsWith('e')) throw new Error('No room');
+      return write(name, bytes);
+    };
+    for (let seq = 3; seq < 40; seq++) {
+      await expect(
+        drafts.keep({ basedOn, region: null, payload, live: { ...live, seq }, liveInDoubt: true }),
+      ).rejects.toThrow('No room');
+    }
+    kept.store.queue.write = write;
+    expect(await queue.entryNow(page.pageId)).toEqual(first);
+    expect(await queue.inDoubt(first!)).toBe(true);
+  });
+
   it('refuses to say for an entry changed or gone since it was read (#1199)', async () => {
     const { writer, queue } = await writerOn('offline');
     const { page, basedOn, payload } = pageOnServer();
