@@ -189,6 +189,10 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
     let running = false;
     let again = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // Past the server's limit, nothing is sent from here before then (#1111).
+    let notBefore = 0;
+    // Ended: a send that ends after schedules nothing more.
+    let ended = false;
     const send = async () => {
       if (running) {
         again = true;
@@ -202,8 +206,16 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
           const sent = await queue
             .send(ctx, { read: readWikilinks, held: livePageHeld })
             .catch(() => null);
+          if (ended) return;
           // Another tab or window is sending: try again later, in case it closes.
           if (sent === 'busy') later(BUSY_MS);
+          // Past the server's limit: what is left goes once it has passed,
+          // whatever was saved meanwhile.
+          if (typeof sent === 'object' && sent !== null) {
+            notBefore = Date.now() + sent.later;
+            later(sent.later);
+            break;
+          }
         } while (again);
       } finally {
         running = false;
@@ -211,7 +223,13 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
     };
     const later = (wait = SEND_AFTER_MS) => {
       clearTimeout(timer);
-      timer = setTimeout(() => void send(), wait);
+      timer = setTimeout(
+        () => {
+          timer = undefined;
+          void send();
+        },
+        Math.max(wait, notBefore - Date.now()),
+      );
     };
     void send();
     const stop = queue.subscribe((event) => {
@@ -220,6 +238,7 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
     // A page's change held back while a tab here was in its live session.
     const stopHeld = onLivePageReleased(() => later());
     return () => {
+      ended = true;
       stopHeld();
       stop();
       clearTimeout(timer);
