@@ -660,6 +660,20 @@ describe('text taken in by block', () => {
       expect(writesAsShown(view.state.doc, withLf(written), t.parse)).toBe(true);
   });
 
+  it('takes in two links side by side where it has one, as read (#1066)', async () => {
+    const m = await mount('[ABC](https://a.test/) early Meeting tonight.\n');
+    const view = viewOf(m.dom);
+    // Typed on in the link, with its marks, so it stays one link.
+    const marks = view.state.doc.nodeAt(1)?.marks ?? [];
+    act(() => view.dispatch(view.state.tr.insert(4, view.state.schema.text('ABC', marks))));
+    expect(m.handle.read()).toBe('[ABCABC](https://a.test/) early Meeting tonight.\n');
+    const next = '[ABC](https://a.test/)[ABC](https://a.test/) urgent Meeting today.\n';
+    expect(await takeIn(m, next)).toBe(true);
+    // Two links, so typed in, the block is written as read, not as one link.
+    const at = find(viewOf(m.dom).state.doc, 'today') + 5;
+    expect(await typeAt(m, at, '!')).toBe(next.replace('today', 'today!'));
+  });
+
   it('keeps blocks taken in as written there, as they were given', async () => {
     const m = await mount('One.\n\nTwo.\n');
     const next = 'One.\n\nTitle\n=====\n\n* a\n* b\n\nTwo.\n';
@@ -943,6 +957,148 @@ describe('the edits that show other text (`replacement`)', () => {
       for (const mark of node.marks) if (mark.type.name === 'link') ids.add(mark.attrs['id']);
     });
     expect(ids.size).toBe(2);
+  });
+
+  it('keeps two links read side by side apart from one, though only text after them changed (#1066)', async () => {
+    const { doc: page, next } = await reading('[ABC](https://a.test/) early Meeting tonight.\n');
+    const link = page.nodeAt(1)?.marks ?? [];
+    const doc = new Transform(page).insert(4, page.type.schema.text('ABC', link)).doc;
+    expect(doc.textContent).toBe('ABCABC early Meeting tonight.');
+    const read = next('[ABC](https://a.test/)[ABC](https://a.test/) urgent Meeting today.\n');
+    const linked = (node: Node) => {
+      const ids: unknown[] = [];
+      node.descendants((child) => {
+        const id = child.marks.find((mark) => mark.type.name === 'link')?.attrs['id'];
+        if (id !== undefined && ids.at(-1) !== id) ids.push(id);
+      });
+      return ids.length;
+    };
+    // Both as shown and as the parts places map through make them.
+    const { doc: shown, made, edits } = applied(doc, read);
+    // The links their own edit, apart from the change after them.
+    expect(edits.map(({ from, to }) => [from, to])).toEqual([
+      [1, 7],
+      [8, 29],
+    ]);
+    for (const version of [shown, made]) expect(linked(version)).toBe(2);
+    expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+    // And a link put in before others changes only those beside it.
+    const four = await reading(
+      '[A](https://a.test/) x [B](https://b.test/) y [C](https://c.test/)\n',
+    );
+    const more = four.next(
+      '[A](https://a.test/)[Z](https://z.test/) x [B](https://b.test/) y [C](https://c.test/)\n',
+    );
+    expect(applied(four.doc, more).edits).toHaveLength(1);
+    expect(applied(four.doc, more).edits[0]?.to).toBeLessThan(6);
+    // Nor one of another address the one after it, though it now follows a link.
+    const meet = await reading('x [Meeting](https://m.test/) y\n');
+    const put = applied(
+      meet.doc,
+      meet.next('x [Z](https://z.test/)[Meeting](https://m.test/) y\n'),
+    );
+    expect(put.edits).toHaveLength(1);
+    expect(put.edits[0]?.to).toBe(3);
+    // Nor a space put between two the same, the second unchanged after it.
+    const two = await reading('x [Meeting](https://m.test/)[Meeting](https://m.test/) y\n');
+    const spaced = '[Meeting](https://m.test/)';
+    const apartBy = applied(two.doc, two.next(`x ${spaced} ${spaced} y\n`));
+    expect(apartBy.edits.map(({ from, to }) => [from, to])).toEqual([[10, 10]]);
+    expect(apartBy.mapping.map(12)).toBe(13);
+  });
+
+  it('looks for links side by side in about the time a change without them takes (#1066)', async () => {
+    const t = await transformer();
+    const links = '[a](https://b.test/) '.repeat(1_600);
+    const timed = (pair: string) => {
+      const [doc, read] = [t.parse(`${links}${pair}End.\n`), t.parse(`${links}${pair}End!\n`)];
+      const started = performance.now();
+      expect(replacement(doc, read)).toHaveLength(1);
+      return performance.now() - started;
+    };
+    const plain = timed('');
+    // Numbered from before and after both, a step a link each time, it took twice as long.
+    expect(timed('[x](https://x.test/)[x](https://x.test/) ')).toBeLessThan(plain * 1.5 + 50);
+  });
+
+  it('takes in three links side by side where it has one, over just those links (#1066)', async () => {
+    const { doc: page, next } = await reading('Start [ABC](https://a.test/) end.\n');
+    const link = page.nodeAt(7)?.marks ?? [];
+    const doc = new Transform(page).insert(10, page.type.schema.text('ABCABC', link)).doc;
+    expect(doc.textContent).toBe('Start ABCABCABC end.');
+    const three = '[ABC](https://a.test/)'.repeat(3);
+    const read = next(`Start ${three} end.\n`);
+    const { doc: shown, edits } = applied(doc, read);
+    const ids = new Set<unknown>();
+    shown.descendants((node) => {
+      for (const mark of node.marks) if (mark.type.name === 'link') ids.add(mark.attrs['id']);
+    });
+    expect(ids.size).toBe(3);
+    // Over the links, not the paragraph: a cursor in `Start` stays.
+    expect(edits).toHaveLength(1);
+    expect(edits[0]?.from).toBe(7);
+    expect(edits[0]?.to).toBe(16);
+    // Nor another link beside them, of another address.
+    const beside = await reading('Start [Meeting](https://m.test/)[ABC](https://a.test/) end.\n');
+    const its = beside.doc.nodeAt(14)?.marks ?? [];
+    const typed = new Transform(beside.doc).insert(17, page.type.schema.text('ABCABC', its)).doc;
+    expect(typed.textContent).toBe('Start MeetingABCABCABC end.');
+    const after = applied(typed, beside.next(`Start [Meeting](https://m.test/)${three} end.\n`));
+    expect(after.edits.map(({ from, to }) => [from, to])).toEqual([[14, 23]]);
+    // Nor one in the same run whose ends both have, here bold, so a cursor in it stays.
+    const bold = await reading('x [**Meeting**](https://m.test/)[Meeting](https://m.test/) y\n');
+    const second = bold.doc.nodeAt(10)?.marks ?? [];
+    const longer = new Transform(bold.doc).insert(17, page.type.schema.text('Meeting', second)).doc;
+    const plain = '[Meeting](https://m.test/)';
+    const read2 = bold.next(`x [**Meeting**](https://m.test/)${plain}${plain} y\n`);
+    const kept = applied(longer, read2);
+    expect(kept.edits.map(({ from, to }) => [from, to])).toEqual([[10, 24]]);
+    expect(kept.mapping.map(5)).toBe(5);
+    // And with a space put in where they meet.
+    const spaced = bold.next(`x [**Meeting**](https://m.test/) ${plain}${plain} y\n`);
+    expect(applied(longer, spaced).mapping.map(5)).toBe(5);
+  });
+
+  it('finds the links where each meeting differs without walking one long link again for each (#1066)', async () => {
+    const { doc: page, next } = await reading('[AB](https://a.test/) end.\n');
+    const link = page.nodeAt(1)?.marks ?? [];
+    const bold = page.type.schema.marks['strong']?.create();
+    const strong = bold ? bold.addToSet(link) : link;
+    // One link typed on to a thousand of bold `A` and plain `B`.
+    const tr = new Transform(page);
+    for (let i = 0; i < 999; i++)
+      tr.insert(3 + i * 2, [page.type.schema.text('A', strong), page.type.schema.text('B', link)]);
+    const read = next(`${'[**A**B](https://a.test/)'.repeat(1_000)} end.\n`);
+    const started = performance.now();
+    const edits = replacement(tr.doc, read) ?? [];
+    // Walked from each, it took about five seconds.
+    expect(performance.now() - started).toBeLessThan(1_500);
+    expect(edits).toHaveLength(1);
+  });
+
+  it('leaves the edits as they are where links side by side would make more than it maps through (#1066)', async () => {
+    const { doc: page, next } = await reading(`${'[M](https://m.test/) '.repeat(2_000)}\n`);
+    // Each link typed on, from `M` to `MM`, and read as two from outside.
+    const tr = new Transform(page);
+    page.descendants((node, pos) => {
+      if (node.isText && node.text === 'M')
+        tr.insert(tr.mapping.map(pos + 1), page.type.schema.text('M', node.marks));
+    });
+    const read = next(`${'[M](https://m.test/)[M](https://m.test/) '.repeat(2_000)}\n`);
+    // Each its own, 2,000 of them, took a third of a second to put in.
+    expect(replacement(tr.doc, read) ?? []).toHaveLength(0);
+    // Nor, joined into one, does it lose the line break a block it reaches ends with.
+    const paragraphs = Array.from({ length: 1_000 }, (_, i) => `Old ${i}`).join('\n\n');
+    const held = await reading(`[M](https://m.test/)\n\nKeep\n\n${paragraphs}\n`, [1]);
+    const typed = new Transform(held.doc).insert(
+      2,
+      page.type.schema.text('M', held.doc.nodeAt(1)?.marks ?? []),
+    ).doc;
+    const now = held.next(
+      `[M](https://m.test/)[M](https://m.test/)\n\nKeep\n\n${paragraphs.replace(/Old/g, 'New')}\n`,
+    );
+    const shown = applied(typed, now).doc;
+    expect(shown.child(1).lastChild?.type.name).toBe('hardbreak');
   });
 
   it('splits changes in many paragraphs only as far as its budget goes (#1056)', async () => {
