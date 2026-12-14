@@ -394,15 +394,12 @@ type BaseMark = z.output<typeof BaseMarkJson>;
  * Beside a page's entries made from a live session's document: the bases
  * (`live`) kept for the page that may count another's text as the
  * person's, as Yjs held that text back from them (#1100), newest last
- * (#1199). A later join never merges from such a base on its own. Kept by
+ * (#1199), each a few bytes, and only from a keep whose base was so. A later join never merges from such a base on its own. Kept by
  * base, not by entry, as an entry withdrawn can be made again from a view
  * that holds its base, and outliving a write that fails, so the entry's
  * own base is never left unmarked.
  */
 const InDoubtJson = z.strictObject({ bases: z.array(BaseMarkJson) });
-
-// The most bases kept in doubt for a page: far more than one session's keeps change base.
-const DOUBT_MARKS = 32;
 
 // The bases a record opened to marks, or null if it doesn't parse, as damaged.
 const doubtBases = (opened: Uint8Array): BaseMark[] | null => {
@@ -897,14 +894,7 @@ export class OfflineQueue {
     const bases =
       read === 'damaged' ? (before?.live ? [markOf(before.live)] : []) : (read?.bases ?? []);
     if (bases.some((kept) => sameMark(kept, mark))) return;
-    // Past the limit, the oldest go, never the base the entry holds now.
-    const held = before?.live ? markOf(before.live) : null;
-    const others = [...bases, mark].filter((kept) => !held || !sameMark(kept, held));
-    const keepsHeld = held !== null && bases.some((kept) => sameMark(kept, held));
-    const kept = keepsHeld
-      ? [held, ...others.slice(-(DOUBT_MARKS - 1))]
-      : others.slice(-DOUBT_MARKS);
-    await this.#writeDoubt(entry.id, { bases: kept });
+    await this.#writeDoubt(entry.id, { bases: [...bases, mark] });
   }
 
   // Once `entry` is written with a base not in doubt (`false`): that base's

@@ -962,7 +962,21 @@ describe('typing from a live session kept here', () => {
     kept.store.queue.write = write;
   });
 
-  it('keeps the entry’s own base marked past the most it keeps, through writes that fail (#1199)', async () => {
+  it('marks a base that comes in doubt at the same join and seqs as when it was kept certain (#1199)', async () => {
+    const { writer, queue } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const drafts = writer.draft(page, { seen: null });
+    const live = liveOf({ payload });
+    // A peer types beside the person's unsent text: the same base comes in doubt.
+    const doubts: boolean[] = [];
+    for (const liveInDoubt of [false, true, true]) {
+      await drafts.keep({ basedOn, region: null, payload, live, liveInDoubt });
+      doubts.push(await queue.inDoubt((await queue.entryNow(page.pageId))!));
+    }
+    expect(doubts).toEqual([false, true, true]);
+  });
+
+  it('keeps the entry’s own base marked through many writes that fail (#1199)', async () => {
     const { writer, queue, kept } = await writerOn('offline');
     const { page, basedOn, payload } = pageOnServer();
     const drafts = writer.draft(page, { seen: null });
