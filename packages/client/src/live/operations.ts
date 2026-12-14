@@ -388,6 +388,8 @@ export function participantPorts(
         payload,
         linkChoices,
         renames: false,
+        // Its refusal says the size without `wikistow.live` exactly (#1096).
+        sizeOnceLinked: true,
         ...(read && { read }),
       };
       for (let tries = 0; ; tries++) {

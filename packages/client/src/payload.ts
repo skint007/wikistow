@@ -1,4 +1,4 @@
-import { pageRoutes } from '@wikistow/contracts';
+import { LIVE_NAMESPACE, pageRoutes } from '@wikistow/contracts';
 import { z } from 'zod';
 import { Base64, FORMAT_INTEGERS, Hash32, utf8 } from './encoding.ts';
 import { CryptoError } from './errors.ts';
@@ -102,8 +102,14 @@ export class PageTooLarge extends Error {
   readonly bytes: number;
   /** The most a version may hold of it. */
   readonly limit: number;
+  /**
+   * Its UTF-8 bytes without `wikistow.live`, a live session's state, which
+   * a session starting again makes small (section 5.10, **Saving**): as
+   * `bytes` when it has none, or for the Markdown.
+   */
+  readonly withoutLive: number;
 
-  constructor(part: 'markdown' | 'payload', bytes: number, limit: number) {
+  constructor(part: 'markdown' | 'payload', bytes: number, limit: number, withoutLive = bytes) {
     const what =
       part === 'markdown'
         ? 'This page’s Markdown'
@@ -113,6 +119,7 @@ export class PageTooLarge extends Error {
     this.part = part;
     this.bytes = bytes;
     this.limit = limit;
+    this.withoutLive = withoutLive;
   }
 }
 
@@ -139,13 +146,22 @@ export function byteSize(bytes: number): string {
  * Refuse `payload` with `PageTooLarge` if one version can't hold it. Given
  * only its Markdown, as before the rest is worked out, it checks that much.
  */
-export function checkPayloadSize(payload: Pick<PagePayload, 'markdown'>): void {
+export function checkPayloadSize(
+  payload: Pick<PagePayload, 'markdown'> & Partial<Pick<PagePayload, 'extensions'>>,
+): void {
   const { MAX_MARKDOWN_BYTES, MAX_PAYLOAD_BYTES } = pageRoutes;
   const markdown = utf8(payload.markdown).length;
   if (markdown > MAX_MARKDOWN_BYTES)
     throw new PageTooLarge('markdown', markdown, MAX_MARKDOWN_BYTES);
   const whole = utf8(JSON.stringify(payload)).length;
-  if (whole > MAX_PAYLOAD_BYTES) throw new PageTooLarge('payload', whole, MAX_PAYLOAD_BYTES);
+  if (whole <= MAX_PAYLOAD_BYTES) return;
+  const extensions = payload.extensions;
+  if (!extensions || !Object.hasOwn(extensions, LIVE_NAMESPACE)) {
+    throw new PageTooLarge('payload', whole, MAX_PAYLOAD_BYTES);
+  }
+  const { [LIVE_NAMESPACE]: _live, ...others } = extensions;
+  const bare = utf8(JSON.stringify({ ...payload, extensions: others })).length;
+  throw new PageTooLarge('payload', whole, MAX_PAYLOAD_BYTES, bare);
 }
 
 export type PayloadChanges = Partial<
