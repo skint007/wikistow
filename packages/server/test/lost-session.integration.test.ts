@@ -198,11 +198,15 @@ describe('a cursor whose session the database ends while its callback runs', () 
     return { sql, cursor, resume: () => resume.resolve(sql.CLOSE) };
   }
 
+  // Ending a session idle in a suspended portal closes its socket here, and
+  // resets it in CI's Postgres container. Either way the cursor fails.
+  const lost = { code: expect.stringMatching(/^(CONNECTION_CLOSED|ECONNRESET)$/) };
+
   it('fails, and its callback returning with nothing under way does nothing', async () => {
     const { sql, cursor, resume } = await endedCursor();
     resume();
 
-    expect(await cursor).toMatchObject({ code: 'CONNECTION_CLOSED' });
+    expect(await cursor).toMatchObject(lost);
     expect(await sql`select 1 as one`).toEqual([{ one: 1 }]);
   });
 
@@ -226,7 +230,7 @@ describe('a cursor whose session the database ends while its callback runs', () 
       .toHaveLength(1);
 
     resume();
-    expect(await cursor).toMatchObject({ code: 'CONNECTION_CLOSED' });
+    expect(await cursor).toMatchObject(lost);
     // Once the callback's continuation has run. Unpatched, it wrote a Close
     // behind `next`, and its reply settled whichever statement came next.
     await new Promise((resolve) => setImmediate(resolve));
