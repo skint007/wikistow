@@ -845,7 +845,8 @@
       "properties": "Die Adresse oder die Tags dieses Clips können nicht als seine Eigenschaften geschrieben werden.",
       "changed": "Seine Seite hat sich geändert, seit WikiStow sie erstellt hat, daher wurde der Screenshot nicht hinzugefügt. Prüfe, ob sie ihn zeigt.",
       "offline": "WikiStow konnte seine Seite offline nicht sehen, daher wurde der Screenshot nicht hinzugefügt. Seine Seite behält deine Notiz und den Link.",
-      "moved": "Seine Seite wurde in eine Freigabe oder aus einer Freigabe verschoben, seit WikiStow sie erstellt hat, daher wurde der Screenshot nicht hinzugefügt. Seine Seite behält deine Notiz und den Link."
+      "moved": "Seine Seite wurde in eine Freigabe oder aus einer Freigabe verschoben, seit WikiStow sie erstellt hat, daher wurde der Screenshot nicht hinzugefügt. Seine Seite behält deine Notiz und den Link.",
+      "shotUnsure": "Dein WikiStow-Server hat nicht geantwortet, daher weiß WikiStow nicht, ob der Screenshot hinzugefügt wurde. Prüfe seine Seite, bevor du es noch einmal clippst."
     },
     "receiver": {
       "failed": "WikiStow konnte den Clip nicht speichern.",

@@ -3,13 +3,22 @@
 // searched by what they type, at most 50, with the five clips went to last.
 // Pure, so it is table-tested.
 import type { ClipFolder } from '@wikistow/contracts';
-import type { FolderId, SpaceId } from '@wikistow/client';
+import { regionInTree, type FolderId, type Region, type SpaceId } from '@wikistow/client';
 import { i18n } from '../i18n';
 import { copyDestinations } from '../page/move-model';
 import { nameOf, type Tree } from '../sharing/names';
 
-/** A folder, or the top of a space (`folderId` null), with its names from the space's. */
-export type ClipPlace = { spaceId: SpaceId; folderId: FolderId | null; path: string[] };
+/**
+ * A folder, or the top of a space (`folderId` null), with its names from
+ * the space's, and the region it is in as its tree says (`regionInTree`),
+ * when the tree was read.
+ */
+export type ClipPlace = {
+  spaceId: SpaceId;
+  folderId: FolderId | null;
+  path: string[];
+  region?: Region;
+};
 
 /** A place as the extension sees it, its path one line. */
 export const clipFolder = (place: ClipPlace): ClipFolder => ({
@@ -43,11 +52,27 @@ export function clipPlaces(trees: readonly { spaceId: SpaceId; tree: Tree }[]): 
         name: nameOf(f.metadata),
       })),
     });
-    return places.map(({ parentId, path }) => ({
-      spaceId,
-      folderId: parentId,
-      path: space === null ? path : [space, ...path],
-    }));
+    const parents = new Map<string, string | null>(tree.folders.map((f) => [f.id, f.parentId]));
+    const regionOf = (folderId: FolderId | null): Region | undefined => {
+      try {
+        return regionInTree({
+          subject: folderId === null ? { kind: 'space' } : { kind: 'node', nodeId: folderId },
+          parentOf: (id) => parents.get(id),
+          shares: tree.shares,
+        });
+      } catch {
+        return undefined;
+      }
+    };
+    return places.map(({ parentId, path }) => {
+      const region = regionOf(parentId);
+      return {
+        spaceId,
+        folderId: parentId,
+        path: space === null ? path : [space, ...path],
+        ...(region && { region }),
+      };
+    });
   });
 }
 

@@ -845,7 +845,8 @@
       "properties": "Adressen eller taggene til dette klippet kan ikke skrives som egenskaper.",
       "changed": "Siden ble endret etter at WikiStow laget den, så skjermbildet ble ikke lagt til. Sjekk om den viser det.",
       "offline": "WikiStow kunne ikke se siden uten nett, så skjermbildet ble ikke lagt til. Siden beholder notatet og lenken din.",
-      "moved": "Siden ble flyttet inn i eller ut av en deling etter at WikiStow laget den, så skjermbildet ble ikke lagt til. Siden beholder notatet og lenken din."
+      "moved": "Siden ble flyttet inn i eller ut av en deling etter at WikiStow laget den, så skjermbildet ble ikke lagt til. Siden beholder notatet og lenken din.",
+      "shotUnsure": "WikiStow-serveren din svarte ikke, så WikiStow vet ikke om skjermbildet ble lagt til. Sjekk siden før du klipper det på nytt."
     },
     "receiver": {
       "failed": "WikiStow kunne ikke lagre klippet.",

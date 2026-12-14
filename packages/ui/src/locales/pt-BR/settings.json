@@ -862,7 +862,8 @@
       "properties": "O endereço ou as tags deste recorte não podem ser gravados como propriedades dele.",
       "changed": "A página dele mudou desde que o WikiStow a criou, então a captura de tela não foi adicionada. Confira se ela a mostra.",
       "offline": "O WikiStow não conseguiu ver a página dele offline, então a captura de tela não foi adicionada. A página dele mantém sua nota e o link.",
-      "moved": "A página dele foi movida para dentro ou para fora de um compartilhamento desde que o WikiStow a criou, então a captura de tela não foi adicionada. A página dele mantém sua nota e o link."
+      "moved": "A página dele foi movida para dentro ou para fora de um compartilhamento desde que o WikiStow a criou, então a captura de tela não foi adicionada. A página dele mantém sua nota e o link.",
+      "shotUnsure": "Seu servidor do WikiStow não respondeu, então o WikiStow não sabe se a captura de tela foi adicionada. Confira a página dele antes de recortá-lo de novo."
     },
     "receiver": {
       "failed": "O WikiStow não conseguiu salvar o recorte.",

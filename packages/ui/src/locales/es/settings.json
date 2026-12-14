@@ -862,7 +862,8 @@
       "properties": "La dirección o las etiquetas de este recorte no se pueden escribir como sus propiedades.",
       "changed": "Su página cambió desde que WikiStow la creó, así que no se añadió la captura de pantalla. Comprueba si la muestra.",
       "offline": "WikiStow no pudo ver su página sin conexión, así que no se añadió la captura de pantalla. Su página conserva tu nota y el enlace.",
-      "moved": "Su página se movió a un recurso compartido o fuera de él desde que WikiStow la creó, así que no se añadió la captura de pantalla. Su página conserva tu nota y el enlace."
+      "moved": "Su página se movió a un recurso compartido o fuera de él desde que WikiStow la creó, así que no se añadió la captura de pantalla. Su página conserva tu nota y el enlace.",
+      "shotUnsure": "Tu servidor de WikiStow no respondió, así que WikiStow no sabe si se añadió la captura de pantalla. Revisa su página antes de recortarlo de nuevo."
     },
     "receiver": {
       "failed": "WikiStow no pudo guardar el recorte.",

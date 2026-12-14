@@ -10,6 +10,7 @@ import {
   FolderId,
   PageId,
   RevisionId,
+  ShareId,
   SpaceId,
   type ClipFolders,
   type ClipImage,
@@ -129,6 +130,12 @@ const Made = z.strictObject({
   making: z.boolean().optional(),
   revisionId: RevisionId.optional(),
   partial: z.boolean().optional(),
+  region: z
+    .discriminatedUnion('kind', [
+      z.strictObject({ kind: z.literal('owner') }),
+      z.strictObject({ kind: z.literal('share'), spaceId: SpaceId, shareId: ShareId }),
+    ])
+    .optional(),
 });
 export const PageState = z.strictObject({
   vault: z.enum(['locked', 'unlocked']),

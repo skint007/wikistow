@@ -66,10 +66,11 @@ export type SaveClipDeps = {
   made?: (page: ClipMade) => Promise<void>;
   /**
    * A page's draft on the server now, its head, what it holds, and the
-   * region it was sealed in: so a screenshot added to its page made partly
-   * writes over nothing the person changed since, and goes nowhere the page
-   * moved to (`finishPartly`), and a page the clip made on this device,
-   * sent since, is still its first draft as the clip wrote it (`saveOwn`).
+   * region it opens in now, as a move or a share wraps every version again:
+   * so a screenshot added to its page made partly writes over nothing the
+   * person changed since, and goes nowhere the page moved to
+   * (`finishPartly`), and a page the clip made on this device, sent since,
+   * is still its first draft as the clip wrote it (`saveOwn`).
    * Throws as the server answers: `404` for one in the trash. Without it, a
    * resumed page's first draft is taken as it stands, and a sent one isn't
    * saved on.
@@ -79,16 +80,6 @@ export type SaveClipDeps = {
     payload: PagePayload;
     region: Region;
   }>;
-  /**
-   * The region a version of a page's draft was sealed in, which never
-   * changes once saved: for a page made partly whose draft on the server
-   * isn't its first any more, where it was when the clip made it. Throws as
-   * `current` does. Without it, such a page gets no screenshot.
-   */
-  regionOf?: (
-    page: { spaceId: SpaceId; pageId: PageId },
-    revisionId: RevisionId,
-  ) => Promise<Region>;
   /**
    * Whether a page is out of its space's tree for a trash waiting on this
    * device, its own or a folder's above it (`hiddenByTrash`).
@@ -184,10 +175,14 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
     revisionId: making?.revisionId ?? newId(RevisionId),
     sent: making !== null,
   };
+  // The region its folder is in as it's made, which a screenshot added
+  // after a lock goes only into (#1095).
+  const inRegion = place.region ? { region: place.region } : {};
   if (!making) {
     const { pageId, revisionId } = ids;
     const path = savedTo(place.path);
-    await deps.made?.({ spaceId, pageId, revisionId, path, making: true }).catch(() => {});
+    const making = { spaceId, pageId, revisionId, path, making: true, ...inRegion };
+    await deps.made?.(making).catch(() => {});
   }
   let made: { pageId: PageId; revisionId: RevisionId; version: number | null };
   try {
@@ -202,9 +197,9 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
     // Made before the reload, its text in: done, or, without its
     // screenshot, made only partly.
     if (making && error instanceof ApiError && error.code === 'duplicate') {
-      const { spaceId: was, pageId, revisionId, path } = making;
+      const { spaceId: was, pageId, revisionId, path, region } = making;
       const found = { spaceId: was, pageId, path };
-      const partly = { ...found, revisionId, partial: true };
+      const partly = { ...found, revisionId, partial: true, ...(region && { region }) };
       return saveClip({ ...clip, made: shot ? partly : found }, deps);
     }
     if (error instanceof PageTooLarge) return failed('too-large', TOO_LONG());
@@ -225,7 +220,7 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
 
   if (shot) {
     // A screenshot's names its first draft, which a reload adds the screenshot on top of.
-    const partly = { ...madeAs, revisionId: made.revisionId, partial: true };
+    const partly = { ...madeAs, revisionId: made.revisionId, partial: true, ...inRegion };
     await deps.made?.(partly).catch(() => {});
     return { ...(await addShot(own, madeAs.path, shot, title, text, deps)), place };
   }
@@ -555,7 +550,7 @@ async function finishPartly(
   const drafts = deps.writer.draft(page, { seen: null });
   /**
    * The page as it stands: what it holds, the version it's on, and, on the
-   * server, the region that version was sealed in, which the save stays in.
+   * server, the region the save stays in.
    */
   type Stands = { head: RevisionId; payload: PagePayload; region?: Region };
   /**
@@ -566,6 +561,8 @@ async function finishPartly(
    */
   const standing = async (): Promise<{ stands: Stands | null } | Saved | 'gone'> => {
     let stands: Stands | null = null;
+    /** Why the screenshot can't go in, unless the page has it already. */
+    let refused: Saved | null = null;
     try {
       // In the trash here, or in a folder there, which the server hasn't
       // heard yet: as one gone, so the clip's folder is looked for again.
@@ -577,46 +574,37 @@ async function finishPartly(
         if (entry.failure || !head) return failed('failed', SHOT_FAILED_KEPT());
         // Saved into since it was read, as by another window.
         if (entry.version !== drafts.seen()) return failed('failed', CHANGED());
+        stands = { head, payload: entry.payload };
         // A change for a page the server has, or may have, as one being
         // sent: the queue seals it in the region the page is in when it
         // goes, so it would follow a move made meanwhile on another device,
         // which nothing here can see (#1095). Only a page made on this
         // device and not sent yet, which nobody else can move, takes it.
         if (entry.newPage === null || entry.sending !== null) {
-          return failed('failed', SHOT_FAILED_KEPT());
+          refused = failed('failed', SHOT_FAILED_KEPT());
         }
-        stands = { head, payload: entry.payload };
       }
     } catch {
       return failed('failed', SHOT_FAILED_KEPT());
     }
     if (!stands && deps.current) {
-      // Offline, what the server has can't be seen, and its first draft
-      // may be the person's changes, sent from here: nothing is guessed.
-      const unread = (error: unknown) =>
-        failed('failed', noAnswer(error) ? OFFLINE() : SHOT_FAILED_KEPT());
-      let now: Required<Stands>;
       try {
-        now = await deps.current(page);
+        stands = await deps.current(page);
       } catch (error) {
-        return isGone(error) ? 'gone' : unread(error);
+        if (isGone(error)) return 'gone';
+        // Offline, what the server has can't be seen, and its first draft
+        // may be the person's changes, sent from here: nothing is guessed.
+        return failed('failed', noAnswer(error) ? OFFLINE() : SHOT_FAILED_KEPT());
       }
       // Moved into or out of a share since the clip made it, as by another
-      // device during a lock (a move writes no draft): its screenshot would
-      // go to people the page didn't have (#1095). Where it was is the
-      // region its first draft was sealed in, which never changes.
-      const first = made.revisionId;
-      let was: Region;
-      try {
-        if (first === undefined || first === now.head) was = now.region;
-        else if (deps.regionOf) was = await deps.regionOf(page, first);
-        else return failed('failed', SHOT_FAILED_KEPT());
-      } catch (error) {
-        // Its first draft unreadable isn't the page gone.
-        return unread(error);
-      }
-      if (!sameRegion(was, now.region)) return failed('failed', MOVED());
-      stands = now;
+      // device during a lock: a move writes no draft, and wraps every
+      // version again, so the page opens in the region it is in now, which
+      // must be the one its folder was in as the clip made it (#1095).
+      // Where that isn't known, nothing says the screenshot belongs there.
+      const was = made.region;
+      if (!was) refused = failed('failed', SHOT_FAILED_KEPT());
+      else if (!sameRegion(was, stands.region ?? was)) refused = failed('failed', MOVED());
+      else stands = { ...stands, region: was };
     }
     if (stands) {
       const { payload } = stands;
@@ -635,7 +623,7 @@ async function finishPartly(
       if (payload.title !== title || body !== bodyOf(text.first))
         return failed('failed', CHANGED());
     }
-    return { stands };
+    return refused ?? { stands };
   };
   // Looked at first, so a page done or changed gets no file it won't show.
   const before = await standing();
@@ -677,9 +665,9 @@ async function finishPartly(
         attachments: [...stands.payload.attachments, ref],
       }
     : { ...newPayload({ title, markdown: shown }), attachments: [ref] };
-  // On the server, only in the region it was read in (`onlyThere`), which
-  // the server checks with the save, so a move made since is refused, and
-  // never kept on this device to go later, unchecked (#1095).
+  // On the server, only in the region the clip made it in (`onlyThere`),
+  // which the server checks with the save, so a move made since is
+  // refused, and never kept on this device to go later, unchecked (#1095).
   const there = stands?.region && { basedOnRegion: stands.region, onlyThere: true };
   try {
     // On the page as read, never moved onto a change that landed meanwhile (#1059).
@@ -691,7 +679,16 @@ async function finishPartly(
       return unlisted(failed('failed', CHANGED()));
     if ((error instanceof ApiError || error instanceof CryptoError) && code === 'region-mismatch')
       return unlisted(failed('failed', MOVED()));
-    if (noAnswer(error)) return unlisted(failed('failed', OFFLINE()));
+    // Unanswered, it may have landed all the same: read again, the
+    // server's draft says whether, else the person is told to look.
+    if (noAnswer(error)) {
+      const after = await deps.current?.(page).catch(() => null);
+      if (after?.payload.attachments.some((a) => a.id === ref.id)) {
+        await deps.made?.({ spaceId, pageId, path }).catch(() => {});
+        return done;
+      }
+      return unlisted(failed('failed', i18n.t('clip.saved.shotUnsure')));
+    }
     return unlisted(failed('failed', SHOT_FAILED_KEPT()));
   }
   await deps.made?.({ spaceId, pageId, path }).catch(() => {});
