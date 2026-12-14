@@ -1,8 +1,9 @@
 import { QueryClient } from '@tanstack/react-query';
 import { accountRoutes } from '@wikistow/contracts';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
-import { meQuery } from '../src/api.ts';
+import { api, meQuery } from '../src/api.ts';
 import { authClient } from '../src/auth/client.ts';
+import { inSessionTurn, sessionTurn } from '../src/auth/session-turn.ts';
 import { forgetKept, keptMe } from '../src/data/kept-store.ts';
 
 // The browser's requests that may change its session cookie take turns
@@ -170,6 +171,37 @@ it('waits for another tab’s turn, which takes the same Web Lock', async () => 
   await holding;
   await out;
   expect(sent.map(({ path }) => path)).toEqual(['/api/auth/sign-out']);
+});
+
+it('reads who is signed in in its turn from any caller, as after replacing keys', async () => {
+  const landing = held();
+  const { sent } = server({ '/api/auth/change-password': landing.promise });
+  const changing = changePassword();
+  await expect.poll(() => sent.length).toBe(1);
+  const read = api.call(accountRoutes.me);
+  await waitingForTurn();
+  expect(sent).toHaveLength(1);
+  landing.release();
+  await changing;
+  await read;
+  expect(sent[1]).toEqual({ path: accountRoutes.me.path, session: 'new' });
+});
+
+it('gives the turn up when a request in it gets no answer', async () => {
+  let given: unknown = null;
+  const stalled: typeof fetch = (_input, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        given = new Headers(init.headers).get('x-wikistow-wait');
+        reject(init.signal?.reason);
+      });
+    });
+  const stalling = inSessionTurn(stalled, 20)('/api/auth/sign-out', { method: 'POST' });
+  const next = sessionTurn(async () => 'next');
+  await expect(stalling).rejects.toThrow();
+  expect(await next).toBe('next');
+  // The desktop app is told how long the page waits.
+  expect(given).toBe('20');
 });
 
 it('is signed out at once by a refusal', async () => {

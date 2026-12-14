@@ -280,6 +280,28 @@ it('writes nothing of a queue turn asked for before another tab signed out (#116
   expect(await keptHere()).toBe(false);
 });
 
+it('writes nothing of a turn asked for before a sign-out this tab heard of, with no database open (#1169)', async () => {
+  const { store } = await keptStore();
+  // Nothing open here, so only the sign-out heard says what's kept went.
+  const heard = gate();
+  const stop = onSignedOutElsewhere(heard.open);
+  const otherTab = gate();
+  const taken = gate();
+  const holding = navigator.locks.request('wikistow-kept-queue', async () => {
+    taken.open();
+    await otherTab.opened;
+  });
+  await taken.opened;
+  const turn = store.queueExclusive(() => store.queue.write('e-heard', new Uint8Array([5])));
+  await signedOutInAnotherTab();
+  await heard.opened;
+  otherTab.open();
+  await holding;
+  stop();
+  await expect(turn).rejects.toThrow('deleted at a sign-out');
+  expect(await keptHere()).toBe(false);
+});
+
 it('takes queue turns again after a sign-out', async () => {
   const { store } = await keptStore();
   await store.queue.list();

@@ -1,4 +1,5 @@
 import { inTurn } from '@wikistow/client';
+import { ANSWER_WAIT_HEADER } from '@wikistow/contracts';
 
 /**
  * The session turn: the browser's requests that may change its session
@@ -36,13 +37,29 @@ export function sessionTurn<T>(work: () => Promise<T>, signal?: AbortSignal): Pr
 }
 
 /**
- * `send`, for Better Auth's client: each request but a read in the session
- * turn, until its answer's headers, and with them its cookies, have come.
+ * How long one of Better Auth's requests holds the turn waiting for its
+ * answer's headers before it is given up, so one that stalls doesn't keep
+ * every tab from signing out or reading who is signed in.
  */
-export function inSessionTurn(send: typeof fetch): typeof fetch {
+export const AUTH_TURN_MS = 30_000;
+
+/**
+ * `send`, for Better Auth's client: each request but a read in the session
+ * turn, until its answer's headers, and with them its cookies, have come,
+ * or for `AUTH_TURN_MS` at most. The desktop app sends the request on
+ * itself and isn't told when a page gives one up, so the wait goes with it
+ * (`ANSWER_WAIT_HEADER`), as the API's reads say theirs.
+ */
+export function inSessionTurn(send: typeof fetch, waitMs = AUTH_TURN_MS): typeof fetch {
   return (input, init) => {
     const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
     if (method.toUpperCase() === 'GET') return send(input, init);
-    return sessionTurn(() => send(input, init));
+    return sessionTurn(() => {
+      const headers = new Headers(init?.headers);
+      headers.set(ANSWER_WAIT_HEADER, `${waitMs}`);
+      const late = AbortSignal.timeout(waitMs);
+      const signal = init?.signal ? AbortSignal.any([init.signal, late]) : late;
+      return send(input, { ...init, headers, signal });
+    });
   };
 }

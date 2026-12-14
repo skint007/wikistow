@@ -320,7 +320,11 @@ export function leaseTurn(name: string, { leaseMs = LEASE_MS, renewMs = RENEW_MS
         }
         await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
       }
+      // A lease in a database deleted since, as at a sign-out, is gone with
+      // it: renewing or giving it back would only make the database afresh.
+      const at = deletes;
       const renewing = setInterval(() => {
+        if (deletes !== at) return clearInterval(renewing);
         claimLease(key, token, 'renew only')
           .then(({ claimed }) => {
             // Lost, as after a stall past it: its writes fail from now on.
@@ -334,7 +338,7 @@ export function leaseTurn(name: string, { leaseMs = LEASE_MS, renewMs = RENEW_MS
       } finally {
         holding = null;
         clearInterval(renewing);
-        await releaseLease(key, token).catch(() => {});
+        if (deletes === at) await releaseLease(key, token).catch(() => {});
       }
     });
   return Object.assign(turn, { holding: () => holding });

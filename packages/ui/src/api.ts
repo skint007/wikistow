@@ -72,6 +72,21 @@ async function withDeadline(
   told: Pick<Wait, 'gone' | 'answered' | 'progressed'> = {},
 ): Promise<Response> {
   const path = new URL(url, 'http://app').pathname;
+  // Reading who is signed in renews the session, so it goes in the session
+  // turn (`session-turn.ts`), whichever client sends it, until its headers
+  // and cookie have come (#1182).
+  if (path === accountRoutes.me.path && (init.method ?? 'GET') === 'GET') {
+    return sessionTurn(() => sendWithin(path, url, init, told), init.signal ?? undefined);
+  }
+  return sendWithin(path, url, init, told);
+}
+
+function sendWithin(
+  path: string,
+  url: string,
+  init: RequestInit,
+  told: Pick<Wait, 'gone' | 'answered' | 'progressed'>,
+): Promise<Response> {
   const reading = reads(path, init);
   const ms = !reading
     ? null
@@ -200,18 +215,18 @@ export function serverTrouble(error: unknown): ServerTrouble | null {
  * out, suspended, or email unverified). With no answer from the server, the
  * answer this device kept, so the app goes on offline (ADR 0009, decision
  * 5). Any other failure, or no answer and none kept, throws, which `/_app`
- * shows as `SessionError`. Read in the session turn (`session-turn.ts`), as
- * it renews the session: so it goes with the newest cookie, never the one a
+ * shows as `SessionError`. Read in the session turn (`withDeadline`), as it
+ * renews the session: so it goes with the newest cookie, never the one a
  * request replacing the session is ending (#1143, #1182).
  */
 export const meQuery = queryOptions({
   queryKey: ['me'],
-  queryFn: async ({ signal }): Promise<MeAnswer | null> => {
+  queryFn: async (): Promise<MeAnswer | null> => {
     // Before the read, so a sign-out while it's under way refuses its answer
     // (#929, #951).
     const keep = await meKeeper();
     try {
-      const me = await sessionTurn(() => api.call(accountRoutes.me), signal);
+      const me = await api.call(accountRoutes.me);
       await keep(me);
       return me;
     } catch (error) {
