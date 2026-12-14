@@ -1283,6 +1283,11 @@ describe('changes made offline', () => {
         },
       }),
     };
+    // What the draft sessions open on the page hear.
+    const heard: string[] = [];
+    queue.subscribe((event) => {
+      if (event.kind === 'landed') heard.push(event.revisionId);
+    });
     expect(await queue.send(discarding)).toBe('sent');
     const landed = await head();
     expect(landed).not.toBe(based);
@@ -1292,6 +1297,58 @@ describe('changes made offline', () => {
     expect(stopped?.failure).toEqual({ kind: 'conflict' });
     expect(stopped?.kind === 'page' && stopped.basedOn).toBe(based);
     expect(await head()).toBe(landed);
+    // Nor does a session open on theirs take what landed as its base (#1125).
+    expect(heard).toEqual([]);
+  });
+
+  it('leave a change made anew alone when a publish’s draft sent before the one discarded lands (#1131)', async () => {
+    const { ctx, person, queue, page, based, draft, payload } = await device();
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // As the publish's draft goes, the person discards what was typed after
+    // and writes anew on the same base. The draft lands all the same.
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    let once = false;
+    const discarding: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (!once && init?.method === 'POST' && new URL(url, 'http://app').pathname === path) {
+            once = true;
+            await queue.discard({ kind: 'page', id: page.pageId });
+            await queue.saveDraft({
+              page,
+              basedOn: based,
+              region: null,
+              payload: payload('anew'),
+              seen: null,
+            });
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(discarding)).toBe('sent');
+    expect(once).toBe(true);
+    expect((await draft()).markdown).toBe('ready');
+    // What was written anew stays on its own base, and meets the draft that
+    // landed as the conflict it is, never sent on top of it unseen.
+    const change = (await queue.entries()).find((entry) => entry.kind === 'page');
+    expect(change).toMatchObject({ basedOn: based, failure: { kind: 'conflict' } });
+    expect(change?.kind === 'page' && change.payload.markdown).toBe('anew');
   });
 
   it('land a recorded try whose base draft retention removed as itself, never as a conflict (#1060)', async () => {
