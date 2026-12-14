@@ -28,6 +28,7 @@ import { resealAttachment, sealAttachment } from '../revision.ts';
 import type { ReadWikilinks } from '../link-table.ts';
 import { moveNode, previewMove } from './moves.ts';
 import { arrange } from './order.ts';
+import { patient } from './patience.ts';
 import { positionsBetween } from '../positions.ts';
 import {
   attachmentTarget,
@@ -650,6 +651,8 @@ export class OfflineQueue {
   // on that same base, goes on top of what landed.
   readonly #landedOn = new Map<PageId, { base: RevisionId; landed: RevisionId; at: number }>();
   #closed = false;
+  // Aborted as the queue closes, which ends a wait for the rate limit.
+  readonly #closing = new AbortController();
   #last = 0;
   // While a send runs: whether a tab is in a page's live session.
   #held: ((pageId: PageId) => Promise<boolean>) | undefined;
@@ -678,6 +681,7 @@ export class OfflineQueue {
    */
   close(): void {
     this.#closed = true;
+    this.#closing.abort();
     this.#listeners.clear();
   }
 
@@ -1869,7 +1873,11 @@ export class OfflineQueue {
     let outcome: 'sent' | 'offline' = 'sent';
     const ran = await this.#store.sending(async () => {
       try {
-        outcome = await this.#sendAll(ctx, read, held);
+        // A queue of many changes, a draft's files and its publish's among
+        // them, may meet the server's rate limit: each request waits it
+        // out, as its `Retry-After` says, and sending goes on (#1068).
+        const waiting = patient(ctx, () => new QueueClosed(), this.#closing.signal);
+        outcome = await this.#sendAll(waiting, read, held);
       } catch (error) {
         // Locked partway: what it couldn't record waits as it was, for the
         // next session to send. A change that couldn't be read for now
