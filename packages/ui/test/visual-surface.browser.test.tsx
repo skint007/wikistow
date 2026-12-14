@@ -1536,6 +1536,20 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe(`We should call Anna and ${LINK} today.\n`);
       });
 
+      it('puts the files in place of the link selected, keeping the word another made of a copy before it (#1108)', async () => {
+        const m = await mount('Review [API](https://a.test/) docs.\n');
+        m.dom.focus();
+        select(m, 'API');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          const text = 'Review [API](https://a.test/)s and [API](https://a.test/) docs.\n';
+          expect(await m.handle.take?.(text)).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        // A link and the text after it are one word: `APIs` is theirs, no copy of `API`.
+        expect(m.handle.read()).toBe(`Review [API](https://a.test/)s and ${LINK} docs.\n`);
+      });
+
       it('puts the files and the cursor in one place once another replaced the selection and before it (#1056)', async () => {
         const m = await mount('Please send the Plan by Monday.\n');
         m.dom.focus();
@@ -1647,6 +1661,127 @@ describe('the visual surface', () => {
           expect(view.state.selection).toBeInstanceOf(TextSelection);
           await type('x');
           expect(m.handle.read()).toBe('Before\n\n---\n\n---\n\nxAfter\n');
+        });
+
+        it.each([
+          // Typed with no text on the page: a paragraph of its own, the rule kept.
+          ['no text yet', ['---\n'], 'x\n\n---\n'],
+          // Once there's text again, in it, as a cursor whose text went goes.
+          ['text again', ['---\n', '---\n\nAfter\n'], '---\n\nxAfter\n'],
+        ])(
+          'never selects a rule once the page has no text, with %s (#1116)',
+          async (_how, texts, now) => {
+            const m = await mount('Mine\n\n---\n');
+            m.dom.focus();
+            const view = viewOf(m.dom);
+            const end = at(m, 'Mine') + 4;
+            act(() =>
+              view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end))),
+            );
+            for (const text of texts) await take(m, text);
+            expect(view.state.selection).not.toBeInstanceOf(NodeSelection);
+            // Drawn as a line between blocks while there's no text to put it in.
+            const drawn = m.dom.querySelector('.ProseMirror-gapcursor');
+            expect(drawn !== null, 'gap cursor drawn').toBe(texts.length === 1);
+            await type('x');
+            expect(m.handle.read()).toBe(now);
+          },
+        );
+
+        /** `Mine\n\n---\n` with the cursor at the end of `Mine`, which another then takes out. */
+        const noText = async () => {
+          const m = await mount('Mine\n\n---\n');
+          m.dom.focus();
+          const view = viewOf(m.dom);
+          const end = at(m, 'Mine') + 4;
+          act(() =>
+            view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end))),
+          );
+          return { m, view };
+        };
+
+        it('puts text composed with no text on the page in a paragraph of its own (#1116)', async () => {
+          const { m, view } = await noText();
+          await take(m, '---\n');
+          // As an input method starts: the browser then composes into what's selected.
+          const composing = new InputEvent('beforeinput', {
+            inputType: 'insertCompositionText',
+            data: 'n',
+            bubbles: true,
+            cancelable: true,
+          });
+          act(() => void m.dom.dispatchEvent(composing));
+          const { selection, doc } = view.state;
+          expect(selection).toBeInstanceOf(TextSelection);
+          expect(selection.$from.parent.type.name).toBe('paragraph');
+          expect(doc.child(1).type.name).toBe('hr');
+        });
+
+        it('puts long text pasted between blocks in the text that comes back there, not over the rule (#1116)', async () => {
+          const { m } = await noText();
+          await take(m, '---\n');
+          const long = 'x'.repeat(1_100);
+          paste(m, { 'text/plain': long });
+          // Text brought in a quote's turn, the paste still checked.
+          await take(m, '> ---\n\nAfter\n');
+          await expect.poll(() => m.handle.read()).toBe(`> ---\n\n${long}After\n`);
+        });
+
+        it('leaves a place after a rule pasted between blocks, not the rule selected (#1116)', async () => {
+          const { m } = await noText();
+          await take(m, '---\n');
+          paste(m, { 'text/plain': '---' });
+          await type('x');
+          expect(m.handle.read()).toBe('---\n\nx\n\n---\n');
+        });
+
+        it('puts long text pasted after files that finished first, with no text on the page, not over the rule (#1116)', async () => {
+          const { m } = await noText();
+          paste(m, {}, [bed()]);
+          const long = 'x'.repeat(1_100);
+          paste(m, { 'text/plain': long });
+          // The files go in while the paste is still checked: a change of the person's own.
+          await act(async () => {
+            expect(await m.handle.take?.('---\n')).toBe(true);
+            m.uploads[0]?.place(LINK);
+          });
+          await expect.poll(() => m.handle.read()).toBe(`${LINK}${long}\n\n---\n`);
+        });
+
+        it('gives back a place in text on undo, not the rule, once another brought text (#1116)', async () => {
+          const { m, view } = await noText();
+          await take(m, '---\n');
+          await type('x');
+          await take(m, '## Heading\n\nx\n\n---\n');
+          act(() => void undo(view.state, view.dispatch));
+          expect(view.state.selection).not.toBeInstanceOf(NodeSelection);
+          await type('y');
+          expect(m.handle.read()).toBe('## Headingy\n\n---\n');
+        });
+
+        it('puts the cursor after files that finished with no text on the page, not on the rule (#1116)', async () => {
+          const { m } = await noText();
+          paste(m, {}, [bed()]);
+          await take(m, '---\n');
+          act(() => void m.uploads[0]?.place(LINK));
+          await type('x');
+          expect(m.handle.read()).toBe(`${LINK}x\n\n---\n`);
+        });
+
+        it('keeps files pasted at a cursor with it, once the page had no text for a while (#1116)', async () => {
+          const m = await mount('Mine\n\n---\n');
+          m.dom.focus();
+          const view = viewOf(m.dom);
+          const end = at(m, 'Mine') + 4;
+          act(() =>
+            view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end))),
+          );
+          paste(m, {}, [bed()]);
+          await take(m, '---\n');
+          await take(m, '---\n\nAfter\n');
+          act(() => void m.uploads[0]?.place(LINK));
+          await type('x');
+          expect(m.handle.read()).toBe(`---\n\n${LINK}xAfter\n`);
         });
 
         it('puts long text pasted over a selection across a rule where it was, not over theirs', async () => {

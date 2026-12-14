@@ -1215,10 +1215,10 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
       mine.close();
     });
     const heard: string[] = [];
-    mine.subscribe(() => heard.push(mine.status().state.kind));
+    mine.subscribe((told) => heard.push(told.state.kind));
     mine.edit((document) => document.text('body').insert(0, 'A'));
-    // The second hears the stop, as it is told of it, before the close.
-    expect(heard.slice(0, 2)).toEqual(['stopped', 'left']);
+    // The second is told of the edit, then the stop, then the close (#1105).
+    expect(heard.slice(0, 3)).toEqual(['live', 'stopped', 'left']);
   });
   /**
    * The session stops as a copy's change goes in (#1076): `how`, as the
@@ -1521,6 +1521,46 @@ describe('a status subscriber that throws as the document changes (#1078)', () =
     type(mine, 'Two.\n');
     await expect.poll(() => body(theirs), { timeout: 30_000 }).toContain('Two.');
     expect(mine.status().state).toEqual({ kind: 'live' });
+  });
+});
+
+describe('a subscriber that closes as it hears the session stop (#1105)', () => {
+  it('tells every later subscriber of the stop before the close', async () => {
+    const { owner, page } = await sharedPage(t);
+    const mine = await join(owner, page);
+    const first: string[] = [];
+    const again = (told: { state: { kind: string } }) => {
+      first.push(told.state.kind);
+      if (told.state.kind !== 'stopped') return;
+      mine.close();
+      // Subscribed again as it hears it: told of it once all the same.
+      stop();
+      stop = mine.subscribe(again);
+    };
+    let stop = mine.subscribe(again);
+    const heard: string[] = [];
+    mine.subscribe((told) => heard.push(told.state.kind));
+    mine.regionIs({ kind: 'owner' });
+    expect(first).toEqual(['stopped', 'left']);
+    expect(heard).toEqual(['stopped', 'left']);
+    expect(mine.status().state.kind).toBe('left');
+  });
+
+  it('tells every subscriber of a stop made as one hears an edit before the stop returns', async () => {
+    const { owner, page } = await sharedPage(t);
+    const mine = await join(owner, page);
+    // As a draft session acts on a stop at once: what a later subscriber
+    // heard by the time the stop returned.
+    let byThen: string[] | null = null;
+    mine.subscribe((told) => {
+      if (byThen || told.state.kind !== 'live') return;
+      mine.regionIs({ kind: 'owner' });
+      byThen = [...heard];
+    });
+    const heard: string[] = [];
+    mine.subscribe((told) => heard.push(told.state.kind));
+    type(mine, 'One.\n');
+    expect(byThen).toEqual(['live', 'stopped']);
   });
 });
 

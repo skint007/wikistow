@@ -1057,6 +1057,19 @@ describe('the edits that show other text (`replacement`)', () => {
     expect(apartBy.mapping.map(12)).toBe(13);
   });
 
+  it('reads two links side by side as two words, a change after them too (#1108)', async () => {
+    const two = await reading('x [Meeting](https://m.test/)[Meeting](https://m.test/) y\n');
+    const link = '[Meeting](https://m.test/)';
+    const { edits, mapping } = applied(two.doc, two.next(`x ${link} ${link} z\n`));
+    // A space put in where they meet, and the change after: the second link kept between.
+    expect(edits[0]?.parts?.map(({ from, to }) => [from, to])).toEqual([
+      [10, 10],
+      [18, 19],
+    ]);
+    // So a place in the second link follows it.
+    expect(mapping.map(12)).toBe(13);
+  });
+
   it('looks for links side by side in about the time a change without them takes (#1066)', async () => {
     const t = await transformer();
     const links = '[a](https://b.test/) '.repeat(1_600);

@@ -1797,7 +1797,7 @@ export class DraftSession {
     };
     this.#autosave.discard();
     this.#unlive.push(
-      participant.subscribe(() => this.#liveStatus()),
+      participant.subscribe((told) => this.#liveStatus(told)),
       participant.onChange((local) => {
         this.#keptFresh = false;
         // The status now may not count this change yet, as a deletion's:
@@ -1992,10 +1992,15 @@ export class DraftSession {
     this.#set({ title, markdown, attachments, links: this.#table() });
   }
 
-  #liveStatus() {
+  #liveStatus(told?: ParticipantStatus) {
     const participant = this.#participant;
     if (!participant) return;
-    const status = participant.status();
+    // A stop as it was told, though a listener closed the session since
+    // (#1105); otherwise the latest, which counts every edit made meanwhile.
+    // A live one told after the session stopped waits for that stop, told next.
+    const latest = participant.status();
+    if (told?.state.kind === 'live' && latest.state.kind !== 'live') return;
+    const status = told && told.state.kind !== 'live' ? told : latest;
     // Drafts of the session it compared are this draft's own, not someone else's save.
     this.#known.add(status.checked);
     if (status.state.kind !== 'live') return void this.#leftLive(participant, status);

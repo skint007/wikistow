@@ -41,11 +41,19 @@ import {
 } from '@wikistow/contracts';
 import { fileBlobStore, schema, sweepBlobs, sweepDrafts } from '@wikistow/server';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { personWithVault } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 
 let t: TestApp;
+
+// The clock `ms` ahead, for this process, until the returned undo.
+function clockAhead(ms: number): () => void {
+  const now = Date.now.bind(Date);
+  const spy = vi.spyOn(Date, 'now').mockImplementation(() => now() + ms);
+  return () => spy.mockRestore();
+}
+
 beforeAll(async () => {
   t = await createTestApp();
 });
@@ -390,7 +398,12 @@ describe('changes made offline', () => {
       // The limit has passed.
       limiting = false;
       asked.length = 0;
-      expect(await queue.send(busy), when).toBe('sent');
+      const undo = clockAhead(43_000);
+      try {
+        expect(await queue.send(busy), when).toBe('sent');
+      } finally {
+        undo();
+      }
       const { heads } = await pages.loadPage(ctx, page.pageId);
       if (when === 'waited') {
         // Under the ID it was recorded with, its files sealed again.
@@ -417,6 +430,123 @@ describe('changes made offline', () => {
         expect(heads.publishedCount, when).toBe(1);
       }
     }
+  });
+
+  it('send nothing from another tab before the upload limit its publish passed has gone, then send from there (#1134)', async () => {
+    const { ctx, person, store, queue, page, based, payload, attach } = await device();
+    const files = [await attach('one.txt'), await attach('two.txt')];
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with files'), attachments: files },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    // Another tab, over the same store.
+    const other = await openSession(person.api, person.vault, { content: store });
+    const otherQueue = other.keptContent?.queue;
+    if (!otherQueue) throw new Error('The session keeps nothing');
+    // Its files pass the server's limit for the minute, from the second on.
+    let uploads = 0;
+    const limited: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app');
+          if (init?.method === 'PUT' && at.searchParams.get('audience') === 'published') {
+            uploads += 1;
+            if (uploads > 1) {
+              return Response.json(
+                { error: { code: 'rate-limited', message: 'Too many requests' } },
+                { status: 429, headers: { 'retry-after': '42' } },
+              );
+            }
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(limited)).toEqual({ later: 42_000 });
+    // The other tab, asked to send, as when it was busy then, or something
+    // was saved there: nothing goes, nor is asked, before then, and it is
+    // told how long is left, to send then.
+    const asked: string[] = [];
+    const watched: ClientContext = {
+      ...other,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          asked.push(new URL(url, 'http://app').pathname);
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    const early = await otherQueue.send(watched);
+    expect(early).toEqual({ later: expect.any(Number) });
+    const left = typeof early === 'object' ? early.later : 0;
+    expect(left).toBeGreaterThan(30_000);
+    expect(left).toBeLessThanOrEqual(42_000);
+    expect(asked).toEqual([]);
+    // So is the tab that was told, asked again.
+    expect(await queue.send(ctx)).toEqual({ later: expect.any(Number) });
+
+    // Once it has passed, the other tab sends it, the first tab long closed.
+    queue.close();
+    const undo = clockAhead(43_000);
+    try {
+      expect(await otherQueue.send(watched)).toBe('sent');
+      expect(await otherQueue.entries()).toEqual([]);
+      expect((await pages.loadPage(other, page.pageId)).heads.publishedHead).not.toBeNull();
+      // And the deadline went with it: the next send goes at once.
+      asked.length = 0;
+      expect(await otherQueue.send(watched)).toBe('sent');
+    } finally {
+      undo();
+    }
+    expect(await otherQueue.send(watched)).toBe('sent');
+  });
+
+  it('take a send-later deadline set by a clock since set back for none (#1134)', async () => {
+    const { ctx, person, queue, page, based, payload, attach } = await device();
+    const files = [await attach('one.txt'), await attach('two.txt')];
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with files'), attachments: files },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    let uploads = 0;
+    let limiting = true;
+    const limited: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app');
+          if (init?.method === 'PUT' && at.searchParams.get('audience') === 'published') {
+            uploads += 1;
+            if (limiting && uploads > 1) {
+              return Response.json(
+                { error: { code: 'rate-limited', message: 'Too many requests' } },
+                { status: 429, headers: { 'retry-after': '42' } },
+              );
+            }
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    // Set while the clock was an hour ahead, then put right.
+    const undo = clockAhead(60 * 60 * 1000);
+    try {
+      expect(await queue.send(limited)).toEqual({ later: 42_000 });
+    } finally {
+      undo();
+    }
+    limiting = false;
+    expect(await queue.send(limited)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
   });
 
   it('stop waiting out the upload limit when the vault locks, sending nothing more', async () => {
@@ -2997,6 +3127,127 @@ describe('moves and publishes made offline', () => {
       expect(now.basedOn, when).toBe(based);
       expect(await published(ctx, page), when).toBeNull();
     }
+  });
+
+  it('send nothing of a publish’s draft withdrawn while its files went up (#1132)', async () => {
+    const { ctx, person, queue, page, based, head, payload, attach } = await device();
+    const ref = await attach('one.txt');
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a file'), attachments: [ref] },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // As its file goes up, answered, the person discards the change and dismisses the publish.
+    let withdrawn = false;
+    const withdrawing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await person.browser.fetch(url, init);
+          const at = new URL(url, 'http://app');
+          if (init?.method === 'PUT' && at.pathname.endsWith('/blobs') && !withdrawn) {
+            withdrawn = true;
+            await queue.discard({ kind: 'page', id: page.pageId });
+            await queue.discard({ kind: 'publish', id: page.pageId });
+          }
+          return answer;
+        },
+      }),
+    };
+    expect(await queue.send(withdrawing)).toBe('sent');
+    expect(withdrawn).toBe(true);
+    expect(await queue.entries()).toEqual([]);
+    // Nothing of it saved, nor published.
+    expect(await head()).toBe(based);
+    expect((await pages.loadPage(ctx, page.pageId)).heads.publishedHead).toBeNull();
+  });
+
+  it('send nothing of a publish’s fresh draft try dismissed while its files went up, the change alone after (#1132)', async () => {
+    const { ctx, person, queue, page, based, draft, payload, attach } = await device();
+    const ref = await attach('one.txt');
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a file'), attachments: [ref] },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // As its file goes up, answered, the person dismisses the publish only:
+    // its try, recorded just now, goes onto the page's change.
+    let dismissed = false;
+    const dismissing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await person.browser.fetch(url, init);
+          const at = new URL(url, 'http://app');
+          if (init?.method === 'PUT' && at.pathname.endsWith('/blobs') && !dismissed) {
+            dismissed = true;
+            await queue.discard({ kind: 'publish', id: page.pageId });
+          }
+          return answer;
+        },
+      }),
+    };
+    expect(await queue.send(dismissing)).toBe('sent');
+    expect(dismissed).toBe(true);
+    expect(await queue.entries()).toEqual([]);
+    // What was typed after went alone, on its base: nothing of the dismissed draft before it.
+    const now = await draft();
+    expect(now.markdown).toBe('more');
+    expect(now.basedOn).toBe(based);
+    expect((await pages.loadPage(ctx, page.pageId)).heads.publishedHead).toBeNull();
+  });
+
+  it('let go of a publish’s draft try refused as signed out on its first go, so a dismissal hands nothing on (#1122)', async () => {
+    const { ctx, queue, page, based, draft, failing, payload } = await device();
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // Its first try is refused as signed out, which the server says before
+    // it checks for a replay: it never landed.
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(failing(path, 'unauthenticated', 401))).toBe('offline');
+    const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+    expect(publish).toMatchObject({ failure: null, sending: null });
+
+    // Dismissed: what was typed after goes on its own, with no extra version before it.
+    await queue.discard({ kind: 'publish', id: page.pageId });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft();
+    expect(now.markdown).toBe('more');
+    expect(now.basedOn).toBe(based);
   });
 
   it('stop a publish of a page changed meanwhile, or given a public link, with why', async () => {
