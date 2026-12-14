@@ -513,6 +513,16 @@ function apart(
 /** What a replacement may yet spend comparing text to split its edits (`sharedRun`). */
 type Budget = { pairs: number };
 
+/**
+ * Tests only (#1187): what taking text in has compared, counted where it
+ * compares, so a test can tell the work keeps to its budget, or grows no
+ * faster than the page, without timing it. `pairs`: places compared with
+ * places (`sharedRun`), or read in a pass (`partsOf`); `widened`: places
+ * what's compared went out by, to word ends (`partsOf`); `blocks`: blocks
+ * compared with blocks (`alikeIn`).
+ */
+export const compared = { pairs: 0, widened: 0, blocks: 0 };
+
 // Whether `a` and `b`, textblocks, have their links over the same text,
 // each told from the next by its id.
 function linksSame(a: Node, b: Node): boolean {
@@ -587,6 +597,7 @@ function partsOf(
   )
     [to, toB] = [to + 1, toB + 1];
   const [n, m] = [to - from, toB - fromB];
+  compared.widened += a - from + to - aEnd;
   // No run fits, or comparing them costs more than is left.
   if (n < RUN_MIN || m < RUN_MIN || cost() > budget.pairs) return null;
   const known = new Map<string, number>();
@@ -611,6 +622,7 @@ function partsOf(
   };
   if (put) {
     budget.pairs -= cost();
+    compared.pairs += cost();
     // One side is the word: where the other has it once, at word ends.
     const [word, other, otherEnd] =
       a === aEnd ? [ours, theirs, theirsEnd] : [theirs, ours, oursEnd];
@@ -730,6 +742,7 @@ function sharedRun(
   const [rows, columns] = [new Longest(n), new Longest(m)];
   const [wordRows, wordColumns] = [new Longest(n), new Longest(m)];
   for (let x = 0; x < n; x++) {
+    compared.pairs += m;
     const unit = ours[i + x];
     const [starts, ends] = [oursEnd[i + x] === 1, oursEnd[i + x + 1] === 1];
     for (let y = 0; y < m; y++) {
@@ -853,11 +866,13 @@ function heaviest(
   // What's kept, at most, of `a` from `i` and `b` from `j`.
   const most = new Float64Array((n + 1) * (m + 1));
   const kept = (i: number, j: number) => most[i * (m + 1) + j] ?? 0;
-  for (let i = n - 1; i >= 0; i--)
+  for (let i = n - 1; i >= 0; i--) {
+    compared.blocks += m;
     for (let j = m - 1; j >= 0; j--) {
       const skip = Math.max(kept(i + 1, j), kept(i, j + 1));
       most[i * (m + 1) + j] = a[i] === b[j] ? Math.max(skip, weight(i) + kept(i + 1, j + 1)) : skip;
     }
+  }
   const pairs: [number, number][] = [];
   let [i, j] = [0, 0];
   while (i < n && j < m) {
@@ -882,6 +897,7 @@ function inOrder(
   // `b` from `j` to `endB`, each the first after the last.
   const pass = (i: number, endA: number, j: number, endB: number, take: (k: number) => boolean) => {
     const places = new Map<number, number[]>();
+    compared.blocks += endA - i + endB - j;
     for (let l = j; l < endB; l++) {
       const key = b[l] ?? -1;
       const found = places.get(key);
@@ -895,8 +911,10 @@ function inOrder(
       const key = a[k] ?? -1;
       const at = take(k) ? places.get(key) : undefined;
       if (!at) continue;
-      let p = passed.get(key) ?? 0;
+      const start = passed.get(key) ?? 0;
+      let p = start;
       while ((at[p] ?? Infinity) < after) p++;
+      compared.blocks += p - start;
       passed.set(key, p);
       const l = at[p];
       if (l === undefined) continue;
