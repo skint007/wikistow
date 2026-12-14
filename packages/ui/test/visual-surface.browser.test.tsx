@@ -1994,8 +1994,24 @@ describe('the visual surface', () => {
           paste(m, { 'text/plain': long });
           await take(m, 'Before\n\n---\n');
           await take(m, '---\n');
-          await expect.poll(() => m.handle.read()).toContain(long);
-          expect(m.handle.read()).toContain('---');
+          await expect.poll(() => m.handle.read()).toBe(`${long}\n\n---\n`);
+        });
+
+        it('puts long text pasted over a selection whose ends left text where the cursor goes, as the page loses its text (#1181)', async () => {
+          const m = await mount('A\n\n---\n\nB\n\n---\n\nC\n');
+          m.dom.focus();
+          const view = viewOf(m.dom);
+          const [end, b] = [at(m, 'A') + 1, at(m, 'B') + 1];
+          act(() =>
+            view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end, b))),
+          );
+          const long = 'x'.repeat(1_100);
+          paste(m, { 'text/plain': long });
+          await take(m, 'A\n\n---\n\nC\n');
+          await take(m, '---\n');
+          // After the rule, as the cursor is.
+          expect(view.state.selection.head).toBe(view.state.doc.content.size);
+          await expect.poll(() => m.handle.read()).toBe(`---\n\n${long}\n`);
         });
 
         it('still selects a rule undo puts back, with no text on the page (#1176)', async () => {
