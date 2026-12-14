@@ -2514,6 +2514,22 @@ export class OfflineQueue {
     read: ReadWikilinks | undefined,
   ): Promise<'offline' | void> {
     const page = { spaceId: entry.spaceId, pageId: entry.id };
+    // The region the page was made in, for files of a page made offline
+    // (#1133). Read with the change, in turn with any discard of it: one
+    // gone meanwhile took its region with it, so its draft goes no more.
+    // Read before its try is recorded: one that can't be read throws, and
+    // the publish waits as it was, unrecorded and unannounced, for the next
+    // send. Recorded first, its try would go again, and its `changed` would
+    // ask for another send a second later, without end.
+    let heldTo: Region | null = null;
+    if (hasFiles(draft.payload)) {
+      const held = await this.#store.queueExclusive(async () => {
+        const now = await this.#page(change.id);
+        return now?.at === change.at ? { region: await this.#madeIn(now) } : null;
+      });
+      if (!held) return this.#stop(entry, PUBLISH_CHANGED);
+      heldTo = held.region;
+    }
     const recorded = entry.sending
       ? entry
       : await this.#recordPublish(entry, (now) => now.draft?.version === draft.version);
@@ -2531,19 +2547,7 @@ export class OfflineQueue {
     };
     // What refused its files for good, its request sent without them.
     let refusedFiles: unknown = null;
-    // The region the page was made in, for files of a page made offline (#1133).
-    let heldTo: Region | null = null;
     try {
-      // Read with the change, in turn with any discard of it: one gone
-      // meanwhile took its region with it, so its draft goes no more.
-      if (hasFiles(draft.payload)) {
-        const read = await this.#store.queueExclusive(async () => {
-          const now = await this.#page(change.id);
-          return now?.at === change.at ? { region: await this.#madeIn(now) } : null;
-        });
-        if (!read) return this.#stop(entry, PUBLISH_CHANGED);
-        heldTo = read.region;
-      }
       // As for a page's change (`#sendPage`): files refused for good don't
       // stop its request, whose answer says whether it landed.
       try {
@@ -2815,6 +2819,9 @@ export class OfflineQueue {
         // so the server says, in turn with any save of it still under way,
         // whether it landed (`duplicate`), whether it has the files (as
         // ones uploaded online), or, without them, that it didn't.
+        // The region its files are held to is read first: one that can't be
+        // read throws, so not a byte goes up for a draft that waits (#1133).
+        heldTo = hasFiles(attempt.payload) ? await this.#madeIn(entry) : null;
         try {
           const still = async () =>
             (await this.#store.queueExclusive(() => this.#page(entry.id)))?.sending?.revisionId ===
@@ -2826,7 +2833,6 @@ export class OfflineQueue {
           if (!failureOf(error)) throw error;
           refusedFiles = error;
         }
-        heldTo = hasFiles(attempt.payload) ? await this.#madeIn(entry) : null;
         // Waited out the rate limit, maybe long: sent only if still this
         // try, not one discarded, or moved onto another base, meanwhile.
         const now = await this.#store.queueExclusive(() => this.#page(entry.id));

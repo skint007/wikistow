@@ -386,16 +386,67 @@ describe('changes made offline', () => {
     return { ...d, made, at, move };
   }
 
-  it('wait, sending no file, while the region kept for an offline page can’t be read (#1133)', async () => {
-    const { ctx, store, queue, at, move, draft } = await madeThenMoved('dropped');
+  // The region kept beside an offline page's entry, damaged on this device,
+  // and a session that counts what it uploads and what the queue says.
+  async function damagedRegion(d: Awaited<ReturnType<typeof madeThenMoved>>) {
+    const { person, ctx, store, queue } = d;
     const [kept] = (await store.queue.list()).filter((item) => item.name.startsWith('r'));
     const sealed = (await store.queue.read(kept!.name))!;
     sealed[sealed.length - 1]! ^= 1;
     await store.queue.write(kept!.name, sealed);
+    const seen = { uploads: 0, events: [] as string[] };
+    queue.subscribe((event) => void seen.events.push(event.kind));
+    const counting: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (init?.method === 'PUT' && new URL(url, 'http://app').pathname.endsWith('/blobs')) {
+            seen.uploads += 1;
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    return { counting, seen };
+  }
+
+  it('wait, uploading no file, while the region kept for an offline page can’t be read (#1133)', async () => {
+    const d = await madeThenMoved('dropped');
+    const { queue, at, move, draft } = d;
+    const { counting, seen } = await damagedRegion(d);
     await move();
-    expect(await queue.send(ctx)).toBe('offline');
+    expect(await queue.send(counting)).toBe('offline');
     expect((await draft(at)).attachments).toEqual([]);
     expect(await queue.entries()).toMatchObject([{ failure: null }]);
+    // Not a byte of its file goes up while its draft waits.
+    expect(seen.uploads).toBe(0);
+  });
+
+  it('wait, unrecorded and unannounced, with an offline page’s publish while its region can’t be read (#1133)', async () => {
+    const d = await madeThenMoved('dropped');
+    const { queue, at, made, move, draft } = d;
+    const [waiting] = (await queue.entries()) as QueuedPage[];
+    // Published with its file, then typed into: the publish's draft goes first.
+    await queue.publish({ page: at, title: 'Shot', draftHead: made.newPage!.revisionId });
+    await queue.saveDraft({
+      page: at,
+      basedOn: waiting!.basedOn!,
+      region: null,
+      payload: { ...waiting!.payload, markdown: 'Look at this, again' },
+      seen: waiting!.version,
+    });
+    const { counting, seen } = await damagedRegion(d);
+    await move();
+    expect(await queue.send(counting)).toBe('offline');
+    // It waits as it was: no try recorded, no file sent, and no `changed`,
+    // which would ask for another send a second later, without end.
+    expect(seen.events).toEqual([]);
+    expect(seen.uploads).toBe(0);
+    expect(await queue.entries()).toMatchObject([
+      { kind: 'page', failure: null },
+      { kind: 'publish', failure: null, sending: null },
+    ]);
+    expect((await draft(at)).attachments).toEqual([]);
   });
 
   it('land a lost file draft of an offline page as itself though the page moved since (#1133)', async () => {
