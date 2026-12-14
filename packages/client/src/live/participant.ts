@@ -3752,22 +3752,22 @@ export class LiveParticipant {
 
   /**
    * The last head, a session draft this app hasn't filed as from outside,
-   * once another app's fold of it is placed and saved on, the save `later`
-   * held back against its claims: as for counting that fold, its claims of
+   * once another app's fold of it is placed, and a session draft `later`
+   * is held back against its claims: as for counting that fold, its claims of
    * a gone join's changes make it from outside, so it is filed as such, and
    * the latest session draft before it is the bar again (#1203). Each
    * window files a gone join's draft by its own 30 s rule, from when it
    * opened it, so another may fold it and save on the fold before this one
    * does. Only once caught up, with no notice of its fold being counted,
-   * and only for a save on it, which holds the fold's change: a fold placed
-   * without a save counts by its notice as before. True once filed.
+   * and only for a session draft held back, never a draft from outside
+   * folded on it: a fold placed without a save counts by its notice as
+   * before. True once filed.
    */
   #fileFoldedLast(later: SessionDraft): boolean {
     const last = this.#lastHead;
     if (!last?.opened || last.foldedBy || last.compared || last === later) return false;
     if (this.#head === last.revisionId || !this.#caughtUp) return false;
     if (!this.#placedAt.has(last.revisionId) || this.#countingNow(last.revisionId)) return false;
-    if (!this.#chainHas(later.revisionId, last.revisionId)) return false;
     let state: LiveState;
     try {
       state = this.document.state();
@@ -3937,6 +3937,13 @@ export class LiveParticipant {
         // A draft of a newer format beneath it: an app newer than this one saved it.
         if (error instanceof CryptoError && error.code === 'unsupported-format') this.#updateApp();
         return null;
+      }
+      // Counted or filed while it read, as a fold's notice is: as it stands now (#1208).
+      const now = this.#outsiders.has(at) ? undefined : this.#drafts.get(at);
+      if (now) return now;
+      if (this.#outsiders.has(at)) {
+        at = this.#basedOn.get(at) ?? this.#outsiderDrafts.get(at)?.basedOn ?? opened.basedOn;
+        continue;
       }
       this.#basedOn.set(at, opened.basedOn);
       if (ofAnotherSession(opened, this.sessionId)) return 'other-session';
@@ -4382,6 +4389,10 @@ export class LiveParticipant {
       if (beneath) {
         await Promise.race([beneath, sleep(left, this.#abort.signal)]);
         if (this.#abort.signal.aborted) return;
+        // Still counting at its deadline: nothing better to count against.
+        const after = this.#counting.get(revision);
+        const out = !after || Date.now() - after.since >= HOLD_MS;
+        if (out && this.#countingBeneath(draft, counted)) return;
       } else if (!this.#walkedPastSessionDraft(draft, counted)) {
         break;
       }

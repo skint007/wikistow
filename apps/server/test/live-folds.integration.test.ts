@@ -20,7 +20,13 @@ import {
   withoutLive,
   type ParticipantPorts,
 } from '@wikistow/client/live';
-import { liveRoutes, pageRoutes, type PageId, type SpaceId } from '@wikistow/contracts';
+import {
+  liveRoutes,
+  pageRoutes,
+  type PageId,
+  type RevisionId,
+  type SpaceId,
+} from '@wikistow/contracts';
 import { ApiError } from '@wikistow/client/api';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { listenForTreeChanges } from '@wikistow/server';
@@ -411,15 +417,31 @@ describe('a draft saved from outside a live session', () => {
     expect((await draftOf(owner.ctx, page)).payload.markdown).toContain('More.');
   });
 
-  for (const order of ['its read first', 'the count beneath first'] as const) {
-    it(`a newcomer counts a fold placed without a save on another, while that one is still being counted, ${order} (#1208)`, async () => {
+  for (const [order, beneath] of [
+    ['its read first', 'from outside'],
+    ['the count beneath first', 'from outside'],
+    ['the count beneath first', 'a gone writer’s'],
+  ] as const) {
+    it(`a newcomer counts a fold placed without a save on another, while that one is still being counted, ${order}, the one beneath ${beneath} (#1208)`, async () => {
       const { owner, editor, page } = await sharedPage(t);
       const mine = await join(owner, page);
       const theirs = await join(editor, page);
       await expect.poll(() => mine.status().people.length).toBe(1);
-      // Two saves from outside, each folded in without a save: the second on the first.
-      const first = await saveOutside(editor, page, (now) => `${now}\n\nFirst outside.\n`);
-      await expect.poll(() => body(mine), { timeout: 30_000 }).toContain('First outside.');
+      // Two saves folded in without a save, the second from outside, on the first.
+      let first: RevisionId;
+      if (beneath === 'from outside') {
+        first = await saveOutside(editor, page, (now) => `${now}\n\nFirst outside.\n`);
+      } else {
+        // A session draft whose writer goes before sending what it holds (#995).
+        let crash = () => {};
+        const writer = await join(owner, page, { landed: () => crash(), leaves: true });
+        await expect.poll(() => body(writer), { timeout: 30_000 }).toBe(body(mine));
+        crash = () => writer.close();
+        const text = `${body(writer)}\n\nFirst outside.\n`;
+        expect(await writer.commitOwn({ texts: { body: text } })).toBe('landed');
+        first = (await draftOf(owner.ctx, page)).revisionId;
+      }
+      await expect.poll(() => body(mine), { timeout: 60_000 }).toContain('First outside.');
       await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
       await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
       const second = await saveOutside(editor, page, (now) => `${now}\nSecond outside.\n`);
