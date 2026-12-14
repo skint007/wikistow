@@ -180,7 +180,8 @@ describe('a pooled session the database ends mid-statement', () => {
 });
 
 describe('a cursor whose session the database ends while its callback runs', () => {
-  it('fails, and its callback returning touches nothing after', async () => {
+  /** A one-connection pool with a cursor waiting in its callback, whose session has ended. */
+  async function endedCursor() {
     const { sql, ended } = pool({ max: 1 });
     const [{ pid }] = await sql<[{ pid: number }]>`select pg_backend_pid() as pid`;
     const called = Promise.withResolvers<void>();
@@ -194,13 +195,45 @@ describe('a cursor whose session the database ends while its callback runs', () 
     await called.promise;
     await terminate(pid);
     await ended;
+    return { sql, cursor, resume: () => resume.resolve(sql.CLOSE) };
+  }
 
-    // The next statement reopens the connection while the callback is out.
-    const next = sql`select 1 as one`;
-    resume.resolve(sql.CLOSE);
+  it('fails, and its callback returning with nothing under way does nothing', async () => {
+    const { sql, cursor, resume } = await endedCursor();
+    resume();
+
     expect(await cursor).toMatchObject({ code: 'CONNECTION_CLOSED' });
-    expect(await next).toEqual([{ one: 1 }]);
-    expect(await sql`select 2 as two`).toEqual([{ two: 2 }]);
+    expect(await sql`select 1 as one`).toEqual([{ one: 1 }]);
+  });
+
+  it('fails, and its callback returning leaves the next session’s statements alone', async () => {
+    const { sql, cursor, resume } = await endedCursor();
+    // A statement that waits on a lock this other session holds, so it is
+    // under way on the reopened connection when the callback returns.
+    const holder = postgres(testDb.url, { max: 1, onnotice: () => {} });
+    onTestFinished(() => holder.end({ timeout: 0 }));
+    await holder`select pg_advisory_lock(1087)`;
+    const next = sql`select pg_advisory_xact_lock(1087), 1 as one`.execute();
+    await expect
+      .poll(
+        () =>
+          withAdmin(
+            (admin) => admin`select 1 from pg_stat_activity
+              where wait_event_type = 'Lock' and query like '%pg_advisory_xact_lock(1087)%'`,
+          ),
+        { timeout: 15_000 },
+      )
+      .toHaveLength(1);
+
+    resume();
+    expect(await cursor).toMatchObject({ code: 'CONNECTION_CLOSED' });
+    // Once the callback's continuation has run. Unpatched, it wrote a Close
+    // behind `next`, and its reply settled whichever statement came next.
+    await new Promise((resolve) => setImmediate(resolve));
+    const after = sql`select 2 as two`.execute();
+    await holder`select pg_advisory_unlock(1087)`;
+    expect(await next).toMatchObject([{ one: 1 }]);
+    expect(await after).toEqual([{ two: 2 }]);
   });
 });
 

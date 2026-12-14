@@ -34,7 +34,7 @@ The server exits with status `1` whenever it cannot be sure no restore is runnin
 
 The server never waits for Postgres to return. Without a restart policy, every Postgres restart leaves WikiStow down until you start it manually.
 
-Losing one of its other sessions, as `pg_terminate_backend` or `idle_in_transaction_session_timeout` causes, fails the transaction or query using it, every statement of that transaction included, and the server runs on. The next query on that connection opens a new session and runs as usual.
+Losing one of its other sessions, as `pg_terminate_backend` or `idle_in_transaction_session_timeout` causes, fails the transaction or query using it, along with the transaction's statements still under way or waiting, and the server runs on. The next query on that connection opens a new session and runs as usual.
 
 ### First administrator
 
