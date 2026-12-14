@@ -209,8 +209,9 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
         const told = LaterTold.safeParse(message.data);
         if (!told.success || told.data.notBefore <= notBefore) return;
         notBefore = told.data.notBefore;
-        // A send waiting here waits for it too.
-        if (timer !== undefined) later(0);
+        // A send waiting here waits for it too, and one goes from here then
+        // in any case, should the tab that was told it close meanwhile.
+        later(0);
       };
     }
     const send = async () => {
@@ -221,6 +222,11 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
       running = true;
       try {
         do {
+          // Told of the server's limit meanwhile: what is left goes once it has passed.
+          if (Date.now() < notBefore) {
+            later(0);
+            break;
+          }
           again = false;
           // `'offline'` waits for the connection, which this effect follows.
           const sent = await queue
