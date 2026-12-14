@@ -2734,14 +2734,11 @@ export class OfflineQueue {
       // Recorded already, as by a try whose answer was lost, or by a
       // window's save under its own ID meanwhile: not made here.
       if (current.sending) {
-        // With the link choices of the payload it holds: the entry's as it
-        // was when listed, if that was its payload then and typed into since.
-        // Typed into before, those choices aren't kept anywhere (#1130).
+        // Recorded before it was listed: with the link choices the entry
+        // held then, as before, not those of a save made since. Recorded
+        // since, by a window's save under its own ID: with that save's.
         const { sending } = current;
-        const listed =
-          current.version !== sending.version &&
-          entry.sending?.revisionId === sending.revisionId &&
-          entry.version === sending.version;
+        const listed = entry.sending?.revisionId === sending.revisionId;
         return {
           entry: listed ? { ...current, picks: entry.picks } : current,
           sending,

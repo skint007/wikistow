@@ -1440,7 +1440,7 @@ describe('changes made offline', () => {
     expect(linkTableOf(await draft()).get(key)).toBe(second);
   });
 
-  it('send a try recorded before with its own payload’s link choices, though typed into as it was listed (#1130)', async () => {
+  it('send a try recorded before with the link choices it was listed with, though typed into after (#1130)', async () => {
     const { ctx, person, store, queue, page, spaceId, based, payload } = await device();
     const notes = () => pages.createPage(ctx, { spaceId, parentId: null, title: 'Notes' });
     const first = await notes();
@@ -1475,8 +1475,17 @@ describe('changes made offline', () => {
     const [waiting] = await queue.entries();
     const tried = waiting?.kind === 'page' ? waiting.sending?.revisionId : undefined;
     expect(tried).toBeDefined();
-    // As the sender lists it, another window types into it and points the
-    // link at the other page.
+    // Typed into, keeping the link's choice.
+    const typedOnce = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('See [[Notes]].\nMore.\n'),
+      seen: mine,
+      linkChoices: new Map([[key, first]]),
+    });
+    // As the sender lists it, another window types into it again and points
+    // the link at the other page.
     const read = store.queue.read.bind(store.queue);
     let typed = false;
     store.queue.read = async (at) => {
@@ -1487,8 +1496,8 @@ describe('changes made offline', () => {
           page,
           basedOn: based,
           region: null,
-          payload: payload('See [[Notes]].\nMore.\n'),
-          seen: mine,
+          payload: payload('See [[Notes]].\nMore, and more.\n'),
+          seen: typedOnce,
           linkChoices: new Map([[key, second]]),
         });
       }
@@ -1498,7 +1507,7 @@ describe('changes made offline', () => {
     store.queue.read = read;
     expect(typed).toBe(true);
     expect(await queue.entries()).toEqual([]);
-    // The try went as its own payload chose; what was typed after, on top, as it chose.
+    // The try went as the change chose when listed; what was typed after, on top, as it chose.
     const opened = await pages.openRevisionOf(ctx, page, 'draft', tried!, { fresh: true });
     if (opened.opened.kind !== 'current') throw new Error('Not readable');
     expect(opened.opened.payload.markdown).toBe('See [[Notes]].\n');
