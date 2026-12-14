@@ -33,18 +33,25 @@ export const isRecentlyAuthenticated = (
  * is off), so a suspension or revoked session takes effect on the next request.
  */
 export async function requirePrincipal(auth: Auth, c: Context<AppEnv>): Promise<Principal> {
+  const renews = c.req.method === 'GET' && c.req.path === accountRoutes.me.path;
   const { headers, response: result } = await auth.api.getSession({
     headers: c.req.raw.headers,
     returnHeaders: true,
+    // Better Auth renews only on a POST read (`deferSessionRefresh`).
+    ...(renews && { method: 'POST' as const }),
   });
   // A session it can't find leaves the cookie be: it may be one this browser
   // just replaced, as turning two-factor on does, and an answer that
   // expired it could land after the new cookie and sign the person out
   // (#1143).
   if (!result) throw new ApiError('unauthenticated', 'Sign in first');
-  // Reading the session may renew it; pass the renewed cookie on, or the
-  // browser's copy would expire however active the person is.
-  for (const cookie of headers.getSetCookie()) c.header('set-cookie', cookie, { append: true });
+  // The renewed cookie, which only `/api/me` brings: a browser sends that
+  // read in its session turn, so a renewal of a session it is replacing
+  // meanwhile can't land after the replacement and put the old cookie back
+  // (#1182). Every other route leaves the session's expiry and cookie be.
+  if (renews) {
+    for (const cookie of headers.getSetCookie()) c.header('set-cookie', cookie, { append: true });
+  }
   const { user, session } = result;
   if (user.suspendedAt) throw new ApiError('account-suspended', 'This account is suspended');
   if (!user.emailVerified) throw new ApiError('email-unverified', 'Confirm your email first');

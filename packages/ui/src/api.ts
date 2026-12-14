@@ -11,7 +11,7 @@ import {
   vaultRoutes,
 } from '@wikistow/contracts';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
-import { swapsLanded, swapWatch } from './auth/session-swap';
+import { sessionTurn } from './auth/session-turn';
 import { fetchWithin, type Wait } from './data/answer-deadline';
 import { connection, noAnswer } from './data/connection';
 import { forgetKeptMe, keptMe, meKeeper } from './data/kept-store';
@@ -200,38 +200,28 @@ export function serverTrouble(error: unknown): ServerTrouble | null {
  * out, suspended, or email unverified). With no answer from the server, the
  * answer this device kept, so the app goes on offline (ADR 0009, decision
  * 5). Any other failure, or no answer and none kept, throws, which `/_app`
- * shows as `SessionError`. A refusal that may be this tab's own session
- * swap's doing (`replacingSession`) is asked again once the swap lands.
+ * shows as `SessionError`. Read in the session turn (`session-turn.ts`), as
+ * it renews the session: so it goes with the newest cookie, never the one a
+ * request replacing the session is ending (#1143, #1182).
  */
 export const meQuery = queryOptions({
   queryKey: ['me'],
   queryFn: async ({ signal }): Promise<MeAnswer | null> => {
     // Before the read, so a sign-out while it's under way refuses its answer
-    // (#929, #951). One for every read again below too, which a sign-out
-    // meanwhile refuses as well.
+    // (#929, #951).
     const keep = await meKeeper();
-    for (;;) {
-      const swapped = swapWatch();
-      try {
-        const me = await api.call(accountRoutes.me);
-        await keep(me);
-        return me;
-      } catch (error) {
-        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-          // Sent with the cookie a swap was replacing: asked again with the
-          // new one, unless the read was given up meanwhile (#1143).
-          if (error.status === 401 && swapped()) {
-            await swapsLanded();
-            signal.throwIfAborted();
-            continue;
-          }
-          await forgetKeptMe();
-          return null;
-        }
-        const kept = noAnswer(error) ? await keptMe() : null;
-        if (kept) return kept;
-        throw error;
+    try {
+      const me = await sessionTurn(() => api.call(accountRoutes.me), signal);
+      await keep(me);
+      return me;
+    } catch (error) {
+      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+        await forgetKeptMe();
+        return null;
       }
+      const kept = noAnswer(error) ? await keptMe() : null;
+      if (kept) return kept;
+      throw error;
     }
   },
   staleTime: 30_000,
