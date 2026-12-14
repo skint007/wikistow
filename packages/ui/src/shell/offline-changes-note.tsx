@@ -2,9 +2,10 @@ import {
   queueOperations,
   reviseMetadata,
   type ClientContext,
+  type PageId,
   type spaceOperations,
 } from '@wikistow/client';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useState } from 'react';
 import { Name, NameTag } from '@/components/name';
@@ -68,10 +69,13 @@ const REFUSED = {
  * gone or out of reach, with Try again, Save as a new page in my space,
  * Copy text and Discard, or for a rename or delete, which has nothing left
  * to save, only OK; and changes the server refused, with its reason, only
- * OK for a move or publish, which the person makes again once they've looked.
+ * OK for a move or publish, which the person makes again once they've looked,
+ * but for a publish whose draft as it stood waits still, with what was typed
+ * after behind it, which Try again sends in order (#1117).
  */
 export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
   const { t } = useT('shell');
+  const queryClient = useQueryClient();
   const { data: entries } = useQuery(queueQuery(ctx));
   const { data: order } = useQuery(spaceOrderQuery(ctx));
   const { error, run } = useAction();
@@ -96,6 +100,17 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
     entry.kind === 'move' ||
     entry.kind === 'order' ||
     ((entry.kind === 'rename' || entry.kind === 'delete') && entry.failure?.kind === 'gone');
+  // What was typed after it, waiting behind it unstopped, not on its way
+  // yet, as the queue holds it (`heldBehind`).
+  const changeWaits = (publish: queueOperations.QueuedPublish) =>
+    (entries ?? []).some(
+      (other) =>
+        other.kind === 'page' &&
+        other.id === publish.id &&
+        other.failure === null &&
+        other.basedOn !== null &&
+        queueOperations.heldBehind(publish, other),
+    );
   const copy = (entry: queueOperations.QueuedPage) =>
     navigator.clipboard.writeText(queueOperations.changeText(entry.payload));
   const act = (work: () => Promise<unknown>) =>
@@ -168,6 +183,30 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
           </p>
           {nothingLeft(entry) ? (
             <div className="flex flex-wrap gap-2">
+              {/* A publish whose draft as it stood waits still, and what was
+                  typed after behind it, stopped for what may pass (#1117):
+                  tried again, both go in order.
+                  Only beside that change, waiting and not stopped: one
+                  stopped goes first, the publish then, and without one, as
+                  an older app may leave it, it would stop again. */}
+              {entry.kind === 'publish' && changeWaits(entry) && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    void act(async () => {
+                      // Changed meanwhile, as by another window: what shows goes, read afresh.
+                      const tried = await queue.retryPublish(
+                        entry.id as PageId,
+                        entry.draft!.version,
+                      );
+                      if (!tried) await queryClient.invalidateQueries(queueQuery(ctx));
+                    })
+                  }
+                >
+                  {t('offlineNote.tryAgain')}
+                </Button>
+              )}
               <Button
                 size="sm"
                 variant="outline"

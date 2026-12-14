@@ -1,0 +1,159 @@
+import type { ClientContext, queueOperations } from '@wikistow/client';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { userEvent } from 'vite-plus/test/browser/context';
+import { afterEach, expect, it, vi } from 'vite-plus/test';
+import { queueQuery } from '../src/data/offline-changes.ts';
+import { spaceOrderQuery } from '../src/data/queries.ts';
+import { OfflineChangesNote } from '../src/shell/offline-changes-note.tsx';
+
+// A publish made offline that stopped: OK only, as sent again it would stop
+// again, unless its draft as it stood waits still, with what was typed after
+// behind it: then Try again sends both in order (#1117).
+
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+let unmount: (() => void) | null = null;
+afterEach(() => {
+  unmount?.();
+  unmount = null;
+  document.body.replaceChildren();
+});
+
+const stoppedPublish = (draft: boolean): queueOperations.QueuedPublish =>
+  ({
+    kind: 'publish',
+    id: 'page-1',
+    spaceId: 'space-1',
+    title: 'Plan',
+    draftHead: draft ? null : 'rev-1',
+    draft: draft
+      ? {
+          version: 1,
+          payload: {
+            title: 'Plan',
+            markdown: 'ready',
+            extensions: {},
+            attachments: [],
+            format: { major: 1, minor: 1 },
+          },
+        }
+      : null,
+    sending: null,
+    failure: { kind: 'refused', message: 'Too many requests' },
+    at: 1,
+  }) as unknown as queueOperations.QueuedPublish;
+
+async function show(entry: queueOperations.QueuedPublish, ...others: queueOperations.QueueEntry[]) {
+  const queue = {
+    retry: vi.fn(async () => {}),
+    retryPublish: vi.fn(async () => true),
+    discard: vi.fn(async () => {}),
+  };
+  const ctx = { keptContent: { queue } } as unknown as ClientContext;
+  const queryClient = new QueryClient();
+  queryClient.setQueryData(queueQuery(ctx).queryKey, [...others, entry]);
+  queryClient.setQueryData(spaceOrderQuery(ctx).queryKey, null as never);
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <OfflineChangesNote ctx={ctx} />
+      </QueryClientProvider>,
+    ),
+  );
+  unmount = () => act(() => root.unmount());
+  const buttons = () => [...container.querySelectorAll('button')].map((b) => b.textContent);
+  const press = async (label: string) => {
+    const button = [...container.querySelectorAll('button')].find((b) => b.textContent === label);
+    if (!button) throw new Error(`No ${label}`);
+    await userEvent.click(button);
+  };
+  return { queue, buttons, press };
+}
+
+// The page's change typed after, waiting behind the publish, or stopped.
+const change = (failure: unknown = null) =>
+  ({
+    kind: 'page',
+    id: 'page-1',
+    spaceId: 'space-1',
+    newPage: null,
+    basedOn: 'rev-0',
+    region: null,
+    payload: stoppedPublish(true).draft!.payload,
+    version: 2,
+    sending: null,
+    picks: {},
+    failure,
+    at: 0,
+    live: null,
+  }) as unknown as queueOperations.QueueEntry;
+
+it('offers Try again for a stopped publish whose draft as it stood waits still', async () => {
+  const { queue, buttons, press } = await show(stoppedPublish(true), change());
+  expect(buttons()).toEqual(['Try again', 'OK']);
+  await press('Try again');
+  // Only the publish as shown, of the draft it showed.
+  expect(queue.retryPublish).toHaveBeenCalledWith('page-1', 1);
+  expect(queue.retry).not.toHaveBeenCalled();
+  expect(queue.discard).not.toHaveBeenCalled();
+});
+
+it('offers only OK for a stopped publish with no draft of its own to send', async () => {
+  const { queue, buttons, press } = await show(stoppedPublish(false));
+  expect(buttons()).toEqual(['OK']);
+  await press('OK');
+  expect(queue.discard).toHaveBeenCalledTimes(1);
+});
+
+it('offers only OK for such a publish while its page’s change waits for the person too', async () => {
+  const { buttons } = await show(stoppedPublish(true), change({ kind: 'refused', message: 'No' }));
+  // The change's own choices, then the publish's OK alone.
+  expect(buttons().slice(-1)).toEqual(['OK']);
+  expect(buttons().filter((label) => label === 'Try again')).toHaveLength(1);
+});
+
+it('offers only OK for such a publish with no change of its page left, as an older app leaves it', async () => {
+  const { buttons } = await show(stoppedPublish(true));
+  expect(buttons()).toEqual(['OK']);
+});
+
+it('offers only OK for a publish stopped as its page changed after Publish was pressed', async () => {
+  const changed = {
+    ...stoppedPublish(true),
+    failure: {
+      kind: 'refused',
+      message: 'The page changed after you pressed Publish. Look it over, then publish it again.',
+    },
+  } as queueOperations.QueuedPublish;
+  const { buttons } = await show(changed, change());
+  expect(buttons()).toEqual(['OK']);
+});
+
+it('offers only OK for such a publish whose change is on its way already, as an older app may leave it', async () => {
+  const sending = {
+    ...(change() as queueOperations.QueuedPage),
+    sending: {
+      revisionId: 'rev-2',
+      version: 2,
+      payload: stoppedPublish(true).draft!.payload,
+      partial: false,
+    },
+  } as queueOperations.QueueEntry;
+  const { buttons } = await show(stoppedPublish(true), sending);
+  expect(buttons()).toEqual(['OK']);
+});
+
+it('reads the queue afresh when Try again finds the publish changed meanwhile', async () => {
+  const { queue, press } = await show(stoppedPublish(true), change());
+  queue.retryPublish.mockResolvedValueOnce(false);
+  const read = vi.fn(async () => []);
+  // What the queue holds now, as another window left it.
+  (queue as unknown as { entries: typeof read }).entries = read;
+  await press('Try again');
+  await expect.poll(() => read.mock.calls.length).toBeGreaterThan(0);
+});
