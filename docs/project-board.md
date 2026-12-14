@@ -13,8 +13,8 @@ node scripts/board.ts wait 123 decide|try|do|outside --next "<one sentence>"
 node scripts/board.ts wait 123 --clear
 node scripts/board.ts drop 123 --why "<reason>" [--duplicate-of 120]
 node scripts/board.ts set 123 Status=Done "Next step="      # any field but Priority; Field= clears it
-node scripts/board.ts plan 123 0.33.0|later                 # moves it to another release
-node scripts/board.ts ship 0.32.0                           # closes the release once v0.32.0 is tagged
+node scripts/board.ts plan 123 0.33.0|"Phone apps"|later    # moves it to another release
+node scripts/board.ts ship 0.32.0|"Phone apps"              # closes the release (a version once v0.32.0 is tagged)
 node scripts/board.ts check                                 # problems exit 1; notes only warn
 node scripts/board.ts setup                                 # creates the fields, label and views; changes nothing when they exist
 ```
@@ -25,10 +25,12 @@ It needs the token's `project` scope. If a command says the scope is missing, ru
 
 Work is planned by release. Each issue's release is its GitHub milestone, named for the version it ships in, such as `0.33.0`. **Later** holds what isn't planned for a version yet. The board shows the milestone as its Milestone field, and the **By release** view lists the open issues with it.
 
+A **named release** is a milestone for a large piece of work that ships on its own day, so it doesn't hold up the versions. **Phone apps** is the only one: the Android and iOS apps until they are in the stores, and every phone issue goes in it. Its issues still land on `main` and go out with whichever version is next, but no version waits for them. File into it with `--release "Phone apps"`, and run `ship "Phone apps"` once the apps are in both stores; it needs no tag. `scripts/board.ts` lists the named releases in `NAMED`, and `check` treats any other milestone name as a typo.
+
 - **Filing.** `add` and `ask` file into the next minor version after the newest tag, beta or not: with `v0.32.0-beta.1` out, that is `0.33.0`. Give `--release` for another version, such as a beta's feedback and its "Is it good?" question, which go in the version being tried. Give `--later` only when Scott says so. Scott moves issues between releases; `plan` does it. A release's milestone is made when the first issue goes in.
 - **Patches.** Fixes go in the next minor version too. A patch release, such as `0.32.1`, ships what `main` holds, and its issues stay in their milestone until that version ships, or move to `0.32.1` if Scott asks for one.
 - **Betas.** Every beta of a version, `0.33.0-beta.1`, `-beta.2` and so on, belongs to that version's milestone.
-- **Order.** Priority is the order of work within a release. `list` sorts by release, then by Priority.
+- **Order.** Priority is the order of work within a release. `list` sorts by release (versions, then named releases, then Later), then by Priority.
 - **Shipping.** Once the stable tag is pushed, run `ship <version>`, which closes the milestone. It refuses while an issue in it is open: move each to the next release, or Later, with `plan`. A closed milestone takes no new issues, and neither does a version that isn't after the newest stable tag.
 
 ## Status
@@ -86,7 +88,7 @@ Run `node scripts/board.ts check` after each batch and before cutting a release.
 - In Review with no open PR naming the issue, or In Progress with an open PR that closes it;
 - a `question` with no Waiting, Waiting with no Next step, or Waiting on a closed card;
 - an open issue with no release, or in a release that has shipped (its milestone is closed);
-- an open milestone whose name isn't a version or Later, or whose version isn't after the newest stable tag, so it shipped but wasn't closed with `ship`;
+- an open milestone whose name isn't a version, a named release or Later, or whose version isn't after the newest stable tag, so it shipped but wasn't closed with `ship`;
 - a beta as the newest tag with no open question asking whether it is good.
 
 Its notes only warn: an issue without an `area:` label, In Progress for over three days with no open PR, a draft item on the board, and a Dropped issue with no "Dropped:" comment giving the reason.
