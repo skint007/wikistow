@@ -2397,6 +2397,56 @@ describe('a device whose storage fails for now', () => {
     expect(heads.publishedCount).toBe(1);
     expect((await draft()).markdown).toBe('more');
   });
+
+  it('moves what was typed after a publish onto its landed draft, though it can’t be read just then (#1107)', async () => {
+    const { ctx, person, store, queue, page, based, head, draft, payload } = await device();
+    const before = await names(store);
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    const change = await added(store, before);
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // The change can't be read from the moment the publish's draft lands.
+    const failing = new Set<string>();
+    failReads(store, failing);
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    const landing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await person.browser.fetch(url, init);
+          if (init?.method === 'POST' && new URL(url, 'http://app').pathname === path) {
+            if (answer.ok) for (const name of change) failing.add(name);
+          }
+          return answer;
+        },
+      }),
+    };
+    expect(await queue.send(landing)).toBe('offline');
+    const landed = await head();
+    expect(landed).not.toBe(based);
+
+    failing.clear();
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const { heads } = await pages.loadPage(ctx, page.pageId);
+    expect(heads.publishedCount).toBe(1);
+    // What was typed after went on top of the landed draft, not as a conflict with it.
+    const now = await draft();
+    expect(now.markdown).toBe('more');
+    expect(now.basedOn).toBe(landed);
+  });
 });
 
 describe('a lock while changes made offline are sent', () => {
