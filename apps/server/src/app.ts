@@ -63,18 +63,30 @@ function oneAtATime<T>(key: string, task: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Better Auth's session read expires the browser's cookies when it finds no
- * session. That session may be one this browser just replaced, as turning
- * two-factor on does, and an answer to a read sent with the old cookie can
- * land after the new one and sign the person out (#1143). A read leaves the
- * cookies be; signing out still expires them.
+ * Better Auth expires the session's cookies whenever a request finds no
+ * session: a read of it, or any route that needs one, as the passkey list.
+ * That session may be one this browser just replaced, as turning two-factor
+ * on does, and an answer to a request sent with the old cookie can land
+ * after the new one and sign the person out (#1143). Only the routes that
+ * end the session on purpose expire them: signing out, deleting the
+ * account, and a password sign-in that still waits for a second factor.
  */
-function keepCookiesOfMissingSession(response: Response): void {
+const SESSION_ENDING_AUTH_PATHS = /^\/api\/auth\/(sign-out|delete-user(\/.*)?|sign-in\/.*)$/;
+// The session's cookies, as `__Secure-better-auth.…` over HTTPS; the data
+// cookie may be cut into numbered chunks.
+const SESSION_COOKIE =
+  /^(__Secure-)?better-auth\.(session_token|session_data(\.\d+)?|dont_remember)$/;
+
+function keepSessionCookies(path: string, response: Response): void {
+  if (SESSION_ENDING_AUTH_PATHS.test(path)) return;
   const cookies = response.headers.getSetCookie();
   const kept = cookies.filter((cookie) => {
     const [pair = '', ...attributes] = cookie.split(';');
-    const value = pair.slice(pair.indexOf('=') + 1).trim();
-    return value !== '' && !attributes.some((a) => /^max-age=0$/i.test(a.trim()));
+    const at = pair.indexOf('=');
+    const name = pair.slice(0, at).trim();
+    const value = pair.slice(at + 1).trim();
+    const expires = value === '' || attributes.some((a) => /^max-age=0$/i.test(a.trim()));
+    return !(expires && SESSION_COOKIE.test(name));
   });
   if (kept.length === cookies.length) return;
   response.headers.delete('set-cookie');
@@ -194,7 +206,7 @@ export function createApp({
       handle,
     );
     for (const cookie of setCookies) result.headers.append('set-cookie', cookie);
-    if (c.req.path === '/api/auth/get-session') keepCookiesOfMissingSession(result);
+    keepSessionCookies(c.req.path, result);
     return result;
   });
   const routes = createRoutes({ app, auth, db, config });

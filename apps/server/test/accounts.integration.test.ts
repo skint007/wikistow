@@ -482,6 +482,13 @@ describe('a session this browser replaced', () => {
     const read = await sentBefore.request('/api/auth/get-session');
     expect(await read.json()).toBeNull();
     expect(expiring(read)).toEqual([]);
+    // Nor do Better Auth's routes that need a session, as the passkey list
+    // that Settings shows beside two-factor.
+    for (const path of ['/api/auth/passkey/list-user-passkeys', '/api/auth/list-sessions']) {
+      const refused = await sentBefore.request(path);
+      expect(refused.status).toBe(401);
+      expect(expiring(refused)).toEqual([]);
+    }
     // The browser, with the new cookie, is still signed in.
     expect((await browser.request('/api/me')).status).toBe(200);
     // Signing out still expires it.
