@@ -776,25 +776,26 @@ export class OfflineQueue {
 
   // Before a creation's request goes, sealed in `region`: kept as where the
   // page is made, so its files' saves go only there, whatever answer comes
-  // back, or none (#1170). A first try (`fresh`) keeps it, over one kept for
-  // a try known not to have landed. A try again under the IDs of one that
-  // may have landed (`!fresh`), sealed afresh, keeps what is kept only if
-  // that is this same region, or none known. Otherwise, as one sealed
-  // elsewhere, one kept by none, as by an app from before this, or one
-  // damaged, either try may be the one that lands: none is known, so its
+  // back, or none (#1170). One rule for every try, as tabs that each send
+  // may have tries of the same IDs under way at once, none knowing of the
+  // others': what is kept stays if it is this same region, or none known;
+  // with nothing kept, a first try (`fresh`) keeps its region, and a try
+  // again under the IDs of one that may have landed, as one sent by an app
+  // from before this, keeps none known. Kept for a region other than this,
+  // or damaged, either try may be the one that lands: none is known, so its
   // files go nowhere, while the page itself still goes. Once made by a
   // request answered, the region it was made in is kept (`#landed`). Only
-  // for the entry as recorded, still there. One that can't be read for now
-  // throws, so the request waits.
+  // while the entry is that creation, unlanded: never for one made, or
+  // made again, since. One that can't be read for now throws, so the
+  // request waits.
   async #sealedIn(entry: QueuedPage, region: Region, fresh: boolean) {
     await this.#store.queueExclusive(async () => {
       const current = await this.#page(entry.id);
-      if (current?.at !== entry.at) return;
-      if (fresh) return this.#keepMadeIn(current, region);
+      if (current?.at !== entry.at || !current.newPage) return;
+      if (current.sending?.revisionId !== entry.sending?.revisionId) return;
       const kept = await this.#keptMadeIn(current);
-      if (kept !== null && kept !== 'damaged') {
-        if (kept.region === null || sameRegion(kept.region, region)) return;
-      }
+      if (kept === null) return this.#keepMadeIn(current, fresh ? region : null);
+      if (kept !== 'damaged' && (kept.region === null || sameRegion(kept.region, region))) return;
       await this.#keepMadeIn(current, null);
     });
   }

@@ -532,6 +532,80 @@ describe('changes made offline', () => {
     expect((await draft(at)).markdown).toBe('no file');
   });
 
+  it('keep the region another tab’s creation landed in from a try of it sealed later (#1170)', async () => {
+    const { person, store, ctx, queue, spaceId, draft } = await device();
+    // Another tab of this app, sending from the same store, as tabs do
+    // where no Web Lock keeps one sender: its own guard.
+    const other = await openSession(person.api, person.vault, {
+      content: { ...store, sending: async (work) => (await work(), true) },
+    });
+    const folder = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Trips' });
+    const made = await queue.newPage({
+      spaceId,
+      parentId: folder,
+      payload: newPayload({ title: 'Shot', markdown: 'Look at this' }),
+    });
+    const at = { spaceId, pageId: made.id };
+    const ref = await queue.attach(at, {
+      name: 'shot.png',
+      mediaType: 'text/plain',
+      bytes: utf8('pixels'),
+    });
+    await queue.saveDraft({
+      page: at,
+      basedOn: made.newPage!.revisionId,
+      region: null,
+      payload: { ...made.payload, attachments: [ref] },
+      seen: made.version,
+    });
+    // This tab records the creation, then waits before sealing it.
+    const target = structureRoutes.target.path.replace(':spaceId', spaceId);
+    let paused!: () => void;
+    const pausing = new Promise<void>((resolve) => (paused = resolve));
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let gated = false;
+    const waiting: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (!gated && new URL(url, 'http://app').pathname === target) {
+            gated = true;
+            paused();
+            await released;
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    const sending = queue.send(waiting);
+    await pausing;
+    // Meanwhile the other tab makes the page where the folder is now, its
+    // file left to go, as its upload gets no answer.
+    const dropping: ClientContext = {
+      ...other,
+      api: createApiClient({
+        fetch: async (url, init) =>
+          init?.method === 'PUT' && new URL(url, 'http://app').pathname.endsWith('/blobs')
+            ? Promise.reject(new TypeError('Dropped'))
+            : person.browser.fetch(url, init),
+      }),
+    };
+    expect(await other.keptContent!.queue.send(dropping)).toBe('offline');
+    expect(await queue.entries()).toMatchObject([{ newPage: null, failure: null }]);
+    // Then the folder is shared, and this tab's try goes on, found made.
+    await sharing.shareFolder(ctx, {
+      preview: await sharing.previewShare(ctx, { spaceId, rootId: folder }),
+      people: [],
+    });
+    release();
+    await sending;
+    expect(await queue.send(ctx)).toBe('sent');
+    // Its file stays, as the page was made before the folder was shared.
+    expect(await queue.entries()).toMatchObject([{ failure: { kind: 'refused' } }]);
+    expect((await draft(at)).attachments).toEqual([]);
+  });
+
   it('keep the region a creation sent again is made in, not one an earlier try that never got there was sealed in (#1170)', async () => {
     const { person, ctx, queue, spaceId, draft } = await device();
     const folder = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Trips' });
