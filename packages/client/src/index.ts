@@ -93,6 +93,7 @@ export {
   QueueReadFailed,
   type KeptLive,
   type QueuedPage,
+  type SendOutcome,
 } from './operations/queue.ts';
 export * as exportOperations from './operations/export.ts';
 export * as importOperations from './operations/import.ts';

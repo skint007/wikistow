@@ -200,6 +200,10 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
     let running = false;
     let again = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // Past the server's limit, nothing is sent before then (#1111).
+    let notBefore = 0;
+    // Ended: a send that ends after schedules nothing more.
+    let ended = false;
     const send = async () => {
       if (running) {
         again = true;
@@ -211,7 +215,15 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
           again = false;
           // `'offline'` waits for the connection, which this effect follows.
           const sent = await queue.send(ctx).catch(() => null);
+          if (ended) return;
           if (sent === 'busy') later(BUSY_MS);
+          // Past the server's limit: what is left goes once it has passed,
+          // whatever was saved meanwhile.
+          if (typeof sent === 'object' && sent !== null) {
+            notBefore = Date.now() + sent.later;
+            later(sent.later);
+            break;
+          }
         } while (again);
       } finally {
         running = false;
@@ -219,13 +231,14 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
     };
     const later = (wait = SEND_AFTER_MS) => {
       clearTimeout(timer);
-      timer = setTimeout(() => void send(), wait);
+      timer = setTimeout(() => void send(), Math.max(wait, notBefore - Date.now()));
     };
     void send();
     const stop = queue.subscribe((event) => {
       if (event.kind === 'saved' || event.kind === 'changed') later();
     });
     return () => {
+      ended = true;
       stop();
       clearTimeout(timer);
     };
