@@ -8,6 +8,7 @@ import {
   moveOperations as moves,
   pageMerge,
   pageOperations as pages,
+  withoutLinkTable,
 } from '@wikistow/client';
 import {
   changeText,
@@ -15,6 +16,7 @@ import {
   participantPorts,
   sessionState,
   type LiveParticipant,
+  withoutLive,
   type ParticipantPorts,
 } from '@wikistow/client/live';
 import { pageRoutes, type PageId, type SpaceId } from '@wikistow/contracts';
@@ -93,6 +95,9 @@ async function join(
 }
 
 const body = (participant: LiveParticipant) => participant.document.text('body').toJSON();
+
+/** A payload's size as a version's limit counts it: its JSON, in UTF-8 bytes. */
+const size = (payload: object) => new TextEncoder().encode(JSON.stringify(payload)).length;
 
 const setBody = (participant: LiveParticipant, text: string) =>
   participant.edit((document) => changeText(document.text('body'), text));
@@ -355,6 +360,53 @@ describe('a draft saved from outside a live session', () => {
     expect((await draftOf(owner.ctx, page)).payload.markdown).toContain('More.');
   });
 
+  it('ends the session when a fold’s save is too large only for the session’s state (#1096)', async () => {
+    const { owner, editor, page } = await sharedPage(t);
+    // Quotes take two bytes each in the payload: the page some 30 KB under its limit.
+    const bulk = '"'.repeat(251_000);
+    await saveOutside(owner, page, () => `Inside.\n\n${bulk}\n`);
+    // Its own saves held from here on, so the fold's is the first with the state below.
+    let holding = false;
+    const tried: { whole: number; bare: number }[] = [];
+    const mine = await join(owner, page, {
+      ports: (ports) => {
+        const save = ports.saveDraft.bind(ports);
+        ports.saveDraft = async (input) => {
+          if (holding && !input.payload.markdown.includes('Outside.')) {
+            await new Promise(() => {});
+          }
+          tried.push({ whole: size(input.payload), bare: size(withoutLive(input.payload)) });
+          return save(input);
+        };
+      },
+    });
+    holding = true;
+    // A field set 10,000 times, each time beside a letter typed: a state of
+    // 10,000 deleted ranges, some 50 KB, for a change merged as one.
+    mine.edit((document) => {
+      const text = document.text('body');
+      for (let i = 0; i < 10_000; i++) {
+        document.map('fields').set('tries', JSON.stringify(i));
+        text.insert('Inside.'.length, 'a');
+      }
+    });
+    await mine.flush();
+    await saveOutside(editor, page, (now) => `${now}Outside.\n`);
+    await expect
+      .poll(() => mine.status().state, { timeout: 30_000 })
+      .toEqual({
+        kind: 'stopped',
+        why: 'the live session grew too large, so it starts again',
+        saveOver: null,
+        rejoin: true,
+      });
+    // Tried once: past the limit with its state, within it without.
+    const { MAX_PAYLOAD_BYTES } = pageRoutes;
+    expect(tried).toHaveLength(1);
+    expect(tried[0]?.whole).toBeGreaterThan(MAX_PAYLOAD_BYTES);
+    expect(tried[0]?.bare).toBeLessThanOrEqual(MAX_PAYLOAD_BYTES);
+  });
+
   it('keeps the session’s text where both changed a part, and offers it for Review', async () => {
     const { owner, editor, page } = await sharedPage(t);
     await saveOutside(owner, page, () => 'First line.\n\nSecond line.\n');
@@ -457,6 +509,64 @@ describe('a live session’s saves', () => {
     expect(head.payload.markdown).toBe('See [[Dinners]].\n\nMore.\n');
     expect(sessionState(head.payload, head.revisionId, mine.sessionId)).not.toBeNull();
     expect(mine.status().state).toEqual({ kind: 'live' });
+  });
+
+  it('go on, saying the page is too large, when only its link table takes it past the limit (#1096)', async () => {
+    const { owner, lib, page } = await sharedPage(t);
+    const target = {
+      spaceId: lib.spaceId,
+      pageId: await pages.createPage(owner.ctx, {
+        spaceId: lib.spaceId,
+        parentId: lib.shared,
+        title: 'Recipes',
+      }),
+    };
+    await pages.publishPage(owner.ctx, target);
+    // Quotes take two bytes each in the payload.
+    await saveOutside(owner, page, () => `See [[Recipes]].\n\n${'"'.repeat(255_000)}\n`);
+    // A save held while `hold` is, `holding` once one waits.
+    let hold: Promise<void> | null = null;
+    let holding = false;
+    const mine = await join(owner, page, {
+      ports: (ports) => {
+        const save = ports.saveDraft.bind(ports);
+        ports.saveDraft = async (input) => {
+          if (hold) {
+            holding = true;
+            await hold;
+            hold = null;
+          }
+          return save(input);
+        };
+      },
+    });
+    setBody(mine, `More.\n\n${body(mine)}`);
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    const saved = (await draftOf(owner.ctx, page)).payload;
+    const table = size(saved) - size(withoutLinkTable(saved));
+    expect(table).toBeGreaterThan(40);
+    // Quotes typed so the page fits without its table, and is past the limit with it.
+    const { MAX_PAYLOAD_BYTES, MAX_MARKDOWN_BYTES } = pageRoutes;
+    const more = Math.floor(
+      (MAX_PAYLOAD_BYTES - size(withoutLive(withoutLinkTable(saved))) - table / 2) / 2,
+    );
+    expect(saved.markdown.length + more).toBeLessThan(MAX_MARKDOWN_BYTES);
+    mine.edit((document) => document.text('body').insert(0, '"'.repeat(more)));
+    await expect
+      .poll(() => mine.status().tooLarge, { timeout: 30_000 })
+      .toMatch(/more than the 512 KB a page can hold/);
+    expect(mine.status().state).toEqual({ kind: 'live' });
+    expect((await draftOf(owner.ctx, page)).payload.markdown).toBe(saved.markdown);
+    // Made to fit as a save of it, still too large, is under way: saved as it is now.
+    let release = () => {};
+    hold = new Promise<void>((resolve) => (release = resolve));
+    mine.edit((document) => document.text('body').insert(0, '"'));
+    await expect.poll(() => holding, { timeout: 30_000 }).toBe(true);
+    mine.edit((document) => document.text('body').delete(0, more + 1));
+    release();
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    expect(mine.status().tooLarge).toBeNull();
+    expect((await draftOf(owner.ctx, page)).payload.markdown).toBe(saved.markdown);
   });
 
   it('restore a version through the session, as the restorer’s own change', async () => {

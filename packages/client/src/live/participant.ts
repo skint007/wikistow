@@ -884,6 +884,18 @@ export class LiveParticipant {
   #bytesSinceSnapshot = 0;
   #snapshotBytes: number;
   #tooLarge: PageTooLarge | null = null;
+  // A save's refusal of the page as too large however it is saved, on the
+  // head `head` at `at`: it stands only while the document doesn't change
+  // (`#changed()` drops it), the head stays, and for 30 s, as a link table
+  // worked out on another head, another document, or once links read again
+  // (a read that timed out keeps the table it had), may fit (#1096).
+  #refused: { error: PageTooLarge; head: RevisionId; at: number } | null = null;
+
+  #refusal(): PageTooLarge | null {
+    const refused = this.#refused;
+    if (!refused || this.#head !== refused.head || Date.now() - refused.at >= HOLD_MS) return null;
+    return refused.error;
+  }
 
   // The acknowledged copy (ADR 0015 decision 6), kept as what makes it, so
   // a base holding any part of this join's own changes can be built: the
@@ -1416,6 +1428,8 @@ export class LiveParticipant {
       this.#compare();
       this.#update();
       if (this.#status.saved) return true;
+      // Refused as too large just now, on the document and head as they are: once is enough.
+      if (this.#refusal()) return false;
     }
     return this.#status.saved;
   }
@@ -1745,9 +1759,11 @@ export class LiveParticipant {
           ),
         cutoff.signal,
       );
-    } catch {
+    } catch (error) {
       clearTimeout(cutoffTimer);
       void this.#transport.leave(further).catch(() => {});
+      // A restore uploads its files again first: the server's refusal may be one's.
+      this.#grewTooLarge(error, { refusal: false });
       return false;
     }
     const done = made as {
@@ -2004,7 +2020,9 @@ export class LiveParticipant {
           continue;
         }
         // Nothing of it went to anyone: a refused save leaves nothing behind.
-        return giveUp();
+        const given = giveUp();
+        this.#grewTooLarge(error);
+        return given;
       }
       // It landed: whatever happens next, the draft holds it, and others
       // fold in what they lack once this join goes, as for a restore.
@@ -3966,9 +3984,10 @@ export class LiveParticipant {
           }),
         );
       }
-    } catch {
+    } catch (error) {
       // Nothing of it went to anyone: a refused save leaves nothing behind.
       void this.#transport.leave(further).catch(() => {});
+      if (this.#grewTooLarge(error)) return;
       return this.#armFold();
     }
     if (!this.#keyed()) {
@@ -4422,6 +4441,7 @@ export class LiveParticipant {
 
   #changed(): void {
     this.#changedAt = Date.now();
+    this.#refused = null;
     this.#unsavedSince ??= this.#changedAt;
     try {
       // As a save checks it: without the link table it works out.
@@ -4688,6 +4708,13 @@ export class LiveParticipant {
 
   async #saveOnce(force: boolean): Promise<boolean> {
     if (this.#status.state.kind !== 'live' || this.#stopSending || this.#tooLarge) return false;
+    if (!force && this.#refusal()) {
+      // Looked at again in a while: the head may move on meanwhile.
+      this.#retryAt = Date.now() + 2 * DEBOUNCE_MS;
+      this.#scheduleSave();
+      return false;
+    }
+    this.#refused = null;
     const saver = this.#saver();
     const mine = saver !== null && key(saver) === key(this.#me);
     const waited = this.#unsavedSince !== null && Date.now() - this.#unsavedSince >= TAKE_OVER_MS;
@@ -4792,18 +4819,22 @@ export class LiveParticipant {
       this.#update();
       return true;
     } catch (error) {
-      const grown =
-        (error instanceof PageTooLarge && error.part === 'payload' && this.#tooLarge === null) ||
+      const size =
+        error instanceof PageTooLarge ||
         (error instanceof ApiError && error.code === 'payload-too-large');
-      if (grown) {
-        // The page fits without `wikistow.live`, which takes it past the
-        // limit: the session starts again, small, and the page saves as it
-        // is (section 5.10, **Saving**).
-        this.#stop('the live session grew too large, so it starts again', null, true, true);
+      if (size && !sameState(savedState, this.document.state())) {
+        // A size of the document as it was: it changed meanwhile, which
+        // `#changed()` measured, and is saved again as it is now.
+        this.#retryAt = Date.now() + DEBOUNCE_MS;
+      } else if (this.#grewTooLarge(error)) {
         return false;
-      }
-      if (error instanceof PageTooLarge) {
-        this.#tooLarge = error;
+      } else if (error instanceof PageTooLarge) {
+        // Too large however it is saved: as the person can make it fit.
+        this.#refused = {
+          error: new PageTooLarge(error.part, error.withoutLive, error.limit),
+          head: headId,
+          at: Date.now(),
+        };
       } else if (error instanceof ApiError && error.code === 'stale-head') {
         // Someone saved first: the stream names the new head.
         const detail = error.detail as { draftHead?: unknown } | undefined;
@@ -4878,6 +4909,26 @@ export class LiveParticipant {
     return table === undefined
       ? payload
       : { ...payload, extensions: { ...payload.extensions, [LINKS_NAMESPACE]: table } };
+  }
+
+  /**
+   * Whether a save failed only for `wikistow.live`, the session's state: the
+   * page as it was to be saved, its link table worked out, fits without it,
+   * or the server refused its size. Then the session ends for everyone, so
+   * the next starts small, and the page saves as it is (section 5.10,
+   * **Saving**). The same for autosave and every copy's save; a page too
+   * large without it fails as any save does, and the session goes on.
+   * Without `refusal`, the server's own size refusal doesn't count: one
+   * from a write that also uploads files may be a file's.
+   */
+  #grewTooLarge(error: unknown, { refusal = true }: { refusal?: boolean } = {}): boolean {
+    const grown =
+      (error instanceof PageTooLarge &&
+        error.part === 'payload' &&
+        error.withoutLive <= error.limit) ||
+      (refusal && error instanceof ApiError && error.code === 'payload-too-large');
+    if (grown) this.#stop('the live session grew too large, so it starts again', null, true, true);
+    return grown;
   }
 
   // The choices between pages of one title the session made, which a save's link table keeps.
@@ -5259,6 +5310,7 @@ export class LiveParticipant {
         saved = false;
       }
     }
+    const tooLarge = this.#tooLarge ?? this.#refusal();
     const saver = this.#saver();
     const me = key(this.#me);
     const failing = [...this.#presence]
@@ -5286,8 +5338,8 @@ export class LiveParticipant {
       failing:
         failing ??
         (this.#saveFailing ? { id: this.#me.senderId, reason: this.#saveFailing } : null),
-      tooLarge: this.#tooLarge?.message ?? null,
-      tooLargeError: this.#tooLarge,
+      tooLarge: tooLarge?.message ?? null,
+      tooLargeError: tooLarge,
       people: [...people.values()],
       provisional: this.#provisional,
       notes: [...this.#notes.values()].map((note) => ({ ...note, parts: [...note.parts] })),
