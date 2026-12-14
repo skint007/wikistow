@@ -54,8 +54,10 @@ export function AddAgainDialog({
   const satisfies = useOwnerRequirements(spaceId);
   // Whether this person may act as an owner here is checked as the dialog
   // opens: adding waits for the answer, which a click sooner would find
-  // missing and fail (#1144).
-  const checking = useOwnerStanding(spaceId) === 'checking';
+  // missing and fail (#1144). Null is the space list not read yet, as the
+  // dialog opens only for a space this person owns.
+  const standing = useOwnerStanding(spaceId);
+  const checking = standing === 'checking' || standing === null;
   // A folder still at keys only their old key made can't be passed on to
   // their new key: their own app moves it when they finish (section 4.6).
   const { busy, error, run } = useAction((caught) =>
