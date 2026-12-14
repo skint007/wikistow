@@ -6,6 +6,7 @@ import { GapCursor, gapCursor } from '@milkdown/kit/prose/gapcursor';
 import { closeHistory, isHistoryTransaction } from '@milkdown/kit/prose/history';
 import { keymap } from '@milkdown/kit/prose/keymap';
 import {
+  type Attrs,
   DOMSerializer,
   Fragment,
   type DOMOutputSpec,
@@ -517,25 +518,39 @@ export function sameButIds(a: Node, b: Node): boolean {
 
 /**
  * The numbers `unitsIn` gives what it reads, kept across its calls: each
- * mark, a link's without its id, told from others by `eq`, once each mark
- * met (`marks`), never written out, so a long link's URL isn't copied once
- * a run of text it marks (#1164); and each mark set, and each inline leaf
- * with its attributes, by a key made of those numbers (`keys`).
+ * mark, a link's without its id, and each inline leaf, by its type and the
+ * values of its attributes, looked up one by one (`Branch`), never written
+ * out or compared with each mark already met, so a long link's URL isn't
+ * copied once a run of text it marks, nor a page of links each compared
+ * with all the others (#1164); and each mark set, and each leaf with its
+ * marks, by a key made of those numbers (`keys`).
  */
-type Numbering = {
-  keys: Map<string, number>;
-  marks: Map<Mark, number>;
-  /** The marks told apart so far, by type, each with its number, of `count` given. */
-  distinct: Map<MarkType, [Mark, number][]>;
-  count: number;
-};
+type Numbering = { keys: Map<string, number>; kinds: Branch; count: number };
 
-const numbering = (): Numbering => ({
-  keys: new Map(),
-  marks: new Map(),
-  distinct: new Map(),
-  count: 0,
-});
+/** Where an attribute's value leads, to the next one's, and once none is left, a number (`id`). */
+type Branch = { next: Map<unknown, Branch>; id?: number };
+
+const numbering = (): Numbering => ({ keys: new Map(), kinds: { next: new Map() }, count: 0 });
+
+/**
+ * The number of a node or mark of `type` with `attrs`, a link's `id` left
+ * out (`bare`): an attribute's value is its own key, a string's hash kept
+ * by the engine, or, if an object, its JSON.
+ */
+function kindOf(known: Numbering, type: object, attrs: Attrs, bare = false): number {
+  const step = (branch: Branch, key: unknown): Branch => {
+    const next: Branch = branch.next.get(key) ?? { next: new Map() };
+    branch.next.set(key, next);
+    return next;
+  };
+  let branch = step(known.kinds, type);
+  for (const [name, value] of Object.entries(attrs)) {
+    const kept = bare && name === 'id' ? null : value;
+    branch = step(branch, typeof kept === 'object' && kept !== null ? JSON.stringify(kept) : kept);
+  }
+  branch.id ??= known.count++;
+  return branch.id;
+}
 
 /**
  * `block`'s inline content from `from` to `to`, one number a place: a code
@@ -548,27 +563,13 @@ function unitsIn(block: Node, from: number, to: number, known: Numbering): numbe
     if (!known.keys.has(key)) known.keys.set(key, known.keys.size);
     return known.keys.get(key) ?? 0;
   };
-  const markOf = (mark: Mark) => {
-    const seen = known.marks.get(mark);
-    if (seen !== undefined) return seen;
-    const bare = mark.type.name === 'link' ? mark.type.create({ ...mark.attrs, id: null }) : mark;
-    const alike = known.distinct.get(mark.type) ?? [];
-    known.distinct.set(mark.type, alike);
-    let id = alike.find(([other]) => other.eq(bare))?.[1];
-    if (id === undefined) {
-      id = known.count++;
-      alike.push([bare, id]);
-    }
-    known.marks.set(mark, id);
-    return id;
-  };
+  const markOf = (mark: Mark) => kindOf(known, mark.type, mark.attrs, mark.type.name === 'link');
   const marksOf = (node: Node) => node.marks.map(markOf).join(',');
   block.forEach((child, offset) => {
     const end = offset + child.nodeSize;
     if (end <= from || offset >= to) return;
     if (!child.isText) {
-      const attrs = JSON.stringify(child.attrs);
-      units.push(-1 - idOf(`leaf:${child.type.name}:${attrs}:${marksOf(child)}`));
+      units.push(-1 - idOf(`leaf:${kindOf(known, child.type, child.attrs)}:${marksOf(child)}`));
       return;
     }
     const [marks, text] = [idOf(`marks:${marksOf(child)}`), child.text ?? ''];

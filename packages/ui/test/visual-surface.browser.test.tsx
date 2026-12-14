@@ -2,7 +2,7 @@ import { splitFrontmatter, type AttachmentRef, type LinkablePage } from '@wikist
 import { readBody } from '@wikistow/client/reader';
 import { joinBackward } from '@milkdown/kit/prose/commands';
 import { undo } from '@milkdown/kit/prose/history';
-import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
+import { Fragment, Mark, Slice, type Node } from '@milkdown/kit/prose/model';
 import { AllSelection, NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
 import { CellSelection } from '@milkdown/kit/prose/tables';
 import type { EditorView } from '@milkdown/kit/prose/view';
@@ -1582,37 +1582,65 @@ describe('the visual surface', () => {
         },
       );
 
-      it('counts copies of a selection without writing out a long link once a run it marks (#1164)', async () => {
-        // What's written as JSON while another's change is taken in, a
-        // count, not a time (docs/testing.md): with a link's URL written
-        // once a run of text it marks, twice as many runs and twice the URL
-        // write four times as much.
-        const written = async (runs: number) => {
-          const page = `Review API docs [${'a **b** '.repeat(runs)}](https://a.test/${'u'.repeat(4 * runs)})\n`;
-          const m = await mount(page);
-          m.dom.focus();
-          select(m, 'API');
-          paste(m, {}, [bed()]);
-          const stringify = JSON.stringify;
-          let chars = 0;
-          JSON.stringify = ((...args: Parameters<typeof stringify>) => {
-            const out = stringify(...args);
-            chars += out?.length ?? 0;
-            return out;
-          }) as typeof stringify;
-          try {
-            await act(async () => {
-              expect(await m.handle.take?.(page.replace(/\n$/, '!\n'))).toBe(true);
+      it.each([
+        [
+          'a long link split by bold',
+          (runs: number) => `[${'a **b** '.repeat(runs)}](https://a.test/${'u'.repeat(4 * runs)})`,
+          // Its URL written out once a run.
+          'chars' as const,
+        ],
+        [
+          'many links',
+          (runs: number) =>
+            Array.from({ length: runs }, (_, i) => `[l${i}](https://a.test/${i})`).join(' '),
+          // Each link compared with all the others.
+          'compared' as const,
+        ],
+      ])(
+        'counts copies of a selection beside %s in work that grows with it (#1164)',
+        async (_what, links, counted) => {
+          // What's written as JSON, and how often marks are compared, while
+          // another's change is taken in: counts, not a time
+          // (docs/testing.md). Writing a link once a run it marks, or
+          // comparing each link with all the others, does four times as
+          // much at twice the size.
+          const work = async (runs: number) => {
+            const page = `Review API docs ${links(runs)}\n`;
+            const m = await mount(page);
+            m.dom.focus();
+            select(m, 'API');
+            paste(m, {}, [bed()]);
+            const stringify = JSON.stringify;
+            const eq = Object.getOwnPropertyDescriptor(Mark.prototype, 'eq');
+            const compare = eq?.value as (this: Mark, other: Mark) => boolean;
+            let [chars, compared] = [0, 0];
+            JSON.stringify = ((...args: Parameters<typeof stringify>) => {
+              const out = stringify(...args);
+              chars += out?.length ?? 0;
+              return out;
+            }) as typeof stringify;
+            Object.defineProperty(Mark.prototype, 'eq', {
+              ...eq,
+              value(this: Mark, other: Mark) {
+                compared++;
+                return compare.call(this, other);
+              },
             });
-          } finally {
-            JSON.stringify = stringify;
-          }
-          m.unmount();
-          return chars;
-        };
-        const [few, more] = [await written(300), await written(600)];
-        expect(more).toBeLessThan(few * 3);
-      });
+            try {
+              await act(async () => {
+                expect(await m.handle.take?.(page.replace(/\n$/, '!\n'))).toBe(true);
+              });
+            } finally {
+              JSON.stringify = stringify;
+              if (eq) Object.defineProperty(Mark.prototype, 'eq', eq);
+            }
+            m.unmount();
+            return { chars, compared };
+          };
+          const [few, more] = [await work(300), await work(600)];
+          expect(more[counted]).toBeLessThan(few[counted] * 3);
+        },
+      );
 
       it('keeps a selection whose copies another changed none of, though one was already there (#1164)', async () => {
         const m = await mount('API and API docs.\n');
