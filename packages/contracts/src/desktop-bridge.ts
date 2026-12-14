@@ -4,7 +4,7 @@ import type { ClipMode } from './clip-protocol.ts';
 // Types only: the preload bundles this file and may load nothing but electron.
 // The package's index exports `PluginScope`.
 import type { PluginScope } from './plugin-installs.ts';
-import type { FolderId, PageId, RevisionId, SpaceId } from './records/ids.ts';
+import type { FolderId, PageId, RevisionId, ShareId, SpaceId } from './records/ids.ts';
 
 /**
  * A plugin installed on this computer or loaded from a development folder,
@@ -225,6 +225,12 @@ export type DesktopClip = {
  * (#486). `partial`: a screenshot's, made with its note and link but not
  * the screenshot yet, under its first draft (`revisionId`), which a page
  * that loads again adds the screenshot to, rather than finish without it.
+ * `region`: the region the server made it in, the owners' or a share's,
+ * which a screenshot added later goes only into (#1095); none for a page
+ * made on this device, to be sealed where its folder is once sent, or a
+ * record from before the server said. `unsure`: a save of its screenshot
+ * got no answer it could read, so it may be in: a page that loads again
+ * reads it, and says so if it can't.
  */
 export type ClipMade = {
   spaceId: SpaceId;
@@ -233,7 +239,12 @@ export type ClipMade = {
   making?: boolean | undefined;
   revisionId?: RevisionId | undefined;
   partial?: boolean | undefined;
+  region?: ClipRegion | undefined;
+  unsure?: boolean | undefined;
 };
+
+/** A region of a space (protocol section 6.8): its owners', or one share's. */
+export type ClipRegion = { kind: 'owner' } | { kind: 'share'; spaceId: SpaceId; shareId: ShareId };
 
 /** How saving a clip went, as the page tells main, which tells the extension. */
 export type ClipOutcome =

@@ -1,20 +1,28 @@
 import {
   ApiError,
   createPageWriter,
+  CryptoError,
   FolderId,
   generateIdentity,
   IdentityId,
   InstallationId,
   keptOperations,
+  linkKey,
+  linkTableOf,
+  LINKS_NAMESPACE,
   memoryKeptStore,
   newId,
   newFolderMetadata,
   newPayload,
+  OWNER_REGION,
   PageId,
   queueOperations,
   RevisionId,
+  ShareId,
   SpaceId,
   splitFrontmatter,
+  withoutLinkTable,
+  writeLinks,
   type AttachmentRef,
   type DraftSave,
   type KeptStore,
@@ -246,14 +254,25 @@ function fakeWriter({
     | 'attach-failed'
     | 'save'
     | 'save-failed'
+    | 'save-moved'
+    | 'save-offline'
+    | 'save-unread'
     | 'delete'
     | 'delete-forbidden';
   /** Pages made already, which making again is refused as. */
   made?: PageId[];
   /** Pages in the trash, which attaching to is refused as not found. */
   gone?: PageId[];
-  /** The page's change waiting on this device, and the head it's on: none for one the server refused. */
-  waiting?: { head: RevisionId | null; payload: PagePayload } | null;
+  /**
+   * The page's change waiting on this device, and the head it's on: none for
+   * one the server refused. Its page made here and not sent yet, unless it's
+   * being sent (`sending`), or a change of a page the server has (`draft`).
+   */
+  waiting?: {
+    head: RevisionId | null;
+    payload: PagePayload;
+    kind?: 'made' | 'sending' | 'draft';
+  } | null;
   /** Another window saved into the waiting change after its head was read. */
   savedSince?: boolean;
   /** The waiting change once a file is attached, as the queue sent it or was refused it meanwhile. */
@@ -273,7 +292,9 @@ function fakeWriter({
       if (input.ids && made.includes(input.ids.pageId)) {
         throw new ApiError(409, 'duplicate', 'That page ID is taken');
       }
-      return { pageId: input.ids?.pageId ?? newId(PageId), revisionId, version };
+      // Made on the server in the owners' region, or here, to be sealed once sent.
+      const region = version === null ? OWNER_REGION : null;
+      return { pageId: input.ids?.pageId ?? newId(PageId), revisionId, version, region };
     },
     async attach(
       page: { pageId: PageId },
@@ -305,6 +326,9 @@ function fakeWriter({
             version: savedSince ? 2 : 1,
             payload: waiting.payload,
             failure: waiting.head ? null : { kind: 'gone' },
+            // The page made here and not sent yet, unless said otherwise.
+            newPage: waiting.kind === 'draft' ? null : { revisionId: waiting.head },
+            sending: waiting.kind === 'sending' ? { revisionId: waiting.head } : null,
           },
         seen: () => (waiting?.head ? 1 : null),
         save: async (input: DraftSave) => {
@@ -312,6 +336,9 @@ function fakeWriter({
           seen.push(opened.seen);
           if (refuse === 'save') throw new ApiError(409, 'stale-head', 'Stale');
           if (refuse === 'save-failed') throw new ApiError(500, 'internal', 'Failed');
+          if (refuse === 'save-moved') throw new CryptoError('region-mismatch', 'Moved');
+          if (refuse === 'save-offline') throw new ApiError(0, 'network', 'No answer');
+          if (refuse === 'save-unread') throw new ApiError(200, 'unreadable-response', 'Not JSON');
           return {} as never;
         },
       };
@@ -510,6 +537,54 @@ describe('saving a clip', () => {
     const { writer, seen } = fakeWriter({ version: 1, waiting });
     await saveClip(clip({ html: '<img src="https://cdn.test/a.png">' }), deps({ writer }));
     expect(seen).toEqual([1]);
+  });
+
+  it('keeps the link table its page was sent with, as another window may have picked a link’s page in it (#1102)', async () => {
+    const twins = [newId(PageId), newId(PageId)] as const;
+    const table = { format: 1, links: [{ key: linkKey({ target: 'Twin' }), pageId: twins[1] }] };
+    // Made here, then sent under its first draft with the page another window picked for its link.
+    const { writer, calls, revisionId } = fakeWriter({ version: 5 });
+    const saved = await saveClip(
+      clip({ html: '<p>See [[Twin]]<img src="https://cdn.test/a.png"></p>' }),
+      deps({
+        writer,
+        current: async () => {
+          const first = newPayload(calls[0]!.input as { title: string; markdown: string });
+          const extensions = { [LINKS_NAMESPACE]: table };
+          return { head: revisionId, payload: { ...first, extensions }, region: OWNER_REGION };
+        },
+      }),
+    );
+    expect(saved.outcome).toMatchObject({ ok: true, images: { saved: 1, skipped: 0 } });
+    const save = calls.at(-1)!.input as DraftSave;
+    expect(save.payload.markdown).toContain('![](attachment:att1)');
+    expect(save.payload.extensions).toEqual({ [LINKS_NAMESPACE]: table });
+    // With the region it was checked for, so a save that waits here and goes after a move drops what it can't check.
+    expect(save.tableRegion).toEqual(OWNER_REGION);
+    // As the save works the table out, the pick stands, where the text alone names neither Twin.
+    const tree = {
+      shares: [],
+      folders: [],
+      pages: twins.map((id) => ({
+        id,
+        parentId: null,
+        title: 'Twin',
+        region: OWNER_REGION,
+        publishedHead: null,
+      })),
+    };
+    const write = {
+      page: { id: newId(PageId) },
+      audience: 'draft',
+      region: OWNER_REGION,
+      tableRegion: OWNER_REGION,
+      tree: () => tree,
+      published: async () => new Map(),
+    } as const;
+    const picked = (payload: PagePayload) =>
+      writeLinks(payload, write).then((linked) => linkTableOf(linked.payload).get('twin'));
+    expect(await picked(save.payload)).toBe(twins[1]);
+    expect(await picked(withoutLinkTable(save.payload))).toBeUndefined();
   });
 
   it('refuses a page too long for one version before making anything', async () => {
@@ -792,25 +867,26 @@ describe('saving a screenshot', () => {
     const typed = { ...clipped, markdown: `${clipped.markdown}Mine\n` };
     const cover = { ...clipped, extensions: { 'wikistow.cover': { emoji: '🌲' } } };
     for (const [answer, outcome] of [
-      [(head: RevisionId) => ({ head, payload: clipped }), { ok: true }],
+      [(head: RevisionId) => ({ head, payload: clipped, region: OWNER_REGION }), { ok: true }],
       // With the link table the server's save works out from its text.
       [
         (head: RevisionId) => ({
           head,
           payload: { ...clipped, extensions: { 'wikistow.links': { v: 1, links: [] } } },
+          region: OWNER_REGION,
         }),
         { ok: true },
       ],
       [
-        (head: RevisionId) => ({ head, payload: typed }),
+        (head: RevisionId) => ({ head, payload: typed, region: OWNER_REGION }),
         { ok: false, message: expect.stringContaining('Its page changed') },
       ],
       [
-        (head: RevisionId) => ({ head, payload: cover }),
+        (head: RevisionId) => ({ head, payload: cover, region: OWNER_REGION }),
         { ok: false, message: expect.stringContaining('Its page changed') },
       ],
       [
-        () => ({ head: newId(RevisionId), payload: clipped }),
+        () => ({ head: newId(RevisionId), payload: clipped, region: OWNER_REGION }),
         { ok: false, message: expect.stringContaining('Its page changed') },
       ],
       [
@@ -973,7 +1049,17 @@ describe('saving a screenshot', () => {
     const { writer, revisionId } = fakeWriter();
     const told: ClipMade[] = [];
     await saveClip(shot(), deps({ writer, made: async (page) => void told.push(page) }));
-    expect(told[1]).toMatchObject({ revisionId, partial: true });
+    // With the region the server made it in, which a screenshot added later goes only into.
+    expect(told[1]).toMatchObject({ revisionId, partial: true, region: OWNER_REGION });
+    // Made here, it has none yet: it is sealed where its folder is once sent.
+    const here = fakeWriter({ version: 3 });
+    const kept: ClipMade[] = [];
+    await saveClip(
+      shot(),
+      deps({ writer: here.writer, made: async (page) => void kept.push(page) }),
+    );
+    expect(kept[1]).toMatchObject({ partial: true });
+    expect(kept[1]).not.toHaveProperty('region');
   });
 
   // A page made partly is never put in the trash (#681): a person who can
@@ -984,7 +1070,14 @@ describe('saving a screenshot', () => {
     const revisionId = newId(RevisionId);
     const partly = (fields: Partial<DesktopClip> = {}) =>
       shot({
-        made: { spaceId, pageId, revisionId, path: 'Home / News', partial: true },
+        made: {
+          spaceId,
+          pageId,
+          revisionId,
+          path: 'Home / News',
+          partial: true,
+          region: OWNER_REGION,
+        },
         ...fields,
       });
 
@@ -1065,7 +1158,11 @@ describe('saving a screenshot', () => {
         partly(),
         deps({
           writer,
-          current: async () => ({ head, payload: { ...first, markdown, extensions: cover } }),
+          current: async () => ({
+            head,
+            payload: { ...first, markdown, extensions: cover },
+            region: OWNER_REGION,
+          }),
         }),
       );
       expect(saved.outcome).toMatchObject({ ok: true, pageId });
@@ -1087,6 +1184,7 @@ describe('saving a screenshot', () => {
           current: async () => ({
             head: newId(RevisionId),
             payload: { ...first, markdown: `${first.markdown}My words\n` },
+            region: OWNER_REGION,
           }),
         }),
       );
@@ -1103,7 +1201,10 @@ describe('saving a screenshot', () => {
       const online = fakeWriter();
       const onServer = await saveClip(
         partly(),
-        deps({ writer: online.writer, current: async () => ({ head, payload: whole }) }),
+        deps({
+          writer: online.writer,
+          current: async () => ({ head, payload: whole, region: OWNER_REGION }),
+        }),
       );
       expect(onServer.outcome).toMatchObject({ ok: true, pageId });
       expect(online.calls).toEqual([]);
@@ -1158,7 +1259,10 @@ describe('saving a screenshot', () => {
       });
       const saved = await saveClip(
         partly(),
-        deps({ writer: sent.writer, current: async () => ({ head: revisionId, payload: edited }) }),
+        deps({
+          writer: sent.writer,
+          current: async () => ({ head: revisionId, payload: edited, region: OWNER_REGION }),
+        }),
       );
       expect(saved.outcome).toMatchObject({
         ok: false,
@@ -1246,6 +1350,206 @@ describe('saving a screenshot', () => {
         message: expect.stringContaining('Its page changed since WikiStow made it'),
       });
       expect(calls.map((c) => c.call)).toEqual(['attach', 'save', 'letGo']);
+    });
+
+    // A share of the space, which a page can be moved into.
+    const share = { kind: 'share', spaceId, shareId: newId(ShareId) } as const;
+
+    it('adds it on the server only in the region its folder was in as the clip made it, which the save names (#1095)', async () => {
+      const { first } = await written();
+      const { writer, calls } = fakeWriter();
+      const made = {
+        spaceId,
+        pageId,
+        revisionId,
+        path: 'Home / News',
+        partial: true,
+        region: share,
+      };
+      // What main holds when the save goes, as a reload just then would leave it.
+      const told: { page: ClipMade; saves: number }[] = [];
+      const saved = await saveClip(
+        partly({ made }),
+        deps({
+          writer,
+          current: async () => ({ head: revisionId, payload: first, region: share }),
+          made: async (page) =>
+            void told.push({ page, saves: calls.filter((c) => c.call === 'save').length }),
+        }),
+      );
+      expect(saved.outcome).toMatchObject({ ok: true, pageId });
+      expect(calls.map((c) => c.call)).toEqual(['attach', 'save']);
+      expect(calls[1]!.input).toMatchObject({
+        basedOn: revisionId,
+        basedOnRegion: share,
+        onlyThere: true,
+      });
+      // Main hears it may be in before the save goes, then that it is.
+      expect(told).toEqual([
+        { page: { ...made, unsure: true }, saves: 0 },
+        { page: { spaceId, pageId, path: 'Home / News' }, saves: 1 },
+      ]);
+    });
+
+    it('says the page moved, adding nothing, if it opens in another region now (#1095)', async () => {
+      const { first } = await written();
+      // Moved into a share on another device while locked: a move writes no
+      // draft, and wraps every version again, its first draft included.
+      const { writer, calls } = fakeWriter();
+      const saved = await saveClip(
+        partly(),
+        deps({
+          writer,
+          current: async () => ({ head: revisionId, payload: first, region: share }),
+        }),
+      );
+      expect(saved.outcome).toMatchObject({
+        ok: false,
+        code: 'failed',
+        message: expect.stringContaining('moved into or out of a share'),
+      });
+      expect(calls).toEqual([]);
+      // Moved after it was read: the server refuses the save, in the region it was made in.
+      const late = fakeWriter({ refuse: 'save-moved' });
+      const refused = await saveClip(
+        partly(),
+        deps({
+          writer: late.writer,
+          current: async () => ({ head: revisionId, payload: first, region: OWNER_REGION }),
+        }),
+      );
+      expect(refused.outcome).toMatchObject({
+        message: expect.stringContaining('moved into or out of a share'),
+      });
+      expect(late.calls.map((c) => c.call)).toEqual(['attach', 'save', 'letGo']);
+    });
+
+    it('adds nothing on the server where the clip didn’t know its region, but finds it done (#1095)', async () => {
+      const { first, whole } = await written();
+      const unknown = { spaceId, pageId, revisionId, path: 'Home / News', partial: true };
+      const blind = fakeWriter();
+      const kept = await saveClip(
+        partly({ made: unknown }),
+        deps({
+          writer: blind.writer,
+          current: async () => ({ head: revisionId, payload: first, region: OWNER_REGION }),
+        }),
+      );
+      expect(kept.outcome).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('Its page keeps your note and link.'),
+      });
+      expect(blind.calls).toEqual([]);
+      // Saved with it already, just before a reload: done, wherever it is now.
+      const saved = fakeWriter();
+      const done = await saveClip(
+        partly({ made: unknown }),
+        deps({
+          writer: saved.writer,
+          current: async () => ({ head: newId(RevisionId), payload: whole, region: share }),
+        }),
+      );
+      expect(done.outcome).toMatchObject({ ok: true, pageId });
+      expect(saved.calls).toEqual([]);
+    });
+
+    it('never leaves it to wait here for a page the server has, as the queue would send it wherever the page is then (#1095)', async () => {
+      const { first, whole } = await written();
+      // A change waiting here for a page the server has, or may have, as one being sent.
+      for (const kind of ['draft', 'sending'] as const) {
+        const waits = fakeWriter({ waiting: { head: revisionId, payload: first, kind } });
+        const kept = await saveClip(partly(), deps({ writer: waits.writer }));
+        expect(kept.outcome).toMatchObject({
+          ok: false,
+          message: expect.stringContaining('Its page keeps your note and link.'),
+        });
+        expect(waits.calls).toEqual([]);
+        // One holding the screenshot already, saved just before a reload, is done.
+        const saved = fakeWriter({ waiting: { head: revisionId, payload: whole, kind } });
+        const done = await saveClip(partly(), deps({ writer: saved.writer }));
+        expect(done.outcome).toMatchObject({ ok: true, pageId });
+        expect(saved.calls).toEqual([]);
+      }
+    });
+
+    it('says it can’t confirm the screenshot went in when the save gets no answer, and main hears so (#1095)', async () => {
+      const { first, whole } = await written();
+      const current = async () => ({ head: revisionId, payload: first, region: OWNER_REGION });
+      const unsure = expect.stringContaining('couldn’t confirm whether the screenshot was added');
+      // No answer, or an answer to it that can't be read: it may have landed.
+      for (const refuse of ['save-offline', 'save-unread'] as const) {
+        const lost = fakeWriter({ refuse });
+        const told: ClipMade[] = [];
+        const saved = await saveClip(
+          partly(),
+          deps({ writer: lost.writer, current, made: async (page) => void told.push(page) }),
+        );
+        // Never said unsaved.
+        expect(saved).toMatchObject({ outcome: { ok: false, message: unsure }, unsure: true });
+        expect(lost.calls.map((c) => c.call)).toEqual(['attach', 'save', 'letGo']);
+        // Main still holds it made partly, and that it may be in.
+        expect(told).toEqual([{ ...partly().made, unsure: true }]);
+      }
+      // A lock hid that: the next unlock reads the page, and says the same where it can't.
+      const again = partly({ made: { ...partly().made!, unsure: true } });
+      for (const error of [
+        new ApiError(0, 'network', 'No answer'),
+        new ApiError(500, 'internal', 'No'),
+      ]) {
+        const blind = fakeWriter();
+        const saved = await saveClip(
+          again,
+          deps({ writer: blind.writer, current: () => Promise.reject(error) }),
+        );
+        expect(saved).toMatchObject({ outcome: { ok: false, message: unsure }, unsure: true });
+        expect(blind.calls).toEqual([]);
+      }
+      // Nor makes another for a page gone, on the server or waiting here for the trash, which may hold it.
+      for (const run of [
+        { current: () => Promise.reject(new ApiError(404, 'not-found', 'Not found')) },
+        { trashedHere: async () => true },
+      ]) {
+        const gone = fakeWriter();
+        const saved = await saveClip(again, deps({ writer: gone.writer, ...run }));
+        expect(saved).toMatchObject({ outcome: { ok: false, message: unsure }, unsure: true });
+        expect(gone.calls).toEqual([]);
+      }
+      // Nor where something else stops it: a change waiting here, or the page changed since.
+      const { whole: shown } = await written();
+      const renamed = { ...shown, title: 'Renamed' };
+      for (const run of [
+        {
+          writer: fakeWriter({ waiting: { head: revisionId, payload: first, kind: 'draft' } })
+            .writer,
+        },
+        {
+          writer: fakeWriter().writer,
+          current: async () => ({
+            head: newId(RevisionId),
+            payload: renamed,
+            region: OWNER_REGION,
+          }),
+        },
+      ]) {
+        const saved = await saveClip(again, deps(run));
+        expect(saved).toMatchObject({ outcome: { ok: false, message: unsure }, unsure: true });
+      }
+      // Read, it was in after all: done.
+      const landed = fakeWriter();
+      const done = await saveClip(
+        again,
+        deps({
+          writer: landed.writer,
+          current: async () => ({ head: newId(RevisionId), payload: whole, region: OWNER_REGION }),
+        }),
+      );
+      expect(done.outcome).toMatchObject({ ok: true, pageId });
+      expect(landed.calls).toEqual([]);
+      // Read, it wasn't: it goes in now.
+      const missed = fakeWriter();
+      const added = await saveClip(again, deps({ writer: missed.writer, current }));
+      expect(added.outcome).toMatchObject({ ok: true, pageId });
+      expect(missed.calls.map((c) => c.call)).toEqual(['attach', 'save']);
     });
 
     it('keeps it if the screenshot is gone, making nothing', async () => {
@@ -1606,6 +1910,66 @@ describe('another window’s change to a clip’s page', () => {
         .then((all) => all.filter((entry): entry is QueuedPage => entry.kind === 'page'));
       expect(others).toEqual([]);
       expect(page!.payload).toMatchObject({ title: 'Mine', markdown: 'Mine\n', attachments: [] });
+    }
+  });
+});
+
+// A screenshot's page the server has, made partly before a lock (#1095):
+// its save names the region it was read in, and never waits on this device,
+// as the queue would send it wherever the page is when it goes.
+describe('a page made partly on the server, after a lock', () => {
+  const who = {
+    identity: generateIdentity({ id: newId(IdentityId), kind: 'human' }),
+    installationId: newId(InstallationId),
+  };
+  const screenshot = () =>
+    clip({
+      mode: 'screenshot',
+      html: '',
+      note: 'Look',
+      screenshot: { bytes: PNG, mediaType: 'image/png' },
+    });
+
+  it('keeps nothing here when the connection drops after its draft is read, or is down', async () => {
+    const made = fakeWriter();
+    await saveClip(screenshot(), deps({ writer: made.writer }));
+    const first = newPayload(made.calls[0]!.input as { title: string; markdown: string });
+    for (const online of [true, false]) {
+      const kept = await keptOperations.KeptContent.open(memoryKeptStore(), who);
+      const saves: unknown[] = [];
+      const server = {
+        uploadBlob: async () => {},
+        saveDraft: (input: unknown) => {
+          saves.push(input);
+          return Promise.reject(new ApiError(0, 'network', 'No answer'));
+        },
+      } as unknown as ServerWrites;
+      const writer = createPageWriter({ queue: kept.queue, server, isOnline: () => online });
+      const pageId = newId(PageId);
+      const revisionId = newId(RevisionId);
+      const saved = await saveClip(
+        {
+          ...screenshot(),
+          made: {
+            spaceId,
+            pageId,
+            revisionId,
+            path: 'Home / News',
+            partial: true,
+            region: OWNER_REGION,
+          },
+        },
+        deps({
+          writer,
+          current: async () => ({ head: revisionId, payload: first, region: OWNER_REGION }),
+        }),
+      );
+      expect(saved.outcome).toMatchObject({
+        ok: false,
+        message: expect.stringContaining('couldn’t confirm whether the screenshot was added'),
+      });
+      expect(saves).toHaveLength(online ? 1 : 0);
+      expect(await kept.queue.entries()).toEqual([]);
     }
   });
 });

@@ -285,6 +285,23 @@ describe('a clip', () => {
     ).toThrow();
     desk.made(request.clip.id, page);
     expect(desk.waiting()[0]?.made).toEqual(page);
+    // With the region its folder was in, the owners' or a share's (#1095).
+    const inShare = {
+      ...page,
+      revisionId: 'rev1',
+      partial: true,
+      region: { kind: 'share', spaceId: 'space1', shareId: 'share1' },
+    };
+    desk.made(request.clip.id, inShare);
+    expect(desk.waiting()[0]?.made).toEqual(inShare);
+    // Its screenshot's save unanswered, so it may be in.
+    desk.made(request.clip.id, { ...inShare, unsure: true });
+    expect(desk.waiting()[0]?.made).toEqual({ ...inShare, unsure: true });
+    desk.made(request.clip.id, { ...page, region: { kind: 'owner' } });
+    expect(desk.waiting()[0]?.made).toEqual({ ...page, region: { kind: 'owner' } });
+    expect(() =>
+      desk.made(request.clip.id, { ...page, region: { kind: 'share', spaceId: 'space1' } }),
+    ).toThrow();
   });
 
   it('is saved and listed when the extension left meanwhile', () => {

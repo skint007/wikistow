@@ -227,6 +227,7 @@ export async function createPage(
     pageId = newId(PageIdSchema),
     revisionId,
     linkChoices,
+    madeIn,
   }: {
     spaceId: SpaceId;
     parentId: FolderId | null;
@@ -238,6 +239,8 @@ export async function createPage(
     revisionId?: RevisionId;
     /** The pages picked for ambiguous links, by key (`LinkWrite.chosen`). */
     linkChoices?: ReadonlyMap<string, PageId>;
+    /** Hears the region the server made it in, once it did. */
+    madeIn?: (region: Region) => void;
   },
 ): Promise<PageId> {
   const generation = ctx.revisions.generation;
@@ -273,6 +276,7 @@ export async function createPage(
       body: { pageId, parentId, ...commit },
     });
     cacheWritten(ctx, commit, payload, generation);
+    madeIn?.(target.region);
   });
   return pageId;
 }
