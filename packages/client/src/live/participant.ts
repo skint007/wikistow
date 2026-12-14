@@ -1170,6 +1170,13 @@ export class LiveParticipant {
     }
   }
 
+  // Once a copy going in now is in, with what goes back and what Yjs tells
+  // of last, as a listener hearing it may ask to settle or leave (#1076).
+  // `#placeCopy` runs at once: anything awaited resumes after it.
+  async #copyIn(): Promise<void> {
+    if (this.#placingCopy) await Promise.resolve();
+  }
+
   // What a stop or close told while a copy went in, in turn, now it is in:
   // the latest as it stands now, what went back included.
   #tellHeld(): void {
@@ -1212,10 +1219,10 @@ export class LiveParticipant {
     }
     if (backs.length === 0) return;
     const doc = this.document.doc;
-    // Access in doubt stops the session now, as any send then would, so
-    // what goes back can never be sent once the doubt clears.
-    if (this.#keyed()) this.#accessHolds();
-    if (!this.#keyed()) {
+    // Stopped, or with access in doubt, which stops it at the copy path's
+    // next send, as on `main`; one cleared meanwhile goes on, and what goes
+    // back is then sent, as any typing waiting.
+    if (!this.#keyed() || this.#accessDoubt() !== null) {
       // Never sent: into the document, and into what waits unsealed.
       const misplaced = this.document.edit(() => putBack(doc, backs), PUT_BACK_ORIGIN);
       if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
@@ -2327,6 +2334,7 @@ export class LiveParticipant {
     /** Whether `base` is the draft head, a session draft the document holds. */
     atHead: boolean;
   }> {
+    await this.#copyIn();
     const provisional = this.#provisional;
     const mine =
       Y.getState(this.document.doc.store, this.#clientId) > this.#startClock ||
@@ -2446,6 +2454,7 @@ export class LiveParticipant {
    * server and wipe the session key. Whether everything typed here is saved.
    */
   async leave(): Promise<boolean> {
+    await this.#copyIn();
     if (this.#status.state.kind === 'left') return this.#status.saved;
     this.#leaving = true;
     // A fold, restore, file or rename in flight goes out first, with its change.
@@ -5171,8 +5180,8 @@ export class LiveParticipant {
     if (this.#stopSending) {
       // Never sealed once stopped, but kept, so putting typing back counts
       // it as unsealed (`putBack()`), its deletions as the person's
-      // (`settle()`), and settling as unsaved (#1076).
-      this.#status = this.#computeStatus(this.#status.state);
+      // (`settle()`), and settling as unsaved (#1076); told as any status.
+      this.#update();
       return;
     }
     // Yjs tells of the update after the transaction's other listeners: what
