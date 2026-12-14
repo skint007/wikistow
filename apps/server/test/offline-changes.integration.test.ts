@@ -606,6 +606,72 @@ describe('changes made offline', () => {
     expect((await draft(at)).attachments).toEqual([]);
   });
 
+  it('send no creation another tab let go of as never sent while this tab was about to seal it (#1170)', async () => {
+    const { person, store, ctx, queue, spaceId } = await device();
+    const other = await openSession(person.api, person.vault, {
+      content: { ...store, sending: async (work) => (await work(), true) },
+    });
+    const made = await queue.newPage({
+      spaceId,
+      parentId: null,
+      payload: newPayload({ title: 'Shot', markdown: 'Look at this' }),
+    });
+    const target = structureRoutes.target.path.replace(':spaceId', spaceId);
+    const createPath = pageRoutes.createPage.path.replace(':spaceId', spaceId);
+    // A tab whose first read of where the page goes waits for `go`, then
+    // answers, or fails as the connection drops; and the creations it sends
+    // with no try recorded or no region kept for it.
+    const tab = (session: ClientContext, fails: boolean) => {
+      let reached!: () => void;
+      const waiting = new Promise<void>((resolve) => (reached = resolve));
+      let go!: () => void;
+      const gate = new Promise<void>((resolve) => (go = resolve));
+      let gated = false;
+      const sent = { unkept: 0 };
+      const at: ClientContext = {
+        ...session,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            const path = new URL(url, 'http://app').pathname;
+            if (!gated && path === target) {
+              gated = true;
+              reached();
+              await gate;
+              if (fails) throw new TypeError('Dropped');
+            }
+            if (init?.method === 'POST' && path === createPath) {
+              const [entry] = (await queue.entries()) as QueuedPage[];
+              const kept = (await store.queue.list()).some((item) => item.name.startsWith('r'));
+              if (!entry?.sending || !kept) sent.unkept += 1;
+            }
+            return person.browser.fetch(url, init);
+          },
+        }),
+      };
+      return { at, waiting, go, sent };
+    };
+    // This tab records the creation; the other picks up that try. Then this
+    // tab's read fails before its request went: its try goes, as never sent.
+    const first = tab(ctx, true);
+    const firstSend = queue.send(first.at);
+    await first.waiting;
+    const second = tab(other, false);
+    const secondSend = other.keptContent!.queue.send(second.at);
+    await second.waiting;
+    first.go();
+    expect(await firstSend).toBe('offline');
+    expect(await queue.entries()).toMatchObject([{ id: made.id, sending: null }]);
+    // The other tab's try, let go of, goes no more: what it sends next it
+    // records afresh, its region kept, and makes the page so.
+    second.go();
+    await secondSend;
+    expect(second.sent.unkept).toBe(0);
+    await queue.send(ctx);
+    expect(await queue.entries()).toEqual([]);
+    const tree = await ctx.api.call(structureRoutes.tree, { params: { spaceId } });
+    expect(tree.pages.map((p) => p.id)).toContain(made.id);
+  });
+
   it('keep the region a creation sent again is made in, not one an earlier try that never got there was sealed in (#1170)', async () => {
     const { person, ctx, queue, spaceId, draft } = await device();
     const folder = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Trips' });

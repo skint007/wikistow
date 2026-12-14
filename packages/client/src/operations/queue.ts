@@ -784,15 +784,21 @@ export class OfflineQueue {
   // from before this, keeps none known. Kept for a region other than this,
   // or damaged, either try may be the one that lands: none is known, so its
   // files go nowhere, while the page itself still goes. Once made by a
-  // request answered, the region it was made in is kept (`#landed`). Only
-  // while the entry is that creation, unlanded: never for one made, or
-  // made again, since. One that can't be read for now throws, so the
-  // request waits.
+  // request answered, the region it was made in is kept (`#landed`). So no
+  // creation's request goes unless what is kept beside it holds for it,
+  // written in the same turn that checks it is still that try: one made,
+  // made again, or let go of since, as by another tab that found it never
+  // went, is withdrawn, unsent (`TryWithdrawn`). One that can't be read for
+  // now throws, so the request waits.
   async #sealedIn(entry: QueuedPage, region: Region, fresh: boolean) {
     await this.#store.queueExclusive(async () => {
       const current = await this.#page(entry.id);
-      if (current?.at !== entry.at || !current.newPage) return;
-      if (current.sending?.revisionId !== entry.sending?.revisionId) return;
+      const still =
+        current?.at === entry.at &&
+        current.newPage !== null &&
+        current.sending !== null &&
+        current.sending.revisionId === entry.sending?.revisionId;
+      if (!still) throw new TryWithdrawn();
       const kept = await this.#keptMadeIn(current);
       if (kept === null) return this.#keepMadeIn(current, fresh ? region : null);
       if (kept !== 'damaged' && (kept.region === null || sameRegion(kept.region, region))) return;
