@@ -8,6 +8,8 @@
 //   sql.end() waited for good (#1087).
 // - A transaction's statements queued behind a full connection never
 //   settled (#1093).
+// - A cursor whose callback came back after its session ended wrote to the
+//   next session, or with the first fix, read a cleared statement (#1087).
 import net from 'node:net';
 import postgres from 'postgres';
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vite-plus/test';
@@ -149,14 +151,14 @@ describe('a pooled session the database ends mid-statement', () => {
   });
 
   it('opens the next session when the socket closed with a statement unwritten', async () => {
-    const { hostname, port } = new URL(testDb.url);
     let socket!: net.Socket;
     // A short connect_timeout, so a startup that is never sent fails the test
     // with CONNECT_TIMEOUT instead of running past the test's own timeout.
     const { sql } = pool({
       max: 1,
       connect_timeout: 5,
-      socket: () => (socket = net.connect(Number(port), hostname)),
+      socket: ({ host, port }: { host: string[]; port: number[] }) =>
+        (socket = net.connect(port[0]!, host[0])),
     });
     await sql`select 1`;
 
@@ -174,6 +176,31 @@ describe('a pooled session the database ends mid-statement', () => {
 
     expect(await outcome(statement)).toMatchObject({ code: 'CONNECTION_CLOSED' });
     expect(await sql`select 3 as three`).toEqual([{ three: 3 }]);
+  });
+});
+
+describe('a cursor whose session the database ends while its callback runs', () => {
+  it('fails, and its callback returning touches nothing after', async () => {
+    const { sql, ended } = pool({ max: 1 });
+    const [{ pid }] = await sql<[{ pid: number }]>`select pg_backend_pid() as pid`;
+    const called = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<typeof sql.CLOSE>();
+    const cursor = outcome(
+      sql`select g from generate_series(1, 10) g`.cursor(1, () => {
+        called.resolve();
+        return resume.promise;
+      }),
+    );
+    await called.promise;
+    await terminate(pid);
+    await ended;
+
+    // The next statement reopens the connection while the callback is out.
+    const next = sql`select 1 as one`;
+    resume.resolve(sql.CLOSE);
+    expect(await cursor).toMatchObject({ code: 'CONNECTION_CLOSED' });
+    expect(await next).toEqual([{ one: 1 }]);
+    expect(await sql`select 2 as two`).toEqual([{ two: 2 }]);
   });
 });
 
