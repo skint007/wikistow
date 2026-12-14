@@ -54,9 +54,13 @@ async function writerOn(connection: Connection) {
     return Promise.resolve(value);
   };
   const server: ServerWrites = {
-    createPage: async ({ pageId, revisionId, markdown, madeIn }) => {
+    createPage: async ({ pageId, revisionId, markdown, madeIn, requestFailed }) => {
       Object.assign(sent, { pageId, revisionId, markdown });
-      const made = await answer('createPage', pageId);
+      // Asked, its request went, as its failure says.
+      const made = await answer('createPage', pageId).catch((error: unknown) => {
+        requestFailed?.(error);
+        throw error;
+      });
       madeIn?.(OWNER_REGION);
       return made;
     },
@@ -798,6 +802,32 @@ describe('the page writer', () => {
     expect(drafts.conflictWithDevice()).toBe(false);
     await drafts.save({ basedOn, payload: { ...payload, markdown: 'Mine' } });
     expect(await queue.entry(page.pageId)).toMatchObject({ payload: { markdown: 'Mine' } });
+  });
+
+  it('queues a page whose creation got no answer before its request went as never sent (#1126)', async () => {
+    const { queue } = await writerOn('online');
+    const spaceId = newId(SpaceId);
+    // Its folder's lookup gets no answer: the creation request never goes.
+    const writer = createPageWriter({
+      queue,
+      server: {
+        createPage: () => Promise.reject(new ApiError(0, 'network', 'No answer')),
+        deleteNode: () => Promise.reject(new Error('never asked')),
+      } as unknown as ServerWrites,
+      isOnline: () => true,
+    });
+    const { pageId } = await writer.newPageDraft({
+      spaceId,
+      parentId: null,
+      title: 'Lisbon',
+      markdown: 'Hi',
+    });
+    expect(await queue.entry(pageId)).toMatchObject({ newPage: {}, sending: null });
+    // Never sent, deleting it drops it, with nothing to ask the server.
+    expect(await writer.deleteNode({ spaceId, nodeId: pageId, node: 'page', name: 'Lisbon' })).toBe(
+      'dropped',
+    );
+    expect(await queue.entries()).toEqual([]);
   });
 
   it('says the region the server made a page in, and none for one made here (#1095)', async () => {
