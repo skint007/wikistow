@@ -3795,6 +3795,8 @@ export class LiveParticipant {
     if (this.#folding || this.#folded.has(head) || !this.#outsiders.has(head)) {
       return this.#armFold();
     }
+    // The head moved and came back meanwhile: looked at afresh, from the start.
+    if (this.#outsiderSince?.head !== head) return this.#armFold();
     const saver = this.#saver();
     const mine = saver !== null && key(saver) === key(this.#me);
     const grant = this.#grants.get(head);
@@ -3927,6 +3929,13 @@ export class LiveParticipant {
         return null;
       }
       this.#basedOn.set(at, opened.basedOn);
+      // Filed or counted meanwhile, as another look at it went on (#1098): as filed now.
+      const filed = this.#outsiders.has(at) ? undefined : this.#drafts.get(at);
+      if (filed) return filed;
+      if (this.#outsiders.has(at)) {
+        at = opened.basedOn;
+        continue;
+      }
       if (ofAnotherSession(opened, this.sessionId)) return 'other-session';
       // A newer app's draft of the session: never walked past as from outside.
       if (draftLive(opened.payload, at).kind === 'newer-format') {
@@ -4005,6 +4014,9 @@ export class LiveParticipant {
         if (!this.#connected || !this.#caughtUp || Date.now() <= out) return this.#armFold();
         if (this.#fadingUntil(base, held) > Date.now()) return this.#armFold();
       }
+      // Its rules may say so only now, as time moved on since the look before.
+      await this.#fileGoneBeneath(draft);
+      if (this.#outsiders.has(base.revisionId) || this.#head !== head) return this.#armFold();
       return this.#stop(
         'the page was saved from outside on changes this app doesn’t have',
         null,

@@ -1530,7 +1530,7 @@ describe('a save from outside on a gone filer’s deletion-only draft (#1098)', 
       };
     });
     other = await join(owner, page);
-    // A third window, which counts the fold another made.
+    // A third window, which follows the fold another saved.
     const third = await join(owner, page);
     // A paragraph between, so the outside writer's adds nothing beside the deletion.
     type(other, '[[xx]]\n\nMiddle.\n');
