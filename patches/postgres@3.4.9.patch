@@ -1,8 +1,32 @@
 diff --git a/cf/src/connection.js b/cf/src/connection.js
-index 8e79170..966547f 100644
+index 8e79170..89d4227 100644
 --- a/cf/src/connection.js
 +++ b/cf/src/connection.js
-@@ -440,6 +440,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -108,6 +108,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     , nonce = null
+     , query = null
+     , final = null
++    , failed = null
+ 
+   const connection = {
+     queue: queues.closed,
+@@ -384,6 +385,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     if (connection.queue === queues.connecting && options.host[retries + 1])
+       return
+ 
++    // Patched (WikiStow #1161): errored() fails this statement but leaves it
++    // in query, so closed() knows which one is done.
++    failed = query
+     errored(err)
+     while (sent.length)
+       queryError(sent.shift(), err)
+@@ -436,10 +440,15 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   }
+ 
+   async function closed(hadError) {
++    const done = failed
++    failed = null
+     incoming = Buffer.alloc(0)
      remaining = 0
      incomings = null
      clearImmediate(nextWriteTimer)
@@ -12,7 +36,7 @@ index 8e79170..966547f 100644
      socket.removeListener('data', data)
      socket.removeListener('connect', connected)
      idleTimer.cancel()
-@@ -452,7 +455,19 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -452,7 +461,19 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
      if (initial)
        return reconnect()
  
@@ -21,9 +45,9 @@ index 8e79170..966547f 100644
 +    // on its error event, then closes on a later turn. Statements sent in
 +    // between, such as a transaction's rollback, would wait for good, and the
 +    // next session's replies would settle them, so they fail here too. The
-+    // statement the error event failed stays in query, so it is set aside
-+    // first: its SQL would go on the error the later statements get.
-+    query && !query.active && (query = null)
++    // statement error() failed already is set aside first: failing it again
++    // would put its SQL on the error the later statements get.
++    query === done && (query = null)
 +    if (query || sent.length)
 +      error(Errors.connection('CONNECTION_CLOSED', options, socket))
 +    // Patched (WikiStow #1087): the session's statement has failed. Left set,
@@ -33,7 +57,7 @@ index 8e79170..966547f 100644
      closedTime = performance.now()
      hadError && options.shared.retries++
      delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
-@@ -551,6 +566,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -551,6 +572,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
  
      query = results = errorResponse = null
      result = new Result()
@@ -43,7 +67,7 @@ index 8e79170..966547f 100644
      connectTimer.cancel()
  
      if (initial) {
-@@ -839,13 +857,20 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -839,13 +863,20 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
    }
  
    async function PortalSuspended() {
@@ -104,10 +128,34 @@ index ffbe7ae..d111575 100644
            ? queries.push(q)
            : c.execute(q) || move(c, full)
 diff --git a/cjs/src/connection.js b/cjs/src/connection.js
-index 07f6716..2b8fe90 100644
+index 07f6716..dd94058 100644
 --- a/cjs/src/connection.js
 +++ b/cjs/src/connection.js
-@@ -438,6 +438,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -106,6 +106,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     , nonce = null
+     , query = null
+     , final = null
++    , failed = null
+ 
+   const connection = {
+     queue: queues.closed,
+@@ -382,6 +383,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     if (connection.queue === queues.connecting && options.host[retries + 1])
+       return
+ 
++    // Patched (WikiStow #1161): errored() fails this statement but leaves it
++    // in query, so closed() knows which one is done.
++    failed = query
+     errored(err)
+     while (sent.length)
+       queryError(sent.shift(), err)
+@@ -434,10 +438,15 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   }
+ 
+   async function closed(hadError) {
++    const done = failed
++    failed = null
+     incoming = Buffer.alloc(0)
      remaining = 0
      incomings = null
      clearImmediate(nextWriteTimer)
@@ -117,7 +165,7 @@ index 07f6716..2b8fe90 100644
      socket.removeListener('data', data)
      socket.removeListener('connect', connected)
      idleTimer.cancel()
-@@ -450,7 +453,19 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -450,7 +459,19 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
      if (initial)
        return reconnect()
  
@@ -126,9 +174,9 @@ index 07f6716..2b8fe90 100644
 +    // on its error event, then closes on a later turn. Statements sent in
 +    // between, such as a transaction's rollback, would wait for good, and the
 +    // next session's replies would settle them, so they fail here too. The
-+    // statement the error event failed stays in query, so it is set aside
-+    // first: its SQL would go on the error the later statements get.
-+    query && !query.active && (query = null)
++    // statement error() failed already is set aside first: failing it again
++    // would put its SQL on the error the later statements get.
++    query === done && (query = null)
 +    if (query || sent.length)
 +      error(Errors.connection('CONNECTION_CLOSED', options, socket))
 +    // Patched (WikiStow #1087): the session's statement has failed. Left set,
@@ -138,7 +186,7 @@ index 07f6716..2b8fe90 100644
      closedTime = performance.now()
      hadError && options.shared.retries++
      delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
-@@ -549,6 +564,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -549,6 +570,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
  
      query = results = errorResponse = null
      result = new Result()
@@ -148,7 +196,7 @@ index 07f6716..2b8fe90 100644
      connectTimer.cancel()
  
      if (initial) {
-@@ -837,13 +855,20 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -837,13 +861,20 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
    }
  
    async function PortalSuspended() {
@@ -209,10 +257,34 @@ index f09c61c..406bff3 100644
            ? queries.push(q)
            : c.execute(q) || move(c, full)
 diff --git a/src/connection.js b/src/connection.js
-index 1b1cccd..9335967 100644
+index 1b1cccd..382b044 100644
 --- a/src/connection.js
 +++ b/src/connection.js
-@@ -438,6 +438,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -106,6 +106,7 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     , nonce = null
+     , query = null
+     , final = null
++    , failed = null
+ 
+   const connection = {
+     queue: queues.closed,
+@@ -382,6 +383,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     if (connection.queue === queues.connecting && options.host[retries + 1])
+       return
+ 
++    // Patched (WikiStow #1161): errored() fails this statement but leaves it
++    // in query, so closed() knows which one is done.
++    failed = query
+     errored(err)
+     while (sent.length)
+       queryError(sent.shift(), err)
+@@ -434,10 +438,15 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   }
+ 
+   async function closed(hadError) {
++    const done = failed
++    failed = null
+     incoming = Buffer.alloc(0)
      remaining = 0
      incomings = null
      clearImmediate(nextWriteTimer)
@@ -222,7 +294,7 @@ index 1b1cccd..9335967 100644
      socket.removeListener('data', data)
      socket.removeListener('connect', connected)
      idleTimer.cancel()
-@@ -450,7 +453,19 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -450,7 +459,19 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
      if (initial)
        return reconnect()
  
@@ -231,9 +303,9 @@ index 1b1cccd..9335967 100644
 +    // on its error event, then closes on a later turn. Statements sent in
 +    // between, such as a transaction's rollback, would wait for good, and the
 +    // next session's replies would settle them, so they fail here too. The
-+    // statement the error event failed stays in query, so it is set aside
-+    // first: its SQL would go on the error the later statements get.
-+    query && !query.active && (query = null)
++    // statement error() failed already is set aside first: failing it again
++    // would put its SQL on the error the later statements get.
++    query === done && (query = null)
 +    if (query || sent.length)
 +      error(Errors.connection('CONNECTION_CLOSED', options, socket))
 +    // Patched (WikiStow #1087): the session's statement has failed. Left set,
@@ -243,7 +315,7 @@ index 1b1cccd..9335967 100644
      closedTime = performance.now()
      hadError && options.shared.retries++
      delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
-@@ -549,6 +564,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -549,6 +570,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
  
      query = results = errorResponse = null
      result = new Result()
@@ -253,7 +325,7 @@ index 1b1cccd..9335967 100644
      connectTimer.cancel()
  
      if (initial) {
-@@ -837,13 +855,20 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+@@ -837,13 +861,20 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
    }
  
    async function PortalSuspended() {

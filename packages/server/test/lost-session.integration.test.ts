@@ -102,7 +102,8 @@ describe('a transaction whose session the database ends', () => {
     // A reset, as a dropped network or proxy gives, fails the statement on
     // the socket's error event and closes it on a later turn. In between, a
     // statement from the callback and the scope's rollback still reach the
-    // connection.
+    // connection. A savepoint's scope, unlike the transaction's, waits for
+    // its rollback, so its own outcome shows whether the rollback settled.
     let socket!: net.Socket;
     const { sql } = pool({
       max: 1,
@@ -111,16 +112,21 @@ describe('a transaction whose session the database ends', () => {
     });
     let pid = 0;
     let statement!: Promise<unknown>;
+    let savepoint!: Promise<unknown>;
     const late = Promise.withResolvers<unknown>();
     const transaction = sql.begin(async (tx) => {
       [{ pid }] = await tx<[{ pid: number }]>`select pg_backend_pid() as pid`;
-      const sleep = tx`select pg_sleep(60)`;
-      statement = outcome(sleep);
-      try {
-        await sleep;
-      } finally {
-        late.resolve(outcome(tx`select 1 as late`));
-      }
+      const inner = tx.savepoint(async (sp) => {
+        const sleep = sp`select pg_sleep(60)`;
+        statement = outcome(sleep);
+        try {
+          await sleep;
+        } finally {
+          late.resolve(outcome(sp`select 1 as late`));
+        }
+      });
+      savepoint = outcome(inner);
+      await inner;
     });
     transaction.catch(() => {});
     await sleeping(() => pid);
@@ -137,6 +143,7 @@ describe('a transaction whose session the database ends', () => {
       code: 'CONNECTION_CLOSED',
       query: 'select 1 as late',
     });
+    expect(await savepoint).toMatchObject({ code: 'CONNECTION_CLOSED' });
     // Unpatched, the late statement and the rollback stayed on the
     // connection, and the pool stalled after the reopened session's first
     // statement: the next one waited for good.
@@ -197,6 +204,27 @@ describe('a pooled session the database ends mid-statement', () => {
 
     // Unpatched, this waited for the ended statement for good.
     await sql.end();
+  });
+
+  it('ends a COPY under way, and the pool carries on', async () => {
+    // A copy's statement has already settled with its stream, so the #1161
+    // fix must not take it for one the socket's error event failed.
+    const { sql } = pool({ max: 1 });
+    const [{ pid }] = await sql<[{ pid: number }]>`select pg_backend_pid() as pid`;
+    // Rows over the server's 8 kB send buffer go out at once, so the copy
+    // has started, and its stream is open, when the third row's sleep starts.
+    const stream = await sql`copy (
+      select g, repeat('x', 20000), pg_sleep(case when g = 3 then 60 else 0 end)
+      from generate_series(1, 4) g
+    ) to stdout`.readable();
+    const failed = new Promise<unknown>((resolve) => stream.on('error', resolve));
+    stream.resume();
+    await sleeping(() => pid);
+    await terminate(pid);
+
+    // A busy session closes cleanly, so this is the close, not a reset.
+    expect(await failed).toMatchObject({ code: 'CONNECTION_CLOSED' });
+    expect(await sql`select 1 as one`).toEqual([{ one: 1 }]);
   });
 
   it('opens the next session when the socket closed with a statement unwritten', async () => {
