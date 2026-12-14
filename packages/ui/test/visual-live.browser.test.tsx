@@ -196,13 +196,10 @@ describe('its own edits', () => {
     const page = '* one\n* two\n\nA __bold__ word.\n\nLast.\n';
     const s = session(page);
     const m = await mount(s);
-    const started = performance.now();
     type(m, 'Last.', ' Edited', 4);
     await expect
       .poll(() => s.text.toJSON())
       .toBe('* one\n* two\n\nA __bold__ word.\n\nLast Edited.\n');
-    // Within the report's 150 ms, and a little time for the test.
-    expect(performance.now() - started).toBeLessThan(1_000);
     expect(m.changes.at(-1)).toBe(s.text.toJSON());
   });
 

@@ -14,6 +14,7 @@ import {
   type PropertyEdit,
   type PropertyValue,
 } from '../src/index.ts';
+import { growth } from './support/timing.ts';
 
 // A note as Obsidian writes one, with a few things people add by hand.
 const OBSIDIAN = `---
@@ -270,50 +271,62 @@ flow_lines: [a,
     ]);
   });
 
-  it(
-    'reads aliases in time to the block’s size, however many name a long list',
-    { retry: 2 },
-    () => {
-      const items = Array.from({ length: 8_000 }, () => '1').join(', ');
-      const aliases = Array.from({ length: 8_000 }, () => '*a').join(', ');
-      const block = `---\na: &a [${items}]\nb: [${aliases}]\n---\n`;
-      const started = performance.now();
-      const [, b] = properties(block);
-      expect(performance.now() - started).toBeLessThan(2_000);
-      expect(b).toMatchObject({ type: 'text', editable: false });
-      expect(b?.value).toHaveLength(aliases.length + 2);
-    },
-  );
+  it('reads aliases in time to the block’s size, however many name a long list', () => {
+    const block = (count: number) => {
+      const items = Array.from({ length: count }, () => '1').join(', ');
+      const aliases = Array.from({ length: count }, () => '*a').join(', ');
+      return { aliases, block: `---\na: &a [${items}]\nb: [${aliases}]\n---\n` };
+    };
+    const { aliases, block: long } = block(8_000);
+    const [, b] = properties(long);
+    expect(b).toMatchObject({ type: 'text', editable: false });
+    expect(b?.value).toHaveLength(aliases.length + 2);
+    // Sixteen times the block, about sixteen times the time (#1187). Each
+    // alias read as the list it names, the square, about 90 times here.
+    const read = (text: string) => void properties(text);
+    expect(growth(read, block(500).block, long)).toBeLessThan(48);
+  });
 
+  // Seven blocks each read at two sizes, three times: some 3 s of work,
+  // which a runner busy with other pipelines can take several times over.
   it(
     'reads the longest block it takes in time to its size, and no longer one',
-    { retry: 2 },
+    { timeout: 30_000 },
     () => {
+      const TOO_LONG = 'It is too long to read as properties.';
       const lines = (count: number, line: (i: number) => string) =>
         Array.from({ length: count }, (_, i) => line(i)).join('\n');
+      // Each as long as it reads, at most, from `n` of 32.
       const blocks = [
         // Many keys, at the top and in a map of their own.
-        `---\n${lines(6_500, (i) => `k${i}: 1`)}\n---\n`,
-        `---\nm:\n${lines(5_500, (i) => `  k${i}: 1`)}\n---\n`,
+        (n: number) => `---\n${lines(n * 200, (i) => `k${i}: 1`)}\n---\n`,
+        (n: number) => `---\nm:\n${lines(n * 170, (i) => `  k${i}: 1`)}\n---\n`,
         // A line of complaints.
-        `---\na: [${'x, ,'.repeat(15_000)}]\n---\n`,
+        (n: number) => `---\na: [${'x, ,'.repeat(n * 468)}]\n---\n`,
         // Long runs of blanks inside a value, a map and a list.
-        `---\nk: a${' '.repeat(60_000)}b\n---\n`,
-        `---\nk:\n  a: 1\n${'\n'.repeat(60_000)}  b: 2\n---\n`,
-        `---\nk:\n  - a\n${'\n'.repeat(60_000)}  - b\n---\n`,
+        (n: number) => `---\nk: a${' '.repeat(n * 1_875)}b\n---\n`,
+        (n: number) => `---\nk:\n  a: 1\n${'\n'.repeat(n * 1_875)}  b: 2\n---\n`,
+        (n: number) => `---\nk:\n  - a\n${'\n'.repeat(n * 1_875)}  - b\n---\n`,
         // Comment lines after an empty node, which the parser has it take in.
-        `---\nk:\n  x:\n${'#\n'.repeat(30_000)}b: 1\n---\n`,
+        (n: number) => `---\nk:\n  x:\n${'#\n'.repeat(n * 937)}b: 1\n---\n`,
       ];
-      for (const block of blocks) {
-        expect(block.length).toBeLessThan(65_536);
-        const started = performance.now();
+      const read = (block: string) => {
         readProperties(block);
         setProperty(block, 'new', 1);
-        expect(performance.now() - started).toBeLessThan(2_000);
+      };
+      for (const block of blocks) {
+        const longest = block(32);
+        expect(longest.length).toBeLessThan(65_536);
+        // Read, if with complaints, not refused as too long.
+        expect(readProperties(longest)).not.toMatchObject({ reason: TOO_LONG });
+        // Sixteen times the block, about sixteen times the time (#1187), up
+        // to half the longest. In the square of its size, as a regex
+        // retrying each blank of a long run made it, over 100 times.
+        expect(growth(read, block(1), block(16), 3), block(1).slice(0, 12)).toBeLessThan(48);
       }
       expect(readProperties(`---\na: "${'x'.repeat(65_536)}"\n---\n`)).toEqual({
         ok: false,
-        reason: 'It is too long to read as properties.',
+        reason: TOO_LONG,
       });
     },
   );

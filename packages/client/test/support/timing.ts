@@ -19,7 +19,7 @@ export function cpuTime<T>(run: () => T): { value: T; ms: number } {
  * fastest. The two take turns, so a busy machine slows both alike; give
  * `small` enough to take some milliseconds, so one pause can't decide it.
  */
-export function growth(run: (input: string) => void, small: string, large: string, rounds = 5) {
+export function growth<T>(run: (input: T) => void, small: T, large: T, rounds = 5) {
   run(small);
   const fastest = { small: Infinity, large: Infinity };
   for (let round = 0; round < rounds; round++) {

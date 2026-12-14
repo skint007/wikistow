@@ -80,10 +80,9 @@ async function sendFromNode(address: string, options: string[], env: Record<stri
 describe('serverFetch in a command', () => {
   it('lets the command exit with the connection still open', { timeout: 20_000 }, async () => {
     server = await tlsServer(tls, version);
-    const started = Date.now();
+    // The connection stays open 60 s (`IDLE_CONNECTION_MS`): a process it
+    // kept running would be stopped at the 15 s `sendFromNode` gives it.
     expect(await sendFromNode(`${server.origin}/api/installation`, [], {})).toBe('2.0');
-    // Well before the connection would close on its own.
-    expect(Date.now() - started).toBeLessThan(10_000);
   });
 
   it(

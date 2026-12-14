@@ -1848,9 +1848,19 @@ describe('limits', () => {
     );
     const row = await sessionRow(session.sessionId);
     if (!row) throw new Error('the session');
-    const started = Date.now();
+    // Quick because each counts once a statement, not once a row (#1187):
+    // 20,000 rows each counted on its own took seconds.
+    const triggers = await t.db.execute<{ name: string; row: boolean }>(sql`
+      select tgname as name, (tgtype & 1) = 1 as row from pg_trigger
+      where not tgisinternal and tgname like 'live\_%\_usage\_%'`);
+    expect(triggers.map(({ name }) => name).toSorted()).toEqual(
+      ['live_joins', 'live_messages', 'live_session_ids', 'live_sessions'].flatMap((table) => [
+        `${table}_usage_delete`,
+        `${table}_usage_insert`,
+      ]),
+    );
+    expect(triggers.filter(({ row }) => row)).toEqual([]);
     await t.db.delete(schema.liveSessions).where(eq(schema.liveSessions.id, session.sessionId));
-    expect(Date.now() - started).toBeLessThan(10_000);
     // Its record, first snapshot and join go with it; its used ID is kept for good.
     const snapshot = Math.ceil((first.size * 4) / 3) + schema.LIVE_MESSAGE_BYTES;
     expect(await usedBytes(t.db, editor.id)).toBe(

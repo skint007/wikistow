@@ -16,6 +16,7 @@ const worker = () => {
   return made;
 };
 afterEach(() => {
+  vi.useRealTimers();
   for (const made of workers.splice(0)) made.close();
   vi.restoreAllMocks();
 });
@@ -35,10 +36,20 @@ describe('the Markdown worker', () => {
   it('ends a job past its time with its worker, and reads the next with a worker afresh', async () => {
     const reader = worker();
     const ended = vi.spyOn(Worker.prototype, 'terminate');
-    const started = performance.now();
-    await expect(reader.run('body', SLOW, { budgetMs: 200 })).rejects.toThrow(MarkdownTimeout);
-    expect(performance.now() - started).toBeLessThan(1000);
+    // Its time on a clock the test moves (#1187): it fails once its 200 ms
+    // are up, while the parse it waits on would take seconds more.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let failed: unknown;
+    const slow = reader.run('body', SLOW, { budgetMs: 200 }).catch((error: unknown) => {
+      failed = error;
+    });
+    await vi.advanceTimersByTimeAsync(199);
+    expect(failed).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(failed).toBeInstanceOf(MarkdownTimeout);
     expect(ended).toHaveBeenCalledOnce();
+    vi.useRealTimers();
+    await slow;
     expect(await heading(reader.run('body', '# Next', ENOUGH))).toBe('heading');
   });
 });

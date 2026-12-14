@@ -24,7 +24,7 @@ export function proseWork<T>(schema: Schema, run: () => T): { value: T } & Prose
       if (name === 'constructor' || name === 'prototype') continue;
       const was = Object.getOwnPropertyDescriptor(target, name);
       if (!was?.configurable) continue;
-      const { value, get } = was;
+      const value: unknown = was.value;
       const step = target === Transform.prototype && name === 'step';
       if (typeof value === 'function') {
         const method = value as (...args: unknown[]) => unknown;
@@ -37,13 +37,13 @@ export function proseWork<T>(schema: Schema, run: () => T): { value: T } & Prose
             return method.apply(this, args);
           },
         });
-      } else if (get) {
+      } else if (typeof was.get === 'function') {
         kept.push([target, name, was]);
         Object.defineProperty(target, name, {
           ...was,
           get(this: unknown) {
             work.calls++;
-            return get.call(this);
+            return was.get?.call(this);
           },
         });
       }
