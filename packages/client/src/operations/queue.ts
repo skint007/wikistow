@@ -2733,7 +2733,21 @@ export class OfflineQueue {
       if (current.basedOn !== entry.basedOn) return null;
       // Recorded already, as by a try whose answer was lost, or by a
       // window's save under its own ID meanwhile: not made here.
-      if (current.sending) return { entry: current, sending: current.sending, made: false };
+      if (current.sending) {
+        // With the link choices of the payload it holds: the entry's as it
+        // was when listed, if that was its payload then and typed into since.
+        // Typed into before, those choices aren't kept anywhere (#1130).
+        const { sending } = current;
+        const listed =
+          current.version !== sending.version &&
+          entry.sending?.revisionId === sending.revisionId &&
+          entry.version === sending.version;
+        return {
+          entry: listed ? { ...current, picks: entry.picks } : current,
+          sending,
+          made: false,
+        };
+      }
       if (!current.newPage && held && (await held(current.id).catch(() => false))) return 'held';
       const partial = current.newPage !== null && hasFiles(current.payload);
       const sending: Sending = {
