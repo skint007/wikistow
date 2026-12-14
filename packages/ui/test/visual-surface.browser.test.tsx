@@ -1618,6 +1618,99 @@ describe('the visual surface', () => {
         await type('x');
         expect(m.handle.read()).toBe(`${LINK}${now}\n`);
       });
+
+      describe('once another took out the paragraph it was in (#1067)', () => {
+        /** Where `text` starts, the first found. */
+        const at = (m: Mounted, text: string) => {
+          let found = -1;
+          viewOf(m.dom).state.doc.descendants((node, pos) => {
+            const i = node.isText ? (node.text ?? '').indexOf(text) : -1;
+            if (found < 0 && i >= 0) found = pos + i;
+          });
+          if (found < 0) throw new Error(`No text ${text}`);
+          return found;
+        };
+        const take = async (m: Mounted, text: string) =>
+          act(async () => {
+            expect(await m.handle.take?.(text)).toBe(true);
+          });
+
+        it('puts a cursor in the nearest text, not on a rule', async () => {
+          const m = await mount('Before\n\n---\n\nMine\n\n---\n\nAfter\n');
+          m.dom.focus();
+          const view = viewOf(m.dom);
+          const end = at(m, 'Mine') + 4;
+          act(() =>
+            view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end))),
+          );
+          await take(m, 'Before\n\n---\n\n---\n\nAfter\n');
+          expect(view.state.selection).toBeInstanceOf(TextSelection);
+          await type('x');
+          expect(m.handle.read()).toBe('Before\n\n---\n\n---\n\nxAfter\n');
+        });
+
+        it('puts long text pasted over a selection across a rule where it was, not over theirs', async () => {
+          const m = await mount('Before\n\nFirst\n\n---\n\nPlan\n');
+          m.dom.focus();
+          const view = viewOf(m.dom);
+          const [first, plan] = [at(m, 'First'), at(m, 'Plan') + 4];
+          act(() =>
+            view.dispatch(
+              view.state.tr.setSelection(TextSelection.create(view.state.doc, first, plan)),
+            ),
+          );
+          const long = 'x'.repeat(1_100);
+          paste(m, { 'text/plain': long });
+          await take(m, 'Before\n\n---\n\nNew Plan\n');
+          await expect.poll(() => m.handle.read()).toContain(long);
+          expect(m.handle.read()).toContain('New Plan');
+          expect(m.handle.read()).toContain('---');
+        });
+
+        it('keeps files pasted at a cursor with it, in the nearest text', async () => {
+          const m = await mount('Before\n\n---\n\nMine\n\n---\n\nAfter\n');
+          m.dom.focus();
+          const view = viewOf(m.dom);
+          const end = at(m, 'Mine') + 4;
+          act(() =>
+            view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end))),
+          );
+          paste(m, {}, [bed()]);
+          await take(m, 'Before\n\n---\n\n---\n\nAfter\n');
+          act(() => void m.uploads[0]?.place(LINK));
+          await type('x');
+          expect(m.handle.read()).toBe(`Before\n\n---\n\n---\n\n${LINK}xAfter\n`);
+        });
+
+        it.each([
+          ['code', '```\nAfter\n```\n', `\`\`\`\nAfter\n\`\`\`\n\n${LINK}x\n`],
+          ['a rule', '---\n\nAfter\n', `---\n\n${LINK}xAfter\n`],
+          ['a heading', '# After\n', `# ${LINK}xAfter\n`],
+        ])(
+          'keeps files over a selection and the cursor together before %s',
+          async (_what, rest, now) => {
+            const m = await mount(`Before\n\nSelected\n\n${rest}`);
+            m.dom.focus();
+            select(m, 'Selected');
+            paste(m, {}, [bed()]);
+            await take(m, `Before\n\n${rest}`);
+            act(() => void m.uploads[0]?.place(LINK));
+            await type('x');
+            expect(m.handle.read()).toBe(`Before\n\n${now}`);
+          },
+        );
+
+        it('keeps files over a selection and the cursor together at the end of the page', async () => {
+          const m = await mount('Before\n\nSelected\n');
+          m.dom.focus();
+          select(m, 'Selected');
+          paste(m, {}, [bed()]);
+          await take(m, 'Before\n');
+          act(() => void m.uploads[0]?.place(LINK));
+          await type('x');
+          expect(m.handle.read()).toBe(`Before${LINK}x\n`);
+        });
+      });
     });
 
     it('says files had nowhere to go once the editor has gone', async () => {
