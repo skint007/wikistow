@@ -1196,11 +1196,32 @@ describe('saving a screenshot', () => {
         places: async () => ({ places: [here, there], unread: new Set() }),
         choose: async (_clip, _title, reason) => {
           why.push(reason);
+          calls.push({ call: 'choose', input: reason });
           return answers.shift() ?? null;
         },
-        made: async (page) => void told.push(page),
+        made: async (page) => {
+          told.push(page);
+          if (page.making) calls.push({ call: page.refused ? 'asking' : 'making', input: page });
+        },
+        // Never made under the kept IDs: not found.
+        current: async () => {
+          throw new ApiError(404, 'not-found', 'Not found');
+        },
       }),
     );
+    // Each choice reaches main before the page is made there, and main
+    // hears it is asking before each question.
+    expect(calls.map((c) => c.call).filter((c) => c !== 'attach' && c !== 'save')).toEqual([
+      'newPageDraft',
+      'asking',
+      'choose',
+      'making',
+      'newPageDraft',
+      'asking',
+      'choose',
+      'making',
+      'newPageDraft',
+    ]);
     expect(why).toEqual(['refused', 'refused']);
     expect(saved).toMatchObject({ outcome: { ok: true, path: 'Home / News' }, place: here });
     const ids = calls
@@ -1251,6 +1272,57 @@ describe('saving a screenshot', () => {
       input: { parentId: folderId, ids: { sent: false } },
     });
     expect(calls[0]?.input).not.toMatchObject({ ids: { pageId: asking.pageId } });
+  });
+
+  it('finds the page a request before a reload made when its place refuses it again, making no second (#1166)', async () => {
+    const chosen = newId(FolderId);
+    const there: ClipPlace = { spaceId, folderId: chosen, path: ['Home', 'Mine'] };
+    const making = {
+      spaceId,
+      pageId: newId(PageId),
+      revisionId: newId(RevisionId),
+      path: 'Home / Mine',
+      making: true,
+      folderId: chosen,
+    };
+    const run = (current: SaveClipDeps['current']) => {
+      const { writer, calls } = fakeWriter({ refuseIn: [chosen] });
+      const person = chooser(null);
+      return {
+        calls,
+        person,
+        saved: saveClip(
+          clip({ made: making }),
+          deps({
+            writer,
+            places: async () => ({ places: [here, there], unread: new Set() }),
+            choose: person.choose,
+            ...(current && { current }),
+          }),
+        ),
+      };
+    };
+    // Made, and moved since out of the folder that refuses it: done, never asked.
+    const moved = run(async () => ({
+      head: making.revisionId,
+      payload: newPayload({ title: 'A story', markdown: 'x' }),
+      region: OWNER_REGION,
+    }));
+    expect((await moved.saved).outcome).toMatchObject({ ok: true, pageId: making.pageId });
+    expect(moved.person.why).toEqual([]);
+    expect(moved.calls.filter((c) => c.call === 'newPageDraft')).toHaveLength(1);
+    // Never made, or in the trash: asked.
+    const never = run(async () => {
+      throw new ApiError(404, 'not-found', 'Not found');
+    });
+    expect((await never.saved).outcome).toMatchObject({ ok: false, code: 'no-folder' });
+    expect(never.person.why).toEqual(['refused']);
+    // It can't be told: nothing is made again.
+    const unknown = run(async () => {
+      throw new ApiError(500, 'internal', 'Failed');
+    });
+    expect((await unknown.saved).outcome).toMatchObject({ ok: false, code: 'not-allowed' });
+    expect(unknown.person.why).toEqual([]);
   });
 
   it('says a proxy’s 404 isn’t allowed rather than ask again, as it says nothing of the place (#1166)', async () => {
@@ -1343,6 +1415,10 @@ describe('saving a screenshot', () => {
         writer,
         places: async () => ({ places: [here, there], unread: new Set() }),
         choose: person.choose,
+        // Never made under the kept IDs.
+        current: async () => {
+          throw new ApiError(404, 'not-found', 'Not found');
+        },
       }),
     );
     expect(person.why).toEqual(['refused']);

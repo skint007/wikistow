@@ -268,12 +268,13 @@ async function save(clip: DesktopClip, deps: SaveClipDeps, pageGone: boolean): P
     } catch (error) {
       // Made before the reload, its text in: done, or, without its
       // screenshot, made only partly.
-      if (resumed && error instanceof ApiError && error.code === 'duplicate') {
-        const { spaceId: was, pageId, revisionId, path } = resumed;
+      const madeBefore = () => {
+        const { spaceId: was, pageId, revisionId, path } = resumed!;
         const found = { spaceId: was, pageId, path };
         const partly = { ...found, revisionId, partial: true };
         return saveClip({ ...clip, made: shot ? partly : found }, deps);
-      }
+      };
+      if (resumed && error instanceof ApiError && error.code === 'duplicate') return madeBefore();
       if (error instanceof PageTooLarge) return failed('too-large', TOO_LONG());
       if (!(error instanceof ApiError && (error.status === 403 || error.status === 404))) {
         return failed('failed', i18n.t('clip.saved.failed'));
@@ -284,6 +285,27 @@ async function save(clip: DesktopClip, deps: SaveClipDeps, pageGone: boolean): P
       // A clip that can't ask, as one sent just now to its folder, says so.
       const placeRefused = error.code === 'not-found' || error.code === 'forbidden';
       if (!placeRefused || !asks) return failed('not-allowed', i18n.t('clip.saved.notAllowed'));
+      // Under IDs a request before a reload may have used: the server
+      // checks the place before it finds that one made, so the page may be
+      // there, moved since out of the place that refuses it. Found, it is
+      // the clip's, as a `duplicate` says; in the trash or never made, the
+      // person is asked; anything else can't say, so nothing is made again.
+      if (resumed) {
+        const { spaceId: was, pageId } = resumed;
+        const found = await (async () => {
+          if (!deps.current) return null;
+          try {
+            await deps.current({ spaceId: was, pageId });
+            return true;
+          } catch (check) {
+            return check instanceof ApiError && check.status === 404 && check.code === 'not-found'
+              ? false
+              : null;
+          }
+        })();
+        if (found) return madeBefore();
+        if (found === null) return failed('not-allowed', i18n.t('clip.saved.notAllowed'));
+      }
     }
     // Asked again: the IDs kept are let go of, whatever is chosen. Main
     // hears it is asking first, so a reload asks again too, never making
