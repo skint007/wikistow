@@ -12,6 +12,7 @@
 /* ProseMirror's own few rules, under the visual editor's (see page/editor/visual). */
 @import '@milkdown/kit/prose/view/style/prosemirror.css' layer(base);
 @import '@milkdown/kit/prose/tables/style/tables.css' layer(base);
+@import '@milkdown/kit/prose/gapcursor/style/gapcursor.css' layer(base);
 
 /* Classes are used across packages/ui, which sits outside the web app's root. */
 @source '..';
@@ -521,6 +522,10 @@
   }
   .page-body .math-source + * {
     @apply mt-1;
+  }
+  /* A cursor between blocks, with no text on the page (`gapShown`), in the text's colour, not black. */
+  .page-body .ProseMirror-gapcursor::after {
+    border-top-color: currentColor;
   }
   .page-body .ProseMirror-selectednode {
     @apply rounded-row outline-2 outline-ring;
