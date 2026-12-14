@@ -1896,6 +1896,122 @@ describe('changes made offline', () => {
     expect(now.basedOn).toBe(made.newPage!.revisionId);
   });
 
+  it('keep the creation recorded of a page whose folder stops as gone, and land it as made once tried again (#1129)', async () => {
+    const { ctx, queue, spaceId, losing, failing, draft } = await device();
+    const folder = await queue.newFolder({
+      spaceId,
+      parentId: null,
+      metadata: newFolderMetadata('Trips'),
+    });
+    const folders = structureRoutes.createFolder.path.replace(':spaceId', spaceId);
+    // The folder lands, its answer lost: it waits, tried.
+    expect(await queue.send(losing(folders))).toBe('offline');
+    // So does a page made in it, kept as sent under the IDs it went with.
+    const pageId = newId(PageId);
+    const revisionId = newId(RevisionId);
+    await pages.createPage(ctx, {
+      spaceId,
+      parentId: folder.id,
+      title: 'Lisbon',
+      markdown: 'first',
+      pageId,
+      revisionId,
+    });
+    const made = await queue.newPage({
+      spaceId,
+      parentId: folder.id,
+      payload: newPayload({ title: 'Lisbon', markdown: 'first' }),
+      pageId,
+      revisionId,
+      sent: true,
+    });
+    const at = { spaceId, pageId };
+    await queue.saveDraft({
+      page: at,
+      basedOn: revisionId,
+      region: null,
+      payload: newPayload({ title: 'Lisbon', markdown: 'first, and typed after' }),
+      seen: made.version,
+    });
+
+    // The folder's replay is refused as out of reach: the page stops with
+    // it, its creation still recorded.
+    expect(await queue.send(failing(folders, 'not-found', 404))).toBe('sent');
+    const stopped = await queue.entry(pageId);
+    expect(stopped?.failure).toEqual({ kind: 'gone' });
+    expect(stopped?.kind === 'page' && stopped.sending?.revisionId).toBe(revisionId);
+
+    // Tried again once access is back, it lands as made, the typing on top.
+    for (const entry of await queue.entries()) await queue.retry(entry);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft(at);
+    expect(now.markdown).toBe('first, and typed after');
+    expect(now.basedOn).toBe(revisionId);
+  });
+
+  it('keep what was typed into a page made offline whose first draft retention removed before its replay (#1120)', async () => {
+    const { ctx, person, queue, spaceId, losing, draft } = await device();
+    const made = await queue.newPage({
+      spaceId,
+      parentId: null,
+      payload: newPayload({ title: 'Swept', markdown: 'first' }),
+    });
+    const at = { spaceId, pageId: made.id };
+    const first = made.newPage!.revisionId;
+    const path = pageRoutes.createPage.path.replace(':spaceId', spaceId);
+    expect(await queue.send(losing(path))).toBe('offline');
+    const [waiting] = await queue.entries();
+    await queue.saveDraft({
+      page: at,
+      basedOn: first,
+      region: null,
+      payload: newPayload({ title: 'Swept', markdown: 'first, and typed after' }),
+      seen: waiting?.kind === 'page' ? waiting.version : null,
+    });
+    // Someone saves over its first draft, which retention then removes.
+    await pages.saveDraft(ctx, {
+      page: at,
+      basedOn: first,
+      payload: newPayload({ title: 'Swept', markdown: 'theirs' }),
+    });
+    await sweepDrafts(t.db, { retentionMs: 0 });
+    const kept = await t.db.select().from(schema.revisions).where(eq(schema.revisions.id, first));
+    expect(kept).toEqual([]);
+
+    // Its replay goes as the space's permission version moves on: the server
+    // answers that the page is there, before refusing it for that.
+    let moved = false;
+    const moving: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (!moved && init?.method === 'POST' && new URL(url, 'http://app').pathname === path) {
+            moved = true;
+            await t.db
+              .update(schema.spaces)
+              .set({ permissionVersion: sql`${schema.spaces.permissionVersion} + 1` })
+              .where(eq(schema.spaces.id, spaceId));
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(moving)).toBe('sent');
+    expect(moved).toBe(true);
+    // Made, what was typed after waits on it, meeting the other save as the
+    // conflict it is.
+    const [stopped] = await queue.entries();
+    expect(stopped).toMatchObject({
+      kind: 'page',
+      newPage: null,
+      basedOn: first,
+      failure: { kind: 'conflict' },
+      payload: { markdown: 'first, and typed after' },
+    });
+    expect((await draft(at)).markdown).toBe('theirs');
+  });
+
   it('let go of a page creation’s try that never went, so deleting the page drops it (#1084)', async () => {
     const { ctx, queue, spaceId } = await device();
     const made = await queue.newPage({
