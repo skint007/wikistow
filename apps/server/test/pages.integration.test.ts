@@ -507,6 +507,34 @@ describe('page commits are checked on the server', () => {
     expect(await create()).toMatchObject({ pageId });
   });
 
+  it('answering a new page as replayed only for its own first draft in its own space (#1084)', async () => {
+    const alice = await personWithVault(t);
+    const page = await pageOf(alice);
+    const head = await draftHead(alice, page);
+    const commit = await draftCommit(alice, page, { basedOn: head });
+    expect(await save(alice, page, commit)).toBe('no error');
+    // A later draft sent again as the page's creation is no replay of it.
+    const asCreation = await rejection(
+      alice.api.call(pageRoutes.createPage, {
+        params: { spaceId: page.spaceId },
+        body: { ...commit, pageId: page.pageId, parentId: null },
+      }),
+    );
+    expect(asCreation).not.toBe('no error');
+    // A new page elsewhere under a version ID taken is refused as taken.
+    const elsewhere = await spaceOperations.createSpace(alice.ctx, { name: 'Elsewhere' });
+    const taken = await rejection(
+      pages.createPage(alice.ctx, {
+        spaceId: elsewhere,
+        parentId: null,
+        title: 'Taken',
+        revisionId: commit.revision.record.revisionId,
+      }),
+    );
+    expect(taken).toBe('duplicate');
+    expect(await draftHead(alice, page)).toBe(commit.revision.record.revisionId);
+  });
+
   it('letting exactly one of two concurrent saves or publications win', async () => {
     const alice = await personWithVault(t);
     const page = await pageOf(alice);

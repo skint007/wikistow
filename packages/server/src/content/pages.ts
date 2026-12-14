@@ -152,6 +152,34 @@ export async function replayed(
 }
 
 /**
+ * Whether `revision` is a retry of `pageId`'s own first draft, as made in
+ * `spaceId` (`createPage`), which is answered before anything else is
+ * checked, as `saveDraft` answers a replay: a refusal checked after it then
+ * says the page was never made (#1084). The same ID with other content is
+ * refused (`duplicate`). Any other stored version under that ID, or none,
+ * says nothing here: the later checks, `replayed` among them, answer it.
+ */
+async function replayedCreation(
+  tx: Database,
+  revision: SealedRevisionV2,
+  { pageId, spaceId }: { pageId: string; spaceId: string },
+): Promise<boolean> {
+  const [first] = await tx
+    .select({ id: revisions.id })
+    .from(revisions)
+    .where(
+      and(
+        eq(revisions.id, revision.record.revisionId),
+        eq(revisions.pageId, pageId),
+        eq(revisions.spaceId, spaceId),
+        eq(revisions.audience, 'draft'),
+        isNull(revisions.basedOn),
+      ),
+    );
+  return first !== undefined && replayed(tx, revision, { pageId, audience: 'draft' });
+}
+
+/**
  * Everything the server can check about a new page version: a v2 record,
  * bound to this page and audience, signed by the caller, built on the
  * current head, with the key material of the page's region.
@@ -404,6 +432,9 @@ export async function createPage(
     if (!access) throw new ContentError('not-found');
     if (!canWrite(access)) throw new ContentError('forbidden');
     const share = await lockShare(tx, access.share);
+    if (await replayedCreation(tx, input.revision, input)) {
+      return { revisionId: input.revision.record.revisionId };
+    }
     const parent =
       input.parentId === null
         ? (
