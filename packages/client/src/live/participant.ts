@@ -1175,7 +1175,7 @@ export class LiveParticipant {
   // of last, as a listener hearing it may ask to settle or leave (#1076).
   // `#placeCopy` runs at once: anything awaited resumes after it.
   async #copyIn(): Promise<void> {
-    if (this.#placingCopy) await Promise.resolve();
+    await Promise.resolve();
   }
 
   // What a stop or close told while a copy went in, in turn, now it is in:
@@ -2336,7 +2336,7 @@ export class LiveParticipant {
     /** Whether `base` is the draft head, a session draft the document holds. */
     atHead: boolean;
   }> {
-    await this.#copyIn();
+    if (this.#placingCopy) await this.#copyIn();
     const provisional = this.#provisional;
     const mine =
       Y.getState(this.document.doc.store, this.#clientId) > this.#startClock ||
@@ -2456,7 +2456,9 @@ export class LiveParticipant {
    * server and wipe the session key. Whether everything typed here is saved.
    */
   async leave(): Promise<boolean> {
-    await this.#copyIn();
+    // Only while a copy goes in: otherwise at once, as before, so nothing
+    // queued meanwhile starts before `#leaving` holds it.
+    if (this.#placingCopy) await this.#copyIn();
     if (this.#status.state.kind === 'left') return this.#status.saved;
     this.#leaving = true;
     // A fold, restore, file or rename in flight goes out first, with its change.

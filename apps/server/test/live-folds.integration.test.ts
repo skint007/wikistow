@@ -1729,6 +1729,12 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     expect(state.kind).toBe('stopped');
   });
 
+  it('settles, asked as a listener closes the window hearing the fold, on what goes back', async () => {
+    const asked: { settling?: ReturnType<LiveParticipant['settle']> } = {};
+    await stopsAsItGoesIn('close', 'hears', { then: (mine) => (asked.settling = mine.settle()) });
+    expect(await asked.settling).toMatchObject({ payload: { markdown: 'Inside.\n\nx\n' } });
+  });
+
   it('puts the fold in and says it is saved before stopping over waiting typing too large to send', async () => {
     const at = 'Inside.\n\n'.length;
     const { editor, page, hook, mine, theirs } = await foldingOn('Inside.\n\nxx\n');
