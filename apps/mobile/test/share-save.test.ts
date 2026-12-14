@@ -150,7 +150,6 @@ const shareOf = (...paths: string[]): HeldShare => ({
     uploaded: new Map(),
     leftOut: new Set(),
     found: false,
-    onServer: false,
     filesSent: false,
     refusal: null,
     saved: false,
@@ -374,6 +373,29 @@ describe('saving a share', () => {
     const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
     expect(outcome).toMatchObject({ kind: 'saved', waiting: false });
     expect(device.state.saved.at(-1)).toEqual([share.progress.attached.get('b')]);
+  });
+
+  it('keeps a found share to the server once the other window’s change goes, sending nothing twice (#1127)', async () => {
+    const device = await phone();
+    const share = shareOf('a');
+    // Made, then offline: its file is kept on the phone only.
+    theirsAsMade(device, true);
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    // Online, its file goes up, the draft's answer is lost, and the other
+    // window's change is discarded.
+    device.state.online = true;
+    device.state.losingSaves = 1;
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    await device.queue().discard({ kind: 'page', id: share.progress.ids.pageId });
+    const uploads = device.state.uploads;
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+    expect(outcome).toMatchObject({ kind: 'saved', waiting: false });
+    expect(device.state.uploads).toBe(uploads);
+    expect(await device.queue().entries()).toEqual([]);
   });
 
   it('notes only what the server took, not what waits on the phone', async () => {

@@ -130,9 +130,6 @@ export async function saveShare(
         return failure(error);
       }
       progress.found = true;
-      // Found, it was made on the server, with its text: a change waiting
-      // for it is another's, unless this share saves into it after (#1127).
-      progress.onServer = true;
     }
     progress.made = true;
   }
@@ -144,6 +141,19 @@ export async function saveShare(
     const started = Date.now();
     await library.uploadHeld(ctx, page, blob);
     progress.uploaded.set(ref.blobHash, started);
+  };
+  // How it ended, saved.
+  const saved = async (): Promise<Outcome> => {
+    // Anything of it still in this phone's queue: not on the server yet, so
+    // nothing to open there.
+    const queued = await ctx.keptContent?.queue.entryNow(page.pageId).catch(() => null);
+    return {
+      kind: 'saved',
+      pageId: page.pageId,
+      // Found made, nothing of it went into the queue: a change waiting there is another's.
+      waiting: Boolean(queued) && !progress.found,
+      leftOut: shared.refused > 0 || progress.leftOut.size > 0,
+    };
   };
   for (const file of shared.files) {
     if (gone()) return { kind: 'gone' };
@@ -256,21 +266,13 @@ export async function saveShare(
     }
     const filesBefore = progress.filesSent;
     progress.filesSent = true;
-    // Saved to the server only, beside a change waiting that isn't this share's.
-    let serverOnly = false;
     try {
-      const drafts = writer.draft(page, { seen: null });
-      const waitingHead = await drafts.waitingHead();
-      // Any change waiting, one stopped as a conflict too, which
-      // `waitingHead` doesn't name.
-      const waiting = progress.found ? await drafts.waitingChange() : null;
-      // Found made with a change waiting for it, which may be another
-      // window's, kept once the page was made: the files' draft goes to the
-      // server only, as below, never into that change, which then meets it
-      // as a conflict (#1127). A try of it before says nothing of whose that
-      // change is.
-      if (progress.found && waiting !== null) {
-        serverOnly = true;
+      // Found made, its page is the server's, where another window may have
+      // kept a change for it, here or elsewhere: the files' draft goes to the
+      // server only, online, as below, never into this phone's queue, so it
+      // writes over nothing, and a change waiting meets it as a conflict
+      // (#1127). Offline, it waits to be online.
+      if (progress.found) {
         if (!online()) return { kind: 'failed' };
         const queue = ctx.keptContent?.queue;
         for (const ref of await onlyHere(queue, progress, refs)) {
@@ -285,7 +287,13 @@ export async function saveShare(
           revisionId: progress.ids.filesRevisionId,
         });
         void queue?.sent(refs).catch(() => {});
-      } else if (progress.refusal === 'online') {
+        progress.refusal = null;
+        progress.saved = true;
+        return saved();
+      }
+      const drafts = writer.draft(page, { seen: null });
+      const waitingHead = await drafts.waitingHead();
+      if (progress.refusal === 'online') {
         // Refused for a file none of those held was found to be alone: to
         // the server only, never into the queue, where it would be refused
         // again once the share is gone. Its files go up first, as held;
@@ -313,9 +321,6 @@ export async function saveShare(
           payload,
           revisionId: progress.ids.filesRevisionId,
           sent: filesBefore,
-          // Found made, on its first draft alone: never on top of a change
-          // that landed from this phone meanwhile, which it would replace (#1127).
-          ...(progress.found && waitingHead === null && { asBased: true }),
         });
       }
     } catch (error) {
@@ -334,16 +339,6 @@ export async function saveShare(
     }
     progress.refusal = null;
     progress.saved = true;
-    progress.onServer = serverOnly;
   }
-  // Anything of it still in this phone's queue: not on the server yet, so
-  // nothing to open there.
-  const queued = await ctx.keptContent?.queue.entryNow(page.pageId).catch(() => null);
-  return {
-    kind: 'saved',
-    pageId: page.pageId,
-    // Its own draft on the server, beside another's change waiting: there to open.
-    waiting: Boolean(queued) && !progress.onServer,
-    leftOut: shared.refused > 0 || progress.leftOut.size > 0,
-  };
+  return saved();
 }

@@ -21,8 +21,9 @@ export type ShareProgress = {
   /** The page is made, here or on the server. */
   made: boolean;
   /**
-   * Found made (`duplicate`), not made by this try: a change waiting for
-   * it, as one another window kept, may not be this share's (#1127).
+   * Found made (`duplicate`), on the server: a change waiting for it, as
+   * one another window kept, isn't this share's, which saves to the server
+   * only from then on (#1127).
    */
   found: boolean;
   attached: Map<string, AttachmentRef>;
@@ -42,8 +43,6 @@ export type ShareProgress = {
   refusal: 'check' | 'online' | null;
   /** The draft with the files is saved. */
   saved: boolean;
-  /** On the server, beside a change waiting that isn't the share's own (`found`): its text, or its draft saved there only. */
-  onServer: boolean;
   /** The person chose not to save it, after its page may have been made. */
   dropped: boolean;
   /** A save under way, which another waits for first. */
@@ -94,7 +93,6 @@ export function nextShare(
             uploaded: new Map(),
             leftOut: new Set(),
             found: false,
-            onServer: false,
             filesSent: false,
             refusal: null,
             saved: false,
