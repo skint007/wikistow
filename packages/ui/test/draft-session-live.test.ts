@@ -1413,7 +1413,7 @@ describe('putting typing back from a live session', () => {
 
   it('offers Merge… instead of merging from a base that may count another’s text as the person’s (#1100)', async () => {
     const opened = page('A\n\nB');
-    const { draft, saves, joins, surface } = session(opened);
+    const { draft, saves, joins, kept, held, surface, type } = session(opened);
     await draft.joinLive();
     const live = joins[0];
     if (!live) throw new Error('not joined');
@@ -1432,7 +1432,14 @@ describe('putting typing back from a live session', () => {
       provisional: false,
       atHead: false,
     };
-    live.end({ kind: 'stopped', why: 'it can’t catch up', saveOver: null, rejoin: false });
+    let release = () => {};
+    live.settling = new Promise((resolve) => (release = resolve));
+    live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
+    await pass(10);
+    // Typed while the join that went settles.
+    type('A\n\nB\n\nTheirs\n\nMine\n\nMore');
+    await pass(10);
+    release();
     await pass(10);
     // Nothing is saved on its own: the person settles it, their text as it is.
     expect(saves).toHaveLength(0);
@@ -1441,7 +1448,12 @@ describe('putting typing back from a live session', () => {
     const versions = await draft.mergeVersions();
     expect(versions?.theirs).toBe('r-head');
     expect(versions?.basePayload?.markdown).toBe('A\n\nB');
-    expect(versions?.yours.markdown).toBe('A\n\nB\n\nTheirs\n\nMine');
+    expect(versions?.yours.markdown).toBe('A\n\nB\n\nTheirs\n\nMine\n\nMore');
+    // Kept on this device as it is now, stopped for Merge…, before the live lock goes.
+    expect(kept.at(-1)).toMatchObject({ stopped: true, basedOn: R0 });
+    expect(kept.at(-1)?.payload.markdown).toBe('A\n\nB\n\nTheirs\n\nMine\n\nMore');
+    expect(kept.at(-1)?.live.base.markdown).toBe('A\n\nB');
+    expect(held()).toBe(0);
   });
 
   it('keeps it stopped on this device for Merge…, not for the next join, when the head can’t be read (#1100)', async () => {
@@ -1462,17 +1474,25 @@ describe('putting typing back from a live session', () => {
       provisional: false,
       atHead: false,
     };
+    let release = () => {};
+    live.settling = new Promise((resolve) => (release = resolve));
     live.end({ kind: 'stopped', why: 'the connection was lost', saveOver: null, rejoin: true });
     await pass(10);
+    type('A, typed. More');
+    await pass(10);
+    release();
+    await pass(10);
     expect(kept.at(-1)).toMatchObject({ stopped: true, basedOn: R0 });
-    expect(kept.at(-1)?.payload.markdown).toBe('A, typed');
+    expect(kept.at(-1)?.payload.markdown).toBe('A, typed. More');
+    // Typed beyond what the join sealed.
+    expect(kept.at(-1)?.live.seq).toBeNull();
     expect(saves).toHaveLength(0);
     expect(draft.snapshot().status).toBe('conflict');
     // Not held for a join that would put it in by block.
     expect(held()).toBe(0);
     const versions = await draft.mergeVersions();
     expect(versions?.basePayload?.markdown).toBe('A');
-    expect(versions?.yours.markdown).toBe('A, typed');
+    expect(versions?.yours.markdown).toBe('A, typed. More');
   });
 
   it('keeps a document whose base may count another’s text stopped, for Merge… (#1100)', async () => {
