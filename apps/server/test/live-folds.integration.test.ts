@@ -1558,8 +1558,9 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await saveOutside(editor, page, () => 'Inside.\n\nx\n');
     await expect.poll(() => mine.status().state.kind, { timeout: 30_000 }).toBe('left');
     expect(putBack).toBe(1);
-    // As for any change: the stop, with what it says of joining again, then the close.
-    expect(heard.slice(0, 2)).toEqual(['stopped', 'left']);
+    // In turn: the notice it was being told, then the stop, with what it
+    // says of joining again, then the close, once the fold is in (#1076).
+    expect(heard.slice(0, 3)).toEqual(['live', 'stopped', 'left']);
   });
 
   it('keeps an edit a listener makes as it hears what goes back', async () => {
