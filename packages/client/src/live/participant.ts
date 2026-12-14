@@ -3667,6 +3667,22 @@ export class LiveParticipant {
 
   // A session draft is head: what it descends from can't be head again.
   #sawHead(draft: SessionDraft): void {
+    const last = this.#lastHead;
+    // A head saved, through a draft from outside, on a gone join's draft it
+    // lacks, as a fold walked past it (#1098): that one is from outside too.
+    if (
+      last?.opened &&
+      last !== draft &&
+      !holdsState(draft.state, last.state) &&
+      this.#drafts.get(last.revisionId) === last &&
+      this.#chainHas(draft.revisionId, last.revisionId)
+    ) {
+      const gone = this.#goneFrom(last, this.document.state(), { folded: true });
+      if (gone && this.#lastHead === last) {
+        this.#asOutsider(last, last.opened, gone);
+        if (this.#lastHead !== last) return this.#sawHead(draft);
+      }
+    }
     if (!this.#lastHead || holdsState(draft.state, this.#lastHead.state)) {
       if (this.#lastHead !== draft) this.#lastHeadBefore = this.#lastHead;
       this.#lastHead = draft;
@@ -3813,8 +3829,15 @@ export class LiveParticipant {
    */
   async #foldBase(
     draft: OpenedDraft,
-    /** Counting another app's fold, or Review: a gone join's draft counts at once, as `#goneFrom` says. */
-    { folded = false }: { folded?: boolean } = {},
+    {
+      folded = false,
+      file = true,
+    }: {
+      /** Counting another app's fold, or Review: a gone join's draft counts at once, as `#goneFrom` says. */
+      folded?: boolean;
+      /** Whether a gone join's draft walked past is filed as from outside: not for Review, which only reads. */
+      file?: boolean;
+    } = {},
   ): Promise<SessionDraft | 'rollback' | 'other-session' | 'too-far' | null> {
     let at = draft.basedOn;
     for (let steps = 0; at; steps++) {
@@ -3822,7 +3845,9 @@ export class LiveParticipant {
       // A draft filed as from outside, as one claiming a gone join's changes, is walked past.
       const known = this.#outsiders.has(at) ? undefined : this.#drafts.get(at);
       if (known) {
-        if (!(await this.#goneBase(known, folded))) return known;
+        const walk = await this.#goneBase(known, folded, file);
+        if (walk === 'wait') return null;
+        if (!walk) return known;
         at = this.#basedOn.get(at) ?? known.opened?.basedOn ?? null;
         continue;
       }
@@ -3858,7 +3883,9 @@ export class LiveParticipant {
           opened,
         };
         this.#drafts.set(at, found);
-        if (!(await this.#goneBase(found, folded))) return found;
+        const walk = await this.#goneBase(found, folded, file);
+        if (walk === 'wait') return null;
+        if (!walk) return found;
       }
       at = opened.basedOn;
     }
@@ -3873,11 +3900,24 @@ export class LiveParticipant {
    * the same text itself still lacks that draft's state. Filed as from
    * outside when this app folds, as when it is head.
    */
-  async #goneBase(draft: SessionDraft, folded: boolean): Promise<boolean> {
+  async #goneBase(draft: SessionDraft, folded: boolean, file: boolean): Promise<boolean | 'wait'> {
     const state = this.document.state();
     if (holdsState(state, draft.state)) return false;
+    // Only beside a gone join's struct it claims, which no app can hold: a
+    // deletion alone may be a present writer's still on its way, as `#goneFrom`
+    // counts one of a gone join's item as that join's.
+    const made = [...draft.state.vector].filter(
+      ([client, clock]) => (state.vector.get(client) ?? 0) < clock,
+    );
+    if (made.length === 0) return false;
     const gone = this.#goneFrom(draft, state, { folded });
     if (!gone) return false;
+    // Its own fold placed, or being counted, may yet lower its claim: the
+    // fold waits for that, as for a head (#compare).
+    const placed = this.#placedAt.get(draft.revisionId);
+    if (!folded && ((placed && !draft.foldedBy) || this.#countingNow(draft.revisionId))) {
+      return 'wait';
+    }
     let opened = draft.opened;
     if (!opened) {
       try {
@@ -3888,7 +3928,7 @@ export class LiveParticipant {
     }
     // What it was saved on, walked to next.
     this.#basedOn.set(draft.revisionId, opened.basedOn);
-    if (folded) return true;
+    if (!file) return true;
     // Filed meanwhile, or not the same draft any more.
     if (this.#drafts.get(draft.revisionId) !== draft) return this.#outsiders.has(draft.revisionId);
     this.#asOutsider(draft, opened, gone);
@@ -4479,7 +4519,7 @@ export class LiveParticipant {
       }
       goneMode = await this.#sessionDraftIn(theirs, theirs.basedOn);
     } else {
-      const found = await this.#foldBase(theirs, { folded: true });
+      const found = await this.#foldBase(theirs, { folded: true, file: false });
       if (!found || typeof found === 'string') return null;
       base = found.payload;
       goneMode = await this.#sessionDraftIn(theirs, found.revisionId);

@@ -1498,11 +1498,13 @@ describe('a save from outside on a gone filer’s deletion-only draft (#1098)', 
       };
     });
     other = await join(owner, page);
+    // A third window, which counts the fold another made.
+    const third = await join(owner, page);
     // A paragraph between, so the outside writer's adds nothing beside the deletion.
     type(other, '[[xx]]\n\nMiddle.\n');
     const markdown = async () => (await draftOf(owner.ctx, page)).payload.markdown;
     await expect.poll(markdown, { timeout: 30_000 }).toContain('[[xx]]');
-    for (const one of [filer, other]) {
+    for (const one of [filer, other, third]) {
       await expect.poll(() => body(one), { timeout: 30_000 }).toContain('[[xx]]');
       await expect.poll(() => one.status().saved, { timeout: 30_000 }).toBe(true);
     }
@@ -1525,7 +1527,24 @@ describe('a save from outside on a gone filer’s deletion-only draft (#1098)', 
     await expect.poll(() => other!.status().saved, { timeout: 30_000 }).toBe(true);
     expect(other.status().state).toEqual({ kind: 'live' });
     expect(await markdown()).toBe(filed);
-  }, 150_000);
+    await expect
+      .poll(() => ({ body: body(third), state: third.status().state }), { timeout: 30_000 })
+      .toEqual({ body: filed, state: { kind: 'live' } });
+    // A later save from outside is folded in too: no window takes the gone
+    // filer's draft as a head the session's come back to.
+    const head = await draftOf(owner.ctx, page);
+    await pages.saveDraft(editor.ctx, {
+      page,
+      basedOn: head.revisionId,
+      payload: { ...head.payload, markdown: `${head.payload.markdown}\nAgain.\n` },
+    });
+    const again = `${filed}\nAgain.\n`;
+    for (const one of [other, third]) {
+      await expect
+        .poll(() => ({ body: body(one), state: one.status().state }), { timeout: 60_000 })
+        .toEqual({ body: again, state: { kind: 'live' } });
+    }
+  }, 240_000);
 });
 
 describe('a local edit a Yjs observer makes as another’s change goes in (#1077)', () => {
