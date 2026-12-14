@@ -8,11 +8,10 @@ import { ANSWER_WAIT_HEADER } from '@wikistow/contracts';
 export type Upstream = { origin: string; cookie: string | null };
 
 /**
- * The server's answer, for the page, and what became of its cookies: the new
- * header when it set or cleared one (a password change replaces the session),
- * null when none are left, or undefined when it left them alone.
+ * The server's answer, for the page, and the cookies it set or cleared (a
+ * password change replaces the session), which `cookiesAfter` takes in.
  */
-export type Forwarded = { response: Response; cookie: string | null | undefined };
+export type Forwarded = { response: Response; setCookies: string[] };
 
 // Headers a page may not choose: who it is and what it carries are the app's
 // to say. The body is re-sent whole, so its length and framing are recomputed.
@@ -107,8 +106,49 @@ export async function forward(
       statusText: answer.statusText,
       headers: kept,
     }),
-    cookie: cookieChange(upstream.cookie, answer.headers.getSetCookie()),
+    setCookies: answer.headers.getSetCookie(),
   };
+}
+
+// The session's cookies, as `__Secure-better-auth.…` over HTTPS; the data
+// cookie may be cut into numbered chunks. As the server's `SESSION_COOKIE`.
+const SESSION_COOKIE =
+  /^(__Secure-)?better-auth\.(session_token|session_data(\.\d+)?|dont_remember)$/;
+const SESSION_TOKEN = /^(__Secure-)?better-auth\.session_token$/;
+
+const pairs = (header: string | null) =>
+  (header?.split('; ') ?? []).map((pair) => {
+    const split = pair.indexOf('=');
+    return split > 0 ? [pair.slice(0, split), pair.slice(split + 1)] : ['', ''];
+  });
+
+const sessionToken = (header: string | null) =>
+  pairs(header).find(([name = '']) => SESSION_TOKEN.test(name))?.[1] ?? null;
+
+const cookieName = (setCookie: string) => {
+  const pair = setCookie.split(';', 1)[0] ?? '';
+  return pair.slice(0, Math.max(pair.indexOf('='), 0)).trim();
+};
+
+/**
+ * The `Cookie` header `current` becomes with the `setCookies` of an answer
+ * to a request sent with `sentWith`, or undefined when nothing changes.
+ * The session's cookies change only if the session the request went with is
+ * still the one held: an answer to one sent before a sign-in or a password
+ * change replaced it can't put the ended session back, nor clear the new
+ * one. Its other cookies, as the password-guess device cookie, are taken
+ * in either way, beside the session held now (#1184).
+ */
+export function cookiesAfter(
+  current: string | null,
+  sentWith: string | null,
+  setCookies: string[],
+): string | null | undefined {
+  const same = sessionToken(current) === sessionToken(sentWith);
+  const taken = same
+    ? setCookies
+    : setCookies.filter((setCookie) => !SESSION_COOKIE.test(cookieName(setCookie)));
+  return cookieChange(current, taken);
 }
 
 /**
