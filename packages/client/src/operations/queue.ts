@@ -826,8 +826,10 @@ export class OfflineQueue {
    * A publish about to go, or be replaced, while the draft it was saving
    * first may have landed, its answer lost: the page's change takes that
    * save on as its own, so it is sent again under the same ID, and what was
-   * typed after goes on top of it, never as a conflict with itself. Only
-   * from within `queueExclusive`.
+   * typed after goes on top of it, never as a conflict with itself. It is
+   * the change that draft was taken from: whatever ends a change, puts it on
+   * another base, or makes one anew stops such a publish first (`#orphan`,
+   * #1083). Only from within `queueExclusive`.
    */
   async #handOver(publish: QueuedPublish, read?: QueuedPage | null) {
     if (!publish.draft || !publish.sending) return;
@@ -837,6 +839,32 @@ export class OfflineQueue {
     const { revisionId } = publish.sending;
     const { version, payload } = publish.draft;
     await this.#write({ ...change, sending: { revisionId, version, payload, partial: false } });
+  }
+
+  /**
+   * The page's change that `publish`'s draft was taken from is about to go,
+   * or to be put on top of another base, or went already, as an older app
+   * leaves it, before another is made: that draft is the person's no more.
+   * The publish stops, as one whose draft went without it
+   * (`PUBLISH_CHANGED`), with no draft left to send, nor a try of it to hand
+   * over, so a change made after takes nothing of it on (#1083). Should
+   * what comes after fail, a try of it that landed meets that change as a
+   * conflict (#1138). `publish` as read before any write; returns it as it
+   * is now. Only from within `queueExclusive`.
+   */
+  async #orphan(publish: QueuedPublish | null): Promise<QueuedPublish | null> {
+    if (!publish?.draft) return publish;
+    const stopped: QueuedPublish = {
+      ...publish,
+      draft: null,
+      draftHead: null,
+      sending: null,
+      failure: PUBLISH_CHANGED,
+    };
+    await this.#write(stopped);
+    // The files only its draft named stay for `reclaim`: the change about to
+    // be written may name them again, as one put on another base (#1139).
+    return stopped;
   }
 
   /**
@@ -888,7 +916,10 @@ export class OfflineQueue {
       const saved = await this.#saveDraft(save);
       try {
         // The change just written, and its publish as read before it.
-        const read = { change: saved.entry, before: waiting };
+        const read = {
+          change: saved.entry,
+          before: saved.publish !== undefined ? saved.publish : waiting,
+        };
         if (publish) await this.#queuePublish({ ...publish, version: saved.entry.version }, read);
       } catch (error) {
         // Its publish couldn't be written: the entry goes back as it was, never the ticks alone.
@@ -919,7 +950,7 @@ export class OfflineQueue {
     stopped,
     asBased = false,
     revisionId: tried,
-  }: DraftSave): Promise<{ entry: QueuedPage; made: boolean }> {
+  }: DraftSave): Promise<{ entry: QueuedPage; made: boolean; publish?: QueuedPublish | null }> {
     const picks = Object.fromEntries(linkChoices ?? []);
     // Read strictly: one that fails to read for now isn't written over.
     const read = await this.#readStrict(this.#entryName({ kind: 'page', id: page.pageId }));
@@ -933,6 +964,10 @@ export class OfflineQueue {
       before !== null &&
       before.newPage === null &&
       before.basedOn !== basedOn;
+    // Put on another base, its publish of the draft as it stood stops; so
+    // does one whose change went before this one is made, as an older app
+    // leaves it (#1083). Read before anything is written.
+    const publish = rebased || !before ? await this.#publish(page.pageId) : undefined;
     // The change the caller saw landed and went just now: this goes on top
     // of it, if the caller hadn't heard yet and is still on its base.
     const went = before || asBased ? undefined : this.#landedOn.get(page.pageId);
@@ -992,8 +1027,13 @@ export class OfflineQueue {
         : entry;
     const kept: QueuedPage =
       stopped === undefined ? sent : { ...sent, failure: stopped ? { kind: 'conflict' } : null };
+    const dropped = publish === undefined ? undefined : await this.#orphan(publish);
     await this.#write(kept);
-    return { entry: kept, made: !before || rebased || stopped !== undefined };
+    return {
+      entry: kept,
+      made: !before || rebased || stopped !== undefined,
+      ...(dropped !== undefined && { publish: dropped }),
+    };
   }
 
   /**
@@ -1027,6 +1067,8 @@ export class OfflineQueue {
       if (await this.#readStrict(this.#entryName({ kind: 'page', id: page.pageId }))) {
         throw new ApiError(409, 'stale-head', 'This page was changed in another window');
       }
+      // A publish whose change went, as an older app leaves it, stops (#1083).
+      await this.#orphan(await this.#publish(page.pageId));
       const entry: QueuedPage = {
         kind: 'page',
         id: page.pageId,
@@ -1084,6 +1126,7 @@ export class OfflineQueue {
       if (!current || current.version !== version || current.sending || current.newPage) {
         return null;
       }
+      await this.#orphan(await this.#publish(pageId));
       await this.#remove(current);
       return current;
     });
@@ -1721,7 +1764,12 @@ export class OfflineQueue {
       if (version !== undefined && entry?.kind === 'page' && entry.version !== version) {
         throw new ApiError(409, 'stale-head', 'The draft changed on this device meanwhile');
       }
+      // Read before anything is written.
+      const publish = entry?.kind === 'page' ? await this.#publish(entry.id) : null;
       if (entry?.kind === 'publish') await this.#handOver(entry);
+      // Stopped first: should the change's removal fail, nothing of it is
+      // left on the publish for a change made after.
+      if (entry?.kind === 'page') await this.#orphan(publish);
       if (entry) await this.#remove(entry);
       return entry;
     });
@@ -2373,6 +2421,12 @@ export class OfflineQueue {
     const { revisionId } = recorded.sending;
     this.#emit({ kind: 'recorded', spaceId: entry.spaceId, pageId: entry.id, revisionId });
     let asked = false;
+    // Whether it may have landed, as for a page's change (`#sendPage`):
+    // recorded before this round, then as each of its requests' answers says.
+    let unsure = entry.sending !== null;
+    const requestFailed = (error: unknown) => {
+      unsure = mayStillHaveLanded(unsure, error);
+    };
     // What refused its files for good, its request sent without them.
     let refusedFiles: unknown = null;
     try {
@@ -2395,6 +2449,7 @@ export class OfflineQueue {
         ...(change.region && { tableRegion: change.region }),
         linkChoices: new Map(Object.entries(change.picks)),
         ...(read && { read }),
+        requestFailed,
       });
     } catch (error) {
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
@@ -2403,6 +2458,12 @@ export class OfflineQueue {
         const failure = failureOf(missing ? refusedFiles : error);
         if (asked) {
           if (!failure) return 'offline';
+          // Refused for now (429, 5xx) while it may have landed (`unsure`):
+          // it waits as one whose answer was lost does, its ID kept, and goes
+          // again under it, before what was typed after, never stopped
+          // holding it (#1083). Any other answer, one that couldn't be read
+          // among them, as a proxy's page, stops it as on main (#1136).
+          if (unsure && refusedForNow(error)) return 'offline';
           return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
         }
         // Its draft never went, its files unanswered. An earlier try waits
@@ -2677,6 +2738,14 @@ export class OfflineQueue {
           draft: null,
           ...(own && { sending: null }),
         });
+      } else if (current && current.version === sent.version && !sent.partial) {
+        // The change another draft of it was taken from goes: that publish
+        // stops, as on its next send (#1083).
+        await this.#orphan(publish);
+      } else if (current && publish?.draft && publish.sending) {
+        // It moves onto what landed: that draft's try, sent on its old base,
+        // goes, so no dismissal hands it to the change on its new one (#1083).
+        await this.#write({ ...publish, sending: null });
       }
       if (!current) return;
       if (current.version === sent.version && !sent.partial) {
@@ -2712,7 +2781,8 @@ export class OfflineQueue {
   // Stopped, waiting for the person. What was recorded didn't land, unless
   // a page's draft may have (`own.keep`): then it stays recorded, and goes
   // again under that ID, as one whose answer was lost does (#1061).
-  // A publish's own try isn't kept so (#1083).
+  // A publish's own try isn't kept so: one that may have landed waits
+  // unstopped instead (#1083).
   async #stop(
     entry: QueueEntry,
     failure: QueueFailure,
