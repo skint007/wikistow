@@ -10,7 +10,7 @@
 //   settled (#1093).
 // - A socket that errored before it closed left the statements sent in
 //   between, such as the rollback, on the connection. They never settled,
-//   and the next session's replies settled them instead (#1161).
+//   and the pool stalled after the next session's first statement (#1161).
 // - A cursor whose callback came back after its session ended wrote to the
 //   next session, or with the first fix, read a cleared statement (#1087).
 import net from 'node:net';
@@ -100,8 +100,9 @@ describe('a transaction whose session the database ends', () => {
 
   it('fails its rollback when the socket errors before it closes', async () => {
     // A reset, as a dropped network or proxy gives, fails the statement on
-    // the socket's error event and closes it on a later turn. In between, the
-    // callback and the rollback still reach the connection.
+    // the socket's error event and closes it on a later turn. In between, a
+    // statement from the callback and the scope's rollback still reach the
+    // connection.
     let socket!: net.Socket;
     const { sql } = pool({
       max: 1,
@@ -113,9 +114,13 @@ describe('a transaction whose session the database ends', () => {
     const late = Promise.withResolvers<unknown>();
     const transaction = sql.begin(async (tx) => {
       [{ pid }] = await tx<[{ pid: number }]>`select pg_backend_pid() as pid`;
-      statement = outcome(tx`select pg_sleep(60)`);
-      await statement;
-      late.resolve(outcome(tx`select 1`));
+      const sleep = tx`select pg_sleep(60)`;
+      statement = outcome(sleep);
+      try {
+        await sleep;
+      } finally {
+        late.resolve(outcome(tx`select 1 as late`));
+      }
     });
     transaction.catch(() => {});
     await sleeping(() => pid);
@@ -127,10 +132,14 @@ describe('a transaction whose session the database ends', () => {
 
     await expect(transaction).rejects.toMatchObject({ code: 'CONNECTION_CLOSED' });
     expect(await statement).toMatchObject({ code: 'ECONNRESET' });
-    expect(await late.promise).toMatchObject({ code: 'CONNECTION_CLOSED' });
-    // Unpatched, the rollback stayed on the connection. The reopened
-    // session's first reply moved it up, so the second statement's reply
-    // settled the rollback, and the second statement waited for good.
+    // Its error names its own statement, not the one the reset failed.
+    expect(await late.promise).toMatchObject({
+      code: 'CONNECTION_CLOSED',
+      query: 'select 1 as late',
+    });
+    // Unpatched, the late statement and the rollback stayed on the
+    // connection, and the pool stalled after the reopened session's first
+    // statement: the next one waited for good.
     expect(await sql`select 1 as one`).toEqual([{ one: 1 }]);
     expect(await sql`select 2 as two`).toEqual([{ two: 2 }]);
   });
