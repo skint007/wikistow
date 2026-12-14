@@ -77,6 +77,8 @@ export type ServerWrites = {
     revisionId: RevisionId;
     /** Hears the region the server made it in. */
     madeIn?: (region: Region) => void;
+    /** Hears the region its request is sealed in, before it goes (#1170). */
+    sealedIn?: (region: Region) => Promise<void>;
     /** Hears how the creation request itself failed, as it fails: unheard, it never went. */
     requestFailed?: (error: unknown) => void;
   }): Promise<unknown>;
@@ -330,6 +332,10 @@ export function createPageWriter({
       const pageId = ids?.pageId ?? newId(PageId);
       const revisionId = ids?.revisionId ?? newId(RevisionId);
       let region: Region | null = null;
+      // The region its request was sealed in, which a page that may have
+      // landed holds the files added later to (#1170): known only when no
+      // earlier request went, sealed where none can say.
+      let sealed: Region | undefined;
       // Whether it may have landed: sent before, or its request went now. One
       // that failed before it went, as on reading its folder or keys, waits
       // as never sent, so a delete or move of it still folds into it (#1126).
@@ -343,6 +349,7 @@ export function createPageWriter({
           pageId,
           revisionId,
           madeIn: (made) => void (region = made),
+          sealedIn: async (to) => void (sealed = ids?.sent ? undefined : to),
           requestFailed: () => void (sent = true),
         });
       } catch (error) {
@@ -355,6 +362,7 @@ export function createPageWriter({
             pageId,
             revisionId,
             sent,
+            ...(sealed && { madeIn: sealed }),
           });
           return { pageId, revisionId, version: entry.version, region: null };
         } catch (queued) {
