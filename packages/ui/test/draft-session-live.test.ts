@@ -1541,12 +1541,15 @@ describe('putting typing back from a live session', () => {
 
   it('keeps typing it holds for Merge… on this device, stopped, when the head can’t be read (#1202)', async () => {
     const opened = page('A\n\nB');
-    const { draft, joins, kept, saves, type } = session(opened);
+    const { draft, joins, kept, saves, surface, type } = session(opened);
     await draft.joinLive();
     const live = joins[0];
     if (!live) throw new Error('not joined');
     type('A\n\nB, mine');
     live.headGone = true;
+    // The head is read slowly, and the editor hasn't reported what was typed meanwhile.
+    let read = () => {};
+    live.settling = new Promise((resolve) => (read = resolve));
     live.settled = {
       base: { revisionId: R0, payload: opened },
       payload: live.currentPayload(),
@@ -1557,16 +1560,19 @@ describe('putting typing back from a live session', () => {
     };
     live.end({ kind: 'stopped', why: 'it can’t take part', saveOver: null, rejoin: false });
     await pass(10);
+    surface.text = 'A\n\nB, mine, late';
+    read();
+    await pass(10);
     expect(draft.snapshot().status).toBe('conflict');
     expect(saves).toHaveLength(0);
     // Never sent until the person merges it, beside the base Merge… starts from.
     expect(kept.at(-1)).toMatchObject({
       basedOn: R0,
       stopped: true,
-      payload: { markdown: 'A\n\nB, mine' },
+      payload: { markdown: 'A\n\nB, mine, late' },
     });
     expect(kept.at(-1)?.live.base.markdown).toBe('A\n\nB');
-    expect((await draft.mergeVersions())?.yours.markdown).toBe('A\n\nB, mine');
+    expect((await draft.mergeVersions())?.yours.markdown).toBe('A\n\nB, mine, late');
   });
 
   it('puts typing done while leaving back with the rest, in one save (#661)', async () => {

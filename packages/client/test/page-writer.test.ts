@@ -936,6 +936,44 @@ describe('typing from a live session kept here', () => {
     ]);
   });
 
+  it('keeps the entry’s own base marked when a write of a later one fails (#1199)', async () => {
+    const { writer, queue, kept } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const drafts = writer.draft(page, { seen: null });
+    const live = liveOf({ payload });
+    await drafts.keep({ basedOn, region: null, payload, live, liveInDoubt: true });
+    const first = await queue.entryNow(page.pageId);
+    // The next keep's entry can't be written, as with the device full.
+    const write = kept.store.queue.write.bind(kept.store.queue);
+    kept.store.queue.write = async (name, bytes) => {
+      if (name.startsWith('e')) throw new Error('No room');
+      return write(name, bytes);
+    };
+    await expect(
+      drafts.keep({ basedOn, region: null, payload, live: { ...live, seq: 3 }, liveInDoubt: true }),
+    ).rejects.toThrow('No room');
+    expect(await queue.entryNow(page.pageId)).toEqual(first);
+    expect(await queue.inDoubt(first!)).toBe(true);
+    // Nor does a failed keep with a base not in doubt take the mark away.
+    await expect(
+      drafts.keep({ basedOn, region: null, payload, live, liveInDoubt: false }),
+    ).rejects.toThrow('No room');
+    expect(await queue.inDoubt(first!)).toBe(true);
+    kept.store.queue.write = write;
+  });
+
+  it('refuses to say for an entry changed or gone since it was read (#1199)', async () => {
+    const { writer, queue } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const drafts = writer.draft(page, { seen: null });
+    const live = liveOf({ payload });
+    await drafts.keep({ basedOn, region: null, payload, live, liveInDoubt: true });
+    const read = await queue.entryNow(page.pageId);
+    // Another window discards it, and what said its base is in doubt goes with it.
+    await queue.discard({ kind: 'page', id: page.pageId });
+    await expect(queue.inDoubt(read!)).rejects.toThrow('changed meanwhile');
+  });
+
   it('forgets the doubt with the entry: one made again for the page isn’t in doubt (#1199)', async () => {
     const { writer, queue } = await writerOn('offline');
     const { page, basedOn, payload } = pageOnServer();

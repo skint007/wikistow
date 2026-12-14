@@ -381,29 +381,36 @@ const MadeInJson = z.strictObject({ at: z.number(), region: RegionJson });
 // person's (#1199): an item of its own, as `MADE_IN` is.
 const IN_DOUBT = 'd';
 
-/**
- * Beside a page's entry made from a live session's document: its base
- * (`live`) may count another's text as the person's, as Yjs held that text
- * back from it (#1100), for as long as that entry (`at`) holds the base kept
- * for that join at those `seq`s (#1199). A later join never merges from it
- * on its own.
- */
-const InDoubtJson = z.strictObject({
-  at: z.number(),
+// A base kept beside a page's entry, known by the join and `seq`s it was kept for.
+const BaseMarkJson = z.strictObject({
   sessionId: LiveSessionId,
   joinId: JoinId,
   baseSeq: z.number().int().nonnegative(),
   seq: z.number().int().nonnegative().nullable(),
 });
+type BaseMark = z.output<typeof BaseMarkJson>;
 
-// Whether `doubt` is of the base `entry` holds now.
-const doubtHolds = (doubt: z.output<typeof InDoubtJson>, entry: QueuedPage) =>
-  doubt.at === entry.at &&
-  entry.live != null &&
-  doubt.sessionId === entry.live.sessionId &&
-  doubt.joinId === entry.live.joinId &&
-  doubt.baseSeq === entry.live.baseSeq &&
-  doubt.seq === entry.live.seq;
+/**
+ * Beside a page's entry made from a live session's document: the bases
+ * (`live`) that may count another's text as the person's, as Yjs held that
+ * text back from them (#1100), for as long as that entry (`at`) holds one
+ * (#1199). A later join never merges from such a base on its own. Most
+ * often one; the base the entry held before a write that is under way, or
+ * failed, too, so a failed write never leaves the entry's own base unmarked.
+ */
+const InDoubtJson = z.strictObject({ at: z.number(), bases: z.array(BaseMarkJson) });
+
+const markOf = ({ sessionId, joinId, baseSeq, seq }: KeptLive): BaseMark => ({
+  sessionId,
+  joinId,
+  baseSeq,
+  seq,
+});
+const sameMark = (a: BaseMark, b: BaseMark) =>
+  a.sessionId === b.sessionId &&
+  a.joinId === b.joinId &&
+  a.baseSeq === b.baseSeq &&
+  a.seq === b.seq;
 
 // How long a file no entry names stays, from when a session first saw it
 // so: a draft view may hold one it attached, about to save it, for as long
@@ -787,33 +794,71 @@ export class OfflineQueue {
    */
   async inDoubt(entry: QueuedPage): Promise<boolean> {
     if (!entry.live) return false;
-    const name = this.#inDoubtName(entry.id);
+    return this.#store.queueExclusive(async () => {
+      // Read in turn with the entry: one changed or gone since the caller
+      // read it, as discarded in another window, is stale, and so is what
+      // the caller would do with it.
+      const current = await this.#page(entry.id);
+      if (!current || current.at !== entry.at || current.version !== entry.version) {
+        throw new Error('The change waiting here changed meanwhile');
+      }
+      const doubt = await this.#readDoubt(entry.id);
+      if (doubt === 'damaged') return true;
+      const live = current.live;
+      return (
+        doubt !== null &&
+        live != null &&
+        doubt.at === current.at &&
+        doubt.bases.some((mark) => sameMark(mark, markOf(live)))
+      );
+    });
+  }
+
+  // What says the page's entry's bases are in doubt, or null if nothing
+  // does. One there that can't be opened or parsed is `damaged`; a read
+  // that fails for now throws.
+  async #readDoubt(pageId: PageId): Promise<z.output<typeof InDoubtJson> | 'damaged' | null> {
+    const name = this.#inDoubtName(pageId);
     const sealed = await this.#readSealed(name);
-    if (sealed === null) return false;
+    if (sealed === null) return null;
     const opened = this.#sealer.open(name, sealed);
-    if (!opened) return true;
+    if (!opened) return 'damaged';
     try {
-      return doubtHolds(InDoubtJson.parse(JSON.parse(decodeUtf8(opened, 'in doubt'))), entry);
+      return InDoubtJson.parse(JSON.parse(decodeUtf8(opened, 'in doubt')));
     } catch {
-      return true;
+      return 'damaged';
     }
   }
 
-  // Record, before `entry` is written, that its base is in doubt (`true`).
-  // Only from within `queueExclusive`.
-  async #doubt(entry: QueuedPage, inDoubt: boolean | undefined) {
-    if (inDoubt !== true || !entry.live) return;
-    const { sessionId, joinId, baseSeq, seq } = entry.live;
-    const name = this.#inDoubtName(entry.id);
-    const kept = { at: entry.at, sessionId, joinId, baseSeq, seq };
-    await this.#writable().write(name, this.#sealer.seal(name, utf8(JSON.stringify(kept))));
+  async #writeDoubt(pageId: PageId, doubt: z.output<typeof InDoubtJson>) {
+    const name = this.#inDoubtName(pageId);
+    await this.#writable().write(name, this.#sealer.seal(name, utf8(JSON.stringify(doubt))));
   }
 
-  // Once `entry` is written with a base not in doubt (`false`): what said so
-  // goes, as best it can. One left only makes a later join ask for Merge….
+  // Before `entry` is written with a base in doubt (`true`): that base is
+  // added to those the entry holds now, so the entry stays marked whether
+  // the write lands or fails. Only from within `queueExclusive`.
+  async #doubt(entry: QueuedPage, inDoubt: boolean | undefined) {
+    if (inDoubt !== true || !entry.live) return;
+    const mark = markOf(entry.live);
+    // A read that fails for now fails the save: written over, a base marked would be lost.
+    const before = await this.#readDoubt(entry.id);
+    const bases = before && before !== 'damaged' && before.at === entry.at ? before.bases : [];
+    if (bases.some((kept) => sameMark(kept, mark))) return;
+    await this.#writeDoubt(entry.id, { at: entry.at, bases: [...bases, mark] });
+  }
+
+  // Once `entry` is written: in doubt (`true`), only its base stays marked;
+  // not (`false`), what said so goes. As best it can: a base left marked
+  // only makes a later join ask for Merge…. Only from within `queueExclusive`.
   async #undoubt(entry: QueuedPage, inDoubt: boolean | undefined) {
-    if (inDoubt !== false) return;
-    await this.#store.queue.remove([this.#inDoubtName(entry.id)]).catch(() => {});
+    if (inDoubt === true && entry.live) {
+      await this.#writeDoubt(entry.id, { at: entry.at, bases: [markOf(entry.live)] }).catch(
+        () => {},
+      );
+    } else if (inDoubt === false) {
+      await this.#store.queue.remove([this.#inDoubtName(entry.id)]).catch(() => {});
+    }
   }
 
   // A new entry's first version: never one an entry for the page had before,

@@ -1973,6 +1973,8 @@ export class DraftSession {
     if (!this.#ports.keep || !live) return;
     // After a keep under way, which the queue would otherwise refuse as another window's.
     await this.#keeping?.catch(() => false);
+    // An edit the editor hasn't reported yet, as the visual editor's, typed as the head was read.
+    this.#pull();
     try {
       await this.#ports.keep({
         basedOn: participant.startedFrom,
