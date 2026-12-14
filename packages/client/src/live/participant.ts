@@ -3813,13 +3813,19 @@ export class LiveParticipant {
    */
   async #foldBase(
     draft: OpenedDraft,
+    /** Counting another app's fold, or Review: a gone join's draft counts at once, as `#goneFrom` says. */
+    { folded = false }: { folded?: boolean } = {},
   ): Promise<SessionDraft | 'rollback' | 'other-session' | 'too-far' | null> {
     let at = draft.basedOn;
     for (let steps = 0; at; steps++) {
       if (steps >= 256) return 'too-far';
       // A draft filed as from outside, as one claiming a gone join's changes, is walked past.
       const known = this.#outsiders.has(at) ? undefined : this.#drafts.get(at);
-      if (known) return known;
+      if (known) {
+        if (!(await this.#goneBase(known, folded))) return known;
+        at = this.#basedOn.get(at) ?? known.opened?.basedOn ?? null;
+        continue;
+      }
       if (this.#outsiders.has(at)) {
         at = this.#basedOn.get(at) ?? this.#outsiderDrafts.get(at)?.basedOn ?? null;
         continue;
@@ -3852,11 +3858,41 @@ export class LiveParticipant {
           opened,
         };
         this.#drafts.set(at, found);
-        return found;
+        if (!(await this.#goneBase(found, folded))) return found;
       }
       at = opened.basedOn;
     }
     return 'rollback';
+  }
+
+  /**
+   * Whether a session draft a fold would merge from claims changes this
+   * app lacks of joins gone without sending them (`#goneFrom`): a draft
+   * from outside then, walked past (#1098). A gone filer's change that only
+   * deletes holds a struct of its own (#1073), so a window that took out
+   * the same text itself still lacks that draft's state. Filed as from
+   * outside when this app folds, as when it is head.
+   */
+  async #goneBase(draft: SessionDraft, folded: boolean): Promise<boolean> {
+    const state = this.document.state();
+    if (holdsState(state, draft.state)) return false;
+    const gone = this.#goneFrom(draft, state, { folded });
+    if (!gone) return false;
+    let opened = draft.opened;
+    if (!opened) {
+      try {
+        opened = await this.#ports.openDraft(draft.revisionId);
+      } catch {
+        return false;
+      }
+    }
+    // What it was saved on, walked to next.
+    this.#basedOn.set(draft.revisionId, opened.basedOn);
+    if (folded) return true;
+    // Filed meanwhile, or not the same draft any more.
+    if (this.#drafts.get(draft.revisionId) !== draft) return this.#outsiders.has(draft.revisionId);
+    this.#asOutsider(draft, opened, gone);
+    return true;
   }
 
   /** Ask for the fold grant of `revision` with the main join's next request. */
@@ -4229,7 +4265,7 @@ export class LiveParticipant {
       this.#basedOn.set(revision, draft.basedOn);
     }
     if (!sameKeys(draft, this.#opened)) return;
-    const base = await this.#foldBase(draft);
+    const base = await this.#foldBase(draft, { folded: true });
     // One filed as a session draft before its join went counts now as the fold says.
     const existing = this.#drafts.get(revision);
     // Only one it filed as a session draft claiming what it lacks: never an honest one it holds.
@@ -4443,7 +4479,7 @@ export class LiveParticipant {
       }
       goneMode = await this.#sessionDraftIn(theirs, theirs.basedOn);
     } else {
-      const found = await this.#foldBase(theirs);
+      const found = await this.#foldBase(theirs, { folded: true });
       if (!found || typeof found === 'string') return null;
       base = found.payload;
       goneMode = await this.#sessionDraftIn(theirs, found.revisionId);

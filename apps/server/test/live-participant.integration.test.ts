@@ -1459,6 +1459,75 @@ describe('a file’s change that only deletes, its save landed but never sent (#
   }, 150_000);
 });
 
+describe('a save from outside on a gone filer’s deletion-only draft (#1098)', () => {
+  it('folds it in on the draft beneath, the window still there staying live', async () => {
+    const { owner, editor, page } = await sharedPage(t);
+    // The filing window closes without leaving, as a crash does, once the
+    // save taking out an `x` lands: before its change goes out. Just then
+    // the other window takes out the same `x` itself, and a writer outside
+    // the session saves on the filer's draft.
+    let filer: LiveParticipant | null = null;
+    let other: LiveParticipant | null = null;
+    const outside: { save: Promise<unknown> | null } = { save: null };
+    filer = await join(owner, page, (ports) => {
+      const send = ports.live?.fetch;
+      if (!send) throw new Error('no live fetch');
+      ports.live = {
+        ...ports.live,
+        fetch: (url, init) =>
+          String(url).endsWith('/leave')
+            ? Promise.reject(new TypeError('closed'))
+            : send(url, init),
+      };
+      const save = ports.saveDraft.bind(ports);
+      ports.saveDraft = async (input) => {
+        const saved = await save(input);
+        if (input.payload.markdown.includes('[[x]]')) {
+          filer?.close();
+          other?.edit((document) => {
+            const text = document.text('body');
+            text.delete(text.toJSON().indexOf('[[xx]]') + 2, 1);
+          });
+          outside.save = pages.saveDraft(editor.ctx, {
+            page,
+            basedOn: saved.revisionId,
+            payload: { ...input.payload, markdown: `${input.payload.markdown}\nOutside.\n` },
+          });
+        }
+        return saved;
+      };
+    });
+    other = await join(owner, page);
+    // A paragraph between, so the outside writer's adds nothing beside the deletion.
+    type(other, '[[xx]]\n\nMiddle.\n');
+    const markdown = async () => (await draftOf(owner.ctx, page)).payload.markdown;
+    await expect.poll(markdown, { timeout: 30_000 }).toContain('[[xx]]');
+    for (const one of [filer, other]) {
+      await expect.poll(() => body(one), { timeout: 30_000 }).toContain('[[xx]]');
+      await expect.poll(() => one.status().saved, { timeout: 30_000 }).toBe(true);
+    }
+    const typed = body(other);
+
+    expect(
+      await filer.commitOwn((document) => {
+        const text = document.text('body');
+        text.delete(text.toJSON().indexOf('[[xx]]') + 2, 1);
+      }),
+    ).toBe('landed');
+    expect(outside.save).not.toBeNull();
+    await outside.save;
+    // Folded in once the filer's join lapses, on the draft the filer's was
+    // saved on, and saved, the session going on.
+    const filed = `${typed.replace('[[xx]]', '[[x]]')}\nOutside.\n`;
+    await expect
+      .poll(() => ({ body: body(other!), state: other!.status().state }), { timeout: 90_000 })
+      .toEqual({ body: filed, state: { kind: 'live' } });
+    await expect.poll(() => other!.status().saved, { timeout: 30_000 }).toBe(true);
+    expect(other.status().state).toEqual({ kind: 'live' });
+    expect(await markdown()).toBe(filed);
+  }, 150_000);
+});
+
 describe('a local edit a Yjs observer makes as another’s change goes in (#1077)', () => {
   /**
    * A window whose body observer appends `new` as it first sees a change of
