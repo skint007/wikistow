@@ -177,7 +177,7 @@ The popup shows the folder clips last went to, and a search box. Typing sends `f
 - **B. The app opens a picker in its own window.** No names cross, but every clip leaves the browser for the app, and the popup closes.
 - **C. Search and the last five** (recommended). Few names cross, only while unlocked, and only for what the person typed. Decide 7.
 
-While the app is locked, the popup offers only the last folder, by the name it kept this session, and saves there once the person unlocks. With no last folder, as after a browser restart, it says **Unlock WikiStow to choose a folder** and sends nothing yet. If, at unlock, the person can no longer edit the folder, the app keeps the clip and asks in its window where to put it, and a reload while that page is being made makes it in the folder chosen (#1137). Folder names never leave the app while it's locked, signed out or closed.
+While the app is locked, the popup offers only the last folder, by the name it kept this session, and saves there once the person unlocks. With no last folder, as after a browser restart, it says **Unlock WikiStow to choose a folder** and sends nothing yet. If, at unlock, the person can no longer edit the folder, the app keeps the clip and asks in its window where to put it, and a reload while that page is being made makes it in the folder chosen (#1137). A folder it asks for, chosen or the clip's own, that then refuses the page, as one gone since its places were read, asks again, and the page is made under new IDs where the person chooses (#1166). Folder names never leave the app while it's locked, signed out or closed.
 
 ### 7. When the app is closed or locked, or missing
 
