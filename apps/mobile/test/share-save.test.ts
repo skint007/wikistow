@@ -236,6 +236,12 @@ describe('saving a share', () => {
     // Its page is there: the share goes on from it, never stuck as failed.
     expect(outcome).toMatchObject({ kind: 'saved', pageId: share.progress.ids.pageId });
     expect(share.progress).toMatchObject({ sent: true, made: true, saved: true });
+    // Its file goes on top of the other window's change, which keeps its text.
+    const ref = share.progress.attached.get('a')!;
+    const waiting = await device.queue().entry(share.progress.ids.pageId);
+    expect(waiting?.kind === 'page' && waiting.payload.markdown).toMatch(/^Seeds, and theirs\n\n/);
+    expect(waiting?.kind === 'page' && waiting.payload.markdown).toContain(ref.id);
+    expect(waiting?.kind === 'page' && waiting.payload.attachments).toEqual([ref]);
   });
 
   it('notes only what the server took, not what waits on the phone', async () => {

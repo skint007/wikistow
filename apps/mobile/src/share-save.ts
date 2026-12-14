@@ -2,10 +2,10 @@
 // (`ShareSheet.tsx`), so it can be tested without the phone: what it
 // reads, where it saves, and whether it is still the share held, come in
 // as `ShareSaving`.
-import type { AttachmentRef, ClientContext } from '@wikistow/client';
+import type { AttachmentRef, ClientContext, PagePayload } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import type { PagesLibrary } from './pages';
-import { sharedMarkdown, type SharePlace } from './share';
+import { fileLink, sharedMarkdown, type SharePlace } from './share';
 import type { HeldShare, ShareProgress } from './shares-in';
 
 export const signedOutError = (error: unknown) =>
@@ -67,6 +67,16 @@ async function onlyHere(
     const since = at === undefined ? Infinity : Date.now() - at;
     return !(since >= 0 && since < UPLOADED_MS);
   });
+}
+
+/** `refs` linked at the end of `theirs`, and listed with its files, those it holds already left as they are. */
+function onTopOf(theirs: PagePayload, refs: readonly AttachmentRef[]): PagePayload {
+  const held = new Set(theirs.attachments.map((ref) => ref.blobHash));
+  const added = refs.filter((ref) => !held.has(ref.blobHash));
+  const markdown = [theirs.markdown.trimEnd(), ...added.map(fileLink)]
+    .filter((part) => part !== '')
+    .join('\n\n');
+  return { ...theirs, markdown, attachments: [...theirs.attachments, ...added] };
 }
 
 /**
@@ -267,12 +277,28 @@ export async function saveShare(
         });
         void queue?.sent(refs).catch(() => {});
       } else {
+        // A change waiting for the page that this share didn't write, as one
+        // another window kept once the page was made (#1127): the files go
+        // on top of it, never over what it holds. Read as the version this
+        // save goes into (`seen`), so one saved into since is a conflict.
+        const waiting = waitingHead ? await drafts.waitingChange() : null;
+        if (waiting && waiting.version !== drafts.seen()) return { kind: 'failed' };
+        const own = [sharedMarkdown(shared.text, []), sharedMarkdown(shared.text, refs)];
+        const theirs = waiting && !own.includes(waiting.payload.markdown) ? waiting.payload : null;
+        const filed = theirs ? onTopOf(theirs, refs) : payload;
+        if (theirs) {
+          try {
+            library.editing.checkPayloadSize(filed);
+          } catch {
+            return { kind: 'tooLong' };
+          }
+        }
         // Under the ID chosen once: sent again after an answer was lost, it
         // is found landed (`duplicate`) rather than refused as stale, from
         // the queue too, where it waits as sent under it (#1049).
         await drafts.save({
           basedOn: waitingHead ?? progress.ids.revisionId,
-          payload,
+          payload: filed,
           revisionId: progress.ids.filesRevisionId,
           sent: filesBefore,
         });
