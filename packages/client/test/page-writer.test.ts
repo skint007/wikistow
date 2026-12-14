@@ -974,18 +974,57 @@ describe('typing from a live session kept here', () => {
     await expect(queue.inDoubt(read!)).rejects.toThrow('changed meanwhile');
   });
 
-  it('forgets the doubt with the entry: one made again for the page isn’t in doubt (#1199)', async () => {
+  it('keeps the doubt for an entry made again from a view that holds its base (#1199)', async () => {
     const { writer, queue } = await writerOn('offline');
     const { page, basedOn, payload } = pageOnServer();
     const live = liveOf({ payload });
     const first = writer.draft(page, { seen: null });
     await first.keep({ basedOn, region: null, payload, live, liveInDoubt: true });
     const kept = await queue.entryNow(page.pageId);
-    expect(kept && (await queue.inDoubt(kept))).toBe(true);
+    // Another view opened it, its base read from the queue; then it went, held by a draft.
+    const other = writer.draft(page, { seen: kept!.version });
     expect(await first.withdraw(kept!.version)).toBe(true);
-    await writer.draft(page, { seen: null }).keep({ basedOn, region: null, payload, live });
+    // That view saves again offline, with the base it holds, saying nothing of it.
+    await other.save({
+      basedOn,
+      payload: { ...payload, markdown: 'Hi, again' },
+      live: kept!.live ?? null,
+    });
     const again = await queue.entryNow(page.pageId);
-    expect(again && (await queue.inDoubt(again))).toBe(false);
+    expect(again?.at).not.toBe(kept!.at);
+    expect(again && (await queue.inDoubt(again))).toBe(true);
+    // Another base for the page isn't.
+    await other.keep({
+      basedOn,
+      region: null,
+      payload,
+      live: { ...live, joinId: JoinId.parse('join-9') },
+    });
+    const third = await queue.entryNow(page.pageId);
+    expect(third && (await queue.inDoubt(third))).toBe(false);
+  });
+
+  it('keeps the entry’s own base marked over a damaged mark when the write fails (#1199)', async () => {
+    const { writer, queue, kept } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const drafts = writer.draft(page, { seen: null });
+    const live = liveOf({ payload });
+    await drafts.keep({ basedOn, region: null, payload, live, liveInDoubt: true });
+    const first = await queue.entryNow(page.pageId);
+    // What marks it is damaged: it reads as in doubt.
+    const doubt = (await kept.store.queue.list()).find((item) => item.name.startsWith('d'));
+    await kept.store.queue.write(doubt!.name, new Uint8Array([1, 2, 3]));
+    expect(await queue.inDoubt(first!)).toBe(true);
+    const write = kept.store.queue.write.bind(kept.store.queue);
+    kept.store.queue.write = async (name, bytes) => {
+      if (name.startsWith('e')) throw new Error('No room');
+      return write(name, bytes);
+    };
+    await expect(
+      drafts.keep({ basedOn, region: null, payload, live: { ...live, seq: 3 }, liveInDoubt: true }),
+    ).rejects.toThrow('No room');
+    kept.store.queue.write = write;
+    expect(await queue.inDoubt(first!)).toBe(true);
   });
 
   it('keeps a live change’s conflict through Try again, for Merge… alone to settle (#1200)', async () => {

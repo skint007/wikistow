@@ -391,14 +391,21 @@ const BaseMarkJson = z.strictObject({
 type BaseMark = z.output<typeof BaseMarkJson>;
 
 /**
- * Beside a page's entry made from a live session's document: the bases
- * (`live`) that may count another's text as the person's, as Yjs held that
- * text back from them (#1100), for as long as that entry (`at`) holds one
- * (#1199). A later join never merges from such a base on its own. Most
- * often one; the base the entry held before a write that is under way, or
- * failed, too, so a failed write never leaves the entry's own base unmarked.
+ * Beside a page's entries made from a live session's document: the bases
+ * (`live`) kept for the page that may count another's text as the
+ * person's, as Yjs held that text back from them (#1100), newest last
+ * (#1199). A later join never merges from such a base on its own. Kept by
+ * base, not by entry, as an entry withdrawn can be made again from a view
+ * that holds its base, and outliving a write that fails, so the entry's
+ * own base is never left unmarked.
  */
-const InDoubtJson = z.strictObject({ at: z.number(), bases: z.array(BaseMarkJson) });
+const InDoubtJson = z.strictObject({ bases: z.array(BaseMarkJson) });
+
+// The most bases kept in doubt for a page: far more than one session's keeps change base.
+const DOUBT_MARKS = 32;
+
+const inDoubtNameOf = (sealer: KeptSealer, pageId: string) =>
+  IN_DOUBT + sealer.name(`queued in doubt ${pageId}`);
 
 const markOf = ({ sessionId, joinId, baseSeq, seq }: KeptLive): BaseMark => ({
   sessionId,
@@ -483,7 +490,14 @@ export async function sealQueueAgain(
 ): Promise<void> {
   const names = (await store.queue.list()).map((item) => item.name);
   const listed = new Set(names);
-  type Moving = { name: string; plaintext: Uint8Array; renamed: string; files: string[] };
+  type Moving = {
+    name: string;
+    plaintext: Uint8Array;
+    renamed: string;
+    files: string[];
+    /** What marks the page's bases in doubt (#1199), moved with its entry. */
+    doubt: { old: string; renamed: string; plaintext: Uint8Array } | null;
+  };
   const moving: Moving[] = [];
   // Each file's old name, with what it opened to, read once however many changes name it.
   const files = new Map<string, { opened: Uint8Array; renamed: string }>();
@@ -526,7 +540,21 @@ export async function sealQueueAgain(
       const opened = blob && from.open(old, blob);
       if (opened) files.set(old, { opened, renamed: blobNameOf(to, blobHash) });
     }
-    moving.push({ name, plaintext, renamed: entryNameOf(to, kind, id), files: named });
+    let doubt: Moving['doubt'] = null;
+    const doubtName = inDoubtNameOf(from, id);
+    if (kind === 'page' && listed.has(doubtName)) {
+      const sealedDoubt = await readListed(store.queue, doubtName).catch((error: unknown) => {
+        unread = error;
+        return null;
+      });
+      const live = parsed.success && parsed.data.kind === 'page' ? parsed.data.live : null;
+      // One that doesn't open is damaged: the entry's own base stays marked.
+      const opened = sealedDoubt && from.open(doubtName, sealedDoubt);
+      const kept =
+        opened ?? (sealedDoubt && live ? utf8(JSON.stringify({ bases: [markOf(live)] })) : null);
+      if (kept) doubt = { old: doubtName, renamed: inDoubtNameOf(to, id), plaintext: kept };
+    }
+    moving.push({ name, plaintext, renamed: entryNameOf(to, kind, id), files: named, doubt });
   }
   // With changes to move and one that couldn't be read, the run stops, and
   // the session keeps nothing there (`sealKeptAgain`), so no change moves
@@ -534,7 +562,12 @@ export async function sealQueueAgain(
   // unreadable change is skipped, as the queue skips it.
   if (unread !== null && moving.length > 0) throw unread;
   const moved = new Set<string>();
-  for (const { name, plaintext, renamed, files: named } of moving) {
+  for (const { name, plaintext, renamed, files: named, doubt } of moving) {
+    // Under `to` before its entry, so the entry never moves without it; one
+    // there already, written under `to` meanwhile, is newer and stays.
+    if (doubt && !listed.has(doubt.renamed)) {
+      await store.queue.write(doubt.renamed, to.seal(doubt.renamed, doubt.plaintext));
+    }
     if (listed.has(renamed)) {
       // The same change, copied by a run that stopped before removing it:
       // the old copy goes. A different one, queued under the current key
@@ -544,6 +577,7 @@ export async function sealQueueAgain(
       if (opened && sameBytes(opened, plaintext)) {
         await store.queue.remove([name]);
         for (const old of named) moved.add(old);
+        if (doubt) moved.add(doubt.old);
       }
       continue;
     }
@@ -558,6 +592,7 @@ export async function sealQueueAgain(
     // Each change goes from the old key as soon as it is copied, so a run
     // that stops leaves at most this one under both.
     await store.queue.remove([name]);
+    if (doubt) moved.add(doubt.old);
   }
   if (moved.size > 0) await store.queue.remove([...moved]);
   // Files held for what outlives a session (`hold`), which no change names
@@ -785,7 +820,7 @@ export class OfflineQueue {
     return kept.at === entry.at ? kept.region : null;
   }
 
-  #inDoubtName = (pageId: PageId) => IN_DOUBT + this.#sealer.name(`queued in doubt ${pageId}`);
+  #inDoubtName = (pageId: PageId) => inDoubtNameOf(this.#sealer, pageId);
 
   /**
    * Whether the base kept beside `entry` (`live`) may count another's text
@@ -806,10 +841,7 @@ export class OfflineQueue {
       if (doubt === 'damaged') return true;
       const live = current.live;
       return (
-        doubt !== null &&
-        live != null &&
-        doubt.at === current.at &&
-        doubt.bases.some((mark) => sameMark(mark, markOf(live)))
+        doubt !== null && live != null && doubt.bases.some((mark) => sameMark(mark, markOf(live)))
       );
     });
   }
@@ -836,28 +868,35 @@ export class OfflineQueue {
   }
 
   // Before `entry` is written with a base in doubt (`true`): that base is
-  // added to those the entry holds now, so the entry stays marked whether
-  // the write lands or fails. Only from within `queueExclusive`.
-  async #doubt(entry: QueuedPage, inDoubt: boolean | undefined) {
+  // added to those marked for the page, so it is marked whether the write
+  // lands or fails. One that can't be opened, as damaged, marked whatever
+  // base `before` held. A read that fails for now fails the save, as written
+  // over, a base marked would be lost. Only from within `queueExclusive`.
+  async #doubt(entry: QueuedPage, inDoubt: boolean | undefined, before: QueuedPage | null) {
     if (inDoubt !== true || !entry.live) return;
     const mark = markOf(entry.live);
-    // A read that fails for now fails the save: written over, a base marked would be lost.
-    const before = await this.#readDoubt(entry.id);
-    const bases = before && before !== 'damaged' && before.at === entry.at ? before.bases : [];
+    const read = await this.#readDoubt(entry.id);
+    const bases =
+      read === 'damaged' ? (before?.live ? [markOf(before.live)] : []) : (read?.bases ?? []);
     if (bases.some((kept) => sameMark(kept, mark))) return;
-    await this.#writeDoubt(entry.id, { at: entry.at, bases: [...bases, mark] });
+    await this.#writeDoubt(entry.id, { bases: [...bases, mark].slice(-DOUBT_MARKS) });
   }
 
-  // Once `entry` is written: in doubt (`true`), only its base stays marked;
-  // not (`false`), what said so goes. As best it can: a base left marked
-  // only makes a later join ask for Merge…. Only from within `queueExclusive`.
+  // Once `entry` is written with a base not in doubt (`false`): that base's
+  // mark goes, as best it can, and the others stay. One left only makes a
+  // later join ask for Merge…. Only from within `queueExclusive`.
   async #undoubt(entry: QueuedPage, inDoubt: boolean | undefined) {
-    if (inDoubt === true && entry.live) {
-      await this.#writeDoubt(entry.id, { at: entry.at, bases: [markOf(entry.live)] }).catch(
-        () => {},
-      );
-    } else if (inDoubt === false) {
-      await this.#store.queue.remove([this.#inDoubtName(entry.id)]).catch(() => {});
+    if (inDoubt !== false || !entry.live) return;
+    const mark = markOf(entry.live);
+    try {
+      const read = await this.#readDoubt(entry.id);
+      if (read === null || read === 'damaged') return;
+      const bases = read.bases.filter((kept) => !sameMark(kept, mark));
+      if (bases.length === read.bases.length) return;
+      if (bases.length > 0) await this.#writeDoubt(entry.id, { bases });
+      else await this.#store.queue.remove([this.#inDoubtName(entry.id)]);
+    } catch {
+      // Left marked.
     }
   }
 
@@ -1219,7 +1258,7 @@ export class OfflineQueue {
       stopped === undefined ? sent : { ...sent, failure: stopped ? { kind: 'conflict' } : null };
     let dropped: QueuedPublish | null | undefined;
     // What says its base is in doubt goes first: a write that fails then leaves no entry that hides it.
-    await this.#doubt(kept, liveInDoubt);
+    await this.#doubt(kept, liveInDoubt, before);
     if (publish === undefined) await this.#write(kept);
     else dropped = await this.#orphanThen(publish, () => this.#write(kept));
     await this.#undoubt(kept, liveInDoubt);
@@ -1282,7 +1321,7 @@ export class OfflineQueue {
         at: this.#at(),
         live: live ?? null,
       };
-      await this.#doubt(entry, liveInDoubt);
+      await this.#doubt(entry, liveInDoubt, null);
       await this.#orphanThen(publish, () => this.#write(entry));
       await this.#undoubt(entry, liveInDoubt);
       return entry;
@@ -1784,11 +1823,12 @@ export class OfflineQueue {
   async #remove(...gone: QueueEntry[]) {
     const entryNames = gone.map((entry) => this.#entryName(entry));
     await this.#store.queue.remove(entryNames);
-    // A page's region kept beside it goes too, as best it can, and so does
-    // what says its base is in doubt: one left names an entry that is gone,
-    // so it counts for none (#1133, #1199).
+    // A page's region kept beside it goes too, as best it can: one left
+    // names an entry that is gone, so it counts for none (#1133). The bases
+    // marked in doubt for it stay, as a view may make the entry again from
+    // one it holds (#1199).
     const regions = gone.flatMap((entry) =>
-      entry.kind === 'page' ? [this.#madeInName(entry.id), this.#inDoubtName(entry.id)] : [],
+      entry.kind === 'page' ? [this.#madeInName(entry.id)] : [],
     );
     if (regions.length > 0) await this.#store.queue.remove(regions).catch(() => {});
     await this.#letGoFiles(gone.flatMap(filesOf)).catch(() => {});

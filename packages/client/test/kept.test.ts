@@ -29,6 +29,7 @@ import {
   type KeptStore,
   type PrivateIdentity,
 } from '../src/index.ts';
+import { JoinId, LiveSessionId } from '@wikistow/contracts';
 
 type KeptTree = keptOperations.KeptTree;
 type OpenedRevision = pageOperations.OpenedRevision;
@@ -442,6 +443,58 @@ describe('after replacing keys (section 4.6)', () => {
     expect(await under(first, [])).toBe(false);
     expect(await under(second, [])).toBe(false);
   });
+  it('moves what marks a queued change’s base in doubt with the change (#1199)', async () => {
+    const store = memoryKeptStore();
+    const id = IdentityId.parse('kept-person');
+    const first = generateIdentity({ kind: 'human', id });
+    const second = generateIdentity({ kind: 'human', id, keyVersion: 2 });
+    const installationId = InstallationId.parse('kept-installation');
+    const before = await keptOperations.KeptContent.open(store, {
+      identity: first,
+      installationId,
+    });
+    await before.keepList({ spaces: [], order: { homeId: null, spaceIds: [] }, shared: [] });
+    const page = { spaceId: newId(SpaceId), pageId: newId(PageId) };
+    const payload = newPayload({ title: 'Typed live', markdown: 'Mine' });
+    await before.queue.saveDraft({
+      page,
+      basedOn: newId(RevisionId),
+      region: null,
+      payload,
+      seen: null,
+      live: {
+        base: newPayload({ title: 'Typed live', markdown: '' }),
+        typed: payload,
+        sessionId: LiveSessionId.parse('session-1'),
+        joinId: JoinId.parse('join-1'),
+        baseSeq: 0,
+        seq: 2,
+        putIn: null,
+      },
+      liveInDoubt: true,
+    });
+    await keptOperations.sealKeptAgain(store, {
+      identity: second,
+      installationId,
+      retired: [first],
+    });
+    const after = await keptOperations.KeptContent.open(store, {
+      identity: second,
+      installationId,
+    });
+    const moved = await after.queue.entryNow(page.pageId);
+    expect(moved?.live?.joinId).toBe('join-1');
+    expect(await after.queue.inDoubt(moved!)).toBe(true);
+    // Nothing of it stays under the earlier key.
+    expect(
+      await keptOperations.keptUnderEarlierKeys(store, {
+        identity: second,
+        installationId,
+        retired: [first],
+      }),
+    ).toBe(false);
+  });
+
   it('moves a file two queued changes name once, with both changes', async () => {
     const store = memoryKeptStore();
     const id = IdentityId.parse('kept-person');
