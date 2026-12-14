@@ -1183,6 +1183,64 @@ describe('saving a screenshot', () => {
     expect(saved.outcome).toMatchObject({ ok: false, code: 'not-allowed' });
   });
 
+  it('tells main of the place the person chose before anything else is awaited, so a reload keeps it (#1137)', async () => {
+    const pageId = newId(PageId);
+    const said: string[] = [];
+    const { writer } = fakeWriter({ gone: [pageId] });
+    await saveClip(
+      shot({
+        made: {
+          spaceId,
+          pageId,
+          revisionId: newId(RevisionId),
+          path: 'Home / News',
+          partial: true,
+        },
+      }),
+      deps({
+        writer,
+        convert: async (html, text) => {
+          said.push('convert');
+          return { markdown: `${html.replace(/<[^>]+>/g, '') || text}\n`, faithful: true };
+        },
+        choose: async () => {
+          said.push('choose');
+          return here;
+        },
+        made: async (page) => void said.push(page.making ? 'making' : 'made'),
+      }),
+    );
+    const asked = said.indexOf('choose');
+    expect(said.slice(asked, asked + 2)).toEqual(['choose', 'making']);
+  });
+
+  it('keeps the IDs when the person chooses the same place again after it refused the page (#486, #1137)', async () => {
+    const chosen = newId(FolderId);
+    const there: ClipPlace = { spaceId, folderId: chosen, path: ['Home', 'Mine'] };
+    const making = {
+      spaceId,
+      pageId: newId(PageId),
+      revisionId: newId(RevisionId),
+      path: 'Home / Mine',
+      making: true,
+      folderId: chosen,
+    };
+    const { writer, calls } = fakeWriter({ refuse: 'page' });
+    await saveClip(
+      shot({ made: making }),
+      deps({
+        writer,
+        places: async () => ({ places: [here, there], unread: new Set() }),
+        choose: chooser(there).choose,
+      }),
+    );
+    const ids = calls.map((c) => (c.input as { ids: { pageId: PageId; sent: boolean } }).ids);
+    expect(ids).toEqual([
+      { pageId: making.pageId, revisionId: making.revisionId, sent: true },
+      { pageId: making.pageId, revisionId: making.revisionId, sent: true },
+    ]);
+  });
+
   it('says a partly made page’s first draft, so a reload can add the screenshot to it', async () => {
     const { writer, revisionId } = fakeWriter();
     const told: ClipMade[] = [];

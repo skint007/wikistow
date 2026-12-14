@@ -174,6 +174,12 @@ async function save(
       place: null,
     };
   }
+  // Its text first, so nothing is awaited between the person's choice of a
+  // place and main hearing it, which a reload would otherwise miss (#1137).
+  const text = await pageText(clip, shot, deps);
+  if ('outcome' in text) return text;
+  const { plan, first, faithful } = text;
+
   // About to be made before a reload cut it short, under the IDs kept: in
   // the place the person chose, if they did, never the folder the clip was
   // sent to, which may have been shared since (#1137).
@@ -213,10 +219,6 @@ async function save(
       : failed('no-folder', i18n.t('clip.saved.folderGone'));
   }
 
-  const text = await pageText(clip, shot, deps);
-  if ('outcome' in text) return text;
-  const { plan, first, faithful } = text;
-
   const { spaceId, folderId } = place;
   // Its IDs, kept with main before the page is made, so a reload makes it
   // under the same ones: the writer then finds it, if it was made (#486).
@@ -231,14 +233,15 @@ async function save(
   };
   // With the place, if the person chose it, which a reload makes it in
   // (#1137): each choice, before the page is made there.
-  if (!resumed) {
-    const { pageId, revisionId } = ids;
-    const path = savedTo(place.path);
-    const where = chosen ? { folderId } : {};
-    await deps
-      .made?.({ spaceId, pageId, revisionId, path, making: true, ...where })
-      .catch(() => {});
-  }
+  const recorded: ClipMade = resumed ?? {
+    spaceId,
+    pageId: ids.pageId,
+    revisionId: ids.revisionId,
+    path: savedTo(place.path),
+    making: true,
+    ...(chosen && { folderId }),
+  };
+  if (!resumed) await deps.made?.(recorded).catch(() => {});
   let made: Awaited<ReturnType<PageWriter['newPageDraft']>>;
   try {
     made = await deps.writer.newPageDraft({
@@ -261,8 +264,9 @@ async function save(
     if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
       // A place the person chose, gone or not theirs to add to since the
       // places were read: asked again, once, never left to the folder it
-      // was sent to.
-      if (chosen && ask !== 'again') return save({ ...clip, made: null }, deps, 'again');
+      // was sent to. Chosen again, it's made under the IDs kept for it, as
+      // a page may be made there already (#486).
+      if (chosen && ask !== 'again') return save({ ...clip, made: recorded }, deps, 'again');
       return failed('not-allowed', i18n.t('clip.saved.notAllowed'));
     }
     return failed('failed', i18n.t('clip.saved.failed'));
