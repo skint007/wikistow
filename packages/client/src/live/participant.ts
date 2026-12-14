@@ -854,6 +854,8 @@ export class LiveParticipant {
   #lastHead: SessionDraft | null = null;
   readonly #ancestors = new Set<RevisionId>();
   #folding: Promise<void> | null = null;
+  // The head the fold under way is of.
+  #foldingHead: RevisionId | null = null;
   #outsiderSince: { head: RevisionId; at: number } | null = null;
   // When a fold of this head from outside first found its base older than the last head.
   #olderSince: { head: RevisionId; at: number } | null = null;
@@ -3234,6 +3236,8 @@ export class LiveParticipant {
       if (this.#head !== head) return this.#learnHead(force);
     }
     if (!head || this.#drafts.has(head) || this.#outsiders.has(head)) {
+      // One known as from outside and not folded yet, come back as head: looked at again.
+      if (head && this.#outsiders.has(head)) void this.#fromOutside(head);
       this.#compare();
       return;
     }
@@ -3320,6 +3324,10 @@ export class LiveParticipant {
       for (const old of [...this.#outsiderDrafts.keys()].slice(0, -16)) {
         if (old !== this.#head) this.#outsiderDrafts.delete(old);
       }
+      // The drafts beneath it, down to the one a fold merges from, opened
+      // once here: every app looks at them as they are, without a read
+      // between its checks (`#fileBeneath`, #1098).
+      await this.#foldBase(draft);
       return;
     }
     if (!signer) {
@@ -3794,6 +3802,8 @@ export class LiveParticipant {
       return this.#stop('the server served an older version of this page', head, false);
     }
     if (this.#outsiderSince?.head !== head) this.#outsiderSince = { head, at: Date.now() };
+    // In every app, not only the one that folds: a gone join's draft beneath it is filed alike.
+    if (draft && sameKeys(draft, this.#opened)) this.#fileBeneath(draft);
     // Its fold is placed: its change and Saved notice are on their way.
     if (!draft || this.#folded.has(head)) {
       this.#foldWithoutNotice(head);
@@ -3819,12 +3829,16 @@ export class LiveParticipant {
     const run: Promise<void> = this.#fold(head, draft)
       .catch(() => this.#armFold())
       .finally(() => {
-        if (this.#folding === run) this.#folding = null;
+        if (this.#folding === run) {
+          this.#folding = null;
+          this.#foldingHead = null;
+        }
         // A fold that placed nothing drops nothing of a gone join after all.
         for (const client of this.#unplaced.keys()) this.#ignoring.delete(client);
         this.#unplaced = new Map();
       });
     this.#folding = run;
+    this.#foldingHead = head;
     void this.#tracked(run);
     await run;
   }
@@ -3860,6 +3874,120 @@ export class LiveParticipant {
   }
 
   /**
+   * `draft` is from outside: the session draft beneath it that a fold
+   * merges from is looked at as `#compare` looks at a head (#1098), from
+   * the drafts this app has open (`#openHead` opens them), with no read
+   * between its checks. One whose state the document lacks, claiming a
+   * struct of a join gone without sending it, is filed as from outside, as
+   * it would have been had it stayed head a moment longer; then the one
+   * beneath it in turn. So a fold walks past only drafts filed so, and
+   * every app moves its last head back alike. With `folded`, for counting
+   * another's fold of `draft` held by `holder`, a gone join's deletions
+   * count at once, and that holder's own grant beneath holds nothing back.
+   * Whether it filed any.
+   */
+  #fileBeneath(
+    draft: OpenedDraft,
+    { folded = false, holder }: { folded?: boolean; holder?: string } = {},
+  ): boolean {
+    let state: LiveState;
+    try {
+      state = this.document.state();
+    } catch {
+      return false;
+    }
+    let filed = false;
+    let at = draft.basedOn;
+    for (let steps = 0; at && steps < 256; steps++) {
+      if (this.#outsiders.has(at)) {
+        at = this.#basedOn.get(at) ?? this.#outsiderDrafts.get(at)?.basedOn ?? null;
+        continue;
+      }
+      const base = this.#drafts.get(at);
+      if (!base) {
+        // One `#foldBase` walks past, as not the session's: walked past alike.
+        const opened = this.#outsiderDrafts.get(at) ?? this.#openedBeneath.get(at);
+        if (!opened || this.#sessionDraftOf(at, opened) !== 'no') return filed;
+        at = opened.basedOn;
+        continue;
+      }
+      if (!this.#mayFileBeneath(base, state, holder)) return filed;
+      const gone = this.#goneFrom(base, state, { folded });
+      if (!gone || !base.opened) return filed;
+      this.#asOutsider(base, base.opened, gone);
+      filed = true;
+      at = base.opened.basedOn;
+    }
+    return filed;
+  }
+
+  /**
+   * Whether `base`, a session draft beneath a head from outside, may be
+   * filed as from outside by `#compare`'s rules for a head, once its lacked
+   * changes are gone joins': it claims a struct `state` lacks, which a gone
+   * join made (a draft lacking only deletions may hold a present writer's,
+   * still on its way, which a fold would make again beside it), and nothing
+   * may yet lower its claim: its own fold placed or noticed and not counted
+   * yet, or a grant of it its holder may still place (#1098).
+   */
+  #mayFileBeneath(base: SessionDraft, state: LiveState, holder?: string): boolean {
+    if (!base.opened || base.foldedBy || holdsState(state, base.state)) return false;
+    const lacks = [...base.state.vector].some(
+      ([client, clock]) => (state.vector.get(client) ?? 0) < clock,
+    );
+    if (!lacks) return false;
+    const revision = base.revisionId;
+    if (this.#placedAt.has(revision) || this.#noticeBeforeGrant(revision)) return false;
+    if (this.#countingNow(revision)) return false;
+    return !this.#grantLive(revision, holder);
+  }
+
+  /**
+   * Whether a fold grant of `revision` may still be placed: unplaced, not
+   * seen to lapse, and its holder's join not listed as gone. A grant given
+   * while it was head stays valid once the head moves on before it lapses,
+   * so its holder can place it late. This app's own counts only while a
+   * fold of it is under way; `holder`'s, a further fold's holder whose
+   * fold of the head is being counted, not at all: its fold of the head
+   * came after its fold of this one, placed or given up.
+   */
+  #grantLive(revision: RevisionId, holder?: string): boolean {
+    const grant = this.#grants.get(revision);
+    if (!grant || grant.lapsed || grant.position !== null) return false;
+    const by = key(grant.holder);
+    if (by === key(this.#me)) return this.#folding !== null && this.#foldingHead === revision;
+    if (by === holder) return false;
+    return this.#present.get(by) !== false;
+  }
+
+  // Drafts `#foldBase` opened beneath heads from outside, by revision: the latest few.
+  readonly #openedBeneath = new Map<RevisionId, OpenedDraft>();
+
+  /**
+   * `opened`, at `revision`, as a fold's base: a session draft filed so,
+   * 'no' for one walked past as not the session's, or 'stop' for one
+   * of another session or a newer format, which ends the walk.
+   */
+  #sessionDraftOf(revision: RevisionId, opened: OpenedDraft): SessionDraft | 'no' | 'stop' {
+    if (ofAnotherSession(opened, this.sessionId)) return 'stop';
+    if (draftLive(opened.payload, revision).kind === 'newer-format') return 'stop';
+    const state = sessionState(opened.payload, revision, this.sessionId);
+    const signer = [...this.#verified].some((join) => join.startsWith(`${opened.authorId} `));
+    if (!state || !signer || isAgentId(opened.authorId) || !sameKeys(opened, this.#opened)) {
+      return 'no';
+    }
+    return {
+      revisionId: revision,
+      payload: opened.payload,
+      state,
+      compared: false,
+      with: withOf(opened.payload),
+      openedAt: Date.now(),
+      opened,
+    };
+  }
+
+  /**
    * The latest session draft `draft` descends from, by signed `basedOn`,
    * which a fold merges from; 'rollback' when it descends from none this
    * app can find; null when one couldn't be opened just now.
@@ -3877,39 +4005,58 @@ export class LiveParticipant {
         at = this.#basedOn.get(at) ?? this.#outsiderDrafts.get(at)?.basedOn ?? null;
         continue;
       }
-      let opened: OpenedDraft;
-      try {
-        opened = this.#outsiderDrafts.get(at) ?? (await this.#ports.openDraft(at));
-      } catch (error) {
-        // A draft of a newer format beneath it: an app newer than this one saved it.
-        if (error instanceof CryptoError && error.code === 'unsupported-format') this.#updateApp();
-        return null;
+      let opened = this.#outsiderDrafts.get(at) ?? this.#openedBeneath.get(at);
+      if (!opened) {
+        try {
+          opened = await this.#ports.openDraft(at);
+        } catch (error) {
+          // A draft of a newer format beneath it: an app newer than this one saved it.
+          if (error instanceof CryptoError && error.code === 'unsupported-format')
+            this.#updateApp();
+          return null;
+        }
+        this.#openedBeneath.set(at, opened);
+        for (const old of [...this.#openedBeneath.keys()].slice(0, -64)) {
+          this.#openedBeneath.delete(old);
+        }
+        this.#basedOn.set(at, opened.basedOn);
+        // Filed or counted meanwhile, as the read went on: taken as it is filed now.
+        if (this.#outsiders.has(at) || this.#drafts.has(at)) continue;
       }
       this.#basedOn.set(at, opened.basedOn);
-      if (ofAnotherSession(opened, this.sessionId)) return 'other-session';
-      // A newer app's draft of the session: never walked past as from outside.
-      if (draftLive(opened.payload, at).kind === 'newer-format') {
+      const found = this.#sessionDraftOf(at, opened);
+      if (found === 'stop') {
+        if (ofAnotherSession(opened, this.sessionId)) return 'other-session';
+        // A newer app's draft of the session: never walked past as from outside.
         this.#updateApp();
         return null;
       }
-      const state = sessionState(opened.payload, at, this.sessionId);
-      const signer = [...this.#verified].some((join) => join.startsWith(`${opened.authorId} `));
-      if (state && signer && !isAgentId(opened.authorId) && sameKeys(opened, this.#opened)) {
-        const found: SessionDraft = {
-          revisionId: at,
-          payload: opened.payload,
-          state,
-          compared: false,
-          with: withOf(opened.payload),
-          openedAt: Date.now(),
-          opened,
-        };
+      if (found !== 'no') {
         this.#drafts.set(at, found);
         return found;
       }
       at = opened.basedOn;
     }
     return 'rollback';
+  }
+
+  /**
+   * Whether `base`, a fold's base the document lacks, may yet be filed as
+   * from outside by `#compare`'s rules (#1098): the 30 s rule for it not
+   * passed with the stream open and caught up, joins that may have gone
+   * not yet listed so, its own fold not counted yet, or a grant of it live.
+   */
+  #beneathDue(base: SessionDraft, held: LiveState): boolean {
+    if (!base.opened || base.foldedBy) return false;
+    const lacks = [...base.state.vector].some(
+      ([client, clock]) => (held.vector.get(client) ?? 0) < clock,
+    );
+    if (!lacks) return false;
+    if (!this.#connected || !this.#caughtUp || Date.now() <= this.#heldOpen(base)) return true;
+    if (this.#fadingUntil(base, held) > Date.now()) return true;
+    const revision = base.revisionId;
+    if (this.#placedAt.has(revision) || this.#noticeBeforeGrant(revision)) return true;
+    return this.#countingNow(revision) || this.#grantLive(revision);
   }
 
   /** Ask for the fold grant of `revision` with the main join's next request. */
@@ -3949,10 +4096,20 @@ export class LiveParticipant {
         false,
       );
     }
-    if (!holdsState(this.document.state(), base.state)) {
-      // Its changes may still be on their way: given 30 s, as any draft is.
+    const held = this.document.state();
+    if (!holdsState(held, base.state)) {
       const since = this.#outsiderSince;
-      if (since?.head === head && Date.now() - since.at < HOLD_MS) return this.#armFold();
+      // The head moved and came back meanwhile: looked at afresh.
+      if (this.#head !== head || since?.head !== head) return this.#armFold();
+      // Its changes may still be on their way: given 30 s, as any draft is.
+      const waited = Date.now() - since.at;
+      if (waited < HOLD_MS) return this.#armFold();
+      // And as long as `#compare` gives a head, as a gone join's draft is
+      // filed as from outside then (#1098): 100 s at most from the first
+      // look at this head, however often the stream opens again.
+      if (waited < HOLD_MS + FADE_CAP_MS && this.#beneathDue(base, held)) return this.#armFold();
+      // Its rules may say so only now: the fold merges from beneath it.
+      if (this.#fileBeneath(draft)) return this.#armFold();
       return this.#stop(
         'the page was saved from outside on changes this app doesn’t have',
         null,
@@ -4282,7 +4439,15 @@ export class LiveParticipant {
       this.#basedOn.set(revision, draft.basedOn);
     }
     if (!sameKeys(draft, this.#opened)) return;
-    const base = await this.#foldBase(draft);
+    // A gone join's draft beneath it is filed as the fold's holder filed it
+    // (#1098), and again once a read of one beneath is back.
+    const by = { folded: true, holder: key(grant.holder) };
+    this.#fileBeneath(draft, by);
+    let base = await this.#foldBase(draft);
+    for (let steps = 0; steps < 16 && base && typeof base !== 'string'; steps++) {
+      if (!this.#fileBeneath(draft, by)) break;
+      base = await this.#foldBase(draft);
+    }
     // One filed as a session draft before its join went counts now as the fold says.
     const existing = this.#drafts.get(revision);
     // Only one it filed as a session draft claiming what it lacks: never an honest one it holds.

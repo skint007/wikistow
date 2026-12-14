@@ -21,7 +21,7 @@ import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { listenForTreeChanges } from '@wikistow/server';
 import { draftOf } from './support/content.ts';
-import { atFurtherJoin, sharedPage } from './support/live.ts';
+import { atFurtherJoin, send as sendLive, sharedPage } from './support/live.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import { type Person } from './support/sharing.ts';
 
@@ -1489,6 +1489,157 @@ describe('a file’s change that only deletes, its save landed but never sent (#
     expect(other.status().state).toEqual({ kind: 'live' });
     expect(await markdown()).toBe(filed);
   }, 150_000);
+});
+
+describe('a save from outside on a gone filer’s deletion-only draft (#1098)', () => {
+  /**
+   * The filing window closes without leaving, as a crash does, once the
+   * save taking out an `x` lands: before its change goes out. Just then
+   * the other window takes out the same `x` itself, `whileHead` runs while
+   * the filer's draft is still the head, and a writer outside the session
+   * saves on that draft. `more` joins further windows after the other.
+   */
+  async function filerGoes(
+    more: (owner: Person, page: Page) => Promise<LiveParticipant[]> = async () => [],
+    whileHead: (saved: RevisionId, owner: Person) => Promise<void> = async () => {},
+  ) {
+    const { owner, editor, page } = await sharedPage(t);
+    let filer: LiveParticipant | null = null;
+    let other: LiveParticipant | null = null;
+    const outside: { save: Promise<unknown> | null } = { save: null };
+    filer = await join(owner, page, (ports) => {
+      const send = ports.live?.fetch;
+      if (!send) throw new Error('no live fetch');
+      ports.live = {
+        ...ports.live,
+        fetch: (url, init) =>
+          String(url).endsWith('/leave')
+            ? Promise.reject(new TypeError('closed'))
+            : send(url, init),
+      };
+      const save = ports.saveDraft.bind(ports);
+      ports.saveDraft = async (input) => {
+        const saved = await save(input);
+        if (input.payload.markdown.includes('[[x]]')) {
+          filer?.close();
+          other?.edit((document) => {
+            const text = document.text('body');
+            text.delete(text.toJSON().indexOf('[[xx]]') + 2, 1);
+          });
+          await whileHead(saved.revisionId, owner);
+          outside.save = pages.saveDraft(editor.ctx, {
+            page,
+            basedOn: saved.revisionId,
+            payload: { ...input.payload, markdown: `${input.payload.markdown}\nOutside.\n` },
+          });
+        }
+        return saved;
+      };
+    });
+    other = await join(owner, page);
+    const others = await more(owner, page);
+    // A paragraph between, so the outside writer's adds nothing beside the deletion.
+    type(other, '[[xx]]\n\nMiddle.\n');
+    const markdown = async () => (await draftOf(owner.ctx, page)).payload.markdown;
+    await expect.poll(markdown, { timeout: 30_000 }).toContain('[[xx]]');
+    for (const one of [filer, other, ...others]) {
+      await expect.poll(() => body(one), { timeout: 30_000 }).toContain('[[xx]]');
+      await expect.poll(() => one.status().saved, { timeout: 30_000 }).toBe(true);
+    }
+    const typed = body(other);
+    expect(
+      await filer.commitOwn((document) => {
+        const text = document.text('body');
+        text.delete(text.toJSON().indexOf('[[xx]]') + 2, 1);
+      }),
+    ).toBe('landed');
+    expect(outside.save).not.toBeNull();
+    await outside.save;
+    const filed = `${typed.replace('[[xx]]', '[[x]]')}\nOutside.\n`;
+    return { owner, editor, page, filer, other, others, markdown, filed };
+  }
+
+  it('folds it in on the draft beneath, the window still there staying live', async () => {
+    // A third window, which follows the fold another saved.
+    const { owner, editor, page, other, others, markdown, filed } = await filerGoes(
+      async (owner, page) => [await join(owner, page)],
+    );
+    const [third] = others;
+    // Folded in once the filer's join lapses, on the draft the filer's was
+    // saved on, and saved, the session going on.
+    await expect
+      .poll(() => ({ body: body(other), state: other.status().state }), { timeout: 90_000 })
+      .toEqual({ body: filed, state: { kind: 'live' } });
+    await expect.poll(() => other.status().saved, { timeout: 30_000 }).toBe(true);
+    expect(other.status().state).toEqual({ kind: 'live' });
+    expect(await markdown()).toBe(filed);
+    await expect
+      .poll(() => ({ body: body(third!), state: third!.status().state }), { timeout: 30_000 })
+      .toEqual({ body: filed, state: { kind: 'live' } });
+    // A later save from outside is folded in too: no window takes the gone
+    // filer's draft as a head the session's come back to.
+    const head = await draftOf(owner.ctx, page);
+    await pages.saveDraft(editor.ctx, {
+      page,
+      basedOn: head.revisionId,
+      payload: { ...head.payload, markdown: `${head.payload.markdown}\nAgain.\n` },
+    });
+    const again = `${filed}\nAgain.\n`;
+    for (const one of [other, third!]) {
+      await expect
+        .poll(() => ({ body: body(one), state: one.status().state }), { timeout: 60_000 })
+        .toEqual({ body: again, state: { kind: 'live' } });
+    }
+  }, 240_000);
+
+  it('waits while a grant of that draft may still be placed, and folds once it lapses', async () => {
+    // A window that took a fold grant of the filer's draft while it was
+    // head, and which folds nothing else: its grant may be placed late, so
+    // nobody folds the outside save beneath it meanwhile.
+    let holder: LiveParticipant | null = null;
+    let granted: liveRoutes.Grant | null | undefined;
+    const { owner, page, filer, other, filed } = await filerGoes(
+      async (owner, page) => [
+        (holder = await join(owner, page, (ports) => {
+          const api = ports.ctx.api;
+          const call = (async (route, ...args) => {
+            const [input] = args as unknown as [{ body?: { parent?: unknown; fold?: unknown } }?];
+            if ((route as unknown) === liveRoutes.sendMessages && input?.body?.fold) {
+              throw new ApiError(409, 'stale-head', 'Only the draft head is folded in');
+            }
+            return api.call(route, ...args);
+          }) as typeof api.call;
+          ports.ctx = { ...ports.ctx, api: { ...api, call } };
+        })),
+      ],
+      async (saved, owner) => {
+        if (!holder) throw new Error('no holder');
+        ({ grant: granted } = await sendLive(
+          owner,
+          { sessionId: holder.sessionId } as never,
+          holder.ownJoin,
+          [],
+          { fold: saved },
+        ));
+      },
+    );
+    expect(granted).toMatchObject({ position: null, lapsed: false });
+    const joinOf = async (joinId: string) =>
+      (await liveOf(owner, page.pageId)).open?.joins.find((one) => one.joinId === joinId);
+    await expect
+      .poll(async () => (await joinOf(filer.ownJoin))?.present, { timeout: 90_000 })
+      .toBe(false);
+    // No signal tells that each window looked and held back: the others
+    // look every 2 s, and without the grant would fold within that.
+    await new Promise((resolve) => setTimeout(resolve, 10_000));
+    expect(body(other)).not.toContain('Outside.');
+    expect(other.status().state).toEqual({ kind: 'live' });
+    // The holder leaves: its grant lapses, and the fold goes in.
+    holder!.close();
+    await expect
+      .poll(() => ({ body: body(other), state: other.status().state }), { timeout: 60_000 })
+      .toEqual({ body: filed, state: { kind: 'live' } });
+  }, 240_000);
 });
 
 describe('a local edit a Yjs observer makes as another’s change goes in (#1077)', () => {
