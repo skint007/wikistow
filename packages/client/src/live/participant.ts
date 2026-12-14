@@ -884,6 +884,21 @@ export class LiveParticipant {
   #bytesSinceSnapshot = 0;
   #snapshotBytes: number;
   #tooLarge: PageTooLarge | null = null;
+  // A save's refusal of the page as too large however it is saved, made of
+  // the document at `state` on the head `head`: it stands only while both
+  // do, as a link table worked out on another head, or another document,
+  // may fit (#1096).
+  #refused: { error: PageTooLarge; state: LiveState; head: RevisionId } | null = null;
+
+  #refusal(): PageTooLarge | null {
+    const refused = this.#refused;
+    if (!refused || this.#head !== refused.head) return null;
+    try {
+      return sameState(this.document.state(), refused.state) ? refused.error : null;
+    } catch {
+      return null;
+    }
+  }
 
   // The acknowledged copy (ADR 0015 decision 6), kept as what makes it, so
   // a base holding any part of this join's own changes can be built: the
@@ -4693,6 +4708,13 @@ export class LiveParticipant {
 
   async #saveOnce(force: boolean): Promise<boolean> {
     if (this.#status.state.kind !== 'live' || this.#stopSending || this.#tooLarge) return false;
+    if (this.#refusal()) {
+      // Looked at again in a while: the head may move on meanwhile.
+      this.#retryAt = Date.now() + 2 * DEBOUNCE_MS;
+      this.#scheduleSave();
+      return false;
+    }
+    this.#refused = null;
     const saver = this.#saver();
     const mine = saver !== null && key(saver) === key(this.#me);
     const waited = this.#unsavedSince !== null && Date.now() - this.#unsavedSince >= TAKE_OVER_MS;
@@ -4808,7 +4830,11 @@ export class LiveParticipant {
         return false;
       } else if (error instanceof PageTooLarge) {
         // Too large however it is saved: as the person can make it fit.
-        this.#tooLarge = new PageTooLarge(error.part, error.withoutLive, error.limit);
+        this.#refused = {
+          error: new PageTooLarge(error.part, error.withoutLive, error.limit),
+          state: savedState,
+          head: headId,
+        };
       } else if (error instanceof ApiError && error.code === 'stale-head') {
         // Someone saved first: the stream names the new head.
         const detail = error.detail as { draftHead?: unknown } | undefined;
@@ -5284,9 +5310,7 @@ export class LiveParticipant {
         saved = false;
       }
     }
-    // Saved, by anyone: a size refusal of this app's own saves no longer
-    // stands, as one made with a link table worked out from older links.
-    if (saved) this.#tooLarge = null;
+    const tooLarge = this.#tooLarge ?? this.#refusal();
     const saver = this.#saver();
     const me = key(this.#me);
     const failing = [...this.#presence]
@@ -5314,8 +5338,8 @@ export class LiveParticipant {
       failing:
         failing ??
         (this.#saveFailing ? { id: this.#me.senderId, reason: this.#saveFailing } : null),
-      tooLarge: this.#tooLarge?.message ?? null,
-      tooLargeError: this.#tooLarge,
+      tooLarge: tooLarge?.message ?? null,
+      tooLargeError: tooLarge,
       people: [...people.values()],
       provisional: this.#provisional,
       notes: [...this.#notes.values()].map((note) => ({ ...note, parts: [...note.parts] })),
