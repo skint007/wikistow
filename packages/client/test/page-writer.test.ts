@@ -18,6 +18,7 @@ import {
   newPayload,
   OWNER_REGION,
   PageId,
+  QueueReadFailed,
   RevisionId,
   SpaceId,
   sealAttachment,
@@ -635,7 +636,7 @@ describe('the page writer', () => {
         payload: { ...payload, markdown: 'Mine' },
         revisionId: newId(RevisionId),
       }),
-    ).rejects.toThrow('Busy for now');
+    ).rejects.toBeInstanceOf(QueueReadFailed);
 
     kept.store.queue.read = read;
     const entry = await queue.entryNow(page.pageId);
@@ -662,7 +663,7 @@ describe('the page writer', () => {
         seen: null,
         asBased: true,
       }),
-    ).rejects.toThrow('Busy for now');
+    ).rejects.toBeInstanceOf(QueueReadFailed);
 
     kept.store.queue.read = read;
     expect((await queue.entryNow(page.pageId))?.payload.markdown).toBe('Hi');
@@ -694,7 +695,8 @@ describe('the page writer', () => {
       return read(name);
     };
 
-    await writer.letGo([ref]);
+    // It fails, as it can't tell the file isn't named.
+    await expect(writer.letGo([ref])).rejects.toBeInstanceOf(QueueReadFailed);
 
     kept.store.queue.read = read;
     expect(await queue.held([ref])).toEqual([ref]);
