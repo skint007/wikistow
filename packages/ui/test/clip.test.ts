@@ -248,6 +248,7 @@ function fakeWriter({
   whileAttaching,
   version = null,
   refuseIn = [],
+  refusal = new ApiError(404, 'not-found', 'Gone'),
 }: {
   refuse?:
     | 'page'
@@ -280,8 +281,9 @@ function fakeWriter({
   whileAttaching?: { waiting: { head: RevisionId | null; payload: PagePayload } | null };
   /** The version of the change a new page is made as on this device, or null for one made on the server. */
   version?: number | null;
-  /** Folders that refuse a new page for good, as gone (404) or out of reach (403). */
+  /** Folders that refuse a new page, as gone (404) or out of reach (403), by default as gone. */
   refuseIn?: (FolderId | null)[];
+  refusal?: ApiError;
 } = {}) {
   const calls: { call: string; input: unknown }[] = [];
   /** The version each save was told the clip's change was made at (`seen`). */
@@ -295,7 +297,7 @@ function fakeWriter({
     }) {
       calls.push({ call: 'newPageDraft', input });
       if (refuse === 'page') throw new ApiError(403, 'forbidden', 'No');
-      if (refuseIn.includes(input.parentId)) throw new ApiError(404, 'not-found', 'Gone');
+      if (refuseIn.includes(input.parentId)) throw refusal;
       if (input.ids && made.includes(input.ids.pageId)) {
         throw new ApiError(409, 'duplicate', 'That page ID is taken');
       }
@@ -1150,17 +1152,21 @@ describe('saving a screenshot', () => {
     // Its folder, listed still, refused it: asked as for any folder gone.
     expect(person.why).toEqual([undefined]);
     expect(saved).toMatchObject({ outcome: { ok: true, path: 'Home' }, place: other });
-    expect(calls.map((c) => c.call).slice(0, 4)).toEqual([
+    expect(calls.map((c) => c.call).slice(0, 5)).toEqual([
       'made',
       'newPageDraft',
+      'made',
       'made',
       'newPageDraft',
     ]);
-    // Main hears the place chosen, under new IDs, before it is made there.
-    const [first, second] = told;
+    // Main hears it is asking again, then the place chosen, under new IDs,
+    // before it is made there.
+    const [first, asking, second] = told;
+    expect(asking).toMatchObject({ making: true, refused: true });
+    expect(asking).not.toHaveProperty('folderId');
     expect(second).toMatchObject({ making: true, folderId: null });
     expect(second?.pageId).not.toBe(first?.pageId);
-    expect(calls[3]?.input).toMatchObject({ ids: { sent: false } });
+    expect(calls[4]?.input).toMatchObject({ ids: { sent: false } });
     // Let go: nothing is made.
     const refused = fakeWriter({ refuseIn: [folderId] });
     const dropped = await saveClip(clip({ waited: true }), deps({ writer: refused.writer }));
@@ -1206,10 +1212,62 @@ describe('saving a screenshot', () => {
     expect(ids[0]?.pageId).toBe(making.pageId);
     expect(new Set(ids.map((one) => one.pageId)).size).toBe(3);
     // Each choice reaches main, with its folder, before the page is made there.
-    expect(told.filter((page) => 'making' in page)).toMatchObject([
+    expect(told.filter((page) => page.making)).toMatchObject([
+      { refused: true, folderId: chosen },
       { making: true, folderId: chosen, pageId: ids[1]?.pageId },
+      { refused: true, folderId: chosen },
       { making: true, folderId, pageId: ids[2]?.pageId },
     ]);
+    expect(told.filter((page) => page.making && !page.refused)).toHaveLength(2);
+  });
+
+  it('asks again after a reload cut short asking where a refused clip goes, under unsent IDs (#1166)', async () => {
+    const chosen = newId(FolderId);
+    const there: ClipPlace = { spaceId, folderId: chosen, path: ['Home', 'Mine'] };
+    const asking = {
+      spaceId,
+      pageId: newId(PageId),
+      revisionId: newId(RevisionId),
+      path: 'Home / Mine',
+      making: true,
+      refused: true,
+      folderId: chosen,
+    };
+    // The places listed, as when read offline, still show the folder that refused it.
+    const { writer, calls } = fakeWriter();
+    const person = chooser(here);
+    const saved = await saveClip(
+      shot({ made: asking }),
+      deps({
+        writer,
+        places: async () => ({ places: [here, there], unread: new Set() }),
+        choose: person.choose,
+      }),
+    );
+    expect(person.why).toEqual(['refused']);
+    expect(saved).toMatchObject({ outcome: { ok: true, path: 'Home / News' }, place: here });
+    expect(calls[0]).toMatchObject({
+      call: 'newPageDraft',
+      input: { parentId: folderId, ids: { sent: false } },
+    });
+    expect(calls[0]?.input).not.toMatchObject({ ids: { pageId: asking.pageId } });
+  });
+
+  it('says a proxy’s 404 isn’t allowed rather than ask again, as it says nothing of the place (#1166)', async () => {
+    const { writer } = fakeWriter({
+      refuseIn: [folderId],
+      refusal: new ApiError(404, 'unreadable-response', 'Not JSON'),
+    });
+    // Asked, the person would choose once, then let it go.
+    const answers: (ClipPlace | null)[] = [here];
+    const why: (string | undefined)[] = [];
+    const choose = async (_clip: DesktopClip, _title: string, reason?: string) => {
+      why.push(reason);
+      return answers.shift() ?? null;
+    };
+    const saved = await saveClip(clip({ waited: true }), deps({ writer, choose }));
+    expect(why).toEqual([]);
+    expect(saved.outcome).toMatchObject({ ok: false, code: 'not-allowed' });
   });
 
   it('asks again where to make a page gone when the place chosen for it refuses it (#1166)', async () => {

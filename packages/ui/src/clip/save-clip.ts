@@ -180,19 +180,27 @@ async function save(clip: DesktopClip, deps: SaveClipDeps, pageGone: boolean): P
   // the place the person chose, if they did, never the folder the clip was
   // sent to, which may have been shared since (#1137).
   let making = clip.made?.making ? clip.made : null;
+  // Refused where it was to go, and a reload cut short asking where else:
+  // asked again, never made under those IDs (#1166).
+  const reasking = making?.refused === true;
+  const refusedChosen = reasking && making?.folderId !== undefined;
+  if (reasking) making = null;
   const kept =
     making &&
     (making.folderId === undefined
       ? clip.folder
       : { spaceId: making.spaceId, folderId: making.folderId });
   const remembered = making?.folderId !== undefined;
-  const asks = clip.waited === true || remembered || pageGone;
+  const asks = clip.waited === true || remembered || pageGone || reasking;
   let place: ClipPlace | null;
   /** Chosen by the person, just now or before a reload. */
   let chosen = remembered;
   try {
     if (pageGone) {
       place = await deps.choose(clip, title, 'pageGone');
+      chosen = true;
+    } else if (reasking) {
+      place = await deps.choose(clip, title, refusedChosen ? 'refused' : undefined);
       chosen = true;
     } else {
       const { places, unread } = await deps.places();
@@ -270,11 +278,31 @@ async function save(clip: DesktopClip, deps: SaveClipDeps, pageGone: boolean): P
       if (!(error instanceof ApiError && (error.status === 403 || error.status === 404))) {
         return failed('failed', i18n.t('clip.saved.failed'));
       }
+      // Only the place refusing it, gone or out of reach, as the server
+      // says, asks again: not a proxy's page, which says nothing of where
+      // it is, and may stand for a page made, nor a refusal of the person.
       // A clip that can't ask, as one sent just now to its folder, says so.
-      if (!asks) return failed('not-allowed', i18n.t('clip.saved.notAllowed'));
+      const placeRefused = error.code === 'not-found' || error.code === 'forbidden';
+      if (!placeRefused || !asks) return failed('not-allowed', i18n.t('clip.saved.notAllowed'));
     }
-    // Asked again: the IDs kept are let go of, whatever is chosen.
+    // Asked again: the IDs kept are let go of, whatever is chosen. Main
+    // hears it is asking first, so a reload asks again too, never making
+    // it under IDs that may be sent or in the place that refused it.
     making = null;
+    const asking = {
+      pageId: newId(PageId),
+      revisionId: newId(RevisionId),
+      path: savedTo(place.path),
+    };
+    await deps
+      .made?.({
+        spaceId,
+        ...asking,
+        making: true,
+        refused: true,
+        ...(chosen && { folderId }),
+      })
+      .catch(() => {});
     try {
       place = await deps.choose(clip, title, chosen ? 'refused' : undefined);
     } catch {
