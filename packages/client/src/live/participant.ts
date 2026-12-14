@@ -1032,6 +1032,7 @@ export class LiveParticipant {
       }
     });
     this.#status = this.#computeStatus({ kind: 'live' });
+    this.#shown = this.#status;
     if (this.#stopLater) {
       const { why, saveOver, rejoin, end } = this.#stopLater;
       this.#stop(why, saveOver, rejoin, end || true);
@@ -1071,7 +1072,14 @@ export class LiveParticipant {
     return () => void this.#listeners.delete(listener);
   };
 
-  status = (): ParticipantStatus => this.#status;
+  status = (): ParticipantStatus => (this.#heldNotices ? this.#shown : this.#status);
+
+  // While a copy goes in (`#placeCopy`), from a stop or close made then
+  // until it is in: each status worked out, in turn, told once it is in
+  // (#1076). Meanwhile `status()` says what was last told.
+  #heldNotices: ParticipantStatus[] | null = null;
+  #shown!: ParticipantStatus;
+  #placingCopy = false;
 
   /**
    * Hear just before someone else's change goes into the document, so an
@@ -1121,9 +1129,14 @@ export class LiveParticipant {
    * the main join sends nothing while it is placed (#1001); not in a run
    * another window took text from meanwhile, as by deleting its line.
    *
-   * Only while the session goes on: once it stopped or closed by the time
-   * the copy is in, or access to the page is in doubt, nothing goes back,
-   * and the copy path goes on as it would without this (#1076).
+   * Also once the session stopped or closed as the copy went in (#1076):
+   * what goes back goes into the document then, never sealed, and
+   * `putBack()` counts it as unsealed, so the document it stopped with
+   * holds what both meant. With access to the page in doubt but the session
+   * not stopped yet, nothing goes back, as on `main` (#1146). A stop or close
+   * made meanwhile is told once the copy and what goes back are in, each
+   * status in turn; it wipes the key and stops sending at once. The copy
+   * path goes on as after any stop.
    *
    * Status listeners each run in a `try` of their own, as always. A failure caught here (by `#heardBefore`, or as what
    * goes back goes in) that left Yjs short of its cleanup, as a doc
@@ -1134,23 +1147,52 @@ export class LiveParticipant {
    * as on its own failure to send.
    */
   #placeCopy(update: Uint8Array, copied: CopyBase, by: IdentityId): void {
-    this.#heardBefore(by);
-    this.document.apply(update, COPY_ORIGIN);
-    if (this.#keyed() && this.#accessDoubt() === null) {
+    this.#placingCopy = true;
+    try {
+      this.#heardBefore(by);
+      this.document.apply(update, COPY_ORIGIN);
       try {
         this.#putBackSince(update, copied);
       } catch {
         // As an observer that throws as it sees what goes back: Yjs still
-        // finished its cleanup, so what went in is sent as the person's,
-        // and the copy path goes on as without it.
+        // finished its cleanup, so what went in is the person's, and the
+        // copy path goes on as without it.
       }
+      // Yjs ends a transaction only once all before it have ended. A
+      // transaction that failed as it began (a `beforeTransaction` listener
+      // that throws) stays open for good instead.
+      const doc = this.document.doc;
+      if (doc._transaction !== null || doc._transactionCleanups.length > 0) {
+        throw new Error('Yjs never finished a transaction');
+      }
+    } finally {
+      this.#placingCopy = false;
+      this.#tellHeld();
     }
-    // Yjs ends a transaction only once all before it have ended. A
-    // transaction that failed as it began (a `beforeTransaction` listener
-    // that throws) stays open for good instead.
-    const doc = this.document.doc;
-    if (doc._transaction !== null || doc._transactionCleanups.length > 0) {
-      throw new Error('Yjs never finished a transaction');
+  }
+
+  // Once a copy going in now is in, with what goes back and what Yjs tells
+  // of last, as a listener hearing it may ask to settle or leave (#1076).
+  // `#placeCopy` runs at once: anything awaited resumes after it.
+  async #copyIn(): Promise<void> {
+    await Promise.resolve();
+  }
+
+  // What a stop or close told while a copy went in, in turn, now it is in:
+  // the latest as it stands now, what went back included.
+  #tellHeld(): void {
+    const held = this.#heldNotices;
+    if (!held) return;
+    try {
+      held[held.length - 1] = this.#status = this.#computeStatus(this.#status.state);
+    } catch {
+      // Told as they were worked out.
+    }
+    try {
+      // One told meanwhile, as a listener stops or closes, waits its turn.
+      for (let next = held.shift(); next; next = held.shift()) this.#tell(next);
+    } finally {
+      this.#heldNotices = null;
     }
   }
 
@@ -1177,6 +1219,17 @@ export class LiveParticipant {
       return;
     }
     if (backs.length === 0) return;
+    const doc = this.document.doc;
+    // With access in doubt but not stopped yet, nothing goes back, as on
+    // `main`: the copy path's next send stops the session, and one cleared
+    // meanwhile would send it beside typing past what one message holds.
+    if (this.#keyed() && this.#accessDoubt() !== null) return;
+    if (!this.#keyed()) {
+      // Never sent: into the document, and into what waits unsealed.
+      const misplaced = this.document.edit(() => putBack(doc, backs), PUT_BACK_ORIGIN);
+      if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
+      return;
+    }
     // What's put back goes in a message of its own, queued until the copy's
     // is placed, so neither the person's waiting changes nor typing made
     // since ever join it past what one message holds. Waiting changes
@@ -1188,7 +1241,6 @@ export class LiveParticipant {
     // hears of what goes back would go into its update. So it is made in a
     // copy first, and the copy's update is what's sealed, alone, as Yjs tells
     // of it (`#ownPutBack`): Yjs tells of an edit made meanwhile only after.
-    const doc = this.document.doc;
     let made: { update: Uint8Array; clock: number } | null = null;
     try {
       const copy = new Y.Doc({ gc: doc.gc });
@@ -1267,7 +1319,9 @@ export class LiveParticipant {
 
   /** Make a change of the person's own, sent within a tenth of a second. */
   edit(change: (document: LiveDocument) => void): void {
-    if (this.#status.state.kind !== 'live') return;
+    // While a stop made as a copy goes in isn't told yet, as `status()`
+    // says: kept, never sent, as an editor writes what it holds (#1076).
+    if (this.status().state.kind !== 'live') return;
     const misplaced = this.document.edit(() => change(this.document), LOCAL_ORIGIN);
     if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
   }
@@ -2282,6 +2336,7 @@ export class LiveParticipant {
     /** Whether `base` is the draft head, a session draft the document holds. */
     atHead: boolean;
   }> {
+    if (this.#placingCopy) await this.#copyIn();
     const provisional = this.#provisional;
     const mine =
       Y.getState(this.document.doc.store, this.#clientId) > this.#startClock ||
@@ -2401,6 +2456,9 @@ export class LiveParticipant {
    * server and wipe the session key. Whether everything typed here is saved.
    */
   async leave(): Promise<boolean> {
+    // Only while a copy goes in: otherwise at once, as before, so nothing
+    // queued meanwhile starts before `#leaving` holds it.
+    if (this.#placingCopy) await this.#copyIn();
     if (this.#status.state.kind === 'left') return this.#status.saved;
     this.#leaving = true;
     // A fold, restore, file or rename in flight goes out first, with its change.
@@ -5110,11 +5168,7 @@ export class LiveParticipant {
   // ---- Sending ----
 
   #own(update: Uint8Array): void {
-    if (this.#stopSending) return;
     this.#pending.push(update);
-    // Yjs tells of the update after the transaction's other listeners: what
-    // shows as saved is worked out again now it is pending.
-    this.#update();
     try {
       const decoded = decodeUpdate(update);
       for (const [client, ranges] of decoded.deletes) {
@@ -5127,6 +5181,16 @@ export class LiveParticipant {
     } catch {
       // Yjs's own output decodes; one that doesn't is refused when sealed.
     }
+    if (this.#stopSending) {
+      // Never sealed once stopped, but kept, so putting typing back counts
+      // it as unsealed (`putBack()`), its deletions as the person's
+      // (`settle()`), and settling as unsaved (#1076); told as any status.
+      this.#update();
+      return;
+    }
+    // Yjs tells of the update after the transaction's other listeners: what
+    // shows as saved is worked out again now it is pending.
+    this.#update();
     this.#schedule();
   }
 
@@ -5406,6 +5470,16 @@ export class LiveParticipant {
 
   #update(state: ParticipantState = this.#status.state): void {
     this.#status = this.#computeStatus(state);
+    if (this.#heldNotices || (this.#placingCopy && state.kind !== 'live')) {
+      (this.#heldNotices ??= []).push(this.#status);
+      return;
+    }
+    this.#tell(this.#status);
+  }
+
+  // Tell every status listener of `status`, which `status()` says while they hear it.
+  #tell(status: ParticipantStatus): void {
+    this.#shown = status;
     for (const listener of this.#listeners) {
       // Each apart: a failure is the listener's own, and one thrown out of
       // Yjs's `update` event, as `#own` tells of an edit, would leave Yjs

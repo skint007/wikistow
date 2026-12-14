@@ -1220,27 +1220,127 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
     // The second hears the stop, as it is told of it, before the close.
     expect(heard.slice(0, 2)).toEqual(['stopped', 'left']);
   });
-  it('puts nothing back once access to the page is in doubt as a file’s change goes in, as before', async () => {
-    // A change of the page's share starts as the file's save lands (#1076).
+  /**
+   * The session stops as a copy's change goes in (#1076): `how`, as the
+   * copy's save lands (`landed`, a change of the share starting), as a
+   * listener hears of the change (`hears`), or as one is told just before
+   * it goes in (`before`). What goes back still goes into the document it
+   * stopped with, never sent, so settling writes one `x`.
+   */
+  async function stopsAsCopyGoesIn(
+    copy: 'file' | 'restore',
+    how: 'doubt' | 'region' | 'close',
+    when: 'landed' | 'hears' | 'before',
+  ) {
     let typed = false;
     let changing = false;
-    const { owner, page, shareId, hook, mine } = await onRun(() => (changing = typed));
+    // Its save landed: a further join's first, empty, change is heard before.
+    let landed = false;
+    const { owner, page, shareId, publishedHead, hook, mine } = await onRun(() => {
+      if (!typed) return;
+      landed = true;
+      if (when === 'landed') changing = true;
+    });
     const marks = owner.ctx.marks as { pending?: () => readonly unknown[] };
     marks.pending = () => (changing ? [{ spaceId: page.spaceId, shareId }] : []);
+    let acted = false;
+    const act = () => {
+      if (acted || !landed) return;
+      acted = true;
+      if (how === 'doubt') changing = true;
+      if (how === 'region') mine.regionIs({ kind: 'owner' });
+      if (how === 'close') mine.close();
+    };
+    if (when === 'hears') mine.onChange((local) => !local && act());
+    if (when === 'before') mine.onBeforeRemote(act);
+    const heard: { kind: string; body: string }[] = [];
+    mine.subscribe(() => {
+      const { kind } = mine.status().state;
+      if (kind !== 'live') heard.push({ kind, body: body(mine) });
+    });
     hook.arm(() => {
       mine.edit((document) => document.text('body').delete(0, 1));
       typed = true;
     });
-    expect(await mine.commitOwn((document) => document.text('body').delete(1, 1))).toBe('landed');
-    expect(mine.status().state).toEqual({
-      kind: 'stopped',
-      why: 'A change of the share is waiting for its answer',
-      saveOver: null,
-      rejoin: true,
-    });
-    // What Yjs merged stays, as without the rule (#1001).
-    expect(body(mine)).toBe('\n');
+    const went =
+      copy === 'file'
+        ? await mine.commitOwn((document) => document.text('body').delete(1, 1))
+        : await mine.restoreThrough(async (input) => {
+            const written = await pages.restorePublished(owner.ctx, page, publishedHead, input);
+            landed = typed;
+            return written;
+          });
+    if (when === 'landed') acted = changing;
+    expect(acted).toBe(true);
+    if (how === 'doubt') {
+      // Not stopped yet as it goes in: nothing goes back, as on `main` (#1146).
+      expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('x\n');
+      expect(body(mine)).toBe('\n');
+      return { went, state: mine.status().state };
+    }
+    // Its save holds the copy's change; the document, what both meant.
     expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('x\n');
+    expect(body(mine)).toBe('x\n');
+    expect(mine.putBack().unsealed).toBe(true);
+    expect(mine.settled()).toMatchObject({ payload: { markdown: 'x\n' }, saved: false });
+    expect(heard[0]).toEqual({ kind: mine.status().state.kind, body: 'x\n' });
+    return { went, state: mine.status().state };
+  }
+
+  it('counts a deletion alone an editor writes once stopped as the person’s', async () => {
+    const { owner, page } = await sharedPage(t);
+    const draft = await draftOf(owner.ctx, page);
+    await pages.saveDraft(owner.ctx, {
+      page,
+      basedOn: draft.revisionId,
+      payload: { ...draft.payload, markdown: 'xx\n' },
+    });
+    const mine = await join(owner, page);
+    mine.regionIs({ kind: 'owner' });
+    expect((await mine.settle()).mine).toBe(false);
+    // As an editor binding writes what it held, after the stop.
+    mine.document.edit(() => mine.document.text('body').delete(0, 1), mine.localOrigin);
+    expect(await mine.settle()).toMatchObject({ mine: true, saved: false });
+    expect(mine.putBack().unsealed).toBe(true);
+  });
+
+  it('counts typing an editor writes into the document once closed as unsealed', async () => {
+    const { mine } = await onRun();
+    mine.close();
+    expect(mine.putBack().unsealed).toBe(false);
+    // As an editor binding writes what it held, after the close.
+    mine.document.edit(() => mine.document.text('body').insert(0, 'A'), mine.localOrigin);
+    expect(mine.putBack().unsealed).toBe(true);
+    expect(mine.settled()).toMatchObject({ payload: { markdown: 'Axx\n' }, saved: false });
+  });
+
+  it('puts nothing back while access is in doubt as a file’s change goes in, as before (#1146)', async () => {
+    expect(await stopsAsCopyGoesIn('file', 'doubt', 'landed')).toEqual({
+      went: 'landed',
+      state: {
+        kind: 'stopped',
+        why: 'A change of the share is waiting for its answer',
+        saveOver: null,
+        rejoin: true,
+      },
+    });
+  });
+
+  it('puts back into the closed document when a listener closes the window as it hears a file’s change', async () => {
+    const { state } = await stopsAsCopyGoesIn('file', 'close', 'hears');
+    expect(state.kind).toBe('left');
+  });
+
+  it('puts back into the stopped document when a listener stops the session just before a restore goes in', async () => {
+    const { went, state } = await stopsAsCopyGoesIn('restore', 'region', 'before');
+    expect(went).toBe(true);
+    expect(state.kind).toBe('stopped');
+  });
+
+  it('puts back into the closed document when a listener closes the window as it hears a restore', async () => {
+    const { went, state } = await stopsAsCopyGoesIn('restore', 'close', 'hears');
+    expect(went).toBe(true);
+    expect(state.kind).toBe('left');
   });
 });
 
