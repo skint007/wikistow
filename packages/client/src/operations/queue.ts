@@ -2346,15 +2346,12 @@ export class OfflineQueue {
       // stop its request, whose answer says whether it landed.
       try {
         await this.upload(draft.payload.attachments, (blob) =>
-          uploadBlob(this.#waitingOut(ctx), page, 'draft', blob),
+          uploadBlob(ctx, page, 'draft', blob),
         );
       } catch (error) {
         if (!failureOf(error)) throw error;
         refusedFiles = error;
       }
-      // Waited out the rate limit, maybe long: sent only if still this try.
-      const now = await this.#store.queueExclusive(() => this.#publish(entry.id));
-      if (now?.sending?.revisionId !== revisionId || now.draft?.version !== draft.version) return;
       asked = true;
       await saveDraft(ctx, {
         page,
@@ -2436,7 +2433,7 @@ export class OfflineQueue {
     });
   }
 
-  // `ctx` for uploading a draft's files again before it (#1048), which may
+  // `ctx` for uploading a page's draft's files again before it (#1048), which may
   // pass the server's upload limit: each waits it out as its `Retry-After`
   // says, and goes on (#1068). Bytes go under their hash, so sending them
   // again is safe. A lock ends a wait.
@@ -2506,6 +2503,8 @@ export class OfflineQueue {
         // Waited out the rate limit, maybe long: sent only if still this
         // try, not one discarded, or moved onto another base, meanwhile.
         const now = await this.#store.queueExclusive(() => this.#page(entry.id));
+        // Locked meanwhile: it waits as it is, for the next session.
+        if (this.#closed) return 'offline';
         if (now?.sending?.revisionId !== attempt.revisionId) return;
         await saveDraft(ctx, {
           page,
