@@ -2014,6 +2014,59 @@ describe('the visual surface', () => {
           expect(view.state.selection.from).toBe(0);
         });
 
+        it('takes in a paragraph another took out of a quote in work that grows with the quote (#1168)', async () => {
+          // What's written as JSON, a count, not a time (docs/testing.md):
+          // blocks only taken out go in as one edit, not compared block by
+          // block, which writes a long link out once a run it marks.
+          const written = async (runs: number) => {
+            const link = `[${'a **b** '.repeat(runs)}c](https://a.test/${'u'.repeat(4 * runs)})`;
+            const m = await mount(`> Deleted\n>\n> Kept\n>\n> ${link}\n`);
+            expect(m.handle.read()).toBe(`> Deleted\n>\n> Kept\n>\n> ${link}\n`);
+            const stringify = JSON.stringify;
+            let chars = 0;
+            JSON.stringify = ((...args: Parameters<typeof stringify>) => {
+              const out = stringify(...args);
+              chars += out?.length ?? 0;
+              return out;
+            }) as typeof stringify;
+            try {
+              await take(m, `> Kept\n>\n> ${link}\n`);
+            } finally {
+              JSON.stringify = stringify;
+            }
+            expect(m.handle.read()).toBe(`> Kept\n>\n> ${link}\n`);
+            m.unmount();
+            return chars;
+          };
+          const [few, more] = [await written(300), await written(600)];
+          expect(more).toBeLessThan(few * 3);
+        });
+
+        it('puts long text pasted over a selection whose start undo took out in place of what is left of it (#1181)', async () => {
+          const m = await mount('```\ncode\n```\n\nAfter\n');
+          m.dom.focus();
+          const view = viewOf(m.dom);
+          const end = at(m, 'code') + 4;
+          act(() =>
+            view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end))),
+          );
+          paste(m, {}, [bed()]);
+          act(() => void m.uploads[0]?.place(LINK));
+          expect(m.handle.read()).toBe(`\`\`\`\ncode\n\`\`\`\n\n${LINK}\n\nAfter\n`);
+          // From before the files to the end of `After`.
+          const { doc } = view.state;
+          const start = doc.child(0).nodeSize + 1;
+          act(() =>
+            view.dispatch(
+              view.state.tr.setSelection(TextSelection.create(doc, start, doc.content.size - 1)),
+            ),
+          );
+          const long = 'x'.repeat(1_100);
+          paste(m, { 'text/plain': long });
+          act(() => void undo(view.state, view.dispatch));
+          await expect.poll(() => m.handle.read()).toBe(`\`\`\`\ncode\n\`\`\`\n\n${long}\n`);
+        });
+
         it('keeps a paragraph another put before one typed between blocks, starting alike, when the typing is undone (#1168)', async () => {
           const { m, view } = await noText();
           await take(m, '---\n');

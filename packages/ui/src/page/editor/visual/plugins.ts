@@ -678,7 +678,7 @@ function mapPending({ place, bookmark, text, at }: Pending, tr: Transaction): Pe
   const kept = text && (outside ? keptText(text, tr) : text.map(tr.doc, tr.mapping));
   // Kept, or from outside, a place where it was; else as the bookmark maps.
   if (kept && keepable(kept)) return { bookmark: kept.getBookmark(), text: kept, at: kept.from };
-  if (kept && (outside || kept instanceof TextSelection)) return { place: kept };
+  if (kept && outside) return { place: kept };
   const start = at === undefined ? undefined : placesThrough(tr).map(at, 1);
   // Of text, with none left on the page, as after its text went by undo: where it started.
   if (start !== undefined && textNear(tr.doc, 0) === null) return { place: placeAt(tr.doc, start) };

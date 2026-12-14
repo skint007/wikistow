@@ -138,43 +138,35 @@ function differing(mine: Node, read: Node): [Range, Range] | null {
 
 /**
  * `range`, where `mine` and `read` differ (`differing`), if it only puts
- * in or only takes out, and does so across blocks: moved to the start or
- * end of a block it's in, the nearest first, where it's then whole blocks,
- * the same once made (#1168). `differing` starts it inside the first block
- * that's alike in both, after any text they start with alike, so `Meeting`
- * put in before a paragraph `Mine` is `eeting`, the paragraph's end, the
- * next one's start and `M`, put in after the `M` of `Mine`; undo maps a
- * step of the person's that put `Mine` in through that, and takes out
- * `Meeting` too. Else as it is.
+ * in, and does so across blocks: moved to the start or end of a block it's
+ * in, the nearest first, where it's then whole blocks, the same once made
+ * (#1168). `differing` starts it inside the first block that's alike in
+ * both, after any text they start with alike, so `Meeting` put in before a
+ * paragraph `Mine` is `eeting`, the paragraph's end, the next one's start
+ * and `M`, put in after the `M` of `Mine`; undo maps a step of the
+ * person's that put `Mine` in through that, and takes out `Meeting` too.
+ * Else as it is: blocks only taken out stay as `differing` finds them,
+ * which `within` puts in as one edit, not through `closed`.
  */
 function wholeBlocks(mine: Node, read: Node, range: [Range, Range]): [Range, Range] {
   const [[a, aEnd], [b, bEnd]] = range;
-  // Put in: `read`'s range at `mine`'s place; taken out: the other way round.
-  const putIn = a === aEnd;
-  if (!putIn && b !== bEnd) return range;
-  const [some, other] = putIn ? [read, mine] : [mine, read];
-  const [from, to, at] = putIn ? [b, bEnd, a] : [a, aEnd, b];
-  if (some.resolve(from).sameParent(some.resolve(to))) return range;
-  // Moved by `by`, whole blocks that make the same.
+  if (a !== aEnd || read.resolve(b).sameParent(read.resolve(bEnd))) return range;
+  // Put in at `a + by`, whole blocks that make the same.
   const fits = (by: number) => {
-    if (from + by < 0 || to + by > some.content.size) return false;
-    const slice = some.slice(from + by, to + by);
+    if (b + by < 0 || bEnd + by > read.content.size) return false;
+    const slice = read.slice(b + by, bEnd + by);
     if (slice.openStart > 0 || slice.openEnd > 0) return false;
-    const made = putIn
-      ? new Transform(mine).replace(at + by, at + by, slice)
-      : new Transform(mine).delete(from + by, to + by);
-    return made.doc.eq(read);
+    return new Transform(mine).replace(a + by, a + by, slice).doc.eq(read);
   };
-  const $at = other.resolve(at);
-  for (let depth = $at.depth; depth > 0; depth--)
-    for (const edge of [$at.before(depth), $at.after(depth)]) {
-      const by = edge - at;
-      if (!fits(by)) continue;
-      const [place, moved]: [Range, Range] = [
-        [edge, edge],
-        [from + by, to + by],
-      ];
-      return putIn ? [place, moved] : [moved, place];
+  const $a = mine.resolve(a);
+  for (let depth = $a.depth; depth > 0; depth--)
+    for (const edge of [$a.before(depth), $a.after(depth)]) {
+      const by = edge - a;
+      if (fits(by))
+        return [
+          [edge, edge],
+          [b + by, bEnd + by],
+        ];
     }
   return range;
 }
