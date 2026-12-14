@@ -37,10 +37,14 @@ export async function requirePrincipal(auth: Auth, c: Context<AppEnv>): Promise<
     headers: c.req.raw.headers,
     returnHeaders: true,
   });
+  // A session it can't find leaves the cookie be: it may be one this browser
+  // just replaced, as turning two-factor on does, and an answer that
+  // expired it could land after the new cookie and sign the person out
+  // (#1143).
+  if (!result) throw new ApiError('unauthenticated', 'Sign in first');
   // Reading the session may renew it; pass the renewed cookie on, or the
   // browser's copy would expire however active the person is.
   for (const cookie of headers.getSetCookie()) c.header('set-cookie', cookie, { append: true });
-  if (!result) throw new ApiError('unauthenticated', 'Sign in first');
   const { user, session } = result;
   if (user.suspendedAt) throw new ApiError('account-suspended', 'This account is suspended');
   if (!user.emailVerified) throw new ApiError('email-unverified', 'Confirm your email first');

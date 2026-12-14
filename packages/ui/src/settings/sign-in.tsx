@@ -18,6 +18,7 @@ import {
 } from '@/components/ui/dialog';
 import { api } from '../api';
 import { authClient } from '../auth/client';
+import { replacingSession } from '../auth/session-swap';
 import { useReauth } from '../auth/reauth';
 import { desktop } from '../desktop';
 import { errorMessage, unwrap } from '../errors';
@@ -74,11 +75,14 @@ function PasswordForm() {
     setMessage(null);
     try {
       unwrap(
-        await authClient.changePassword({
-          currentPassword: current,
-          newPassword: password,
-          revokeOtherSessions: true,
-        }),
+        // Signing the other devices out gives this one a new session too.
+        await replacingSession(() =>
+          authClient.changePassword({
+            currentPassword: current,
+            newPassword: password,
+            revokeOtherSessions: true,
+          }),
+        ),
       );
       form.reset();
       setMessage({ tone: 'notice', text: t('signIn.password.changed') });
@@ -190,7 +194,10 @@ function TwoFactorFlow({
   });
   const disable = run(async () => {
     await withReauth(async () =>
-      unwrap(await authClient.twoFactor.disable({ password: passwordValue() })),
+      // Turning it off gives this device a new session.
+      unwrap(
+        await replacingSession(() => authClient.twoFactor.disable({ password: passwordValue() })),
+      ),
     );
     password.reset();
     await refetch();
@@ -270,7 +277,10 @@ function ConfirmSetup({ setup, onDone }: { setup: Setup; onDone: () => Promise<v
   const submit = form.handleSubmit(async ({ code }) => {
     setError(null);
     try {
-      await withReauth(async () => unwrap(await authClient.twoFactor.verifyTotp({ code })));
+      // The first good code turns it on, which gives this device a new session.
+      await withReauth(async () =>
+        unwrap(await replacingSession(() => authClient.twoFactor.verifyTotp({ code }))),
+      );
       await onDone();
     } catch (caught) {
       setError(errorMessage(caught));
