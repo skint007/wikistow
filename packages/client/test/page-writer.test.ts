@@ -23,6 +23,7 @@ import {
   ShareId,
   SpaceId,
   sealAttachment,
+  type ClientContext,
   type pageOperations,
   type ServerWrites,
 } from '../src/index.ts';
@@ -1061,6 +1062,32 @@ describe('typing from a live session kept here', () => {
     ).rejects.toThrow('No room');
     kept.store.queue.write = write;
     expect(await queue.inDoubt(first!)).toBe(true);
+  });
+
+  it('keeps a change saved into while it is copied into a new page of its own (#1200)', async () => {
+    const { writer, queue } = await writerOn('offline');
+    const { page, basedOn, payload } = pageOnServer();
+    const live = liveOf({ payload });
+    const version = await writer
+      .draft(page, { seen: null })
+      .keep({ basedOn, region: null, payload, live, stopped: true });
+    // Another tab merges into it as the copy is made.
+    const make = queue.newPage.bind(queue);
+    queue.newPage = async (input) => {
+      const made = await make(input);
+      await queue.saveDraft({
+        page,
+        basedOn,
+        region: null,
+        payload: { ...payload, markdown: 'Merged' },
+        seen: version,
+        onTop: true,
+      });
+      return made;
+    };
+    const ctx = { installationId: newId(InstallationId) } as unknown as ClientContext;
+    await queue.saveAsNewPage(ctx, page.pageId, page.spaceId);
+    expect(await queue.entry(page.pageId)).toMatchObject({ payload: { markdown: 'Merged' } });
   });
 
   it('keeps a live change’s conflict through Try again, for Merge… alone to settle (#1200)', async () => {

@@ -2159,7 +2159,8 @@ export class OfflineQueue {
    * new page at the top of `spaceId`, the person's home space, with its
    * title, text and the files this device has, sealed again for the new
    * page. Files it doesn't have are left out, and the banner or icon they
-   * showed with them. The change for the page that's gone goes.
+   * showed with them. The change for the page that's gone goes, unless it
+   * was saved into while it was copied.
    */
   async saveAsNewPage(ctx: ClientContext, id: PageId, spaceId: SpaceId): Promise<PageId> {
     const entry = await this.#page(id);
@@ -2189,8 +2190,12 @@ export class OfflineQueue {
     await this.newPage({ spaceId, parentId: null, payload, pageId });
     // Made: the change for the page that's gone goes, if it can be read
     // now, else stays, as one that couldn't be read did before (#1069).
-    await this.discard(entry).catch((error: unknown) => {
-      if (!(error instanceof QueueReadFailed)) throw error;
+    // Only as it was copied: one saved into meanwhile, as by a merge or a
+    // keep in another tab, holds what the new page lacks, and stays.
+    await this.discard(entry, { version: entry.version }).catch((error: unknown) => {
+      if (error instanceof QueueReadFailed) return;
+      if (error instanceof ApiError && error.code === 'stale-head') return;
+      throw error;
     });
     return pageId;
   }
