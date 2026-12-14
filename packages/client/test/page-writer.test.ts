@@ -1086,8 +1086,16 @@ describe('typing from a live session kept here', () => {
       return made;
     };
     const ctx = { installationId: newId(InstallationId) } as unknown as ClientContext;
-    await queue.saveAsNewPage(ctx, page.pageId, page.spaceId);
+    await queue.saveAsNewPage(ctx, page.pageId, page.spaceId, { version });
     expect(await queue.entry(page.pageId)).toMatchObject({ payload: { markdown: 'Merged' } });
+    // Merged before it was chosen, it isn't copied away as the one shown.
+    queue.newPage = make;
+    const before = (await queue.entries()).length;
+    await expect(
+      queue.saveAsNewPage(ctx, page.pageId, page.spaceId, { version }),
+    ).rejects.toMatchObject({ code: 'stale-head' });
+    expect(await queue.entry(page.pageId)).toMatchObject({ payload: { markdown: 'Merged' } });
+    expect(await queue.entries()).toHaveLength(before);
   });
 
   it('keeps a live change’s conflict through Try again, for Merge… alone to settle (#1200)', async () => {

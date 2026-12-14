@@ -372,7 +372,8 @@ function SaveAsNewDialog({
     const queue = queueChoices(ctx);
     if (!queue) return;
     await run(async () => {
-      const pageId = await queue.saveAsNewPage(ctx, entry.id, homeId);
+      // Only the change as shown: one merged into in another tab since isn't copied away.
+      const pageId = await queue.saveAsNewPage(ctx, entry.id, homeId, { version: entry.version });
       onClose();
       await navigate({
         to: '/s/$spaceId/p/$pageId',

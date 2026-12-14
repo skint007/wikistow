@@ -2160,11 +2160,21 @@ export class OfflineQueue {
    * title, text and the files this device has, sealed again for the new
    * page. Files it doesn't have are left out, and the banner or icon they
    * showed with them. The change for the page that's gone goes, unless it
-   * was saved into while it was copied.
+   * was saved into while it was copied. With `version`, only the change as
+   * the person saw it: one saved into since, as by a merge in another tab,
+   * is refused (`stale-head`), and nothing is copied.
    */
-  async saveAsNewPage(ctx: ClientContext, id: PageId, spaceId: SpaceId): Promise<PageId> {
+  async saveAsNewPage(
+    ctx: ClientContext,
+    id: PageId,
+    spaceId: SpaceId,
+    { version }: { version?: number } = {},
+  ): Promise<PageId> {
     const entry = await this.#page(id);
     if (!entry) throw new ApiError(404, 'not-found', 'That change was already sent or discarded');
+    if (version !== undefined && entry.version !== version) {
+      throw new ApiError(409, 'stale-head', 'The change was saved into on this device meanwhile');
+    }
     const { here } = await this.filesHere(ctx, entry);
     const pageId = newId(PageId);
     const source = attachmentTarget(ctx, { spaceId: entry.spaceId, pageId: entry.id }, 'draft');
