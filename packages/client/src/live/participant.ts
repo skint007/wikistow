@@ -3202,6 +3202,13 @@ export class LiveParticipant {
       this.#staleSince = null;
       return;
     }
+    // A head from outside moving on, as to another's saved fold of it: the
+    // gone join's draft beneath it is filed now if its rules say so, as the
+    // folder filed it, so the last head this app saw moves back alike (#1098).
+    const left = this.#head ? this.#outsiderDrafts.get(this.#head) : undefined;
+    if (left && this.#outsiders.has(left.revisionId) && sameKeys(left, this.#opened)) {
+      this.#fileBeneath(left);
+    }
     // A draft the head descends from: a line sent before the head moved, as
     // after this app's own save. Named for 30 s, it is a rollback.
     if (head && this.#ancestors.has(head)) {
@@ -3326,12 +3333,12 @@ export class LiveParticipant {
       }
       // The drafts beneath it, down to the one a fold merges from, opened
       // once here: every app looks at them as they are, without a read
-      // between its checks (`#fileBeneath`, #1098). The fold's wait counts
-      // from now, before those reads.
+      // between its checks (`#fileBeneath`, #1098). Not waited for, so a
+      // later head is learnt meanwhile; the fold's wait counts from now.
       if (this.#head === head && this.#outsiderSince?.head !== head) {
         this.#outsiderSince = { head, at: Date.now() };
       }
-      await this.#foldBase(draft);
+      void this.#foldBase(draft).catch(() => {});
       return;
     }
     if (!signer) {
@@ -3925,7 +3932,7 @@ export class LiveParticipant {
         at = opened.basedOn;
         continue;
       }
-      if (!this.#mayFileBeneath(base, state, { folded, holder })) return filed;
+      if (!this.#mayFileBeneath(base, state, holder)) return filed;
       const gone = this.#goneFrom(base, state, { folded });
       if (!gone || !base.opened) return filed;
       this.#asOutsider(base, base.opened, gone);
@@ -3943,21 +3950,10 @@ export class LiveParticipant {
    * join made (a draft lacking only deletions may hold a present writer's,
    * still on its way, which a fold would make again beside it), and nothing
    * may yet lower its claim: its own fold placed or noticed and not counted
-   * yet, or a grant of it its holder may still place (#1098). Outside
-   * counting, only once the 30 s rule has passed for it, the stream open
-   * and caught up all that while: every line carries the head as it is
-   * now, so a grant of it given before the head moved on may still be on
-   * its way behind the line that told of the head.
+   * yet, or a grant of it its holder may still place (#1098).
    */
-  #mayFileBeneath(
-    base: SessionDraft,
-    state: LiveState,
-    { folded, holder }: { folded: boolean; holder?: string | undefined },
-  ): boolean {
+  #mayFileBeneath(base: SessionDraft, state: LiveState, holder?: string): boolean {
     if (!base.opened || base.foldedBy || holdsState(state, base.state)) return false;
-    if (!folded && (!this.#connected || !this.#caughtUp || Date.now() <= this.#heldOpen(base))) {
-      return false;
-    }
     const lacks = [...base.state.vector].some(
       ([client, clock]) => (state.vector.get(client) ?? 0) < clock,
     );
@@ -4181,9 +4177,24 @@ export class LiveParticipant {
       if (backlog || noticeDue || this.#countingNow(last.revisionId)) return this.#armFold();
       return this.#stop('the server served an older version of this page', head, false);
     }
-    // A draft filed beneath it whose grant was told of only since (#1098):
-    // its holder may place it, so nothing is folded past it meanwhile.
-    const pastLive = () => this.#filedUnder(draft).some((revision) => this.#grantLive(revision));
+    // Drafts filed beneath it, which this fold merges past (#1098). Every
+    // stream line names the head as it is now, so a grant or a fold of one,
+    // told of before the head moved on, may still be on its way behind: 30 s
+    // from learning of the head first, as for any line on its way. The
+    // server gives no grant of the head while another join may place one
+    // of those; one placed meanwhile counts it as the session's again.
+    const past = this.#filedUnder(draft);
+    const pastLive = () =>
+      past.some(
+        (revision) =>
+          !this.#outsiders.has(revision) ||
+          this.#placedAt.has(revision) ||
+          this.#grantLive(revision),
+      );
+    if (past.length > 0) {
+      const since = this.#outsiderSince;
+      if (since?.head !== head || Date.now() - since.at < HOLD_MS) return this.#armFold();
+    }
     if (pastLive()) {
       const since = this.#outsiderSince;
       if (since?.head === head && Date.now() - since.at < HOLD_MS + FADE_CAP_MS) {
@@ -4366,10 +4377,16 @@ export class LiveParticipant {
       void this.#transport.leave(further).catch(() => {});
       return;
     }
+    // One it merged past was folded, or its grant told of, meanwhile: never placed beside it.
+    if (pastLive()) {
+      void this.#transport.leave(further).catch(() => {});
+      if (!saved) return this.#armFold();
+      return this.#stop('a change made outside the live session couldn’t be sent', null, true);
+    }
     this.#placing = true;
     try {
       this.#folded.add(head);
-      for (const revision of this.#filedUnder(draft)) this.#foldedPast.add(revision);
+      for (const revision of past) this.#foldedPast.add(revision);
       if (folded.parts.length > 0) {
         this.#notes.set(head, {
           revision: head,

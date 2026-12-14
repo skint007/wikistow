@@ -1766,6 +1766,64 @@ async function placedBy(
 }
 
 /**
+ * A fold grant of a draft `head` descends from, by `basedOn`, that a join
+ * other than `asker` holds and may still place: unplaced and not lapsed
+ * (section 5.10, **Saving**). A grant given while its draft was head stays
+ * so once the head moves on before its 30 s. Its holder's own fold of the
+ * head comes after its fold of that draft, placed or given up, so its own
+ * hold nothing back.
+ */
+async function heldBeneath(
+  tx: Database,
+  session: SessionRow,
+  head: string,
+  asker: JoinRow,
+  { joins, now }: { joins: JoinRow[]; now: Date },
+): Promise<GrantRow | undefined> {
+  const held = (
+    await tx
+      .select()
+      .from(liveGrants)
+      .where(
+        and(
+          eq(liveGrants.sessionId, session.id),
+          eq(liveGrants.catchUp, false),
+          isNull(liveGrants.position),
+          isNull(liveGrants.lapsedAt),
+        ),
+      )
+  ).filter(
+    (grant) =>
+      grant.subject !== head &&
+      (grant.identityId !== asker.identityId || grant.joinId !== asker.joinId),
+  );
+  if (held.length === 0) return undefined;
+  const rows = await tx.execute<{ id: string }>(sql`
+    with recursive chain(id, based_on, depth) as (
+      select id, based_on, 0 from ${revisions}
+      where id = ${head} and page_id = ${session.pageId}
+      union all
+      select r.id, r.based_on, chain.depth + 1 from ${revisions} r
+      join chain on r.id = chain.based_on
+      where r.page_id = ${session.pageId} and chain.depth < 256
+    )
+    select based_on as id from chain where based_on is not null`);
+  const beneath = new Set([...rows].map((row) => row.id));
+  const candidates = held.filter((grant) => beneath.has(grant.subject));
+  if (candidates.length === 0) return undefined;
+  const at = {
+    present: presentSet(joins, now),
+    now,
+    moved: await headMoves(
+      tx,
+      session.pageId,
+      candidates.map((grant) => grant.subject),
+    ),
+  };
+  return candidates.find((grant) => !lapsed(grant, at));
+}
+
+/**
  * The fold grant a request names: asked for by a main join, placed by a
  * further join of its holder with the request's one `update`, and for a
  * catch-up given to the catch-up join and placed by its `saved`, after
@@ -1834,6 +1892,12 @@ async function foldFor(
         publishedHead: heads.publishedHead,
       });
     }
+    // Not while another join may still place a grant of a draft the head is
+    // saved on (#1098): a fold of the head merged past that draft, and that
+    // draft's own fold, would both put its changes in. That grant comes
+    // back instead, so the asker knows of it and waits.
+    const beneath = await heldBeneath(tx, session, fold, join, { joins, now });
+    if (beneath) return servedGrant(beneath, false);
     const taken = await takeGrant(tx, session, fold, join, { joins, now });
     const grant = servedGrant(taken.grant, taken.lapsed);
     if (taken.changed) relay.grants.push(grant);

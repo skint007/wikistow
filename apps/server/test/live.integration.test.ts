@@ -1648,6 +1648,54 @@ describe('fold grants', () => {
     expect(ended.grant).toMatchObject({ position: placed.positions[0] });
   });
 
+  it('gives no grant for a head saved on a draft whose grant another join may still place (#1098)', async () => {
+    const { owner, editor, lib } = await sharedLibrary(t);
+    const session = await startSession(editor, lib.page);
+    const saver = typist(editor, session, session.joinId);
+    saver.started();
+    await stream(editor, session, saver.joinId, 1);
+    const other = typist(owner, session);
+    await stream(owner, session, other.joinId, 1);
+    await pages.editDraft(owner.ctx, lib.page, { markdown: 'first from outside' });
+    const below = await headOf(owner, lib.page);
+    await saver.send([], { fold: below });
+    // Another save from outside on it, before the saver's fold goes in.
+    await pages.editDraft(owner.ctx, lib.page, { markdown: 'second from outside' });
+    const head = await headOf(owner, lib.page);
+    // Another join asking for the head's is told of the grant beneath instead.
+    expect((await other.send([], { fold: head })).grant).toMatchObject({
+      subject: below,
+      holder: { joinId: saver.joinId },
+      position: null,
+      lapsed: false,
+    });
+    // Once that grant is placed, the head's is given.
+    const copy = typist(editor, session);
+    await copy.send([copy.message('update')], { parent: saver.joinId, fold: below });
+    expect((await other.send([], { fold: head })).grant).toMatchObject({
+      subject: head,
+      holder: { joinId: other.joinId },
+    });
+  });
+
+  it('gives the holder of a grant beneath the head the head’s grant (#1098)', async () => {
+    const { owner, editor, lib } = await sharedLibrary(t);
+    const session = await startSession(editor, lib.page);
+    const saver = typist(editor, session, session.joinId);
+    saver.started();
+    await stream(editor, session, saver.joinId, 1);
+    await pages.editDraft(owner.ctx, lib.page, { markdown: 'first from outside' });
+    const below = await headOf(owner, lib.page);
+    await saver.send([], { fold: below });
+    await pages.editDraft(owner.ctx, lib.page, { markdown: 'second from outside' });
+    const head = await headOf(owner, lib.page);
+    expect((await saver.send([], { fold: head })).grant).toMatchObject({
+      subject: head,
+      holder: { joinId: saver.joinId },
+      position: null,
+    });
+  });
+
   it('gives a lapsed grant back to its holder 30 s on, when nobody else asked', async () => {
     const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);
