@@ -404,6 +404,11 @@ export async function createPage(
     if (!access) throw new ContentError('not-found');
     if (!canWrite(access)) throw new ContentError('forbidden');
     const share = await lockShare(tx, access.share);
+    // A retry after a lost response is answered as before, whatever changed
+    // since, as `saveDraft` answers one: a refusal checked after this says
+    // it never landed (#1084). A taken ID is refused.
+    if (await replayed(tx, input.revision, { pageId: input.pageId, audience: 'draft' }))
+      return { revisionId: input.revision.record.revisionId };
     const parent =
       input.parentId === null
         ? (
@@ -440,9 +445,6 @@ export async function createPage(
       share,
       heads: null,
     });
-    // A retry after a lost response is answered as before; a taken ID is refused.
-    if (await replayed(tx, input.revision, { pageId: input.pageId, audience: 'draft' }))
-      return { revisionId: input.revision.record.revisionId };
     await requireCapacity(tx, writer, 'page', input.maxPages ?? DEFAULT_CONTENT_LIMITS.pages);
     const created = await tx
       .insert(nodes)
