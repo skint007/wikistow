@@ -159,7 +159,9 @@ describe('offline in a live session', () => {
       const again = await join(editor, page, net);
       await expect.poll(() => body(again)).toBe('Owner.\n\ndraft words sent');
       // Into the session: of its own, exactly what the session served.
-      const base = putBack.inSession(again.placedThrough(theirs.ownJoin));
+      const placed = again.placedThrough(theirs.ownJoin);
+      if (placed === null) throw new Error('a snapshot covers the join');
+      const base = putBack.inSession(placed);
       expect(base?.markdown).toBe('draft words sent');
       if (!base || !putBack.ours) throw new Error('no base');
       const merge = pageMerge.mergePayloads(base, putBack.ours, again.currentPayload());
