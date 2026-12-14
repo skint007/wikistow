@@ -1550,6 +1550,60 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe(`Review [API](https://a.test/)s and ${LINK} docs.\n`);
       });
 
+      it.each([
+        ['a copy of it', 'Review API and API docs.\n', `Review ${LINK}API and API docs.\n`],
+        [
+          'a copy of it and more',
+          'Review API v2 and API docs.\n',
+          `Review ${LINK}API v2 and API docs.\n`,
+        ],
+        [
+          'a copy of the link and more',
+          'Review [API](https://a.test/)[v2](https://b.test/) and [API](https://a.test/) docs.\n',
+          `Review ${LINK}[API](https://a.test/)[v2](https://b.test/) and [API](https://a.test/) docs.\n`,
+        ],
+      ])(
+        'puts the files at the start of a selection another put %s beside (#1164)',
+        async (_what, text, now) => {
+          const link = text.includes('](');
+          const m = await mount(
+            link ? 'Review [API](https://a.test/) docs.\n' : 'Review API docs.\n',
+          );
+          m.dom.focus();
+          select(m, 'API');
+          paste(m, {}, [bed()]);
+          await act(async () => {
+            expect(await m.handle.take?.(text)).toBe(true);
+          });
+          // Which `API` was the person's can't be told: a cursor, both copies left.
+          expect(viewOf(m.dom).state.selection.empty).toBe(true);
+          act(() => void m.uploads[0]?.place(LINK));
+          expect(m.handle.read()).toBe(now);
+        },
+      );
+
+      it('keeps a selection whose copies another changed none of, though one was already there (#1164)', async () => {
+        const m = await mount('API and API docs.\n');
+        m.dom.focus();
+        select(m, 'API');
+        await act(async () => {
+          expect(await m.handle.take?.('API and API documents.\n')).toBe(true);
+        });
+        await type('SDK');
+        expect(m.handle.read()).toBe('SDK and API documents.\n');
+      });
+
+      it('keeps a selection another put a different word after (#1164)', async () => {
+        const m = await mount('Review API docs.\n');
+        m.dom.focus();
+        select(m, 'API');
+        await act(async () => {
+          expect(await m.handle.take?.('Review API v2 and REST docs.\n')).toBe(true);
+        });
+        await type('SDK');
+        expect(m.handle.read()).toBe('Review SDK v2 and REST docs.\n');
+      });
+
       it('puts the files and the cursor in one place once another replaced the selection and before it (#1056)', async () => {
         const m = await mount('Please send the Plan by Monday.\n');
         m.dom.focus();
@@ -1783,6 +1837,104 @@ describe('the visual surface', () => {
           await type('x');
           expect(m.handle.read()).toBe(`---\n\n${LINK}xAfter\n`);
         });
+
+        it.each([
+          ['a cursor', false],
+          ['a selection', true],
+        ])(
+          'puts long text pasted at %s before the rule, once another took out the last text, not over the rule (#1181)',
+          async (_what, selected) => {
+            const { m } = await noText();
+            if (selected) select(m, 'Mine');
+            const long = 'x'.repeat(1_100);
+            paste(m, { 'text/plain': long });
+            await take(m, '---\n');
+            await expect.poll(() => m.handle.read()).toBe(`${long}\n\n---\n`);
+          },
+        );
+
+        it.each([
+          ['a cursor', false],
+          ['a selection', true],
+        ])(
+          'puts long text pasted at %s where it was, once undo took out the last text, not over the rule (#1181)',
+          async (_what, selected) => {
+            const { m, view } = await noText();
+            await take(m, '---\n');
+            await type('Mine');
+            expect(m.handle.read()).toBe('Mine\n\n---\n');
+            if (selected) select(m, 'Mine');
+            const long = 'x'.repeat(1_100);
+            paste(m, { 'text/plain': long });
+            act(() => void undo(view.state, view.dispatch));
+            await expect.poll(() => m.handle.read()).toBe(`${long}\n\n---\n`);
+          },
+        );
+
+        it('puts long text pasted between blocks where the cursor goes, as text comes back and changes (#1181)', async () => {
+          const { m, view } = await noText();
+          await take(m, '---\n');
+          const long = 'x'.repeat(1_100);
+          paste(m, { 'text/plain': long });
+          await take(m, '---\n\nAfter\n');
+          await take(m, '---\n\nBefore\n\nAfter\n');
+          expect(view.state.selection.$from.parent.textContent).toBe('After');
+          await expect.poll(() => m.handle.read()).toBe(`---\n\nBefore\n\n${long}After\n`);
+        });
+
+        it('gives back a place on undo, not the rule, once another left the page no text (#1176)', async () => {
+          const { m, view } = await noText();
+          await type('x');
+          await take(m, '---\n');
+          act(() => void undo(view.state, view.dispatch));
+          expect(view.state.selection).not.toBeInstanceOf(NodeSelection);
+          await type('y');
+          expect(m.handle.read()).toBe('y\n\n---\n');
+        });
+
+        it('still selects a rule undo puts back, with no text on the page (#1176)', async () => {
+          const m = await mount('Mine\n\n---\n\n---\n');
+          m.dom.focus();
+          const view = viewOf(m.dom);
+          await take(m, '---\n\n---\n');
+          act(() =>
+            view.dispatch(view.state.tr.setSelection(NodeSelection.create(view.state.doc, 0))),
+          );
+          act(() => view.dispatch(view.state.tr.deleteSelection()));
+          expect(m.handle.read()).toBe('---\n');
+          act(() => void undo(view.state, view.dispatch));
+          expect(m.handle.read()).toBe('---\n\n---\n');
+          expect(view.state.selection).toBeInstanceOf(NodeSelection);
+          expect(view.state.selection.from).toBe(0);
+        });
+
+        it.each([
+          ['between blocks', 'Mine\n\n---\n', '---\n', ''],
+          ['after a code block', '```\ncode\n```\n', null, '```\ncode\n```\n\n'],
+        ])(
+          'keeps a paragraph another put before files that went in %s, when the upload is undone (#1168)',
+          async (_where, page, emptied, before) => {
+            const m = await mount(page);
+            m.dom.focus();
+            const view = viewOf(m.dom);
+            if (emptied) {
+              const end = at(m, 'Mine') + 4;
+              act(() =>
+                view.dispatch(
+                  view.state.tr.setSelection(TextSelection.create(view.state.doc, end)),
+                ),
+              );
+              await take(m, emptied);
+            } else await typeAtEnd(m, '');
+            paste(m, {}, [bed()]);
+            act(() => void m.uploads[0]?.place(LINK));
+            const rest = emptied ? '\n\n---\n' : '\n';
+            expect(m.handle.read()).toBe(`${before}${LINK}${rest}`);
+            await take(m, `${before}After\n\n${LINK}${rest}`);
+            act(() => void undo(view.state, view.dispatch));
+            expect(m.handle.read()).toBe(`${before}After${rest}`);
+          },
+        );
 
         it('puts long text pasted over a selection across a rule where it was, not over theirs', async () => {
           const m = await mount('Before\n\nFirst\n\n---\n\nPlan\n');

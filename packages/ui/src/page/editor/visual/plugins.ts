@@ -3,7 +3,7 @@ import { parserCtx, schemaCtx, serializerCtx } from '@milkdown/kit/core';
 import type { Ctx } from '@milkdown/kit/ctx';
 import { newlineInCode } from '@milkdown/kit/prose/commands';
 import { GapCursor, gapCursor } from '@milkdown/kit/prose/gapcursor';
-import { closeHistory } from '@milkdown/kit/prose/history';
+import { closeHistory, isHistoryTransaction } from '@milkdown/kit/prose/history';
 import { keymap } from '@milkdown/kit/prose/keymap';
 import {
   DOMSerializer,
@@ -17,6 +17,7 @@ import {
   type Schema,
 } from '@milkdown/kit/prose/model';
 import {
+  AllSelection,
   type EditorState,
   NodeSelection,
   Plugin,
@@ -407,6 +408,11 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
   // the person's are one word, of which which part is whose can't be told.
   const joined = (touched: boolean, at: number) => touched && !wordEndIn(doc.resolve(at));
   if (from < to && (joined(atStart, from) || joined(atEnd, to))) to = from;
+  // Kept whole in a textblock another put more copies of it in: which is
+  // the person's can't be told for certain, as `API and ` put in after
+  // `Review ` when a selected `API` became `API and API` (#1164).
+  if (!wanted && from < to && copiedIn(selection, tr.docs[step] ?? tr.doc, doc, from, to, known))
+    to = from;
   // And found once after, in the textblock it's in now, just where it is.
   if (wanted && from < to) {
     const $now = doc.resolve(from);
@@ -434,6 +440,38 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
   if (!(kept instanceof TextSelection) || kept.empty || kept.from < from || kept.to > to)
     return null;
   return kept;
+}
+
+/**
+ * Whether `selection`, in one textblock of `before`, kept whole from `from`
+ * to `to` in one of `after`, has more copies there than before, each
+ * counted at word ends where its own ends are (`copyCounts`): text another
+ * put in held one.
+ */
+function copiedIn(
+  selection: Selection,
+  before: Node,
+  after: Node,
+  from: number,
+  to: number,
+  known: Map<string, number>,
+): boolean {
+  const [was, $now] = [before.resolve(selection.from), after.resolve(from)];
+  const [old, block] = [was.parent, $now.parent];
+  if (old === block || !old.isTextblock || !block.isTextblock) return false;
+  if (was.end() < selection.to || $now.end() < to) return false;
+  const [at, end] = [selection.from - was.start(), wordEnds(old)];
+  const mine = unitsIn(old, at, selection.to - was.start(), known);
+  const kept = unitsIn(block, from - $now.start(), to - $now.start(), known);
+  if (kept.length !== mine.length || kept.some((unit, i) => unit !== mine[i])) return false;
+  const ends = [end(at), end(selection.to - was.start())] as const;
+  const had = copiesIn(
+    unitsIn(old, 0, old.content.size, known),
+    mine,
+    copyCounts(end, mine.length, ends),
+  );
+  const now = unitsIn(block, 0, block.content.size, known);
+  return copiesIn(now, mine, copyCounts(wordEnds(block), mine.length, ends), had + 1) > had;
 }
 
 /**
@@ -514,29 +552,45 @@ function unitsIn(block: Node, from: number, to: number, known: Map<string, numbe
 
 /**
  * Where `wanted` is found in `units`, if just once, counting only where
- * `counts` says; else -1 (Knuth–Morris–Pratt, so each unit is looked at a
- * few times at most).
+ * `counts` says; else -1.
  */
 export function onlyAt(
   units: readonly number[],
   wanted: readonly number[],
   counts: (at: number) => boolean = () => true,
 ): number {
-  if (wanted.length === 0) return -1;
+  let found = -1;
+  const copies = copiesIn(units, wanted, counts, 2, (at) => (found = at));
+  return copies === 1 ? found : -1;
+}
+
+/**
+ * How many times `wanted` is found in `units`, counting only where `counts`
+ * says, up to `most`, each given to `each` (Knuth–Morris–Pratt, so each
+ * unit is looked at a few times at most).
+ */
+function copiesIn(
+  units: readonly number[],
+  wanted: readonly number[],
+  counts: (at: number) => boolean,
+  most = Infinity,
+  each: (at: number) => void = () => {},
+): number {
+  if (wanted.length === 0) return 0;
   const back = new Int32Array(wanted.length);
   for (let k = 1, length = 0; k < wanted.length;) {
     if (wanted[k] === wanted[length]) back[k++] = ++length;
     else if (length > 0) length = back[length - 1] ?? 0;
     else back[k++] = 0;
   }
-  let found = -1;
-  for (let k = 0, length = 0; k < units.length;) {
+  let found = 0;
+  for (let k = 0, length = 0; k < units.length && found < most;) {
     if (units[k] === wanted[length]) {
       [k, length] = [k + 1, length + 1];
       if (length < wanted.length) continue;
       if (counts(k - length)) {
-        if (found >= 0) return -1;
-        found = k - length;
+        found++;
+        each(k - length);
       }
       length = back[length - 1] ?? 0;
     } else if (length > 0) length = back[length - 1] ?? 0;
@@ -550,11 +604,27 @@ const mapSelection = (selection: Selection, tr: Transaction) =>
   tr.getMeta(EXTERNAL) ? mapFromOutside(selection, tr) : selection.map(tr.doc, tr.mapping);
 
 /**
- * A selection text pasted is being checked for (`checkedPaste`): as made
- * (`bookmark`), and while it's one of text, as the person's maps (`text`),
- * which keeps it to the text it covered, the bookmark made again from it.
+ * A selection text pasted is being checked for (`checkedPaste`): a place
+ * (`place`), a cursor in text or between blocks, mapped through each
+ * change as the person's cursor is (`mapPlace`), so the two stay together;
+ * else as made (`bookmark`), and while it's one of text, as the person's
+ * maps (`text`), which keeps it to the text it covered, the bookmark made
+ * again from it.
  */
-type Pending = { bookmark: SelectionBookmark; text?: Selection | undefined };
+type Pending =
+  | { place: Selection; bookmark?: undefined; text?: undefined }
+  | { place?: undefined; bookmark: SelectionBookmark; text?: Selection | undefined };
+
+/**
+ * A place, `at`, through `tr`, any change: as a cursor maps, after what's
+ * put in there (`placesThrough`), then at once in the nearest text, or with
+ * none on the page, between blocks (`placeAt`), as `keptText` keeps the
+ * person's from outside. Never a bookmark resolved later, which with no text
+ * on the page is a block selected, as a rule, and the paste would replace
+ * it, or which, once text came back and changed, finds other text than the
+ * person's cursor went into (#1181).
+ */
+const mapPlace = (at: number, tr: Transaction) => placeAt(tr.doc, placesThrough(tr).map(at, 1));
 
 /** Whether `selection` is a place, a cursor in text or one between blocks with no text left (`keptText`). */
 const isPlace = (selection: Selection) =>
@@ -565,14 +635,21 @@ const keepable = (selection: Selection) =>
   (selection instanceof TextSelection && !selection.empty) ||
   (selection instanceof NodeSelection && selection.node.isInline);
 
-function mapPending({ bookmark, text }: Pending, tr: Transaction): Pending {
+function mapPending({ place, bookmark, text }: Pending, tr: Transaction): Pending {
+  if (place) return { place: mapPlace(place.head, tr) };
   const outside = !!tr.getMeta(EXTERNAL);
   const kept = text && (outside ? keptText(text, tr) : text.map(tr.doc, tr.mapping));
-  // Kept, or a cursor where it was; else as the bookmark maps.
-  if (kept && (outside || keepable(kept)))
-    return { bookmark: kept.getBookmark(), text: keepable(kept) ? kept : undefined };
+  // Kept, or from outside, a place where it was; else as the bookmark maps.
+  if (kept && keepable(kept)) return { bookmark: kept.getBookmark(), text: kept };
+  if (kept && (outside || kept instanceof TextSelection)) return { place: kept };
+  // Its text gone, as by undo, and none left on the page: where it was.
+  if (text && textNear(tr.doc, 0) === null) return { place: mapPlace(text.head, tr) };
   return { bookmark: bookmark.map(placesThrough(tr)) };
 }
+
+/** A selection to put what's pasted in place of, made again from `pending`. */
+const pendingIn = (doc: Node, { place, bookmark, text }: Pending) =>
+  place ?? text ?? bookmark.resolve(doc);
 
 function mapHeld(held: Held, tr: Transaction): Held {
   let { ranges, touched } = held;
@@ -825,10 +902,9 @@ export const pasting = (
     // else as `html` would be, or as its text.
     const checkedPaste = (view: EditorView, text: string, html: string, whole = false) => {
       const { selection } = view.state;
-      const pending: Pending = {
-        bookmark: selection.getBookmark(),
-        text: keepable(selection) ? selection : undefined,
-      };
+      const pending: Pending = isPlace(selection)
+        ? { place: selection }
+        : { bookmark: selection.getBookmark(), text: keepable(selection) ? selection : undefined };
       const held = new WeakMap([[view.state.doc, pending]]);
       selections.add(held);
       void keptChecked(text).then((kept) => {
@@ -836,7 +912,7 @@ export const pasting = (
         const { doc, tr } = view.state;
         const pending = held.get(doc);
         if (destroyed || !view.dom.isConnected || !pending) return;
-        view.dispatch(tr.setSelection(pending.text ?? pending.bookmark.resolve(doc)));
+        view.dispatch(tr.setSelection(pendingIn(doc, pending)));
         const pasted = markdownPaste(view, text, kept, undefined, whole);
         if (pasted) view.dispatch(pasted.scrollIntoView());
         else if (html) view.pasteHTML(html);
@@ -1648,6 +1724,11 @@ const changedRange = (trs: readonly Transaction[], marks = false) =>
  * editor makes one only for a cursor whose text another took out, with no
  * text left on the page (`keptText`, #1116). Not the plugin's keys and
  * clicks, which would move the person onto one anywhere beside a rule.
+ * And undo or redo, with no text left on the page, gives back such a
+ * place, not a block it didn't put back itself, as a rule (#1176): the
+ * cursor it kept from before another took out the text is in no text
+ * now, and ProseMirror then selects the nearest block (`Selection.near`),
+ * which the next keystroke would replace.
  */
 export const gapShown = $prose(() => {
   const { props } = gapCursor();
@@ -1655,6 +1736,17 @@ export const gapShown = $prose(() => {
     props: {
       ...(props.decorations && { decorations: props.decorations }),
       ...(props.handleDOMEvents && { handleDOMEvents: props.handleDOMEvents }),
+    },
+    appendTransaction(trs, _old, state) {
+      const { selection, doc } = state;
+      const block =
+        (selection instanceof NodeSelection && !selection.node.isInline) ||
+        selection instanceof AllSelection;
+      if (!block || !trs.some(isHistoryTransaction) || textNear(doc, 0) !== null) return null;
+      // A node selected that it put back, as a rule deleted, is the person's.
+      const { from, to } = selection;
+      if (changedRanges(trs).some((range) => range.from <= from && to <= range.to)) return null;
+      return state.tr.setSelection(placeAt(doc, from));
     },
   });
 });

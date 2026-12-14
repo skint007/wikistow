@@ -136,6 +136,50 @@ function differing(mine: Node, read: Node): [Range, Range] | null {
   ];
 }
 
+/**
+ * `range`, where `mine` and `read` differ (`differing`), if it only puts
+ * in or only takes out, and does so across blocks: moved out past the
+ * edges of the blocks it starts or ends in, where it's then whole blocks,
+ * the same once made (#1168). `differing` starts it inside the first block
+ * that's alike in both, so `After` put in before a paragraph is `After`,
+ * the paragraph's end and the next one's start, put in inside it; undo
+ * maps a step of the person's that put the paragraph in through that, and
+ * takes out `After` too. Else as it is.
+ */
+function wholeBlocks(mine: Node, read: Node, range: [Range, Range]): [Range, Range] {
+  const [[a, aEnd], [b, bEnd]] = range;
+  // Put in: `read`'s range at `mine`'s place; taken out: the other way round.
+  const putIn = a === aEnd;
+  if (!putIn && b !== bEnd) return range;
+  const [some, other] = putIn ? [read, mine] : [mine, read];
+  const [from, to, at] = putIn ? [b, bEnd, a] : [a, aEnd, b];
+  if (some.resolve(from).sameParent(some.resolve(to))) return range;
+  // Moved by `by`, whole blocks that make the same.
+  const fits = (by: number) => {
+    const slice = some.slice(from + by, to + by);
+    if (slice.openStart > 0 || slice.openEnd > 0) return false;
+    const made = putIn
+      ? new Transform(mine).replace(at + by, at + by, slice)
+      : new Transform(mine).delete(from + by, to + by);
+    return made.doc.eq(read);
+  };
+  // Out past each block's edge it's at, back, then forward.
+  for (const way of [-1, 1]) {
+    for (let by = way; ; by += way) {
+      const $at = other.resolve(at + by - way);
+      const edge = way < 0 ? $at.parentOffset === 0 : $at.parentOffset === $at.parent.content.size;
+      if ($at.depth === 0 || !edge) break;
+      if (!fits(by)) continue;
+      const [place, moved]: [Range, Range] = [
+        [at + by, at + by],
+        [from + by, to + by],
+      ];
+      return putIn ? [place, moved] : [moved, place];
+    }
+  }
+  return range;
+}
+
 // The edits, each of whole nodes or of a textblock's inline content, that
 // make `mine`'s content, from `at`, `read`'s, from `from`: `doc` and `next`
 // are `mine` and `read` with their links' ids. Children the same at either
@@ -410,8 +454,9 @@ function withLinkRuns(doc: Node, next: Node, edits: readonly Edit[]): readonly E
 function within(doc: Node, next: Node, held: readonly number[]): Edit[] {
   const mine = unnumbered(doc);
   const read = unnumbered(next);
-  const range = differing(mine, read);
-  if (!range) return [];
+  const found = differing(mine, read);
+  if (!found) return [];
+  const range = wholeBlocks(mine, read, found);
   const [[a, aEnd], [b, bEnd]] = range;
   const budget: Budget = { pairs: PAIRS_MAX };
   const [$a, $aEnd, $b] = [mine.resolve(a), mine.resolve(aEnd), read.resolve(b)];
