@@ -1202,6 +1202,54 @@ describe('changes made offline', () => {
     expect((await draft()).markdown).toBe('theirs');
   });
 
+  it('send a change recorded as the one picked was discarded under its own ID, once (#1091)', async () => {
+    const { ctx, person, queue, page, based, head, draft, payload } = await device();
+    const mine = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('mine'),
+      seen: null,
+    });
+    // As it is picked, the person discards it, and another window keeps
+    // its own save, whose answer was lost, on the same base.
+    const theirs = newId(RevisionId);
+    let discarded = false;
+    const held = async () => {
+      if (!discarded) {
+        discarded = true;
+        await queue.discard({ kind: 'page', id: page.pageId }, { version: mine });
+        await queue.lost({
+          page,
+          basedOn: based,
+          region: null,
+          payload: payload('theirs'),
+          revisionId: theirs,
+        });
+      }
+      return false;
+    };
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    let saves = 0;
+    const counting: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (init?.method === 'POST' && new URL(url, 'http://app').pathname === path) saves += 1;
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(counting, { held })).toBe('sent');
+    expect(discarded).toBe(true);
+    // Theirs goes as itself, and lands once: never sent again as one that
+    // didn't land.
+    expect(await queue.entries()).toEqual([]);
+    expect(saves).toBe(1);
+    expect(await head()).toBe(theirs);
+    expect((await draft()).markdown).toBe('theirs');
+  });
+
   it('leave a change recorded meanwhile alone when one discarded lands after (#1091)', async () => {
     const { ctx, person, queue, page, based, head, payload } = await device();
     const mine = await queue.saveDraft({
@@ -1496,6 +1544,40 @@ describe('changes made offline', () => {
     const now = await draft(at);
     expect(now.markdown).toBe('first, and typed after');
     expect(now.basedOn).toBe(made.newPage!.revisionId);
+  });
+
+  it('let go of a page creation’s try that never went, so deleting the page drops it (#1084)', async () => {
+    const { ctx, queue, spaceId } = await device();
+    const made = await queue.newPage({
+      spaceId,
+      parentId: null,
+      payload: newPayload({ title: 'Never sent', markdown: 'first' }),
+    });
+    // Everything it reads before its request gets no answer, so it never goes.
+    let posted = false;
+    const offline: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (_url, init) => {
+          if ((init?.method ?? 'GET') !== 'GET') posted = true;
+          throw new TypeError('Offline');
+        },
+      }),
+    };
+    expect(await queue.send(offline)).toBe('offline');
+    const [waiting] = await queue.entries();
+    expect(waiting?.kind === 'page' && waiting.sending).toBeNull();
+    expect(posted).toBe(false);
+    const writer = createPageWriter({ queue, server: serverWrites(ctx), isOnline: () => false });
+    expect(
+      await writer.deleteNode({
+        spaceId,
+        nodeId: made.id,
+        node: 'page',
+        name: 'Never sent',
+      }),
+    ).toBe('dropped');
+    expect(await queue.entries()).toEqual([]);
   });
 
   it('never queue a page whose answer was lost over another window’s change to it (#1089)', async () => {

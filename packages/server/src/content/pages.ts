@@ -135,13 +135,21 @@ const stable = (value: unknown): string =>
 export async function replayed(
   tx: Database,
   revision: SealedRevisionV2,
-  expected: { pageId: string; audience: Audience },
+  expected: { pageId: string; audience: Audience; spaceId?: string },
 ): Promise<boolean> {
   const [existing] = await tx
-    .select({ sealed: revisions.sealed, pageId: revisions.pageId, audience: revisions.audience })
+    .select({
+      sealed: revisions.sealed,
+      pageId: revisions.pageId,
+      audience: revisions.audience,
+      spaceId: revisions.spaceId,
+    })
     .from(revisions)
     .where(eq(revisions.id, revision.record.revisionId));
   if (!existing) return false;
+  // Sent to another space than the one it is in: no replay there, so the
+  // checks that follow refuse it as they would any version bound elsewhere.
+  if (expected.spaceId !== undefined && existing.spaceId !== expected.spaceId) return false;
   // Only the same request again counts: same content, page, and kind of write.
   const same =
     existing.pageId === expected.pageId &&
@@ -407,8 +415,10 @@ export async function createPage(
     // A retry after a lost response is answered as before, whatever changed
     // since, as `saveDraft` answers one: a refusal checked after this says
     // it never landed (#1084). A taken ID is refused.
-    if (await replayed(tx, input.revision, { pageId: input.pageId, audience: 'draft' }))
+    const replay = { pageId: input.pageId, audience: 'draft', spaceId: input.spaceId } as const;
+    if (await replayed(tx, input.revision, replay)) {
       return { revisionId: input.revision.record.revisionId };
+    }
     const parent =
       input.parentId === null
         ? (
