@@ -365,6 +365,17 @@ const BLOB = 'b';
 const LOOSE = 'l';
 // When the queue goes again, past the server's limit (`send`, #1134).
 const LATER = 'w';
+// The region a page made offline was made in, beside its entry (#1133):
+// an item of its own, as an app from before it reads entries strictly, and
+// one it couldn't read it would count as none, and save past.
+const MADE_IN = 'r';
+
+/**
+ * Beside a page's entry, made offline and made on the server since: the
+ * region it was made in, which the saves of its files go only into, for as
+ * long as that entry (`at`) is there (#1133).
+ */
+const MadeInJson = z.strictObject({ at: z.number(), region: RegionJson });
 
 // How long a file no entry names stays, from when a session first saw it
 // so: a draft view may hold one it attached, about to save it, for as long
@@ -718,6 +729,21 @@ export class OfflineQueue {
   // other kinds existed still open.
   #entryName = ({ kind, id }: QueueKey) => entryNameOf(this.#sealer, kind, id);
   #blobName = (blobHash: string) => blobNameOf(this.#sealer, blobHash);
+  #madeInName = (pageId: PageId) => MADE_IN + this.#sealer.name(`queued made in ${pageId}`);
+
+  // The region `entry`'s page was made in, kept beside it, or null if none
+  // is, or one kept for another entry of the page. One that can't be read
+  // for now, or there and unreadable, as damaged, throws, so nothing goes
+  // past it (#1133).
+  async #madeIn(entry: QueuedPage): Promise<Region | null> {
+    const name = this.#madeInName(entry.id);
+    const sealed = await this.#readSealed(name);
+    if (sealed === null) return null;
+    const opened = this.#sealer.open(name, sealed);
+    if (!opened) throw new QueueReadFailed({ cause: new Error(`${name} could not be opened`) });
+    const kept = MadeInJson.parse(JSON.parse(decodeUtf8(opened, 'made in')));
+    return kept.at === entry.at ? kept.region : null;
+  }
 
   // A new entry's first version: never one an entry for the page had before,
   // so a window that saw an entry that went can't take a new one for it.
@@ -1633,6 +1659,12 @@ export class OfflineQueue {
   async #remove(...gone: QueueEntry[]) {
     const entryNames = gone.map((entry) => this.#entryName(entry));
     await this.#store.queue.remove(entryNames);
+    // A page's region kept beside it goes too, as best it can: one left
+    // names an entry that is gone, so it counts for none (#1133).
+    const regions = gone.flatMap((entry) =>
+      entry.kind === 'page' ? [this.#madeInName(entry.id)] : [],
+    );
+    if (regions.length > 0) await this.#store.queue.remove(regions).catch(() => {});
     await this.#letGoFiles(gone.flatMap(filesOf)).catch(() => {});
   }
 
@@ -2514,6 +2546,35 @@ export class OfflineQueue {
     read: ReadWikilinks | undefined,
   ): Promise<'offline' | void> {
     const page = { spaceId: entry.spaceId, pageId: entry.id };
+    // The region the page was made in, for files of a page made offline
+    // (#1133). Read with the change, in turn with any discard of it: one
+    // gone meanwhile took its region with it, so its draft goes no more.
+    // Read before its try is recorded: one that can't be read throws, and
+    // the publish waits as it was, unrecorded and unannounced, for the next
+    // send. Recorded first, its try would go again, and its `changed` would
+    // ask for another send a second later, without end.
+    let heldTo: Region | null = null;
+    if (hasFiles(draft.payload)) {
+      const held = await this.#store.queueExclusive(async () => {
+        // Published again meanwhile, or stopped: not this one's to stop,
+        // and the next round sends what is there.
+        const publish = await this.#publishAsSent(entry.id, draft, entry.sending);
+        if (!publish) return 'stale';
+        const now = await this.#page(change.id);
+        if (now?.at === change.at) return { region: await this.#madeIn(now) };
+        // Its change discarded, made again or not, meanwhile: stopped, as
+        // one whose page changed after Publish was pressed, in this same
+        // write, so no publish made since is stopped in its place.
+        await this.#write({ ...publish, failure: PUBLISH_CHANGED, sending: null });
+        return 'stopped';
+      });
+      if (held === 'stale') return;
+      if (held === 'stopped') {
+        this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
+        return;
+      }
+      heldTo = held.region;
+    }
     const recorded = entry.sending
       ? entry
       : await this.#recordPublish(entry, (now) => now.draft?.version === draft.version);
@@ -2565,12 +2626,31 @@ export class OfflineQueue {
         payload: draft.payload,
         revisionId,
         ...(change.region && { tableRegion: change.region }),
+        // A page made offline, its files not sent yet: only where it was made (#1133).
+        ...(heldTo && { basedOnRegion: heldTo, onlyThere: true }),
         linkChoices: new Map(Object.entries(change.picks)),
         ...(read && { read }),
         requestFailed,
       });
     } catch (error) {
-      if (!(error instanceof ApiError && error.code === 'duplicate')) {
+      // Moved into or out of a share before its files went: the publish
+      // stops as one whose page changed after Publish was pressed, and its
+      // change stops in turn, saying why (#1133). Unless an earlier try
+      // under its ID, whose answer was lost, landed before the move: then
+      // it goes on as landed, as a page's change does. Only the check's
+      // answer decides: one that fails, however, leaves it as it is, its ID
+      // and region kept, to check again on the next send.
+      const moved = heldTo !== null && isRegionMismatch(error);
+      let landed = false;
+      if (moved && unsure) {
+        try {
+          landed = await landedAs(ctx, page, revisionId, error);
+        } catch {
+          return 'offline';
+        }
+      }
+      if (moved && !landed) return this.#stopPublishAsSent(entry, draft, recorded.sending);
+      if (!landed && !(error instanceof ApiError && error.code === 'duplicate')) {
         // Not landed, and its files can't go: stopped for them, as refused.
         const missing = refusedFiles && error instanceof ApiError && error.code === 'missing-blob';
         const failure = failureOf(missing ? refusedFiles : error);
@@ -2673,6 +2753,37 @@ export class OfflineQueue {
     if (tell) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
 
+  // `pageId`'s publish while it is still the one sent: unstopped, of
+  // `draft`'s version, and holding `sending`, the try it was sent under, or
+  // none yet. One published again meanwhile holds another try, or none, as
+  // its earlier try was handed to the page's change (`#handOver`). Only from
+  // within `queueExclusive`.
+  async #publishAsSent(
+    pageId: PageId,
+    draft: NonNullable<QueuedPublish['draft']>,
+    sending: QueuedPublish['sending'],
+  ): Promise<QueuedPublish | null> {
+    const publish = await this.#publish(pageId);
+    if (!publish || publish.failure || publish.draft?.version !== draft.version) return null;
+    return (publish.sending?.revisionId ?? null) === (sending?.revisionId ?? null) ? publish : null;
+  }
+
+  // Stops `entry`'s publish as one whose page changed after Publish was
+  // pressed, only while it is still the one sent (`#publishAsSent`): one
+  // published again meanwhile is the next round's (#1133).
+  async #stopPublishAsSent(
+    entry: QueuedPublish,
+    draft: NonNullable<QueuedPublish['draft']>,
+    sending: QueuedPublish['sending'],
+  ) {
+    const stopped = await this.#store.queueExclusive(async () => {
+      const publish = await this.#publishAsSent(entry.id, draft, sending);
+      if (publish) await this.#write({ ...publish, failure: PUBLISH_CHANGED, sending: null });
+      return publish !== null;
+    });
+    if (stopped) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
+  }
+
   // Record what the next publish request sends, before it is sent; one that
   // saves a draft first waits while a tab is in the page's live session.
   // The entry as recorded, which may have been published again since `entry` was read.
@@ -2757,6 +2868,10 @@ export class OfflineQueue {
     };
     // What refused an earlier try's files, whose request went without them.
     let refusedFiles: unknown = null;
+    // The region the server made a page made offline in, which its files go only into (#1133).
+    let madeIn: Region | null = null;
+    // The region its files are held to, kept since then.
+    let heldTo: Region | null = null;
     try {
       if (entry.newPage) {
         const { title, markdown, extensions } = attempt.payload;
@@ -2769,6 +2884,7 @@ export class OfflineQueue {
           pageId: entry.id,
           revisionId: attempt.revisionId,
           linkChoices: new Map(Object.entries(entry.picks)),
+          madeIn: (region) => void (madeIn = region),
           requestFailed,
         });
       } else if (entry.basedOn) {
@@ -2779,6 +2895,9 @@ export class OfflineQueue {
         // so the server says, in turn with any save of it still under way,
         // whether it landed (`duplicate`), whether it has the files (as
         // ones uploaded online), or, without them, that it didn't.
+        // The region its files are held to is read first: one that can't be
+        // read throws, so not a byte goes up for a draft that waits (#1133).
+        heldTo = hasFiles(attempt.payload) ? await this.#madeIn(entry) : null;
         try {
           const still = async () =>
             (await this.#store.queueExclusive(() => this.#page(entry.id)))?.sending?.revisionId ===
@@ -2803,6 +2922,10 @@ export class OfflineQueue {
           revisionId: attempt.revisionId,
           // Its table's entries go only where it was worked out for.
           ...(entry.region && { tableRegion: entry.region }),
+          // The files of a page made offline, only where its first step made
+          // it, refused (`region-mismatch`) if it moved since (#1133).
+          // Without files, as once the person took them out, it goes as any draft.
+          ...(heldTo && { basedOnRegion: heldTo, onlyThere: true }),
           linkChoices: new Map(Object.entries(entry.picks)),
           ...(read && { read }),
           requestFailed,
@@ -2812,7 +2935,10 @@ export class OfflineQueue {
       // Withdrawn while its files waited: nothing more of it goes.
       if (error instanceof TryWithdrawn) return;
       if (!(error instanceof ApiError && error.code === 'duplicate')) {
-        const failure = failureOf(error);
+        // Moved into or out of a share before its files went: stopped, for
+        // good while it is there (#1133).
+        const moved = heldTo !== null && isRegionMismatch(error);
+        const failure = moved ? MOVED_BEFORE_FILES : failureOf(error);
         // Its try goes only once known not to have landed (`unsure`), and
         // stopped, it goes in the stop's own write, which touches no other
         // try, as one a window recorded meanwhile.
@@ -2834,16 +2960,25 @@ export class OfflineQueue {
         // A conflict met before its request was answered, as when draft
         // retention removed the base it opens first: it may be with its own
         // save, which the page's draft head, or the version itself, shows (#1060).
+        // So may one refused as moved, here before its request went, as an
+        // earlier try under its ID, whose answer was lost, may have landed
+        // before the move: its files are in, not left out (#1133).
         let landed = false;
-        if (failure?.kind === 'conflict' && unsure) {
+        if ((failure?.kind === 'conflict' || moved) && unsure) {
           try {
             landed = await landedAs(ctx, page, attempt.revisionId, error);
           } catch (check) {
-            // Unanswered: it waits as it is, its ID kept.
-            if (!failureOf(check)) return 'offline';
+            // Unanswered: it waits as it is, its ID kept. Moved, only the
+            // check's answer decides, so any failure of it waits (#1133).
+            if (moved || !failureOf(check)) return 'offline';
           }
         }
         if (!landed) {
+          // Moved, and not landed by the check's answer: stopped, its region
+          // kept, so nothing sends its files anywhere else, whatever comes
+          // after. Its try goes, as no try sealed where the page was can land
+          // where it is now (#1133).
+          if (moved) return this.#stop(entry, MOVED_BEFORE_FILES, { ...own, keep: false });
           if (failure) return this.#stop(entry, failure, own);
           // No answer: known not to have landed, whatever came after, it
           // goes, so the next round never takes it for one that may have.
@@ -2853,7 +2988,7 @@ export class OfflineQueue {
         }
       }
     }
-    await this.#landed(entry, attempt);
+    await this.#landed(entry, attempt, madeIn);
   }
 
   // What was recorded as `revisionId` is known not to have landed: it goes,
@@ -2913,7 +3048,7 @@ export class OfflineQueue {
 
   // It landed: the entry goes, unless it was saved into meanwhile, or this
   // was a new page's first step. Then it is based on what landed, and sent next.
-  async #landed(entry: QueuedPage, sent: Sending) {
+  async #landed(entry: QueuedPage, sent: Sending, madeIn: Region | null = null) {
     const own = await this.#store.queueExclusive(async () => {
       // Both read before either is written (#1107). The publish is written
       // first: should the change's write fail, it still holds its try, which
@@ -2958,7 +3093,19 @@ export class OfflineQueue {
         if (base) this.#landedOn.set(entry.id, { base, landed: sent.revisionId, at });
         return true;
       }
-      // What was typed after grows from what landed, not from a session's base.
+      // What was typed after grows from what landed, not from a session's
+      // base. After a page's first step, its files go only into the region
+      // it was made in, for as long as the entry is there, so no draft of
+      // its files, nor a publish's of them, goes anywhere else (#1133).
+      // Made under a lost answer, answered `duplicate`, that region isn't
+      // known, and its files go where the page is then, as before (#1170).
+      // Kept first: should the entry's write fail, one kept for it as it was
+      // counts only once a page's first step lands, as sent again it does.
+      if (sent.partial && madeIn) {
+        const name = this.#madeInName(current.id);
+        const kept = { at: current.at, region: madeIn };
+        await this.#writable().write(name, this.#sealer.seal(name, utf8(JSON.stringify(kept))));
+      }
       await this.#write({
         ...current,
         newPage: null,
@@ -3213,6 +3360,13 @@ const MOVES_ACROSS: QueueFailure = {
   kind: 'refused',
   message:
     'Moving it there now changes who can read it, so it moves online only. Move it there again once you’re back online.',
+};
+const isRegionMismatch = (error: unknown) =>
+  (error instanceof ApiError || error instanceof CryptoError) && error.code === 'region-mismatch';
+const MOVED_BEFORE_FILES: QueueFailure = {
+  kind: 'refused',
+  message:
+    'This change wasn’t saved: the page was moved into or out of a shared folder while its files waited to be sent. Take the files out and try again to save the rest where the page is now, or move the page back and try again. Versions saved before the move may hold them already.',
 };
 const PUBLISH_CHANGED: QueueFailure = {
   kind: 'refused',
