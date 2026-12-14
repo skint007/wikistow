@@ -3,6 +3,7 @@ import { accountRoutes } from '@wikistow/contracts';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { api, meQuery } from '../src/api.ts';
 import { authClient } from '../src/auth/client.ts';
+import { sessionTurn } from '../src/auth/session-turn.ts';
 import { forgetKept, keptMe } from '../src/data/kept-store.ts';
 
 // The browser's requests that may change its session cookie take turns
@@ -219,10 +220,34 @@ it('doesn’t keep the account read after a sign-out while it waited its turn', 
   const changing = changePassword();
   await expect.poll(() => sent.length).toBe(1);
   const read = new QueryClient().fetchQuery(meQuery);
+  await waitingForTurn();
   // Signing out, in this tab or another, deletes what's kept meanwhile.
   await forgetKept();
   landing.release();
   await changing;
   expect(await read).toMatchObject({ account: { id: ME.account.id } });
+  expect(sent[1]).toEqual({ path: accountRoutes.me.path, session: 'new' });
   expect(await keptMe()).toBeNull();
+});
+
+it('gives up waiting for the turn in time where the page has no Web Locks', async () => {
+  // As a page served over plain HTTP: turns within the tab only.
+  Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true });
+  try {
+    const stalled = held();
+    const holding = sessionTurn(() => stalled.promise);
+    let ran = false;
+    const waiting = sessionTurn(async () => {
+      ran = true;
+    }, AbortSignal.timeout(20));
+    await expect(waiting).rejects.toThrow();
+    stalled.release();
+    await holding;
+    // Given up, it never runs.
+    await sessionTurn(async () => {});
+    expect(ran).toBe(false);
+  } finally {
+    Reflect.deleteProperty(navigator, 'locks');
+  }
+  expect(navigator.locks).toBeDefined();
 });

@@ -32,10 +32,22 @@ export function sessionTurn<T>(work: () => Promise<T>, signal?: AbortSignal): Pr
   if (typeof navigator !== 'undefined' && navigator.locks) {
     return navigator.locks.request(LOCK, signal ? { signal } : {}, () => work());
   }
-  return here(async () => {
-    signal?.throwIfAborted();
+  if (!signal) return here(work);
+  signal.throwIfAborted();
+  // Given up while it waits: the caller hears so at once, and the work,
+  // when its turn comes, doesn't run. Once it runs, it runs to its end.
+  let leave: () => void = () => {};
+  const givenUp = new Promise<never>((_resolve, reject) => {
+    leave = () => reject(signal.reason);
+    signal.addEventListener('abort', leave, { once: true });
+  });
+  const turn = here(async () => {
+    signal.removeEventListener('abort', leave);
+    signal.throwIfAborted();
     return work();
   });
+  turn.catch(() => {});
+  return Promise.race([turn, givenUp]).finally(() => signal.removeEventListener('abort', leave));
 }
 
 /**
