@@ -2014,34 +2014,6 @@ describe('the visual surface', () => {
           expect(view.state.selection.from).toBe(0);
         });
 
-        it('takes in a paragraph another took out of a quote in work that grows with the quote (#1168)', async () => {
-          // What's written as JSON, a count, not a time (docs/testing.md):
-          // blocks only taken out go in as one edit, not compared block by
-          // block, which writes a long link out once a run it marks.
-          const written = async (runs: number) => {
-            const link = `[${'a **b** '.repeat(runs)}c](https://a.test/${'u'.repeat(4 * runs)})`;
-            const m = await mount(`> Deleted\n>\n> Kept\n>\n> ${link}\n`);
-            expect(m.handle.read()).toBe(`> Deleted\n>\n> Kept\n>\n> ${link}\n`);
-            const stringify = JSON.stringify;
-            let chars = 0;
-            JSON.stringify = ((...args: Parameters<typeof stringify>) => {
-              const out = stringify(...args);
-              chars += out?.length ?? 0;
-              return out;
-            }) as typeof stringify;
-            try {
-              await take(m, `> Kept\n>\n> ${link}\n`);
-            } finally {
-              JSON.stringify = stringify;
-            }
-            expect(m.handle.read()).toBe(`> Kept\n>\n> ${link}\n`);
-            m.unmount();
-            return chars;
-          };
-          const [few, more] = [await written(300), await written(600)];
-          expect(more).toBeLessThan(few * 3);
-        });
-
         it('puts long text pasted over a selection whose start undo took out in place of what is left of it (#1181)', async () => {
           const m = await mount('```\ncode\n```\n\nAfter\n');
           m.dom.focus();
@@ -2066,66 +2038,6 @@ describe('the visual surface', () => {
           act(() => void undo(view.state, view.dispatch));
           await expect.poll(() => m.handle.read()).toBe(`\`\`\`\ncode\n\`\`\`\n\n${long}\n`);
         });
-
-        it.each([
-          ['paragraph', 'foobar\n', 'foo\n\nnew\n\nbar\n'],
-          ['list item', '- foobar\n', '- foo\n- new\n- bar\n'],
-        ])(
-          'keeps what another put between the halves of a %s split, when the split is undone (#1168)',
-          async (_what, page, theirs) => {
-            const m = await mount(page);
-            m.dom.focus();
-            const view = viewOf(m.dom);
-            const split = at(m, 'foobar') + 3;
-            act(() =>
-              view.dispatch(
-                view.state.tr.setSelection(TextSelection.create(view.state.doc, split)),
-              ),
-            );
-            await userEvent.keyboard('{Enter}');
-            expect(m.handle.read()).toBe(theirs.replace(/new\n\n|- new\n/, ''));
-            await take(m, theirs);
-            act(() => void undo(view.state, view.dispatch));
-            expect(m.handle.read()).toContain('new');
-          },
-        );
-
-        it('keeps a paragraph another put before one typed between blocks, starting alike, when the typing is undone (#1168)', async () => {
-          const { m, view } = await noText();
-          await take(m, '---\n');
-          await type('Mine');
-          await take(m, 'Meeting\n\nMine\n\n---\n');
-          act(() => void undo(view.state, view.dispatch));
-          expect(m.handle.read()).toBe('Meeting\n\n---\n');
-        });
-
-        it.each([
-          ['between blocks', 'Mine\n\n---\n', '---\n', ''],
-          ['after a code block', '```\ncode\n```\n', null, '```\ncode\n```\n\n'],
-        ])(
-          'keeps a paragraph another put before files that went in %s, when the upload is undone (#1168)',
-          async (_where, page, emptied, before) => {
-            const m = await mount(page);
-            m.dom.focus();
-            const view = viewOf(m.dom);
-            if (emptied) {
-              const end = at(m, 'Mine') + 4;
-              act(() =>
-                view.dispatch(
-                  view.state.tr.setSelection(TextSelection.create(view.state.doc, end)),
-                ),
-              );
-              await take(m, emptied);
-            } else await typeAtEnd(m, '');
-            paste(m, {}, [bed()]);
-            act(() => void m.uploads[0]?.place(LINK));
-            const rest = emptied ? '\n\n---\n' : '\n';
-            expect(m.handle.read()).toBe(`${before}${LINK}${rest}`);
-            await take(m, `${before}After\n\n${LINK}${rest}`);
-            act(() => void undo(view.state, view.dispatch));
-            expect(m.handle.read()).toBe(`${before}After${rest}`);
-          },
-        );
 
         it('puts long text pasted over a selection across a rule where it was, not over theirs', async () => {
           const m = await mount('Before\n\nFirst\n\n---\n\nPlan\n');

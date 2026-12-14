@@ -136,56 +136,6 @@ function differing(mine: Node, read: Node): [Range, Range] | null {
   ];
 }
 
-/**
- * `range`, where `mine` and `read` differ (`differing`), if it only puts
- * in, and does so across blocks: moved to the start or end of a block it's
- * in, the nearest first, where it's then whole blocks, the same once made
- * (#1168). `differing` starts it inside the first block that's alike in
- * both, after any text they start with alike, so `Meeting` put in before a
- * paragraph `Mine` is `eeting`, the paragraph's end, the next one's start
- * and `M`, put in after the `M` of `Mine`; undo maps a step of the
- * person's that put `Mine` in through that, and takes out `Meeting` too.
- * Never to a place between two blocks a split could have made, as Enter
- * makes two paragraphs or list items of one, neither a leaf nor after
- * code: undo of the person's split takes out that place, with whatever
- * another put in there. Else as it is: blocks only taken out stay as
- * `differing` finds them, which `within` puts in as one edit, not through
- * `closed`.
- */
-function wholeBlocks(mine: Node, read: Node, range: [Range, Range]): [Range, Range] {
-  const [[a, aEnd], [b, bEnd]] = range;
-  if (a !== aEnd || read.resolve(b).sameParent(read.resolve(bEnd))) return range;
-  // Put in at `a + by`, whole blocks that make the same.
-  const fits = (by: number) => {
-    if (b + by < 0 || bEnd + by > read.content.size) return false;
-    const slice = read.slice(b + by, bEnd + by);
-    if (slice.openStart > 0 || slice.openEnd > 0) return false;
-    return new Transform(mine).replace(a + by, a + by, slice).doc.eq(read);
-  };
-  // Between two blocks a split could have made.
-  const split = (at: number) => {
-    const { nodeBefore, nodeAfter } = mine.resolve(at);
-    return (
-      !!nodeBefore &&
-      !!nodeAfter &&
-      !nodeBefore.isLeaf &&
-      !nodeAfter.isLeaf &&
-      !nodeBefore.type.spec.code
-    );
-  };
-  const $a = mine.resolve(a);
-  for (let depth = $a.depth; depth > 0; depth--)
-    for (const edge of [$a.before(depth), $a.after(depth)]) {
-      const by = edge - a;
-      if (!split(edge) && fits(by))
-        return [
-          [edge, edge],
-          [b + by, bEnd + by],
-        ];
-    }
-  return range;
-}
-
 // The edits, each of whole nodes or of a textblock's inline content, that
 // make `mine`'s content, from `at`, `read`'s, from `from`: `doc` and `next`
 // are `mine` and `read` with their links' ids. Children the same at either
@@ -460,9 +410,8 @@ function withLinkRuns(doc: Node, next: Node, edits: readonly Edit[]): readonly E
 function within(doc: Node, next: Node, held: readonly number[]): Edit[] {
   const mine = unnumbered(doc);
   const read = unnumbered(next);
-  const found = differing(mine, read);
-  if (!found) return [];
-  const range = wholeBlocks(mine, read, found);
+  const range = differing(mine, read);
+  if (!range) return [];
   const [[a, aEnd], [b, bEnd]] = range;
   const budget: Budget = { pairs: PAIRS_MAX };
   const [$a, $aEnd, $b] = [mine.resolve(a), mine.resolve(aEnd), read.resolve(b)];
