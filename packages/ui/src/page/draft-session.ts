@@ -1678,7 +1678,9 @@ export class DraftSession {
           : null;
       if (!base) return 'overlap';
     } else if (memory) {
+      // None when it may count another's text as the person's (#1100): Merge….
       base = memory.inSession(placed(memory.joinId));
+      if (!base) return 'overlap';
     } else if (kept && kept.sessionId === participant.sessionId) {
       // The whole of its join's typing, or exactly what the base holds of it: else Merge….
       const through = placed(kept.joinId);
@@ -2200,7 +2202,12 @@ export class DraftSession {
         // Its document doesn't hold the head, or may hold text nobody typed:
         // never saved over a draft. Only the person's own typing goes back,
         // merged by block onto the head (section 5.10, **Putting typing back**).
-        if (await this.#putBackOnto(participant, captured, settled.payload)) return false;
+        // From a base that may count another's text as the person's (#1100),
+        // never merged on its own: Merge… instead.
+        const uncertain = putBack.uncertain && !saveOver;
+        if (await this.#putBackOnto(participant, captured, settled.payload, uncertain)) {
+          return false;
+        }
       }
       if (settled.provisional && before) {
         // The head couldn't be read: a document that may hold text nobody
@@ -2259,13 +2266,15 @@ export class DraftSession {
    * a writer outside the session: merged by block from the base kept beside
    * it, which holds what others typed that this app took in, so theirs
    * isn't counted as the person's (section 5.10, **Putting typing back**).
-   * Saved on the head where nothing overlaps; where it does, **Merge…**
-   * from that base. False, changing nothing, when the head can't be read.
+   * Saved on the head where nothing overlaps; where it does, or the base
+   * may count another's text as the person's (`uncertain`, #1100),
+   * **Merge…** from that base. False, changing nothing, when the head can't be read.
    */
   async #putBackOnto(
     participant: LiveParticipant,
     captured: Content,
     document: PagePayload | null,
+    uncertain: boolean,
   ): Promise<boolean> {
     const base = this.#keptLive?.base;
     if (!base || !document) return false;
@@ -2280,7 +2289,7 @@ export class DraftSession {
         )
       : document;
     this.#known.add(head.revisionId);
-    const merged = mergeByBlock(base, ours, head.payload, { addsOverlap: true });
+    const merged = uncertain ? null : mergeByBlock(base, ours, head.payload, { addsOverlap: true });
     this.#payload = head.payload;
     this.#region = null;
     if (!merged) {
