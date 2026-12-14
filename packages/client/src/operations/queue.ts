@@ -862,10 +862,10 @@ export class OfflineQueue {
    * leaves it, before another is made: that draft is the person's no more.
    * The publish stops, as one whose draft went without it
    * (`PUBLISH_CHANGED`), with no draft left to send, nor a try of it to hand
-   * over, so a change made after takes nothing of it on (#1083). Should
-   * what comes after fail, a try of it that landed meets that change as a
-   * conflict (#1138). `publish` as read before any write; returns it as it
-   * is now. Only from within `queueExclusive`.
+   * over, so a change made after takes nothing of it on (#1083). Callers
+   * stop it through `#orphanThen`, which puts it back should what comes
+   * after fail (#1138). `publish` as read before any write; returns it as
+   * it is now. Only from within `queueExclusive`.
    */
   async #orphan(publish: QueuedPublish | null): Promise<QueuedPublish | null> {
     if (!publish?.draft) return publish;
@@ -879,6 +879,29 @@ export class OfflineQueue {
     await this.#write(stopped);
     // The files only its draft named stay for `reclaim`: the change about to
     // be written may name them again, as one put on another base (#1139).
+    return stopped;
+  }
+
+  /**
+   * `publish`, as read, stopped as its change goes or moves (`#orphan`),
+   * then `write`, which removes or writes that change. Should `write` fail,
+   * the publish goes back as it was read, its draft and any try of it with
+   * it, so the change left on its old base still has its draft go first,
+   * and a try that landed is still answered as itself (#1138): nothing else
+   * writes the queue meanwhile, in this turn. The publish as it is now.
+   * Only from within `queueExclusive`.
+   */
+  async #orphanThen(
+    publish: QueuedPublish | null,
+    write: () => Promise<unknown>,
+  ): Promise<QueuedPublish | null> {
+    const stopped = await this.#orphan(publish);
+    try {
+      await write();
+    } catch (error) {
+      if (publish && stopped !== publish) await this.#write(publish).catch(() => {});
+      throw error;
+    }
     return stopped;
   }
 
@@ -937,8 +960,11 @@ export class OfflineQueue {
         };
         if (publish) await this.#queuePublish({ ...publish, version: saved.entry.version }, read);
       } catch (error) {
-        // Its publish couldn't be written: the entry goes back as it was, never the ticks alone.
+        // Its publish couldn't be written: the entry goes back as it was,
+        // never the ticks alone, and so does a publish its save stopped,
+        // as read, which nothing else wrote meanwhile in this turn (#1135).
         await (before ? this.#write(before) : this.#remove(saved.entry));
+        if (saved.orphaned) await this.#write(saved.orphaned);
         throw error;
       }
       return saved;
@@ -965,7 +991,13 @@ export class OfflineQueue {
     stopped,
     asBased = false,
     revisionId: tried,
-  }: DraftSave): Promise<{ entry: QueuedPage; made: boolean; publish?: QueuedPublish | null }> {
+  }: DraftSave): Promise<{
+    entry: QueuedPage;
+    made: boolean;
+    publish?: QueuedPublish | null;
+    // The publish as read, if this stopped it (`#orphan`).
+    orphaned?: QueuedPublish;
+  }> {
     const picks = Object.fromEntries(linkChoices ?? []);
     // Read strictly: one that fails to read for now isn't written over.
     const read = await this.#readStrict(this.#entryName({ kind: 'page', id: page.pageId }));
@@ -1042,12 +1074,14 @@ export class OfflineQueue {
         : entry;
     const kept: QueuedPage =
       stopped === undefined ? sent : { ...sent, failure: stopped ? { kind: 'conflict' } : null };
-    const dropped = publish === undefined ? undefined : await this.#orphan(publish);
-    await this.#write(kept);
+    let dropped: QueuedPublish | null | undefined;
+    if (publish === undefined) await this.#write(kept);
+    else dropped = await this.#orphanThen(publish, () => this.#write(kept));
     return {
       entry: kept,
       made: !before || rebased || stopped !== undefined,
       ...(dropped !== undefined && { publish: dropped }),
+      ...(publish && dropped !== publish && { orphaned: publish }),
     };
   }
 
@@ -1083,7 +1117,7 @@ export class OfflineQueue {
         throw new ApiError(409, 'stale-head', 'This page was changed in another window');
       }
       // A publish whose change went, as an older app leaves it, stops (#1083).
-      await this.#orphan(await this.#publish(page.pageId));
+      const publish = await this.#publish(page.pageId);
       const entry: QueuedPage = {
         kind: 'page',
         id: page.pageId,
@@ -1099,7 +1133,7 @@ export class OfflineQueue {
         at: this.#at(),
         live: live ?? null,
       };
-      await this.#write(entry);
+      await this.#orphanThen(publish, () => this.#write(entry));
       return entry;
     });
     this.#emit({ kind: 'recorded', spaceId: page.spaceId, pageId: page.pageId, revisionId });
@@ -1141,8 +1175,7 @@ export class OfflineQueue {
       if (!current || current.version !== version || current.sending || current.newPage) {
         return null;
       }
-      await this.#orphan(await this.#publish(pageId));
-      await this.#remove(current);
+      await this.#orphanThen(await this.#publish(pageId), () => this.#remove(current));
       return current;
     });
     if (!gone) return false;
@@ -1791,10 +1824,9 @@ export class OfflineQueue {
       // Read before anything is written.
       const publish = entry?.kind === 'page' ? await this.#publish(entry.id) : null;
       if (entry?.kind === 'publish') await this.#handOver(entry);
-      // Stopped first: should the change's removal fail, nothing of it is
-      // left on the publish for a change made after.
-      if (entry?.kind === 'page') await this.#orphan(publish);
-      if (entry) await this.#remove(entry);
+      // Stopped first, and put back should the change's removal fail (#1138).
+      if (entry?.kind === 'page') await this.#orphanThen(publish, () => this.#remove(entry));
+      else if (entry) await this.#remove(entry);
       return entry;
     });
     if (!entry) return;
@@ -2888,6 +2920,8 @@ export class OfflineQueue {
       // Only the entry and try it was sent for: one discarded and made
       // again meanwhile, or holding another try, isn't this one's (#1091, #1131).
       const own = sentFor(current, entry, sent.revisionId);
+      // The publish to stop as its change goes (`#orphanThen`), below.
+      let orphaned: QueuedPublish | null = null;
       // A publish of the draft as it stood then publishes what landed.
       if (publish?.draft?.version === sent.version && !sent.partial) {
         // Its own ID, handed over before it stopped, is its draft's now, never its publish's.
@@ -2901,17 +2935,24 @@ export class OfflineQueue {
       } else if (current && current.version === sent.version && !sent.partial) {
         // The change another draft of it was taken from goes: that publish
         // stops, as on its next send (#1083).
-        await this.#orphan(publish);
+        orphaned = publish;
       } else if (current && publish?.draft && publish.sending) {
         // It moves onto what landed: that draft's try, sent on its old base,
         // goes, so no dismissal hands it to the change on its new one (#1083).
         await this.#write({ ...publish, sending: null });
       }
-      if (!own) return false;
+      if (!own) {
+        await this.#orphan(orphaned);
+        return false;
+      }
       if (current.version === sent.version && !sent.partial) {
         const base = current.basedOn ?? current.newPage?.revisionId;
-        if (base) this.#landedOn.set(entry.id, { base, landed: sent.revisionId, at: Date.now() });
-        await this.#remove(current);
+        // When it went, timed before its removal, which may take a while
+        // letting go of its files, so `LANDING_MS` counts from then.
+        const at = Date.now();
+        // Stopped, and put back should the change's removal fail (#1138).
+        await this.#orphanThen(orphaned, () => this.#remove(current));
+        if (base) this.#landedOn.set(entry.id, { base, landed: sent.revisionId, at });
         return true;
       }
       // What was typed after grows from what landed, not from a session's base.
