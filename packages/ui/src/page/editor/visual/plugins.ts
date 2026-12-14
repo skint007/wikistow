@@ -2,6 +2,7 @@ import { inTableCell, parseWikilink, type WikilinkNode } from '@wikistow/client'
 import { parserCtx, schemaCtx, serializerCtx } from '@milkdown/kit/core';
 import type { Ctx } from '@milkdown/kit/ctx';
 import { newlineInCode } from '@milkdown/kit/prose/commands';
+import { GapCursor, gapCursor } from '@milkdown/kit/prose/gapcursor';
 import { closeHistory } from '@milkdown/kit/prose/history';
 import { keymap } from '@milkdown/kit/prose/keymap';
 import {
@@ -30,6 +31,7 @@ import {
   AddMarkStep,
   canSplit,
   dropPoint,
+  type Mappable,
   type Mapping,
   RemoveMarkStep,
   type StepMap,
@@ -283,17 +285,89 @@ function textNear(doc: Node, at: number): number | null {
 }
 
 /**
+ * A place between blocks while the page has no text (#1116): a gap cursor
+ * that, mapped through any change, the person's or another's, or given
+ * back by undo, is a place in the nearest text once there is some
+ * (`placeAt`), never a block selected, as ProseMirror's own gap cursor
+ * falls back to (`Selection.near`) once it can't be where it was: a rule,
+ * which what's typed or pasted next would replace.
+ */
+class TextlessPlace extends GapCursor {
+  override map(doc: Node, mapping: Mappable): Selection {
+    return placeAt(doc, mapping.map(this.head));
+  }
+
+  override getBookmark(): SelectionBookmark {
+    return new PlaceBookmark(this.head);
+  }
+
+  // What's pasted or put in at it, as any selection takes it, but leaving
+  // a place after it, never what it ends with selected, as a rule pasted.
+  override replace(tr: Transaction, content?: Slice): void {
+    super.replace(tr, content);
+    offBlock(tr);
+  }
+
+  override replaceWith(tr: Transaction, node: Node): void {
+    super.replaceWith(tr, node);
+    offBlock(tr);
+  }
+}
+
+// `tr`'s selection, after what went in at a `TextlessPlace`: a place at its
+// end (`placeAt`) if it's a block selected, where ProseMirror leaves one
+// (`Selection.near`), which the next keystroke would replace.
+function offBlock(tr: Transaction) {
+  const { selection } = tr;
+  if (!(selection instanceof NodeSelection) || selection.node.isInline) return;
+  let end = selection.to;
+  tr.mapping.maps.at(-1)?.forEach((_from, _to, _newFrom, newTo) => (end = newTo));
+  tr.setSelection(placeAt(tr.doc, end));
+}
+
+/**
+ * Where a `TextlessPlace` was, kept for undo or a paste waiting to go in:
+ * mapped as a cursor's bookmark is, and made again in text, or with no
+ * text on the page, between blocks (`placeAt`), never on a block, where a
+ * gap cursor's own falls back to (`Selection.near`).
+ */
+class PlaceBookmark implements SelectionBookmark {
+  readonly at: number;
+
+  constructor(at: number) {
+    this.at = at;
+  }
+
+  map(mapping: Mappable): SelectionBookmark {
+    return new PlaceBookmark(mapping.map(this.at));
+  }
+
+  resolve(doc: Node): Selection {
+    return placeAt(doc, Math.min(this.at, doc.content.size));
+  }
+}
+
+/** A cursor at `at`, or in the nearest text (`textNear`); with none on the page, between blocks (`TextlessPlace`). */
+function placeAt(doc: Node, at: number): Selection {
+  const near = textNear(doc, at);
+  return near === null ? new TextlessPlace(doc.resolve(at)) : TextSelection.create(doc, near);
+}
+
+/**
  * `selection`, of text, through `tr`, a change from outside, kept to the
  * text it covered (`inward`): what's left of it, its ends moved in to the
  * nearest text; or once none is left, or another put text in it, or at
  * an end that then isn't a word end (`wordEndIn`, #1067), a cursor at its
  * start, in the nearest text if that's between blocks (`textNear`). A
- * cursor maps as the editor maps it, but in text too. Null if it isn't a
- * selection of text, or where it was is no longer in text, which then
+ * cursor maps as the editor maps it, but in text too. With no text left on
+ * the page, a place between blocks (`TextlessPlace`), never a block
+ * selected, as a rule, which what's typed next would replace; and it goes
+ * back into text once there is some, as any cursor does (#1116). Null if it isn't
+ * a selection of text, or where it was is no longer in text, which then
  * maps as the editor maps any.
  */
 function keptText(selection: Selection, tr: Transaction, step = 0): Selection | null {
-  if (!keepable(selection) && !(selection instanceof TextSelection)) return null;
+  if (!keepable(selection) && !isPlace(selection)) return null;
   let [from, to] = [selection.from, selection.to];
   let wanted: number[] | null = null;
   // Where a copy of it counts (`copyCounts`).
@@ -352,10 +426,7 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
   }
   const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
   // A place: there, or the nearest in text, after it first, never a block such as a rule.
-  if (from === to) {
-    const near = textNear(doc, from);
-    return near === null ? null : TextSelection.create(doc, near);
-  }
+  if (from === to) return placeAt(doc, from);
   const kept =
     selection.anchor < selection.head
       ? TextSelection.between($from, $to)
@@ -484,6 +555,10 @@ const mapSelection = (selection: Selection, tr: Transaction) =>
  * which keeps it to the text it covered, the bookmark made again from it.
  */
 type Pending = { bookmark: SelectionBookmark; text?: Selection | undefined };
+
+/** Whether `selection` is a place, a cursor in text or one between blocks with no text left (`keptText`). */
+const isPlace = (selection: Selection) =>
+  (selection instanceof TextSelection && selection.empty) || selection instanceof GapCursor;
 
 /** Whether `selection` keeps to what it covers from outside (`keptText`): of text, or an inline node. */
 const keepable = (selection: Selection) =>
@@ -687,9 +762,13 @@ export const pasting = (
         const into = code ? $at.after() : at;
         tr.replaceRange(into, into, slice);
         const after = tr.mapping.slice(placing).map(into);
+        // In the text the files make: back, after a code block or between
+        // blocks, where they're a paragraph of their own and what's after
+        // may be a rule (#1116).
+        const back = code || !$at.parent.inlineContent;
         tr.setSelection(
           waiting
-            ? TextSelection.near(tr.doc.resolve(after), code ? -1 : 1)
+            ? TextSelection.near(tr.doc.resolve(after), back ? -1 : 1)
             : selection.map(tr.doc, tr.mapping),
         );
         view.dispatch(tr.scrollIntoView());
@@ -1561,6 +1640,24 @@ function hull(ranges: readonly Range[]): Range {
 // `marks`, where marks were added or taken away too.
 const changedRange = (trs: readonly Transaction[], marks = false) =>
   hull(changedRanges(trs, marks));
+
+/**
+ * A place between blocks with no text to go in (`GapCursor`), drawn as a
+ * line there, and text composed at it, as with an input method, put in a
+ * paragraph of its own, as ProseMirror's gap cursor plugin does both: the
+ * editor makes one only for a cursor whose text another took out, with no
+ * text left on the page (`keptText`, #1116). Not the plugin's keys and
+ * clicks, which would move the person onto one anywhere beside a rule.
+ */
+export const gapShown = $prose(() => {
+  const { props } = gapCursor();
+  return new Plugin({
+    props: {
+      ...(props.decorations && { decorations: props.decorations }),
+      ...(props.handleDOMEvents && { handleDOMEvents: props.handleDOMEvents }),
+    },
+  });
+});
 
 /**
  * Arrow Down with nowhere further to go in the page's last block, other
