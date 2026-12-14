@@ -230,7 +230,9 @@ export type DesktopClip = {
  * made on this device, to be sealed where its folder is once sent, or a
  * record from before the server said. `unsure`: a save of its screenshot
  * got no answer it could read, so it may be in: a page that loads again
- * reads it, and says so if it can't.
+ * reads it, and says so if it can't. `folderId`, while `making`: the
+ * folder the person chose for it, as for a clip that waited, which a page
+ * that loads again makes it in, never the one it was sent to (#1137).
  */
 export type ClipMade = {
   spaceId: SpaceId;
@@ -241,6 +243,7 @@ export type ClipMade = {
   partial?: boolean | undefined;
   region?: ClipRegion | undefined;
   unsure?: boolean | undefined;
+  folderId?: FolderId | null | undefined;
 };
 
 /** A region of a space (protocol section 6.8): its owners', or one share's. */

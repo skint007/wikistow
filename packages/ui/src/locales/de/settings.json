@@ -859,6 +859,7 @@
     "choose": {
       "title": "Wohin soll „{{title}}“?",
       "description": "Der Ordner, in den es geclippt wurde, ist weg, oder du kannst ihm keine Seiten mehr hinzufügen.",
+      "pageGone": "Seine Seite, angelegt, bevor der Screenshot hinzukam, ist im Papierkorb oder nicht mehr von dir änderbar. Der Ordner wurde vielleicht inzwischen geteilt, also wähle, wo sie neu angelegt wird.",
       "find": "Ordner suchen",
       "folders": "Ordner",
       "noMatch": "Kein Ordner, dem du Seiten hinzufügen kannst, passt.",
