@@ -2400,13 +2400,19 @@ export class OfflineQueue {
       }
     }
     await this.#store.queueExclusive(async () => {
+      // Both read before either is written (#1107), and what was typed after
+      // moved onto what landed first: should the publish's write fail, it
+      // still holds its draft and ID, whose next try the server answers as
+      // a replay, and this runs again. The other way round, a publish
+      // written alone would publish what landed, then send the change on
+      // its old base, to meet its own landed draft as a conflict.
       const current = await this.#publish(entry.id);
-      if (current?.draft?.version === draft.version) {
-        await this.#write({ ...current, draftHead: revisionId, draft: null, sending: null });
-      }
       const after = await this.#page(entry.id);
       if (after?.basedOn === change.basedOn && !after.sending) {
         await this.#write({ ...after, basedOn: revisionId });
+      }
+      if (current?.draft?.version === draft.version) {
+        await this.#write({ ...current, draftHead: revisionId, draft: null, sending: null });
       }
       // The files the draft as it stood named are on the server now, listed
       // by it: they go from here, unless what was typed after names them
@@ -2628,8 +2634,12 @@ export class OfflineQueue {
   // was a new page's first step. Then it is based on what landed, and sent next.
   async #landed(entry: QueuedPage, sent: Sending) {
     await this.#store.queueExclusive(async () => {
-      // A publish of the draft as it stood then publishes what landed.
+      // Both read before either is written (#1107). The publish is written
+      // first: should the change's write fail, it still holds its try, which
+      // goes again under the same ID, and the server answers it as a replay.
       const publish = await this.#publish(entry.id);
+      const current = await this.#page(entry.id);
+      // A publish of the draft as it stood then publishes what landed.
       if (publish?.draft?.version === sent.version && !sent.partial) {
         // Its own ID, handed over before it stopped, is its draft's now, never its publish's.
         const own = publish.sending?.revisionId === sent.revisionId;
@@ -2640,7 +2650,6 @@ export class OfflineQueue {
           ...(own && { sending: null }),
         });
       }
-      const current = await this.#page(entry.id);
       if (!current) return;
       if (current.version === sent.version && !sent.partial) {
         const base = current.basedOn ?? current.newPage?.revisionId;
