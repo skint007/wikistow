@@ -19,7 +19,8 @@ overrides:
 # postgres.js 3.4 (3.4.11 too) gets a session that Postgres ends wrong. It
 # stops the process when that happens mid-transaction, by writing the rollback
 # to a socket it has let go of (#1072). It leaves the transaction's queued
-# statements unsettled (#1093). It keeps a failed statement's state, so the
+# statements unsettled (#1093), and a rollback sent after a socket error but
+# before the close (#1161). It keeps a failed statement's state, so the
 # next statement on that connection fails with the old error, or gets empty
 # rows ahead of its own (#1087). The patch fixes each (packages/server/test/lost-session.integration.test.ts).
 # postgres.js 4 fixes them too, but it is a rewrite under the whole database
