@@ -1677,6 +1677,12 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await saveOutside(editor, page, () => 'Inside.\n\nx\n');
     await expect.poll(() => mine.status().state.kind, { timeout: 30_000 }).not.toBe('live');
     expect(acted).toBe(true);
+    if (how === 'doubt') {
+      // Not stopped yet as it goes in: nothing goes back, as on `main` (#1146).
+      expect(putBack).toBe(0);
+      expect(body(mine)).toBe('Inside.\n\n\n');
+      return { state: mine.status().state, mine };
+    }
     expect(putBack).toBe(1);
     expect(body(mine)).toBe(wanted);
     expect(mine.putBack().unsealed).toBe(true);
@@ -1685,7 +1691,7 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     return { state: mine.status().state, mine };
   }
 
-  it('puts back into the stopped document when access to the page is in doubt as the fold goes in', async () => {
+  it('puts nothing back while access to the page is in doubt as the fold goes in, as before (#1146)', async () => {
     expect((await stopsAsItGoesIn('doubt', 'hears')).state).toEqual({
       kind: 'stopped',
       why: 'A change of the share is waiting for its answer',

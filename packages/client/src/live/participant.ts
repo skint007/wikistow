@@ -1129,10 +1129,11 @@ export class LiveParticipant {
    * the main join sends nothing while it is placed (#1001); not in a run
    * another window took text from meanwhile, as by deleting its line.
    *
-   * Also once the session stopped or closed as the copy went in, or with
-   * access to the page in doubt (#1076): what goes back goes into the
-   * document then, never sealed, and `putBack()` counts it as unsealed, so
-   * the document it stopped with holds what both meant. A stop or close
+   * Also once the session stopped or closed as the copy went in (#1076):
+   * what goes back goes into the document then, never sealed, and
+   * `putBack()` counts it as unsealed, so the document it stopped with
+   * holds what both meant. With access to the page in doubt but the session
+   * not stopped yet, nothing goes back, as on `main` (#1146). A stop or close
    * made meanwhile is told once the copy and what goes back are in, each
    * status in turn; it wipes the key and stops sending at once. The copy
    * path goes on as after any stop.
@@ -1219,10 +1220,11 @@ export class LiveParticipant {
     }
     if (backs.length === 0) return;
     const doc = this.document.doc;
-    // Stopped, or with access in doubt, which stops it at the copy path's
-    // next send, as on `main`; one cleared meanwhile goes on, and what goes
-    // back is then sent, as any typing waiting.
-    if (!this.#keyed() || this.#accessDoubt() !== null) {
+    // With access in doubt but not stopped yet, nothing goes back, as on
+    // `main`: the copy path's next send stops the session, and one cleared
+    // meanwhile would send it beside typing past what one message holds.
+    if (this.#keyed() && this.#accessDoubt() !== null) return;
+    if (!this.#keyed()) {
       // Never sent: into the document, and into what waits unsealed.
       const misplaced = this.document.edit(() => putBack(doc, backs), PUT_BACK_ORIGIN);
       if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);

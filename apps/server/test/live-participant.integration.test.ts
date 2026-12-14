@@ -1272,6 +1272,12 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
           });
     if (when === 'landed') acted = changing;
     expect(acted).toBe(true);
+    if (how === 'doubt') {
+      // Not stopped yet as it goes in: nothing goes back, as on `main` (#1146).
+      expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('x\n');
+      expect(body(mine)).toBe('\n');
+      return { went, state: mine.status().state };
+    }
     // Its save holds the copy's change; the document, what both meant.
     expect((await draftOf(owner.ctx, page)).payload.markdown).toBe('x\n');
     expect(body(mine)).toBe('x\n');
@@ -1308,7 +1314,7 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
     expect(mine.settled()).toMatchObject({ payload: { markdown: 'Axx\n' }, saved: false });
   });
 
-  it('puts back into the stopped document when access is in doubt as a file’s change goes in', async () => {
+  it('puts nothing back while access is in doubt as a file’s change goes in, as before (#1146)', async () => {
     expect(await stopsAsCopyGoesIn('file', 'doubt', 'landed')).toEqual({
       went: 'landed',
       state: {
