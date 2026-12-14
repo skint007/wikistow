@@ -2067,6 +2067,29 @@ describe('the visual surface', () => {
           await expect.poll(() => m.handle.read()).toBe(`\`\`\`\ncode\n\`\`\`\n\n${long}\n`);
         });
 
+        it.each([
+          ['paragraph', 'foobar\n', 'foo\n\nnew\n\nbar\n'],
+          ['list item', '- foobar\n', '- foo\n- new\n- bar\n'],
+        ])(
+          'keeps what another put between the halves of a %s split, when the split is undone (#1168)',
+          async (_what, page, theirs) => {
+            const m = await mount(page);
+            m.dom.focus();
+            const view = viewOf(m.dom);
+            const split = at(m, 'foobar') + 3;
+            act(() =>
+              view.dispatch(
+                view.state.tr.setSelection(TextSelection.create(view.state.doc, split)),
+              ),
+            );
+            await userEvent.keyboard('{Enter}');
+            expect(m.handle.read()).toBe(theirs.replace(/new\n\n|- new\n/, ''));
+            await take(m, theirs);
+            act(() => void undo(view.state, view.dispatch));
+            expect(m.handle.read()).toContain('new');
+          },
+        );
+
         it('keeps a paragraph another put before one typed between blocks, starting alike, when the typing is undone (#1168)', async () => {
           const { m, view } = await noText();
           await take(m, '---\n');

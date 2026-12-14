@@ -145,8 +145,12 @@ function differing(mine: Node, read: Node): [Range, Range] | null {
  * paragraph `Mine` is `eeting`, the paragraph's end, the next one's start
  * and `M`, put in after the `M` of `Mine`; undo maps a step of the
  * person's that put `Mine` in through that, and takes out `Meeting` too.
- * Else as it is: blocks only taken out stay as `differing` finds them,
- * which `within` puts in as one edit, not through `closed`.
+ * Never to a place between two blocks a split could have made, as Enter
+ * makes two paragraphs or list items of one, neither a leaf nor after
+ * code: undo of the person's split takes out that place, with whatever
+ * another put in there. Else as it is: blocks only taken out stay as
+ * `differing` finds them, which `within` puts in as one edit, not through
+ * `closed`.
  */
 function wholeBlocks(mine: Node, read: Node, range: [Range, Range]): [Range, Range] {
   const [[a, aEnd], [b, bEnd]] = range;
@@ -158,11 +162,22 @@ function wholeBlocks(mine: Node, read: Node, range: [Range, Range]): [Range, Ran
     if (slice.openStart > 0 || slice.openEnd > 0) return false;
     return new Transform(mine).replace(a + by, a + by, slice).doc.eq(read);
   };
+  // Between two blocks a split could have made.
+  const split = (at: number) => {
+    const { nodeBefore, nodeAfter } = mine.resolve(at);
+    return (
+      !!nodeBefore &&
+      !!nodeAfter &&
+      !nodeBefore.isLeaf &&
+      !nodeAfter.isLeaf &&
+      !nodeBefore.type.spec.code
+    );
+  };
   const $a = mine.resolve(a);
   for (let depth = $a.depth; depth > 0; depth--)
     for (const edge of [$a.before(depth), $a.after(depth)]) {
       const by = edge - a;
-      if (fits(by))
+      if (!split(edge) && fits(by))
         return [
           [edge, edge],
           [b + by, bEnd + by],
