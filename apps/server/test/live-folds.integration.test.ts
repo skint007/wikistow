@@ -300,6 +300,55 @@ describe('a draft saved from outside a live session', () => {
     expect(theirs.status().state).toEqual({ kind: 'live' });
   }, 240_000);
 
+  it('a window that opened a gone writer’s draft later folds a save from outside after another’s saved fold of it (#1203)', async () => {
+    const { owner, editor, page } = await sharedPage(t);
+    // The saver, which folds; the writer, which goes; and a slower window.
+    const theirs = await join(editor, page, { leaves: true });
+    let crash = () => {};
+    // Its leave reaches the server, so it is listed gone at once.
+    const mine = await join(owner, page, { landed: () => crash(), leaves: true });
+    let slow = false;
+    const late = await join(owner, page, {
+      ports: (ports) => {
+        const openDraft = ports.openDraft.bind(ports);
+        ports.openDraft = async (revision) => {
+          // It opens the gone writer's draft 12 s after the saver does, so
+          // its own 30 s rule for that draft ends after the saver's fold.
+          // A wait, as nothing the test can see marks a window's opening.
+          if (slow) {
+            slow = false;
+            await new Promise((resolve) => setTimeout(resolve, 12_000));
+          }
+          return openDraft(revision);
+        };
+      },
+    });
+    await expect.poll(() => theirs.status().people.length).toBe(1);
+    await expect.poll(() => late.status().people.length).toBe(1);
+    setBody(theirs, `${body(theirs)}\n\nTheirs.\n`);
+    await expect.poll(() => body(mine), { timeout: 30_000 }).toBe(body(theirs));
+    await expect.poll(() => body(late), { timeout: 30_000 }).toBe(body(theirs));
+    for (const window of [theirs, mine, late]) {
+      await expect.poll(() => window.status().saved, { timeout: 30_000 }).toBe(true);
+    }
+    // Its draft deletes the saver's line, and it goes before sending that.
+    crash = () => mine.close();
+    slow = true;
+    const left = `${body(mine).replace('Theirs.\n', '')}Never sent.\n`;
+    expect(await mine.commitOwn({ texts: { body: left } })).toBe('landed');
+    // The saver types apart from it, so its fold saves a draft of the session on it.
+    setBody(theirs, `Saver.\n\n${body(theirs)}`);
+    await expect.poll(() => body(theirs), { timeout: 90_000 }).toContain('Never sent.');
+    await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => body(late), { timeout: 30_000 }).toBe(body(theirs));
+    await theirs.leave();
+    // A save from outside on the saver's: the slower window, alone now, folds it in.
+    await saveOutside(editor, page, (now) => `${now}\nOutside.\n`);
+    await expect.poll(() => body(late), { timeout: 90_000 }).toContain('Outside.');
+    expect(late.status().state).toEqual({ kind: 'live' });
+    await expect.poll(() => late.status().saved, { timeout: 30_000 }).toBe(true);
+  }, 240_000);
+
   it('folds in a saved fold that only deleted text, its writer gone before sending it (#1073)', async () => {
     const { owner, editor, page } = await sharedPage(t);
     // The saver holds its autosave of the other window's latest typing, so

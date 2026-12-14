@@ -3730,6 +3730,9 @@ export class LiveParticipant {
 
   // A session draft is head: what it descends from can't be head again.
   #sawHead(draft: SessionDraft): void {
+    if (this.#lastHead && !holdsState(draft.state, this.#lastHead.state)) {
+      this.#fileFoldedLast(false);
+    }
     if (!this.#lastHead || holdsState(draft.state, this.#lastHead.state)) {
       if (this.#lastHead !== draft) this.#lastHeadBefore = this.#lastHead;
       this.#lastHead = draft;
@@ -3744,6 +3747,33 @@ export class LiveParticipant {
     ) {
       this.#ancestors.add(at);
     }
+  }
+
+  /**
+   * The last head, a session draft this app hasn't filed as from outside,
+   * once the head moved on and another app's fold of it is placed: as for
+   * counting that fold, its claims of a gone join's changes make it from
+   * outside, so it is filed as such, and a head held back against its claim
+   * is seen again (`again`) on what it descends from (#1203). Each window
+   * files a gone join's draft by its own 30 s rule, from when it opened it,
+   * so another may fold it and save on it before this one does.
+   */
+  #fileFoldedLast(again = true): void {
+    const last = this.#lastHead;
+    if (!last?.opened || last.foldedBy || last.compared || this.#head === last.revisionId) return;
+    if (!this.#placedAt.has(last.revisionId)) return;
+    let state: LiveState;
+    try {
+      state = this.document.state();
+    } catch {
+      return;
+    }
+    if (holdsState(state, last.state)) return;
+    const gone = this.#goneFrom(last, state, { folded: true });
+    if (!gone) return;
+    this.#asOutsider(last, last.opened, gone);
+    const later = again && this.#heldBack ? this.#drafts.get(this.#heldBack) : undefined;
+    if (later && later !== this.#lastHead) this.#sawHead(later);
   }
 
   // A fold grant, as the server told of it: who holds it, and once placed, where.
@@ -3776,6 +3806,8 @@ export class LiveParticipant {
       // A note its update placed before this line came counts now.
       const id = revision.data;
       if (this.#status) queueMicrotask(() => this.#noteChanged(id));
+      // The last head, folded by another app after the head moved on (#1203).
+      if (this.#status && this.#lastHead?.revisionId === id) this.#fileFoldedLast();
     }
     // A Saved notice that came first.
     for (const notice of [...this.#foldNotices.values()]) {
