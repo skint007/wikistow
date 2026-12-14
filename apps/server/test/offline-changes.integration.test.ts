@@ -327,6 +327,182 @@ describe('changes made offline', () => {
     expect((await store.queue.list()).filter((item) => !item.name.startsWith('b'))).toEqual([]);
   });
 
+  // A page made offline, holding `file` once saved into, and a move of it
+  // into a folder shared since.
+  async function offlinePage(d: Awaited<ReturnType<typeof device>>) {
+    const { ctx, queue, spaceId } = d;
+    const made = await queue.newPage({
+      spaceId,
+      parentId: null,
+      payload: newPayload({ title: 'Shot', markdown: 'Look at this' }),
+    });
+    if (!made.newPage) throw new Error('Not a new page');
+    const at = { spaceId, pageId: made.id };
+    const file = async () => {
+      const ref = await queue.attach(at, {
+        name: 'shot.png',
+        mediaType: 'text/plain',
+        bytes: utf8('pixels'),
+      });
+      await queue.saveDraft({
+        page: at,
+        basedOn: made.newPage!.revisionId,
+        region: null,
+        payload: { ...made.payload, attachments: [ref] },
+        seen: made.version,
+      });
+    };
+    const move = async () => {
+      const shared = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Shared' });
+      await sharing.shareFolder(ctx, {
+        preview: await sharing.previewShare(ctx, { spaceId, rootId: shared }),
+        people: [],
+      });
+      const preview = await moves.previewMove(ctx, { spaceId, nodeId: made.id, parentId: shared });
+      await moves.moveNode(ctx, { preview });
+    };
+    const createPath = pageRoutes.createPage.path.replace(':spaceId', spaceId);
+    return { made, at, file, move, createPath };
+  }
+
+  it('keep an offline page’s files where it was made when its creation’s answer was lost (#1170)', async () => {
+    const d = await device();
+    const { ctx, queue, draft, losing } = d;
+    const { at, file, move, createPath } = await offlinePage(d);
+    await file();
+    // Made, its answer lost: no region came back with it.
+    expect(await queue.send(losing(createPath))).toBe('offline');
+    // Another device moves it into a shared folder.
+    await move();
+    // Sent again, answered `duplicate`: its file stays here, stopped with why.
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toMatchObject([
+      { newPage: null, failure: { kind: 'refused', message: expect.stringContaining('moved') } },
+    ]);
+    expect((await draft(at)).attachments).toEqual([]);
+  });
+
+  it('keep the files of a page whose creation the writer’s lost answer queued where it was made (#1170)', async () => {
+    const d = await device();
+    const { ctx, queue, spaceId, draft, losing } = d;
+    const path = pageRoutes.createPage.path.replace(':spaceId', spaceId);
+    const writer = createPageWriter({
+      queue,
+      server: serverWrites(losing(path)),
+      isOnline: () => true,
+    });
+    const made = await writer.newPageDraft({
+      spaceId,
+      parentId: null,
+      title: 'Shot',
+      markdown: 'Look at this',
+    });
+    expect(made.version).not.toBeNull();
+    const at = { spaceId, pageId: made.pageId };
+    const ref = await queue.attach(at, {
+      name: 'shot.png',
+      mediaType: 'text/plain',
+      bytes: utf8('pixels'),
+    });
+    const [waiting] = (await queue.entries()) as QueuedPage[];
+    await queue.saveDraft({
+      page: at,
+      basedOn: made.revisionId,
+      region: null,
+      payload: { ...waiting!.payload, attachments: [ref] },
+      seen: made.version!,
+    });
+    const shared = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Shared' });
+    await sharing.shareFolder(ctx, {
+      preview: await sharing.previewShare(ctx, { spaceId, rootId: shared }),
+      people: [],
+    });
+    const preview = await moves.previewMove(ctx, { spaceId, nodeId: at.pageId, parentId: shared });
+    await moves.moveNode(ctx, { preview });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toMatchObject([
+      { failure: { kind: 'refused', message: expect.stringContaining('moved') } },
+    ]);
+    expect((await draft(at)).attachments).toEqual([]);
+  });
+
+  it('send no file of an offline page whose creation went before any region was kept (#1170)', async () => {
+    const { ctx, queue, spaceId, draft } = await device();
+    // Made on the server under IDs a request whose answer was lost used, by
+    // an app that kept no region for it.
+    const pageId = newId(PageId);
+    const revisionId = newId(RevisionId);
+    await pages.createPage(ctx, { spaceId, parentId: null, title: 'Shot', pageId, revisionId });
+    const lost = await queue.newPage({
+      spaceId,
+      parentId: null,
+      payload: newPayload({ title: 'Shot', markdown: '' }),
+      pageId,
+      revisionId,
+    });
+    const at = { spaceId, pageId };
+    const ref = await queue.attach(at, {
+      name: 'shot.png',
+      mediaType: 'text/plain',
+      bytes: utf8('pixels'),
+    });
+    await queue.saveDraft({
+      page: at,
+      basedOn: revisionId,
+      region: null,
+      payload: { ...lost.payload, attachments: [ref] },
+      seen: lost.version,
+    });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toMatchObject([
+      {
+        newPage: null,
+        failure: { kind: 'refused', message: expect.stringContaining('first saved in') },
+      },
+    ]);
+    expect((await draft(at)).attachments).toEqual([]);
+    // Taken out, the rest goes as any draft.
+    const [stopped] = (await queue.entries()) as QueuedPage[];
+    await queue.saveDraft({
+      page: at,
+      basedOn: stopped!.basedOn!,
+      region: null,
+      payload: { ...stopped!.payload, attachments: [], markdown: 'no file' },
+      seen: stopped!.version,
+    });
+    await queue.retry({ kind: 'page', id: pageId });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await draft(at)).markdown).toBe('no file');
+  });
+
+  it('keep a file added while an offline page’s creation is under way where it was made (#1171)', async () => {
+    const d = await device();
+    const { person, ctx, queue, draft } = d;
+    const { at, file, move, createPath } = await offlinePage(d);
+    // As the page, made without files, is being made, a file is added in
+    // another window; once made, another device moves it into a share.
+    const adding: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (init?.method !== 'POST' || new URL(url, 'http://app').pathname !== createPath) {
+            return person.browser.fetch(url, init);
+          }
+          await file();
+          const answer = await person.browser.fetch(url, init);
+          await move();
+          return answer;
+        },
+      }),
+    };
+    expect(await queue.send(adding)).toBe('sent');
+    expect(await queue.entries()).toMatchObject([
+      { newPage: null, failure: { kind: 'refused', message: expect.stringContaining('moved') } },
+    ]);
+    expect((await draft(at)).attachments).toEqual([]);
+  });
+
   // A page made offline with a file, made on the server but for its file:
   // its upload gets no answer, so its draft never goes (`'dropped'`), its
   // draft's request gets none, so it may have gone (`'tried'`), or its draft
@@ -2471,6 +2647,97 @@ describe('changes made offline', () => {
       .from(schema.nodes)
       .where(eq(schema.nodes.id, made.id));
     expect(node?.parentId).toBe(to);
+  });
+
+  // A folder made offline, `Gone`, which the server refuses as out of
+  // reach, and `what` waiting on it: as the round after lists `what` there,
+  // to stop it with that folder, another tab moves it out, to `to`. Unless
+  // it `holds` a page made offline too, the folder, empty, just goes, and a
+  // move into it is sent there, and refused.
+  async function movedOutOfGone(what: 'folder' | 'move', holds = true) {
+    const d = await device();
+    const { ctx, person, store, queue, spaceId, page } = d;
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
+    const gone = await queue.newFolder({
+      spaceId,
+      parentId: null,
+      metadata: newFolderMetadata('Gone'),
+    });
+    const inside = holds
+      ? await queue.newPage({
+          spaceId,
+          parentId: gone.id,
+          payload: newPayload({ title: 'Inside', markdown: '' }),
+        })
+      : null;
+    const before = new Set((await store.queue.list()).map((item) => item.name));
+    const id =
+      what === 'folder'
+        ? (
+            await queue.newFolder({
+              spaceId,
+              parentId: gone.id,
+              metadata: newFolderMetadata('Inside'),
+            })
+          ).id
+        : page.pageId;
+    const node = what === 'folder' ? 'folder' : 'page';
+    if (what === 'move') {
+      await queue.move({ spaceId, id, node, name: 'Plan', parentId: gone.id });
+    }
+    const [name] = (await store.queue.list())
+      .map((item) => item.name)
+      .filter((listed) => !before.has(listed));
+    const read = store.queue.read.bind(store.queue);
+    let reads = 0;
+    store.queue.read = async (at) => {
+      const sealed = await read(at);
+      if (at === name && ++reads === 2) {
+        await queue.move({ spaceId, id, node, name: 'Moved', parentId: to });
+      }
+      return sealed;
+    };
+    const folders = structureRoutes.createFolder.path.replace(':spaceId', spaceId);
+    const refusingGone: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) =>
+          init?.method === 'POST' &&
+          new URL(url, 'http://app').pathname === folders &&
+          typeof init.body === 'string' &&
+          JSON.parse(init.body).folderId === gone.id
+            ? Response.json({ error: { code: 'not-found', message: 'Gone' } }, { status: 404 })
+            : person.browser.fetch(url, init),
+      }),
+    };
+    expect(await queue.send(refusingGone)).toBe('sent');
+    store.queue.read = read;
+    expect(reads).toBeGreaterThanOrEqual(2);
+    // Moved out, it never takes the folder's failure: it goes where it
+    // went, in a later round, or by the send its move asks for.
+    const moved = (await queue.entries()).find((entry) => entry.id === id);
+    expect(moved === undefined || moved.failure === null).toBe(true);
+    expect(await queue.send(refusingGone)).toBe('sent');
+    expect((await queue.entries()).map((entry) => entry.id)).toEqual(
+      holds ? [gone.id, inside!.id] : [],
+    );
+    const [placed] = await t.db
+      .select({ parentId: schema.nodes.parentId })
+      .from(schema.nodes)
+      .where(eq(schema.nodes.id, id));
+    expect(placed?.parentId).toBe(to);
+  }
+
+  it('make a folder made offline moved out of a folder that stopped as gone where it went (#1183)', async () => {
+    await movedOutOfGone('folder');
+  });
+
+  it('send a move made again away from a folder that stopped as gone where it goes now (#1183)', async () => {
+    await movedOutOfGone('move');
+  });
+
+  it('send a move made again away from an empty folder made offline found gone where it goes now (#1183)', async () => {
+    await movedOutOfGone('move', false);
   });
 
   it('let go of a page creation’s try that never went, so deleting the page drops it (#1084)', async () => {
