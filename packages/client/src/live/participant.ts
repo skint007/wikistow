@@ -642,6 +642,8 @@ async function newcomerFrom(
           provisional,
           backlog,
           verified: [...started],
+          // Each kept `update` or `saved` it starts from is one the snapshot covers.
+          covered: [...started],
           grants: served.grants,
           listed: served.joins,
         }),
@@ -747,6 +749,8 @@ type Opening = {
   backlog: liveRoutes.StoredMessage[];
   /** Joins whose kept messages a newcomer started from, which verified. */
   verified?: readonly string[];
+  /** Joins some of whose `update` or `saved` messages a later snapshot covers. */
+  covered?: readonly string[];
   /** The fold grants served with the session (section 5.10, **Saving**). */
   grants?: readonly liveRoutes.Grant[];
   /** The joins served with the session, so its backlog is read knowing which are further joins. */
@@ -916,8 +920,10 @@ export class LiveParticipant {
   readonly #startUpdate: Uint8Array;
   #othersLog: Uint8Array[] = [];
   readonly #ownLog: { seq: number; update: Uint8Array }[] = [];
-  // Each join's highest stored message this document placed itself, by `senderId joinId`.
+  // Each join's highest stored message this document placed itself, by
+  // `senderId joinId`, and the joins some of whose messages its snapshot covers.
   readonly #placedSeq = new Map<string, number>();
+  readonly #covered: ReadonlySet<string>;
   // Whether the stream is open now, and since when it hasn't been.
   #connected = false;
   // Since when the stream has been open this time.
@@ -950,6 +956,7 @@ export class LiveParticipant {
     this.#joined = key(this.#me) === key(opening.opened.starter);
     this.#verified.add(key(this.#me));
     for (const join of opening.verified ?? []) this.#verified.add(join);
+    this.#covered = new Set(opening.covered);
     this.#present.set(key(this.#me), true);
     this.#startClock = Y.getState(opening.document.doc.store, opening.document.clientId);
     this.#position = opening.position;
@@ -2590,10 +2597,13 @@ export class LiveParticipant {
    * The highest `seq` of `joinId`'s, a join of this person's, whose message
    * this document placed itself, from what the session served (section
    * 5.10, **Putting typing back**); 0 for none. A message the session lists
-   * but this document never placed, as one a snapshot claims to cover, doesn't count.
+   * but this document never placed, as one a snapshot claims to cover, doesn't
+   * count; null when such a snapshot covers some of the join's messages and
+   * this document placed none of them itself, as it can't say which it holds (#1205).
    */
-  placedThrough(joinId: JoinId): number {
-    return this.#placedSeq.get(key({ senderId: this.#me.senderId, joinId })) ?? 0;
+  placedThrough(joinId: JoinId): number | null {
+    const join = key({ senderId: this.#me.senderId, joinId });
+    return this.#placedSeq.get(join) ?? (this.#covered.has(join) ? null : 0);
   }
 
   /** This app's join. */
@@ -4269,10 +4279,7 @@ export class LiveParticipant {
   // A count settling of a fold `draft` descends from, down to `base` (the
   // draft its fold merged from, as found now), which may yet change what
   // `draft`'s fold merged from: once it counts, the base is that fold's.
-  #countingBeneath(
-    draft: OpenedDraft,
-    base: RevisionId | null,
-  ): Promise<void> | null {
+  #countingBeneath(draft: OpenedDraft, base: RevisionId | null): Promise<void> | null {
     let at = draft.basedOn;
     for (let steps = 0; at && steps < 256; steps++) {
       const counting = this.#countingNow(at) ? this.#counting.get(at) : undefined;

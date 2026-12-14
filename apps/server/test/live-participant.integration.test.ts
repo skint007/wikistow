@@ -1481,6 +1481,35 @@ describe('a main join’s send asked to wait as access comes into doubt (#1194)'
   });
 });
 
+describe('a newcomer built from a snapshot that covers a join’s messages (#1205)', () => {
+  it('can’t say which of them it placed, so a change kept from that join overlaps', async () => {
+    const { owner, editor, page } = await sharedPage(t);
+    const theirs = await join(editor, page);
+    const mine = await join(owner, page);
+    type(mine, 'Mine.\n');
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    // Enough typing since for a snapshot, each change taken out again.
+    for (let i = 0; i < 6; i++) {
+      const now = body(theirs);
+      theirs.edit((document) => document.text('body').insert(now.length, 'x'.repeat(60_000)));
+      await theirs.flush();
+      theirs.edit((document) => document.text('body').delete(now.length, 60_000));
+      await theirs.flush();
+    }
+    await expect
+      .poll(async () => (await liveOf(owner, page.pageId)).open?.snapshot ?? null, {
+        timeout: 30_000,
+      })
+      .not.toBeNull();
+    const late = await join(owner, page);
+    expect(body(late)).toBe(body(mine));
+    // Covered by the snapshot, never placed here: not 0, which a kept base at 0 would match.
+    expect(late.placedThrough(mine.ownJoin)).toBeNull();
+    // A join none of whose messages it covers placed none: 0, as before.
+    expect(late.placedThrough(late.ownJoin)).toBe(0);
+  });
+});
+
 describe('a file’s change that only deletes, its save landed but never sent (#1073)', () => {
   it('is folded in by the window still there, which stays live', async () => {
     const { owner, page } = await sharedPage(t);

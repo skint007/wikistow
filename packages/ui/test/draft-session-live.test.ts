@@ -258,8 +258,10 @@ class FakeParticipant {
       inSession: () => (this.uncertain ? null : (this.outside ?? this.base)),
     };
   }
+  /** The highest `seq` of an old join's this document placed: null when a snapshot covers some it didn't (#1205). */
+  placed: number | null = 0;
   placedThrough() {
-    return 0;
+    return this.placed;
   }
   readonly startedFrom = R0;
   /** Whether a compared head holds a document's state: here, once the session shows saved. */
@@ -322,6 +324,7 @@ function session(
     duringJoin,
     targets,
     readsLinks = false,
+    placed = 0,
   }: {
     waiting?: boolean;
     /** The page's change waiting here, which a join puts in. */
@@ -338,6 +341,8 @@ function session(
     targets?: readonly PageId[];
     /** Read the draft's links as the app does; by default it has none, and opening trims its table. */
     readsLinks?: boolean;
+    /** What each join says it placed of an old join's messages. */
+    placed?: number | null;
   } = {},
 ) {
   const surface = new FakeSurface(payload.markdown);
@@ -474,6 +479,7 @@ function session(
           return { kind: 'caught-up', revisionId, basedOn: R0, payload: caught };
         }
         const participant = new FakeParticipant(shared);
+        participant.placed = placed;
         joins.push(participant);
         return participant as unknown as LiveParticipant;
       },
@@ -1684,6 +1690,26 @@ describe('putting typing back from a live session', () => {
     expect(held()).toBe(1);
     draft.close();
     expect(held()).toBe(0);
+  });
+
+  it('doesn’t merge a change kept from this session from its kept base when a snapshot covers its join’s messages: Merge… instead (#1205)', async () => {
+    // Kept with base A at the old join's seq 0; a peer took the person's paragraph out since.
+    const opened = page('A\n\nMine');
+    const earlier = waitingEntry(opened, page('A'));
+    const entry = {
+      ...earlier,
+      live: earlier.live && {
+        ...earlier.live,
+        sessionId: LiveSessionId.parse('session-1'),
+        seq: null,
+      },
+    };
+    // A snapshot covers the old join's messages, and this document placed none of them.
+    const { draft, joins } = session(opened, page('A'), { entry, placed: null });
+    await draft.joinLive();
+    expect(joins[0]?.typed).toBe(false);
+    expect(draft.snapshot().status).toBe('conflict');
+    expect((await draft.mergeVersions())?.basePayload?.markdown).toBe('A');
   });
 
   it('leaves a change made with no session, on the head, to the queue, for the saver to fold in', async () => {
