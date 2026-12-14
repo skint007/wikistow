@@ -1906,6 +1906,27 @@ export class OfflineQueue {
   }
 
   /**
+   * Try again a stopped publish whose draft as it stood waits still, with
+   * what was typed after behind it (`heldBehind`, #1117): only the publish
+   * as shown, of the draft at `draftVersion`, and only while trying it again
+   * may still help, read in turn, so a choice from a window that hasn't
+   * heard of a publish pressed again meanwhile changes nothing. Whether it
+   * was tried again.
+   */
+  async retryPublish(pageId: PageId, draftVersion: number): Promise<boolean> {
+    const entry = await this.#store.queueExclusive(async () => {
+      const publish = await this.#publish(pageId);
+      const change = await this.#page(pageId);
+      if (publish?.draft?.version !== draftVersion || !change || change.failure) return null;
+      if (!change.basedOn || !heldBehind(publish, change)) return null;
+      await this.#write({ ...publish, failure: null });
+      return publish;
+    });
+    if (entry) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: pageId });
+    return entry !== null;
+  }
+
+  /**
    * For a rename stopped because someone changed the folder since
    * (`conflict`), the person chose to keep their own (Yours): send it
    * again on top of `theirs`, the folder's metadata now.
@@ -2119,8 +2140,9 @@ export class OfflineQueue {
         // its new order, and may take its item out of what is deleted.
         if (entry.kind === 'delete' && moving) continue;
         if (entry.kind === 'publish' && drafts.get(entry.id)?.failure) continue;
-        // A publish goes between its draft as it stood and what was typed after.
-        if (entry.kind === 'page' && publishesFirst(publishes.get(entry.id), entry)) continue;
+        // A publish goes between its draft as it stood and what was typed
+        // after, which waits for it while it is stopped too (#1117).
+        if (entry.kind === 'page' && waitsForPublish(publishes.get(entry.id), entry)) continue;
         if (entry.kind === 'publish' && entry.draft) {
           const change = drafts.get(entry.id);
           if (change && !publishesFirst(entry, change)) continue;
@@ -3248,7 +3270,7 @@ export type QueueReader = Pick<
  */
 export type QueueChoices = Pick<
   OfflineQueue,
-  'retry' | 'discard' | 'saveAsNewPage' | 'renameOnTop' | 'undoTicked'
+  'retry' | 'retryPublish' | 'discard' | 'saveAsNewPage' | 'renameOnTop' | 'undoTicked'
 >;
 
 /**
@@ -3392,7 +3414,45 @@ const LINKED: QueueFailure = {
 const publishesFirst = (publish: QueuedPublish | undefined, change: QueuedPage): boolean =>
   publish !== undefined &&
   publish.failure === null &&
-  (publish.draft === null || (publish.draft.version < change.version && change.sending === null));
+  (publish.draft === null || typedAfter(publish, change));
+
+/**
+ * Whether `change` holds what was typed after `publish` was pressed, not on
+ * its way yet, so the publish's own draft as it stood goes before it.
+ */
+const typedAfter = (publish: QueuedPublish, change: QueuedPage): boolean =>
+  publish.draft !== null && publish.draft.version < change.version && change.sending === null;
+
+/**
+ * Whether `publish`, stopped, may go if the person tries it again: its
+ * draft as it stood still to save first, and stopped for what may pass, as
+ * the server refusing it for now. Not one stopped as its page changed after
+ * Publish was pressed (`PUBLISH_CHANGED`), as by a conflict, or a move
+ * across a share's edge before its files went (#1133): tried again, it
+ * stops so again, and the person publishes the page anew (#1117).
+ */
+export const mayGoIfTriedAgain = (publish: QueuedPublish): boolean =>
+  publish.draft !== null &&
+  publish.failure !== null &&
+  !(publish.failure.kind === 'refused' && publish.failure.message === PUBLISH_CHANGED.message);
+
+/**
+ * Whether `change` waits behind `publish`: while the publish goes first, and
+ * while it is stopped but may go if tried again (`mayGoIfTriedAgain`), for
+ * the person to try it again or dismiss it. Sent meanwhile, what was typed
+ * after would go on the draft's base, so trying the publish again would
+ * meet it as the page changed after Publish was pressed (#1117).
+ */
+const waitsForPublish = (publish: QueuedPublish | undefined, change: QueuedPage): boolean =>
+  publish !== undefined && (publishesFirst(publish, change) || heldBehind(publish, change));
+
+/**
+ * Whether `change`, what was typed after `publish` was pressed, not on its
+ * way yet, waits behind it, stopped, for the person to try it again: the
+ * choice the app offers then (Try again), so both decide alike (#1117).
+ */
+export const heldBehind = (publish: QueuedPublish, change: QueuedPage): boolean =>
+  mayGoIfTriedAgain(publish) && typedAfter(publish, change);
 
 /**
  * Whether `current`, a page's entry as it is now, is still `entry`, the one

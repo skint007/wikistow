@@ -3243,6 +3243,64 @@ describe('moves and publishes made offline', () => {
     expect(now.basedOn).toBe(publication?.basedOn);
   });
 
+  it('keep what was typed after a stopped publish waiting for it, then send both in order, or the change alone once it is dismissed (#1117)', async () => {
+    for (const then of ['tried again', 'dismissed'] as const) {
+      const { ctx, queue, page, based, head, draft, failing, payload } = await device();
+      const ready = await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('ready'),
+        seen: null,
+      });
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('more'),
+        seen: ready,
+      });
+      // The publish's own draft is refused for now, and it stops.
+      const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+      expect(await queue.send(failing(path, 'rate-limited', 429)), then).toBe('sent');
+      const stopped = (await queue.entries()).find((entry) => entry.kind === 'publish');
+      expect(stopped?.failure, then).toMatchObject({ kind: 'refused' });
+      // What was typed after waits for it, not sent on the draft's base.
+      const change = (await queue.entries()).find((entry) => entry.kind === 'page');
+      expect(change, then).toMatchObject({ failure: null, sending: null });
+      expect(await queue.send(ctx), then).toBe('sent');
+      expect(await head(), then).toBe(based);
+
+      if (then === 'tried again') {
+        // Tried again as shown, from a window that showed another draft too:
+        // that changes nothing; this one's draft goes first, is published,
+        // and what was typed after goes on top.
+        expect(await queue.retryPublish(page.pageId, ready + 1), then).toBe(false);
+        expect(
+          (await queue.entries()).find((e) => e.kind === 'publish')?.failure,
+          then,
+        ).not.toBeNull();
+        expect(await queue.retryPublish(page.pageId, ready), then).toBe(true);
+        expect(await queue.send(ctx), then).toBe('sent');
+        expect(await queue.entries(), then).toEqual([]);
+        expect(await published(ctx, page), then).toEqual({ markdown: 'ready', count: 1 });
+        const now = await draft();
+        expect(now.markdown, then).toBe('more');
+        expect(now.basedOn, then).not.toBe(based);
+      } else {
+        // Dismissed: what was typed after goes on its own, and nothing is published.
+        await queue.discard(stopped!);
+        expect(await queue.send(ctx), then).toBe('sent');
+        expect(await queue.entries(), then).toEqual([]);
+        expect((await pages.loadPage(ctx, page.pageId)).heads.publishedHead, then).toBeNull();
+        const now = await draft();
+        expect(now.markdown, then).toBe('more');
+        expect(now.basedOn, then).toBe(based);
+      }
+    }
+  });
+
   it('publish the draft after its change, and once when the answer was lost', async () => {
     const { ctx, queue, page, based, losing, payload } = await device();
     await queue.saveDraft({
