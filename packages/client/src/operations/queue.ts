@@ -2524,10 +2524,23 @@ export class OfflineQueue {
     let heldTo: Region | null = null;
     if (hasFiles(draft.payload)) {
       const held = await this.#store.queueExclusive(async () => {
+        const publish = await this.#publish(entry.id);
+        // Published again meanwhile, of another version, or stopped: not
+        // this one's to stop, and the next round sends what is there.
+        if (publish?.failure || publish?.draft?.version !== draft.version) return 'stale';
         const now = await this.#page(change.id);
-        return now?.at === change.at ? { region: await this.#madeIn(now) } : null;
+        if (now?.at === change.at) return { region: await this.#madeIn(now) };
+        // Its change discarded, made again or not, meanwhile: stopped, as
+        // one whose page changed after Publish was pressed, in this same
+        // write, so no publish made since is stopped in its place.
+        await this.#write({ ...publish, failure: PUBLISH_CHANGED, sending: null });
+        return 'stopped';
       });
-      if (!held) return this.#stop(entry, PUBLISH_CHANGED);
+      if (held === 'stale') return;
+      if (held === 'stopped') {
+        this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
+        return;
+      }
       heldTo = held.region;
     }
     const recorded = entry.sending

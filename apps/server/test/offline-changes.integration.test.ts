@@ -549,6 +549,43 @@ describe('changes made offline', () => {
     expect((await draft(at)).attachments).toEqual([]);
   });
 
+  it('leave a publish made again meanwhile alone when an offline page’s publish draft is sent stale (#1133)', async () => {
+    const { ctx, queue, at, made, payload } = await madeThenMoved('dropped');
+    const [waiting] = (await queue.entries()) as QueuedPage[];
+    await queue.publish({ page: at, title: 'Shot', draftHead: made.newPage!.revisionId });
+    await queue.saveDraft({
+      page: at,
+      basedOn: waiting!.basedOn!,
+      region: null,
+      payload: { ...waiting!.payload, markdown: 'Look at this, again' },
+      seen: waiting!.version,
+    });
+    // As its publish's draft is picked to send, the person discards the
+    // change, types anew and publishes that.
+    let again = false;
+    const held = async () => {
+      if (!again) {
+        again = true;
+        await queue.discard({ kind: 'page', id: made.id });
+        await queue.saveDraft({
+          page: at,
+          basedOn: waiting!.basedOn!,
+          region: null,
+          payload: payload('anew'),
+          seen: null,
+        });
+        await queue.publish({ page: at, title: 'Plan', draftHead: waiting!.basedOn! });
+      }
+      return false;
+    };
+    expect(await queue.send(ctx, { held })).toBe('sent');
+    expect(again).toBe(true);
+    // The stale send stops nothing of what was made again: that publishes.
+    expect(await queue.entries()).toEqual([]);
+    const { heads } = await pages.loadPage(ctx, made.id);
+    expect(heads.publishedHead).not.toBeNull();
+  });
+
   it('wait out the upload rate limit and go on sending, rather than stop (#1068)', async () => {
     const { ctx, person, queue, page, based, draft, payload, attach } = await device();
     const files = [await attach('one.txt'), await attach('two.txt')];
