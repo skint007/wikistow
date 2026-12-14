@@ -347,6 +347,7 @@ describe('changes made offline', () => {
       // The publish's files, sealed again for readers, pass the server's
       // limit for the minute, from the second on.
       const asked: string[] = [];
+      let limiting = true;
       const busy: ClientContext = {
         ...ctx,
         api: createApiClient({
@@ -357,7 +358,7 @@ describe('changes made offline', () => {
               at.pathname.endsWith('/blobs') &&
               at.searchParams.get('audience') === 'published';
             if (published) asked.push(at.pathname);
-            if (published && asked.length > 1) {
+            if (published && limiting && asked.length > 1) {
               return Response.json(
                 { error: { code: 'rate-limited', message: 'Too many requests' } },
                 { status: 429, headers: { 'retry-after': '42' } },
@@ -373,6 +374,8 @@ describe('changes made offline', () => {
       const [publish, ...rest] = await queue.entries();
       expect(rest, when).toEqual([]);
       expect(publish, when).toMatchObject({ kind: 'publish', failure: null });
+      const recorded = publish?.kind === 'publish' ? publish.sending?.revisionId : undefined;
+      expect(recorded, when).toBeDefined();
       expect((await pages.loadPage(ctx, page.pageId)).heads.publishedHead, when).toBeNull();
 
       // Meanwhile, the person withdraws it, or the page is published online
@@ -382,9 +385,15 @@ describe('changes made offline', () => {
         await pages.publishPage(ctx, page);
         await links.turnOn(ctx, page.pageId);
       }
-      expect(await queue.send(ctx), when).toBe('sent');
+      // The limit has passed.
+      limiting = false;
+      asked.length = 0;
+      expect(await queue.send(busy), when).toBe('sent');
       const { heads } = await pages.loadPage(ctx, page.pageId);
       if (when === 'waited') {
+        // Under the ID it was recorded with, its files sealed again.
+        expect(heads.publishedHead, when).toBe(recorded);
+        expect(asked, when).toHaveLength(2);
         expect(await queue.entries(), when).toEqual([]);
         const opened = await pages.openRevisionOf(ctx, page, 'published', heads.publishedHead!);
         if (opened.opened.kind !== 'current') throw new Error('Not readable');
@@ -393,6 +402,8 @@ describe('changes made offline', () => {
           'two.txt',
         ]);
       }
+      // Nothing of it goes up again.
+      if (when !== 'waited') expect(asked, when).toEqual([]);
       if (when === 'withdrawn') {
         expect(await queue.entries(), when).toEqual([]);
         expect(heads.publishedHead, when).toBeNull();
