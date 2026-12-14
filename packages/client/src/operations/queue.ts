@@ -1873,11 +1873,7 @@ export class OfflineQueue {
     let outcome: 'sent' | 'offline' = 'sent';
     const ran = await this.#store.sending(async () => {
       try {
-        // A queue of many changes, a draft's files and its publish's among
-        // them, may meet the server's rate limit: each request waits it
-        // out, as its `Retry-After` says, and sending goes on (#1068).
-        const waiting = patient(ctx, () => new QueueClosed(), this.#closing.signal);
-        outcome = await this.#sendAll(waiting, read, held);
+        outcome = await this.#sendAll(ctx, read, held);
       } catch (error) {
         // Locked partway: what it couldn't record waits as it was, for the
         // next session to send. A change that couldn't be read for now
@@ -2350,12 +2346,15 @@ export class OfflineQueue {
       // stop its request, whose answer says whether it landed.
       try {
         await this.upload(draft.payload.attachments, (blob) =>
-          uploadBlob(ctx, page, 'draft', blob),
+          uploadBlob(this.#waitingOut(ctx), page, 'draft', blob),
         );
       } catch (error) {
         if (!failureOf(error)) throw error;
         refusedFiles = error;
       }
+      // Waited out the rate limit, maybe long: sent only if still this try.
+      const now = await this.#store.queueExclusive(() => this.#publish(entry.id));
+      if (now?.sending?.revisionId !== revisionId || now.draft?.version !== draft.version) return;
       asked = true;
       await saveDraft(ctx, {
         page,
@@ -2437,6 +2436,14 @@ export class OfflineQueue {
     });
   }
 
+  // `ctx` for uploading a draft's files again before it (#1048), which may
+  // pass the server's upload limit: each waits it out as its `Retry-After`
+  // says, and goes on (#1068). Bytes go under their hash, so sending them
+  // again is safe. A lock ends a wait.
+  #waitingOut(ctx: ClientContext): ClientContext {
+    return patient(ctx, () => new QueueClosed(), this.#closing.signal);
+  }
+
   async #sendPage(
     ctx: ClientContext,
     entry: QueuedPage,
@@ -2490,12 +2497,16 @@ export class OfflineQueue {
         // ones uploaded online), or, without them, that it didn't.
         try {
           await this.upload(attempt.payload.attachments, (blob) =>
-            uploadBlob(ctx, page, 'draft', blob),
+            uploadBlob(this.#waitingOut(ctx), page, 'draft', blob),
           );
         } catch (error) {
           if (!failureOf(error)) throw error;
           refusedFiles = error;
         }
+        // Waited out the rate limit, maybe long: sent only if still this
+        // try, not one discarded, or moved onto another base, meanwhile.
+        const now = await this.#store.queueExclusive(() => this.#page(entry.id));
+        if (now?.sending?.revisionId !== attempt.revisionId) return;
         await saveDraft(ctx, {
           page,
           basedOn: entry.basedOn,
@@ -2729,8 +2740,11 @@ export type QueueChoices = Pick<
 const ORDER_BATCH = 1000;
 
 function failureOf(error: unknown): QueueFailure | null {
-  // A session that ended waits for the next one, which sends it (decision 10).
+  // A session that ended waits for the next one, which sends it (decision
+  // 10), as does one that locked, or a change this device couldn't read
+  // for now: none is the server's refusal.
   if (noAnswer(error) || (error instanceof ApiError && error.status === 401)) return null;
+  if (error instanceof QueueClosed || error instanceof QueueReadFailed) return null;
   const code = error instanceof ApiError || error instanceof CryptoError ? error.code : null;
   if (code === 'stale-head') return { kind: 'conflict' };
   if (code === 'not-found' || code === 'forbidden') return { kind: 'gone' };

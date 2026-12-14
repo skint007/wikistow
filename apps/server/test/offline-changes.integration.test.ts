@@ -137,14 +137,16 @@ async function device() {
       }),
     };
   };
-  // The same session, whose reads the server fails for now (a 5xx of its
-  // own). The rate limit, which the queue waits out, is another (#1068).
+  // The same session, whose reads are refused for now, as by the rate limit.
   const busyReading: ClientContext = {
     ...ctx,
     api: createApiClient({
       fetch: async (url, init) =>
         (init?.method ?? 'GET') === 'GET'
-          ? Response.json({ error: { code: 'internal', message: 'Failed' } }, { status: 500 })
+          ? Response.json(
+              { error: { code: 'rate-limited', message: 'Too many requests' } },
+              { status: 429 },
+            )
           : person.browser.fetch(url, init),
     }),
   };
@@ -278,6 +280,40 @@ describe('changes made offline', () => {
     const now = await draft();
     expect(now.attachments.map((a) => a.name)).toEqual(['one.txt', 'two.txt']);
     expect((await pages.loadPage(ctx, page.pageId)).heads.publishedCount).toBe(1);
+  });
+
+  it('stop waiting out the upload limit when the vault locks, sending nothing more', async () => {
+    const { ctx, person, queue, page, based, payload, attach } = await device();
+    const files = [await attach('one.txt'), await attach('two.txt')];
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with files'), attachments: files },
+      seen: null,
+    });
+    // Every upload is over the limit for a minute; the vault locks meanwhile.
+    const asked: string[] = [];
+    const busy: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app').pathname;
+          asked.push(`${init?.method ?? 'GET'} ${at}`);
+          if (init?.method === 'PUT' && at.endsWith('/blobs')) {
+            setTimeout(() => queue.close(), 10);
+            return Response.json(
+              { error: { code: 'rate-limited', message: 'Too many requests' } },
+              { status: 429, headers: { 'retry-after': '60' } },
+            );
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(busy)).toBe('offline');
+    // One upload, then nothing: no other file, and no draft without them.
+    expect(asked.filter((request) => !request.startsWith('GET'))).toHaveLength(1);
   });
 
   it('send a file uploaded online again with a draft queued after, once the server let go of it (#1048)', async () => {
@@ -819,7 +855,7 @@ describe('changes made offline', () => {
     });
     const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
     // Its request is refused for a key version moved on, after the server
-    // checked it hadn't landed; the keys read again then fail on the server.
+    // checked it hadn't landed; the keys read again are then refused for now.
     let refused = false;
     const keysMoved: ClientContext = {
       ...ctx,
@@ -835,8 +871,8 @@ describe('changes made offline', () => {
           }
           if (refused && (init?.method ?? 'GET') === 'GET') {
             return Response.json(
-              { error: { code: 'internal', message: 'Failed' } },
-              { status: 500 },
+              { error: { code: 'rate-limited', message: 'Too many requests' } },
+              { status: 429 },
             );
           }
           return person.browser.fetch(url, init);
