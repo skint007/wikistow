@@ -3970,6 +3970,115 @@ describe('a device whose storage fails for now', () => {
     expect((await queue.entries()).map((entry) => entry.kind)).toEqual(['publish']);
   });
 
+  it('puts a publish back as it was when its change’s removal fails after it stopped, so its landed draft goes as itself (#1138)', async () => {
+    const { ctx, store, queue, page, based, draft, losing, payload } = await device();
+    const names = async () => new Set((await store.queue.list()).map((item) => item.name));
+    const before = await names();
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    // The change's own entry, its name read right after its save.
+    const changeName = [...(await names())].find((name) => !before.has(name));
+    if (!changeName) throw new Error('No entry');
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    const typed = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // The publish's draft lands, its answer lost: it holds its try.
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(path))).toBe('offline');
+    const held = (await queue.entries()).find((entry) => entry.kind === 'publish');
+    const landed = held?.kind === 'publish' ? held.sending?.revisionId : undefined;
+    expect(landed).toBeDefined();
+
+    // Discarded, the change's removal fails: the publish is as it was.
+    const remove = store.queue.remove.bind(store.queue);
+    store.queue.remove = async (gone) => {
+      if (gone.includes(changeName)) throw new Error('Storage failed');
+      return remove(gone);
+    };
+    await expect(
+      queue.discard({ kind: 'page', id: page.pageId }, { version: typed }),
+    ).rejects.toThrow('Storage failed');
+    store.queue.remove = remove;
+    const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+    expect(publish).toMatchObject({
+      failure: null,
+      draft: { version: ready },
+      sending: { revisionId: landed },
+    });
+
+    // Sent: its draft lands as itself, is published, and what was typed after goes on top.
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const { heads } = await pages.loadPage(ctx, page.pageId);
+    expect(heads.publishedCount).toBe(1);
+    const opened = await pages.openRevisionOf(ctx, page, 'published', heads.publishedHead!);
+    expect(opened.opened.kind === 'current' && opened.opened.payload.markdown).toBe('ready');
+    const now = await draft();
+    expect(now.markdown).toBe('more');
+    expect(now.basedOn).toBe(landed);
+  });
+
+  it('puts back a publish that ticks saved on another base stopped, when their change or their own publish fails to be written (#1135)', async () => {
+    // The writes, in turn: the stop, the change, the ticks' own publish.
+    for (const failing of [2, 3]) {
+      const { ctx, store, queue, page, based, payload } = await device();
+      await pages.publishPage(ctx, page);
+      const { publishedHead } = (await pages.loadPage(ctx, page.pageId)).heads;
+      if (!publishedHead) throw new Error('Not published');
+      const order = {
+        page,
+        title: 'Plan',
+        draftHead: based,
+        publishedOn: publishedHead,
+        change: { ticked: 1, unticked: 0, properties: [] },
+      };
+      const names = async () => new Set((await store.queue.list()).map((item) => item.name));
+      const first = await queue.saveTicked(
+        { page, basedOn: based, region: null, payload: payload('- [x] one'), seen: null },
+        order,
+      );
+      const was = await queue.entries();
+      // Someone saved meanwhile, and the ticks go on top of theirs, whose publish fails to be written.
+      await pages.saveDraft(ctx, { page, basedOn: based, payload: payload('theirs') });
+      const theirs = (await pages.loadPage(ctx, page.pageId)).heads.draftHead;
+      if (!theirs) throw new Error('No draft');
+      const listed = await names();
+      const write = store.queue.write.bind(store.queue);
+      let writes = 0;
+      store.queue.write = async (name, sealed) => {
+        writes += 1;
+        if (listed.has(name) && writes === failing) throw new Error('Storage failed');
+        return write(name, sealed);
+      };
+      await expect(
+        queue.saveTicked(
+          {
+            page,
+            basedOn: theirs,
+            region: null,
+            payload: payload('- [x] one, on theirs'),
+            seen: first,
+            onTop: true,
+          },
+          order,
+        ),
+      ).rejects.toThrow('Storage failed');
+      store.queue.write = write;
+      // Both as they were: the change on its base, its publish with its draft, not stopped.
+      expect(await queue.entries(), String(failing)).toEqual(was);
+    }
+  });
+
   it('saves a change as a new page once, though the change can’t be read again after', async () => {
     const { ctx, store, queue, page, spaceId, based, payload } = await device();
     const before = await names(store);

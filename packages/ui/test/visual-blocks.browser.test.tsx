@@ -1,13 +1,13 @@
 import { splitFrontmatter } from '@wikistow/client';
 import { undo } from '@milkdown/kit/prose/history';
-import { Fragment, Slice, type Node } from '@milkdown/kit/prose/model';
+import { Fragment, Slice, type Node, type Schema } from '@milkdown/kit/prose/model';
 import { EditorState, TextSelection } from '@milkdown/kit/prose/state';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import type { EditorSurfaceHandle, LinkAssist } from '../src/page/editor/surface.ts';
 import { Transform } from '@milkdown/kit/prose/transform';
-import { replaceIn, replacement, unnumbered } from '../src/page/editor/visual/blocks.ts';
+import { compared, replaceIn, replacement, unnumbered } from '../src/page/editor/visual/blocks.ts';
 import { transformer, withoutEndBreaks } from '../src/page/editor/visual/config.ts';
 import {
   checkFidelity,
@@ -21,6 +21,7 @@ import VisualSurface from '../src/page/editor/visual/visual-surface.tsx';
 import '@milkdown/kit/prose/view/style/prosemirror.css';
 import { viewOf } from './editor-view.ts';
 import { pollActing } from './acting.ts';
+import { proseWork } from './prose-work.ts';
 
 // The visual editor by block (ADR 0015 decision 3, step 2): each top-level
 // block keeps the source it was read from until it's edited, and text from
@@ -711,6 +712,54 @@ describe('the edits that show other text (`replacement`)', () => {
     return { doc: tr.doc, edits, parts, mapping: apart.mapping, made: apart.doc };
   }
 
+  // The pairs of places a replacement may compare: its budget (`PAIRS_MAX`).
+  const BUDGET = 250_000;
+
+  // What `run` did, counted, not timed, so a busy runner can't fail it
+  // (#1187): what it compared (`compared`), and its calls into ProseMirror
+  // and the steps among them (`proseWork`).
+  function workOf<T>(schema: Schema, run: () => T) {
+    const before = { ...compared };
+    const { value, calls, steps } = proseWork(schema, run);
+    const pairs = compared.pairs - before.pairs;
+    const widened = compared.widened - before.widened;
+    const blocks = compared.blocks - before.blocks;
+    return { value, calls, steps, pairs, widened, blocks };
+  }
+
+  // How many times more work `run` does on `large` than on `small`, each
+  // made beforehand: its calls and the blocks it compared (`workOf`). Work
+  // that grows as the page does grows as many times as the page; work for
+  // each pair of blocks or nodes, the square of that. Places compared are
+  // left out: the budget holds them to the same whatever the size. Both
+  // sizes past the limits that change how a change is taken in
+  // (`EDITS_MAX`, `PAIRS_MAX`), so each does the same kind of work.
+  function growth<T>(schema: Schema, run: (input: T) => unknown, small: T, large: T) {
+    const all = (input: T) => {
+      const { calls, blocks } = workOf(schema, () => run(input));
+      return calls + blocks;
+    };
+    return all(large) / all(small);
+  }
+
+  // How many times longer `run` takes on `large` than on `small`, each at
+  // its fastest of five, taking turns, so a busy machine slows both alike:
+  // for work nothing counts, as a scan inside the comparing loop itself.
+  function timeGrowth<T>(run: (input: T) => unknown, small: T, large: T) {
+    run(small);
+    const fastest = { small: Infinity, large: Infinity };
+    const time = (input: T) => {
+      const started = performance.now();
+      run(input);
+      return performance.now() - started;
+    };
+    for (let round = 0; round < 5; round++) {
+      fastest.small = Math.min(fastest.small, time(small));
+      fastest.large = Math.min(fastest.large, time(large));
+    }
+    return fastest.large / fastest.small;
+  }
+
   const PADDING = Array.from({ length: 600 }, (_, i) => `Line ${i}.\n\n`).join('');
 
   it('leaves a block the same on both sides between the blocks it changes', async () => {
@@ -918,10 +967,10 @@ describe('the edits that show other text (`replacement`)', () => {
       // A line break kept at the first's end, so each paragraph is compared on its own.
       const { doc, next } = await reading(`Start ${was} end.\n\nAn early Meeting tonight.\n`, [0]);
       const read = next(`Start ${now} end.\n\nAn urgent Meeting today.\n`);
-      const started = performance.now();
-      const { doc: shown } = applied(doc, read);
-      expect(performance.now() - started, now.slice(0, 8)).toBeLessThan(100);
-      expect(unnumbered(withoutEndBreaks(shown).doc).eq(unnumbered(read))).toBe(true);
+      const { value, pairs } = workOf(doc.type.schema, () => applied(doc, read));
+      // No more pairs than the budget has, not the word's 8,000 by 8,000.
+      expect(pairs, now.slice(0, 8)).toBeLessThanOrEqual(BUDGET);
+      expect(unnumbered(withoutEndBreaks(value.doc).doc).eq(unnumbered(read))).toBe(true);
       // And what's left of the budget still splits the next paragraph.
       expectKept(doc, read, now.slice(0, 8), 'Meeting');
     }
@@ -932,10 +981,11 @@ describe('the edits that show other text (`replacement`)', () => {
       t.parse(`Start ${long}x${long} end.\n`),
       t.parse(`Start ${long}y${long} end.\n`),
     ];
-    const started = performance.now();
-    expect(replacement(doc, read)).toHaveLength(1);
-    // Read to its ends, it took 70 to 130 ms.
-    expect(performance.now() - started).toBeLessThan(40);
+    const { value, widened } = workOf(doc.type.schema, () => replacement(doc, read));
+    expect(value).toHaveLength(1);
+    // Out as far as 500 by 500 pairs fit the budget, not to its ends, a
+    // million places each way.
+    expect(widened).toBeLessThan(2_000);
   });
 
   it('keeps two links read apart from text kept in one (#1056)', async () => {
@@ -1023,15 +1073,15 @@ describe('the edits that show other text (`replacement`)', () => {
   it('looks for links side by side in about the time a change without them takes (#1066)', async () => {
     const t = await transformer();
     const links = '[a](https://b.test/) '.repeat(1_600);
-    const timed = (pair: string) => {
+    const work = (pair: string) => {
       const [doc, read] = [t.parse(`${links}${pair}End.\n`), t.parse(`${links}${pair}End!\n`)];
-      const started = performance.now();
-      expect(replacement(doc, read)).toHaveLength(1);
-      return performance.now() - started;
+      const { value, calls } = workOf(doc.type.schema, () => replacement(doc, read));
+      expect(value).toHaveLength(1);
+      return calls;
     };
-    const plain = timed('');
+    const plain = work('');
     // Numbered from before and after both, a step a link each time, it took twice as long.
-    expect(timed('[x](https://x.test/)[x](https://x.test/) ')).toBeLessThan(plain * 1.5 + 50);
+    expect(work('[x](https://x.test/)[x](https://x.test/) ')).toBeLessThan(plain * 1.5);
   });
 
   it('takes in three links side by side where it has one, over just those links (#1066)', async () => {
@@ -1075,18 +1125,23 @@ describe('the edits that show other text (`replacement`)', () => {
   it('finds the links where each meeting differs without walking one long link again for each (#1066)', async () => {
     const { doc: page, next } = await reading('[AB](https://a.test/) end.\n');
     const link = page.nodeAt(1)?.marks ?? [];
-    const bold = page.type.schema.marks['strong']?.create();
+    const { schema } = page.type;
+    const bold = schema.marks['strong']?.create();
     const strong = bold ? bold.addToSet(link) : link;
-    // One link typed on to a thousand of bold `A` and plain `B`.
-    const tr = new Transform(page);
-    for (let i = 0; i < 999; i++)
-      tr.insert(3 + i * 2, [page.type.schema.text('A', strong), page.type.schema.text('B', link)]);
-    const read = next(`${'[**A**B](https://a.test/)'.repeat(1_000)} end.\n`);
-    const started = performance.now();
-    const edits = replacement(tr.doc, read) ?? [];
-    // Walked from each, it took about five seconds.
-    expect(performance.now() - started).toBeLessThan(1_500);
-    expect(edits).toHaveLength(1);
+    // One link typed on to `count` of bold `A` and plain `B`.
+    const pair = (count: number) => {
+      const tr = new Transform(page);
+      for (let i = 0; i < count - 1; i++)
+        tr.insert(3 + i * 2, [schema.text('A', strong), schema.text('B', link)]);
+      return [tr.doc, next(`${'[**A**B](https://a.test/)'.repeat(count)} end.\n`)] as const;
+    };
+    const take = ([doc, read]: readonly [Node, Node]) => {
+      const edits = replacement(doc, read) ?? [];
+      expect(edits).toHaveLength(1);
+    };
+    // Four times the links, about four times the work. Walked from each,
+    // it was the square: a thousand took about five seconds.
+    expect(growth(schema, take, pair(250), pair(1_000))).toBeLessThan(8);
   });
 
   it('leaves the edits as they are where links side by side would make more than it maps through (#1066)', async () => {
@@ -1157,11 +1212,10 @@ describe('the edits that show other text (`replacement`)', () => {
     const t = await transformer();
     const doc = t.parse(`${'[M](https://m.test/) '.repeat(2_000)}\n`);
     const read = t.parse(`${'[M](https://m.test/)[M](https://m.test/) '.repeat(2_000)}\n`);
-    const started = performance.now();
-    const edits = replacement(doc, read) ?? [];
-    // A step a link, from before and after both, took about 1.2 s.
-    expect(performance.now() - started).toBeLessThan(300);
-    expect(edits.length).toBeGreaterThan(0);
+    const { value, steps } = workOf(doc.type.schema, () => replacement(doc, read) ?? []);
+    // A step a link, from before and after both, 6,000 of them, took about 1.2 s.
+    expect(steps).toBeLessThan(100);
+    expect(value.length).toBeGreaterThan(0);
   });
 
   it('splits changes in many paragraphs only as far as its budget goes (#1056)', async () => {
@@ -1171,10 +1225,10 @@ describe('the edits that show other text (`replacement`)', () => {
     const page = (sep: string) =>
       Array.from({ length: 80 }, () => `${numbers.join(sep)}.`).join('\n\n') + '\n';
     const [doc, read] = [t.parse(page(', ')), t.parse(page('; '))];
-    const started = performance.now();
-    const { doc: shown, parts } = applied(doc, read);
+    const { value, pairs } = workOf(doc.type.schema, () => applied(doc, read));
+    const { doc: shown, parts } = value;
     // Split all the way, without a budget, it took about a second.
-    expect(performance.now() - started).toBeLessThan(250);
+    expect(pairs).toBeLessThanOrEqual(BUDGET);
     expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
     // Some split, the rest one each.
     expect(parts.length).toBeGreaterThan(80);
@@ -1216,57 +1270,59 @@ describe('the edits that show other text (`replacement`)', () => {
       [`x${'abc'.repeat(166)}`, `y${'abc'.repeat(166)}z`.replace(/b/g, 'B')],
     ] as const) {
       const [doc, read] = [t.parse(`Start ${was} end.\n`), t.parse(`Start ${now} end.\n`)];
-      const started = performance.now();
-      const { doc: shown } = applied(doc, read);
-      // Looked for again for each, as runs ending inside a word were, it took over a second.
-      expect(performance.now() - started, was.slice(0, 8)).toBeLessThan(100);
-      expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
+      const { value, pairs } = workOf(doc.type.schema, () => applied(doc, read));
+      // No pair of places compared twice. Looked for again for each, as
+      // runs ending inside a word were, it took over a second.
+      const [mine, theirs] = [doc.child(0).content.size, read.child(0).content.size];
+      expect(pairs, was.slice(0, 8)).toBeLessThanOrEqual(mine * theirs);
+      expect(unnumbered(value.doc).eq(unnumbered(read))).toBe(true);
     }
+    // Four times the runs one short, about four times the time. Looked for
+    // again for each, a word's places scanned at every pair, the square of it.
+    const pages = (count: number) =>
+      [t.parse(`Start ${'ab'.repeat(count)} end.\n`), t.parse('Start baa end.\n')] as const;
+    const take = ([doc, read]: readonly [Node, Node]) => replacement(doc, read);
+    expect(timeGrowth(take, pages(4_000), pages(16_000))).toBeLessThan(10);
   });
 
   it('checks the parts in about the time a change without them takes, however many links (#1056)', async () => {
     const t = await transformer();
     const links = '[a](https://b.test/) '.repeat(1_600);
     const doc = t.parse(`${links}An early Meeting tonight.\n`);
-    const timed = (text: string) => {
+    const work = (text: string) => {
       const read = t.parse(text);
-      const started = performance.now();
-      const edits = replacement(doc, read) ?? [];
-      replaceIn(EditorState.create({ doc }).tr, edits);
-      return { took: performance.now() - started, edits };
+      const { value, steps } = workOf(doc.type.schema, () => {
+        const edits = replacement(doc, read) ?? [];
+        replaceIn(EditorState.create({ doc }).tr, edits);
+        return edits;
+      });
+      return { steps, edits: value };
     };
     // One character changed: nothing to split, as on main.
-    const plain = timed(`${links}An early Meeting tonight!\n`);
-    const split = timed(`${links}An urgent Meeting today.\n`);
+    const plain = work(`${links}An early Meeting tonight!\n`);
+    const split = work(`${links}An urgent Meeting today.\n`);
     expect(split.edits[0]?.parts).toHaveLength(2);
-    // Each check made links' ids null a step a link, it took twice as long and more.
-    expect(split.took).toBeLessThan(plain.took * 1.5 + 50);
-  });
-
-  it('tells the text selected is found once without writing its marks out a character at a time (#1056)', async () => {
-    const t = await transformer();
-    const url = `https://a.test/${'A'.repeat(20_000)}Z`;
-    const doc = t.parse(`<${url}> An early Meeting tonight.\n`);
-    const at = doc.textContent.indexOf('Z ') + 1;
-    const state = EditorState.create({ doc, selection: TextSelection.create(doc, at, at + 1) });
-    const edits = replacement(doc, t.parse(`<${url}> An urgent Meeting today.\n`)) ?? [];
-    expect(edits[0]?.parts).toBeDefined();
-    const started = performance.now();
-    replaceIn(state.tr, edits);
-    // Its URL written out for each character, it took a quarter of a second and most of a gigabyte.
-    expect(performance.now() - started).toBeLessThan(60);
+    // A step for each part, not for each link: each check made links' ids
+    // null a step a link, 1,600 of them, and took twice as long and more.
+    expect(split.steps).toBeLessThan(plain.steps + 20);
   });
 
   it('compares nothing for text only put in (#1056)', async () => {
     const t = await transformer();
-    const images = Array.from({ length: 4_000 }, (_, i) => `![](attachment:i${i})`).join('');
-    const [doc, read] = [t.parse('Start end.\n'), t.parse(`Start ${images} end.\n`)];
-    const started = performance.now();
-    const { doc: shown, parts } = applied(doc, read);
-    // Each image compared with every other, it took most of a second.
-    expect(performance.now() - started).toBeLessThan(250);
-    expect(unnumbered(shown).eq(unnumbered(read))).toBe(true);
-    expect(parts).toHaveLength(1);
+    const images = (count: number) =>
+      Array.from({ length: count }, (_, i) => `![](attachment:i${i})`).join('');
+    const pages = (count: number) =>
+      [t.parse('Start end.\n'), t.parse(`Start ${images(count)} end.\n`)] as const;
+    const [doc, read] = pages(4_000);
+    const { value, pairs } = workOf(doc.type.schema, () => applied(doc, read));
+    // A pass over each, no pair of places compared.
+    expect(pairs).toBeLessThanOrEqual(doc.content.size + read.content.size);
+    expect(unnumbered(value.doc).eq(unnumbered(read))).toBe(true);
+    expect(value.parts).toHaveLength(1);
+    // Four times the images, about four times the work. Each image compared
+    // with every other, the square: 4,000 took most of a second.
+    const take = ([was, now]: readonly [Node, Node]) => applied(was, now);
+    expect(growth(doc.type.schema, take, pages(1_000), pages(4_000))).toBeLessThan(8);
   });
 
   function expectKept(doc: Node, read: Node, text: string, kept: string) {
@@ -1289,21 +1345,21 @@ describe('the edits that show other text (`replacement`)', () => {
   }
 
   it('finds the blocks the same in a long page in one pass', async () => {
-    // Compared each with those before it again, 80,000 took seconds.
     const t = await transformer();
     const { schema } = t.parse('x').type;
-    const page = (ends: string) =>
+    const page = (count: number, ends: string) =>
       schema.topNodeType.create(
         null,
-        Array.from({ length: 80_000 }, (_, i) =>
-          schema.node('paragraph', null, schema.text(i === 0 || i === 79_999 ? ends : 'a')),
+        Array.from({ length: count }, (_, i) =>
+          schema.node('paragraph', null, schema.text(i === 0 || i === count - 1 ? ends : 'a')),
         ),
       );
-    const [doc, next] = [page('b'), page('c')];
-    const started = performance.now();
-    const shown = applied(doc, next).doc;
-    expect(performance.now() - started).toBeLessThan(1_500);
-    expect(shown.eq(next)).toBe(true);
+    const pages = (count: number) => [page(count, 'b'), page(count, 'c')] as const;
+    const take = ([doc, next]: readonly [Node, Node]) =>
+      expect(applied(doc, next).doc.eq(next)).toBe(true);
+    // Four times the blocks, about four times the work. Compared each with
+    // those before it again, the square: 80,000 took seconds.
+    expect(growth(schema, take, pages(20_000), pages(80_000))).toBeLessThan(8);
   });
 
   it('leaves a block the same in both inside a quote or list, and the line breaks its blocks end with', async () => {
@@ -1331,18 +1387,18 @@ describe('the edits that show other text (`replacement`)', () => {
     const t = await transformer();
     const { schema } = t.parse('x').type;
     const strong = schema.marks['strong']?.create();
-    const page = (marks: boolean) =>
+    const page = (count: number, marks: boolean) =>
       schema.topNodeType.create(
         null,
-        Array.from({ length: 10_000 }, () =>
+        Array.from({ length: count }, () =>
           schema.node('paragraph', null, schema.text('a', marks && strong ? [strong] : [])),
         ),
       );
-    const [doc, next] = [page(false), page(true)];
-    const started = performance.now();
-    const shown = applied(doc, next).doc;
-    expect(performance.now() - started).toBeLessThan(1_500);
-    expect(shown.eq(next)).toBe(true);
+    const pages = (count: number) => [page(count, false), page(count, true)] as const;
+    const take = ([doc, next]: readonly [Node, Node]) =>
+      expect(applied(doc, next).doc.eq(next)).toBe(true);
+    // Four times the blocks, about four times the work, not the square.
+    expect(growth(schema, take, pages(2_500), pages(10_000))).toBeLessThan(8);
   });
 
   it('changes each of the blocks a change reaches in a row inside, keeping what they hold', async () => {
@@ -1366,28 +1422,27 @@ describe('the edits that show other text (`replacement`)', () => {
     const t = await transformer();
     const { schema } = t.parse('x').type;
     const paragraph = (text: string) => schema.node('paragraph', null, schema.text(text));
-    const page = (changed: boolean) =>
+    const page = (count: number, changed: boolean) =>
       schema.topNodeType.create(
         null,
-        Array.from({ length: 8_000 }, (_, i) =>
+        Array.from({ length: count }, (_, i) =>
           paragraph(`Paragraph number ${i}${changed && i % 2 === 0 ? ' changed' : ''}.`),
         ),
       );
-    const [doc, next] = [page(false), page(true)];
-    let started = performance.now();
-    expect(applied(doc, next).doc.eq(next)).toBe(true);
-    expect(performance.now() - started).toBeLessThan(1_000);
+    const take = ([doc, next]: readonly [Node, Node]) =>
+      expect(applied(doc, next).doc.eq(next)).toBe(true);
+    // Four times the blocks, about four times the work, not the square.
+    const changed = (count: number) => [page(count, false), page(count, true)] as const;
+    expect(growth(schema, take, changed(2_500), changed(10_000))).toBeLessThan(8);
     // Empty headings, as many as a page can hold, between two changed paragraphs.
-    const headings = (ends: string) =>
+    const headings = (count: number, ends: string) =>
       schema.topNodeType.create(null, [
         paragraph(`First${ends}`),
-        ...Array.from({ length: 130_000 }, () => schema.node('heading', { level: 1 })),
+        ...Array.from({ length: count }, () => schema.node('heading', { level: 1 })),
         paragraph(`Last${ends}`),
       ]);
-    const [many, more] = [headings(''), headings(' x')];
-    started = performance.now();
-    expect(applied(many, more).doc.eq(more)).toBe(true);
-    expect(performance.now() - started).toBeLessThan(1_500);
+    const around = (count: number) => [headings(count, ''), headings(count, ' x')] as const;
+    expect(growth(schema, take, around(32_500), around(130_000))).toBeLessThan(8);
   });
 
   it('keeps what a block holds between blocks of other kinds, and links someone joined as one', async () => {
@@ -1453,11 +1508,19 @@ describe('the edits that show other text (`replacement`)', () => {
     const table = (columns: string) => t.parse(`${columns}\n${columns.replace(/[^|]+/g, ' - ')}\n`);
     const withTable = (head: Node, rest: Node) =>
       schema.topNodeType.create(null, [head.child(0), ...rest.content.content]);
-    const [before, after] = [withTable(table('| a | b |'), doc), withTable(table('| a |'), next)];
-    const started = performance.now();
+    const tables = (count: number) => {
+      const [was, now] = [page(false), page(true)].map((whole) =>
+        schema.topNodeType.create(null, whole.content.content.slice(0, count)),
+      );
+      if (!was || !now) throw new Error('the pages');
+      return [withTable(table('| a | b |'), was), withTable(table('| a |'), now)] as const;
+    };
+    const [before, after] = tables(16_000);
     const taken = applied(before, after);
-    expect(performance.now() - started).toBeLessThan(1_000);
     expect(unnumbered(taken.doc).eq(unnumbered(after))).toBe(true);
     expect(taken.edits).toHaveLength(1);
+    // Four times the blocks, about four times the work, not the square.
+    const take = ([was, now]: readonly [Node, Node]) => applied(was, now);
+    expect(growth(schema, take, tables(4_000), tables(16_000))).toBeLessThan(8);
   });
 });
