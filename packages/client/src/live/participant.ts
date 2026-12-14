@@ -2629,7 +2629,9 @@ export class LiveParticipant {
         if (entry.seq > seq) later.push(entry.update);
         else base.apply(entry.update, 'base');
       }
-      if (later.length > 0 && base.doc.store.pendingStructs !== null) anchorsIn(base, later);
+      if (later.length > 0 && base.doc.store.pendingStructs !== null) {
+        anchorsIn(base, later, this.#pending);
+      }
       return this.#payload(this.headPayload, base);
     } catch {
       return null;
@@ -5524,9 +5526,15 @@ export class LiveParticipant {
  * typing in the text parts: a map entry set anywhere past `seq`, deleted in
  * the base, would hide the value it replaced, so then none; nor when any of
  * it was taken out in the same edit, which Yjs writes as deleted content
- * whose root it doesn't name, a map entry's maybe.
+ * whose root it doesn't name, a map entry's maybe; nor when it took out
+ * any of the others' text the base holds back.
  */
-function anchorsIn(base: LiveDocument, later: readonly Uint8Array[]): void {
+function anchorsIn(
+  base: LiveDocument,
+  later: readonly Uint8Array[],
+  /** What the person typed not sealed yet: what it took out counts too. */
+  unsent: readonly Uint8Array[],
+): void {
   try {
     const merged = Y.mergeUpdates([...later]);
     const decoded = decodeUpdate(merged);
@@ -5534,6 +5542,20 @@ function anchorsIn(base: LiveDocument, later: readonly Uint8Array[]): void {
       items.every(({ content }) => content.kind === 'string'),
     );
     if (!plain) return;
+    // Nor when that typing took out any of the others' text waiting on it:
+    // then the base would show theirs where the person's own reads the
+    // same, and a merge by text would take the person's for already there.
+    const waiting = base.doc.store.pendingStructs?.update;
+    if (!waiting) return;
+    // Yjs keeps what it holds back in its version 2 form.
+    const held = Y.parseUpdateMetaV2(waiting);
+    const takenOut = decodeUpdate(Y.mergeUpdates([...later, ...unsent])).deletes;
+    for (const [client, ranges] of takenOut) {
+      const start = held.from.get(client);
+      const end = held.to.get(client);
+      if (start === undefined || end === undefined) continue;
+      if (ranges.some(({ clock, length }) => clock < end && clock + length > start)) return;
+    }
     const structs = structsOf(merged);
     if (!structs) return;
     const ranges: [client: number, clock: number, length: number][] = [];

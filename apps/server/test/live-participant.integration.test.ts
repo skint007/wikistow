@@ -1580,6 +1580,29 @@ describe('recovery’s base after a peer types right after unsaved typing (#1100
     // Neither `Hello `: the person's own isn't in a compared draft, and the peer's went.
     expect(taken!.outside?.markdown).toBe(start);
   });
+
+  it('keeps the person’s text when only they took out the peer’s beside it', async () => {
+    const { owner, page } = await sharedPage(t);
+    let held = false;
+    const holding = (ports: ParticipantPorts) => {
+      const save = ports.saveDraft.bind(ports);
+      ports.saveDraft = (input) => (held ? new Promise<never>(() => {}) : save(input));
+    };
+    const mine = await join(owner, page, holding);
+    const theirs = await join(owner, page, holding);
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    const start = body(mine);
+    held = true;
+    mine.edit((document) => document.text('body').insert(0, 'Hello '));
+    await expect.poll(() => body(theirs), { timeout: 30_000 }).toBe(`Hello ${start}`);
+    theirs.edit((document) => document.text('body').insert(6, 'Hello '));
+    await expect.poll(() => body(mine), { timeout: 30_000 }).toBe(`Hello Hello ${start}`);
+    // Only this window takes out the peer's `Hello `: the base can't show
+    // it, where the person's own reads the same.
+    mine.edit((document) => document.text('body').delete(6, 6));
+    expect(body(mine)).toBe(`Hello ${start}`);
+    expect(mine.putBack().outside?.markdown).toBe(start);
+  });
 });
 
 describe('recovery’s base after a peer deletes what this window already deleted (#1099)', () => {
