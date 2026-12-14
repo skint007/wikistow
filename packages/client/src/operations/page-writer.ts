@@ -75,6 +75,8 @@ export type ServerWrites = {
     revisionId: RevisionId;
     /** Hears the region the server made it in. */
     madeIn?: (region: Region) => void;
+    /** Hears how the creation request itself failed, as it fails: unheard, it never went. */
+    requestFailed?: (error: unknown) => void;
   }): Promise<unknown>;
   createFolder(input: Parameters<typeof createFolderAs>[1]): Promise<void>;
   saveDraft(input: Parameters<typeof saveDraft>[1]): Promise<Written>;
@@ -322,6 +324,10 @@ export function createPageWriter({
       const pageId = ids?.pageId ?? newId(PageId);
       const revisionId = ids?.revisionId ?? newId(RevisionId);
       let region: Region | null = null;
+      // Whether it may have landed: sent before, or its request went now. One
+      // that failed before it went, as on reading its folder or keys, waits
+      // as never sent, so a delete or move of it still folds into it (#1126).
+      let sent = ids?.sent ?? false;
       try {
         await server.createPage({
           spaceId,
@@ -331,11 +337,19 @@ export function createPageWriter({
           pageId,
           revisionId,
           madeIn: (made) => void (region = made),
+          requestFailed: () => void (sent = true),
         });
       } catch (error) {
         if (!queue || !noAnswer(error)) throw error;
         try {
-          const entry = await queue.newPage({ spaceId, parentId, payload, pageId, revisionId });
+          const entry = await queue.newPage({
+            spaceId,
+            parentId,
+            payload,
+            pageId,
+            revisionId,
+            sent,
+          });
           return { pageId, revisionId, version: entry.version, region: null };
         } catch (queued) {
           // An entry for the page already, which `newPage` never writes

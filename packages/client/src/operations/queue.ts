@@ -2075,7 +2075,7 @@ export class OfflineQueue {
             : null;
         const parent = parentId ? folders.get(parentId) : undefined;
         if (parent?.failure?.kind === 'gone') {
-          await this.#stop(entry, { kind: 'gone' });
+          await this.#stop(entry, { kind: 'gone' }, 'parent');
           continue;
         }
         if (parent) continue;
@@ -2880,6 +2880,9 @@ export class OfflineQueue {
       // its old base first (#1141).
       if (!current || current.failure || current.at !== entry.at) return null;
       if (current.basedOn !== entry.basedOn) return null;
+      // Made here and moved since, the move folded into it: made where it
+      // is now, which the next round picks (#1126).
+      if (current.newPage?.parentId !== entry.newPage?.parentId) return null;
       // Recorded already, as by a try whose answer was lost, or by a
       // window's save under its own ID meanwhile: not made here.
       if (current.sending) {
@@ -2996,11 +2999,15 @@ export class OfflineQueue {
   // unstopped instead (#1083). A page's try (`own.attempt`) stops only the
   // entry and try it was sent for: one discarded and made again meanwhile,
   // or holding another try, is left as it is (#1091). So does a publish's
-  // draft try, which stops only the publish still holding it (#1136).
+  // draft try, which stops only the publish still holding it (#1136). One
+  // stopped for its parent's failure (`'parent'`) sent nothing of its own:
+  // its try, as a creation whose answer was lost, stays recorded, and only
+  // the entry as it was listed is stopped, not one discarded and made again
+  // since (#1129).
   async #stop(
     entry: QueueEntry,
     failure: QueueFailure,
-    own?: { attempt: RevisionId; keep: boolean },
+    own?: { attempt: RevisionId; keep: boolean } | 'parent',
   ) {
     await this.#store.queueExclusive(async () => {
       const current = await this.#keyed(entry);
@@ -3015,15 +3022,24 @@ export class OfflineQueue {
       }
       if (current.kind === 'rename' || current.kind === 'publish') {
         // A publish's try (`own.attempt`): published again meanwhile, it is the new one's to send.
-        if (own && current.kind === 'publish' && current.sending?.revisionId !== own.attempt)
+        if (
+          typeof own === 'object' &&
+          current.kind === 'publish' &&
+          current.sending?.revisionId !== own.attempt
+        )
           return;
         return this.#write({ ...current, failure, sending: null });
       }
-      if (own && !sentFor(current, entry, own.attempt)) return;
+      const parent = own === 'parent';
+      // A parent's failure only for the entry as listed, still in it: not
+      // one made again, nor one moved out of it since.
+      const listed =
+        entry.kind === 'page' && current.at === entry.at && parentOf(current) === parentOf(entry);
+      if (parent ? !listed : own && !sentFor(current, entry, own.attempt)) return;
       // Put on top of theirs meanwhile (Save mine on top): sent next, on that.
       const rebased = entry.kind === 'page' && current.basedOn !== entry.basedOn;
       // Its own try (`own`) goes unless kept.
-      const sending = own?.keep ? current.sending : null;
+      const sending = parent || own?.keep ? current.sending : null;
       // Someone changed the page since Publish was pressed: the person looks
       // it over and publishes again, whatever they keep. Read before
       // anything is written, so a read that fails for now changes nothing.
