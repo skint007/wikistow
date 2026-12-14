@@ -14,7 +14,13 @@ import {
   pageRoutes,
 } from '@wikistow/contracts';
 import { z } from 'zod';
-import { ApiError, noAnswer, outcomeUnknown, refusedForNow } from '../api/client.ts';
+import {
+  ApiError,
+  noAnswer,
+  outcomeUnknown,
+  refusedForNow,
+  type ApiClient,
+} from '../api/client.ts';
 import { COVER_NAMESPACE, coverLeftBehind, reviseCover } from '../cover.ts';
 import type { ChangeSummary } from '../change.ts';
 import { decodeUtf8, utf8 } from '../encoding.ts';
@@ -2298,7 +2304,13 @@ export class OfflineQueue {
           params: { spaceId: entry.spaceId },
         });
         if (links.some((link) => link.pageId === entry.id)) return this.#stop(entry, LINKED);
-        await publishPage(ctx, page, {
+        // Its published files wait out the upload limit; its publish then
+        // goes only if still the one recorded, not cancelled meanwhile (#1068).
+        const still = async () => {
+          const now = await this.#store.queueExclusive(() => this.#publish(entry.id));
+          return !this.#closed && now?.sending?.revisionId === sending.revisionId;
+        };
+        await publishPage(this.#publishing(ctx, still), page, {
           expected: { draftHead, publishedHead: heads.publishedHead },
           revisionId: sending.revisionId,
           // The entry as recorded: one published again meanwhile says what it ticked, or nothing.
@@ -2307,6 +2319,8 @@ export class OfflineQueue {
         });
       }
     } catch (error) {
+      // Cancelled, published again or locked while its files waited: nothing went.
+      if (error instanceof PublishWithdrawn) return this.#closed ? 'offline' : undefined;
       const failure = failureOf(error);
       if (!failure) return 'offline';
       return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
@@ -2439,6 +2453,17 @@ export class OfflineQueue {
   // again is safe. A lock ends a wait.
   #waitingOut(ctx: ClientContext): ClientContext {
     return patient(ctx, () => new QueueClosed(), this.#closing.signal);
+  }
+
+  // `ctx` for a queued publish: its files, sealed again for the published
+  // copy, wait out the upload limit (`#waitingOut`), and its publish request
+  // goes only if `still` holds then, as a wait may have been long.
+  #publishing(ctx: ClientContext, still: () => Promise<boolean>): ClientContext {
+    const call = (async (...args: Parameters<ApiClient['call']>) => {
+      if (args[0] === pageRoutes.publish && !(await still())) throw new PublishWithdrawn();
+      return ctx.api.call(...args);
+    }) as ApiClient['call'];
+    return { ...ctx, api: { ...ctx.api, upload: this.#waitingOut(ctx).api.upload, call } };
   }
 
   async #sendPage(
@@ -2798,6 +2823,10 @@ async function landedAs(
     );
   });
 }
+
+// A queued publish cancelled, published again or locked while its files
+// waited out the upload limit: its request isn't sent.
+class PublishWithdrawn extends Error {}
 
 // A read for what shows the queue: one that fails for now counts as none.
 const orNone = <T>(read: Promise<T | null>): Promise<T | null> =>
