@@ -1,5 +1,6 @@
+import { Schema } from '@milkdown/kit/prose/model';
 import { describe, expect, it } from 'vite-plus/test';
-import { wordAt, wordEnd } from '../src/page/editor/visual/words.ts';
+import { wordAt, wordEnd, wordEndIn, wordEnds } from '../src/page/editor/visual/words.ts';
 
 describe('word ends in the visual editor (#1067)', () => {
   it('counts letters, the marks on them, digits and _ as word characters', () => {
@@ -30,5 +31,33 @@ describe('word ends in the visual editor (#1067)', () => {
   it('never finds one between the halves of a pair', () => {
     expect(wordEnd('😅😅', 1)).toBe(false);
     expect(wordEnd('😅😅', 2)).toBe(true);
+  });
+
+  it('finds one where a link starts or ends, two side by side apart by their ids (#1108)', () => {
+    const schema = new Schema({
+      nodes: { doc: { content: 'paragraph+' }, paragraph: { content: 'text*' }, text: {} },
+      marks: { link: { attrs: { href: {}, id: { default: null } } } },
+    });
+    const link = (id: number) => schema.marks.link.create({ href: 'https://m.test/', id });
+    const block = schema.node('paragraph', null, [
+      schema.text('x'),
+      schema.text('Meeting', [link(1)]),
+      schema.text('Meeting', [link(2)]),
+      schema.text('s'),
+    ]);
+    const end = wordEnds(block);
+    // Where the first starts, where they meet, and where the second ends.
+    for (const at of [1, 8, 15]) expect(end(at), `${at}`).toBe(true);
+    // Not inside one.
+    expect(end(4)).toBe(false);
+    const doc = schema.node('doc', null, [block]);
+    for (const at of [1, 8, 15]) expect(wordEndIn(doc.resolve(at + 1)), `${at}`).toBe(true);
+    expect(wordEndIn(doc.resolve(5))).toBe(false);
+    // One link over text of two nodes is one word.
+    const one = schema.node('paragraph', null, [
+      schema.text('Meet', [link(1)]),
+      schema.text('ing', [link(1)]),
+    ]);
+    expect(wordEnds(one)(4)).toBe(false);
   });
 });
