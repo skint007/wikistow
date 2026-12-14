@@ -38,10 +38,17 @@ function olderServer() {
     uploads: 0,
     /** After each upload it took. */
     uploaded: () => {},
+    /** Refuses every upload as the account full. */
+    full: false,
+    /** Drafts saved, their answers then lost, before any answers again. */
+    losingSaves: 0,
+    /** After a page is made, before it answers: throwing loses the answer. */
+    made: async (_page: { pageId: PageId; revisionId: RevisionId }) => {},
   };
   const uploadBlob = async (_page: unknown, blob: Uint8Array) => {
     if (!state.online) throw noAnswer();
     state.uploads += 1;
+    if (state.full) throw new ApiError(413, 'storage-full', 'Full');
     if (blob.length > state.limit) throw new ApiError(413, 'payload-too-large', 'Too large');
     state.staged.add(hash(blob));
     state.uploaded();
@@ -52,6 +59,10 @@ function olderServer() {
       throw new ApiError(422, 'missing-blob', 'An attachment was not uploaded for this page');
     }
     state.saved.push(payload.attachments);
+    if (state.losingSaves > 0) {
+      state.losingSaves -= 1;
+      throw noAnswer();
+    }
     return {
       revisionId: revisionId ?? newId(RevisionId),
       repaired: false,
@@ -63,8 +74,9 @@ function olderServer() {
     };
   };
   const server: ServerWrites = {
-    createPage: async ({ pageId }) => {
+    createPage: async ({ pageId, revisionId }) => {
       if (!state.online) throw noAnswer();
+      await state.made({ pageId, revisionId });
       return pageId;
     },
     createFolder: async () => {},
@@ -140,6 +152,7 @@ const shareOf = (...paths: string[]): HeldShare => ({
     attached: new Map(),
     uploaded: new Map(),
     leftOut: new Set(),
+    found: false,
     filesSent: false,
     refusal: null,
     saved: false,
@@ -204,6 +217,215 @@ describe('saving a share', () => {
     expect(outcome).toMatchObject({ kind: 'saved', leftOut: true });
     expect(device.state.saved.at(-1)?.map((ref) => ref.blobHash)).toEqual([a.blobHash]);
     expect(share.progress.leftOut).toEqual(new Set(['big-b']));
+  });
+
+  it('finishes a share whose page the server made, its answer lost, as another window kept a change to it (#1127)', async () => {
+    const device = await phone();
+    const share = shareOf('a');
+    // The page is made, and another window keeps a change to it on the
+    // phone, before the answer is lost: the writer's fallback finds that
+    // change, and says the share's IDs are taken.
+    device.state.made = async ({ pageId, revisionId }) => {
+      device.state.made = async () => {};
+      await device.queue().saveDraft({
+        page: { spaceId: place.spaceId, pageId },
+        basedOn: revisionId,
+        region: null,
+        payload: newPayload({ title: 'Seeds', markdown: 'Seeds, and theirs' }),
+        seen: null,
+      });
+      throw noAnswer();
+    };
+
+    // The connection goes once the page is made: the share waits to be
+    // online, tried again offline too, never writing into that change.
+    device.state.uploaded = () => {
+      device.state.online = false;
+    };
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    device.state.uploaded = () => {};
+    device.state.online = true;
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+
+    // Its page is there: the share goes on from it, never stuck as failed,
+    // and its own draft is on the server, to open.
+    expect(outcome).toMatchObject({
+      kind: 'saved',
+      pageId: share.progress.ids.pageId,
+      waiting: false,
+    });
+    expect(share.progress).toMatchObject({ sent: true, made: true, found: true, saved: true });
+    // Its file went to the server with the draft naming it, never into the
+    // other window's change, which waits as that window kept it, to meet
+    // the share's draft as a conflict.
+    const ref = share.progress.attached.get('a')!;
+    expect(device.state.saved.at(-1)).toEqual([ref]);
+    const waiting = await device.queue().entry(share.progress.ids.pageId);
+    expect(waiting).toMatchObject({
+      payload: { markdown: 'Seeds, and theirs', attachments: [] },
+    });
+  });
+
+  /** A change another window keeps for the page as it is made, its answer then lost (#1127). */
+  const theirsAsMade = (device: Awaited<ReturnType<typeof phone>>, goOffline = false) => {
+    device.state.made = async ({ pageId, revisionId }) => {
+      device.state.made = async () => {};
+      await device.queue().saveDraft({
+        page: { spaceId: place.spaceId, pageId },
+        basedOn: revisionId,
+        region: null,
+        payload: newPayload({ title: 'Seeds', markdown: 'Seeds, and theirs' }),
+        seen: null,
+      });
+      if (goOffline) device.state.online = false;
+      throw noAnswer();
+    };
+  };
+
+  it('says a share of text found made is on the server, beside another window’s change (#1127)', async () => {
+    const device = await phone();
+    const share = shareOf();
+    theirsAsMade(device);
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+    expect(outcome).toMatchObject({ kind: 'saved', waiting: false });
+    expect(await device.queue().entry(share.progress.ids.pageId)).toMatchObject({
+      payload: { markdown: 'Seeds, and theirs' },
+    });
+  });
+
+  it('never sends again a file the server took for a found share’s draft, whose answer was lost (#1127)', async () => {
+    const device = await phone();
+    const share = shareOf('big-a');
+    // Made, then offline: its file is kept on the phone only.
+    theirsAsMade(device, true);
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    // Online, its file goes up, and the draft's answer is lost.
+    device.state.online = true;
+    device.state.losingSaves = 1;
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    const uploads = device.state.uploads;
+    // The server lowers its limit below it: it isn't sent again, nor left out.
+    device.state.limit = 10;
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+    expect(outcome).toMatchObject({ kind: 'saved', waiting: false, leftOut: false });
+    expect(device.state.uploads).toBe(uploads);
+    expect(device.state.saved.at(-1)).toEqual([share.progress.attached.get('big-a')]);
+  });
+
+  it('saves a found share’s draft to the server again beside another window’s change stopped as a conflict (#1127)', async () => {
+    const device = await phone();
+    const share = shareOf('a');
+    theirsAsMade(device);
+    // Its draft lands on the server, its answer lost.
+    device.state.losingSaves = 1;
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    // The other window's change, sent, meets it as a conflict, and stops.
+    const pageId = share.progress.ids.pageId;
+    const theirs = await device.queue().entry(pageId);
+    if (theirs?.kind !== 'page') throw new Error('No change waiting');
+    await device.queue().saveDraft({
+      page: { spaceId: place.spaceId, pageId },
+      basedOn: share.progress.ids.revisionId,
+      region: null,
+      payload: theirs.payload,
+      seen: theirs.version,
+      stopped: true,
+    });
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+    expect(outcome).toMatchObject({ kind: 'saved', waiting: false });
+    expect(await device.queue().entry(pageId)).toMatchObject({
+      payload: { markdown: 'Seeds, and theirs' },
+      failure: { kind: 'conflict' },
+    });
+  });
+
+  it('never sends again a file the server took for a found share, once another is refused (#1127)', async () => {
+    const device = await phone();
+    const share = shareOf('big-a', 'b');
+    // Made, then offline: its files are kept on the phone only.
+    theirsAsMade(device, true);
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    // Online, the server refuses the large one, takes the other, and then
+    // the connection goes before the draft.
+    device.state.online = true;
+    // Sealed, the small one is still well under this; the large one isn't.
+    device.state.limit = 200;
+    device.state.uploaded = () => {
+      device.state.online = false;
+    };
+    const checked = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+    expect(checked).toEqual({ kind: 'failed' });
+    // Back, past a limit lowered below the one it took: that one isn't sent again.
+    device.state.uploaded = () => {};
+    device.state.online = true;
+    device.state.limit = 0;
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+    expect(outcome).toMatchObject({ kind: 'saved', waiting: false, leftOut: true });
+    expect(share.progress.leftOut).toEqual(new Set(['big-a']));
+    expect(device.state.saved.at(-1)).toEqual([share.progress.attached.get('b')]);
+  });
+
+  it('keeps a found share to the server once the other window’s change goes, sending nothing twice (#1127)', async () => {
+    const device = await phone();
+    const share = shareOf('a');
+    // Made, then offline: its file is kept on the phone only.
+    theirsAsMade(device, true);
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    // Online, its file goes up, the draft's answer is lost, and the other
+    // window's change is discarded.
+    device.state.online = true;
+    device.state.losingSaves = 1;
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    await device.queue().discard({ kind: 'page', id: share.progress.ids.pageId });
+    const uploads = device.state.uploads;
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+    expect(outcome).toMatchObject({ kind: 'saved', waiting: false });
+    expect(device.state.uploads).toBe(uploads);
+    expect(await device.queue().entries()).toEqual([]);
+  });
+
+  it('still sends a found share’s draft when a file it has is refused again past a lowered limit (#1127)', async () => {
+    const device = await phone();
+    const share = shareOf('big-a');
+    // Made, then offline: its file is kept on the phone only.
+    theirsAsMade(device, true);
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    // Online, its file goes up, the draft's answer is lost, and an hour
+    // passes, with a lock: nothing remembers it went.
+    device.state.online = true;
+    device.state.losingSaves = 1;
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    share.progress.uploaded.clear();
+    await device.lock();
+    // The server, older than the hash check, refuses it again, though it
+    // has it, past a lowered limit or as the account is full: the draft goes
+    // all the same, with it.
+    device.state.limit = 10;
+    device.state.full = true;
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+    expect(outcome).toMatchObject({ kind: 'saved', leftOut: false });
+    expect(device.state.saved.at(-1)).toEqual([share.progress.attached.get('big-a')]);
   });
 
   it('notes only what the server took, not what waits on the phone', async () => {

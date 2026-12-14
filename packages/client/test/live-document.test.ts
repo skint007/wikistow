@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import * as Y from 'yjs';
 import { newPayload, type AttachmentRef, type PagePayload } from '../src/index.ts';
 import {
+  deletionsOf,
   documentFromPayload,
   joinMarkdown,
   jsonEqual,
@@ -319,5 +320,43 @@ describe('reading the document', () => {
     expect([...document.content().extensions]).toEqual([['__proto__', '{"x":1}']]);
     expect(Object.hasOwn(document.payload().extensions, '__proto__')).toBe(true);
     expect(Y.getState(document.doc.store, 7)).toBe(1);
+  });
+});
+
+describe('deletionsOf (#1099)', () => {
+  it('takes an update’s deletions alone, without its structs', () => {
+    const doc = new Y.Doc();
+    doc.clientID = 1;
+    const updates: Uint8Array[] = [];
+    doc.on('update', (update: Uint8Array) => updates.push(update));
+    doc.getText('body').insert(0, 'abc');
+    expect(deletionsOf(updates[0]!)).toBeNull();
+    doc.transact(() => {
+      doc.getText('body').delete(0, 1);
+      doc.getText('body').insert(2, 'd');
+    });
+    const deletes = deletionsOf(updates[1]!);
+    expect(deletes).not.toBeNull();
+    expect(Y.decodeUpdate(deletes!).structs).toEqual([]);
+    const base = new Y.Doc();
+    Y.applyUpdate(base, updates[0]!);
+    Y.applyUpdate(base, deletes!);
+    expect(base.getText('body').toJSON()).toBe('bc');
+  });
+
+  it('merges ranges a sender wrote overlapping, so a document takes them in as meant', () => {
+    const doc = new Y.Doc();
+    doc.clientID = 1;
+    const updates: Uint8Array[] = [];
+    doc.on('update', (update: Uint8Array) => updates.push(update));
+    doc.getText('body').insert(0, `a${'x'.repeat(127)}B`);
+    doc.getText('body').delete(0, 1);
+    // No structs; client 1 with two ranges, each its clock 0, length 1.
+    const twice = new Uint8Array([0, 1, 1, 2, 0, 1, 0, 1]);
+    const base = new Y.Doc();
+    // Pending until the structs it deletes come.
+    Y.applyUpdate(base, deletionsOf(twice)!);
+    for (const update of updates) Y.applyUpdate(base, update);
+    expect(base.getText('body').toJSON()).toBe(`${'x'.repeat(127)}B`);
   });
 });
