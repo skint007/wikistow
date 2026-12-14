@@ -319,6 +319,63 @@ describe('saving a share', () => {
     expect(device.state.saved.at(-1)).toEqual([share.progress.attached.get('big-a')]);
   });
 
+  it('saves a found share’s draft to the server again beside another window’s change stopped as a conflict (#1127)', async () => {
+    const device = await phone();
+    const share = shareOf('a');
+    theirsAsMade(device);
+    // Its draft lands on the server, its answer lost.
+    device.state.losingSaves = 1;
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    // The other window's change, sent, meets it as a conflict, and stops.
+    const pageId = share.progress.ids.pageId;
+    const theirs = await device.queue().entry(pageId);
+    if (theirs?.kind !== 'page') throw new Error('No change waiting');
+    await device.queue().saveDraft({
+      page: { spaceId: place.spaceId, pageId },
+      basedOn: share.progress.ids.revisionId,
+      region: null,
+      payload: theirs.payload,
+      seen: theirs.version,
+      stopped: true,
+    });
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+    expect(outcome).toMatchObject({ kind: 'saved', waiting: false });
+    expect(await device.queue().entry(pageId)).toMatchObject({
+      payload: { markdown: 'Seeds, and theirs' },
+      failure: { kind: 'conflict' },
+    });
+  });
+
+  it('never sends again a file the server took alone in a refusal check of a found share (#1127)', async () => {
+    const device = await phone();
+    const share = shareOf('big-a', 'b');
+    // Made, then offline: its files are kept on the phone only.
+    theirsAsMade(device, true);
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    // Online, the server refuses the large one, takes the other alone,
+    // and then the connection goes before the draft.
+    device.state.online = true;
+    // Sealed, the small one is still well under this; the large one isn't.
+    device.state.limit = 200;
+    device.state.uploaded = () => {
+      device.state.online = false;
+    };
+    const checked = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+    expect(checked).toEqual({ kind: 'failed' });
+    expect(share.progress.leftOut).toEqual(new Set(['big-a']));
+    // Back, past a limit lowered below the one it took: that one isn't sent again.
+    device.state.uploaded = () => {};
+    device.state.online = true;
+    device.state.limit = 0;
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+    expect(outcome).toMatchObject({ kind: 'saved', waiting: false });
+    expect(device.state.saved.at(-1)).toEqual([share.progress.attached.get('b')]);
+  });
+
   it('notes only what the server took, not what waits on the phone', async () => {
     const device = await phone();
     const { share, a, b } = await halfOnline(device);

@@ -137,6 +137,14 @@ export async function saveShare(
     progress.made = true;
   }
   const page = { spaceId: target.spaceId, pageId: progress.ids.pageId };
+  // A file held here sent to the server alone, noted once taken, from when
+  // it started, so no try after sends it again, which a server past a
+  // lowered limit would refuse (#1071, #1127).
+  const sendHeld = async (ref: AttachmentRef, blob: Uint8Array) => {
+    const started = Date.now();
+    await library.uploadHeld(ctx, page, blob);
+    progress.uploaded.set(ref.blobHash, started);
+  };
   for (const file of shared.files) {
     if (gone()) return { kind: 'gone' };
     if (progress.attached.has(file.path) || progress.leftOut.has(file.path)) continue;
@@ -230,7 +238,7 @@ export async function saveShare(
         const blob = await queue?.blob(ref.blobHash).catch(() => null);
         if (!blob) return { kind: 'failed' };
         try {
-          await library.uploadHeld(ctx, page, blob);
+          await sendHeld(ref, blob);
         } catch (error) {
           if (!fileRefused(error)) return failure(error);
           found = true;
@@ -253,23 +261,22 @@ export async function saveShare(
     try {
       const drafts = writer.draft(page, { seen: null });
       const waitingHead = await drafts.waitingHead();
+      // Any change waiting, one stopped as a conflict too, which
+      // `waitingHead` doesn't name.
+      const waiting = progress.found ? await drafts.waitingChange() : null;
       // Found made with a change waiting for it, which may be another
       // window's, kept once the page was made: the files' draft goes to the
       // server only, as below, never into that change, which then meets it
       // as a conflict (#1127). A try of it before says nothing of whose that
       // change is.
-      if (progress.found && waitingHead !== null) {
+      if (progress.found && waiting !== null) {
         serverOnly = true;
         if (!online()) return { kind: 'failed' };
         const queue = ctx.keptContent?.queue;
         for (const ref of await onlyHere(queue, progress, refs)) {
           const blob = await queue?.blob(ref.blobHash).catch(() => null);
           if (!blob) return { kind: 'failed' };
-          const started = Date.now();
-          await library.uploadHeld(ctx, page, blob);
-          // Taken: a try after, as after a lost answer, doesn't send it
-          // again, which a server past a lowered limit would refuse (#1071).
-          progress.uploaded.set(ref.blobHash, started);
+          await sendHeld(ref, blob);
         }
         await library.saveDraft(ctx, {
           page,
@@ -288,7 +295,7 @@ export async function saveShare(
         for (const ref of await onlyHere(queue, progress, refs)) {
           const blob = await queue?.blob(ref.blobHash).catch(() => null);
           if (!blob) return { kind: 'failed' };
-          await library.uploadHeld(ctx, page, blob);
+          await sendHeld(ref, blob);
         }
         await library.saveDraft(ctx, {
           page,
