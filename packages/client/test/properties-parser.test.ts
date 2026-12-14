@@ -12,9 +12,10 @@ import { readProperties, setProperty } from '../src/index.ts';
 vi.mock('yaml', { spy: true });
 
 it('reads a block without the parser’s duplicate-key check or the line each complaint is on', () => {
-  const block = '---\na: 1\nb: [x, , y]\n---\n';
-  readProperties(block);
-  setProperty(block, 'c', 2);
+  const block = '---\na: 1\nb: [x, y]\n---\n';
+  expect(readProperties(block).ok).toBe(true);
+  // Which reads the value it writes too.
+  expect(setProperty(block, 'c', 2).ok).toBe(true);
   const asked = vi.mocked(parseDocument).mock.calls;
   expect(asked.length).toBeGreaterThan(0);
   for (const [, options] of asked) {
