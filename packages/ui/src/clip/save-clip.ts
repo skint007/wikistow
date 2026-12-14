@@ -91,10 +91,11 @@ export type SaveClipDeps = {
   /** Today, as `clipped` says it. */
   today: string;
   /**
-   * For a clip that waited, whose folder can't take it any more: where the
-   * person puts it instead, or null if they let it go.
+   * Where the person puts a clip instead, or null if they let it go: one
+   * that waited, whose folder can't take it any more, or, `why` says, a
+   * screenshot's whose page made partly is gone (#1137).
    */
-  choose: (clip: DesktopClip, title: string) => Promise<ClipPlace | null>;
+  choose: (clip: DesktopClip, title: string, why?: 'pageGone') => Promise<ClipPlace | null>;
 };
 
 /** How saving went, and where it went. */
@@ -119,7 +120,12 @@ const savedTo = (path: readonly string[]) => path.join(' / ');
 const SHOT_FAILED = () => i18n.t('clip.saved.shotFailed');
 
 /** Save `clip` as a new draft. Never throws: a failure is an outcome, said in the app's words. */
-export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<Saved> {
+export function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<Saved> {
+  return save(clip, deps, false);
+}
+
+/** As `saveClip`; `pageGone`: its screenshot's page made partly is gone, so it goes where the person says. */
+async function save(clip: DesktopClip, deps: SaveClipDeps, pageGone: boolean): Promise<Saved> {
   const title = clipTitle(clip);
   const shot = clip.mode === 'screenshot' ? clip.screenshot : null;
   if (clip.mode === 'screenshot' && !shot && (!clip.made || clip.made.making)) {
@@ -130,7 +136,11 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
   // goes in it, if it's still as the clip made it. It isn't put in the
   // trash and made again, which leaves two pages where the person can add
   // pages but not trash them, and none if the new one fails (#681). One
-  // in the trash already is made again.
+  // in the trash already is made again where the person says: its folder
+  // may have been shared since, as by the device that put it in the trash
+  // during a lock, and nothing can check that until the page is made, as
+  // the places are read from a tree up to 30 seconds old, and a page made
+  // offline is sealed where its folder is once sent (#1137).
   if (clip.made?.partial) {
     const finished = await finishPartly(clip, clip.made, shot, deps);
     // A save of it before may have landed, unanswered: whatever stops this
@@ -138,7 +148,7 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
     // does, and nothing is made again, even for a page gone, which may
     // hold it, as one waiting here for the trash.
     if (clip.made.unsure && (finished === 'gone' || !finished.outcome.ok)) return UNSURE();
-    return finished === 'gone' ? saveClip({ ...clip, made: null }, deps) : finished;
+    return finished === 'gone' ? save({ ...clip, made: null }, deps, true) : finished;
   }
   // Made before a reload cut it short: its text is saved, so it's done.
   if (clip.made && !clip.made.making) {
@@ -156,40 +166,72 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
       place: null,
     };
   }
-  let place: ClipPlace | null;
-  try {
-    const { places, unread } = await deps.places();
-    place = places.find((one) => samePlace(one, clip.folder)) ?? null;
-    // A space not kept for offline: its folder can't be checked here, so
-    // the page waits on this device, and the server checks it once sent.
-    if (!place && unread.has(clip.folder.spaceId)) place = { ...clip.folder, path: [] };
-    if (!place && clip.waited) place = await deps.choose(clip, title);
-  } catch {
-    return failed('failed', i18n.t('clip.saved.noFolders'));
-  }
-  if (!place) {
-    return clip.waited
-      ? failed('no-folder', i18n.t('clip.saved.noChoice'))
-      : failed('no-folder', i18n.t('clip.saved.folderGone'));
-  }
-
+  // Its text first, so nothing is awaited between the person's choice of a
+  // place and main hearing it, which a reload would otherwise miss (#1137).
   const text = await pageText(clip, shot, deps);
   if ('outcome' in text) return text;
   const { plan, first, faithful } = text;
 
+  // About to be made before a reload cut it short, under the IDs kept: in
+  // the place the person chose, if they did, never the folder the clip was
+  // sent to, which may have been shared since (#1137).
+  const making = clip.made?.making ? clip.made : null;
+  const kept =
+    making &&
+    (making.folderId === undefined
+      ? clip.folder
+      : { spaceId: making.spaceId, folderId: making.folderId });
+  const remembered = making?.folderId !== undefined;
+  const asks = clip.waited === true || remembered || pageGone;
+  let place: ClipPlace | null;
+  /** Chosen by the person, just now or before a reload. */
+  let chosen = remembered;
+  try {
+    if (pageGone) {
+      place = await deps.choose(clip, title, 'pageGone');
+      chosen = true;
+    } else {
+      const { places, unread } = await deps.places();
+      const folder = kept ?? clip.folder;
+      place = places.find((one) => samePlace(one, folder)) ?? null;
+      // A space not kept for offline: its folder can't be checked here, so
+      // the page waits on this device, and the server checks it once sent.
+      if (!place && unread.has(folder.spaceId)) place = { ...folder, path: [] };
+      if (!place && asks) {
+        place = await deps.choose(clip, title);
+        chosen = true;
+      }
+    }
+  } catch {
+    return failed('failed', i18n.t('clip.saved.noFolders'));
+  }
+  if (!place) {
+    return asks
+      ? failed('no-folder', i18n.t('clip.saved.noChoice'))
+      : failed('no-folder', i18n.t('clip.saved.folderGone'));
+  }
+
   const { spaceId, folderId } = place;
   // Its IDs, kept with main before the page is made, so a reload makes it
   // under the same ones: the writer then finds it, if it was made (#486).
-  const making = clip.made?.making ? clip.made : null;
+  // Somewhere else than they were kept for, as the person chose another
+  // place once that one couldn't take it, they're new: under the kept ones
+  // a page may be made already, where it was to go (#1137).
+  const resumed = making && kept && samePlace(place, kept) ? making : null;
   const ids = {
-    pageId: making?.pageId ?? newId(PageId),
-    revisionId: making?.revisionId ?? newId(RevisionId),
-    sent: making !== null,
+    pageId: resumed?.pageId ?? newId(PageId),
+    revisionId: resumed?.revisionId ?? newId(RevisionId),
+    sent: resumed !== null,
   };
-  if (!making) {
+  // With the place, if the person chose it, which a reload makes it in
+  // (#1137): each choice, before the page is made there.
+  if (!resumed) {
     const { pageId, revisionId } = ids;
+    const where = chosen ? { folderId } : {};
     const path = savedTo(place.path);
-    await deps.made?.({ spaceId, pageId, revisionId, path, making: true }).catch(() => {});
+    await deps
+      .made?.({ spaceId, pageId, revisionId, path, making: true, ...where })
+      .catch(() => {});
   }
   let made: Awaited<ReturnType<PageWriter['newPageDraft']>>;
   try {
@@ -203,8 +245,8 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
   } catch (error) {
     // Made before the reload, its text in: done, or, without its
     // screenshot, made only partly.
-    if (making && error instanceof ApiError && error.code === 'duplicate') {
-      const { spaceId: was, pageId, revisionId, path } = making;
+    if (resumed && error instanceof ApiError && error.code === 'duplicate') {
+      const { spaceId: was, pageId, revisionId, path } = resumed;
       const found = { spaceId: was, pageId, path };
       const partly = { ...found, revisionId, partial: true };
       return saveClip({ ...clip, made: shot ? partly : found }, deps);
@@ -221,7 +263,7 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
     revisionId: made.revisionId,
     version: made.version,
     first: newPayload({ title, markdown: first }),
-    again: making !== null,
+    again: resumed !== null,
   };
   const madeAs = { spaceId, pageId: made.pageId, path: savedTo(place.path) };
 
@@ -569,7 +611,13 @@ async function finishPartly(
    * The page as it stands: what it holds, the version it's on, and, on the
    * server, the region the save stays in.
    */
-  type Stands = { head: RevisionId; payload: PagePayload; region?: Region };
+  type Stands = {
+    head: RevisionId;
+    payload: PagePayload;
+    region?: Region;
+    /** Its change waiting here: the pages picked for its links, which only that change holds. */
+    picks?: Record<string, PageId>;
+  };
   /**
    * The page as it stands, if it's still the clip's: its change waiting on
    * this device, read so a save into it since is a conflict (`seen`), or
@@ -591,7 +639,7 @@ async function finishPartly(
         if (entry.failure || !head) return failed('failed', SHOT_FAILED_KEPT());
         // Saved into since it was read, as by another window.
         if (entry.version !== drafts.seen()) return failed('failed', CHANGED());
-        stands = { head, payload: entry.payload };
+        stands = { head, payload: entry.payload, picks: entry.picks };
         // A change for a page the server has, or may have, as one being
         // sent: the queue seals it in the region the page is in when it
         // goes, so it would follow a move made meanwhile on another device,
@@ -686,12 +734,16 @@ async function finishPartly(
   // which the server checks with the save, so a move made since is
   // refused, and never kept on this device to go later, unchecked (#1095).
   const there = stands?.region && { basedOnRegion: stands.region, onlyThere: true };
+  // Into its change waiting here, with the pages picked for its links in
+  // it, as by another window, which the save would otherwise drop: the
+  // text names none (#1128).
+  const picked = stands?.picks && { linkChoices: new Map(Object.entries(stands.picks)) };
   // Main hears first that it may be in: a reload or a lock before the
   // answer leaves the next unlock unable to say it isn't (`unsure`).
   if (there) await deps.made?.({ ...made, unsure: true }).catch(() => {});
   try {
     // On the page as read, never moved onto a change that landed meanwhile (#1059).
-    await drafts.save({ basedOn, payload, asBased: true, ...there });
+    await drafts.save({ basedOn, payload, asBased: true, ...there, ...picked });
   } catch (error) {
     if (error instanceof QueueClosed) return unlisted(failed('failed', SHOT_FAILED()));
     const code = (error as { code?: unknown } | null)?.code;
