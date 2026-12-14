@@ -135,21 +135,13 @@ const stable = (value: unknown): string =>
 export async function replayed(
   tx: Database,
   revision: SealedRevisionV2,
-  expected: { pageId: string; audience: Audience; spaceId?: string },
+  expected: { pageId: string; audience: Audience },
 ): Promise<boolean> {
   const [existing] = await tx
-    .select({
-      sealed: revisions.sealed,
-      pageId: revisions.pageId,
-      audience: revisions.audience,
-      spaceId: revisions.spaceId,
-    })
+    .select({ sealed: revisions.sealed, pageId: revisions.pageId, audience: revisions.audience })
     .from(revisions)
     .where(eq(revisions.id, revision.record.revisionId));
   if (!existing) return false;
-  // Sent to another space than the one it is in: no replay there, so the
-  // checks that follow refuse it as they would any version bound elsewhere.
-  if (expected.spaceId !== undefined && existing.spaceId !== expected.spaceId) return false;
   // Only the same request again counts: same content, page, and kind of write.
   const same =
     existing.pageId === expected.pageId &&
@@ -157,6 +149,34 @@ export async function replayed(
     stable(existing.sealed) === stable(revision);
   if (same) return true;
   throw new ContentError('duplicate', 'That revision ID is taken');
+}
+
+/**
+ * Whether `revision` is a retry of `pageId`'s own first draft, as made in
+ * `spaceId` (`createPage`), which is answered before anything else is
+ * checked, as `saveDraft` answers a replay: a refusal checked after it then
+ * says the page was never made (#1084). The same ID with other content is
+ * refused (`duplicate`). Any other stored version under that ID, or none,
+ * says nothing here: the later checks, `replayed` among them, answer it.
+ */
+async function replayedCreation(
+  tx: Database,
+  revision: SealedRevisionV2,
+  { pageId, spaceId }: { pageId: string; spaceId: string },
+): Promise<boolean> {
+  const [first] = await tx
+    .select({ id: revisions.id })
+    .from(revisions)
+    .where(
+      and(
+        eq(revisions.id, revision.record.revisionId),
+        eq(revisions.pageId, pageId),
+        eq(revisions.spaceId, spaceId),
+        eq(revisions.audience, 'draft'),
+        isNull(revisions.basedOn),
+      ),
+    );
+  return first !== undefined && replayed(tx, revision, { pageId, audience: 'draft' });
 }
 
 /**
@@ -412,11 +432,7 @@ export async function createPage(
     if (!access) throw new ContentError('not-found');
     if (!canWrite(access)) throw new ContentError('forbidden');
     const share = await lockShare(tx, access.share);
-    // A retry after a lost response is answered as before, whatever changed
-    // since, as `saveDraft` answers one: a refusal checked after this says
-    // it never landed (#1084). A taken ID is refused.
-    const replay = { pageId: input.pageId, audience: 'draft', spaceId: input.spaceId } as const;
-    if (await replayed(tx, input.revision, replay)) {
+    if (await replayedCreation(tx, input.revision, input)) {
       return { revisionId: input.revision.record.revisionId };
     }
     const parent =
@@ -455,6 +471,9 @@ export async function createPage(
       share,
       heads: null,
     });
+    // A retry after a lost response is answered as before; a taken ID is refused.
+    if (await replayed(tx, input.revision, { pageId: input.pageId, audience: 'draft' }))
+      return { revisionId: input.revision.record.revisionId };
     await requireCapacity(tx, writer, 'page', input.maxPages ?? DEFAULT_CONTENT_LIMITS.pages);
     const created = await tx
       .insert(nodes)
