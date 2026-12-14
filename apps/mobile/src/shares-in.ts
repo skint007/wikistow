@@ -42,6 +42,8 @@ export type ShareProgress = {
   refusal: 'check' | 'online' | null;
   /** The draft with the files is saved. */
   saved: boolean;
+  /** Saved to the server only, beside a change waiting that isn't the share's own (`found`). */
+  onServer: boolean;
   /** The person chose not to save it, after its page may have been made. */
   dropped: boolean;
   /** A save under way, which another waits for first. */
@@ -92,6 +94,7 @@ export function nextShare(
             uploaded: new Map(),
             leftOut: new Set(),
             found: false,
+            onServer: false,
             filesSent: false,
             refusal: null,
             saved: false,

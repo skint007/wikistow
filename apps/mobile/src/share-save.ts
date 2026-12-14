@@ -245,15 +245,18 @@ export async function saveShare(
     }
     const filesBefore = progress.filesSent;
     progress.filesSent = true;
+    // Saved to the server only, beside a change waiting that isn't this share's.
+    let serverOnly = false;
     try {
       const drafts = writer.draft(page, { seen: null });
       const waitingHead = await drafts.waitingHead();
-      // Found made with a change waiting for it that this share never
-      // saved into, as one another window kept once the page was made: the
-      // files' draft goes to the server only, as below, never into that
-      // change, which then meets it as a conflict (#1127).
-      const theirs = progress.found && waitingHead !== null && !filesBefore;
-      if (theirs) {
+      // Found made with a change waiting for it, which may be another
+      // window's, kept once the page was made: the files' draft goes to the
+      // server only, as below, never into that change, which then meets it
+      // as a conflict (#1127). A try of it before says nothing of whose that
+      // change is.
+      if (progress.found && waitingHead !== null) {
+        serverOnly = true;
         if (!online()) return { kind: 'failed' };
         const queue = ctx.keptContent?.queue;
         for (const ref of await onlyHere(queue, progress, refs)) {
@@ -317,6 +320,7 @@ export async function saveShare(
     }
     progress.refusal = null;
     progress.saved = true;
+    progress.onServer = serverOnly;
   }
   // Anything of it still in this phone's queue: not on the server yet, so
   // nothing to open there.
@@ -324,7 +328,8 @@ export async function saveShare(
   return {
     kind: 'saved',
     pageId: page.pageId,
-    waiting: Boolean(queued),
+    // Its own draft on the server, beside another's change waiting: there to open.
+    waiting: Boolean(queued) && !progress.onServer,
     leftOut: shared.refused > 0 || progress.leftOut.size > 0,
   };
 }

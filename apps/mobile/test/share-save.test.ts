@@ -144,6 +144,7 @@ const shareOf = (...paths: string[]): HeldShare => ({
     uploaded: new Map(),
     leftOut: new Set(),
     found: false,
+    onServer: false,
     filesSent: false,
     refusal: null,
     saved: false,
@@ -228,14 +229,28 @@ describe('saving a share', () => {
       throw noAnswer();
     };
 
-    const first = await saveShare(device.saving(), share, place, 'Seeds', () => false);
-    const outcome =
-      first.kind === 'failed'
-        ? await saveShare(device.saving(), share, place, 'Seeds', () => false)
-        : first;
+    // The connection goes once the page is made: the share waits to be
+    // online, tried again offline too, never writing into that change.
+    device.state.uploaded = () => {
+      device.state.online = false;
+    };
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    device.state.uploaded = () => {};
+    device.state.online = true;
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
 
-    // Its page is there: the share goes on from it, never stuck as failed.
-    expect(outcome).toMatchObject({ kind: 'saved', pageId: share.progress.ids.pageId });
+    // Its page is there: the share goes on from it, never stuck as failed,
+    // and its own draft is on the server, to open.
+    expect(outcome).toMatchObject({
+      kind: 'saved',
+      pageId: share.progress.ids.pageId,
+      waiting: false,
+    });
     expect(share.progress).toMatchObject({ sent: true, made: true, found: true, saved: true });
     // Its file went to the server with the draft naming it, never into the
     // other window's change, which waits as that window kept it, to meet
