@@ -85,8 +85,11 @@ test('ticking tasks while reading publishes them together, only for those who ma
     );
     // The page's clock held still (#1187), so the three-second pause after
     // the tick never ends: the save is the one leaving made.
-    await owner.clock.install();
-    await owner.clock.pauseAt(Date.now() + 1_000);
+    // From a time of its own, a minute before the pause, so the page can't
+    // have gone past it first.
+    const at = Date.now();
+    await owner.clock.install({ time: at });
+    await owner.clock.pauseAt(at + 60_000);
     await box(owner, 'dishes').check();
     await openPage(owner, 'Shopping');
     await saved;

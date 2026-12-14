@@ -1852,7 +1852,7 @@ describe('limits', () => {
     // 20,000 rows each counted on its own took seconds.
     const triggers = await t.db.execute<{ name: string; row: boolean }>(sql`
       select tgname as name, (tgtype & 1) = 1 as row from pg_trigger
-      where not tgisinternal and tgname like 'live\_%\_usage\_%'`);
+      where not tgisinternal and tgname like 'live\\_%\\_usage\\_%'`);
     expect(triggers.map(({ name }) => name).toSorted()).toEqual(
       ['live_joins', 'live_messages', 'live_session_ids', 'live_sessions'].flatMap((table) => [
         `${table}_usage_delete`,

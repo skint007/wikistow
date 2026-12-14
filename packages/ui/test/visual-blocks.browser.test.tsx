@@ -742,6 +742,24 @@ describe('the edits that show other text (`replacement`)', () => {
     return all(large) / all(small);
   }
 
+  // How many times longer `run` takes on `large` than on `small`, each at
+  // its fastest of five, taking turns, so a busy machine slows both alike:
+  // for work nothing counts, as a scan inside the comparing loop itself.
+  function timeGrowth<T>(run: (input: T) => unknown, small: T, large: T) {
+    run(small);
+    const fastest = { small: Infinity, large: Infinity };
+    const time = (input: T) => {
+      const started = performance.now();
+      run(input);
+      return performance.now() - started;
+    };
+    for (let round = 0; round < 5; round++) {
+      fastest.small = Math.min(fastest.small, time(small));
+      fastest.large = Math.min(fastest.large, time(large));
+    }
+    return fastest.large / fastest.small;
+  }
+
   const PADDING = Array.from({ length: 600 }, (_, i) => `Line ${i}.\n\n`).join('');
 
   it('leaves a block the same on both sides between the blocks it changes', async () => {
@@ -1246,6 +1264,12 @@ describe('the edits that show other text (`replacement`)', () => {
       expect(pairs, was.slice(0, 8)).toBeLessThanOrEqual(mine * theirs);
       expect(unnumbered(value.doc).eq(unnumbered(read))).toBe(true);
     }
+    // Four times the runs one short, about four times the time. Looked for
+    // again for each, a word's places scanned at every pair, the square of it.
+    const pages = (count: number) =>
+      [t.parse(`Start ${'ab'.repeat(count)} end.\n`), t.parse('Start baa end.\n')] as const;
+    const take = ([doc, read]: readonly [Node, Node]) => replacement(doc, read);
+    expect(timeGrowth(take, pages(4_000), pages(16_000))).toBeLessThan(10);
   });
 
   it('checks the parts in about the time a change without them takes, however many links (#1056)', async () => {

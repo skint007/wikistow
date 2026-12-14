@@ -39,17 +39,17 @@ describe('the Markdown worker', () => {
     // Its time on a clock the test moves (#1187): it fails once its 200 ms
     // are up, while the parse it waits on would take seconds more.
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    let failed: unknown;
-    const slow = reader.run('body', SLOW, { budgetMs: 200 }).catch((error: unknown) => {
-      failed = error;
-    });
-    await vi.advanceTimersByTimeAsync(199);
-    expect(failed).toBeUndefined();
-    await vi.advanceTimersByTimeAsync(1);
-    expect(failed).toBeInstanceOf(MarkdownTimeout);
+    const slow = reader.run('body', SLOW, { budgetMs: 200 });
+    // Started once the queue before it settles; the clock moved without
+    // yielding, so the worker can't answer in between.
+    await Promise.resolve();
+    expect(vi.getTimerCount()).toBe(1);
+    vi.advanceTimersByTime(199);
+    expect(ended).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
     expect(ended).toHaveBeenCalledOnce();
     vi.useRealTimers();
-    await slow;
+    await expect(slow).rejects.toThrow(MarkdownTimeout);
     expect(await heading(reader.run('body', '# Next', ENOUGH))).toBe('heading');
   });
 });
