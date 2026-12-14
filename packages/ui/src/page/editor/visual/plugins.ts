@@ -46,7 +46,7 @@ import { BLOCK_TIMED, checkFidelity, fidelityOf, withLf } from './fidelity';
 import type { VisualHost } from './host';
 import { addressOf, ATOM, literalLinks } from './literals';
 import { unstyled } from './pasted-html';
-import { placesText, wordEnd, wordEndIn } from './words';
+import { wordEndIn, wordEnds } from './words';
 import { inlineHtml } from './read-alone';
 import { COPIED, copiedLinkId, linkId } from './schema';
 import { ambiguity } from './wikilink-node';
@@ -315,11 +315,11 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
       if (!one && places.split.some(([lo, hi]) => lo < to && hi > from)) to = from;
       else if (inSplit && one) {
         const at = from - was.start();
-        const text = placesText(was.parent);
-        ends = [wordEnd(text, at), wordEnd(text, to - was.start())];
+        const end = wordEnds(was.parent);
+        ends = [end(at), end(to - was.start())];
         wanted = unitsIn(was.parent, at, to - was.start(), known);
         const all = unitsIn(was.parent, 0, was.parent.content.size, known);
-        if (onlyAt(all, wanted, copyCounts(text, wanted.length, ends)) !== at) to = from;
+        if (onlyAt(all, wanted, copyCounts(end, wanted.length, ends)) !== at) to = from;
       }
     }
     const map = maps[k];
@@ -339,7 +339,7 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
     const block = $now.parent;
     const all = block.isTextblock ? unitsIn(block, 0, block.content.size, known) : [];
     // Whole: an end another cut short leaves the rest to them.
-    const counts = copyCounts(placesText(block), wanted.length, ends);
+    const counts = copyCounts(wordEnds(block), wanted.length, ends);
     if (to - from !== wanted.length || onlyAt(all, wanted, counts) !== from - $now.start())
       to = from;
   }
@@ -366,15 +366,15 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
 }
 
 /**
- * Whether a copy of a selection, `length` long, at a place in `text`
- * counts as one that could be the person's: at a word end at each end
- * where theirs is (`ends`, #1067). So `Ann` in `Anna` isn't one of `Ann`,
- * but `nn` there is one of `nn`.
+ * Whether a copy of a selection, `length` long, at a place in a block
+ * whose word ends `end` says (`wordEnds`), counts as one that could be the
+ * person's: at a word end at each end where theirs is (#1067). So `Ann` in
+ * `Anna` isn't one of `Ann`, but `nn` there is one of `nn`.
  */
 const copyCounts =
-  (text: string, length: number, [start, end]: readonly [boolean, boolean]) =>
+  (end: (at: number) => boolean, length: number, [atStart, atEnd]: readonly [boolean, boolean]) =>
   (at: number) =>
-    (!start || wordEnd(text, at)) && (!end || wordEnd(text, at + length));
+    (!atStart || end(at)) && (!atEnd || end(at + length));
 
 /**
  * `selection` through `tr`, a change from outside (`EXTERNAL`): as the
