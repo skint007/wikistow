@@ -6,7 +6,7 @@ The [project board](docs/project-board.md) holds where work stands, including wh
 
 - Memory never records whether an issue or PR is open, merged or waiting. Run `board list` to see. Memory keeps gotchas and reasons.
 - File issues with `board add` and their `area:` labels. Run `board start` when you start one, and put `Closes #N` in its PR.
-- Work is planned by release: each issue's milestone is the version it ships in, or Later ([releases](docs/project-board.md#releases)). `add` files into the next minor version by default, and Scott moves issues from there. Use `--release` for a beta's feedback, and `--later` only when Scott says so.
+- Work is planned by release: each issue's milestone is the version it ships in, the **Phone apps** release, or Later ([releases](docs/project-board.md#releases)). `add` files into the next minor version by default, and Scott moves issues from there. File phone app issues with `--release "Phone apps"`, a beta's feedback with `--release <version>`, and use `--later` only when Scott says so.
 - A question for Scott that outlives your turn gets a card: `board ask`, or `board wait` on an open issue, with a one-sentence Next step. Record his answer on the issue, then clear it.
 - Only Scott drops work. Ask first, then `board drop --why`, quoting him. Plain duplicates you may drop yourself.
 - Build from the issue. The PR updates `wikistow/protocol.md` and the other docs with the code, and its code review is the design review. Write no new ADR and run no protocol review rounds (Scott, 2026-11-25: they took dozens of rounds before any code). `docs/adr/` records past decisions.

@@ -3,8 +3,8 @@
 //   node scripts/board.ts setup                         adds the fields, label and views below; a second run changes nothing
 //   node scripts/board.ts add <title> --body-file F --area A… [--low] [--no-area] [--release V|--later]
 //   node scripts/board.ts ask <title> --body-file F --waiting decide|try|do --next "…" [--area A…] [--release V|--later]
-//   node scripts/board.ts plan <#n> <version>|later      moves it to that release's milestone
-//   node scripts/board.ts ship <version>                closes the milestone once v<version> is tagged
+//   node scripts/board.ts plan <#n> <version>|"Phone apps"|later   moves it to that release's milestone
+//   node scripts/board.ts ship <version>|"Phone apps"   closes the milestone (a version once v<version> is tagged)
 //   node scripts/board.ts start <#n>                    In Progress
 //   node scripts/board.ts wait <#n> decide|try|do|outside --next "…"   or   wait <#n> --clear
 //   node scripts/board.ts drop <#n> --why "…" [--duplicate-of M]       closes it as not planned, then Dropped
@@ -13,8 +13,9 @@
 //   node scripts/board.ts check                         problems exit 1; notes only warn
 //
 // Each issue's release is its GitHub milestone, named for the version, such as
-// 0.33.0, or Later. Without --release or --later, add and ask file into the
-// next minor version after the newest tag.
+// 0.33.0, for a named release (NAMED), such as Phone apps, or Later. Without
+// --release or --later, add and ask file into the next minor version after the
+// newest tag.
 //
 // It needs `gh` signed in with the `project` scope (`gh auth refresh -s project`).
 // Every run looks up the board's IDs by name, so nothing here or in the docs
@@ -111,6 +112,19 @@ const VIEWS: {
 
 /** The milestone for work not given a version yet. */
 const LATER = 'Later';
+
+/**
+ * Releases named for what they ship, not a version, with their milestone's
+ * description. Each ships on its own day, with no tag, so it doesn't hold up
+ * the versions.
+ */
+const NAMED: Record<string, string> = {
+  'Phone apps': 'The Android and iOS apps, until they are in the stores',
+};
+const named = (text: string) => Object.keys(NAMED).find((n) => same(n, text));
+const RELEASE_HINT = `a version, such as 0.33.0, ${Object.keys(NAMED)
+  .map((n) => `"${n}"`)
+  .join(', ')} or later`;
 
 const say = (text: string) => process.stdout.write(`${text}\n`);
 const PRIORITY_ORDER = ['P0', 'P1', 'P2'];
@@ -677,10 +691,12 @@ function milestones(): Milestone[] {
   return milestoneList;
 }
 
-/** `0.33.0`, `v0.33.0` or `later` as a milestone title, or undefined when it is neither. */
+/** `0.33.0`, `v0.33.0`, a named release or `later` as a milestone title, or undefined when it is none. */
 function releaseName(text: string | undefined): string | undefined {
   if (!text) return undefined;
   if (same(text, LATER)) return LATER;
+  const name = named(text.trim());
+  if (name) return name;
   const v = parseVersion(text);
   return v && v.join('.');
 }
@@ -688,7 +704,7 @@ function releaseName(text: string | undefined): string | undefined {
 /** The open milestone for a release, created when there is none; a shipped release is refused. */
 export function openRelease(text: string): string {
   const title = releaseName(text);
-  if (!title) fail([`A release is a version, such as 0.33.0, or later; not “${text}”.`]);
+  if (!title) fail([`A release is ${RELEASE_HINT}; not “${text}”.`]);
   const found = milestones().find((m) => same(m.title, title));
   if (found?.state === 'closed')
     fail([`${title}’s milestone is closed, so it has shipped. Pick a later release.`]);
@@ -708,7 +724,7 @@ export function openRelease(text: string): string {
       '-f',
       `title=${title}`,
       '-f',
-      `description=${title === LATER ? 'Not planned for a release yet' : `What ships in ${title}`}`,
+      `description=${title === LATER ? 'Not planned for a release yet' : (NAMED[title] ?? `What ships in ${title}`)}`,
     ]),
   ) as Milestone;
   milestones().push({ ...made, open_issues: 0 });
@@ -723,18 +739,23 @@ function chosenRelease(release: string | undefined, later: boolean | undefined):
 }
 
 function plan(number: number, release: string | undefined) {
-  if (!release) fail(['Give the release: a version, such as 0.33.0, or later.']);
+  if (!release) fail([`Give the release: ${RELEASE_HINT}.`]);
   const title = openRelease(release);
   gh(['issue', 'edit', String(number), '--repo', REPO, '--milestone', title]);
   say(`#${number} in ${title}.`);
 }
 
-/** Closes a shipped version's milestone. Open issues in it must move first. */
+/** Closes a shipped release's milestone. Open issues in it must move first. */
 function ship(release: string | undefined) {
   const title = releaseName(release);
   const v = title && parseVersion(title);
-  if (!v) fail([`Give the version that shipped, such as 0.32.0, not “${release ?? ''}”.`]);
-  if (!tags().some((t) => !t.beta && compare(t.version, v) === 0))
+  if (!title || (!v && !NAMED[title]))
+    fail([
+      `Give the release that shipped, such as 0.32.0 or ${Object.keys(NAMED)
+        .map((n) => `"${n}"`)
+        .join(', ')}, not “${release ?? ''}”.`,
+    ]);
+  if (v && !tags().some((t) => !t.beta && compare(t.version, v) === 0))
     fail([`v${title} isn't tagged on GitHub yet: tag it first.`]);
   const found = milestones().find((m) => same(m.title, title));
   if (!found) fail([`No milestone ${title}.`]);
@@ -757,7 +778,7 @@ function ship(release: string | undefined) {
   );
   if (left.length)
     fail([
-      `${title} still has open issues. Move each with \`board plan <#n> <version>|later\`:`,
+      `${title} still has open issues. Move each with \`board plan <#n> <release>\`:`,
       ...left.map((i) => `  #${i.number} ${i.title}`),
     ]);
   gh(['api', '-X', 'PATCH', `repos/${REPO}/milestones/${found.number}`, '-f', 'state=closed']);
@@ -835,10 +856,10 @@ async function drop(number: number, why: string | undefined, duplicateOf: string
   say(`#${number} Dropped.`);
 }
 
-/** Release order: versions oldest first, then Later, then no release. */
+/** Release order: versions oldest first, then named releases, then Later, then no release. */
 function releaseOrder(a: string | undefined, b: string | undefined): number {
   const key = (t: string | undefined) =>
-    t === undefined ? 2 : same(t, LATER) ? 1 : parseVersion(t) ? 0 : 1;
+    t === undefined ? 3 : same(t, LATER) ? 2 : parseVersion(t) ? 0 : 1;
   const va = a ? parseVersion(a) : undefined;
   const vb = b ? parseVersion(b) : undefined;
   return key(a) - key(b) || (va && vb ? compare(va, vb) : 0);
@@ -850,8 +871,7 @@ function list(onlyWaiting: boolean, area: string | undefined, release: string | 
     return p < 0 ? PRIORITY_ORDER.length : p;
   };
   const shown = release && releaseName(release);
-  if (release && !shown)
-    fail([`A release is a version, such as 0.33.0, or later; not “${release}”.`]);
+  if (release && !shown) fail([`A release is ${RELEASE_HINT}; not “${release}”.`]);
   const open = items()
     .filter((i) => i.content?.__typename !== 'PullRequest' && i.content?.state !== 'CLOSED')
     .filter((i) => !onlyWaiting || i.waiting)
@@ -987,7 +1007,7 @@ async function check() {
     if (!labels.some((l) => l.startsWith('area:')) && !labels.includes('question'))
       notes.push(`#${n} has no area: label.`);
     const release = c.milestone?.title;
-    if (!release) problems.push(`#${n} has no release: \`board plan ${n} <version>|later\`.`);
+    if (!release) problems.push(`#${n} has no release: \`board plan ${n} <release>\`.`);
     else if (milestones().find((m) => m.title === release)?.state === 'closed')
       problems.push(`#${n} is open in ${release}, which has shipped: move it with \`board plan\`.`);
   }
@@ -996,8 +1016,8 @@ async function check() {
   for (const m of milestones()) {
     if (m.state !== 'open') continue;
     const v = parseVersion(m.title);
-    if (!v && m.title !== LATER)
-      problems.push(`Milestone “${m.title}” is open but isn't a version or ${LATER}.`);
+    if (!v && m.title !== LATER && !NAMED[m.title])
+      problems.push(`Milestone “${m.title}” is open but isn't ${RELEASE_HINT}.`);
     else if (v && stable && compare(v, stable) <= 0)
       problems.push(
         `${m.title} has shipped (v${stable.join('.')} is tagged): \`board ship ${m.title}\`.`,
