@@ -121,19 +121,11 @@ const SHOT_FAILED = () => i18n.t('clip.saved.shotFailed');
 
 /** Save `clip` as a new draft. Never throws: a failure is an outcome, said in the app's words. */
 export function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<Saved> {
-  return save(clip, deps, null);
+  return save(clip, deps, false);
 }
 
-/**
- * As `saveClip`, asked where it goes first (`ask`): as its screenshot's
- * page made partly is gone (`'pageGone'`), or the folder the person chose
- * refused it (`'again'`).
- */
-async function save(
-  clip: DesktopClip,
-  deps: SaveClipDeps,
-  ask: 'pageGone' | 'again' | null,
-): Promise<Saved> {
+/** As `saveClip`; `pageGone`: its screenshot's page made partly is gone, so it goes where the person says. */
+async function save(clip: DesktopClip, deps: SaveClipDeps, pageGone: boolean): Promise<Saved> {
   const title = clipTitle(clip);
   const shot = clip.mode === 'screenshot' ? clip.screenshot : null;
   if (clip.mode === 'screenshot' && !shot && (!clip.made || clip.made.making)) {
@@ -156,7 +148,7 @@ async function save(
     // does, and nothing is made again, even for a page gone, which may
     // hold it, as one waiting here for the trash.
     if (clip.made.unsure && (finished === 'gone' || !finished.outcome.ok)) return UNSURE();
-    return finished === 'gone' ? save({ ...clip, made: null }, deps, 'pageGone') : finished;
+    return finished === 'gone' ? save({ ...clip, made: null }, deps, true) : finished;
   }
   // Made before a reload cut it short: its text is saved, so it's done.
   if (clip.made && !clip.made.making) {
@@ -190,13 +182,13 @@ async function save(
       ? clip.folder
       : { spaceId: making.spaceId, folderId: making.folderId });
   const remembered = making?.folderId !== undefined;
-  const asks = clip.waited === true || remembered || ask !== null;
+  const asks = clip.waited === true || remembered || pageGone;
   let place: ClipPlace | null;
   /** Chosen by the person, just now or before a reload. */
   let chosen = remembered;
   try {
-    if (ask) {
-      place = await deps.choose(clip, title, ask === 'pageGone' ? 'pageGone' : undefined);
+    if (pageGone) {
+      place = await deps.choose(clip, title, 'pageGone');
       chosen = true;
     } else {
       const { places, unread } = await deps.places();
@@ -233,15 +225,14 @@ async function save(
   };
   // With the place, if the person chose it, which a reload makes it in
   // (#1137): each choice, before the page is made there.
-  const recorded: ClipMade = resumed ?? {
-    spaceId,
-    pageId: ids.pageId,
-    revisionId: ids.revisionId,
-    path: savedTo(place.path),
-    making: true,
-    ...(chosen && { folderId }),
-  };
-  if (!resumed) await deps.made?.(recorded).catch(() => {});
+  if (!resumed) {
+    const { pageId, revisionId } = ids;
+    const where = chosen ? { folderId } : {};
+    const path = savedTo(place.path);
+    await deps
+      .made?.({ spaceId, pageId, revisionId, path, making: true, ...where })
+      .catch(() => {});
+  }
   let made: Awaited<ReturnType<PageWriter['newPageDraft']>>;
   try {
     made = await deps.writer.newPageDraft({
@@ -262,11 +253,6 @@ async function save(
     }
     if (error instanceof PageTooLarge) return failed('too-large', TOO_LONG());
     if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
-      // A place the person chose, gone or not theirs to add to since the
-      // places were read: asked again, once, never left to the folder it
-      // was sent to. Chosen again, it's made under the IDs kept for it, as
-      // a page may be made there already (#486).
-      if (chosen && ask !== 'again') return save({ ...clip, made: recorded }, deps, 'again');
       return failed('not-allowed', i18n.t('clip.saved.notAllowed'));
     }
     return failed('failed', i18n.t('clip.saved.failed'));

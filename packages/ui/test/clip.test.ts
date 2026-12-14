@@ -1154,7 +1154,7 @@ describe('saving a screenshot', () => {
     expect(told[0]).toMatchObject({ making: true, folderId, pageId: ids.pageId });
   });
 
-  it('asks again, once, when the place the person chose refuses the page (#1137)', async () => {
+  it('says a place the person chose that refuses the page isn’t allowed, never trying the folder it was sent to (#1137)', async () => {
     const chosen = newId(FolderId);
     const there: ClipPlace = { spaceId, folderId: chosen, path: ['Home', 'Mine'] };
     const making = {
@@ -1175,11 +1175,8 @@ describe('saving a screenshot', () => {
         choose: person.choose,
       }),
     );
-    expect(person.why).toEqual([undefined]);
-    expect(calls.map((c) => (c.input as { parentId: FolderId }).parentId)).toEqual([
-      chosen,
-      folderId,
-    ]);
+    expect(person.why).toEqual([]);
+    expect(calls.map((c) => (c.input as { parentId: FolderId }).parentId)).toEqual([chosen]);
     expect(saved.outcome).toMatchObject({ ok: false, code: 'not-allowed' });
   });
 
@@ -1212,33 +1209,6 @@ describe('saving a screenshot', () => {
     );
     const asked = said.indexOf('choose');
     expect(said.slice(asked, asked + 2)).toEqual(['choose', 'making']);
-  });
-
-  it('keeps the IDs when the person chooses the same place again after it refused the page (#486, #1137)', async () => {
-    const chosen = newId(FolderId);
-    const there: ClipPlace = { spaceId, folderId: chosen, path: ['Home', 'Mine'] };
-    const making = {
-      spaceId,
-      pageId: newId(PageId),
-      revisionId: newId(RevisionId),
-      path: 'Home / Mine',
-      making: true,
-      folderId: chosen,
-    };
-    const { writer, calls } = fakeWriter({ refuse: 'page' });
-    await saveClip(
-      shot({ made: making }),
-      deps({
-        writer,
-        places: async () => ({ places: [here, there], unread: new Set() }),
-        choose: chooser(there).choose,
-      }),
-    );
-    const ids = calls.map((c) => (c.input as { ids: { pageId: PageId; sent: boolean } }).ids);
-    expect(ids).toEqual([
-      { pageId: making.pageId, revisionId: making.revisionId, sent: true },
-      { pageId: making.pageId, revisionId: making.revisionId, sent: true },
-    ]);
   });
 
   it('says a partly made page’s first draft, so a reload can add the screenshot to it', async () => {
