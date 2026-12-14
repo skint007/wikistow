@@ -18,7 +18,7 @@ import { refreshAccess } from '../data/queries';
 import { useT } from '../i18n';
 import { useClient } from '../vault/store';
 import { sharingMessage } from './messages';
-import { useOwnerRequirements } from './owner-standing';
+import { useOwnerRequirements, useOwnerStanding } from './owner-standing';
 import { Named } from './text';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
 
@@ -52,6 +52,10 @@ export function AddAgainDialog({
   const ctx = useClient();
   const queryClient = useQueryClient();
   const satisfies = useOwnerRequirements(spaceId);
+  // Whether this person may act as an owner here is checked as the dialog
+  // opens: adding waits for the answer, which a click sooner would find
+  // missing and fail (#1144).
+  const checking = useOwnerStanding(spaceId) === 'checking';
   // A folder still at keys only their old key made can't be passed on to
   // their new key: their own app moves it when they finish (section 4.6).
   const { busy, error, run } = useAction((caught) =>
@@ -110,7 +114,7 @@ export function AddAgainDialog({
             <Button variant="outline" disabled={busy} onClick={onRemove}>
               {t('addAgain.removeInstead')}
             </Button>
-            <Button disabled={busy} onClick={() => void add()}>
+            <Button disabled={busy || checking} onClick={() => void add()}>
               {t('addAgain.add')}
             </Button>
           </DialogFooter>
