@@ -77,23 +77,18 @@ test('ticking tasks while reading publishes them together, only for those who ma
     await expect(owner.getByText('Published v2')).toBeVisible();
   });
 
-  await test.step('leaving the page publishes a tick at once, not after the pause', async () => {
+  // That leaving flushes at once, not after the pause, is checked without
+  // timing it in reading-leave.browser.test.tsx (#1187): here, that a tick
+  // left behind lands, and the page says how it went when it shows again.
+  await test.step('leaving the page publishes a tick, and the page says how it went', async () => {
     await publishedPageIn(owner, 'Lists', 'Chores', '- [ ] dishes\n');
     const saved = owner.waitForRequest(
       (request) =>
         request.method() === 'POST' && /\/api\/pages\/[^/]+\/drafts$/.test(request.url()),
     );
-    // The page's clock held still (#1187), so the three-second pause after
-    // the tick never ends: the save is the one leaving made.
-    // From a time of its own, a minute before the pause, so the page can't
-    // have gone past it first.
-    const at = Date.now();
-    await owner.clock.install({ time: at });
-    await owner.clock.pauseAt(at + 60_000);
     await box(owner, 'dishes').check();
     await openPage(owner, 'Shopping');
     await saved;
-    await owner.clock.resume();
     await openPage(owner, 'Chores');
     await expect(owner.getByText('Published v2')).toBeVisible({ timeout: 15_000 });
     await expect(box(owner, 'dishes')).toBeChecked();
