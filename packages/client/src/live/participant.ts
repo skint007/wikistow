@@ -1428,6 +1428,8 @@ export class LiveParticipant {
       this.#compare();
       this.#update();
       if (this.#status.saved) return true;
+      // Refused as too large just now, on the document and head as they are: once is enough.
+      if (this.#refusal()) return false;
     }
     return this.#status.saved;
   }
