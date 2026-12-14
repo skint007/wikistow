@@ -397,7 +397,8 @@ describe('the image fetcher', () => {
     const { allowedFor, fetchImage } = fetcher(5_000);
     const page = 'https://site.test/';
     let bytes = 0;
-    const started = Date.now();
+    // Never ended, so 'not-image' comes only from the first bytes: waiting
+    // on, it would have failed at the 5 s deadline.
     expect(
       await fetchImage(`http://cdn.test:${port}/a.png`, {
         allowed: await allowedFor(page),
@@ -407,7 +408,6 @@ describe('the image fetcher', () => {
       }),
     ).toEqual({ ok: false, reason: 'not-image' });
     expect(bytes).toBe(junk.length);
-    expect(Date.now() - started).toBeLessThan(2_000);
   });
 
   it('counts compressed bytes as they come, even those that undo to nothing', async () => {

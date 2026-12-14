@@ -735,10 +735,9 @@ describe('stopping a copy, or choosing its IDs', () => {
       throw new ApiError(429, 'rate-limited', 'Busy', {}, { retryAfterSeconds: 60 });
     };
     const { ctx, sent } = lyingServer(w.alice.ctx, new Map([[copyRoutes.records, busy]]));
-    const started = Date.now();
+    // Waited out, the minute would pass the test's own 60 s.
     const caught = await copies.makeCopy(ctx, preview, { signal: stop.signal }).catch((e) => e);
     expect(caught).toBeInstanceOf(copies.CopyStopped);
-    expect(Date.now() - started).toBeLessThan(30_000);
     expect(sent.filter((route) => route === copyRoutes.records)).toHaveLength(1);
     expect(sent).toContain(copyRoutes.cancel);
     expect(

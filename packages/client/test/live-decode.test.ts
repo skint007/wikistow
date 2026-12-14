@@ -11,6 +11,7 @@ import {
   sameState,
   type DecodedUpdate,
 } from '../src/live/index.ts';
+import { growth } from './support/timing.ts';
 import { state, update, varuint, type Struct } from './support/yjs-bytes.ts';
 
 const code = (expected: string) => expect.objectContaining({ code: expected });
@@ -319,16 +320,21 @@ describe('states', () => {
 
   it('compares delete sets of many scattered ranges in linear time', () => {
     // One update deleting every other character of a long page (#540).
-    const scattered = Array.from({ length: 100_000 }, (_, i) => ({ clock: i * 2, length: 1 }));
-    const a = { vector: new Map([[1, 200_000]]), deletes: new Map([[1, scattered]]) };
-    const b = {
-      vector: new Map([[1, 200_000]]),
-      deletes: new Map([[1, [...scattered].reverse()]]),
+    const states = (count: number) => {
+      const scattered = Array.from({ length: count }, (_, i) => ({ clock: i * 2, length: 1 }));
+      const a = { vector: new Map([[1, count * 2]]), deletes: new Map([[1, scattered]]) };
+      const b = {
+        vector: new Map([[1, count * 2]]),
+        deletes: new Map([[1, [...scattered].reverse()]]),
+      };
+      return [a, b] as const;
     };
-    const started = performance.now();
+    const [a, b] = states(100_000);
     expect(sameState(a, b)).toBe(true);
-    // Quadratic, this took seconds; linear, a few tens of ms.
-    expect(performance.now() - started).toBeLessThan(1_000);
+    // Eight times the ranges, about eight times the time (#1187): sorted,
+    // a little more. Quadratic, 64 times, and 100,000 took seconds.
+    const same = ([a, b]: ReturnType<typeof states>) => void sameState(a, b);
+    expect(growth(same, states(12_500), states(100_000))).toBeLessThan(24);
   });
 
   it('counts a state that doesn’t decode strictly as none', () => {
