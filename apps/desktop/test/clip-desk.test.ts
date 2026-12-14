@@ -302,6 +302,13 @@ describe('a clip', () => {
     expect(() =>
       desk.made(request.clip.id, { ...page, region: { kind: 'share', spaceId: 'space1' } }),
     ).toThrow();
+    // About to be made in the folder the person chose, or at the top (#1137).
+    for (const folderId of ['folder1', null]) {
+      const chosen = { ...page, revisionId: 'rev1', making: true, folderId };
+      desk.made(request.clip.id, chosen);
+      expect(desk.waiting()[0]?.made).toEqual(chosen);
+    }
+    expect(() => desk.made(request.clip.id, { ...page, making: true, folderId: '../f' })).toThrow();
   });
 
   it('is saved and listed when the extension left meanwhile', () => {

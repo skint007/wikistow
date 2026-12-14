@@ -137,6 +137,7 @@ const Made = z.strictObject({
     ])
     .optional(),
   unsure: z.boolean().optional(),
+  folderId: FolderId.nullable().optional(),
 });
 export const PageState = z.strictObject({
   vault: z.enum(['locked', 'unlocked']),
