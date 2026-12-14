@@ -116,8 +116,11 @@ export async function saveShare(
         ids: { ...progress.ids, sent: sentBefore },
       });
     } catch (error) {
-      // Made by an earlier try whose answer was lost: it's there.
-      const made = sentBefore && error instanceof ApiError && error.code === 'duplicate';
+      // Its IDs are its own, chosen at random for this share: taken, they
+      // name the page it made, by an earlier try whose answer was lost, or
+      // by this one, as when the writer's fallback finds a change another
+      // window kept for it once made. It's there either way (#1127).
+      const made = error instanceof ApiError && error.code === 'duplicate';
       if (!made) {
         // Refused, so not made: another place may be chosen.
         if (refused(error) && !sentBefore) {
@@ -126,10 +129,35 @@ export async function saveShare(
         }
         return failure(error);
       }
+      progress.found = true;
     }
     progress.made = true;
   }
   const page = { spaceId: target.spaceId, pageId: progress.ids.pageId };
+  // A file held here sent to the server alone, noted once taken, from when
+  // it started, so no try after sends it again, which a server past a
+  // lowered limit would refuse (#1071, #1127).
+  const sendHeld = async (ref: AttachmentRef, blob: Uint8Array) => {
+    const started = Date.now();
+    await library.uploadHeld(ctx, page, blob);
+    progress.uploaded.set(ref.blobHash, started);
+  };
+  // How it ended, saved.
+  const saved = async (): Promise<Outcome> => {
+    // Anything of it still in this phone's queue: not on the server yet, so
+    // nothing to open there.
+    // Found made, nothing of it went there: what waits there is another's, not read.
+    const queued = progress.found
+      ? null
+      : await ctx.keptContent?.queue.entryNow(page.pageId).catch(() => null);
+    return {
+      kind: 'saved',
+      pageId: page.pageId,
+      // Found made, nothing of it went into the queue: a change waiting there is another's.
+      waiting: Boolean(queued) && !progress.found,
+      leftOut: shared.refused > 0 || progress.leftOut.size > 0,
+    };
+  };
   for (const file of shared.files) {
     if (gone()) return { kind: 'gone' };
     if (progress.attached.has(file.path) || progress.leftOut.has(file.path)) continue;
@@ -223,7 +251,7 @@ export async function saveShare(
         const blob = await queue?.blob(ref.blobHash).catch(() => null);
         if (!blob) return { kind: 'failed' };
         try {
-          await library.uploadHeld(ctx, page, blob);
+          await sendHeld(ref, blob);
         } catch (error) {
           if (!fileRefused(error)) return failure(error);
           found = true;
@@ -242,6 +270,48 @@ export async function saveShare(
     const filesBefore = progress.filesSent;
     progress.filesSent = true;
     try {
+      // Found made, its page is the server's, where another window may have
+      // kept a change for it, here or elsewhere: the files' draft goes to the
+      // server only, online, as below, never into this phone's queue, so it
+      // writes over nothing, and a change waiting meets it as a conflict
+      // (#1127). Offline, it waits to be online.
+      if (progress.found) {
+        if (!online()) return { kind: 'failed' };
+        const queue = ctx.keptContent?.queue;
+        // A file refused for good doesn't stop the draft's own request, as
+        // the page writer's doesn't: the server may have it still, and only
+        // `missing-blob` says it doesn't, bringing back that refusal (#1048).
+        let refusedFile: unknown = null;
+        for (const ref of await onlyHere(queue, progress, refs)) {
+          const blob = await queue?.blob(ref.blobHash).catch(() => null);
+          if (!blob) return { kind: 'failed' };
+          try {
+            await sendHeld(ref, blob);
+          } catch (error) {
+            // Any 413, a full account too, which a file the server holds
+            // already takes no room in.
+            const refusedHere =
+              fileRefused(error) || (error instanceof ApiError && error.status === 413);
+            if (!refusedHere) throw error;
+            refusedFile = error;
+          }
+        }
+        try {
+          await library.saveDraft(ctx, {
+            page,
+            basedOn: progress.ids.revisionId,
+            payload,
+            revisionId: progress.ids.filesRevisionId,
+          });
+        } catch (error) {
+          const missing = error instanceof ApiError && error.code === 'missing-blob';
+          throw missing && refusedFile ? refusedFile : error;
+        }
+        void queue?.sent(refs).catch(() => {});
+        progress.refusal = null;
+        progress.saved = true;
+        return saved();
+      }
       const drafts = writer.draft(page, { seen: null });
       const waitingHead = await drafts.waitingHead();
       if (progress.refusal === 'online') {
@@ -254,7 +324,7 @@ export async function saveShare(
         for (const ref of await onlyHere(queue, progress, refs)) {
           const blob = await queue?.blob(ref.blobHash).catch(() => null);
           if (!blob) return { kind: 'failed' };
-          await library.uploadHeld(ctx, page, blob);
+          await sendHeld(ref, blob);
         }
         await library.saveDraft(ctx, {
           page,
@@ -291,13 +361,5 @@ export async function saveShare(
     progress.refusal = null;
     progress.saved = true;
   }
-  // Anything of it still in this phone's queue: not on the server yet, so
-  // nothing to open there.
-  const queued = await ctx.keptContent?.queue.entryNow(page.pageId).catch(() => null);
-  return {
-    kind: 'saved',
-    pageId: page.pageId,
-    waiting: Boolean(queued),
-    leftOut: shared.refused > 0 || progress.leftOut.size > 0,
-  };
+  return saved();
 }
