@@ -235,7 +235,8 @@ export const liveJoins = pgTable(
  * The stored messages of a session (`update`, `snapshot`, `saved`), as
  * signed and sealed, numbered by position; never presence, which the
  * server keeps only in memory. A snapshot deletes what it covers but the
- * first snapshot and each join's latest `update` or `saved`. Each counts
+ * first snapshot, each join's latest `update` or `saved`, and an `update`
+ * that placed a fold grant while its join may send it again (#1088). Each counts
  * toward its sender's storage until the session goes.
  */
 export const liveMessages = pgTable(

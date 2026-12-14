@@ -858,7 +858,7 @@ export class LiveParticipant {
   // By revision and join, so one join's notice never puts another's out.
   readonly #foldNotices = new Map<
     string,
-    { revision: RevisionId; join: string; state: LiveState }
+    { revision: RevisionId; join: string; state: LiveState; at: number }
   >();
   // Notes waiting for review, as this app counts them (section 5.10, **The
   // document**), and those deleted, which never come back.
@@ -2216,9 +2216,10 @@ export class LiveParticipant {
    * Send a request from one of this app's joins, again unchanged after a
    * lost answer or a refusal to hurry, until it is answered, or given up
    * once `cutoff` aborts. A change (an `update`) is never sent again once
-   * the session stopped or closed meanwhile, whatever stopped it (#1074):
-   * no Saved notice would come after it, which a fold placed without a save
-   * needs. A Saved notice still goes again, as the change it follows is in.
+   * the session stopped or closed meanwhile, whatever stopped it (#1074);
+   * a fold placed without a save sends its notice in that same request
+   * (#1088). A Saved notice alone still goes again, as the change it
+   * follows is in.
    */
   async #sendAgain(body: Parameters<LiveTransport['send']>[0], cutoff?: AbortSignal) {
     for (let tries = 0; ; tries++) {
@@ -3262,6 +3263,28 @@ export class LiveParticipant {
     });
   }
 
+  // Compare again in 2 s, as a notice may come meanwhile.
+  #compareSoon(): void {
+    if (this.#noticeTimer) return;
+    this.#noticeTimer = setTimeout(() => {
+      this.#noticeTimer = null;
+      this.#compare();
+    }, 2_000);
+  }
+
+  // Whether a further join of the holder of `revision`'s grant, not placed
+  // yet as this app knows, said within 30 s that its fold is saved.
+  #noticeBeforeGrant(revision: RevisionId): boolean {
+    const grant = this.#grants.get(revision);
+    if (!grant || grant.position !== null) return false;
+    return [...this.#foldNotices.values()].some(
+      (notice) =>
+        notice.revision === revision &&
+        this.#parents.get(notice.join) === key(grant.holder) &&
+        Date.now() - notice.at < HOLD_MS,
+    );
+  }
+
   #unknownSigner: { head: RevisionId; at: number } | null = null;
   // Since when the stream has named only a draft the head descends from.
   #staleSince: number | null = null;
@@ -3298,12 +3321,13 @@ export class LiveParticipant {
             true,
           );
         }
-        if (!this.#noticeTimer) {
-          this.#noticeTimer = setTimeout(() => {
-            this.#noticeTimer = null;
-            this.#compare();
-          }, 2_000);
-        }
+        this.#compareSoon();
+        return;
+      }
+      // Its notice came before the grant's position, as one request sends
+      // both (#1088) and the server tells of the grant after: given 30 s.
+      if (this.#noticeBeforeGrant(head.revisionId)) {
+        this.#compareSoon();
         return;
       }
       const gone = holdsState(state, head.state) ? null : this.#goneFrom(head, state);
@@ -3793,7 +3817,10 @@ export class LiveParticipant {
    * and the part noted for Review; made in a copy under a further join,
    * saved on top of it, unless the session changed nothing since and the
    * outsider's draft is what the document then writes; and sent once that
-   * lands, with the grant, and a Saved notice after it.
+   * lands, with the grant, and a Saved notice after it. Without a save, the
+   * notice goes in the same request as the change (#1088), unless the two
+   * are too large for one: others count that fold only by its notice, so
+   * no stop may come between the two.
    */
   async #fold(head: RevisionId, draft: OpenedDraft): Promise<void> {
     const base = await this.#foldBase(draft);
@@ -3942,19 +3969,30 @@ export class LiveParticipant {
     const copyState = copy.state();
     const seal = (seq: number, kind: 'update' | 'saved', clock: number, content: Uint8Array) =>
       this.#seal({ kind, joinId: further, seq, clock, content });
-    const send = (message: LiveMessage, extra: { covers?: number; fold?: RevisionId } = {}) =>
+    type Outgoing = Parameters<LiveTransport['send']>[0]['messages'][number];
+    const send = (messages: Outgoing[], fold?: RevisionId) =>
       this.#sendAgain({
         joinId: further,
         parent: this.#me.joinId,
-        messages: [{ message, ...(extra.covers !== undefined && { covers: extra.covers }) }],
-        ...(extra.fold && { fold: extra.fold }),
+        messages,
+        ...(fold && { fold }),
       });
     let saved: { revisionId: RevisionId; payload: PagePayload } | null = null;
     const clock = Y.getState(copy.doc.store, clientId);
-    let placing: LiveMessage;
+    const notice = (revisionId: RevisionId): Outgoing => ({
+      message: seal(3, 'saved', clock, stateContent(revisionId, stateBytes)),
+      covers,
+    });
+    let placing: Outgoing[];
     try {
-      // Sealed before the save, so one too large to send is never saved.
-      placing = seal(2, 'update', clock, update);
+      // Sealed before the save, so one too large to send is never saved;
+      // without a save, with its notice, unless both are too large for one
+      // request: then apart, as with a save.
+      placing = [{ message: seal(2, 'update', clock, update) }, ...(unsaved ? [] : [notice(head)])];
+      const body = { joinId: further, parent: this.#me.joinId, messages: placing, fold: head };
+      if (JSON.stringify(body).length > liveRoutes.MESSAGES_BODY_BYTES) {
+        placing = placing.slice(0, 1);
+      }
     } catch {
       return this.#stop(
         'a change made outside the live session is too large to fold in',
@@ -3963,7 +4001,7 @@ export class LiveParticipant {
       );
     }
     try {
-      await send(seal(1, 'update', 0, new Uint8Array([0, 0])));
+      await send([{ message: seal(1, 'update', 0, new Uint8Array([0, 0])) }]);
       if (!this.#keyed()) return;
       if (unsaved) {
         const revisionId = newId(RevisionId);
@@ -4006,7 +4044,9 @@ export class LiveParticipant {
         });
       }
       this.#placeCopy(update, copied, draft.authorId);
-      await send(placing, { fold: head });
+      // Others may count the fold by its notice, and save on it, before this answer comes.
+      const checked = this.#checked;
+      await send(placing, head);
       const revisionId = saved?.revisionId ?? head;
       this.#drafts.set(revisionId, {
         ours: true,
@@ -4024,11 +4064,15 @@ export class LiveParticipant {
       this.#unplaced = new Map();
       if (saved && this.#head === head) this.#head = saved.revisionId;
       if (saved) this.#basedOn.set(saved.revisionId, head);
-      if (this.#drafts.get(revisionId)?.compared) this.#checked = revisionId;
+      // Never back past a draft compared meanwhile, one saved on the fold.
+      const later = this.#checked !== checked && !this.#chainHas(revisionId, this.#checked);
+      if (this.#drafts.get(revisionId)?.compared && !later) this.#checked = revisionId;
       const draftNow = this.#drafts.get(revisionId);
       if (draftNow && this.#head === revisionId) this.#sawHead(draftNow);
-      if (!this.#keyed()) return;
-      await send(seal(3, 'saved', clock, stateContent(revisionId, stateBytes)), { covers });
+      if (placing.length === 1) {
+        if (!this.#keyed()) return;
+        await send([notice(revisionId)]);
+      }
       void this.#transport.leave(further).catch(() => {});
     } catch {
       // The draft claims a change the others never got: the session can't go on with it.
@@ -4036,6 +4080,8 @@ export class LiveParticipant {
     } finally {
       this.#placing = false;
       this.#schedule();
+      // A Saved notice due, which the trail held back while this was placed.
+      this.#trailSoon();
       this.#update();
     }
     this.#takeGoneChoices(gone);
@@ -4069,18 +4115,24 @@ export class LiveParticipant {
    * every app; one that claims otherwise doesn't count (section 5.10).
    */
   #foldNotice(revision: RevisionId, join: string, state: LiveState): void {
+    // This app's own fold counts as its request is answered (`#fold`), as
+    // its notice, sent with its change (#1088), may come back first: while
+    // the fold goes in, the main join still holds what was typed meanwhile,
+    // and no save may count on the fold before that goes out.
+    if (this.#parents.get(join) === key(this.#me)) return;
     const id = `${revision}\0${join}`;
     const grant = this.#grants.get(revision);
+    const at = this.#foldNotices.get(id)?.at ?? Date.now();
     if (!grant || grant.position === null) {
       // Most name a further join's own save, which no grant will: only the latest few wait.
-      this.#foldNotices.set(id, { revision, join, state });
+      this.#foldNotices.set(id, { revision, join, state, at });
       for (const old of [...this.#foldNotices.keys()].slice(0, -32)) this.#foldNotices.delete(old);
       return;
     }
     if (this.#parents.get(join) !== key(grant.holder)) return void this.#foldNotices.delete(id);
     const placed = this.#furtherUpdates.get(grant.position);
     // Its change may still be on its way, held: the notice waits for it.
-    if (!placed) return void this.#foldNotices.set(id, { revision, join, state });
+    if (!placed) return void this.#foldNotices.set(id, { revision, join, state, at });
     this.#foldNotices.delete(id);
     if (placed.join !== join || this.#drafts.get(revision)?.foldedBy) return;
     const counting = { since: Date.now() };
@@ -4945,7 +4997,12 @@ export class LiveParticipant {
   }
 
   #queueSaved(revisionId: RevisionId, state: Uint8Array, covers: number): void {
-    if (!this.#keyed()) return;
+    // Every change of this app's own goes before the notice of a draft that
+    // may hold it, sealed now if the save's flush couldn't send it, as while
+    // a copy goes in, which holds the main join's sends (#1088). Too large
+    // for one message, no notice goes; it stops the session, but only once
+    // a copy going in has sent its change and notice, as `#sendOnce` does.
+    if (!this.#keyed() || !this.#sealPending(!this.#placing)) return;
     const message = this.#seal({
       kind: 'saved',
       joinId: this.#me.joinId,

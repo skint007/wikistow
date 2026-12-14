@@ -1437,7 +1437,7 @@ type StoreInput = {
 /**
  * Store a message from `join` at the session's next position, or, sent
  * again unchanged after a lost answer, answer the position it was stored
- * at (null if a snapshot has since covered it). Another message at a
+ * at (null if a snapshot has since deleted it). Another message at a
  * `seq` the join has used is `duplicate`, and one that skips a `seq`
  * `invalid-request`.
  */
@@ -1906,9 +1906,10 @@ export type PostSnapshot = {
  * Post a later snapshot (section 5.10), naming a draft of the page in the
  * clear (`binding-mismatch` otherwise). It covers at least what the latest
  * kept snapshot covers (`stale-head`) and at most the last position. The
- * stored messages it covers go, but the first snapshot and each join's
- * latest `update` or `saved` at or before it, and so do older later
- * snapshots.
+ * stored messages it covers go, but the first snapshot, each join's
+ * latest `update` or `saved` at or before it, and an `update` that placed a
+ * fold grant while its join may send it again (#1088), and so do older
+ * later snapshots.
  */
 export async function postSnapshot(db: Database, input: PostSnapshot) {
   return db.transaction(async (tx) => {
@@ -1976,7 +1977,10 @@ export async function postSnapshot(db: Database, input: PostSnapshot) {
     // What it covers goes, but the first snapshot and each join's latest kept
     // change, and so do older later snapshots; then it is charged, so it can
     // free room for itself; then stored. Ranked in one pass, so the delete
-    // costs no more than a sort however many there are.
+    // costs no more than a sort however many there are. An `update` that
+    // placed a grant stays while the join that sent it may send it again
+    // (not left, and heard from within 30 s): its request, sent with its
+    // Saved notice after it, is answered by its position (#1088).
     await tx.execute(sql`
       delete from ${liveMessages} m
       using (
@@ -1989,7 +1993,14 @@ export async function postSnapshot(db: Database, input: PostSnapshot) {
         ) ranked
         where rank > 1
       ) covered
-      where m.session_id = ${session.id} and m.position = covered.position and m.position <> 1`);
+      where m.session_id = ${session.id} and m.position = covered.position and m.position <> 1
+        and not exists (
+          select 1 from ${liveGrants} g
+          join ${liveJoins} j on j.session_id = g.session_id
+          where g.session_id = ${session.id} and g.position = m.position
+            and j.identity_id = m.identity_id and j.join_id = m.join_id
+            and j.left_at is null
+            and j.last_message_at > ${now.toISOString()}::timestamptz - interval '30 seconds')`);
     await tx.execute(sql`
       delete from ${liveMessages}
       where session_id = ${session.id} and kind = 'snapshot' and position <> 1`);
@@ -2136,9 +2147,17 @@ export async function storedAfter(
       select position, message, covers, revision_id from (
         select position, message, covers, revision_id, size,
           sum(size) over (order by position) as running
-        from ${liveMessages}
+        from ${liveMessages} m
         where session_id = s.id and position > ${after}
           ${upTo === undefined ? sql`` : sql`and position <= ${upTo}`}
+          -- Below what the snapshot covers, only each join's latest: a
+          -- placing update a snapshot keeps for its resend isn't (#1088).
+          and not (m.kind = 'update' and exists (
+            select 1 from ${liveMessages} later
+            where later.session_id = s.id and later.identity_id = m.identity_id
+              and later.join_id = m.join_id and later.position > m.position
+              and later.position <= s.snapshot_covers
+              and later.kind in ('update', 'saved')))
         order by position limit 200
       ) batch
       where running <= ${STREAM_BATCH_BYTES} or running = size

@@ -75,6 +75,7 @@ export type AppDeps = {
 
 const BLOB_UPLOAD = /^\/api\/pages\/[^/]+\/blobs$/;
 
+// As `liveRoutes.MESSAGES_BODY_BYTES`, which a fold's request is kept within.
 const JSON_BODY_LIMIT = 1024 * 1024;
 
 /** Build the whole HTTP app. Tests call this with their own database, log sink, and mailbox. */
