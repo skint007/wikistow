@@ -2506,7 +2506,10 @@ export class OfflineQueue {
       // its old base, to meet its own landed draft as a conflict.
       const current = await this.#publish(entry.id);
       const after = await this.#page(entry.id);
-      if (after?.basedOn === change.basedOn && !after.sending) {
+      // Only the change it was sent before: one discarded and made again on
+      // the same base meanwhile keeps its base, and meets what landed as a
+      // conflict, as anything else typed on that base does (#1131).
+      if (after?.at === change.at && after.basedOn === change.basedOn && !after.sending) {
         await this.#write({ ...after, basedOn: revisionId });
       }
       if (current?.draft?.version === draft.version) {
@@ -2741,21 +2744,24 @@ export class OfflineQueue {
   // It landed: the entry goes, unless it was saved into meanwhile, or this
   // was a new page's first step. Then it is based on what landed, and sent next.
   async #landed(entry: QueuedPage, sent: Sending) {
-    await this.#store.queueExclusive(async () => {
+    const own = await this.#store.queueExclusive(async () => {
       // Both read before either is written (#1107). The publish is written
       // first: should the change's write fail, it still holds its try, which
       // goes again under the same ID, and the server answers it as a replay.
       const publish = await this.#publish(entry.id);
       const current = await this.#page(entry.id);
+      // Only the entry and try it was sent for: one discarded and made
+      // again meanwhile, or holding another try, isn't this one's (#1091, #1131).
+      const own = sentFor(current, entry, sent.revisionId);
       // A publish of the draft as it stood then publishes what landed.
       if (publish?.draft?.version === sent.version && !sent.partial) {
         // Its own ID, handed over before it stopped, is its draft's now, never its publish's.
-        const own = publish.sending?.revisionId === sent.revisionId;
+        const handed = publish.sending?.revisionId === sent.revisionId;
         await this.#write({
           ...publish,
           draftHead: sent.revisionId,
           draft: null,
-          ...(own && { sending: null }),
+          ...(handed && { sending: null }),
         });
       } else if (current && current.version === sent.version && !sent.partial) {
         // The change another draft of it was taken from goes: that publish
@@ -2766,13 +2772,12 @@ export class OfflineQueue {
         // goes, so no dismissal hands it to the change on its new one (#1083).
         await this.#write({ ...publish, sending: null });
       }
-      // Only the entry and try it was sent for: one discarded and made
-      // again meanwhile, or holding another try, isn't this one's (#1091).
-      if (!sentFor(current, entry, sent.revisionId)) return;
+      if (!own) return false;
       if (current.version === sent.version && !sent.partial) {
         const base = current.basedOn ?? current.newPage?.revisionId;
         if (base) this.#landedOn.set(entry.id, { base, landed: sent.revisionId, at: Date.now() });
-        return this.#remove(current);
+        await this.#remove(current);
+        return true;
       }
       // What was typed after grows from what landed, not from a session's base.
       await this.#write({
@@ -2789,13 +2794,22 @@ export class OfflineQueue {
       // copy saved as a new page keeps them.
       // Best effort: it landed all the same, and a file left goes later.
       await this.#letGo(sent.payload.attachments).catch(() => {});
+      return true;
     });
-    this.#emit({
-      kind: 'landed',
-      spaceId: entry.spaceId,
-      pageId: entry.id,
-      revisionId: sent.revisionId,
-    });
+    // Its draft session takes what landed as its base. What landed for an
+    // entry discarded, or made again, meanwhile is someone else's change to
+    // whatever is open on the page now: the page loads again, and a session
+    // meets it as a conflict, never saving on top of it unseen (#1125).
+    if (own) {
+      this.#emit({
+        kind: 'landed',
+        spaceId: entry.spaceId,
+        pageId: entry.id,
+        revisionId: sent.revisionId,
+      });
+    } else {
+      this.#emit({ kind: 'sent', spaceId: entry.spaceId });
+    }
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
 
