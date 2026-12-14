@@ -11,7 +11,7 @@ import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { useReadingQueue } from '../src/page/reading-changes.tsx';
-import { ReadingQueue } from '../src/page/reading-changes-model.ts';
+import { ReadingQueue, type ReadingChange } from '../src/page/reading-changes-model.ts';
 import { openVault } from './page-view.ts';
 
 // Leaving a page saves the ticks waiting on it at once, not after the
@@ -62,16 +62,29 @@ it('flushes the page’s queue at once as another page takes its place, as it go
     ),
   );
   await expect.poll(() => queues.length).toBe(1);
-  expect(flushed).not.toHaveBeenCalled();
-  // Another page opened in its place: the first page's queue, at once.
-  act(() => open('p-shopping'));
-  expect(queues).toHaveLength(2);
-  expect(flushed.mock.contexts).toEqual([queues[0]]);
-  // The browser hiding the page, as for another app or a closed tab.
-  window.dispatchEvent(new Event('pagehide'));
-  expect(flushed.mock.contexts).toEqual([queues[0], queues[1]]);
-  // And the page going.
-  act(() => root.unmount());
-  container.remove();
-  expect(flushed.mock.contexts).toEqual([queues[0], queues[1], queues[1]]);
+  // A tick waiting on each page as it's left, its pause not yet over.
+  const tick: ReadingChange = { kind: 'task', offset: 0, line: '- [ ] dishes', checked: true };
+  const ticked = (queue: ReadingQueue | undefined) => {
+    queue?.add(tick);
+    expect(queue?.busy()).toBe(true);
+  };
+  try {
+    ticked(queues[0]);
+    expect(flushed).not.toHaveBeenCalled();
+    // Another page opened in its place: the first page's queue, at once.
+    act(() => open('p-shopping'));
+    expect(queues).toHaveLength(2);
+    expect(flushed.mock.contexts).toEqual([queues[0]]);
+    // The browser hiding the page, as for another app or a closed tab.
+    ticked(queues[1]);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(flushed.mock.contexts).toEqual([queues[0], queues[1]]);
+    // And the page going.
+    act(() => root.unmount());
+    container.remove();
+    expect(flushed.mock.contexts).toEqual([queues[0], queues[1], queues[1]]);
+  } finally {
+    // Each tick's pause stopped, so none flushes after the test.
+    for (const queue of queues) queue.discard();
+  }
 });
