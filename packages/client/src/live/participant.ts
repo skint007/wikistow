@@ -1072,7 +1072,13 @@ export class LiveParticipant {
     return () => void this.#listeners.delete(listener);
   };
 
-  status = (): ParticipantStatus => (this.#heldNotices ? this.#shown : this.#status);
+  // While a notice is told, the state it tells (#1105): a listener that
+  // stops or closes as it hears one makes the next wait its turn.
+  status = (): ParticipantStatus =>
+    this.#heldNotices || this.#telling ? this.#shown : this.#status;
+
+  // Each notice a listener's stop or close made while one was told, in turn.
+  #telling: ParticipantStatus[] | null = null;
 
   // While a copy goes in (`#placeCopy`), from a stop or close made then
   // until it is in: each status worked out, in turn, told once it is in
@@ -1319,9 +1325,10 @@ export class LiveParticipant {
 
   /** Make a change of the person's own, sent within a tenth of a second. */
   edit(change: (document: LiveDocument) => void): void {
-    // While a stop made as a copy goes in isn't told yet, as `status()`
-    // says: kept, never sent, as an editor writes what it holds (#1076).
-    if (this.status().state.kind !== 'live') return;
+    // While a stop made as a copy goes in isn't told yet: kept, never
+    // sent, as an editor writes what it holds (#1076). One told already
+    // counts at once, though a listener still hears an earlier state.
+    if ((this.#heldNotices ? this.#shown : this.#status).state.kind !== 'live') return;
     const misplaced = this.document.edit(() => change(this.document), LOCAL_ORIGIN);
     if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
   }
@@ -5477,19 +5484,30 @@ export class LiveParticipant {
     this.#tell(this.#status);
   }
 
-  // Tell every status listener of `status`, which `status()` says while they hear it.
+  // Tell every status listener of `status`, which `status()` says while they
+  // hear it. One a listener makes meanwhile, as it stops or closes, is told
+  // next, once every listener has heard this one (#1105).
   #tell(status: ParticipantStatus): void {
-    this.#shown = status;
-    for (const listener of this.#listeners) {
-      // Each apart: a failure is the listener's own, and one thrown out of
-      // Yjs's `update` event, as `#own` tells of an edit, would leave Yjs
-      // short of its cleanup, so it told of no later change and nothing
-      // more would be sent (#1078).
-      try {
-        listener();
-      } catch {
-        // A listener's failure is its own.
+    if (this.#telling) return void this.#telling.push(status);
+    const queue: ParticipantStatus[] = [];
+    this.#telling = queue;
+    try {
+      for (let next: ParticipantStatus | undefined = status; next; next = queue.shift()) {
+        this.#shown = next;
+        for (const listener of this.#listeners) {
+          // Each apart: a failure is the listener's own, and one thrown out of
+          // Yjs's `update` event, as `#own` tells of an edit, would leave Yjs
+          // short of its cleanup, so it told of no later change and nothing
+          // more would be sent (#1078).
+          try {
+            listener();
+          } catch {
+            // A listener's failure is its own.
+          }
+        }
       }
+    } finally {
+      this.#telling = null;
     }
   }
 }

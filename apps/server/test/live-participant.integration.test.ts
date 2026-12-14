@@ -1217,8 +1217,8 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
     const heard: string[] = [];
     mine.subscribe(() => heard.push(mine.status().state.kind));
     mine.edit((document) => document.text('body').insert(0, 'A'));
-    // The second hears the stop, as it is told of it, before the close.
-    expect(heard.slice(0, 2)).toEqual(['stopped', 'left']);
+    // The second hears the edit, then the stop, then the close (#1105).
+    expect(heard.slice(0, 3)).toEqual(['live', 'stopped', 'left']);
   });
   /**
    * The session stops as a copy's change goes in (#1076): `how`, as the
@@ -1521,6 +1521,25 @@ describe('a status subscriber that throws as the document changes (#1078)', () =
     type(mine, 'Two.\n');
     await expect.poll(() => body(theirs), { timeout: 30_000 }).toContain('Two.');
     expect(mine.status().state).toEqual({ kind: 'live' });
+  });
+});
+
+describe('a subscriber that closes as it hears the session stop (#1105)', () => {
+  it('tells every later subscriber of the stop before the close', async () => {
+    const { owner, page } = await sharedPage(t);
+    const mine = await join(owner, page);
+    const first: string[] = [];
+    mine.subscribe(() => {
+      const { kind } = mine.status().state;
+      first.push(kind);
+      if (kind === 'stopped') mine.close();
+    });
+    const heard: string[] = [];
+    mine.subscribe(() => heard.push(mine.status().state.kind));
+    mine.regionIs({ kind: 'owner' });
+    expect(first).toEqual(['stopped', 'left']);
+    expect(heard).toEqual(['stopped', 'left']);
+    expect(mine.status().state.kind).toBe('left');
   });
 });
 
