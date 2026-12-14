@@ -426,6 +426,18 @@ describe('a page in the trash on this device', () => {
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
 const here: ClipPlace = { spaceId, folderId, path: ['Home', 'News'] };
 
+/** The person, asked where a clip goes, picking `place`; each reason asked with. */
+function chooser(place: ClipPlace | null = here) {
+  const why: (string | undefined)[] = [];
+  return {
+    why,
+    choose: async (_clip: DesktopClip, _title: string, reason?: string) => {
+      why.push(reason);
+      return place;
+    },
+  };
+}
+
 function deps(overrides: Partial<SaveClipDeps> = {}): SaveClipDeps & { asked: string[] } {
   const asked: string[] = [];
   return {
@@ -1022,12 +1034,15 @@ describe('saving a screenshot', () => {
   it('saves the screenshot again if the page a reload cut short is in the trash already', async () => {
     const pageId = newId(PageId);
     const { writer, calls } = fakeWriter({ made: [pageId], gone: [pageId] });
+    const person = chooser();
     const saved = await saveClip(
       shot({
         made: { spaceId, pageId, revisionId: newId(RevisionId), path: 'Home / News', making: true },
       }),
-      deps({ writer }),
+      deps({ writer, choose: person.choose }),
     );
+    // Where the person says, as its folder may have been shared since (#1137).
+    expect(person.why).toEqual(['pageGone']);
     expect(saved.outcome).toMatchObject({ ok: true, images: { saved: 1, skipped: 0 } });
     expect(saved.outcome).not.toMatchObject({ pageId });
     expect(calls.map((c) => c.call)).toEqual([
@@ -1043,6 +1058,70 @@ describe('saving a screenshot', () => {
     };
     expect(again.pageId).not.toBe(pageId);
     expect(again.sent).toBe(false);
+  });
+
+  it('asks where to make a page gone again, never its folder as it is now, which may be shared since (#1137)', async () => {
+    const pageId = newId(PageId);
+    const elsewhere: ClipPlace = { spaceId, folderId: newId(FolderId), path: ['Home', 'Mine'] };
+    const partly = shot({
+      made: { spaceId, pageId, revisionId: newId(RevisionId), path: 'Home / News', partial: true },
+    });
+    const told: ClipMade[] = [];
+    const { writer, calls } = fakeWriter({ gone: [pageId] });
+    const person = chooser(elsewhere);
+    const saved = await saveClip(
+      partly,
+      deps({ writer, choose: person.choose, made: async (page) => void told.push(page) }),
+    );
+    expect(person.why).toEqual(['pageGone']);
+    expect(saved).toMatchObject({ outcome: { ok: true, path: 'Home / Mine' }, place: elsewhere });
+    expect(calls[1]).toMatchObject({
+      call: 'newPageDraft',
+      input: { parentId: elsewhere.folderId },
+    });
+    // Main hears the folder chosen with the IDs, so a reload makes it there too.
+    expect(told[0]).toMatchObject({ making: true, folderId: elsewhere.folderId });
+    // Let go: nothing is made, and nothing goes where it was sent.
+    const declined = fakeWriter({ gone: [pageId] });
+    const dropped = await saveClip(partly, deps({ writer: declined.writer }));
+    expect(dropped.outcome).toMatchObject({ ok: false, code: 'no-folder' });
+    expect(declined.calls.map((c) => c.call)).toEqual(['attach']);
+  });
+
+  it('makes a page a reload cut short in the folder the person chose, or asks again (#1137)', async () => {
+    const chosen = newId(FolderId);
+    const making = {
+      spaceId,
+      pageId: newId(PageId),
+      revisionId: newId(RevisionId),
+      path: 'Home / Mine',
+      making: true,
+      folderId: chosen,
+    };
+    const there: ClipPlace = { spaceId, folderId: chosen, path: ['Home', 'Mine'] };
+    const { writer, calls } = fakeWriter();
+    const person = chooser();
+    const saved = await saveClip(
+      shot({ made: making }),
+      deps({
+        writer,
+        places: async () => ({ places: [here, there], unread: new Set() }),
+        choose: person.choose,
+      }),
+    );
+    expect(saved.outcome).toMatchObject({ ok: true, pageId: making.pageId, path: 'Home / Mine' });
+    expect(calls[0]).toMatchObject({ call: 'newPageDraft', input: { parentId: chosen } });
+    expect(person.why).toEqual([]);
+    // That folder can't take it any more: asked again, never the one it was sent to.
+    const gone = fakeWriter();
+    const again = chooser(null);
+    const asked = await saveClip(
+      shot({ made: making }),
+      deps({ writer: gone.writer, choose: again.choose }),
+    );
+    expect(again.why).toEqual([undefined]);
+    expect(asked.outcome).toMatchObject({ ok: false, code: 'no-folder' });
+    expect(gone.calls).toEqual([]);
   });
 
   it('says a partly made page’s first draft, so a reload can add the screenshot to it', async () => {
@@ -1229,6 +1308,7 @@ describe('saving a screenshot', () => {
         deps({
           writer: gone.writer,
           current: () => Promise.reject(new ApiError(404, 'not-found', 'Not found')),
+          choose: chooser().choose,
         }),
       );
       expect(remade.outcome).toMatchObject({ ok: true });
@@ -1561,7 +1641,7 @@ describe('saving a screenshot', () => {
 
     it('saves the screenshot again if the page is in the trash already', async () => {
       const { writer, calls } = fakeWriter({ gone: [pageId] });
-      const saved = await saveClip(partly(), deps({ writer }));
+      const saved = await saveClip(partly(), deps({ writer, choose: chooser().choose }));
       expect(saved.outcome).toMatchObject({ ok: true, images: { saved: 1, skipped: 0 } });
       expect(saved.outcome).not.toMatchObject({ pageId });
       expect(calls.map((c) => c.call)).toEqual(['attach', 'newPageDraft', 'attach', 'save']);
@@ -1807,7 +1887,7 @@ describe('a lock while an offline clip saves', () => {
         ...screenshotClip(),
         made: { spaceId, pageId, revisionId, path: 'Home / News', partial: true },
       },
-      deps({ writer, convert: plainText, trashedHere }),
+      deps({ writer, convert: plainText, trashedHere, choose: chooser().choose }),
     );
     expect(saved.outcome).toMatchObject({ ok: true, images: { saved: 1, skipped: 0 } });
     expect(saved.outcome).not.toMatchObject({ pageId });
@@ -1815,6 +1895,39 @@ describe('a lock while an offline clip saves', () => {
     expect(others).toEqual([]);
     expect(page).toMatchObject({ id: (saved.outcome as { pageId: PageId }).pageId });
     expect((page as QueuedPage).payload.markdown).toContain('![Screenshot](attachment:');
+  });
+
+  it('keeps the page another window picked for a link in the change the screenshot goes into (#1128)', async () => {
+    const store = memoryKeptStore();
+    const main = mainCopy();
+    const first = clip({
+      mode: 'screenshot',
+      html: '',
+      note: 'See [[Twin]]',
+      screenshot: { bytes: PNG, mediaType: 'image/png' },
+    });
+    const locked = await unlock(store, { lockAfterAttach: true });
+    await saveClip(first, deps({ writer: locked.writer, made: main.made, convert: plainText }));
+    // Unlocked, another window opens the page and picks which Twin its
+    // link opens: only the change's picks say so, as the text is the same.
+    const again = await unlock(store);
+    const { pageId, spaceId: at } = main.copy()!;
+    const twin = newId(PageId);
+    const key = linkKey({ target: 'Twin' });
+    const other = again.writer.draft({ spaceId: at, pageId }, { seen: null });
+    const basedOn = (await other.waitingHead())!;
+    const { payload } = (await other.waitingChange())!;
+    expect(payload.markdown).toContain('[[Twin]]');
+    await other.save({ basedOn, payload, linkChoices: new Map([[key, twin]]) });
+    const after = await saveClip(
+      { ...first, made: main.copy() },
+      deps({ writer: again.writer, made: main.made, convert: plainText }),
+    );
+    expect(after.outcome).toMatchObject({ ok: true, pageId });
+    const [page, ...others] = (await pages(again.kept)) as QueuedPage[];
+    expect(others).toEqual([]);
+    expect(page!.payload.markdown).toContain('![Screenshot](attachment:');
+    expect(page!.picks).toEqual({ [key]: twin });
   });
 
   it('says a text clip’s images a lock stopped weren’t saved, keeping them as links', async () => {

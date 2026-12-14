@@ -140,7 +140,13 @@ const convert = async (html: string, text: string) => {
 };
 
 /** The question for a clip whose folder can't take it: where it goes instead. */
-type Asking = { title: string; places: ClipPlace[]; answer: (place: ClipPlace | null) => void };
+type Asking = {
+  title: string;
+  places: ClipPlace[];
+  answer: (place: ClipPlace | null) => void;
+  /** Its screenshot's page made partly is gone, rather than its folder (#1137). */
+  why?: 'pageGone';
+};
 
 /**
  * Whether a page is out of its space's tree for a trash waiting on this
@@ -293,11 +299,11 @@ function Receiver({ bridge }: { bridge: DesktopBridge }) {
         trashedHere: (page) => trashedHere(ctx, page),
         image: (url) => bridge.clipImage(next.id, url),
         today: localDay(),
-        choose: (_clip, title) =>
+        choose: (_clip, title, why) =>
           new Promise(
             (answer) =>
               void loadPlaces(queryClient, ctx).then(
-                ({ places }) => setAsking({ title, places, answer }),
+                ({ places }) => setAsking({ title, places, answer, ...(why && { why }) }),
                 () => answer(null),
               ),
           ),
@@ -357,8 +363,9 @@ function Receiver({ bridge }: { bridge: DesktopBridge }) {
 
 /**
  * Where a clip that waited goes, once the folder it was sent to can't take
- * it (ADR 0017, decision 6): the places clips went last, or those matching
- * what the person types.
+ * it (ADR 0017, decision 6), or a screenshot's whose page made partly is
+ * gone (#1137): the places clips went last, or those matching what the
+ * person types.
  */
 function ChoosePlace({
   asking,
@@ -382,7 +389,9 @@ function ChoosePlace({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t('clip.choose.title', { title: asking.title })}</DialogTitle>
-          <DialogDescription>{t('clip.choose.description')}</DialogDescription>
+          <DialogDescription>
+            {asking.why === 'pageGone' ? t('clip.choose.pageGone') : t('clip.choose.description')}
+          </DialogDescription>
         </DialogHeader>
         <Input
           id={`${id}-search`}
