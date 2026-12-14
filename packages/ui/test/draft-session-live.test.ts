@@ -258,8 +258,10 @@ class FakeParticipant {
       inSession: () => (this.uncertain ? null : (this.outside ?? this.base)),
     };
   }
+  /** The highest `seq` of an old join's this document placed: null when a snapshot covers some it didn't (#1205). */
+  placed: number | null = 0;
   placedThrough() {
-    return 0;
+    return this.placed;
   }
   readonly startedFrom = R0;
   /** Whether a compared head holds a document's state: here, once the session shows saved. */
@@ -322,6 +324,7 @@ function session(
     duringJoin,
     targets,
     readsLinks = false,
+    placed = () => 0,
   }: {
     waiting?: boolean;
     /** The page's change waiting here, which a join puts in. */
@@ -338,6 +341,8 @@ function session(
     targets?: readonly PageId[];
     /** Read the draft's links as the app does; by default it has none, and opening trims its table. */
     readsLinks?: boolean;
+    /** What each join says it placed of an old join's messages, asked as it joins. */
+    placed?: () => number | null;
   } = {},
 ) {
   const surface = new FakeSurface(payload.markdown);
@@ -474,6 +479,7 @@ function session(
           return { kind: 'caught-up', revisionId, basedOn: R0, payload: caught };
         }
         const participant = new FakeParticipant(shared);
+        participant.placed = placed();
         joins.push(participant);
         return participant as unknown as LiveParticipant;
       },
@@ -1440,8 +1446,15 @@ describe('putting typing back from a live session', () => {
     expect(versions?.yours.markdown).toBe('A\n\nB\n\nTheirs\n\nMine');
   });
 
-  for (const uncertain of [false, true]) {
-    it(`joins again with typing kept for it, ${uncertain ? 'Merge… when the base in memory may count another’s text as the person’s' : 'putting it in by block'} (#1100)`, async () => {
+  for (const why of ['certain', 'uncertain', 'covered'] as const) {
+    const uncertain = why === 'uncertain';
+    it(`joins again with typing kept for it, ${
+      why === 'uncertain'
+        ? 'Merge… when the base in memory may count another’s text as the person’s (#1100)'
+        : why === 'covered'
+          ? 'Merge… when a snapshot covers its old join’s messages, so the newcomer can’t say which it placed (#1205)'
+          : 'putting it in by block (#1100)'
+    }`, async () => {
       const opened = page('A\n\nB, mine');
       const waiting = waitingEntry(opened, page('A\n\nB'));
       const entry: QueuedPage = {
@@ -1452,7 +1465,12 @@ describe('putting typing back from a live session', () => {
           joinId: JoinId.parse('join-1'),
         },
       };
-      const { draft, joins, kept, type } = session(opened, page('A\n\nB\n\nC'), { entry });
+      // The second join's snapshot covers the first's messages, which it then never placed itself.
+      const placed = () => (why === 'covered' && joins.length > 0 ? null : 0);
+      const { draft, joins, kept, type } = session(opened, page('A\n\nB\n\nC'), {
+        entry,
+        placed,
+      });
       await draft.joinLive();
       const first = joins[0];
       if (!first) throw new Error('not joined');
@@ -1466,7 +1484,7 @@ describe('putting typing back from a live session', () => {
       expect(kept.at(-1)?.payload.markdown).toBe('A\n\nB, mine\n\nC\n\nMore');
       await draft.joinLive();
       await pass(10);
-      if (uncertain) {
+      if (why !== 'certain') {
         // The base the next join would merge from may be wrong: Merge… outside the session.
         expect(joins.at(-1)?.closed).toBe(true);
         expect(draft.snapshot().status).toBe('conflict');

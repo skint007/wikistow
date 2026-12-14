@@ -1440,6 +1440,76 @@ describe('a further join’s send asked to wait as the session stops (#1074)', (
   });
 });
 
+describe('a main join’s send asked to wait as access comes into doubt (#1194)', () => {
+  it('never sends the change again once a change of the share is pending, and keeps it', async () => {
+    const { owner, page, shareId } = await sharedPage(t);
+    let changing = false;
+    const sent: number[] = [];
+    const mine = await join(owner, page, (ports) => {
+      const api = ports.ctx.api;
+      const call = ((route, ...args) => {
+        const [input] = args as unknown as [
+          { body?: { parent?: unknown; messages?: { message: { kind: string; seq: number } }[] } }?,
+        ];
+        const update = input?.body?.messages?.find(({ message }) => message.kind === 'update');
+        if ((route as unknown) === liveRoutes.sendMessages && !input?.body?.parent && update) {
+          sent.push(update.message.seq);
+          if (sent.length === 1) {
+            // A change of the share starts as the app waits to send again.
+            changing = true;
+            return Promise.reject(new ApiError(429, 'rate-limited', 'Too many'));
+          }
+        }
+        return api.call(route, ...args);
+      }) as typeof api.call;
+      ports.ctx = { ...ports.ctx, api: { ...api, call } };
+    });
+    const marks = owner.ctx.marks as { pending?: () => readonly unknown[] };
+    marks.pending = () => (changing ? [{ spaceId: page.spaceId, shareId }] : []);
+    type(mine, 'Typed.\n');
+    await expect.poll(() => mine.status().state.kind, { timeout: 10_000 }).toBe('stopped');
+    expect(mine.status().state).toEqual({
+      kind: 'stopped',
+      why: 'A change of the share is waiting for its answer',
+      saveOver: null,
+      rejoin: true,
+    });
+    // Sent once, refused, and never again once access was in doubt.
+    expect(sent).toHaveLength(1);
+    expect(mine.settled()).toMatchObject({ saved: false });
+    expect(mine.settled().payload?.markdown).toContain('Typed.');
+  });
+});
+
+describe('a newcomer built from a snapshot that covers a join’s messages (#1205)', () => {
+  it('can’t say which of them it placed, so a change kept from that join overlaps', async () => {
+    const { owner, editor, page } = await sharedPage(t);
+    const theirs = await join(editor, page);
+    const mine = await join(owner, page);
+    type(mine, 'Mine.\n');
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    // Enough typing since for a snapshot, each change taken out again.
+    for (let i = 0; i < 6; i++) {
+      const now = body(theirs);
+      theirs.edit((document) => document.text('body').insert(now.length, 'x'.repeat(60_000)));
+      await theirs.flush();
+      theirs.edit((document) => document.text('body').delete(now.length, 60_000));
+      await theirs.flush();
+    }
+    await expect
+      .poll(async () => (await liveOf(owner, page.pageId)).open?.snapshot ?? null, {
+        timeout: 30_000,
+      })
+      .not.toBeNull();
+    const late = await join(owner, page);
+    expect(body(late)).toBe(body(mine));
+    // Covered by the snapshot, never placed here: not 0, which a kept base at 0 would match.
+    expect(late.placedThrough(mine.ownJoin)).toBeNull();
+    // A join none of whose messages it covers placed none: 0, as before.
+    expect(late.placedThrough(late.ownJoin)).toBe(0);
+  });
+});
+
 describe('a file’s change that only deletes, its save landed but never sent (#1073)', () => {
   it('is folded in by the window still there, which stays live', async () => {
     const { owner, page } = await sharedPage(t);
