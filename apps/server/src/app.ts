@@ -62,6 +62,25 @@ function oneAtATime<T>(key: string, task: () => Promise<T>): Promise<T> {
   return run;
 }
 
+/**
+ * Better Auth's session read expires the browser's cookies when it finds no
+ * session. That session may be one this browser just replaced, as turning
+ * two-factor on does, and an answer to a read sent with the old cookie can
+ * land after the new one and sign the person out (#1143). A read leaves the
+ * cookies be; signing out still expires them.
+ */
+function keepCookiesOfMissingSession(response: Response): void {
+  const cookies = response.headers.getSetCookie();
+  const kept = cookies.filter((cookie) => {
+    const [pair = '', ...attributes] = cookie.split(';');
+    const value = pair.slice(pair.indexOf('=') + 1).trim();
+    return value !== '' && !attributes.some((a) => /^max-age=0$/i.test(a.trim()));
+  });
+  if (kept.length === cookies.length) return;
+  response.headers.delete('set-cookie');
+  for (const cookie of kept) response.headers.append('set-cookie', cookie);
+}
+
 export type AppDeps = {
   db: Database;
   config: Config;
@@ -175,6 +194,7 @@ export function createApp({
       handle,
     );
     for (const cookie of setCookies) result.headers.append('set-cookie', cookie);
+    if (c.req.path === '/api/auth/get-session') keepCookiesOfMissingSession(result);
     return result;
   });
   const routes = createRoutes({ app, auth, db, config });

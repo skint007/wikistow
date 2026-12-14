@@ -205,27 +205,33 @@ export function serverTrouble(error: unknown): ServerTrouble | null {
  */
 export const meQuery = queryOptions({
   queryKey: ['me'],
-  queryFn: async function readMe(): Promise<MeAnswer | null> {
-    // Before the read, so a sign-out while it's under way refuses its answer (#929, #951).
+  queryFn: async ({ signal }): Promise<MeAnswer | null> => {
+    // Before the read, so a sign-out while it's under way refuses its answer
+    // (#929, #951). One for every read again below too, which a sign-out
+    // meanwhile refuses as well.
     const keep = await meKeeper();
-    const swapped = swapWatch();
-    try {
-      const me = await api.call(accountRoutes.me);
-      await keep(me);
-      return me;
-    } catch (error) {
-      if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
-        // Sent with the cookie a swap was replacing: asked again with the new one (#1143).
-        if (error.status === 401 && swapped()) {
-          await swapsLanded();
-          return readMe();
+    for (;;) {
+      const swapped = swapWatch();
+      try {
+        const me = await api.call(accountRoutes.me);
+        await keep(me);
+        return me;
+      } catch (error) {
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          // Sent with the cookie a swap was replacing: asked again with the
+          // new one, unless the read was given up meanwhile (#1143).
+          if (error.status === 401 && swapped()) {
+            await swapsLanded();
+            signal.throwIfAborted();
+            continue;
+          }
+          await forgetKeptMe();
+          return null;
         }
-        await forgetKeptMe();
-        return null;
+        const kept = noAnswer(error) ? await keptMe() : null;
+        if (kept) return kept;
+        throw error;
       }
-      const kept = noAnswer(error) ? await keptMe() : null;
-      if (kept) return kept;
-      throw error;
     }
   },
   staleTime: 30_000,

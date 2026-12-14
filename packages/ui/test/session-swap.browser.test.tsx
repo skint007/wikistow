@@ -3,7 +3,7 @@ import { accountRoutes } from '@wikistow/contracts';
 import { afterEach, expect, it, vi } from 'vite-plus/test';
 import { meQuery } from '../src/api.ts';
 import { replacingSession } from '../src/auth/session-swap.ts';
-import { forgetKept } from '../src/data/kept-store.ts';
+import { forgetKept, keptMe } from '../src/data/kept-store.ts';
 
 // Turning two-factor on or off, and changing the password with other
 // devices signed out, replace this tab's session: Better Auth ends the old
@@ -114,4 +114,23 @@ it('is signed out at once by a refusal with no swap', async () => {
   const sent = meServer(() => true);
   expect(await new QueryClient().fetchQuery(meQuery)).toBeNull();
   expect(sent).toEqual([true]);
+});
+
+it('doesn’t keep the account read again after a sign-out while the swap was landing', async () => {
+  let swapped = false;
+  const sent = meServer(() => !swapped);
+  const swap = held();
+  const swapping = replacingSession(async () => {
+    await swap.promise;
+    swapped = true;
+  });
+  const read = new QueryClient().fetchQuery(meQuery);
+  await expect.poll(() => sent.length).toBe(1);
+  // Signing out, in this tab or another, deletes what's kept meanwhile.
+  await forgetKept();
+  swap.release();
+  await swapping;
+  await read;
+  expect(sent).toEqual([true, false]);
+  expect(await keptMe()).toBeNull();
 });
