@@ -1900,24 +1900,18 @@ export class DraftSession {
   /**
    * Keep `participant`'s document on this device, as a change waiting for
    * the page beside its base's text (ADR 0015 decision 10), based on the
-   * latest session draft it compared. `typed`, once the session left, is
-   * the person's text as the view holds it, typing since included. Whether it is kept.
+   * latest session draft it compared. Whether it is kept.
    */
-  #keepNow(participant: LiveParticipant, typed?: PagePayload): Promise<boolean> {
+  #keepNow(participant: LiveParticipant): Promise<boolean> {
     const ports = this.#ports;
     if (!ports.keep) return Promise.resolve(false);
     // One in flight kept the document as it was then: this one keeps it as it is now.
-    if (this.#keeping) return this.#keeping.then(() => this.#keepNow(participant, typed));
+    if (this.#keeping) return this.#keeping.then(() => this.#keepNow(participant));
     const run = (async () => {
       const putBack = participant.putBack();
       if (!putBack.ours || !putBack.outside) return false;
-      const ours = typed ?? putBack.ours;
       // Nothing of the person's, typed or put in: nothing to keep.
-      const own =
-        typed !== undefined ||
-        putBack.seq > 0 ||
-        putBack.unsealed ||
-        this.#kept?.participant === participant;
+      const own = putBack.seq > 0 || putBack.unsealed || this.#kept?.participant === participant;
       if (!own) return false;
       // Kept for this session: claimed first, so no other tab puts it in, or
       // opens it as its own, while this one is in.
@@ -1933,16 +1927,10 @@ export class DraftSession {
           // Never whole over a draft it hasn't compared (section 5.10): a
           // provisional document is kept stopped, for Merge…, which counts only the person's typing.
           basedOn: provisional ? participant.startedFrom : checked,
-          // So is one whose base may count another's text as the person's
-          // (#1100): no join puts it in by block on its own.
-          stopped: provisional || putBack.uncertain,
+          stopped: provisional,
           region: this.#tableRegion,
-          payload: ours,
-          // Typed beyond what the join sealed, when the view's text is more than its document.
-          live: {
-            ...liveKept(putBack, ours, putBack.outside),
-            ...(ours !== putBack.ours && { seq: null }),
-          },
+          payload: putBack.ours,
+          live: liveKept(putBack, putBack.ours, putBack.outside),
         });
         this.#kept = { version, participant, state };
         this.#keptFresh = this.#participant === participant;
@@ -2198,16 +2186,12 @@ export class DraftSession {
         putBack.outside && putBack.ours && !saveOver
           ? liveKept(putBack, putBack.ours, putBack.outside)
           : null;
-      // Its base may count another's text as the person's (#1100): nothing
-      // is merged from it on its own, and the person settles it with Merge….
-      const uncertain = putBack.uncertain && !saveOver;
       if (
         state.kind === 'stopped' &&
         state.rejoin &&
         !saveOver &&
         settled.mine &&
-        !settled.provisional &&
-        !uncertain
+        !settled.provisional
       ) {
         // Its join went, as offline: what the session didn't take waits on
         // this device, held back, and goes in when it joins again (ADR 0015
@@ -2218,23 +2202,10 @@ export class DraftSession {
         // Its document doesn't hold the head, or may hold text nobody typed:
         // never saved over a draft. Only the person's own typing goes back,
         // merged by block onto the head (section 5.10, **Putting typing back**).
+        // From a base that may count another's text as the person's (#1100),
+        // never merged on its own: Merge… instead.
+        const uncertain = putBack.uncertain && !saveOver;
         if (await this.#putBackOnto(participant, captured, settled.payload, uncertain)) {
-          return false;
-        }
-        if (uncertain && !settled.provisional && before) {
-          // The head couldn't be read: Merge… with the head the stream last
-          // named, from the base kept beside it, kept on this device till then.
-          const checked = settled.base ?? { revisionId: before.base, payload: before.payload };
-          this.#typedSince(captured);
-          this.#base = checked.revisionId;
-          this.#known.add(checked.revisionId);
-          this.#payload = checked.payload;
-          this.#extensions = over(checked.payload.extensions, this.#extensions);
-          this.#region = null;
-          this.#theirs = participant.status().head ?? checked.revisionId;
-          this.#set({ ...this.#content, links: this.#table() });
-          this.#autosave.hold(() => this.#current());
-          await this.#keepNow(participant, this.#current());
           return false;
         }
       }
@@ -2330,9 +2301,6 @@ export class DraftSession {
       if (this.#live) this.#surface.current?.replace(this.#content.markdown);
       this.#set({ ...this.#content, links: this.#table() });
       this.#autosave.hold(() => this.#current());
-      // Kept on this device as the person's text is now, stopped for that
-      // Merge…, before the page's live lock goes: never put in by block.
-      if (uncertain) await this.#keepNow(participant, this.#current());
       return true;
     }
     this.#base = head.revisionId;
