@@ -377,7 +377,10 @@ describe('changes made offline', () => {
     // Sent again, answered `duplicate`: its file stays here, stopped with why.
     expect(await queue.send(ctx)).toBe('sent');
     expect(await queue.entries()).toMatchObject([
-      { newPage: null, failure: { kind: 'refused', message: expect.stringContaining('moved') } },
+      {
+        newPage: null,
+        failure: { kind: 'refused', message: expect.stringContaining('while its files waited') },
+      },
     ]);
     expect((await draft(at)).attachments).toEqual([]);
   });
@@ -421,7 +424,7 @@ describe('changes made offline', () => {
     await moves.moveNode(ctx, { preview });
     expect(await queue.send(ctx)).toBe('sent');
     expect(await queue.entries()).toMatchObject([
-      { failure: { kind: 'refused', message: expect.stringContaining('moved') } },
+      { failure: { kind: 'refused', message: expect.stringContaining('while its files waited') } },
     ]);
     expect((await draft(at)).attachments).toEqual([]);
   });
@@ -753,7 +756,10 @@ describe('changes made offline', () => {
     };
     expect(await queue.send(adding)).toBe('sent');
     expect(await queue.entries()).toMatchObject([
-      { newPage: null, failure: { kind: 'refused', message: expect.stringContaining('moved') } },
+      {
+        newPage: null,
+        failure: { kind: 'refused', message: expect.stringContaining('while its files waited') },
+      },
     ]);
     expect((await draft(at)).attachments).toEqual([]);
   });
