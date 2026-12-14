@@ -299,12 +299,13 @@ function Receiver({ bridge }: { bridge: DesktopBridge }) {
         trashedHere: (page) => trashedHere(ctx, page),
         image: (url) => bridge.clipImage(next.id, url),
         today: localDay(),
+        // Folders that can't be loaded fail it, rather than read as the person letting it go.
         choose: (_clip, title, why) =>
           new Promise(
-            (answer) =>
+            (answer, fail) =>
               void loadPlaces(queryClient, ctx).then(
                 ({ places }) => setAsking({ title, places, answer, ...(why && { why }) }),
-                () => answer(null),
+                fail,
               ),
           ),
       }).catch((): Saved => ({
