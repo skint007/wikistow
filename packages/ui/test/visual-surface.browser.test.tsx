@@ -1536,6 +1536,20 @@ describe('the visual surface', () => {
         expect(m.handle.read()).toBe(`We should call Anna and ${LINK} today.\n`);
       });
 
+      it('puts the files in place of the link selected, keeping the word another made of a copy before it (#1108)', async () => {
+        const m = await mount('Review [API](https://a.test/) docs.\n');
+        m.dom.focus();
+        select(m, 'API');
+        paste(m, {}, [bed()]);
+        await act(async () => {
+          const text = 'Review [API](https://a.test/)s and [API](https://a.test/) docs.\n';
+          expect(await m.handle.take?.(text)).toBe(true);
+        });
+        act(() => void m.uploads[0]?.place(LINK));
+        // A link and the text after it are one word: `APIs` is theirs, no copy of `API`.
+        expect(m.handle.read()).toBe(`Review [API](https://a.test/)s and ${LINK} docs.\n`);
+      });
+
       it('puts the files and the cursor in one place once another replaced the selection and before it (#1056)', async () => {
         const m = await mount('Please send the Plan by Monday.\n');
         m.dom.focus();
