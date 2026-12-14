@@ -134,6 +134,10 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
   if (event.kind === 'sent') {
     void contentChanged(queryClient, ctx, { spaceId: event.spaceId });
     void queryClient.invalidateQueries({ queryKey: trashQuery(ctx).queryKey });
+    // What went, as a draft that landed for a change discarded meanwhile
+    // (#1125), is what the pages kept for offline show next. The draft
+    // sessions hear nothing: none of them takes it as its base.
+    keepChanged(ctx, { spaces: [event.spaceId] });
     return;
   }
   void contentChanged(queryClient, ctx, { spaceId: event.spaceId, pageId: event.pageId });

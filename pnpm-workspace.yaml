@@ -16,12 +16,15 @@ overrides:
   'micromark-extension-math>katex': 0.18.10
   '@esbuild-kit/core-utils>esbuild': 0.25.12
 
-# postgres.js 3.4 (3.4.11 too) stops the process when Postgres ends a
-# session mid-transaction: the rollback is written to a socket it has let go
-# of. The patch fails the transaction's later statements instead (#1072,
-# packages/server/test/lost-session.integration.test.ts). It names the exact
-# version, so pnpm refuses to install a new one until the patch is
-# remade or, once postgres.js fixes it, dropped.
+# postgres.js 3.4 (3.4.11 too) gets a session that Postgres ends wrong. It
+# stops the process when that happens mid-transaction, by writing the rollback
+# to a socket it has let go of (#1072). It leaves the transaction's queued
+# statements unsettled (#1093). It keeps a failed statement's state, so the
+# next statement on that connection fails with the old error, or gets empty
+# rows ahead of its own (#1087). The patch fixes each (packages/server/test/lost-session.integration.test.ts).
+# postgres.js 4 fixes them too, but it is a rewrite under the whole database
+# layer. The patch names the exact version, so pnpm refuses to install a new
+# one until the patch is remade or dropped.
 patchedDependencies:
   postgres@3.4.9: patches/postgres@3.4.9.patch
 
