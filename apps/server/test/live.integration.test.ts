@@ -1601,6 +1601,53 @@ describe('fold grants', () => {
     });
   });
 
+  it('answers a fold placed with its Saved notice, sent again once a snapshot covered both (#1088)', async () => {
+    const { owner, editor, lib } = await sharedLibrary(t);
+    const session = await startSession(editor, lib.page);
+    const saver = typist(editor, session, session.joinId);
+    saver.started();
+    await pages.editDraft(owner.ctx, lib.page, { markdown: 'from outside' });
+    const outsider = await headOf(owner, lib.page);
+    await saver.send([], { fold: outsider });
+    const copy = typist(editor, session);
+    const first = copy.message('update');
+    await copy.send([first], { parent: saver.joinId });
+    // Placed with its notice in one request, whose answer is lost.
+    const placing = copy.message('update');
+    const notice = { message: copy.message('saved'), covers: 2 };
+    const placed = await copy.send([placing, notice], { parent: saver.joinId, fold: outsider });
+    expect(placed.grant).toMatchObject({ position: placed.positions[0] });
+    // A snapshot covers both: the update that placed the grant stays, while its join may send it again.
+    const poster = typist(editor, session);
+    await editor.ctx.api.call(liveRoutes.postSnapshot, {
+      params: { sessionId: session.sessionId },
+      body: {
+        joinId: poster.joinId,
+        parent: saver.joinId,
+        message: poster.message('snapshot'),
+        covers: placed.positions[1] ?? 0,
+        revisionId: session.revisionId,
+      },
+    });
+    // Sent again byte for byte, the grant is answered as placed.
+    const again = await send(editor, session, copy.joinId, [placing, notice], {
+      parent: saver.joinId,
+      fold: outsider,
+    });
+    expect(again.grant).toMatchObject({
+      holder: { joinId: saver.joinId },
+      position: placed.positions[0],
+    });
+    expect(again.positions).toEqual(placed.positions);
+    // And once the session has ended.
+    await editor.ctx.api.call(liveRoutes.end, { params: { sessionId: session.sessionId } });
+    const ended = await send(editor, session, copy.joinId, [placing, notice], {
+      parent: saver.joinId,
+      fold: outsider,
+    });
+    expect(ended.grant).toMatchObject({ position: placed.positions[0] });
+  });
+
   it('gives a lapsed grant back to its holder 30 s on, when nobody else asked', async () => {
     const { owner, editor, lib } = await sharedLibrary(t);
     const session = await startSession(editor, lib.page);

@@ -13,13 +13,15 @@ import {
 import {
   changeText,
   joinLive,
+  LivePublishStopped,
   participantPorts,
   sessionState,
   type LiveParticipant,
   withoutLive,
   type ParticipantPorts,
 } from '@wikistow/client/live';
-import { pageRoutes, type PageId, type SpaceId } from '@wikistow/contracts';
+import { liveRoutes, pageRoutes, type PageId, type SpaceId } from '@wikistow/contracts';
+import { ApiError } from '@wikistow/client/api';
 import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
 import { listenForTreeChanges } from '@wikistow/server';
 import { draftOf } from './support/content.ts';
@@ -405,6 +407,182 @@ describe('a draft saved from outside a live session', () => {
     expect(tried).toHaveLength(1);
     expect(tried[0]?.whole).toBeGreaterThan(MAX_PAYLOAD_BYTES);
     expect(tried[0]?.bare).toBeLessThanOrEqual(MAX_PAYLOAD_BYTES);
+  });
+
+  it('saves typing made while a fold without a save waits for its answer only once that typing is sent (#1088)', async () => {
+    const { owner, editor, page } = await sharedPage(t);
+    // Published as the typing is made, too: its save is held to the same rule.
+    let publishing: Promise<unknown> = Promise.resolve();
+    // The folding window's request placing the fold lands, and its answer
+    // comes 8 s later: longer than a save waits for what it holds to go out.
+    // A timed hold, as no signal says when a save would have gone.
+    let typed = false;
+    const sent: string[] = [];
+    let mine: LiveParticipant | null = null;
+    mine = await join(owner, page, {
+      ports: (ports) => {
+        const api = ports.ctx.api;
+        const call = (async (route, ...args) => {
+          const [input] = args as unknown as [
+            {
+              body?: {
+                joinId?: string;
+                parent?: unknown;
+                fold?: unknown;
+                messages?: { message: { kind: string } }[];
+              };
+            }?,
+          ];
+          const body = input?.body;
+          const isSend = (route as unknown) === liveRoutes.sendMessages;
+          if (isSend && typed && body?.joinId === mine?.ownJoin) {
+            for (const { message } of body?.messages ?? []) {
+              if (message.kind !== 'presence') sent.push(message.kind);
+            }
+          }
+          const result = await api.call(route, ...args);
+          if (isSend && body?.parent && body.fold) {
+            mine?.edit((document) => document.text('body').insert(0, 'Typed. '));
+            typed = true;
+            publishing = (
+              mine?.publish(async (draft) => {
+                const { heads } = await pages.loadPage(owner.ctx, page.pageId);
+                return pages.publishPage(owner.ctx, page, {
+                  expected: { draftHead: draft, publishedHead: heads.publishedHead },
+                });
+              }) ?? Promise.resolve()
+            ).catch(() => {});
+            await new Promise((resolve) => setTimeout(resolve, 8_000));
+          }
+          return result;
+        }) as typeof api.call;
+        ports.ctx = { ...ports.ctx, api: { ...api, call } };
+      },
+    });
+    const theirs = await join(editor, page);
+    await expect.poll(() => mine.status().people.length).toBe(1);
+    await saveOutside(editor, page, (now) => `${now}\n\nAdded outside.\n`);
+    await expect.poll(() => typed, { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => body(theirs), { timeout: 40_000 }).toContain('Typed. ');
+    await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
+    await publishing;
+    // The typing went out before any notice of a save holding it.
+    expect(sent[0]).toBe('update');
+    expect(mine.status().state).toEqual({ kind: 'live' });
+  }, 90_000);
+
+  it('sends typing before a save of it while its fold waits for its answer, once another window saved on the fold (#1088)', async () => {
+    const { owner, editor, page } = await sharedPage(t);
+    // The folding window's request placing the fold lands, and its answer
+    // comes 10 s later. Meanwhile the other window counts the fold, types
+    // and saves on it, and this one types on that and publishes. A timed
+    // hold, as no signal says when a save would have gone.
+    let held = false;
+    let typed = false;
+    const sent: string[] = [];
+    let mine: LiveParticipant | null = null;
+    mine = await join(owner, page, {
+      ports: (ports) => {
+        const api = ports.ctx.api;
+        const call = (async (route, ...args) => {
+          const [input] = args as unknown as [
+            {
+              body?: {
+                joinId?: string;
+                parent?: unknown;
+                fold?: unknown;
+                messages?: { message: { kind: string } }[];
+              };
+            }?,
+          ];
+          const body = input?.body;
+          const isSend = (route as unknown) === liveRoutes.sendMessages;
+          if (isSend && typed && body?.joinId === mine?.ownJoin) {
+            for (const { message } of body?.messages ?? []) {
+              if (message.kind !== 'presence') sent.push(message.kind);
+            }
+          }
+          const result = await api.call(route, ...args);
+          if (isSend && body?.parent && body.fold) {
+            held = true;
+            await new Promise((resolve) => setTimeout(resolve, 10_000));
+          }
+          return result;
+        }) as typeof api.call;
+        ports.ctx = { ...ports.ctx, api: { ...api, call } };
+      },
+    });
+    const theirs = await join(editor, page);
+    await expect.poll(() => mine.status().people.length).toBe(1);
+    await saveOutside(editor, page, (now) => `${now}\n\nAdded outside.\n`);
+    await expect.poll(() => held, { timeout: 30_000 }).toBe(true);
+    await expect.poll(() => body(theirs), { timeout: 30_000 }).toContain('Added outside.');
+    setBody(theirs, `Theirs. ${body(theirs)}`);
+    expect(await theirs.saveNow()).toBe(true);
+    await expect.poll(() => mine.status().head).toBe(theirs.status().head);
+    await expect.poll(() => body(mine)).toContain('Theirs. ');
+    mine.edit((document) => document.text('body').insert(0, 'Mine. '));
+    typed = true;
+    await mine
+      .publish(async (draft) => {
+        const { heads } = await pages.loadPage(owner.ctx, page.pageId);
+        return pages.publishPage(owner.ctx, page, {
+          expected: { draftHead: draft, publishedHead: heads.publishedHead },
+        });
+      })
+      .catch((error: unknown) => {
+        // Published, or refused as the page moved on meanwhile: never anything else.
+        if (!(error instanceof LivePublishStopped)) throw error;
+      });
+    await expect.poll(() => body(theirs), { timeout: 30_000 }).toContain('Mine. ');
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    // The typing went out before the notice of a save holding it, which went too.
+    await expect.poll(() => sent, { timeout: 30_000 }).toContain('saved');
+    expect(sent[0]).toBe('update');
+    for (const one of [mine, theirs]) expect(one.status().state).toEqual({ kind: 'live' });
+  }, 90_000);
+
+  it('says a fold without a save is saved when the folding window stops as its answer is lost (#1088)', async () => {
+    const { owner, editor, page } = await sharedPage(t);
+    // The folding window's request placing the fold lands, its answer is
+    // lost, and the page moves to another region as it waits to send again.
+    let mine: LiveParticipant | null = null;
+    const placing: string[][] = [];
+    mine = await join(owner, page, {
+      ports: (ports) => {
+        const api = ports.ctx.api;
+        const call = (async (route, ...args) => {
+          const [input] = args as unknown as [
+            {
+              body?: {
+                parent?: unknown;
+                fold?: unknown;
+                messages?: { message: { kind: string } }[];
+              };
+            }?,
+          ];
+          const body = input?.body;
+          const result = await api.call(route, ...args);
+          if ((route as unknown) === liveRoutes.sendMessages && body?.parent && body.fold) {
+            placing.push((body.messages ?? []).map(({ message }) => message.kind));
+            mine?.regionIs({ kind: 'owner' });
+            throw new ApiError(0, 'network', 'The answer was lost');
+          }
+          return result;
+        }) as typeof api.call;
+        ports.ctx = { ...ports.ctx, api: { ...api, call } };
+      },
+    });
+    const theirs = await join(editor, page);
+    await expect.poll(() => mine.status().people.length).toBe(1);
+    const outside = await saveOutside(editor, page, (now) => `${now}\n\nAdded outside.\n`);
+    await expect.poll(() => mine.status().state.kind, { timeout: 30_000 }).toBe('stopped');
+    // The change went with its notice, once, and the other window counts it.
+    expect(placing).toEqual([['update', 'saved']]);
+    await expect.poll(() => body(theirs), { timeout: 30_000 }).toContain('Added outside.');
+    await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
+    expect((await draftOf(owner.ctx, page)).revisionId).toBe(outside);
+    expect(theirs.status().state).toEqual({ kind: 'live' });
   });
 
   it('keeps the session’s text where both changed a part, and offers it for Review', async () => {

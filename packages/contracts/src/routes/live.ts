@@ -36,6 +36,9 @@ export const MAX_SNAPSHOT_BYTES = LIVE_LIMITS.snapshot;
 /** The body limit of the routes that carry a snapshot: starting a session, and posting one. */
 export const SNAPSHOT_BODY_BYTES = 4 * 1024 * 1024;
 
+/** The most a `sendMessages` body may take, in bytes of JSON: the server's limit for JSON bodies. */
+export const MESSAGES_BODY_BYTES = 1024 * 1024;
+
 /** Stored messages a person may send in a minute, in bytes of ciphertext (`rate-limited`). */
 export const STORED_BYTES_PER_MINUTE = 16 * 1024 * 1024;
 
@@ -330,7 +333,7 @@ export const sendMessages = {
   response: z.strictObject({
     /**
      * Each message's position, in order; null for a presence, and for a
-     * message sent again whose first sending a snapshot has since covered.
+     * message sent again whose first sending a snapshot has since deleted.
      */
     positions: z.array(Position.nullable()),
     grant: Grant.nullable(),
@@ -344,7 +347,10 @@ export const sendMessages = {
  * `covers` must not be below the latest kept snapshot's (`stale-head`),
  * nor past the last position. The server then deletes the stored
  * messages it covers but the first snapshot and each join's latest
- * `update` or `saved`, and older later snapshots.
+ * `update` or `saved`, an `update` that placed a fold grant while the join
+ * that sent it hasn't left and sent something within 30 s (so its request,
+ * with a Saved notice after it, is answered again by position), and older
+ * later snapshots.
  */
 export const postSnapshot = {
   method: 'POST',
