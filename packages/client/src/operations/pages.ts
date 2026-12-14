@@ -879,9 +879,9 @@ function current(revision: OpenedRevision): PagePayload {
  * so a write meant for the people of one share never goes to another's. If someone saved since, the server answers
  * `stale-head` and nothing is overwritten. `linkChoices` are the pages the
  * writer picked for ambiguous links, by key (`LinkWrite.chosen`). A draft
- * larger than a version may hold is refused before anything is sent
- * (`PageTooLarge`): before anything else when it is without its link table
- * and `wikistow.live`, else once its links are worked out. No draft holds what changes made while reading changed
+ * larger than a version may hold is refused before anything else
+ * (`PageTooLarge`), or once its links are worked out when only its link
+ * table, or with `sizeOnceLinked` its `wikistow.live`, takes it past. No draft holds what changes made while reading changed
  * (`wikistow.change`), which only their publication says (ADR 0008).
  * The version's ID is new, or `revisionId`, as for a save whose answer was
  * lost: sent again under it, the server answers `duplicate` once it landed
@@ -903,6 +903,7 @@ export async function saveDraft(
     renames = true,
     onlyThere = false,
     requestFailed,
+    sizeOnceLinked = false,
   }: {
     page: PageRef;
     basedOn: RevisionId;
@@ -919,6 +920,12 @@ export async function saveDraft(
     /** Whether a link names its page's current title (`writeLinks`); a live session's save renames none. */
     renames?: boolean;
     /**
+     * Measure `wikistow.live` only with the link table worked out, so a
+     * refusal's `withoutLive` is exact, as a live session's saves need:
+     * past the limit only for it, the session starts again (#1096).
+     */
+    sizeOnceLinked?: boolean;
+    /**
      * Hears how the save request itself failed, as it fails. A failure it
      * didn't hear came before the request went, or after, as it was tried
      * again (#1061): only the server's answer to a request says whether a
@@ -929,10 +936,14 @@ export async function saveDraft(
 ): Promise<Written> {
   const generation = ctx.revisions.generation;
   const { value: repairedPayload, repaired } = repairText(withoutChange(payload));
-  // Too large without the link table, which `writeLinks` works out afresh,
-  // and a live session's state, which it could start again without: too
-  // large however it is saved. The payload as saved is checked once linked.
-  checkPayloadSize(withoutLiveState(withoutLinkTable(repairedPayload)));
+  // Before anything is sent, without the link table, which `writeLinks`
+  // works out afresh; for a live session's save, without its state too,
+  // which it could start again without, so that only once linked.
+  checkPayloadSize(
+    sizeOnceLinked
+      ? withoutLiveState(withoutLinkTable(repairedPayload))
+      : withoutLinkTable(repairedPayload),
+  );
   const linkTree = linkTreeFor(ctx, page.spaceId, tree);
   let linksKept = false;
   const treeOrNone = async () => {

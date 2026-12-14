@@ -363,8 +363,8 @@ describe('a draft saved from outside a live session', () => {
   it('ends the session when a fold’s save is too large only for the session’s state (#1096)', async () => {
     const { owner, editor, page } = await sharedPage(t);
     // Quotes take two bytes each in the payload: the page some 30 KB under its limit.
-    const bulk = '"'.repeat(241_000);
-    await saveOutside(owner, page, () => `${'ab'.repeat(10_000)}\n\n${bulk}\n`);
+    const bulk = '"'.repeat(251_000);
+    await saveOutside(owner, page, () => `Inside.\n\n${bulk}\n`);
     // Its own saves held from here on, so the fold's is the first with the state below.
     let holding = false;
     const tried: { whole: number; bare: number }[] = [];
@@ -381,10 +381,14 @@ describe('a draft saved from outside a live session', () => {
       },
     });
     holding = true;
-    // Every other letter taken out: a state of 10,000 deleted ranges, some 50 KB.
+    // A field set 10,000 times, each time beside a letter typed: a state of
+    // 10,000 deleted ranges, some 50 KB, for a change merged as one.
     mine.edit((document) => {
       const text = document.text('body');
-      for (let at = 20_000 - 1; at > 0; at -= 2) text.delete(at, 1);
+      for (let i = 0; i < 10_000; i++) {
+        document.map('fields').set('tries', JSON.stringify(i));
+        text.insert('Inside.'.length, 'a');
+      }
     });
     await mine.flush();
     await saveOutside(editor, page, (now) => `${now}Outside.\n`);
@@ -520,7 +524,22 @@ describe('a live session’s saves', () => {
     await pages.publishPage(owner.ctx, target);
     // Quotes take two bytes each in the payload.
     await saveOutside(owner, page, () => `See [[Recipes]].\n\n${'"'.repeat(255_000)}\n`);
-    const mine = await join(owner, page);
+    // A save held while `hold` is, `holding` once one waits.
+    let hold: Promise<void> | null = null;
+    let holding = false;
+    const mine = await join(owner, page, {
+      ports: (ports) => {
+        const save = ports.saveDraft.bind(ports);
+        ports.saveDraft = async (input) => {
+          if (hold) {
+            holding = true;
+            await hold;
+            hold = null;
+          }
+          return save(input);
+        };
+      },
+    });
     setBody(mine, `More.\n\n${body(mine)}`);
     await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
     const saved = (await draftOf(owner.ctx, page)).payload;
@@ -537,6 +556,16 @@ describe('a live session’s saves', () => {
       .poll(() => mine.status().tooLarge, { timeout: 30_000 })
       .toMatch(/more than the 512 KB a page can hold/);
     expect(mine.status().state).toEqual({ kind: 'live' });
+    expect((await draftOf(owner.ctx, page)).payload.markdown).toBe(saved.markdown);
+    // Made to fit as a save of it, still too large, is under way: saved as it is now.
+    let release = () => {};
+    hold = new Promise<void>((resolve) => (release = resolve));
+    mine.edit((document) => document.text('body').insert(0, '"'));
+    await expect.poll(() => holding, { timeout: 30_000 }).toBe(true);
+    mine.edit((document) => document.text('body').delete(0, more + 1));
+    release();
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    expect(mine.status().tooLarge).toBeNull();
     expect((await draftOf(owner.ctx, page)).payload.markdown).toBe(saved.markdown);
   });
 

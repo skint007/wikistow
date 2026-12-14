@@ -1748,7 +1748,8 @@ export class LiveParticipant {
     } catch (error) {
       clearTimeout(cutoffTimer);
       void this.#transport.leave(further).catch(() => {});
-      this.#grewTooLarge(error);
+      // A restore uploads its files again first: the server's refusal may be one's.
+      this.#grewTooLarge(error, { refusal: false });
       return false;
     }
     const done = made as {
@@ -4798,8 +4799,13 @@ export class LiveParticipant {
     } catch (error) {
       if (this.#grewTooLarge(error)) return false;
       if (error instanceof PageTooLarge) {
-        // Too large however it is saved: as the person can make it fit.
-        this.#tooLarge = new PageTooLarge(error.part, error.withoutLive, error.limit);
+        if (sameState(savedState, this.document.state())) {
+          // Too large however it is saved: as the person can make it fit.
+          this.#tooLarge = new PageTooLarge(error.part, error.withoutLive, error.limit);
+        } else {
+          // Changed meanwhile, which `#changed()` measured: saved as it is now.
+          this.#retryAt = Date.now() + DEBOUNCE_MS;
+        }
       } else if (error instanceof ApiError && error.code === 'stale-head') {
         // Someone saved first: the stream names the new head.
         const detail = error.detail as { draftHead?: unknown } | undefined;
@@ -4883,13 +4889,15 @@ export class LiveParticipant {
    * the next starts small, and the page saves as it is (section 5.10,
    * **Saving**). The same for autosave and every copy's save; a page too
    * large without it fails as any save does, and the session goes on.
+   * Without `refusal`, the server's own size refusal doesn't count: one
+   * from a write that also uploads files may be a file's.
    */
-  #grewTooLarge(error: unknown): boolean {
+  #grewTooLarge(error: unknown, { refusal = true }: { refusal?: boolean } = {}): boolean {
     const grown =
       (error instanceof PageTooLarge &&
         error.part === 'payload' &&
         error.withoutLive <= error.limit) ||
-      (error instanceof ApiError && error.code === 'payload-too-large');
+      (refusal && error instanceof ApiError && error.code === 'payload-too-large');
     if (grown) this.#stop('the live session grew too large, so it starts again', null, true, true);
     return grown;
   }
