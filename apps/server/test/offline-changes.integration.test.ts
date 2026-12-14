@@ -586,6 +586,56 @@ describe('changes made offline', () => {
     expect(heads.publishedHead).not.toBeNull();
   });
 
+  it('leave a publish made again while a moved one’s file goes up alone, to publish once its page goes (#1133)', async () => {
+    const { ctx, person, queue, at, made, move, draft } = await madeThenMoved('dropped');
+    const [waiting] = (await queue.entries()) as QueuedPage[];
+    await queue.publish({ page: at, title: 'Shot', draftHead: made.newPage!.revisionId });
+    // The person takes the file out again.
+    await queue.saveDraft({
+      page: at,
+      basedOn: waiting!.basedOn!,
+      region: null,
+      payload: { ...waiting!.payload, attachments: [] },
+      seen: waiting!.version,
+    });
+    await move();
+    // While the publish's draft, holding the file, uploads it, the person
+    // publishes again, what they have now, without it.
+    let again = false;
+    const publishing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (
+            !again &&
+            init?.method === 'PUT' &&
+            new URL(url, 'http://app').pathname.endsWith('/blobs')
+          ) {
+            again = true;
+            await queue.publish({ page: at, title: 'Shot', draftHead: waiting!.basedOn! });
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(publishing)).toBe('sent');
+    expect(again).toBe(true);
+    // The stale publish stops nothing of the new one; the page's change,
+    // which took on the stale try with its file, stops for it.
+    expect(
+      (await queue.entries()).map((entry) => [entry.kind, entry.failure?.kind ?? null]),
+    ).toEqual([
+      ['page', 'refused'],
+      ['publish', null],
+    ]);
+    // Try again sends what the person has, without the file, and the new publish goes.
+    await queue.retry({ kind: 'page', id: made.id });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect((await draft(at)).attachments).toEqual([]);
+    expect((await pages.loadPage(ctx, made.id)).heads.publishedHead).not.toBeNull();
+  });
+
   it('wait out the upload rate limit and go on sending, rather than stop (#1068)', async () => {
     const { ctx, person, queue, page, based, draft, payload, attach } = await device();
     const files = [await attach('one.txt'), await attach('two.txt')];

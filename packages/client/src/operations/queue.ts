@@ -2524,10 +2524,10 @@ export class OfflineQueue {
     let heldTo: Region | null = null;
     if (hasFiles(draft.payload)) {
       const held = await this.#store.queueExclusive(async () => {
-        const publish = await this.#publish(entry.id);
-        // Published again meanwhile, of another version, or stopped: not
-        // this one's to stop, and the next round sends what is there.
-        if (publish?.failure || publish?.draft?.version !== draft.version) return 'stale';
+        // Published again meanwhile, or stopped: not this one's to stop,
+        // and the next round sends what is there.
+        const publish = await this.#publishAsSent(entry.id, draft, entry.sending);
+        if (!publish) return 'stale';
         const now = await this.#page(change.id);
         if (now?.at === change.at) return { region: await this.#madeIn(now) };
         // Its change discarded, made again or not, meanwhile: stopped, as
@@ -2617,7 +2617,7 @@ export class OfflineQueue {
           return 'offline';
         }
       }
-      if (moved && !landed) return this.#stop(entry, PUBLISH_CHANGED);
+      if (moved && !landed) return this.#stopPublishAsSent(entry, draft, recorded.sending);
       if (!landed && !(error instanceof ApiError && error.code === 'duplicate')) {
         // Not landed, and its files can't go: stopped for them, as refused.
         const missing = refusedFiles && error instanceof ApiError && error.code === 'missing-blob';
@@ -2719,6 +2719,37 @@ export class OfflineQueue {
       }
     });
     if (tell) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
+  }
+
+  // `pageId`'s publish while it is still the one sent: unstopped, of
+  // `draft`'s version, and holding `sending`, the try it was sent under, or
+  // none yet. One published again meanwhile holds another try, or none, as
+  // its earlier try was handed to the page's change (`#handOver`). Only from
+  // within `queueExclusive`.
+  async #publishAsSent(
+    pageId: PageId,
+    draft: NonNullable<QueuedPublish['draft']>,
+    sending: QueuedPublish['sending'],
+  ): Promise<QueuedPublish | null> {
+    const publish = await this.#publish(pageId);
+    if (!publish || publish.failure || publish.draft?.version !== draft.version) return null;
+    return (publish.sending?.revisionId ?? null) === (sending?.revisionId ?? null) ? publish : null;
+  }
+
+  // Stops `entry`'s publish as one whose page changed after Publish was
+  // pressed, only while it is still the one sent (`#publishAsSent`): one
+  // published again meanwhile is the next round's (#1133).
+  async #stopPublishAsSent(
+    entry: QueuedPublish,
+    draft: NonNullable<QueuedPublish['draft']>,
+    sending: QueuedPublish['sending'],
+  ) {
+    const stopped = await this.#store.queueExclusive(async () => {
+      const publish = await this.#publishAsSent(entry.id, draft, sending);
+      if (publish) await this.#write({ ...publish, failure: PUBLISH_CHANGED, sending: null });
+      return publish !== null;
+    });
+    if (stopped) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
 
   // Record what the next publish request sends, before it is sent; one that
