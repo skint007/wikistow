@@ -1124,6 +1124,65 @@ describe('saving a screenshot', () => {
     expect(gone.calls).toEqual([]);
   });
 
+  it('makes a page under new IDs where the person chooses another place, as the kept ones may be made already (#1137)', async () => {
+    const chosen = newId(FolderId);
+    const making = {
+      spaceId,
+      pageId: newId(PageId),
+      revisionId: newId(RevisionId),
+      path: 'Home / Mine',
+      making: true,
+      folderId: chosen,
+    };
+    // Made already under the kept IDs, where it was to go, which the places no longer list.
+    const { writer, calls } = fakeWriter({ made: [making.pageId] });
+    const told: ClipMade[] = [];
+    const saved = await saveClip(
+      shot({ made: making }),
+      deps({ writer, choose: chooser().choose, made: async (page) => void told.push(page) }),
+    );
+    expect(saved.outcome).toMatchObject({ ok: true, path: 'Home / News' });
+    expect(saved.outcome).not.toMatchObject({ pageId: making.pageId });
+    const { ids, parentId } = calls[0]!.input as {
+      ids: { pageId: PageId; sent: boolean };
+      parentId: FolderId;
+    };
+    expect(parentId).toBe(folderId);
+    expect(ids).toMatchObject({ sent: false });
+    expect(ids.pageId).not.toBe(making.pageId);
+    // Each choice is kept before the page is made there, so the next reload makes it there.
+    expect(told[0]).toMatchObject({ making: true, folderId, pageId: ids.pageId });
+  });
+
+  it('asks again, once, when the place the person chose refuses the page (#1137)', async () => {
+    const chosen = newId(FolderId);
+    const there: ClipPlace = { spaceId, folderId: chosen, path: ['Home', 'Mine'] };
+    const making = {
+      spaceId,
+      pageId: newId(PageId),
+      revisionId: newId(RevisionId),
+      path: 'Home / Mine',
+      making: true,
+      folderId: chosen,
+    };
+    const { writer, calls } = fakeWriter({ refuse: 'page' });
+    const person = chooser();
+    const saved = await saveClip(
+      shot({ made: making }),
+      deps({
+        writer,
+        places: async () => ({ places: [here, there], unread: new Set() }),
+        choose: person.choose,
+      }),
+    );
+    expect(person.why).toEqual([undefined]);
+    expect(calls.map((c) => (c.input as { parentId: FolderId }).parentId)).toEqual([
+      chosen,
+      folderId,
+    ]);
+    expect(saved.outcome).toMatchObject({ ok: false, code: 'not-allowed' });
+  });
+
   it('says a partly made page’s first draft, so a reload can add the screenshot to it', async () => {
     const { writer, revisionId } = fakeWriter();
     const told: ClipMade[] = [];
