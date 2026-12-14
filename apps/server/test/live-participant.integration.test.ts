@@ -1524,6 +1524,64 @@ describe('a status subscriber that throws as the document changes (#1078)', () =
   });
 });
 
+describe('recovery’s base after a peer types right after unsaved typing (#1100)', () => {
+  it('holds the peer’s text as theirs, never as the person’s own', async () => {
+    const { owner, page } = await sharedPage(t);
+    // Saves held from a point on, so no compared draft holds what is typed after it.
+    let held = false;
+    const holding = (ports: ParticipantPorts) => {
+      const save = ports.saveDraft.bind(ports);
+      ports.saveDraft = (input) => (held ? new Promise<never>(() => {}) : save(input));
+    };
+    const mine = await join(owner, page, holding);
+    const theirs = await join(owner, page, holding);
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    const start = body(mine);
+    held = true;
+    // Sent, but in no compared draft.
+    mine.edit((document) => document.text('body').insert(0, 'Hello'));
+    await expect.poll(() => body(theirs), { timeout: 30_000 }).toBe(`Hello${start}`);
+    // Put in right after it, so Yjs places it only beside that typing.
+    theirs.edit((document) => document.text('body').insert(5, '\n\nPeer.\n\n'));
+    await expect.poll(() => body(mine), { timeout: 30_000 }).toBe(`Hello\n\nPeer.\n\n${start}`);
+    const taken = mine.putBack();
+    expect(taken.seq).toBeGreaterThan(taken.outsideSeq);
+    expect(taken.outside?.markdown).toBe(`\n\nPeer.\n\n${start}`);
+  });
+
+  it('holds the peer’s deletion of its own text beside it, taken out here too (#1099)', async () => {
+    const { owner, page } = await sharedPage(t);
+    let held = false;
+    const holding = (ports: ParticipantPorts) => {
+      const save = ports.saveDraft.bind(ports);
+      ports.saveDraft = (input) => (held ? new Promise<never>(() => {}) : save(input));
+    };
+    const mine = await join(owner, page, holding);
+    const theirs = await join(owner, page, holding);
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    const start = body(mine);
+    held = true;
+    mine.edit((document) => document.text('body').insert(0, 'Hello '));
+    await expect.poll(() => body(theirs), { timeout: 30_000 }).toBe(`Hello ${start}`);
+    theirs.edit((document) => document.text('body').insert(6, 'Hello '));
+    await expect.poll(() => body(mine), { timeout: 30_000 }).toBe(`Hello Hello ${start}`);
+    // Both take out the peer's `Hello `, this window just before the peer's deletion comes.
+    let taken: ReturnType<LiveParticipant['putBack']> | null = null;
+    let armed = true;
+    mine.onBeforeRemote(() => {
+      if (!armed) return;
+      armed = false;
+      mine.edit((document) => document.text('body').delete(6, 6));
+      queueMicrotask(() => (taken = mine.putBack()));
+    });
+    theirs.edit((document) => document.text('body').delete(6, 6));
+    await expect.poll(() => taken, { timeout: 30_000 }).not.toBeNull();
+    expect(body(mine)).toBe(`Hello ${start}`);
+    // Neither `Hello `: the person's own isn't in a compared draft, and the peer's went.
+    expect(taken!.outside?.markdown).toBe(start);
+  });
+});
+
 describe('recovery’s base after a peer deletes what this window already deleted (#1099)', () => {
   it('holds the peer’s deletion though Yjs leaves it out of the change it placed', async () => {
     const { owner, page } = await sharedPage(t);

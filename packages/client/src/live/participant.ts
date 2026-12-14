@@ -2624,10 +2624,12 @@ export class LiveParticipant {
       const base = new LiveDocument(BASE_CLIENT);
       base.apply(this.#startUpdate, 'base');
       if (this.#othersLog.length > 0) base.apply(Y.mergeUpdates(this.#othersLog), 'base');
+      const later: Uint8Array[] = [];
       for (const entry of this.#ownLog) {
-        if (entry.seq > seq) break;
-        base.apply(entry.update, 'base');
+        if (entry.seq > seq) later.push(entry.update);
+        else base.apply(entry.update, 'base');
       }
+      if (later.length > 0 && base.doc.store.pendingStructs !== null) anchorsIn(base, later);
       return this.#payload(this.headPayload, base);
     } catch {
       return null;
@@ -5510,6 +5512,83 @@ export class LiveParticipant {
       }
     }
   }
+}
+
+/**
+ * Others' text put in beside this join's own typing past a base's `seq`,
+ * which Yjs holds back in the base as it waits for that typing (#1100):
+ * that typing goes in as deleted anchors, so the others' text shows in
+ * the base as theirs, never as the person's own. Only its structs, never
+ * what it took out, which the base must still hold; all at once, or
+ * nothing, so the person's typing never shows in the base. Only for
+ * typing in the text parts: a map entry set anywhere past `seq`, deleted in
+ * the base, would hide the value it replaced, so then none; nor when any of
+ * it was taken out in the same edit, which Yjs writes as deleted content
+ * whose root it doesn't name, a map entry's maybe.
+ */
+function anchorsIn(base: LiveDocument, later: readonly Uint8Array[]): void {
+  try {
+    const merged = Y.mergeUpdates([...later]);
+    const decoded = decodeUpdate(merged);
+    const plain = decoded.structs.every(({ items }) =>
+      items.every(({ content }) => content.kind === 'string'),
+    );
+    if (!plain) return;
+    const structs = structsOf(merged);
+    if (!structs) return;
+    const ranges: [client: number, clock: number, length: number][] = [];
+    const { from, to } = Y.parseUpdateMeta(structs);
+    for (const [client, end] of to) {
+      const start = from.get(client) ?? end;
+      if (end > start) ranges.push([client, start, end - start]);
+    }
+    base.apply(Y.mergeUpdates([structs, deletionOf(ranges)]), 'base');
+  } catch {
+    // Without them: the base as before.
+  }
+}
+
+/**
+ * A Yjs update's structs alone, without its delete set, or null. Yjs
+ * writes an update (version 1) as its structs, then its delete set, and
+ * writes that delete set the same with no structs before it.
+ */
+function structsOf(update: Uint8Array): Uint8Array | null {
+  const whole = Y.diffUpdate(update, Y.encodeStateVector(new Map()));
+  const known = new Map<number, number>();
+  for (const client of Y.parseUpdateMeta(whole).to.keys()) {
+    known.set(client, Number.MAX_SAFE_INTEGER);
+  }
+  // No structs (a 0 count), then the delete set.
+  const deletes = Y.diffUpdate(whole, Y.encodeStateVector(known));
+  const cut = whole.length - (deletes.length - 1);
+  if (deletes[0] !== 0 || cut < 0) return null;
+  for (let i = 1; i < deletes.length; i++) if (whole[cut + i - 1] !== deletes[i]) return null;
+  const structs = new Uint8Array(cut + 1);
+  structs.set(whole.subarray(0, cut));
+  // An empty delete set.
+  structs[cut] = 0;
+  return structs;
+}
+
+/** A Yjs update (version 1) that only takes out each range of a client's structs. */
+function deletionOf(
+  ranges: readonly [client: number, clock: number, length: number][],
+): Uint8Array {
+  const out: number[] = [];
+  const varUint = (n: number) => {
+    for (; n > 0x7f; n = Math.floor(n / 0x80)) out.push(0x80 | (n % 0x80));
+    out.push(n);
+  };
+  varUint(0);
+  varUint(ranges.length);
+  for (const [client, clock, length] of ranges) {
+    varUint(client);
+    varUint(1);
+    varUint(clock);
+    varUint(length);
+  }
+  return new Uint8Array(out);
 }
 
 /** A change of the document's text parts and maps: each text by its smallest change, each entry set or, as null, deleted. */
