@@ -33,10 +33,10 @@ describe('word ends in the visual editor (#1067)', () => {
     expect(wordEnd('😅😅', 2)).toBe(true);
   });
 
-  it('finds one where a link starts or ends, two side by side apart by their ids (#1108)', () => {
+  it('finds one where two links meet, told apart by their ids (#1108)', () => {
     const schema = new Schema({
       nodes: { doc: { content: 'paragraph+' }, paragraph: { content: 'text*' }, text: {} },
-      marks: { link: { attrs: { href: {}, id: { default: null } } } },
+      marks: { link: { attrs: { href: {}, id: { default: null } } }, strong: {} },
     });
     const link = (id: number) => schema.marks.link.create({ href: 'https://m.test/', id });
     const block = schema.node('paragraph', null, [
@@ -46,18 +46,23 @@ describe('word ends in the visual editor (#1067)', () => {
       schema.text('s'),
     ]);
     const end = wordEnds(block);
-    // Where the first starts, where they meet, and where the second ends.
-    for (const at of [1, 8, 15]) expect(end(at), `${at}`).toBe(true);
-    // Not inside one.
-    expect(end(4)).toBe(false);
     const doc = schema.node('doc', null, [block]);
-    for (const at of [1, 8, 15]) expect(wordEndIn(doc.resolve(at + 1)), `${at}`).toBe(true);
-    expect(wordEndIn(doc.resolve(5))).toBe(false);
-    // One link over text of two nodes is one word.
+    // Where they meet.
+    expect(end(8)).toBe(true);
+    expect(wordEndIn(doc.resolve(9))).toBe(true);
+    // Not inside one, nor where one meets plain text: `xMeeting` and `Meetings` read as words.
+    for (const at of [1, 4, 15]) {
+      expect(end(at), `${at}`).toBe(false);
+      expect(wordEndIn(doc.resolve(at + 1)), `${at}`).toBe(false);
+    }
+    // One link over text of two nodes, half of it bold, is one word.
+    const bold = schema.marks.strong.create();
     const one = schema.node('paragraph', null, [
-      schema.text('Meet', [link(1)]),
+      schema.text('Meet', [link(1), bold]),
       schema.text('ing', [link(1)]),
     ]);
+    expect(one.childCount).toBe(2);
     expect(wordEnds(one)(4)).toBe(false);
+    expect(wordEndIn(schema.node('doc', null, [one]).resolve(5))).toBe(false);
   });
 });

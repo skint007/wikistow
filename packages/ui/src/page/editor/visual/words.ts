@@ -3,8 +3,9 @@ import type { Node, ResolvedPos } from '@milkdown/kit/prose/model';
 // Where words end in a textblock, for text from outside (#1067): another's
 // change is split around text both versions have only in whole words, and
 // a selection keeps to its text only where its ends stay at word ends.
-// Where a link starts or ends is a word end too (#1108): a link is whole
-// words, and two side by side are two, whatever text they hold.
+// Where two links meet is a word end too (#1108): two side by side are
+// two words, whatever text they hold, though read without their ids
+// they're one.
 
 // A word character: a letter, a mark on one (a Devanagari vowel sign), a
 // decimal digit, or `_`, so an identifier is one word. Not other numbers,
@@ -44,16 +45,17 @@ export function wordEnd(text: string, at: number): boolean {
 
 const linkOf = (node: Node) => node.marks.find((mark) => mark.type.name === 'link');
 
-// Whether a link starts or ends between `before` and `after`, side by
-// side: one has a link the other hasn't, told apart by its id too.
+// Whether two links meet between `before` and `after`, side by side, told
+// apart by their ids. Not a link and plain text: `[API](u)s` is one word,
+// as it reads, and another's copy of it is no copy of `API` (`copyCounts`).
 function linkEdge(before: Node, after: Node): boolean {
   const [a, b] = [linkOf(before), linkOf(after)];
-  return a !== b && !(a && b && a.eq(b));
+  return !!a && !!b && !a.eq(b);
 }
 
 /**
  * Whether each place in `block`'s inline content is a word end: as
- * `wordEnd` says of its text, or where a link starts or ends (`linkEdge`).
+ * `wordEnd` says of its text, or where two links meet (`linkEdge`).
  * Of a block whose links have their ids, so two side by side are two.
  */
 export function wordEnds(block: Node): (at: number) => boolean {
