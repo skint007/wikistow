@@ -4797,15 +4797,18 @@ export class LiveParticipant {
       this.#update();
       return true;
     } catch (error) {
-      if (this.#grewTooLarge(error)) return false;
-      if (error instanceof PageTooLarge) {
-        if (sameState(savedState, this.document.state())) {
-          // Too large however it is saved: as the person can make it fit.
-          this.#tooLarge = new PageTooLarge(error.part, error.withoutLive, error.limit);
-        } else {
-          // Changed meanwhile, which `#changed()` measured: saved as it is now.
-          this.#retryAt = Date.now() + DEBOUNCE_MS;
-        }
+      const size =
+        error instanceof PageTooLarge ||
+        (error instanceof ApiError && error.code === 'payload-too-large');
+      if (size && !sameState(savedState, this.document.state())) {
+        // A size of the document as it was: it changed meanwhile, which
+        // `#changed()` measured, and is saved again as it is now.
+        this.#retryAt = Date.now() + DEBOUNCE_MS;
+      } else if (this.#grewTooLarge(error)) {
+        return false;
+      } else if (error instanceof PageTooLarge) {
+        // Too large however it is saved: as the person can make it fit.
+        this.#tooLarge = new PageTooLarge(error.part, error.withoutLive, error.limit);
       } else if (error instanceof ApiError && error.code === 'stale-head') {
         // Someone saved first: the stream names the new head.
         const detail = error.detail as { draftHead?: unknown } | undefined;
