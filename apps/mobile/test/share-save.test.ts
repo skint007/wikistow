@@ -347,7 +347,7 @@ describe('saving a share', () => {
     });
   });
 
-  it('never sends again a file the server took alone in a refusal check of a found share (#1127)', async () => {
+  it('never sends again a file the server took for a found share, once another is refused (#1127)', async () => {
     const device = await phone();
     const share = shareOf('big-a', 'b');
     // Made, then offline: its files are kept on the phone only.
@@ -355,8 +355,8 @@ describe('saving a share', () => {
     expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
       kind: 'failed',
     });
-    // Online, the server refuses the large one, takes the other alone,
-    // and then the connection goes before the draft.
+    // Online, the server refuses the large one, takes the other, and then
+    // the connection goes before the draft.
     device.state.online = true;
     // Sealed, the small one is still well under this; the large one isn't.
     device.state.limit = 200;
@@ -365,13 +365,13 @@ describe('saving a share', () => {
     };
     const checked = await saveShare(device.saving(), share, place, 'Seeds', () => false);
     expect(checked).toEqual({ kind: 'failed' });
-    expect(share.progress.leftOut).toEqual(new Set(['big-a']));
     // Back, past a limit lowered below the one it took: that one isn't sent again.
     device.state.uploaded = () => {};
     device.state.online = true;
     device.state.limit = 0;
     const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
-    expect(outcome).toMatchObject({ kind: 'saved', waiting: false });
+    expect(outcome).toMatchObject({ kind: 'saved', waiting: false, leftOut: true });
+    expect(share.progress.leftOut).toEqual(new Set(['big-a']));
     expect(device.state.saved.at(-1)).toEqual([share.progress.attached.get('b')]);
   });
 
@@ -396,6 +396,31 @@ describe('saving a share', () => {
     expect(outcome).toMatchObject({ kind: 'saved', waiting: false });
     expect(device.state.uploads).toBe(uploads);
     expect(await device.queue().entries()).toEqual([]);
+  });
+
+  it('still sends a found share’s draft when a file it has is refused again past a lowered limit (#1127)', async () => {
+    const device = await phone();
+    const share = shareOf('big-a');
+    // Made, then offline: its file is kept on the phone only.
+    theirsAsMade(device, true);
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    // Online, its file goes up, the draft's answer is lost, and an hour
+    // passes, with a lock: nothing remembers it went.
+    device.state.online = true;
+    device.state.losingSaves = 1;
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    share.progress.uploaded.clear();
+    await device.lock();
+    // The server, older than the hash check, refuses it again past a lowered
+    // limit, though it has it: the draft goes all the same, with it.
+    device.state.limit = 10;
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+    expect(outcome).toMatchObject({ kind: 'saved', leftOut: false });
+    expect(device.state.saved.at(-1)).toEqual([share.progress.attached.get('big-a')]);
   });
 
   it('notes only what the server took, not what waits on the phone', async () => {

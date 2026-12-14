@@ -275,17 +275,31 @@ export async function saveShare(
       if (progress.found) {
         if (!online()) return { kind: 'failed' };
         const queue = ctx.keptContent?.queue;
+        // A file refused for good doesn't stop the draft's own request, as
+        // the page writer's doesn't: the server may have it still, and only
+        // `missing-blob` says it doesn't, bringing back that refusal (#1048).
+        let refusedFile: unknown = null;
         for (const ref of await onlyHere(queue, progress, refs)) {
           const blob = await queue?.blob(ref.blobHash).catch(() => null);
           if (!blob) return { kind: 'failed' };
-          await sendHeld(ref, blob);
+          try {
+            await sendHeld(ref, blob);
+          } catch (error) {
+            if (!fileRefused(error)) throw error;
+            refusedFile = error;
+          }
         }
-        await library.saveDraft(ctx, {
-          page,
-          basedOn: progress.ids.revisionId,
-          payload,
-          revisionId: progress.ids.filesRevisionId,
-        });
+        try {
+          await library.saveDraft(ctx, {
+            page,
+            basedOn: progress.ids.revisionId,
+            payload,
+            revisionId: progress.ids.filesRevisionId,
+          });
+        } catch (error) {
+          const missing = error instanceof ApiError && error.code === 'missing-blob';
+          throw missing && refusedFile ? refusedFile : error;
+        }
         void queue?.sent(refs).catch(() => {});
         progress.refusal = null;
         progress.saved = true;
