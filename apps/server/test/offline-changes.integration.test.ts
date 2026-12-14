@@ -245,6 +245,126 @@ describe('changes made offline', () => {
     expect(new TextDecoder().decode(file)).toBe('tent');
   });
 
+  it('wait out the upload rate limit and go on sending, rather than stop (#1068)', async () => {
+    const { ctx, person, queue, page, based, draft, payload, attach } = await device();
+    const files = [await attach('one.txt'), await attach('two.txt')];
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with files'), attachments: files },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    // The draft's files, sent again before it, are over the server's limit
+    // for the minute.
+    let limited = 0;
+    const busy: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app');
+          const draftUpload =
+            at.pathname.endsWith('/blobs') && at.searchParams.get('audience') === 'draft';
+          if (init?.method === 'PUT' && draftUpload && limited < 3) {
+            limited += 1;
+            return Response.json(
+              { error: { code: 'rate-limited', message: 'Too many requests' } },
+              { status: 429, headers: { 'retry-after': '0' } },
+            );
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(busy)).toBe('sent');
+    expect(limited).toBe(3);
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft();
+    expect(now.attachments.map((a) => a.name)).toEqual(['one.txt', 'two.txt']);
+    expect((await pages.loadPage(ctx, page.pageId)).heads.publishedCount).toBe(1);
+  });
+
+  it('send nothing of a draft discarded while its files wait out the upload limit', async () => {
+    const { ctx, person, queue, page, based, payload, attach } = await device();
+    const files = [await attach('one.txt')];
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a file'), attachments: files },
+      seen: null,
+    });
+    const asked: string[] = [];
+    // The first upload of `audience` is over the limit, and the person takes
+    // its change back while it waits.
+    const limiting = (audience: string, withdraw: () => Promise<void>): ClientContext => {
+      let once = false;
+      return {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            const at = new URL(url, 'http://app');
+            asked.push(`${init?.method ?? 'GET'} ${at.pathname}`);
+            if (init?.method === 'PUT' && at.searchParams.get('audience') === audience && !once) {
+              once = true;
+              setTimeout(() => void withdraw(), 10);
+              return Response.json(
+                { error: { code: 'rate-limited', message: 'Too many requests' } },
+                { status: 429, headers: { 'retry-after': '1' } },
+              );
+            }
+            return person.browser.fetch(url, init);
+          },
+        }),
+      };
+    };
+    const saves = () =>
+      asked.filter((request) => request.startsWith('POST') && request.endsWith('/drafts'));
+    // A draft discarded while its file waits: it isn't saved.
+    const [change] = await queue.entries();
+    expect(await queue.send(limiting('draft', () => queue.discard(change!)))).toBe('sent');
+    expect(saves()).toEqual([]);
+    // Nor are its files sent again: only the upload refused went.
+    expect(asked.filter((request) => request.startsWith('PUT'))).toHaveLength(1);
+    expect(await queue.entries()).toEqual([]);
+    expect((await pages.loadPage(ctx, page.pageId)).heads.draftHead).toBe(based);
+  });
+
+  it('stop waiting out the upload limit when the vault locks, sending nothing more', async () => {
+    const { ctx, person, queue, page, based, payload, attach } = await device();
+    const files = [await attach('one.txt'), await attach('two.txt')];
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with files'), attachments: files },
+      seen: null,
+    });
+    // Every upload is over the limit for a minute; the vault locks meanwhile.
+    const asked: string[] = [];
+    const busy: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app').pathname;
+          asked.push(`${init?.method ?? 'GET'} ${at}`);
+          if (init?.method === 'PUT' && at.endsWith('/blobs')) {
+            setTimeout(() => queue.close(), 10);
+            return Response.json(
+              { error: { code: 'rate-limited', message: 'Too many requests' } },
+              { status: 429, headers: { 'retry-after': '60' } },
+            );
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(busy)).toBe('offline');
+    // One upload, then nothing: no other file, and no draft without them.
+    expect(asked.filter((request) => !request.startsWith('GET'))).toHaveLength(1);
+  });
+
   it('send a file uploaded online again with a draft queued after, once the server let go of it (#1048)', async () => {
     const { ctx, queue, page, based, draft, payload } = await device();
     let online = true;
