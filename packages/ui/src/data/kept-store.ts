@@ -24,6 +24,9 @@ const DATABASE = 'wikistow-kept';
 const ACCOUNT = 'account';
 
 let opening: Promise<IDBDatabase> | null = null;
+// How many times this tab saw the database deleted: its connection closed
+// for another tab's delete, or its own sign-out's.
+let deletes = 0;
 
 /**
  * The browser's database, opened once per page. Another tab deleting it
@@ -47,6 +50,7 @@ function database(): Promise<IDBDatabase> {
       db.onversionchange = () => {
         db.close();
         opening = null;
+        deletes += 1;
       };
       resolve(db);
     };
@@ -58,13 +62,41 @@ function database(): Promise<IDBDatabase> {
   return opening;
 }
 
+/**
+ * Taken as a queue turn is asked for: what it may still read and write in,
+ * until this tab sees what's kept deleted, or hears of a sign-out. A turn
+ * part way through, or still waiting, when another tab signs out would
+ * otherwise go on in a database opened afresh, and an item sealed for the
+ * person who signed out would stay on the device (#1169).
+ */
+type Asked = { deletes: number; signOuts: number };
+
+// The queue turn this tab is running, as `asked`, if any.
+let queueTurnAsked: Asked | null = null;
+
+/**
+ * Throws if the queue turn running here was asked for before what's kept
+ * was deleted. Checked before the database is opened, so a turn doesn't
+ * make it afresh, and again just before each transaction, so a delete in
+ * between counts too.
+ */
+function stillKept(): void {
+  const asked = queueTurnAsked;
+  if (asked && (asked.deletes !== deletes || asked.signOuts !== signOuts)) {
+    throw new Error('What’s kept was deleted at a sign-out');
+  }
+}
+
 /** What `request` answers, once its transaction is done. */
 async function transact<T>(
   store: string,
   mode: IDBTransactionMode,
   request: (store: IDBObjectStore) => IDBRequest<T> | void,
+  checked: () => void = () => {},
 ): Promise<T | undefined> {
+  checked();
   const db = await database();
+  checked();
   return new Promise((resolve, reject) => {
     const tx = db.transaction(store, mode);
     const asked = request(tx.objectStore(store));
@@ -89,13 +121,16 @@ async function guarded(
   store: 'items' | 'queue',
   guard: () => { key: string; token: string } | null,
   change: (store: IDBObjectStore) => void,
+  checked: () => void,
 ): Promise<void> {
   const lease = guard();
   if (!lease) {
-    await transact(store, 'readwrite', change);
+    await transact(store, 'readwrite', change, checked);
     return;
   }
+  checked();
   const db = await database();
+  checked();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction([store, 'meta'], 'readwrite');
     let lost = false;
@@ -121,18 +156,33 @@ function browserItems(
   store: 'items' | 'queue',
   guard: () => { key: string; token: string } | null = () => null,
 ): KeptItems {
+  // The queue's items are bound to the turn they are read and written in.
+  const checked = store === 'queue' ? stillKept : () => {};
   return {
-    read: async (name) => storedBytes(await transact(store, 'readonly', (s) => s.get(name))),
+    read: async (name) =>
+      storedBytes(await transact(store, 'readonly', (s) => s.get(name), checked)),
     write: async (name, sealed) => {
-      await guarded(store, guard, (s) => void s.put({ sealed, size: sealed.length }, name));
+      await guarded(
+        store,
+        guard,
+        (s) => void s.put({ sealed, size: sealed.length }, name),
+        checked,
+      );
     },
     remove: async (names) => {
-      await guarded(store, guard, (s) => {
-        for (const name of names) s.delete(name);
-      });
+      await guarded(
+        store,
+        guard,
+        (s) => {
+          for (const name of names) s.delete(name);
+        },
+        checked,
+      );
     },
     list: async () => {
+      checked();
       const db = await database();
+      checked();
       return new Promise<KeptItem[]>((resolve, reject) => {
         const items: KeptItem[] = [];
         const cursor = db.transaction(store).objectStore(store).index('size').openKeyCursor();
@@ -270,7 +320,11 @@ export function leaseTurn(name: string, { leaseMs = LEASE_MS, renewMs = RENEW_MS
         }
         await new Promise((resolve) => setTimeout(resolve, RETRY_MS));
       }
+      // A lease in a database deleted since, as at a sign-out, is gone with
+      // it: renewing or giving it back would only make the database afresh.
+      const at = deletes;
       const renewing = setInterval(() => {
+        if (deletes !== at) return clearInterval(renewing);
         claimLease(key, token, 'renew only')
           .then(({ claimed }) => {
             // Lost, as after a stall past it: its writes fail from now on.
@@ -284,7 +338,7 @@ export function leaseTurn(name: string, { leaseMs = LEASE_MS, renewMs = RENEW_MS
       } finally {
         holding = null;
         clearInterval(renewing);
-        await releaseLease(key, token).catch(() => {});
+        if (deletes === at) await releaseLease(key, token).catch(() => {});
       }
     });
   return Object.assign(turn, { holding: () => holding });
@@ -326,6 +380,7 @@ function browserKeptStore(): KeptStore {
       const db = await opening?.catch(() => null);
       db?.close();
       opening = null;
+      deletes += 1;
       await new Promise<void>((resolve, reject) => {
         const request = indexedDB.deleteDatabase(DATABASE);
         request.onsuccess = () => resolve();
@@ -334,8 +389,19 @@ function browserKeptStore(): KeptStore {
     },
     // Tabs take turns through a Web Lock where there is one.
     exclusive: (work) => (hasLocks() ? navigator.locks.request(DATABASE, work) : turn(work)),
-    queueExclusive: (work) =>
-      hasLocks() ? navigator.locks.request(`${DATABASE}-queue`, work) : queueTurn(work),
+    // Each bound to what's kept as it was asked for (`stillKept`).
+    queueExclusive: (work) => {
+      const asked: Asked = { deletes, signOuts };
+      const bound = async () => {
+        queueTurnAsked = asked;
+        try {
+          return await work();
+        } finally {
+          queueTurnAsked = null;
+        }
+      };
+      return hasLocks() ? navigator.locks.request(`${DATABASE}-queue`, bound) : queueTurn(bound);
+    },
     // One tab sends; the others find the lock taken and leave it.
     sending: (work) =>
       hasLocks()

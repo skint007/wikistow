@@ -249,7 +249,9 @@ describe('session renewal', () => {
   const renews = (res: Response) =>
     res.headers.getSetCookie().some((c) => /session_token=[^;]+/.test(c));
 
-  it('still renews an ageing session when a passkey is removed or backup codes are made', async () => {
+  // Only `/api/me` and a POST of the session renew it (#1182): these leave
+  // its cookie be, renewed or not.
+  it('leaves an ageing session’s cookie be when a passkey is removed or backup codes are made', async () => {
     const { browser, id } = await withTwoFactor();
     expect((await addPasskey(browser, { name: 'Old' })).status).toBe(200);
     const [passkey] = await t.db
@@ -257,10 +259,13 @@ describe('session renewal', () => {
       .from(schema.passkeys)
       .where(eq(schema.passkeys.userId, id));
     await ageSession(id);
-    expect(renews(await post(browser, '/passkey/delete-passkey', { id: passkey!.id }))).toBe(true);
-    await ageSession(id);
-    expect(
-      renews(await post(browser, '/two-factor/generate-backup-codes', { password: PASSWORD })),
-    ).toBe(true);
+    const deleted = await post(browser, '/passkey/delete-passkey', { id: passkey!.id });
+    expect(deleted.status).toBe(200);
+    expect(renews(deleted)).toBe(false);
+    const codes = await post(browser, '/two-factor/generate-backup-codes', { password: PASSWORD });
+    expect(codes.status).toBe(200);
+    expect(renews(codes)).toBe(false);
+    // The session is still the one signed in.
+    expect((await browser.request('/api/me')).status).toBe(200);
   });
 });

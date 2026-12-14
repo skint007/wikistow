@@ -419,6 +419,11 @@ export function createAuth({
     // Every request reads the session row, so deleting sessions takes effect immediately.
     session: {
       cookieCache: { enabled: false },
+      // A read renews the session only when sent as POST, which only
+      // `/api/me` (principal.ts) and a POST to get-session do: what the
+      // browser sends in its session turn, one at a time with the requests
+      // that replace or end the session (#1182).
+      deferSessionRefresh: true,
       additionalFields: {
         authenticatedAt: { type: 'date', input: false, required: false },
         // `desktop` only for sessions redeemed from a desktop handoff (routes/desktop.ts).

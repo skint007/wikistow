@@ -18,7 +18,6 @@ import {
 } from '@/components/ui/dialog';
 import { api } from '../api';
 import { authClient } from '../auth/client';
-import { replacingSession } from '../auth/session-swap';
 import { useReauth } from '../auth/reauth';
 import { desktop } from '../desktop';
 import { errorMessage, unwrap } from '../errors';
@@ -75,14 +74,13 @@ function PasswordForm() {
     setMessage(null);
     try {
       unwrap(
-        // Signing the other devices out gives this one a new session too.
-        await replacingSession(() =>
-          authClient.changePassword({
-            currentPassword: current,
-            newPassword: password,
-            revokeOtherSessions: true,
-          }),
-        ),
+        // Signing the other devices out gives this one a new session too,
+        // in the session turn as Better Auth's client sends it.
+        await authClient.changePassword({
+          currentPassword: current,
+          newPassword: password,
+          revokeOtherSessions: true,
+        }),
       );
       form.reset();
       setMessage({ tone: 'notice', text: t('signIn.password.changed') });
@@ -195,9 +193,7 @@ function TwoFactorFlow({
   const disable = run(async () => {
     await withReauth(async () =>
       // Turning it off gives this device a new session.
-      unwrap(
-        await replacingSession(() => authClient.twoFactor.disable({ password: passwordValue() })),
-      ),
+      unwrap(await authClient.twoFactor.disable({ password: passwordValue() })),
     );
     password.reset();
     await refetch();
@@ -278,9 +274,7 @@ function ConfirmSetup({ setup, onDone }: { setup: Setup; onDone: () => Promise<v
     setError(null);
     try {
       // The first good code turns it on, which gives this device a new session.
-      await withReauth(async () =>
-        unwrap(await replacingSession(() => authClient.twoFactor.verifyTotp({ code }))),
-      );
+      await withReauth(async () => unwrap(await authClient.twoFactor.verifyTotp({ code })));
       await onDone();
     } catch (caught) {
       setError(errorMessage(caught));
