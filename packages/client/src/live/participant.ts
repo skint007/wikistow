@@ -753,7 +753,7 @@ export class LiveParticipant {
   readonly #me: JoinRef;
   readonly #clientId: number;
   readonly #abort = new AbortController();
-  readonly #listeners = new Set<() => void>();
+  readonly #listeners = new Set<(status: ParticipantStatus) => void>();
   readonly #changes = new Set<(local: boolean) => void>();
   #status: ParticipantStatus;
 
@@ -1067,15 +1067,17 @@ export class LiveParticipant {
     void this.#learnPublished();
   }
 
-  subscribe = (listener: () => void): (() => void) => {
+  /**
+   * Hear each status in turn, with the status told: one a listener makes
+   * as it hears another, as by stopping or closing, is told once every
+   * listener has heard that one (#1105), while `status()` says the latest.
+   */
+  subscribe = (listener: (status: ParticipantStatus) => void): (() => void) => {
     this.#listeners.add(listener);
     return () => void this.#listeners.delete(listener);
   };
 
-  // While a notice is told, the state it tells (#1105): a listener that
-  // stops or closes as it hears one makes the next wait its turn.
-  status = (): ParticipantStatus =>
-    this.#heldNotices || this.#telling ? this.#shown : this.#status;
+  status = (): ParticipantStatus => (this.#heldNotices ? this.#shown : this.#status);
 
   // Each notice a listener's stop or close made while one was told, in turn.
   #telling: ParticipantStatus[] | null = null;
@@ -1325,10 +1327,9 @@ export class LiveParticipant {
 
   /** Make a change of the person's own, sent within a tenth of a second. */
   edit(change: (document: LiveDocument) => void): void {
-    // While a stop made as a copy goes in isn't told yet: kept, never
-    // sent, as an editor writes what it holds (#1076). One told already
-    // counts at once, though a listener still hears an earlier state.
-    if ((this.#heldNotices ? this.#shown : this.#status).state.kind !== 'live') return;
+    // While a stop made as a copy goes in isn't told yet, as `status()`
+    // says: kept, never sent, as an editor writes what it holds (#1076).
+    if (this.status().state.kind !== 'live') return;
     const misplaced = this.document.edit(() => change(this.document), LOCAL_ORIGIN);
     if (misplaced.length > 0) this.#stop(`this app wrote ${misplaced[0]?.why}`, null, false);
   }
@@ -5484,9 +5485,10 @@ export class LiveParticipant {
     this.#tell(this.#status);
   }
 
-  // Tell every status listener of `status`, which `status()` says while they
-  // hear it. One a listener makes meanwhile, as it stops or closes, is told
-  // next, once every listener has heard this one (#1105).
+  // Tell every status listener of `status`, which they're given. One a
+  // listener makes meanwhile, as it stops or closes, is told next, once
+  // every listener has heard this one (#1105); each to the listeners there
+  // as it is told, so one that subscribes again as it hears it hears it once.
   #tell(status: ParticipantStatus): void {
     if (this.#telling) return void this.#telling.push(status);
     const queue: ParticipantStatus[] = [];
@@ -5494,13 +5496,14 @@ export class LiveParticipant {
     try {
       for (let next: ParticipantStatus | undefined = status; next; next = queue.shift()) {
         this.#shown = next;
-        for (const listener of this.#listeners) {
+        for (const listener of [...this.#listeners]) {
+          if (!this.#listeners.has(listener)) continue;
           // Each apart: a failure is the listener's own, and one thrown out of
           // Yjs's `update` event, as `#own` tells of an edit, would leave Yjs
           // short of its cleanup, so it told of no later change and nothing
           // more would be sent (#1078).
           try {
-            listener();
+            listener(next);
           } catch {
             // A listener's failure is its own.
           }

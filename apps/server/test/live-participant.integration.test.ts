@@ -1215,9 +1215,9 @@ describe('the person’s edit while a copy’s change goes in (#1001)', () => {
       mine.close();
     });
     const heard: string[] = [];
-    mine.subscribe(() => heard.push(mine.status().state.kind));
+    mine.subscribe((told) => heard.push(told.state.kind));
     mine.edit((document) => document.text('body').insert(0, 'A'));
-    // The second hears the edit, then the stop, then the close (#1105).
+    // The second is told of the edit, then the stop, then the close (#1105).
     expect(heard.slice(0, 3)).toEqual(['live', 'stopped', 'left']);
   });
   /**
@@ -1529,13 +1529,17 @@ describe('a subscriber that closes as it hears the session stop (#1105)', () => 
     const { owner, page } = await sharedPage(t);
     const mine = await join(owner, page);
     const first: string[] = [];
-    mine.subscribe(() => {
-      const { kind } = mine.status().state;
-      first.push(kind);
-      if (kind === 'stopped') mine.close();
-    });
+    const again = (told: { state: { kind: string } }) => {
+      first.push(told.state.kind);
+      if (told.state.kind !== 'stopped') return;
+      mine.close();
+      // Subscribed again as it hears it: told of it once all the same.
+      stop();
+      stop = mine.subscribe(again);
+    };
+    let stop = mine.subscribe(again);
     const heard: string[] = [];
-    mine.subscribe(() => heard.push(mine.status().state.kind));
+    mine.subscribe((told) => heard.push(told.state.kind));
     mine.regionIs({ kind: 'owner' });
     expect(first).toEqual(['stopped', 'left']);
     expect(heard).toEqual(['stopped', 'left']);
