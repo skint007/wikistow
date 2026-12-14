@@ -321,7 +321,9 @@ flow_lines: [a,
         expect(readProperties(longest)).not.toMatchObject({ reason: TOO_LONG });
         // Sixteen times the block, about sixteen times the time (#1187), up
         // to half the longest. In the square of its size, as a regex
-        // retrying each blank of a long run made it, over 100 times.
+        // retrying each blank of a long run made it, over 100 times. (The
+        // parser's own quadratic checks are told apart by their options,
+        // in `properties-parser.test.ts`.)
         expect(growth(read, block(1), block(16), 3), block(1).slice(0, 12)).toBeLessThan(48);
       }
       expect(readProperties(`---\na: "${'x'.repeat(65_536)}"\n---\n`)).toEqual({
