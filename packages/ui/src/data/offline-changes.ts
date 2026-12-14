@@ -149,12 +149,6 @@ const SEND_AFTER_MS = 1_000;
 /** How long a tab waits to try again while another tab or window sends the queue. */
 const BUSY_MS = 30_000;
 
-// What tabs tell each other of a send past the server's limit (#1111): the
-// time before which none sends, so one waiting for another tab's send to
-// end doesn't start before it.
-const LATER_CHANNEL = 'wikistow-send-later';
-const LaterTold = z.object({ notBefore: z.number() });
-
 /**
  * While the vault is open: follow the queue, here and in the browser's
  * other tabs, and send it while the app is online and its session is
@@ -195,25 +189,10 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
     let running = false;
     let again = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Past the server's limit, nothing is sent before then (#1111), here or,
-    // as told, in another tab.
+    // Past the server's limit, nothing is sent from here before then (#1111).
     let notBefore = 0;
     // Ended: a send that ends after schedules nothing more.
     let ended = false;
-    const channel =
-      !desktop && typeof BroadcastChannel !== 'undefined'
-        ? new BroadcastChannel(LATER_CHANNEL)
-        : null;
-    if (channel) {
-      channel.onmessage = (message: MessageEvent<unknown>) => {
-        const told = LaterTold.safeParse(message.data);
-        if (!told.success || told.data.notBefore <= notBefore) return;
-        notBefore = told.data.notBefore;
-        // A send waiting here waits for it too, and one goes from here then
-        // in any case, should the tab that was told it close meanwhile.
-        later(0);
-      };
-    }
     const send = async () => {
       if (running) {
         again = true;
@@ -222,11 +201,6 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
       running = true;
       try {
         do {
-          // Told of the server's limit meanwhile: what is left goes once it has passed.
-          if (Date.now() < notBefore) {
-            later(0);
-            break;
-          }
           again = false;
           // `'offline'` waits for the connection, which this effect follows.
           const sent = await queue
@@ -236,10 +210,9 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
           // Another tab or window is sending: try again later, in case it closes.
           if (sent === 'busy') later(BUSY_MS);
           // Past the server's limit: what is left goes once it has passed,
-          // whatever was saved meanwhile, and the other tabs wait for it too.
+          // whatever was saved meanwhile.
           if (typeof sent === 'object' && sent !== null) {
             notBefore = Date.now() + sent.later;
-            channel?.postMessage({ notBefore });
             later(sent.later);
             break;
           }
@@ -269,7 +242,6 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
       stopHeld();
       stop();
       clearTimeout(timer);
-      channel?.close();
     };
   }, [ctx, queue, sending]);
 }
