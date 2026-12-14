@@ -3386,6 +3386,9 @@ export class LiveParticipant {
    * its own document over it in the open.
    */
   #compare({ goneOnly = false }: { goneOnly?: boolean } = {}): void {
+    // A draft from outside: the session draft beneath it is looked at as head (#1098).
+    const outsider = this.#head && this.#outsiderDrafts.get(this.#head);
+    if (outsider && this.#outsiders.has(outsider.revisionId)) void this.#fileGoneBeneath(outsider);
     const head = this.#head && this.#drafts.get(this.#head);
     if (!head || head.compared) return;
     let state: LiveState;
@@ -3785,6 +3788,9 @@ export class LiveParticipant {
         false,
       );
     }
+    // In every app, not only the one that folds: each files a gone join's draft beneath it alike.
+    await this.#fileGoneBeneath(draft);
+    if (this.#leaving || !this.#keyed() || this.#head !== head) return;
     const saver = this.#saver();
     const mine = saver !== null && key(saver) === key(this.#me);
     const grant = this.#grants.get(head);
@@ -3837,6 +3843,50 @@ export class LiveParticipant {
       if (head && this.#outsiders.has(head)) void this.#fromOutside(head);
     }, 2_000);
   }
+
+  /**
+   * `draft` is from outside, the head: the session draft a fold of it
+   * merges from (`#foldBase`) is looked at as `#compare` looks at a head
+   * (#1098). One whose state the document lacks, holding changes of joins
+   * gone without sending them, is filed as from outside, as it would have
+   * been had it stayed head a moment longer, and the one beneath it is
+   * looked at in turn. So the fold merges from a draft the document holds,
+   * walking past only drafts filed so, and every app files it alike,
+   * moving its last head back as for a gone head. With `folded`, as for
+   * counting another's fold of it, a gone join's deletions count at once.
+   */
+  async #fileGoneBeneath(
+    draft: OpenedDraft,
+    { folded = false }: { folded?: boolean } = {},
+  ): Promise<void> {
+    if (this.#filingBeneath && !folded) return this.#filingBeneath;
+    const run = (async () => {
+      for (let steps = 0; steps < 16; steps++) {
+        const base = await this.#foldBase(draft);
+        if (!base || typeof base === 'string' || !base.opened || base.foldedBy) return;
+        let state: LiveState;
+        try {
+          state = this.document.state();
+        } catch {
+          return;
+        }
+        if (holdsState(state, base.state)) return;
+        // Its own fold may yet be counted, which lowers its claim: as for a head, wait for that.
+        const placed = this.#placedAt.get(base.revisionId);
+        if (placed || this.#noticeBeforeGrant(base.revisionId)) return;
+        const gone = this.#goneFrom(base, state, { folded });
+        if (!gone) return;
+        this.#asOutsider(base, base.opened, gone);
+      }
+    })();
+    if (folded) return run;
+    this.#filingBeneath = run.finally(() => {
+      this.#filingBeneath = null;
+    });
+    return this.#filingBeneath;
+  }
+
+  #filingBeneath: Promise<void> | null = null;
 
   /**
    * The latest session draft `draft` descends from, by signed `basedOn`,
@@ -3928,10 +3978,16 @@ export class LiveParticipant {
         false,
       );
     }
-    if (!holdsState(this.document.state(), base.state)) {
-      // Its changes may still be on their way: given 30 s, as any draft is.
+    const held = this.document.state();
+    if (!holdsState(held, base.state)) {
+      // Its changes may still be on their way: given 30 s, as any draft is,
+      // and as long as `#compare` gives a head, whose gone joins' changes
+      // are filed as from outside meanwhile (#1098).
       const since = this.#outsiderSince;
       if (since?.head === head && Date.now() - since.at < HOLD_MS) return this.#armFold();
+      const out = this.#heldOpen(base);
+      if (!this.#connected || !this.#caughtUp || Date.now() <= out) return this.#armFold();
+      if (this.#fadingUntil(base, held) > Date.now()) return this.#armFold();
       return this.#stop(
         'the page was saved from outside on changes this app doesn’t have',
         null,
@@ -4017,7 +4073,13 @@ export class LiveParticipant {
     // never came (#986). Its save binds them, and they go into `links` once
     // the fold is in, never in the fold's own change, where a choice made
     // meanwhile would meet them as concurrent.
-    const gone = this.#goneJoins.has(head)
+    // So for a draft saved on one, filed as from outside beneath it (#1098).
+    const goneDraft =
+      this.#goneJoins.has(head) ||
+      [...this.#goneJoins.keys()].some(
+        (revision) => !this.#folded.has(revision) && this.#chainHas(head, revision),
+      );
+    const gone = goneDraft
       ? goneChoices(this.document, base, draft.payload)
       : new Map<string, GoneChoice>();
     const covers = this.#covers;
@@ -4261,6 +4323,8 @@ export class LiveParticipant {
       this.#basedOn.set(revision, draft.basedOn);
     }
     if (!sameKeys(draft, this.#opened)) return;
+    // A gone join's draft beneath it is filed as its fold's holder filed it (#1098).
+    await this.#fileGoneBeneath(draft, { folded: true });
     const base = await this.#foldBase(draft);
     // One filed as a session draft before its join went counts now as the fold says.
     const existing = this.#drafts.get(revision);
