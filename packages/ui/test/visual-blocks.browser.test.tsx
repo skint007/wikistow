@@ -1101,6 +1101,56 @@ describe('the edits that show other text (`replacement`)', () => {
     expect(shown.child(1).lastChild?.type.name).toBe('hardbreak');
   });
 
+  it("takes links' ids out as a step for each would, links side by side then one (#1101)", async () => {
+    const t = await transformer();
+    // As before #1101: a step taking each link's id out.
+    const stepped = (doc: Node) => {
+      const type = doc.type.schema.marks['link'];
+      const tr = new Transform(doc);
+      doc.descendants((node, pos) => {
+        const link = type?.isInSet(node.marks);
+        if (type && link && link.attrs['id'] !== null)
+          tr.addMark(pos, pos + node.nodeSize, type.create({ ...link.attrs, id: null }));
+      });
+      return tr.doc;
+    };
+    const pages = [
+      ...samples.map(({ name, body }) => [name, withLf(body)] as const),
+      ['side by side', 'a [M](https://m.test/)[M](https://m.test/)[**M**](https://m.test/) b\n'],
+      [
+        'nested',
+        '> - [x](https://x.test/) and ![i](https://i.test/i.png) [*y*](https://y.test/)\n',
+      ],
+    ];
+    let numbered = 0;
+    for (const [name, text] of pages) {
+      const doc = t.parse(text);
+      doc.descendants((node) => {
+        if (node.marks.some((mark) => mark.type.name === 'link' && mark.attrs['id'] !== null))
+          numbered++;
+      });
+      const bare = unnumbered(doc);
+      expect(bare.eq(stepped(doc)), name).toBe(true);
+      // The same JSON, so text nodes are joined just as the steps join them.
+      expect(JSON.stringify(bare.toJSON()), name).toBe(JSON.stringify(stepped(doc).toJSON()));
+    }
+    // Links were read with ids, so this compared something.
+    expect(numbered).toBeGreaterThan(10);
+    const plain = t.parse('No links here.\n');
+    expect(unnumbered(plain)).toBe(plain);
+  });
+
+  it('takes in a paragraph of thousands of links without a step for each (#1101)', async () => {
+    const t = await transformer();
+    const doc = t.parse(`${'[M](https://m.test/) '.repeat(2_000)}\n`);
+    const read = t.parse(`${'[M](https://m.test/)[M](https://m.test/) '.repeat(2_000)}\n`);
+    const started = performance.now();
+    const edits = replacement(doc, read) ?? [];
+    // A step a link, from before and after both, took about 1.2 s.
+    expect(performance.now() - started).toBeLessThan(300);
+    expect(edits.length).toBeGreaterThan(0);
+  });
+
   it('splits changes in many paragraphs only as far as its budget goes (#1056)', async () => {
     const t = await transformer();
     // Each paragraph short enough to be compared, each number found once in it.

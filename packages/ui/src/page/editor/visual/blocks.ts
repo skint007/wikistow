@@ -32,17 +32,37 @@ export type Taken = {
   readonly spans: readonly (Span | null)[];
 };
 
-/** `doc` with no link's `id`, which each reading gives anew: two readings of the same text are then the same. */
+/**
+ * `doc` with no link's `id`, which each reading gives anew: two readings of
+ * the same text are then the same. Links side by side, the same but for
+ * their ids, are then one, as a step taking each id out would make them.
+ * Made in one pass, a node at a time, with what has no link with an id
+ * kept as it is: a step for each link copies the document each time, over
+ * a second for thousands of links (#1101).
+ */
 export function unnumbered(doc: Node): Node {
   const type = doc.type.schema.marks['link'];
   if (!type) return doc;
-  const tr = new Transform(doc);
-  doc.descendants((node, pos) => {
+  const bare = (node: Node): Node => {
+    let children: Node[] | null = null;
+    for (let i = 0; i < node.childCount; i++) {
+      const child = node.child(i);
+      const kept = bare(child);
+      if (kept !== child) children ??= node.content.content.slice(0, i);
+      children?.push(kept);
+    }
+    // Joined where text is then marked the same (`fromArray`).
+    const content = children ? Fragment.fromArray(children) : node.content;
     const link = type.isInSet(node.marks);
-    if (link && link.attrs['id'] !== null)
-      tr.addMark(pos, pos + node.nodeSize, type.create({ ...link.attrs, id: null }));
-  });
-  return tr.doc;
+    const marks =
+      link && link.attrs['id'] !== null
+        ? node.marks.map((mark) =>
+            mark === link ? type.create({ ...link.attrs, id: null }) : mark,
+          )
+        : node.marks;
+    return (children ? node.copy(content) : node).mark(marks);
+  };
+  return bare(doc);
 }
 
 const linkOf = (node: Node | null | undefined) =>
