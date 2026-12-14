@@ -1504,6 +1504,16 @@ describe('saving a screenshot', () => {
         expect(saved).toMatchObject({ outcome: { ok: false, message: unsure }, unsure: true });
         expect(blind.calls).toEqual([]);
       }
+      // Nor makes another for a page gone, on the server or waiting here for the trash, which may hold it.
+      for (const run of [
+        { current: () => Promise.reject(new ApiError(404, 'not-found', 'Not found')) },
+        { trashedHere: async () => true },
+      ]) {
+        const gone = fakeWriter();
+        const saved = await saveClip(again, deps({ writer: gone.writer, ...run }));
+        expect(saved).toMatchObject({ outcome: { ok: false, message: unsure }, unsure: true });
+        expect(gone.calls).toEqual([]);
+      }
       // Nor where something else stops it: a change waiting here, or the page changed since.
       const { whole: shown } = await written();
       const renamed = { ...shown, title: 'Renamed' };

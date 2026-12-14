@@ -133,10 +133,12 @@ export async function saveClip(clip: DesktopClip, deps: SaveClipDeps): Promise<S
   // in the trash already is made again.
   if (clip.made?.partial) {
     const finished = await finishPartly(clip, clip.made, shot, deps);
-    if (finished === 'gone') return saveClip({ ...clip, made: null }, deps);
     // A save of it before may have landed, unanswered: whatever stops this
-    // one can't say it didn't, so nothing short of the page shown done does.
-    return clip.made.unsure && !finished.outcome.ok ? UNSURE() : finished;
+    // one can't say it didn't, so nothing short of the page shown done
+    // does, and nothing is made again, even for a page gone, which may
+    // hold it, as one waiting here for the trash.
+    if (clip.made.unsure && (finished === 'gone' || !finished.outcome.ok)) return UNSURE();
+    return finished === 'gone' ? saveClip({ ...clip, made: null }, deps) : finished;
   }
   // Made before a reload cut it short: its text is saved, so it's done.
   if (clip.made && !clip.made.making) {
