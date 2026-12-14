@@ -1618,10 +1618,14 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
   /**
    * The session stops as the fold goes in (#1076): `how`, as a listener
    * hears of the fold's change (`hears`) or is told just before it goes in
-   * (`before`). Nothing goes back, and the app goes on as it would without
-   * the rule (#1001), keeping what Yjs merged, as on `main`.
+   * (`before`). What goes back still goes into the document it stopped
+   * with, never sent, and counts as unsealed, so settling writes one `x`;
+   * a subscriber hears of the stop only once it is in.
    */
-  async function stopsAsItGoesIn(how: 'doubt' | 'region' | 'close', when: 'hears' | 'before') {
+  async function stopsAsItGoesIn(
+    how: 'doubt' | 'region' | 'close' | 'recheck',
+    when: 'hears' | 'before',
+  ) {
     const at = 'Inside.\n\n'.length;
     const { owner, editor, page, shareId, hook, mine } = await foldingOn('Inside.\n\nxx\n');
     let putBack = 0;
@@ -1636,7 +1640,8 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     const act = () => {
       if (acted) return;
       acted = true;
-      if (how === 'doubt') changing = true;
+      if (how === 'doubt' || how === 'recheck') changing = true;
+      if (how === 'recheck') void mine.recheck();
       if (how === 'region') mine.regionIs({ kind: 'owner' });
       if (how === 'close') mine.close();
     };
@@ -1649,6 +1654,13 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
         if (hook.ran() && senderId === editor.ctx.identity.public.id) act();
       });
     }
+    // What a subscriber reads as it hears of the stop.
+    const heard: { kind: string; body: string; unsealed: boolean }[] = [];
+    mine.subscribe(() => {
+      const { kind } = mine.status().state;
+      if (kind !== 'live')
+        heard.push({ kind, body: body(mine), unsealed: mine.putBack().unsealed });
+    });
     hook.arm(async () => {
       deleteAt(mine, at);
       await mine.flush();
@@ -1656,12 +1668,19 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     await saveOutside(editor, page, () => 'Inside.\n\nx\n');
     await expect.poll(() => mine.status().state.kind, { timeout: 30_000 }).not.toBe('live');
     expect(acted).toBe(true);
-    expect(putBack).toBe(0);
-    expect(body(mine)).toBe('Inside.\n\n\n');
+    expect(putBack).toBe(1);
+    expect(body(mine)).toBe('Inside.\n\nx\n');
+    expect(mine.putBack().unsealed).toBe(true);
+    expect(mine.settled()).toMatchObject({ payload: { markdown: 'Inside.\n\nx\n' }, saved: false });
+    expect(heard[0]).toEqual({
+      kind: mine.status().state.kind,
+      body: 'Inside.\n\nx\n',
+      unsealed: true,
+    });
     return mine.status().state;
   }
 
-  it('puts nothing back once access to the page is in doubt as the fold goes in, as before', async () => {
+  it('puts back into the stopped document when access to the page is in doubt as the fold goes in', async () => {
     expect(await stopsAsItGoesIn('doubt', 'hears')).toEqual({
       kind: 'stopped',
       why: 'A change of the share is waiting for its answer',
@@ -1670,16 +1689,25 @@ describe('the person’s edit while a fold goes in (#1001)', () => {
     });
   });
 
-  it('puts nothing back once a listener stops the session as it hears the fold, as before', async () => {
+  it('puts back into the stopped document when a listener stops the session as it hears the fold', async () => {
     expect((await stopsAsItGoesIn('region', 'hears')).kind).toBe('stopped');
   });
 
-  it('puts nothing back once a listener closes the window as it hears the fold, as before', async () => {
+  it('puts back into the closed document when a listener closes the window as it hears the fold', async () => {
     expect((await stopsAsItGoesIn('close', 'hears')).kind).toBe('left');
   });
 
-  it('puts nothing back once a listener stops the session just before the fold goes in', async () => {
+  it('puts back into the stopped document when a listener stops the session just before the fold goes in', async () => {
     expect((await stopsAsItGoesIn('region', 'before')).kind).toBe('stopped');
+  });
+
+  it('puts back into the stopped document when a listener rechecks access just before the fold goes in', async () => {
+    expect(await stopsAsItGoesIn('recheck', 'before')).toEqual({
+      kind: 'stopped',
+      why: 'A change of the share is waiting for its answer',
+      saveOver: null,
+      rejoin: true,
+    });
   });
 
   it('puts the fold in and says it is saved before stopping over waiting typing too large to send', async () => {
