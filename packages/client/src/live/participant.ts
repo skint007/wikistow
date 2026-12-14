@@ -46,7 +46,7 @@ import {
   type MapRoot,
   type TextRoot,
 } from './decode.ts';
-import { LiveDocument, samePayload, type Misplaced } from './document.ts';
+import { deletionsOf, LiveDocument, samePayload, type Misplaced } from './document.ts';
 import { splitFrontmatter } from '../markdown/index.ts';
 import {
   carryInto,
@@ -753,7 +753,6 @@ export class LiveParticipant {
   readonly #me: JoinRef;
   readonly #clientId: number;
   readonly #abort = new AbortController();
-  readonly #listeners = new Set<() => void>();
   readonly #changes = new Set<(local: boolean) => void>();
   #status: ParticipantStatus;
 
@@ -1067,10 +1066,24 @@ export class LiveParticipant {
     void this.#learnPublished();
   }
 
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => void this.#listeners.delete(listener);
+  /**
+   * Hear each status in turn, as it is told, with the status told, while
+   * `status()` says the latest: one a listener makes as it hears another,
+   * as by stopping or closing, too, after that one (#1105).
+   */
+  subscribe = (listener: (status: ParticipantStatus) => void): (() => void) => {
+    // Once each, as a listener subscribed twice is still one.
+    if (!this.#subscriptions.has(listener)) {
+      this.#subscriptions.set(listener, { heard: this.#notices.length });
+    }
+    return () => void this.#subscriptions.delete(listener);
   };
+
+  // The statuses told while one is (`#telling` deep), and how many of them
+  // each listener has heard since it subscribed.
+  readonly #subscriptions = new Map<(status: ParticipantStatus) => void, { heard: number }>();
+  #notices: ParticipantStatus[] = [];
+  #telling = 0;
 
   status = (): ParticipantStatus => (this.#heldNotices ? this.#shown : this.#status);
 
@@ -1153,6 +1166,7 @@ export class LiveParticipant {
     try {
       this.#heardBefore(by);
       this.document.apply(update, COPY_ORIGIN);
+      this.#tookInDeletes(update);
       try {
         this.#putBackSince(update, copied);
       } catch {
@@ -2662,6 +2676,22 @@ export class LiveParticipant {
   }
 
   /**
+   * Every deletion someone else's change or a copy's names, into the
+   * acknowledged copy's log too: Yjs leaves out of the update it tells of a
+   * deletion of text already taken out here, which this join's own updates
+   * past a base's `seq` hold, so the base would show that text as the
+   * other kept it (#1099).
+   */
+  #tookInDeletes(update: Uint8Array): void {
+    try {
+      const deletes = deletionsOf(update);
+      if (deletes) this.#tookIn(deletes);
+    } catch {
+      // One that doesn't decode was refused as it went in.
+    }
+  }
+
+  /**
    * The draft head as the stream last named it, opened, for putting typing
    * back onto it as a writer outside the session; null when it can't be
    * opened, or isn't a head to put typing back onto: one the session's
@@ -3070,6 +3100,7 @@ export class LiveParticipant {
           false,
         );
       }
+      if (key(opened) !== key(this.#me)) this.#tookInDeletes(opened.content);
       const ref = { senderId: opened.senderId, joinId: opened.joinId };
       const changes =
         (held.decoded?.structs.length ?? 0) > 0 || (held.decoded?.deletes.size ?? 0) > 0;
@@ -5478,18 +5509,39 @@ export class LiveParticipant {
     this.#tell(this.#status);
   }
 
-  // Tell every status listener of `status`, which `status()` says while they hear it.
+  // Tell every status listener of `status`, which they're given, at once, as
+  // one a listener makes as it hears another, by stopping or closing, is
+  // too: each in turn, so a listener not yet told of the one it was made on
+  // is told of that first (#1105). A listener subscribed meanwhile hears
+  // only what comes after.
   #tell(status: ParticipantStatus): void {
     this.#shown = status;
-    for (const listener of this.#listeners) {
-      // Each apart: a failure is the listener's own, and one thrown out of
-      // Yjs's `update` event, as `#own` tells of an edit, would leave Yjs
-      // short of its cleanup, so it told of no later change and nothing
-      // more would be sent (#1078).
-      try {
-        listener();
-      } catch {
-        // A listener's failure is its own.
+    this.#notices.push(status);
+    this.#telling++;
+    try {
+      for (const [listener, subscription] of [...this.#subscriptions]) {
+        // Only while it is that subscription: one made again as it heard
+        // hears only what comes after.
+        while (
+          this.#subscriptions.get(listener) === subscription &&
+          subscription.heard < this.#notices.length
+        ) {
+          const next = this.#notices[subscription.heard++]!;
+          // Each apart: a failure is the listener's own, and one thrown out of
+          // Yjs's `update` event, as `#own` tells of an edit, would leave Yjs
+          // short of its cleanup, so it told of no later change and nothing
+          // more would be sent (#1078).
+          try {
+            listener(next);
+          } catch {
+            // A listener's failure is its own.
+          }
+        }
+      }
+    } finally {
+      if (--this.#telling === 0) {
+        this.#notices = [];
+        for (const subscription of this.#subscriptions.values()) subscription.heard = 0;
       }
     }
   }

@@ -1,8 +1,65 @@
+diff --git a/cf/src/connection.js b/cf/src/connection.js
+index 8e79170..a5d77e0 100644
+--- a/cf/src/connection.js
++++ b/cf/src/connection.js
+@@ -440,6 +440,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     remaining = 0
+     incomings = null
+     clearImmediate(nextWriteTimer)
++    // Patched (WikiStow #1087): bytes not yet written went with the session.
++    // Left set, they and the cleared timer held back the next startup.
++    chunk = nextWriteTimer = null
+     socket.removeListener('data', data)
+     socket.removeListener('connect', connected)
+     idleTimer.cancel()
+@@ -453,6 +456,10 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       return reconnect()
+ 
+     !hadError && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
++    // Patched (WikiStow #1087): the session's statement has failed. Left set,
++    // it and its error reply failed the next session's first statement with
++    // the old error, and end() waited for it.
++    query = results = errorResponse = null
+     closedTime = performance.now()
+     hadError && options.shared.retries++
+     delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
+@@ -551,6 +558,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+ 
+     query = results = errorResponse = null
+     result = new Result()
++    // Patched (WikiStow #1087): a statement that failed partway left its row
++    // count, so the next statement's rows started after that many holes.
++    rows = 0
+     connectTimer.cancel()
+ 
+     if (initial) {
+@@ -839,13 +849,20 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   }
+ 
+   async function PortalSuspended() {
++    // Patched (WikiStow #1087): if the session ends while the callback runs,
++    // closed() has failed the cursor and cleared query, so it stops there.
++    const q = query
+     try {
+-      const x = await Promise.resolve(query.cursorFn(result))
++      const x = await Promise.resolve(q.cursorFn(result))
++      if (query !== q)
++        return
+       rows = 0
+       x === CLOSE
+         ? write(Close(query.portal))
+         : (result = new Result(), write(Execute('', query.cursorRows)))
+     } catch (err) {
++      if (query !== q)
++        return
+       write(Sync)
+       query.reject(err)
+     }
 diff --git a/cf/src/index.js b/cf/src/index.js
-index ffbe7aef075d6037c540cbd5e8f7e298d4345cc3..b0988885acda27987bee72cc0a0b1d4019db35d2 100644
+index ffbe7ae..d111575 100644
 --- a/cf/src/index.js
 +++ b/cf/src/index.js
-@@ -238,12 +238,13 @@ function Postgres(a, b) {
+@@ -238,12 +238,19 @@ function Postgres(a, b) {
      let savepoints = 0
        , connection
        , prepare = null
@@ -13,11 +70,17 @@ index ffbe7aef075d6037c540cbd5e8f7e298d4345cc3..b0988885acda27987bee72cc0a0b1d40
        return await Promise.race([
          scope(connection, fn),
 -        new Promise((_, reject) => connection.onclose = reject)
-+        new Promise((_, reject) => connection.onclose = e => reject(closed = e || Errors.connection('CONNECTION_CLOSED', options)))
++        new Promise((_, reject) => connection.onclose = e => {
++          reject(closed = e || Errors.connection('CONNECTION_CLOSED', options))
++          // Patched (WikiStow #1093): statements queued behind a full
++          // connection would wait for it forever.
++          while (queries.length)
++            queries.shift().reject(closed)
++        })
        ])
      } catch (error) {
        throw error
-@@ -291,6 +292,12 @@ function Postgres(a, b) {
+@@ -291,6 +298,12 @@ function Postgres(a, b) {
  
        function handler(q) {
          q.catch(e => uncaughtError || (uncaughtError = e))
@@ -30,11 +93,68 @@ index ffbe7aef075d6037c540cbd5e8f7e298d4345cc3..b0988885acda27987bee72cc0a0b1d40
          c.queue === full
            ? queries.push(q)
            : c.execute(q) || move(c, full)
+diff --git a/cjs/src/connection.js b/cjs/src/connection.js
+index 07f6716..af1c071 100644
+--- a/cjs/src/connection.js
++++ b/cjs/src/connection.js
+@@ -438,6 +438,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     remaining = 0
+     incomings = null
+     clearImmediate(nextWriteTimer)
++    // Patched (WikiStow #1087): bytes not yet written went with the session.
++    // Left set, they and the cleared timer held back the next startup.
++    chunk = nextWriteTimer = null
+     socket.removeListener('data', data)
+     socket.removeListener('connect', connected)
+     idleTimer.cancel()
+@@ -451,6 +454,10 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       return reconnect()
+ 
+     !hadError && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
++    // Patched (WikiStow #1087): the session's statement has failed. Left set,
++    // it and its error reply failed the next session's first statement with
++    // the old error, and end() waited for it.
++    query = results = errorResponse = null
+     closedTime = performance.now()
+     hadError && options.shared.retries++
+     delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
+@@ -549,6 +556,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+ 
+     query = results = errorResponse = null
+     result = new Result()
++    // Patched (WikiStow #1087): a statement that failed partway left its row
++    // count, so the next statement's rows started after that many holes.
++    rows = 0
+     connectTimer.cancel()
+ 
+     if (initial) {
+@@ -837,13 +847,20 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   }
+ 
+   async function PortalSuspended() {
++    // Patched (WikiStow #1087): if the session ends while the callback runs,
++    // closed() has failed the cursor and cleared query, so it stops there.
++    const q = query
+     try {
+-      const x = await Promise.resolve(query.cursorFn(result))
++      const x = await Promise.resolve(q.cursorFn(result))
++      if (query !== q)
++        return
+       rows = 0
+       x === CLOSE
+         ? write(Close(query.portal))
+         : (result = new Result(), write(Execute('', query.cursorRows)))
+     } catch (err) {
++      if (query !== q)
++        return
+       write(Sync)
+       query.reject(err)
+     }
 diff --git a/cjs/src/index.js b/cjs/src/index.js
-index f09c61c7e998f411560b95c9a8e1ed6a97972c11..3aa51dde6eddd6edcd5eae8188a2f958907063be 100644
+index f09c61c..406bff3 100644
 --- a/cjs/src/index.js
 +++ b/cjs/src/index.js
-@@ -237,12 +237,13 @@ function Postgres(a, b) {
+@@ -237,12 +237,19 @@ function Postgres(a, b) {
      let savepoints = 0
        , connection
        , prepare = null
@@ -45,11 +165,17 @@ index f09c61c7e998f411560b95c9a8e1ed6a97972c11..3aa51dde6eddd6edcd5eae8188a2f958
        return await Promise.race([
          scope(connection, fn),
 -        new Promise((_, reject) => connection.onclose = reject)
-+        new Promise((_, reject) => connection.onclose = e => reject(closed = e || Errors.connection('CONNECTION_CLOSED', options)))
++        new Promise((_, reject) => connection.onclose = e => {
++          reject(closed = e || Errors.connection('CONNECTION_CLOSED', options))
++          // Patched (WikiStow #1093): statements queued behind a full
++          // connection would wait for it forever.
++          while (queries.length)
++            queries.shift().reject(closed)
++        })
        ])
      } catch (error) {
        throw error
-@@ -290,6 +291,12 @@ function Postgres(a, b) {
+@@ -290,6 +297,12 @@ function Postgres(a, b) {
  
        function handler(q) {
          q.catch(e => uncaughtError || (uncaughtError = e))
@@ -62,11 +188,68 @@ index f09c61c7e998f411560b95c9a8e1ed6a97972c11..3aa51dde6eddd6edcd5eae8188a2f958
          c.queue === full
            ? queries.push(q)
            : c.execute(q) || move(c, full)
+diff --git a/src/connection.js b/src/connection.js
+index 1b1cccd..ed43de2 100644
+--- a/src/connection.js
++++ b/src/connection.js
+@@ -438,6 +438,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+     remaining = 0
+     incomings = null
+     clearImmediate(nextWriteTimer)
++    // Patched (WikiStow #1087): bytes not yet written went with the session.
++    // Left set, they and the cleared timer held back the next startup.
++    chunk = nextWriteTimer = null
+     socket.removeListener('data', data)
+     socket.removeListener('connect', connected)
+     idleTimer.cancel()
+@@ -451,6 +454,10 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+       return reconnect()
+ 
+     !hadError && (query || sent.length) && error(Errors.connection('CONNECTION_CLOSED', options, socket))
++    // Patched (WikiStow #1087): the session's statement has failed. Left set,
++    // it and its error reply failed the next session's first statement with
++    // the old error, and end() waited for it.
++    query = results = errorResponse = null
+     closedTime = performance.now()
+     hadError && options.shared.retries++
+     delay = (typeof backoff === 'function' ? backoff(options.shared.retries) : backoff) * 1000
+@@ -549,6 +556,9 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+ 
+     query = results = errorResponse = null
+     result = new Result()
++    // Patched (WikiStow #1087): a statement that failed partway left its row
++    // count, so the next statement's rows started after that many holes.
++    rows = 0
+     connectTimer.cancel()
+ 
+     if (initial) {
+@@ -837,13 +847,20 @@ function Connection(options, queues = {}, { onopen = noop, onend = noop, onclose
+   }
+ 
+   async function PortalSuspended() {
++    // Patched (WikiStow #1087): if the session ends while the callback runs,
++    // closed() has failed the cursor and cleared query, so it stops there.
++    const q = query
+     try {
+-      const x = await Promise.resolve(query.cursorFn(result))
++      const x = await Promise.resolve(q.cursorFn(result))
++      if (query !== q)
++        return
+       rows = 0
+       x === CLOSE
+         ? write(Close(query.portal))
+         : (result = new Result(), write(Execute('', query.cursorRows)))
+     } catch (err) {
++      if (query !== q)
++        return
+       write(Sync)
+       query.reject(err)
+     }
 diff --git a/src/index.js b/src/index.js
-index c7fba3dace20173f4cb13f3f138bb6d213b43683..c8824e6673ed19094ea764c27590665b797a2fa7 100644
+index c7fba3d..0186b7b 100644
 --- a/src/index.js
 +++ b/src/index.js
-@@ -237,12 +237,13 @@ function Postgres(a, b) {
+@@ -237,12 +237,19 @@ function Postgres(a, b) {
      let savepoints = 0
        , connection
        , prepare = null
@@ -77,11 +260,17 @@ index c7fba3dace20173f4cb13f3f138bb6d213b43683..c8824e6673ed19094ea764c27590665b
        return await Promise.race([
          scope(connection, fn),
 -        new Promise((_, reject) => connection.onclose = reject)
-+        new Promise((_, reject) => connection.onclose = e => reject(closed = e || Errors.connection('CONNECTION_CLOSED', options)))
++        new Promise((_, reject) => connection.onclose = e => {
++          reject(closed = e || Errors.connection('CONNECTION_CLOSED', options))
++          // Patched (WikiStow #1093): statements queued behind a full
++          // connection would wait for it forever.
++          while (queries.length)
++            queries.shift().reject(closed)
++        })
        ])
      } catch (error) {
        throw error
-@@ -290,6 +291,12 @@ function Postgres(a, b) {
+@@ -290,6 +297,12 @@ function Postgres(a, b) {
  
        function handler(q) {
          q.catch(e => uncaughtError || (uncaughtError = e))

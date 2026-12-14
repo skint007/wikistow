@@ -8,6 +8,11 @@ vi.mock(import('../src/data/content-changed.ts'), () => ({
   contentChanged: vi.fn(async () => {}),
 }));
 const { contentChanged } = await import('../src/data/content-changed.ts');
+vi.mock(import('../src/data/keeper.ts'), () => ({
+  keepChanged: vi.fn(),
+  pageOpened: vi.fn(),
+}));
+const { keepChanged } = await import('../src/data/keeper.ts');
 
 const ctx = {} as ClientContext;
 const spaceId = SpaceId.parse('home');
@@ -39,5 +44,19 @@ describe('following the queue', () => {
     followQueue(queryClient, ctx, { kind: 'landed', spaceId, pageId, revisionId });
     // `contentChanged` tells the index (`content-changed.test.ts`), which the table reads.
     expect(contentChanged).toHaveBeenCalledWith(queryClient, ctx, { spaceId, pageId });
+  });
+
+  it('keeps what went for offline, and moves no draft session onto it (#1125)', () => {
+    const queryClient = new QueryClient();
+    vi.mocked(contentChanged).mockClear();
+    vi.mocked(keepChanged).mockClear();
+    const sessions: unknown[] = [];
+    const stop = onSent((sent) => sessions.push(sent));
+    // As the queue tells of a draft that landed for a change discarded meanwhile.
+    followQueue(queryClient, ctx, { kind: 'sent', spaceId });
+    stop();
+    expect(contentChanged).toHaveBeenCalledWith(queryClient, ctx, { spaceId });
+    expect(keepChanged).toHaveBeenCalledWith(ctx, { spaces: [spaceId] });
+    expect(sessions).toEqual([]);
   });
 });

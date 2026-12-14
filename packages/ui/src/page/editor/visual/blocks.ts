@@ -6,7 +6,7 @@ import { withoutEndBreaks } from './config';
 import { mapFromOutside, onlyAt, PLACES, sameButIds, type Places } from './plugins';
 import { BLOCK_TIMED, withLf } from './fidelity';
 import { inText, spansOf, type Span } from './sources';
-import { placesText, wordEnd } from './words';
+import { wordEnds } from './words';
 
 // Text from outside taken into the visual editor a block at a time (ADR
 // 0015 decision 3, step 2): only the top-level blocks a change touches are
@@ -488,7 +488,7 @@ function apart(
   const slice = inPlace(doc, next, [a, aEnd], [b, bEnd]);
   if (!slice) return null;
   const whole: Edit = { from: a, to: aEnd, slice };
-  const pairs = partsOf(mine, read, [a, aEnd], [b, bEnd], budget);
+  const pairs = partsOf([doc, mine], [next, read], [a, aEnd], [b, bEnd], budget);
   if (!pairs) return whole;
   const [one] = pairs;
   // Just the edit itself.
@@ -544,10 +544,11 @@ const RUN_MIN = 3;
 
 /**
  * The parts, in order, of `mine` from `a` to `aEnd` and of `read` from `b`
- * to `bEnd` that differ, either side of text both have, kept in whole
+ * to `bEnd`, `doc` and `next` without their links' ids, that differ, either side of text both have, kept in whole
  * words (#1067). What's compared goes out first, through the text both
- * have, to a word end in both (`wordEnd`): the greedy edges of a diff can
- * stop inside a word, as `eet` of `Meeting`. Inside it, the parts go either
+ * have, to a word end in both (`wordEnds`, of `doc` and `next`, whose links
+ * have their ids): the greedy edges of a diff can stop inside a word, as
+ * `eet` of `Meeting`. Inside it, the parts go either
  * side of the longest run found once in each (`sharedRun`), one of whole
  * words if there is one, and so on within each side while `budget` lasts.
  * Text only put in, or only taken out, leaves just one word to keep, the
@@ -558,13 +559,14 @@ const RUN_MIN = 3;
  * places aren't one each, or comparing them costs more than is left.
  */
 function partsOf(
-  mine: Node,
-  read: Node,
+  [doc, mine]: readonly [Node, Node],
+  [next, read]: readonly [Node, Node],
   [a, aEnd]: Range,
   [b, bEnd]: Range,
   budget: Budget,
 ): [Range, Range][] | null {
-  const [said, says] = [placesText(mine), placesText(read)];
+  // Word ends where the links have their ids, so two side by side are two (#1108).
+  const [said, says] = [wordEnds(doc), wordEnds(next)];
   let [from, fromB, to, toB] = [a, b, aEnd, bEnd];
   const put = a === aEnd || b === bEnd;
   // What comparing them costs: a pass each for text only put in or taken
@@ -572,18 +574,13 @@ function partsOf(
   const cost = () => (put ? to - from + toB - fromB : (to - from) * (toB - fromB));
   // Both have the same text before the change and after it, so each moves
   // as far; no further once comparing would cost more than is left.
-  while (
-    from > 0 &&
-    fromB > 0 &&
-    cost() <= budget.pairs &&
-    !(wordEnd(said, from) && wordEnd(says, fromB))
-  )
+  while (from > 0 && fromB > 0 && cost() <= budget.pairs && !(said(from) && says(fromB)))
     [from, fromB] = [from - 1, fromB - 1];
   while (
-    to < said.length &&
-    toB < says.length &&
+    to < mine.content.size &&
+    toB < read.content.size &&
     cost() <= budget.pairs &&
-    !(wordEnd(said, to) && wordEnd(says, toB))
+    !(said(to) && says(toB))
   )
     [to, toB] = [to + 1, toB + 1];
   const [n, m] = [to - from, toB - fromB];
@@ -593,8 +590,8 @@ function partsOf(
   const [ours, theirs] = [unitsOf(mine, from, to, known), unitsOf(read, fromB, toB, known)];
   if (!ours || !theirs) return null;
   // Where words end, at each place of each, the text either side read too.
-  const endsIn = (text: string, start: number, length: number) =>
-    Uint8Array.from({ length: length + 1 }, (_, k) => (wordEnd(text, start + k) ? 1 : 0));
+  const endsIn = (end: (at: number) => boolean, start: number, length: number) =>
+    Uint8Array.from({ length: length + 1 }, (_, k) => (end(start + k) ? 1 : 0));
   const [oursEnd, theirsEnd] = [endsIn(said, from, n), endsIn(says, fromB, m)];
   const pairs: [Range, Range][] = [];
   const push = (i: number, endI: number, j: number, endJ: number) => {

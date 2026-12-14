@@ -455,6 +455,48 @@ describe('session renewal', () => {
   });
 });
 
+describe('a session this browser replaced', () => {
+  // Changing the password with other devices signed out, as turning
+  // two-factor on or off does, gives this browser a new session and ends the
+  // old one. A request it sent with the old cookie is answered after the
+  // new cookie arrived: its refusal mustn't expire that cookie (#1143).
+  it('is refused without expiring the browser’s cookie', async () => {
+    const { browser } = await signedInAccount();
+    const sentBefore = browser.clone();
+    const changed = await browser.request('/api/auth/change-password', {
+      method: 'POST',
+      json: {
+        currentPassword: PASSWORD,
+        newPassword: 'another long password 1143',
+        revokeOtherSessions: true,
+      },
+    });
+    expect(changed.status).toBe(200);
+    const expiring = (res: Response) =>
+      res.headers
+        .getSetCookie()
+        .filter((cookie) => /^[^=]*session_token=(;|$)|max-age=0/i.test(cookie));
+    const me = await sentBefore.request('/api/me');
+    expect(me.status).toBe(401);
+    expect(expiring(me)).toEqual([]);
+    const read = await sentBefore.request('/api/auth/get-session');
+    expect(await read.json()).toBeNull();
+    expect(expiring(read)).toEqual([]);
+    // Nor do Better Auth's routes that need a session, as the passkey list
+    // that Settings shows beside two-factor.
+    for (const path of ['/api/auth/passkey/list-user-passkeys', '/api/auth/list-sessions']) {
+      const refused = await sentBefore.request(path);
+      expect(refused.status).toBe(401);
+      expect(expiring(refused)).toEqual([]);
+    }
+    // The browser, with the new cookie, is still signed in.
+    expect((await browser.request('/api/me')).status).toBe(200);
+    // Signing out still expires it.
+    const out = await browser.request('/api/auth/sign-out', { method: 'POST', json: {} });
+    expect(expiring(out).length).toBeGreaterThan(0);
+  });
+});
+
 describe('sign-in rate limiting', () => {
   // What @hono/node-server hands the app for a real connection.
   const fromSocket = (address: string) => ({

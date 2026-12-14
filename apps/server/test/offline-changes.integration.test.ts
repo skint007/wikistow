@@ -15,6 +15,8 @@ import {
   positionsBetween,
   QueueReadFailed,
   FolderId as FolderIdSchema,
+  linkKey,
+  linkTableOf,
   moveOperations as moves,
   PageId,
   pageOperations as pages,
@@ -39,11 +41,19 @@ import {
 } from '@wikistow/contracts';
 import { fileBlobStore, schema, sweepBlobs, sweepDrafts } from '@wikistow/server';
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vite-plus/test';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import { personWithVault } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 
 let t: TestApp;
+
+// The clock `ms` ahead, for this process, until the returned undo.
+function clockAhead(ms: number): () => void {
+  const now = Date.now.bind(Date);
+  const spy = vi.spyOn(Date, 'now').mockImplementation(() => now() + ms);
+  return () => spy.mockRestore();
+}
+
 beforeAll(async () => {
   t = await createTestApp();
 });
@@ -388,7 +398,12 @@ describe('changes made offline', () => {
       // The limit has passed.
       limiting = false;
       asked.length = 0;
-      expect(await queue.send(busy), when).toBe('sent');
+      const undo = clockAhead(43_000);
+      try {
+        expect(await queue.send(busy), when).toBe('sent');
+      } finally {
+        undo();
+      }
       const { heads } = await pages.loadPage(ctx, page.pageId);
       if (when === 'waited') {
         // Under the ID it was recorded with, its files sealed again.
@@ -415,6 +430,123 @@ describe('changes made offline', () => {
         expect(heads.publishedCount, when).toBe(1);
       }
     }
+  });
+
+  it('send nothing from another tab before the upload limit its publish passed has gone, then send from there (#1134)', async () => {
+    const { ctx, person, store, queue, page, based, payload, attach } = await device();
+    const files = [await attach('one.txt'), await attach('two.txt')];
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with files'), attachments: files },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    // Another tab, over the same store.
+    const other = await openSession(person.api, person.vault, { content: store });
+    const otherQueue = other.keptContent?.queue;
+    if (!otherQueue) throw new Error('The session keeps nothing');
+    // Its files pass the server's limit for the minute, from the second on.
+    let uploads = 0;
+    const limited: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app');
+          if (init?.method === 'PUT' && at.searchParams.get('audience') === 'published') {
+            uploads += 1;
+            if (uploads > 1) {
+              return Response.json(
+                { error: { code: 'rate-limited', message: 'Too many requests' } },
+                { status: 429, headers: { 'retry-after': '42' } },
+              );
+            }
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(limited)).toEqual({ later: 42_000 });
+    // The other tab, asked to send, as when it was busy then, or something
+    // was saved there: nothing goes, nor is asked, before then, and it is
+    // told how long is left, to send then.
+    const asked: string[] = [];
+    const watched: ClientContext = {
+      ...other,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          asked.push(new URL(url, 'http://app').pathname);
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    const early = await otherQueue.send(watched);
+    expect(early).toEqual({ later: expect.any(Number) });
+    const left = typeof early === 'object' ? early.later : 0;
+    expect(left).toBeGreaterThan(30_000);
+    expect(left).toBeLessThanOrEqual(42_000);
+    expect(asked).toEqual([]);
+    // So is the tab that was told, asked again.
+    expect(await queue.send(ctx)).toEqual({ later: expect.any(Number) });
+
+    // Once it has passed, the other tab sends it, the first tab long closed.
+    queue.close();
+    const undo = clockAhead(43_000);
+    try {
+      expect(await otherQueue.send(watched)).toBe('sent');
+      expect(await otherQueue.entries()).toEqual([]);
+      expect((await pages.loadPage(other, page.pageId)).heads.publishedHead).not.toBeNull();
+      // And the deadline went with it: the next send goes at once.
+      asked.length = 0;
+      expect(await otherQueue.send(watched)).toBe('sent');
+    } finally {
+      undo();
+    }
+    expect(await otherQueue.send(watched)).toBe('sent');
+  });
+
+  it('take a send-later deadline set by a clock since set back for none (#1134)', async () => {
+    const { ctx, person, queue, page, based, payload, attach } = await device();
+    const files = [await attach('one.txt'), await attach('two.txt')];
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with files'), attachments: files },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    let uploads = 0;
+    let limiting = true;
+    const limited: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app');
+          if (init?.method === 'PUT' && at.searchParams.get('audience') === 'published') {
+            uploads += 1;
+            if (limiting && uploads > 1) {
+              return Response.json(
+                { error: { code: 'rate-limited', message: 'Too many requests' } },
+                { status: 429, headers: { 'retry-after': '42' } },
+              );
+            }
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    // Set while the clock was an hour ahead, then put right.
+    const undo = clockAhead(60 * 60 * 1000);
+    try {
+      expect(await queue.send(limited)).toEqual({ later: 42_000 });
+    } finally {
+      undo();
+    }
+    limiting = false;
+    expect(await queue.send(limited)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
   });
 
   it('stop waiting out the upload limit when the vault locks, sending nothing more', async () => {
@@ -1283,6 +1415,11 @@ describe('changes made offline', () => {
         },
       }),
     };
+    // What the draft sessions open on the page hear.
+    const heard: string[] = [];
+    queue.subscribe((event) => {
+      if (event.kind === 'landed') heard.push(event.revisionId);
+    });
     expect(await queue.send(discarding)).toBe('sent');
     const landed = await head();
     expect(landed).not.toBe(based);
@@ -1292,6 +1429,219 @@ describe('changes made offline', () => {
     expect(stopped?.failure).toEqual({ kind: 'conflict' });
     expect(stopped?.kind === 'page' && stopped.basedOn).toBe(based);
     expect(await head()).toBe(landed);
+    // Nor does a session open on theirs take what landed as its base (#1125).
+    expect(heard).toEqual([]);
+  });
+
+  it('leave a change made anew alone when a publish’s draft sent before the one discarded lands (#1131)', async () => {
+    const { ctx, person, queue, page, based, draft, payload } = await device();
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // As the publish's draft goes, the person discards what was typed after
+    // and writes anew on the same base. The draft lands all the same.
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    let once = false;
+    const discarding: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (!once && init?.method === 'POST' && new URL(url, 'http://app').pathname === path) {
+            once = true;
+            await queue.discard({ kind: 'page', id: page.pageId });
+            await queue.saveDraft({
+              page,
+              basedOn: based,
+              region: null,
+              payload: payload('anew'),
+              seen: null,
+            });
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(discarding)).toBe('sent');
+    expect(once).toBe(true);
+    expect((await draft()).markdown).toBe('ready');
+    // What was written anew stays on its own base, and meets the draft that
+    // landed as the conflict it is, never sent on top of it unseen.
+    const change = (await queue.entries()).find((entry) => entry.kind === 'page');
+    expect(change).toMatchObject({ basedOn: based, failure: { kind: 'conflict' } });
+    expect(change?.kind === 'page' && change.payload.markdown).toBe('anew');
+  });
+
+  it('send a change put on another base after it was listed on that base, once (#1141)', async () => {
+    const { ctx, person, queue, page, based, head, draft, payload } = await device();
+    const mine = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('mine'),
+      seen: null,
+    });
+    // As the sender picks it, someone saves over the base, and the person
+    // puts theirs on top of that (Save mine on top).
+    let theirs: RevisionId | null = null;
+    const held = async () => {
+      if (!theirs) {
+        await pages.saveDraft(ctx, { page, basedOn: based, payload: payload('theirs') });
+        theirs = await head();
+        await queue.saveDraft({
+          page,
+          basedOn: theirs!,
+          region: null,
+          payload: payload('mine on top'),
+          seen: mine,
+          onTop: true,
+        });
+      }
+      return false;
+    };
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    let saves = 0;
+    const counting: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (init?.method === 'POST' && new URL(url, 'http://app').pathname === path) saves += 1;
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(counting, { held })).toBe('sent');
+    expect(theirs).not.toBeNull();
+    // It goes once, on the base it was put on, never first on the old one.
+    expect(saves).toBe(1);
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft();
+    expect(now.markdown).toBe('mine on top');
+    expect(now.basedOn).toBe(theirs);
+  });
+
+  it('send a change with the link choices of the payload it records (#1130)', async () => {
+    const { ctx, queue, page, spaceId, based, draft, payload } = await device();
+    const notes = () => pages.createPage(ctx, { spaceId, parentId: null, title: 'Notes' });
+    const first = await notes();
+    const second = await notes();
+    const key = linkKey({ target: 'Notes' });
+    const linking = payload('See [[Notes]].\n');
+    const mine = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: linking,
+      seen: null,
+      linkChoices: new Map([[key, first]]),
+    });
+    // As the sender picks it, another window saves into it, pointing the
+    // link at the other page.
+    let chose = false;
+    const held = async () => {
+      if (!chose) {
+        chose = true;
+        await queue.saveDraft({
+          page,
+          basedOn: based,
+          region: null,
+          payload: linking,
+          seen: mine,
+          linkChoices: new Map([[key, second]]),
+        });
+      }
+      return false;
+    };
+    expect(await queue.send(ctx, { held })).toBe('sent');
+    expect(chose).toBe(true);
+    expect(await queue.entries()).toEqual([]);
+    // What landed links where the payload it recorded chose.
+    expect(linkTableOf(await draft()).get(key)).toBe(second);
+  });
+
+  it('send a try recorded before with the link choices it was listed with, though typed into after (#1130)', async () => {
+    const { ctx, person, store, queue, page, spaceId, based, payload } = await device();
+    const notes = () => pages.createPage(ctx, { spaceId, parentId: null, title: 'Notes' });
+    const first = await notes();
+    const second = await notes();
+    const key = linkKey({ target: 'Notes' });
+    const before = new Set((await store.queue.list()).map((item) => item.name));
+    const mine = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('See [[Notes]].\n'),
+      seen: null,
+      linkChoices: new Map([[key, first]]),
+    });
+    const [name] = (await store.queue.list())
+      .map((item) => item.name)
+      .filter((listed) => !before.has(listed));
+    // Its request is lost before it reaches the server: recorded, it may have landed.
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    const lostOnTheWay: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (init?.method === 'POST' && new URL(url, 'http://app').pathname === path) {
+            throw new TypeError('Lost');
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(lostOnTheWay)).toBe('offline');
+    const [waiting] = await queue.entries();
+    const tried = waiting?.kind === 'page' ? waiting.sending?.revisionId : undefined;
+    expect(tried).toBeDefined();
+    // Typed into, keeping the link's choice.
+    const typedOnce = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('See [[Notes]].\nMore.\n'),
+      seen: mine,
+      linkChoices: new Map([[key, first]]),
+    });
+    // As the sender lists it, another window types into it again and points
+    // the link at the other page.
+    const read = store.queue.read.bind(store.queue);
+    let typed = false;
+    store.queue.read = async (at) => {
+      const sealed = await read(at);
+      if (at === name && !typed) {
+        typed = true;
+        await queue.saveDraft({
+          page,
+          basedOn: based,
+          region: null,
+          payload: payload('See [[Notes]].\nMore, and more.\n'),
+          seen: typedOnce,
+          linkChoices: new Map([[key, second]]),
+        });
+      }
+      return sealed;
+    };
+    expect(await queue.send(ctx)).toBe('sent');
+    store.queue.read = read;
+    expect(typed).toBe(true);
+    expect(await queue.entries()).toEqual([]);
+    // The try went as the change chose when listed; what was typed after, on top, as it chose.
+    const opened = await pages.openRevisionOf(ctx, page, 'draft', tried!, { fresh: true });
+    if (opened.opened.kind !== 'current') throw new Error('Not readable');
+    expect(opened.opened.payload.markdown).toBe('See [[Notes]].\n');
+    expect(linkTableOf(opened.opened.payload).get(key)).toBe(first);
   });
 
   it('land a recorded try whose base draft retention removed as itself, never as a conflict (#1060)', async () => {
@@ -2424,9 +2774,11 @@ describe('moves and publishes made offline', () => {
     expect(now.basedOn).toBe(landed);
   });
 
-  it('stop a publish’s recorded draft refused unreadably, as by a proxy’s page, holding nothing else back (#1083)', async () => {
-    for (const status of [413, 302]) {
-      const { ctx, person, queue, page, based, losing, payload } = await device();
+  it('stop a publish’s draft refused unreadably, as by a proxy’s page, holding nothing else back (#1083, #1136)', async () => {
+    // A proxy's page in place of the server's answer to the save, whose
+    // listing the server answers.
+    for (const status of [413, 302, 200]) {
+      const { ctx, person, queue, page, based, head, payload } = await device();
       const ready = await queue.saveDraft({
         page,
         basedOn: based,
@@ -2442,26 +2794,242 @@ describe('moves and publishes made offline', () => {
         payload: payload('more'),
         seen: ready,
       });
-      // Its answer lost, the publish holds its ID.
       const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
-      expect(await queue.send(losing(path))).toBe('offline');
-      // Tried again, a proxy refuses it with a page of its own: no answer of
-      // WikiStow's, nor one that says to try later.
+      const listing = pageRoutes.fetchRevisions.path;
+      // The base is opened through the listing too, before each save goes:
+      // only a listing of the publish's own try counts as the check.
+      let saved = false;
+      let attempt: string | undefined;
+      let checks = 0;
       const proxied: ClientContext = {
         ...ctx,
         api: createApiClient({
-          fetch: async (url, init) =>
-            init?.method === 'POST' && new URL(url, 'http://app').pathname === path
+          fetch: async (url, init) => {
+            const at = new URL(url, 'http://app').pathname;
+            if (init?.method === 'POST' && at === listing && attempt) {
+              const { ids } = JSON.parse(init.body as string) as { ids: string[] };
+              if (ids.includes(attempt)) checks += 1;
+            }
+            if (init?.method === 'POST' && at === path && !saved) {
+              saved = true;
+              const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+              attempt = publish?.kind === 'publish' ? publish.sending?.revisionId : undefined;
+            }
+            return init?.method === 'POST' && at === path
               ? new Response('<html>Not here</html>', {
                   status,
                   headers: { 'content-type': 'text/html' },
                 })
-              : person.browser.fetch(url, init),
+              : person.browser.fetch(url, init);
+          },
         }),
       };
-      expect(await queue.send(proxied), String(status)).toBe('sent');
+      const label = `${status}`;
+      expect(await queue.send(proxied), label).toBe('sent');
+      expect(attempt, label).toBeDefined();
+      expect(checks, label).toBe(1);
       const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
-      expect(publish?.failure, String(status)).toMatchObject({ kind: 'refused' });
+      expect(publish?.failure, label).toMatchObject({ kind: 'refused' });
+      expect(publish?.sending, label).toBeNull();
+      // Nothing of it landed, as the proxy took what was typed after too.
+      expect(await head(), label).toBe(based);
+    }
+  });
+
+  it('leave a publish pressed again while its draft’s unreadable answer is checked as it is (#1136)', async () => {
+    const { ctx, person, queue, page, based, payload } = await device();
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    const listing = pageRoutes.fetchRevisions.path;
+    // A proxy's page answers its draft, and while the server is asked
+    // whether that landed, the person presses Publish again.
+    let attempt: string | undefined;
+    let pressed = false;
+    const proxied: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app').pathname;
+          if (init?.method === 'POST' && at === path && !attempt) {
+            const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+            attempt = publish?.kind === 'publish' ? publish.sending?.revisionId : undefined;
+            return new Response('<html>Too large</html>', {
+              status: 413,
+              headers: { 'content-type': 'text/html' },
+            });
+          }
+          if (init?.method === 'POST' && at === listing && attempt && !pressed) {
+            const { ids } = JSON.parse(init.body as string) as { ids: string[] };
+            if (ids.includes(attempt)) {
+              pressed = true;
+              await queue.publish({ page, title: 'Plan', draftHead: based });
+            }
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    await queue.send(proxied);
+    expect(pressed).toBe(true);
+    // The publish pressed again isn't stopped for the one it took the place of.
+    const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+    expect(publish?.failure ?? null).toBeNull();
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toMatchObject({ markdown: 'more' });
+  });
+
+  it('land a publish’s draft whose answer couldn’t be read as itself, once the server lists it (#1136)', async () => {
+    for (const lost of [false, true]) {
+      const { ctx, person, queue, page, based, draft, losing, payload } = await device();
+      const ready = await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('ready'),
+        seen: null,
+      });
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('more'),
+        seen: ready,
+      });
+      const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+      const label = lost ? 'a proxy’s page after a lost answer' : 'a success it couldn’t read';
+      // Its answer garbled, its request landed, once: what goes after is answered.
+      let garbled = 0;
+      let sending: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            const answer = await person.browser.fetch(url, init);
+            const at = new URL(url, 'http://app').pathname;
+            if (init?.method === 'POST' && at === path && garbled++ === 0) {
+              return new Response('{"half', { headers: { 'content-type': 'application/json' } });
+            }
+            return answer;
+          },
+        }),
+      };
+      if (lost) {
+        // Landed, its answer lost, then tried again under its ID, a proxy
+        // answers with a page of its own, once.
+        expect(await queue.send(losing(path))).toBe('offline');
+        let proxied = 0;
+        sending = {
+          ...ctx,
+          api: createApiClient({
+            fetch: async (url, init) =>
+              init?.method === 'POST' &&
+              new URL(url, 'http://app').pathname === path &&
+              proxied++ === 0
+                ? new Response('<html>Too large</html>', {
+                    status: 413,
+                    headers: { 'content-type': 'text/html' },
+                  })
+                : person.browser.fetch(url, init),
+          }),
+        };
+      }
+      // Landed: published as itself, and what was typed after on top, never
+      // met as a conflict with its own draft.
+      expect(await queue.send(sending), label).toBe('sent');
+      expect(await queue.send(ctx), label).toBe('sent');
+      expect(await queue.entries(), label).toEqual([]);
+      expect(await published(ctx, page), label).toEqual({ markdown: 'ready', count: 1 });
+      const now = await draft();
+      expect(now.markdown, label).toBe('more');
+      expect(now.basedOn, label).not.toBe(based);
+    }
+  });
+
+  it('keep a publish’s draft whose answer couldn’t be read waiting under its ID while the server can’t be asked (#1136)', async () => {
+    // The listing that would say whether it landed: unanswered, refused for
+    // now, failing at the server, or answered by a proxy's login page.
+    const listings = [
+      () => {
+        throw new TypeError('Lost');
+      },
+      () =>
+        Response.json(
+          { error: { code: 'rate-limited', message: 'Too many requests' } },
+          { status: 429, headers: { 'retry-after': '1' } },
+        ),
+      () => Response.json({ error: { code: 'internal', message: 'Failed' } }, { status: 500 }),
+      // A proxy's login page, which every request of the person's meets.
+      () => new Response('<html>Sign in</html>', { headers: { 'content-type': 'text/html' } }),
+    ];
+    for (const [n, answer] of listings.entries()) {
+      const label = String(n);
+      const { ctx, person, queue, page, based, payload } = await device();
+      const ready = await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('ready'),
+        seen: null,
+      });
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('more'),
+        seen: ready,
+      });
+      const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+      const listing = pageRoutes.fetchRevisions.path;
+      // Its answer garbled, its request landed; the listing asked after it
+      // answers as this case says (its base is opened through the listing
+      // too, before).
+      let garbled = false;
+      let checks = 0;
+      const waiting: ClientContext = {
+        ...ctx,
+        api: createApiClient({
+          fetch: async (url, init) => {
+            const at = new URL(url, 'http://app').pathname;
+            if (init?.method === 'POST' && at === listing && garbled) {
+              checks += 1;
+              return answer();
+            }
+            const reply = await person.browser.fetch(url, init);
+            if (init?.method === 'POST' && at === path) {
+              garbled = true;
+              return new Response('{"half', { headers: { 'content-type': 'application/json' } });
+            }
+            return reply;
+          },
+        }),
+      };
+      expect(await queue.send(waiting), label).toBe('offline');
+      expect(checks, label).toBe(1);
+      const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+      expect(publish, label).toMatchObject({
+        failure: null,
+        sending: { revisionId: expect.any(String) },
+      });
+      // Tried again: the server answers it as a replay, and it is published.
+      expect(await queue.send(ctx), label).toBe('sent');
+      expect(await queue.entries(), label).toEqual([]);
+      expect(await published(ctx, page), label).toEqual({ markdown: 'ready', count: 1 });
     }
   });
 
@@ -2559,6 +3127,127 @@ describe('moves and publishes made offline', () => {
       expect(now.basedOn, when).toBe(based);
       expect(await published(ctx, page), when).toBeNull();
     }
+  });
+
+  it('send nothing of a publish’s draft withdrawn while its files went up (#1132)', async () => {
+    const { ctx, person, queue, page, based, head, payload, attach } = await device();
+    const ref = await attach('one.txt');
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a file'), attachments: [ref] },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // As its file goes up, answered, the person discards the change and dismisses the publish.
+    let withdrawn = false;
+    const withdrawing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await person.browser.fetch(url, init);
+          const at = new URL(url, 'http://app');
+          if (init?.method === 'PUT' && at.pathname.endsWith('/blobs') && !withdrawn) {
+            withdrawn = true;
+            await queue.discard({ kind: 'page', id: page.pageId });
+            await queue.discard({ kind: 'publish', id: page.pageId });
+          }
+          return answer;
+        },
+      }),
+    };
+    expect(await queue.send(withdrawing)).toBe('sent');
+    expect(withdrawn).toBe(true);
+    expect(await queue.entries()).toEqual([]);
+    // Nothing of it saved, nor published.
+    expect(await head()).toBe(based);
+    expect((await pages.loadPage(ctx, page.pageId)).heads.publishedHead).toBeNull();
+  });
+
+  it('send nothing of a publish’s fresh draft try dismissed while its files went up, the change alone after (#1132)', async () => {
+    const { ctx, person, queue, page, based, draft, payload, attach } = await device();
+    const ref = await attach('one.txt');
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: { ...payload('with a file'), attachments: [ref] },
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // As its file goes up, answered, the person dismisses the publish only:
+    // its try, recorded just now, goes onto the page's change.
+    let dismissed = false;
+    const dismissing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await person.browser.fetch(url, init);
+          const at = new URL(url, 'http://app');
+          if (init?.method === 'PUT' && at.pathname.endsWith('/blobs') && !dismissed) {
+            dismissed = true;
+            await queue.discard({ kind: 'publish', id: page.pageId });
+          }
+          return answer;
+        },
+      }),
+    };
+    expect(await queue.send(dismissing)).toBe('sent');
+    expect(dismissed).toBe(true);
+    expect(await queue.entries()).toEqual([]);
+    // What was typed after went alone, on its base: nothing of the dismissed draft before it.
+    const now = await draft();
+    expect(now.markdown).toBe('more');
+    expect(now.basedOn).toBe(based);
+    expect((await pages.loadPage(ctx, page.pageId)).heads.publishedHead).toBeNull();
+  });
+
+  it('let go of a publish’s draft try refused as signed out on its first go, so a dismissal hands nothing on (#1122)', async () => {
+    const { ctx, queue, page, based, draft, failing, payload } = await device();
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // Its first try is refused as signed out, which the server says before
+    // it checks for a replay: it never landed.
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(failing(path, 'unauthenticated', 401))).toBe('offline');
+    const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+    expect(publish).toMatchObject({ failure: null, sending: null });
+
+    // Dismissed: what was typed after goes on its own, with no extra version before it.
+    await queue.discard({ kind: 'publish', id: page.pageId });
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    const now = await draft();
+    expect(now.markdown).toBe('more');
+    expect(now.basedOn).toBe(based);
   });
 
   it('stop a publish of a page changed meanwhile, or given a public link, with why', async () => {

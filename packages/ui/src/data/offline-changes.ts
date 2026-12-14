@@ -134,6 +134,10 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
   if (event.kind === 'sent') {
     void contentChanged(queryClient, ctx, { spaceId: event.spaceId });
     void queryClient.invalidateQueries({ queryKey: trashQuery(ctx).queryKey });
+    // What went, as a draft that landed for a change discarded meanwhile
+    // (#1125), is what the pages kept for offline show next. The draft
+    // sessions hear nothing: none of them takes it as its base.
+    keepChanged(ctx, { spaces: [event.spaceId] });
     return;
   }
   void contentChanged(queryClient, ctx, { spaceId: event.spaceId, pageId: event.pageId });
@@ -190,6 +194,8 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
     let again = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Past the server's limit, nothing is sent from here before then (#1111).
+    // The queue keeps the deadline for every tab and window, answering each
+    // send before it with how long is left, so a tab told so sends then (#1134).
     let notBefore = 0;
     // Ended: a send that ends after schedules nothing more.
     let ended = false;

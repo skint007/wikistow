@@ -363,6 +363,8 @@ const ENTRY = 'e';
 const BLOB = 'b';
 // When each file no entry names was first seen so (`reclaim`).
 const LOOSE = 'l';
+// When the queue goes again, past the server's limit (`send`, #1134).
+const LATER = 'w';
 
 // How long a file no entry names stays, from when a session first saw it
 // so: a draft view may hold one it attached, about to save it, for as long
@@ -382,6 +384,16 @@ const heldFiles = new Map<
 const loosesName = (sealer: KeptSealer) => LOOSE + sealer.name('queued loose files');
 
 const LooseJson = z.record(z.string(), z.number());
+
+// The deadline a send past the server's limit left (#1134), beside the queue,
+// so every sender reads it: in this browser's other tabs and the desktop
+// app's other windows too. An item of its own, never a field of an entry,
+// which older tabs parse strictly. `at` is when it was set, so a clock set
+// back since doesn't hold the queue for longer than it was asked to wait.
+const laterName = (sealer: KeptSealer) => LATER + sealer.name('queued send later');
+const LaterJson = z.object({ at: z.number(), notBefore: z.number() });
+// Longer than any `Retry-After` the server gives: a deadline past it is taken for none.
+const LATER_MAX_MS = 24 * 60 * 60 * 1000;
 
 /**
  * How many changes `store` holds that haven't been sent, read before any
@@ -529,6 +541,9 @@ export async function sealQueueAgain(
   // loose file is seen afresh.
   const oldMarks = loosesName(from);
   if (listed.has(oldMarks)) await store.queue.remove([oldMarks]).catch(() => {});
+  // So does its send-later deadline: under `to`, a send finds the limit afresh.
+  const oldLater = laterName(from);
+  if (listed.has(oldLater)) await store.queue.remove([oldLater]).catch(() => {});
 }
 
 /** An item `list` showed: its bytes, or a throw when it can't be read. */
@@ -1935,6 +1950,13 @@ export class OfflineQueue {
   ): Promise<SendOutcome> {
     let outcome: Exclude<SendOutcome, 'busy'> = 'sent';
     const ran = await this.#store.sending(async () => {
+      // Past the server's limit, as a send from here or another tab or
+      // window found: nothing goes before then, from any of them (#1134).
+      const left = await this.#laterLeft();
+      if (left !== null && left > 0) {
+        outcome = { later: left };
+        return;
+      }
       try {
         outcome = await this.#sendAll(ctx, read, held);
       } catch (error) {
@@ -1944,8 +1966,47 @@ export class OfflineQueue {
         if (!(error instanceof QueueClosed || error instanceof QueueReadFailed)) throw error;
         outcome = 'offline';
       }
+      await this.#keepLater(outcome, left !== null);
     });
     return ran ? outcome : 'busy';
+  }
+
+  // How long is left of the deadline a send past the server's limit left
+  // (#1134), or null if none is kept: 0 if past, set by a clock since set
+  // back, or unreadable, which only costs a try the server refuses again.
+  async #laterLeft(): Promise<number | null> {
+    const name = laterName(this.#sealer);
+    try {
+      const sealed = await this.#store.queue.read(name);
+      if (sealed === null) return null;
+      const opened = this.#sealer.open(name, sealed);
+      if (!opened) return 0;
+      const { at, notBefore } = LaterJson.parse(JSON.parse(decodeUtf8(opened, 'send later')));
+      const now = Date.now();
+      if (at > now || notBefore - now > LATER_MAX_MS) return 0;
+      return Math.max(0, notBefore - now);
+    } catch {
+      return 0;
+    }
+  }
+
+  // Kept for every sender, past the server's limit, else gone, if one was
+  // `kept` before this send. Best effort, as one not kept only costs another
+  // sender a try the server refuses, and a lock meanwhile keeps nothing
+  // more (`#writable`).
+  async #keepLater(outcome: Exclude<SendOutcome, 'busy'>, kept: boolean) {
+    const name = laterName(this.#sealer);
+    try {
+      if (typeof outcome === 'object') {
+        const at = Date.now();
+        const later = { at, notBefore: at + outcome.later };
+        await this.#writable().write(name, this.#sealer.seal(name, utf8(JSON.stringify(later))));
+      } else if (kept) {
+        await this.#store.queue.remove([name]);
+      }
+    } catch {
+      // Not kept: each sender finds the limit for itself.
+    }
   }
 
   async #sendAll(
@@ -2449,6 +2510,22 @@ export class OfflineQueue {
         if (!failureOf(error)) throw error;
         refusedFiles = error;
       }
+      // Its files up, maybe after a while: sent only if still this try, of
+      // this draft, as for a page's change (`#sendPage`). Not one withdrawn
+      // meanwhile, its change discarded and the publish dismissed, nor one
+      // published again, this try handed to the page's change (#1132).
+      const now = await this.#store.queueExclusive(() => this.#publish(entry.id));
+      // Locked meanwhile: it waits as it is, for the next session.
+      if (this.#closed) return 'offline';
+      if (now?.sending?.revisionId !== revisionId || now.draft?.version !== draft.version) {
+        // Recorded just now and never sent, it is no try at all, wherever it
+        // went, as onto the page's change when the publish was dismissed or
+        // pressed again (`#handOver`): that change records afresh, and what
+        // was typed after goes alone. An earlier try, which may have landed,
+        // stays where it went.
+        if (!unsure) await this.#unrecordPublish(entry, revisionId);
+        return;
+      }
       asked = true;
       await saveDraft(ctx, {
         page,
@@ -2466,35 +2543,51 @@ export class OfflineQueue {
         const missing = refusedFiles && error instanceof ApiError && error.code === 'missing-blob';
         const failure = failureOf(missing ? refusedFiles : error);
         if (asked) {
-          if (!failure) return 'offline';
+          if (!failure) {
+            // Known not to have landed (`unsure`), as a first try refused as
+            // signed out: its try goes, so a dismissal never hands it to the
+            // change as one that may have, as for a page's change (#1122).
+            if (!unsure) await this.#unrecordPublish(entry, revisionId);
+            return 'offline';
+          }
           // Refused for now (429, 5xx) while it may have landed (`unsure`):
           // it waits as one whose answer was lost does, its ID kept, and goes
           // again under it, before what was typed after, never stopped
-          // holding it (#1083). Any other answer, one that couldn't be read
-          // among them, as a proxy's page, stops it as on main (#1136).
+          // holding it (#1083).
           if (unsure && refusedForNow(error)) return 'offline';
-          return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure);
-        }
-        // Its draft never went, its files unanswered. An earlier try waits
-        // as it is. Recorded just now, it is no try at all: the next is
-        // recorded afresh.
-        if (entry.sending) return 'offline';
-        await this.#store.queueExclusive(async () => {
-          const current = await this.#publish(entry.id);
-          // Published again meanwhile, this attempt handed to the page's
-          // change (`#handOver`): it never went, so it goes from there too.
-          // The new publish is the next round's.
-          if (current?.sending?.revisionId !== revisionId) {
-            const change = await this.#page(entry.id);
-            if (change?.sending?.revisionId === revisionId) {
-              await this.#write({ ...change, sending: null });
+          // An answer it couldn't read, as a success a proxy rewrote, or a
+          // proxy's own page (a 413, a redirect, a login page fetch followed):
+          // the server's listing says which (`landedAs`). The answer itself
+          // is never waited on, as a proxy refusing only this request would
+          // keep it waiting for good, holding back the queue behind it
+          // (#1136). Only the listing, read, stops it: one unanswered,
+          // refused for now (429 or 5xx), or unreadable itself, as when a
+          // proxy's login page answers every request, so nothing else could
+          // go either, waits under its ID.
+          let landed = false;
+          if (unsure && unreadable(error)) {
+            try {
+              landed = await landedAs(ctx, page, revisionId, error);
+            } catch (check) {
+              if (!failureOf(check) || refusedForNow(check) || unreadable(check)) return 'offline';
             }
-            return;
           }
-          await this.#write({ ...current, sending: null });
-        });
-        this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
-        return 'offline';
+          // Stopped only while it still holds this try: one published again
+          // meanwhile, this try handed to the page's change, is left as it is.
+          if (!landed) {
+            return this.#stop(entry, failure.kind === 'conflict' ? PUBLISH_CHANGED : failure, {
+              attempt: revisionId,
+              keep: false,
+            });
+          }
+        } else {
+          // Its draft never went, its files unanswered. An earlier try waits
+          // as it is. Recorded just now, it is no try at all: the next is
+          // recorded afresh.
+          if (entry.sending) return 'offline';
+          await this.#unrecordPublish(entry, revisionId, { tell: true });
+          return 'offline';
+        }
       }
     }
     await this.#store.queueExclusive(async () => {
@@ -2506,7 +2599,10 @@ export class OfflineQueue {
       // its old base, to meet its own landed draft as a conflict.
       const current = await this.#publish(entry.id);
       const after = await this.#page(entry.id);
-      if (after?.basedOn === change.basedOn && !after.sending) {
+      // Only the change it was sent before: one discarded and made again on
+      // the same base meanwhile keeps its base, and meets what landed as a
+      // conflict, as anything else typed on that base does (#1131).
+      if (after?.at === change.at && after.basedOn === change.basedOn && !after.sending) {
         await this.#write({ ...after, basedOn: revisionId });
       }
       if (current?.draft?.version === draft.version) {
@@ -2520,6 +2616,29 @@ export class OfflineQueue {
       await this.#letGo(draft.payload.attachments).catch(() => {});
     });
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
+  }
+
+  // A publish's draft try `revisionId`, known not to have landed, goes,
+  // wherever it is now: on the publish, or, published again meanwhile, on
+  // the page's change it was handed to (`#handOver`), which then records
+  // afresh. The new publish is the next round's.
+  // Told (`changed`) only with `tell`: the sender starts again on each
+  // `changed`, so a try let go as a send ends, as one refused as signed
+  // out, would send again at once, and again, as `#unrecord` never tells.
+  async #unrecordPublish(entry: QueuedPublish, revisionId: RevisionId, { tell = false } = {}) {
+    await this.#store.queueExclusive(async () => {
+      // Both read before either is written; each holding it lets it go, as
+      // one a window handed over without yet replacing the publish may.
+      const current = await this.#publish(entry.id);
+      const change = await this.#page(entry.id);
+      if (current?.sending?.revisionId === revisionId) {
+        await this.#write({ ...current, sending: null });
+      }
+      if (change?.sending?.revisionId === revisionId) {
+        await this.#write({ ...change, sending: null });
+      }
+    });
+    if (tell) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
 
   // Record what the next publish request sends, before it is sent; one that
@@ -2576,16 +2695,18 @@ export class OfflineQueue {
 
   async #sendPage(
     ctx: ClientContext,
-    entry: QueuedPage,
+    picked: QueuedPage,
     read: ReadWikilinks | undefined,
     held?: (pageId: PageId) => Promise<boolean>,
   ): Promise<'offline' | 'held' | void> {
-    const page = { spaceId: entry.spaceId, pageId: entry.id };
-    const recorded = entry.sending
-      ? { sending: entry.sending, made: false }
-      : await this.#record(entry, held);
+    const page = { spaceId: picked.spaceId, pageId: picked.id };
+    const recorded = await this.#record(picked, held);
     if (recorded === 'held') return 'held';
     if (!recorded) return;
+    // Sent as recorded, on its base and region then (#1141): a try recorded
+    // now with the link choices of the payload it records, one listed
+    // already with the choices it was listed with (#1130).
+    const { entry } = recorded;
     const attempt = recorded.sending;
     // Recorded before this round, as by a try whose answer was lost, or by
     // a window that saved under its own ID meanwhile: it may have landed.
@@ -2714,17 +2835,33 @@ export class OfflineQueue {
 
   // Record what the next request sends, before it is sent: unless a tab in
   // the page's live session holds it back, which `entryNow` reads in turn with this.
+  // Returns the entry as recorded, which the request goes with.
   async #record(
     entry: QueuedPage,
     held?: (pageId: PageId) => Promise<boolean>,
-  ): Promise<{ sending: Sending; made: boolean } | 'held' | null> {
+  ): Promise<{ entry: QueuedPage; sending: Sending; made: boolean } | 'held' | null> {
     return this.#store.queueExclusive(async () => {
       const current = await this.#page(entry.id);
       // Gone, stopped, or discarded and made again since it was picked:
-      // the next round picks what is there, as it is (#1091).
+      // the next round picks what is there, as it is (#1091). Put on another
+      // base since (Save mine on top), it goes on that one, never once on
+      // its old base first (#1141).
       if (!current || current.failure || current.at !== entry.at) return null;
-      // Recorded meanwhile, as by a window's save under its own ID: not made here.
-      if (current.sending) return { sending: current.sending, made: false };
+      if (current.basedOn !== entry.basedOn) return null;
+      // Recorded already, as by a try whose answer was lost, or by a
+      // window's save under its own ID meanwhile: not made here.
+      if (current.sending) {
+        // Recorded before it was listed: with the link choices the entry
+        // held then, as before, not those of a save made since. Recorded
+        // since, by a window's save under its own ID: with that save's.
+        const { sending } = current;
+        const listed = entry.sending?.revisionId === sending.revisionId;
+        return {
+          entry: listed ? { ...current, picks: entry.picks } : current,
+          sending,
+          made: false,
+        };
+      }
       if (!current.newPage && held && (await held(current.id).catch(() => false))) return 'held';
       const partial = current.newPage !== null && hasFiles(current.payload);
       const sending: Sending = {
@@ -2733,29 +2870,33 @@ export class OfflineQueue {
         payload: partial ? withoutFiles(current.payload) : current.payload,
         partial,
       };
-      await this.#write({ ...current, sending });
-      return { sending, made: true };
+      const recorded = { ...current, sending };
+      await this.#write(recorded);
+      return { entry: recorded, sending, made: true };
     });
   }
 
   // It landed: the entry goes, unless it was saved into meanwhile, or this
   // was a new page's first step. Then it is based on what landed, and sent next.
   async #landed(entry: QueuedPage, sent: Sending) {
-    await this.#store.queueExclusive(async () => {
+    const own = await this.#store.queueExclusive(async () => {
       // Both read before either is written (#1107). The publish is written
       // first: should the change's write fail, it still holds its try, which
       // goes again under the same ID, and the server answers it as a replay.
       const publish = await this.#publish(entry.id);
       const current = await this.#page(entry.id);
+      // Only the entry and try it was sent for: one discarded and made
+      // again meanwhile, or holding another try, isn't this one's (#1091, #1131).
+      const own = sentFor(current, entry, sent.revisionId);
       // A publish of the draft as it stood then publishes what landed.
       if (publish?.draft?.version === sent.version && !sent.partial) {
         // Its own ID, handed over before it stopped, is its draft's now, never its publish's.
-        const own = publish.sending?.revisionId === sent.revisionId;
+        const handed = publish.sending?.revisionId === sent.revisionId;
         await this.#write({
           ...publish,
           draftHead: sent.revisionId,
           draft: null,
-          ...(own && { sending: null }),
+          ...(handed && { sending: null }),
         });
       } else if (current && current.version === sent.version && !sent.partial) {
         // The change another draft of it was taken from goes: that publish
@@ -2766,13 +2907,12 @@ export class OfflineQueue {
         // goes, so no dismissal hands it to the change on its new one (#1083).
         await this.#write({ ...publish, sending: null });
       }
-      // Only the entry and try it was sent for: one discarded and made
-      // again meanwhile, or holding another try, isn't this one's (#1091).
-      if (!sentFor(current, entry, sent.revisionId)) return;
+      if (!own) return false;
       if (current.version === sent.version && !sent.partial) {
         const base = current.basedOn ?? current.newPage?.revisionId;
         if (base) this.#landedOn.set(entry.id, { base, landed: sent.revisionId, at: Date.now() });
-        return this.#remove(current);
+        await this.#remove(current);
+        return true;
       }
       // What was typed after grows from what landed, not from a session's base.
       await this.#write({
@@ -2789,13 +2929,22 @@ export class OfflineQueue {
       // copy saved as a new page keeps them.
       // Best effort: it landed all the same, and a file left goes later.
       await this.#letGo(sent.payload.attachments).catch(() => {});
+      return true;
     });
-    this.#emit({
-      kind: 'landed',
-      spaceId: entry.spaceId,
-      pageId: entry.id,
-      revisionId: sent.revisionId,
-    });
+    // Its draft session takes what landed as its base. What landed for an
+    // entry discarded, or made again, meanwhile is someone else's change to
+    // whatever is open on the page now: the page loads again, and a session
+    // meets it as a conflict, never saving on top of it unseen (#1125).
+    if (own) {
+      this.#emit({
+        kind: 'landed',
+        spaceId: entry.spaceId,
+        pageId: entry.id,
+        revisionId: sent.revisionId,
+      });
+    } else {
+      this.#emit({ kind: 'sent', spaceId: entry.spaceId });
+    }
     this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
   }
 
@@ -2805,7 +2954,8 @@ export class OfflineQueue {
   // A publish's own try isn't kept so: one that may have landed waits
   // unstopped instead (#1083). A page's try (`own.attempt`) stops only the
   // entry and try it was sent for: one discarded and made again meanwhile,
-  // or holding another try, is left as it is (#1091).
+  // or holding another try, is left as it is (#1091). So does a publish's
+  // draft try, which stops only the publish still holding it (#1136).
   async #stop(
     entry: QueueEntry,
     failure: QueueFailure,
@@ -2823,6 +2973,9 @@ export class OfflineQueue {
         return this.#write({ ...current, failure });
       }
       if (current.kind === 'rename' || current.kind === 'publish') {
+        // A publish's try (`own.attempt`): published again meanwhile, it is the new one's to send.
+        if (own && current.kind === 'publish' && current.sending?.revisionId !== own.attempt)
+          return;
         return this.#write({ ...current, failure, sending: null });
       }
       if (own && !sentFor(current, entry, own.attempt)) return;
@@ -2900,6 +3053,10 @@ export type QueueChoices = Pick<
  */
 /** The server takes this many positions at once. */
 const ORDER_BATCH = 1000;
+
+// An answer that came back but couldn't be read, below 500 (a 5xx is refused for now).
+const unreadable = (error: unknown): boolean =>
+  error instanceof ApiError && error.code === 'unreadable-response' && error.status < 500;
 
 function failureOf(error: unknown): QueueFailure | null {
   // A session that ended waits for the next one, which sends it (decision

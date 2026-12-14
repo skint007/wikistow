@@ -363,6 +363,25 @@ function define(target: Record<string, unknown>, key: string, value: unknown): v
  * repaired, starts no session (`malformed`). A `wikistow.overlaps` of a
  * newer format stays out of the document; saves carry it from the head.
  */
+/**
+ * A Yjs update's delete set alone, as an update, or null when it deletes
+ * nothing: as if every clock of each client it adds to were known. Its
+ * ranges sorted and merged, as Yjs writes its own: ranges a sender wrote
+ * overlapping Yjs would write wrongly as a document takes them in (#1099).
+ */
+export function deletionsOf(update: Uint8Array): Uint8Array | null {
+  const known = new Map<number, number>();
+  for (const client of Y.parseUpdateMeta(update).to.keys()) {
+    known.set(client, Number.MAX_SAFE_INTEGER);
+  }
+  const deletes = Y.mergeUpdates([
+    Y.diffUpdate(update, Y.encodeStateVector(known)),
+    new Uint8Array([0, 0]),
+  ]);
+  // An update of nothing is two zeros: no structs, no deletions.
+  return deletes.length > 2 ? deletes : null;
+}
+
 export function documentFromPayload(payload: PagePayload, clientId: number): LiveDocument {
   const { value: repaired } = repairText(payload);
   const document = new LiveDocument(clientId);
