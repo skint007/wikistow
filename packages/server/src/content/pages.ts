@@ -440,10 +440,17 @@ export async function createPage(
     // version. Answered as taken now, as the node insert below would, before
     // any check that would say the page was never made (#1120). In another
     // space, the later checks refuse it as before.
-    const [made] = await tx
-      .select({ id: nodes.id })
-      .from(nodes)
-      .where(and(eq(nodes.id, input.pageId), eq(nodes.spaceId, input.spaceId)));
+    // Only with no version under that ID: any other is checked as before.
+    const [stored] = await tx
+      .select({ id: revisions.id })
+      .from(revisions)
+      .where(eq(revisions.id, input.revision.record.revisionId));
+    const [made] = stored
+      ? []
+      : await tx
+          .select({ id: nodes.id })
+          .from(nodes)
+          .where(and(eq(nodes.id, input.pageId), eq(nodes.spaceId, input.spaceId)));
     if (made) throw new ContentError('duplicate', 'That page ID is taken');
     const parent =
       input.parentId === null

@@ -2012,6 +2012,86 @@ describe('changes made offline', () => {
     expect((await draft(at)).markdown).toBe('theirs');
   });
 
+  it('make a page made offline where it was moved as the sender listed it (#1126)', async () => {
+    const { ctx, store, queue, spaceId } = await device();
+    const from = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'From' });
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
+    const before = new Set((await store.queue.list()).map((item) => item.name));
+    const made = await queue.newPage({
+      spaceId,
+      parentId: from,
+      payload: newPayload({ title: 'Moved', markdown: 'first' }),
+    });
+    const [name] = (await store.queue.list())
+      .map((item) => item.name)
+      .filter((listed) => !before.has(listed));
+    // As the sender lists it, another tab moves it, which folds into it.
+    const read = store.queue.read.bind(store.queue);
+    let moved = false;
+    store.queue.read = async (at) => {
+      const sealed = await read(at);
+      if (at === name && !moved) {
+        moved = true;
+        await queue.move({ spaceId, id: made.id, node: 'page', name: 'Moved', parentId: to });
+      }
+      return sealed;
+    };
+    expect(await queue.send(ctx)).toBe('sent');
+    store.queue.read = read;
+    expect(moved).toBe(true);
+    expect(await queue.entries()).toEqual([]);
+    const [node] = await t.db
+      .select({ parentId: schema.nodes.parentId })
+      .from(schema.nodes)
+      .where(eq(schema.nodes.id, made.id));
+    expect(node?.parentId).toBe(to);
+  });
+
+  it('make a page moved out of a folder made offline as that folder stopped as gone (#1129)', async () => {
+    const { ctx, store, queue, spaceId, failing } = await device();
+    const to = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'To' });
+    const folder = await queue.newFolder({
+      spaceId,
+      parentId: null,
+      metadata: newFolderMetadata('Gone'),
+    });
+    const before = new Set((await store.queue.list()).map((item) => item.name));
+    const made = await queue.newPage({
+      spaceId,
+      parentId: folder.id,
+      payload: newPayload({ title: 'Moved', markdown: 'first' }),
+    });
+    const [name] = (await store.queue.list())
+      .map((item) => item.name)
+      .filter((listed) => !before.has(listed));
+    // The folder is refused as out of reach. As the round after lists the
+    // page in it, to stop it with the folder, another tab moves it out.
+    const read = store.queue.read.bind(store.queue);
+    let reads = 0;
+    store.queue.read = async (at) => {
+      const sealed = await read(at);
+      if (at === name && ++reads === 2) {
+        await queue.move({ spaceId, id: made.id, node: 'page', name: 'Moved', parentId: to });
+      }
+      return sealed;
+    };
+    const folders = structureRoutes.createFolder.path.replace(':spaceId', spaceId);
+    expect(await queue.send(failing(folders, 'not-found', 404))).toBe('sent');
+    store.queue.read = read;
+    expect(reads).toBeGreaterThanOrEqual(2);
+    // Moved out, it never takes the folder's failure: it is made where it
+    // went, by the send its move asks for.
+    const moved = (await queue.entries()).find((entry) => entry.id === made.id);
+    expect(moved?.failure).toBeNull();
+    expect(await queue.send(ctx)).toBe('sent');
+    expect((await queue.entries()).map((entry) => entry.id)).toEqual([folder.id]);
+    const [node] = await t.db
+      .select({ parentId: schema.nodes.parentId })
+      .from(schema.nodes)
+      .where(eq(schema.nodes.id, made.id));
+    expect(node?.parentId).toBe(to);
+  });
+
   it('let go of a page creation’s try that never went, so deleting the page drops it (#1084)', async () => {
     const { ctx, queue, spaceId } = await device();
     const made = await queue.newPage({

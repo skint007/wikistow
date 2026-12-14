@@ -2880,6 +2880,9 @@ export class OfflineQueue {
       // its old base first (#1141).
       if (!current || current.failure || current.at !== entry.at) return null;
       if (current.basedOn !== entry.basedOn) return null;
+      // Made here and moved since, the move folded into it: made where it
+      // is now, which the next round picks (#1126).
+      if (current.newPage?.parentId !== entry.newPage?.parentId) return null;
       // Recorded already, as by a try whose answer was lost, or by a
       // window's save under its own ID meanwhile: not made here.
       if (current.sending) {
@@ -3028,7 +3031,11 @@ export class OfflineQueue {
         return this.#write({ ...current, failure, sending: null });
       }
       const parent = own === 'parent';
-      if (parent ? current.at !== entry.at : own && !sentFor(current, entry, own.attempt)) return;
+      // A parent's failure only for the entry as listed, still in it: not
+      // one made again, nor one moved out of it since.
+      const listed =
+        entry.kind === 'page' && current.at === entry.at && parentOf(current) === parentOf(entry);
+      if (parent ? !listed : own && !sentFor(current, entry, own.attempt)) return;
       // Put on top of theirs meanwhile (Save mine on top): sent next, on that.
       const rebased = entry.kind === 'page' && current.basedOn !== entry.basedOn;
       // Its own try (`own`) goes unless kept.
