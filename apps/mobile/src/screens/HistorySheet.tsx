@@ -89,6 +89,8 @@ export function HistorySheet({
   const [error, setError] = useState<string | null>(null);
 
   const view = (version: Version, index: number) => {
+    // An older version shows only as History lists it now, which needs the server.
+    if (!live()) return setError(words.pagePublish.needsConnection);
     onClose();
     // The latest by the bare address, as the web's View of it goes.
     navigation.setParams({ view: 'published', rev: index === 0 ? undefined : version.revisionId });

@@ -1313,6 +1313,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // A Publish of this phone's for the page, followed from the queue itself,
   // apart from the page's load, which may be a read from before it changed.
   const openedState = stateOf(opened);
+  // The address names only the version the page shows: once loaded showing
+  // another, as offline or when History no longer lists it, the older one
+  // is dropped, so a later load can't turn the page to it unasked.
+  const loadedOlder = stateOf(query.data)?.olderShown ?? null;
+  const loaded = query.isSuccess && stateOf(query.data) !== null;
+  useEffect(() => {
+    if (rev && loaded && loadedOlder !== rev) navigation.setParams({ rev: undefined });
+  }, [rev, loaded, loadedOlder, navigation]);
   const publishes = useQueuedPublish(
     tools.ctx,
     pageId,
@@ -1451,8 +1459,13 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     }
   }, [opened, navigation, title, emoji, view, rev, pageId]);
   const inBrowser = useCallback(
-    () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
-    [openInBrowser, server, pageSpace, pageId],
+    // The older version shown, as the web's `?rev=` names it.
+    () =>
+      void openInBrowser(
+        pageAddress(server, pageSpace, pageId) +
+          (loadedOlder ? `?rev=${encodeURIComponent(loadedOlder)}` : ''),
+      ).catch(() => {}),
+    [openInBrowser, server, pageSpace, pageId, loadedOlder],
   );
   useEffect(() => {
     // Not the name of a draft, or a page, the server took away.
