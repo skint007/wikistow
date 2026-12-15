@@ -10,7 +10,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import type { importOperations } from '@wikistow/client';
 import { File } from 'expo-file-system';
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { isolated, shown } from '../pages';
 import { colors, space } from '../theme';
 import {
@@ -46,11 +46,28 @@ export function ImportScreen({ route, navigation, tools }: Props) {
       new ImportFlow(
         {
           pick: async () => {
-            // The app's own picker: not leaving the app, for the background lock.
-            const picked = await inOwnPicker(() => File.pickFileAsync());
+            // On Android the picker is another activity: the app's own, not
+            // leaving the app, for the background lock. iOS shows it inside
+            // the app, which locks as usual if the person leaves.
+            const picked = await (Platform.OS === 'android'
+              ? inOwnPicker(() => File.pickFileAsync())
+              : File.pickFileAsync());
             if (picked.canceled) return null;
             const file = picked.result;
-            return { size: file.size, bytes: () => file.bytes() };
+            return {
+              size: file.size,
+              bytes: () => file.bytes(),
+              // iOS gives the app a copy of its own, decrypted vault and all:
+              // deleted once read. Android's is the person's own document.
+              release: () => {
+                if (Platform.OS !== 'ios') return;
+                try {
+                  if (file.exists) file.delete();
+                } catch {
+                  // Gone already.
+                }
+              },
+            };
           },
           archiveFiles: library.transfer.archiveFiles,
           importFromOf: library.transfer.importFromOf,

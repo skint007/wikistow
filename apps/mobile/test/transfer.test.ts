@@ -63,7 +63,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 function flowWith(given: Partial<ImportOperations> = {}) {
   const signedOut: string[] = [];
   const operations: ImportOperations = {
-    pick: async () => ({ size: 10, bytes: async () => new Uint8Array(10) }),
+    pick: async () => ({ size: 10, bytes: async () => new Uint8Array(10), release: () => {} }),
     archiveFiles: () => [{ path: 'a.md', size: 1, read: async () => new Uint8Array() }],
     importFromOf: async () => 'obsidian',
     readImport: async () => source(2),
@@ -111,6 +111,7 @@ describe('the import’s steps', () => {
     const { flow } = flowWith({
       pick: async () => ({
         size: MAX_IMPORT_BYTES + 1,
+        release: () => {},
         bytes: async () => {
           read = true;
           return new Uint8Array();
@@ -120,6 +121,35 @@ describe('the import’s steps', () => {
     await flow.choose();
     expect(flow.get()).toEqual({ stage: { kind: 'choose' }, error: words.transfer.tooLarge });
     expect(read).toBe(false);
+  });
+
+  it('refuses a file the picker didn’t know the size of once read past the limit, and lets go of every copy', async () => {
+    const released: string[] = [];
+    let unpacked = false;
+    const picks = [
+      // The size unknown (0): it is read, then measured.
+      { size: 0, bytes: async () => new Uint8Array(MAX_IMPORT_BYTES + 1) },
+      { size: MAX_IMPORT_BYTES + 1, bytes: async () => new Uint8Array() },
+      { size: 10, bytes: async () => new Uint8Array(10) },
+    ];
+    const { flow } = flowWith({
+      pick: async () => {
+        const next = picks.shift()!;
+        return { ...next, release: () => released.push(`${next.size}`) };
+      },
+      archiveFiles: () => {
+        unpacked = true;
+        return [{ path: 'a.md', size: 1, read: async () => new Uint8Array() }];
+      },
+    });
+    await flow.choose();
+    expect(flow.get()).toEqual({ stage: { kind: 'choose' }, error: words.transfer.tooLarge });
+    expect(unpacked).toBe(false);
+    await flow.choose();
+    expect(flow.get().error).toBe(words.transfer.tooLarge);
+    await flow.choose();
+    expect(flow.get().stage.kind).toBe('found');
+    expect(released).toEqual(['0', `${MAX_IMPORT_BYTES + 1}`, '10']);
   });
 
   it('asks which app files came from when they don’t say, and reads them as that', async () => {
@@ -201,7 +231,7 @@ describe('the import’s steps', () => {
     const reading = later<Uint8Array>();
     let unpacked = false;
     const { flow } = flowWith({
-      pick: async () => ({ size: 10, bytes: () => reading.promise }),
+      pick: async () => ({ size: 10, bytes: () => reading.promise, release: () => {} }),
       archiveFiles: () => {
         unpacked = true;
         return [];
@@ -285,6 +315,28 @@ describe('the export’s zip', () => {
       }),
     ).rejects.toBe(stop);
     expect(failed.done).toEqual(['write 2', 'close', 'remove']);
+  });
+
+  it('is gone when closing it fails at the end', async () => {
+    const done: string[] = [];
+    await expect(
+      exportToFile(
+        () => ({
+          write: () => done.push('write'),
+          close: () => {
+            done.push('close');
+            throw new Error('Disk full');
+          },
+          remove: () => done.push('remove'),
+        }),
+        new AbortController().signal,
+        async (out) => {
+          out(new Uint8Array(1));
+          return exported;
+        },
+      ),
+    ).rejects.toThrow('Disk full');
+    expect(done.at(-1)).toBe('remove');
   });
 
   it('is gone the moment the export is stopped, though a download it waits on hasn’t answered', async () => {

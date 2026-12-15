@@ -106,8 +106,9 @@ export async function exportToFile<S extends ExportSink>(
       sink.write(chunk);
     });
     signal.throwIfAborted();
-    ended = true;
+    // A close that fails leaves the file to `end`, which deletes it.
     sink.close();
+    ended = true;
     return { sink, summary };
   } catch (error) {
     end();
@@ -204,7 +205,16 @@ export type ImportStage =
 export type ImportState = { stage: ImportStage; error: string | null };
 
 /** A file the system's picker gave: its size, and its bytes once read. */
-export type Picked = { size: number; bytes: () => Promise<Uint8Array> };
+export type Picked = {
+  /** Its size as the picker says it: 0 where the provider doesn't know it. */
+  size: number;
+  bytes: () => Promise<Uint8Array>;
+  /** Done with it: a copy the picker made for the app (iOS's) is deleted. */
+  release: () => void;
+};
+
+/** A file read that turned out larger than the phone takes. */
+class ReadTooLarge extends Error {}
 
 /** What the import does, so it can be tried without a phone. */
 export type ImportOperations = {
@@ -295,22 +305,29 @@ export class ImportFlow {
       if (turn === this.#turn) this.#failed(error, { kind: 'choose' });
       return;
     }
-    if (turn !== this.#turn) return;
     if (!picked) {
-      this.#set({ kind: 'choose' });
-      return;
-    }
-    if (picked.size > MAX_IMPORT_BYTES) {
-      this.#set({ kind: 'choose' }, this.#words.transfer.tooLarge);
+      if (turn === this.#turn) this.#set({ kind: 'choose' });
       return;
     }
     const file = picked;
-    await this.#read(turn, async () => {
-      const bytes = await file.bytes();
-      // Gone meanwhile: nothing is unpacked.
-      if (turn !== this.#turn) throw new Error('Import closed');
-      return this.#operations.archiveFiles(bytes);
-    });
+    try {
+      if (turn !== this.#turn) return;
+      if (file.size > MAX_IMPORT_BYTES) {
+        this.#set({ kind: 'choose' }, this.#words.transfer.tooLarge);
+        return;
+      }
+      await this.#read(turn, async () => {
+        const bytes = await file.bytes();
+        // Gone meanwhile: nothing is unpacked.
+        if (turn !== this.#turn) throw new Error('Import closed');
+        // Its size as read, where the picker didn't know it.
+        if (bytes.length > MAX_IMPORT_BYTES) throw new ReadTooLarge();
+        return this.#operations.archiveFiles(bytes);
+      });
+    } finally {
+      // Read, refused or given up: the picker's copy of it goes.
+      file.release();
+    }
   }
 
   /** The app the person says the files came from, when they didn't say. */
@@ -341,7 +358,10 @@ export class ImportFlow {
       }
       this.#set({ kind: 'found', source });
     } catch (error) {
-      if (turn === this.#turn) this.#failed(error, { kind: 'choose' });
+      if (turn !== this.#turn) return;
+      if (error instanceof ReadTooLarge)
+        this.#set({ kind: 'choose' }, this.#words.transfer.tooLarge);
+      else this.#failed(error, { kind: 'choose' });
     }
   }
 

@@ -62,6 +62,9 @@ export function ExportScreen({ route, navigation, tools }: Props) {
     useCallback(
       () => () => {
         running.current?.abort();
+        // Ready for Export again on coming back, while the old one ends behind.
+        running.current = null;
+        setProgress(null);
         if (madeNow.current && !handed.current) {
           madeNow.current.written.remove();
           setMade(null);
@@ -145,8 +148,11 @@ export function ExportScreen({ route, navigation, tools }: Props) {
     } finally {
       // Stop what is left running: once one download fails the export, the others.
       controller.abort();
-      if (running.current === controller) running.current = null;
-      if (!gone.current) setProgress(null);
+      // Not a newer export's progress, started after this one was left.
+      if (running.current === controller) {
+        running.current = null;
+        if (!gone.current) setProgress(null);
+      }
     }
   };
 
