@@ -587,38 +587,75 @@ function inlineIn(doc: Node, from: number, to: number): boolean {
 }
 
 /**
- * Whether `after` is `before` with only some of it taken out: blocks
- * whole, or text, marks and all, from textblocks otherwise the same, each
- * compared only where they differ. One edit over two paragraphs, a letter
- * taken from each, as another's source editor makes with two cursors, is
- * still only taken out. Anything else, or anything it can't tell so, is
- * something put in (#1222).
+ * Whether `after` is `before` with only some of it taken out (#1222): the
+ * top-level blocks where they differ, each as `tokensOf` reads it, found
+ * in order in those of `before`. Blocks taken out whole, two joined, or
+ * text taken from several in one edit, as another's source editor makes
+ * with two cursors, are only taken out; a block or text put in, a block
+ * made another kind, a character changed or marked otherwise, or a link
+ * split in two, put something in. Text put in that's the same as some
+ * taken out round it, `Me` in place of `Mine`, reads as taken out: the
+ * same characters, in the same order, were there before.
  */
 function takenOnly(before: Node, after: Node, known: Numbering): boolean {
   if (before === after || before.eq(after)) return true;
-  if (!before.sameMarkup(after)) return false;
-  if (before.isTextblock) {
-    const [mine, now] = [
-      unitsIn(before, 0, before.content.size, known),
-      unitsIn(after, 0, after.content.size, known),
-    ];
-    // Each of `now` in order in `mine`.
-    let k = 0;
-    for (const unit of mine) if (unit === now[k]) k++;
-    return k === now.length;
-  }
   let [first, end, endAfter] = [0, before.childCount, after.childCount];
-  while (first < endAfter && first < end && before.child(first).eq(after.child(first))) first++;
-  while (end > first && endAfter > first && before.child(end - 1).eq(after.child(endAfter - 1))) {
+  while (first < endAfter && first < end && before.child(first) === after.child(first)) first++;
+  while (end > first && endAfter > first && before.child(end - 1) === after.child(endAfter - 1)) {
     end--;
     endAfter--;
   }
-  // Whole blocks taken out between, or as many each changed inside.
-  if (endAfter === first) return true;
-  if (end - first !== endAfter - first) return false;
-  for (let i = first; i < end; i++)
-    if (!takenOnly(before.child(i), after.child(i), known)) return false;
-  return true;
+  const mine = tokensOf(before.content.content.slice(first, end), known);
+  const now = tokensOf(after.content.content.slice(first, endAfter), known);
+  let k = 0;
+  for (const token of mine) if (token === now[k]) k++;
+  return k === now.length;
+}
+
+/**
+ * `nodes` and all they hold, in order, one number a token: where each
+ * block starts, by its kind (`kindOf`), and where it ends; each inline leaf
+ * and each character, a whole code point, with its marks, a link's without
+ * its `id` and the text it was `read` with, which taking text out changes;
+ * and where two links meet.
+ */
+function tokensOf(nodes: readonly Node[], known: Numbering): number[] {
+  const tokens: number[] = [];
+  const idOf = (key: string) => {
+    if (!known.keys.has(key)) known.keys.set(key, known.keys.size);
+    return known.keys.get(key) ?? 0;
+  };
+  const marksOf = (node: Node) =>
+    node.marks
+      .map((mark) =>
+        kindOf(known, mark.type, mark.attrs, mark.type.name === 'link' ? ['id', 'read'] : []),
+      )
+      .join(',');
+  const linkOf = (node: Node) => node.marks.find((mark) => mark.type.name === 'link');
+  const walk = (node: Node) => {
+    if (node.isText) {
+      const marks = idOf(`marks:${marksOf(node)}`);
+      for (const char of node.text ?? '')
+        tokens.push(marks * 0x110000 + (char.codePointAt(0) ?? 0));
+      return;
+    }
+    if (node.isLeaf) {
+      tokens.push(-1 - idOf(`leaf:${kindOf(known, node.type, node.attrs)}:${marksOf(node)}`));
+      return;
+    }
+    tokens.push(-1 - idOf(`open:${kindOf(known, node.type, node.attrs)}`));
+    let link: Mark | undefined;
+    node.forEach((child) => {
+      const next = linkOf(child);
+      if (link && next && link.attrs['id'] !== next.attrs['id'])
+        tokens.push(-1 - idOf('links meet'));
+      link = next;
+      walk(child);
+    });
+    tokens.push(-1 - idOf('close'));
+  };
+  for (const node of nodes) walk(node);
+  return tokens;
 }
 
 /** From `doc`'s first place in text to its last; with no text, all of it. */
@@ -717,11 +754,16 @@ type Branch = { next: Map<unknown, Branch>; id?: number };
 const numbering = (): Numbering => ({ keys: new Map(), kinds: { next: new Map() }, count: 0 });
 
 /**
- * The number of a node or mark of `type` with `attrs`, a link's `id` left
- * out (`bare`): an attribute's value is its own key, a string's hash kept
- * by the engine, or, if an object, its JSON.
+ * The number of a node or mark of `type` with `attrs`, those named in
+ * `bare` left out, as a link's `id`: an attribute's value is its own key,
+ * a string's hash kept by the engine, or, if an object, its JSON.
  */
-function kindOf(known: Numbering, type: object, attrs: Attrs, bare = false): number {
+function kindOf(
+  known: Numbering,
+  type: object,
+  attrs: Attrs,
+  bare: readonly string[] = [],
+): number {
   const step = (branch: Branch, key: unknown): Branch => {
     const next: Branch = branch.next.get(key) ?? { next: new Map() };
     branch.next.set(key, next);
@@ -729,7 +771,7 @@ function kindOf(known: Numbering, type: object, attrs: Attrs, bare = false): num
   };
   let branch = step(known.kinds, type);
   for (const [name, value] of Object.entries(attrs)) {
-    const kept = bare && name === 'id' ? null : value;
+    const kept = bare.includes(name) ? null : value;
     branch = step(branch, typeof kept === 'object' && kept !== null ? JSON.stringify(kept) : kept);
   }
   branch.id ??= known.count++;
@@ -747,7 +789,8 @@ function unitsIn(block: Node, from: number, to: number, known: Numbering): numbe
     if (!known.keys.has(key)) known.keys.set(key, known.keys.size);
     return known.keys.get(key) ?? 0;
   };
-  const markOf = (mark: Mark) => kindOf(known, mark.type, mark.attrs, mark.type.name === 'link');
+  const markOf = (mark: Mark) =>
+    kindOf(known, mark.type, mark.attrs, mark.type.name === 'link' ? ['id'] : []);
   const marksOf = (node: Node) => node.marks.map(markOf).join(',');
   block.forEach((child, offset) => {
     const end = offset + child.nodeSize;

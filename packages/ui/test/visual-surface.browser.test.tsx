@@ -2189,6 +2189,30 @@ describe('the visual surface', () => {
             expect(m.handle.read()).toMatch(/---\n\nTheirs\n$/);
           });
 
+          it('leaves a cursor at its start once another put in a character made of halves of two', async () => {
+            const { m, view } = await all('😀🤔\n');
+            await take(m, '🔔\n');
+            expect(view.state.selection).not.toBeInstanceOf(AllSelection);
+            await type('y');
+            expect(m.handle.read()).toBe('y🔔\n');
+          });
+
+          it('leaves a cursor at its start once another split a link of it in two (#1066)', async () => {
+            const m = await mount('[ABC](https://a.test/)\n');
+            m.dom.focus();
+            const view = viewOf(m.dom);
+            act(() =>
+              view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 2))),
+            );
+            await type('BCA');
+            expect(m.handle.read()).toBe('[ABCABC](https://a.test/)\n');
+            act(() => view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc))));
+            await take(m, '[ABC](https://a.test/)[ABC](https://a.test/)\n');
+            expect(view.state.selection).not.toBeInstanceOf(AllSelection);
+            await type('y');
+            expect(m.handle.read()).toContain('[ABC](https://a.test/)[ABC](https://a.test/)');
+          });
+
           it('leaves a cursor at its start once another put in another copy of its text', async () => {
             const { m, view } = await all('Mine\n');
             await take(m, 'Mine and Mine\n');
@@ -2198,13 +2222,16 @@ describe('the visual surface', () => {
           });
 
           it.each([
-            ['a paragraph', 'Mine\n'],
+            ['a paragraph', 'Mine\n\nMore\n', 'Mine\n'],
             // One edit over both, as two cursors in the source editor make it.
-            ['a letter from each paragraph', 'Min\n\nMor\n'],
+            ['a letter from each paragraph', 'Mine\n\nMore\n', 'Min\n\nMor\n'],
+            // Two joined, after a block left as it was.
+            ['all after a word', '---\n\nMine\n\nMore\n', '---\n\nMin\n'],
+            ['a letter from a link', '[ABC](https://a.test/)\n', '[AB](https://a.test/)\n'],
           ])(
             'still selects the whole page once another only took out %s',
-            async (_what, theirs) => {
-              const { m, view } = await all('Mine\n\nMore\n');
+            async (_what, body, theirs) => {
+              const { m, view } = await all(body);
               await take(m, theirs);
               expect(view.state.selection).toBeInstanceOf(AllSelection);
               await type('y');
