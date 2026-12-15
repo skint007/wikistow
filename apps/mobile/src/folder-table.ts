@@ -118,6 +118,24 @@ export const versionNow = (held: RowVersion, own: OwnWrite | undefined): RowVers
     ? { indexed: held.indexed, basedOn: own.revisionId, markdown: own.markdown }
     : held;
 
+/**
+ * What a cell's open sheet shows now: its value to change, while the page
+ * is still in the table and can be changed here; only why its last save
+ * failed, once it can't (as offline, or after access went), until that is
+ * dismissed; or nothing, so it closes. While the index isn't read (`listed`
+ * undefined), it stays as it is.
+ */
+export function sheetNow(
+  listed: boolean | undefined,
+  editable: boolean,
+  problem: boolean,
+): 'edit' | 'problem' | 'closed' | 'as-is' {
+  if (listed === undefined) return 'as-is';
+  if (!listed) return 'closed';
+  if (editable) return 'edit';
+  return problem ? 'problem' : 'closed';
+}
+
 /** What a cell's sheet does with a value, as the web's table cell does. */
 export type CellEditor =
   | { kind: 'boolean'; property: Property }

@@ -14,8 +14,8 @@ import type {
   PropertyValue,
   searchOperations,
 } from '@wikistow/client';
-import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import type { FolderId, PageId, RevisionId, SpaceId } from '@wikistow/contracts';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -33,6 +33,7 @@ import {
   choiceKey,
   FolderChoices,
   itemText,
+  sheetNow,
   tableRows,
   versionNow,
   type RowVersion,
@@ -63,6 +64,11 @@ export type FolderView = {
   setChoice: (change: (current: FolderChoice) => FolderChoice) => void;
   /** A folded key's tag on this phone, as hidden columns are kept. */
   tag: (folded: string) => string;
+  /**
+   * The table's cell saves, kept for as long as the folder's screen: saves
+   * still running, and why one failed, outlast a switch to the list and back.
+   */
+  saves: CellSaves;
 };
 
 /**
@@ -77,6 +83,26 @@ export function useFolderView(
 ): FolderView | null {
   const { ctx, library } = tools;
   const lib = library.folderTable;
+  const queries = useQueryClient();
+  const [saves] = useState(
+    () =>
+      new lib.CellSaves({
+        save: ({ pageId, ...input }) =>
+          lib.setDraftProperty(tools.ctx, {
+            page: { spaceId, pageId },
+            ...input,
+            read: library.readWikilinksHere,
+          }),
+        // The page and the index read the draft written, or as it is now.
+        saved: () => changed(queries, spaceId),
+        failed: () => changed(queries, spaceId),
+        problemOf: (error) =>
+          error instanceof ApiError && error.code === 'stale-head'
+            ? { kind: 'conflict' }
+            : { kind: 'failed', message: error instanceof Error ? error.message : String(error) },
+        earlierFailed: () => tools.words.folderTable.earlierFailed,
+      }),
+  );
   const key = useMemo(
     () => (folderId === null ? null : choiceKey(ctx, spaceId, folderId, lib)),
     [ctx, spaceId, folderId, lib],
@@ -103,6 +129,7 @@ export function useFolderView(
     choice,
     setChoice: (change) => store.set(key, change(store.get(key) ?? NONE)),
     tag,
+    saves,
   };
 }
 
@@ -133,8 +160,18 @@ export function LayoutSwitch({ tools, view }: { tools: PagesTools; view: FolderV
   );
 }
 
-/** The cell whose sheet is open, with the version it opened on, once read. */
-type Editing = { pageId: PageId; title: string; column: Column; held: RowVersion | null };
+/**
+ * The cell whose sheet is open: the version the index showed it when
+ * tapped, and the version it opened on, this view's own write or, until
+ * read, none. The sheet keeps them, whatever the index shows meanwhile.
+ */
+type Editing = {
+  pageId: PageId;
+  title: string;
+  column: Column;
+  shownAt: RevisionId;
+  held: RowVersion | null;
+};
 
 /**
  * The pages directly in the folder as a table, from the session's index
@@ -165,7 +202,6 @@ export function FolderTable({
   const { library, words: all } = tools;
   const lib = library.folderTable;
   const words = all.folderTable;
-  const queries = useQueryClient();
   const { indexing, keptRuns } = usePhoneIndex(tools.index);
   const withdrawals = useSyncExternalStore(onWithdrawn, withdrawnCount);
   const queue = useQuery(queueQuery(tools));
@@ -183,25 +219,7 @@ export function FolderTable({
     [entries, view.choice.hidden, view.tag, lib],
   );
   const shownColumns = useMemo(() => columns.filter((column) => !column.hidden), [columns]);
-  const [saves] = useState(
-    () =>
-      new lib.CellSaves({
-        save: ({ pageId, ...input }) =>
-          lib.setDraftProperty(tools.ctx, {
-            page: { spaceId, pageId },
-            ...input,
-            read: library.readWikilinksHere,
-          }),
-        // The page and the index read the draft written, or as it is now.
-        saved: () => changed(queries, spaceId),
-        failed: () => changed(queries, spaceId),
-        problemOf: (error) =>
-          error instanceof ApiError && error.code === 'stale-head'
-            ? { kind: 'conflict' }
-            : { kind: 'failed', message: error instanceof Error ? error.message : String(error) },
-        earlierFailed: () => tools.words.folderTable.earlierFailed,
-      }),
-  );
+  const { saves } = view;
   const state = useSyncExternalStore(saves.subscribe, () => saves.state);
   const rows = useMemo(
     () => (entries ? tableRows(entries, order, shownColumns, state, lib) : []),
@@ -216,6 +234,8 @@ export function FolderTable({
   const editable = (entry: IndexedEntry) =>
     canEdit &&
     online &&
+    // What waits here known: a queue that can't be read changes nothing.
+    queue.data !== undefined &&
     (tree.pages.find((page) => page.id === entry.pageId)?.draftHead ?? null) !== null &&
     waitingFor(queue.data ?? [], entry.pageId) === 'none';
   const open = (row: TableRow, column: Column) => {
@@ -226,6 +246,7 @@ export function FolderTable({
       pageId: entry.pageId,
       title: titleOf(entry, all.pages.untitled),
       column,
+      shownAt: entry.revisionId,
       held:
         version.markdown === null
           ? null
@@ -236,6 +257,22 @@ export function FolderTable({
             },
     });
   };
+
+  // A sheet goes once its page leaves the table, as when it is taken away,
+  // and once its value can't be changed here, unless it says why a save
+  // failed, which it shows until dismissed.
+  const editingEntry =
+    editing && entries ? entries.find((each) => each.pageId === editing.pageId) : undefined;
+  const shut =
+    editing !== null &&
+    sheetNow(
+      entries === null ? undefined : editingEntry !== undefined,
+      editingEntry !== undefined && editable(editingEntry),
+      saves.problem(editing.pageId, editing.column.key) !== undefined,
+    ) === 'closed';
+  useEffect(() => {
+    if (shut) setEditing(null);
+  }, [shut]);
 
   if (indexing?.state === 'failed') {
     return (
@@ -314,7 +351,7 @@ export function FolderTable({
           tools={tools}
           spaceId={spaceId}
           editing={editing}
-          entry={editRow.entry}
+          editable={editable(editRow.entry)}
           saves={saves}
           close={() => setEditing(null)}
           openDraft={() => {
@@ -502,7 +539,7 @@ function CellSheet({
   tools,
   spaceId,
   editing,
-  entry,
+  editable,
   saves,
   close,
   openDraft,
@@ -510,7 +547,11 @@ function CellSheet({
   tools: PagesTools;
   spaceId: SpaceId;
   editing: Editing;
-  entry: IndexedEntry;
+  /**
+   * Whether its value can be changed here now. Once it can't, as offline,
+   * the sheet only says why the last save failed, until dismissed.
+   */
+  editable: boolean;
   saves: CellSaves;
   close: () => void;
   openDraft: () => void;
@@ -520,24 +561,21 @@ function CellSheet({
   const words = all.folderTable;
   const state = useSyncExternalStore(saves.subscribe, () => saves.state);
   const { pageId, column } = editing;
-  // The draft the cell showed, read once, unless this view's own write was it.
+  // The draft the cell showed when tapped, read once, unless this view's own
+  // write was it: kept, whatever the index shows meanwhile.
+  const { shownAt } = editing;
   const read = useQuery({
-    queryKey: ['folder-cell', spaceId, pageId, entry.revisionId],
-    enabled: editing.held === null,
+    queryKey: ['folder-cell', spaceId, pageId, shownAt],
+    enabled: editing.held === null && editable,
     gcTime: 0,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
     queryFn: async (): Promise<RowVersion> => {
-      const opened = await library.openRevisionOf(
-        tools.ctx,
-        { spaceId, pageId },
-        'draft',
-        entry.revisionId,
-      );
+      const opened = await library.openRevisionOf(tools.ctx, { spaceId, pageId }, 'draft', shownAt);
       if (opened.opened.kind !== 'current') throw new Error(all.pages.newerFormat);
       return {
-        indexed: entry.revisionId,
-        basedOn: entry.revisionId,
+        indexed: shownAt,
+        basedOn: shownAt,
         markdown: opened.opened.payload.markdown,
       };
     },
@@ -554,7 +592,7 @@ function CellSheet({
   // Saved as the web's cell saves it: against the version read, under the
   // key as the page writes it, after any edit of the page still saving.
   const set = (value: PropertyValue) => {
-    if (!version || markdown === null) return;
+    if (!editable || !version || markdown === null) return;
     const now = lib.readProperties(lib.splitFrontmatter(markdown).frontmatter);
     saves.edit({
       pageId,
@@ -587,7 +625,7 @@ function CellSheet({
           </View>
         </View>
       )}
-      {read.isError ? (
+      {!editable ? null : read.isError ? (
         <Problem>{read.error instanceof Error ? read.error.message : all.pages.failed}</Problem>
       ) : editor === null ? (
         <ActivityIndicator color={colors.primary} />
@@ -615,8 +653,7 @@ function CellSheet({
         />
       ) : (
         <TextField
-          // Afresh for each value read, so a save that landed shows.
-          key={`${version?.basedOn} ${editor.text}`}
+          // Mounted once for the sheet: what's typed stays, whatever lands meanwhile.
           tools={tools}
           label={label}
           text={editor.text}
@@ -812,6 +849,7 @@ const styles = StyleSheet.create({
   },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small },
   pill: {
+    maxWidth: '100%',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
@@ -821,6 +859,7 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     backgroundColor: colors.background,
   },
-  pillText: { fontSize: 14, color: colors.foreground },
+  // Shrinks and wraps, so a long item keeps its remove button in reach.
+  pillText: { flexShrink: 1, fontSize: 14, color: colors.foreground },
   pillRemove: { fontSize: 18, color: colors.muted },
 });

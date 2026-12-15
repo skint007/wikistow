@@ -16,6 +16,7 @@ import {
   cellText,
   FolderChoices,
   MOST_KEPT,
+  sheetNow,
   tableRows,
   versionNow,
 } from '../src/folder-table.ts';
@@ -101,6 +102,18 @@ describe('a folder’s table on the phone', () => {
 describe('a table cell’s sheet', () => {
   const page =
     '---\nstatus: tried\nvegan: true\ntags: [soup, quick]\nnotes: |\n  two\n  lines\n---\nBody\n';
+
+  it('closes once its page leaves the table, or can’t be changed here and has nothing to say', () => {
+    expect(sheetNow(true, true, false)).toBe('edit');
+    expect(sheetNow(true, true, true)).toBe('edit');
+    // Offline, or access gone: only why the last save failed, until dismissed.
+    expect(sheetNow(true, false, true)).toBe('problem');
+    expect(sheetNow(true, false, false)).toBe('closed');
+    // Taken away, or moved out of the folder.
+    expect(sheetNow(false, true, true)).toBe('closed');
+    // The index not read yet: as it is.
+    expect(sheetNow(undefined, false, false)).toBe('as-is');
+  });
 
   it('changes text, a checkbox or a list, as the web’s cell does', () => {
     expect(cellEditor(page, 'Status', WORDS, lib)).toMatchObject({ kind: 'text', text: 'tried' });
