@@ -38,6 +38,25 @@ describe('what the Search tab finds', () => {
     expect(matched.map((run) => run.text.toLowerCase())).toContain('peas');
   });
 
+  it('opens a draft match on the draft, one a discard left as the publication too', () => {
+    const draft = page('d', 'Plan', 'Peas in the draft.', ['Home']);
+    const restored = page('r', 'Notes', 'Peas again.', ['Home']);
+    const index = indexOf(
+      { ...draft, doc: { ...draft.doc, draft: true } },
+      { ...restored, doc: { ...restored.doc, draft: true, restored: true } as never },
+    );
+    const hits = new Map(found(index, 'peas', WORDS).map((hit) => [hit.pageId, hit]));
+    // The badge is the server's word on a restore, for display only; the version opened isn't.
+    expect([hits.get('d' as PageId)?.draft, hits.get('d' as PageId)?.inDraft]).toEqual([
+      true,
+      true,
+    ]);
+    expect([hits.get('r' as PageId)?.draft, hits.get('r' as PageId)?.inDraft]).toEqual([
+      false,
+      true,
+    ]);
+  });
+
   it('names an untitled page and an unreadable folder in the person’s words', () => {
     const index = indexOf(page('c', '', 'Seed list', ['Home', null]));
     const [hit] = found(index, 'seed', WORDS);

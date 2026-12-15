@@ -20,6 +20,12 @@ export type Found = {
   /** A draft readers don't see, or a copy unpublished where it is. */
   draft: boolean;
   unpublished: boolean;
+  /**
+   * Found in the page's draft, which the result opens, as the web's search
+   * does: a draft a discard left as the publication too, which `draft`
+   * doesn't mark, as the server's word on that is for display only.
+   */
+  inDraft: boolean;
 };
 
 /** The words a result needs where a name is missing. */
@@ -69,6 +75,7 @@ export function found(
       snippet: () => safe(hit.snippet()),
       draft: doc.draft && !doc.restored,
       unpublished: doc.unpublished,
+      inDraft: doc.draft,
     };
   });
 }

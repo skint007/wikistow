@@ -1,5 +1,5 @@
 import type { View } from '@wikistow/client';
-import { Alert, Pressable, StyleSheet, Text, View as Box } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View as Box } from 'react-native';
 import type { PageNotes } from '../page-notes';
 import { colors, space } from '../theme';
 
@@ -22,7 +22,8 @@ export function PageNotices({
   const { pills, agent, moved, changedHere } = notes;
   if (pills.length === 0 && !agent && !moved && !changedHere) return null;
   return (
-    <Box style={styles.notes}>
+    // However large the text: the page and its bar stay in reach below.
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.notes}>
       {(pills.length > 0 || agent) && (
         <Box style={styles.pills} testID="page-pills">
           {pills.map((pill) => {
@@ -85,11 +86,12 @@ export function PageNotices({
           {changedHere}
         </Text>
       )}
-    </Box>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
+  scroll: { flexGrow: 0, maxHeight: '40%' },
   notes: { paddingHorizontal: space.medium, paddingTop: space.small, gap: space.small },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   pill: {
