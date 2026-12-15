@@ -376,6 +376,8 @@ function MakeForm({
                   accessibilityState={{ checked: picked, disabled: busy }}
                   disabled={busy}
                   onPress={() => {
+                    // Chosen by the person: nothing is chosen for them after.
+                    defaulted.current = true;
                     choose(each);
                     setPlaceNote(null);
                   }}
