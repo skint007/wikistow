@@ -8,25 +8,38 @@
 // From the app (`injectJavaScript`):
 //   wikistowParts({ id: html })   put each part, HTML the app made, in its place
 //   wikistowCopied(n, said)       a code block's Copy says it copied, a moment
-//   wikistowScroll(id)            go to the heading or anchor `id`
-//   wikistowPlace(place | null)   put the person back where they were, and
-//                                 from then on say where they are
+//   wikistowScroll(id, asked)     go to the heading or anchor `id`
+//   wikistowPlace(place, asked)   put the person back where they were, or
+//                                 nowhere for null, and from then on say
+//                                 where they are
 //   wikistowFind(text | null)     find `text`, or stop finding
 //   wikistowFindStep(1 | -1)      the next match, or the one before
 // To the app (`ReactNativeWebView`): { type: 'ready', doc } once loaded;
 // { type: 'found', count, current } as Find finds; and once placed,
-// { type: 'place', doc, place } as the person reads (`reader-place.ts`).
-// `doc` is this document's own, so what an earlier one said is told apart.
+// { type: 'place', doc, place, asked } as the person reads
+// (`reader-place.ts`). `doc` is this document's own, so what an earlier one
+// said is told apart; `asked` the app's count of the times it sent the
+// person somewhere, as last given, so what was said before is too.
 import type { FindSession } from '@/page/find/findable';
 import { pageText } from '@/page/find/page-text';
-import { goneTo, isPlace, placeAt, placeTop, type Marked, type Place } from './reader-place';
+import {
+  goneTo,
+  isPlace,
+  pathTop,
+  placeAt,
+  placeTop,
+  type Block,
+  type Marked,
+  type Place,
+  type Step,
+} from './reader-place';
 
 type Reader = {
   ReactNativeWebView?: { postMessage(text: string): void };
   wikistowParts?: (parts: Record<string, string>) => void;
   wikistowCopied?: (at: number, said: string) => void;
-  wikistowScroll?: (id: string) => void;
-  wikistowPlace?: (place: unknown) => void;
+  wikistowScroll?: (id: string, asked?: number) => void;
+  wikistowPlace?: (place: unknown, asked?: number) => void;
   wikistowFind?: (text: string | null) => void;
   wikistowFindStep?: (by: 1 | -1) => void;
 };
@@ -49,44 +62,101 @@ const named = (id: string) =>
 // itself as what's above it changes: the browser's own way (scroll
 // anchoring) is off, as Safari's has none, and it would take a place the
 // page can't reach yet, a heading near the end of a page still filling
-// in, for the person's.
+// in, for the person's. `asked` is the app's count of the times it sent
+// the person somewhere, which each word of where they are carries, so the
+// app knows one said before it sent them on.
 let place: Place | null = null;
 let placed = false;
+let asked = 0;
 let putAt: number | null = null;
 let moved: number | null = null;
 let telling: ReturnType<typeof setTimeout> | undefined;
 document.documentElement.style.setProperty('overflow-anchor', 'none');
 
+/** The read the page was drawn from (`ReadPage.mark`): a block's path holds only in a page drawn from it. */
+const read = () => document.body.dataset['read'] ?? '';
+
+/** Where `element` is, from the top of the page. */
+const topOf = (element: Element) => element.getBoundingClientRect().top + window.scrollY;
+
 /** Each element with an ID, in the page's order, where it is from the top of the page. */
 const marked = (): Marked[] =>
   Array.from(document.body.querySelectorAll('[id]'), (each) => ({
     id: each.id,
-    top: each.getBoundingClientRect().top + window.scrollY,
+    top: topOf(each),
     heading: /^H[1-6]$/.test(each.tagName),
   }));
+
+/** The element being read at `y`, by its path from the body: each child holding `y`, as deep as one does. */
+const blockAt = (y: number): Block | null => {
+  const path: Step[] = [];
+  let at: Element = document.body;
+  for (let depth = 0; depth < 24; depth += 1) {
+    let found: Element | null = null;
+    let index = 0;
+    for (const child of Array.from(at.children)) {
+      const box = child.getBoundingClientRect();
+      const top = box.top + window.scrollY;
+      if (box.height > 0 && top <= y + 0.5 && y < top + box.height) {
+        found = child;
+        break;
+      }
+      index += 1;
+    }
+    if (!found) break;
+    path.push({ index, offset: y - topOf(found) });
+    at = found;
+  }
+  return path.length > 0 ? { read: read(), path } : null;
+};
+
+/** The element at the first `depth` steps of `path`, if the page has it. */
+const alongPath = (path: readonly Step[], depth: number): Element | null => {
+  let at: Element | null = document.body;
+  for (const step of path.slice(0, depth)) at = at?.children[step.index] ?? null;
+  return at;
+};
+
+/** `element` shown, though a section the page closed again holds it. */
+const opened = (element: Element) => {
+  for (let at = element.closest('details:not([open])'); at; at = at.closest('details:not([open])'))
+    (at as HTMLDetailsElement).open = true;
+  return element;
+};
 
 /** The window where `place` says, if the page has it. */
 const put = () => {
   if (!place) return;
-  const top = placeTop(place, (id) => {
-    const found = named(id);
-    return found ? found.getBoundingClientRect().top + window.scrollY : null;
+  const top = placeTop(place, {
+    id: (id) => {
+      const found = named(id);
+      return found ? topOf(opened(found)) : null;
+    },
+    block: ({ read: from, path }) =>
+      from === read()
+        ? pathTop(path, (depth) => {
+            const found = alongPath(path, depth);
+            return found ? topOf(opened(found)) : null;
+          })
+        : null,
   });
   if (top === null) return;
   window.scrollTo({ top, behavior: 'instant' });
   putAt = window.scrollY;
 };
 
-/** Where the person is, worked out from the window, and told the app a moment later. */
+/** Where the person is, worked out from the window, and told the app at most every 150 ms. */
 const measure = () => {
   if (moved !== null) cancelAnimationFrame(moved);
   moved = null;
-  place = placeAt(window.scrollY, marked());
-  clearTimeout(telling);
-  telling = setTimeout(tell, 200);
+  const y = window.scrollY;
+  place = placeAt(y, marked(), blockAt(y));
+  telling ??= setTimeout(tell, 150);
 };
 const tell = () => {
-  if (placed) post({ type: 'place', doc, place });
+  clearTimeout(telling);
+  telling = undefined;
+  if (placed) post({ type: 'place', doc, place, asked });
 };
 
 window.addEventListener(
@@ -119,8 +189,9 @@ reader.wikistowParts = (parts) => {
   }
 };
 
-reader.wikistowPlace = (given) => {
+reader.wikistowPlace = (given, count) => {
   place = isPlace(given) ? given : null;
+  if (Number.isInteger(count)) asked = count as number;
   placed = true;
   put();
 };
@@ -141,14 +212,20 @@ reader.wikistowCopied = (at, said) => {
   );
 };
 
-/** Go to the element `id` names, a heading or an anchor, at the top of the window, and keep it there. */
-const scrollTo = (id: string) => {
+/**
+ * Go to the element `id` names, a heading or an anchor, at the top of the
+ * window, and keep it there; with where it landed, for a page drawn again
+ * without it, as after a newer version renamed it. `count` is the app's
+ * count, where the app sent the person there.
+ */
+const scrollTo = (id: string, count?: number) => {
+  if (Number.isInteger(count)) asked = count as number;
   const found = named(id);
   if (!found) return;
   if (moved !== null) measure();
   place = goneTo(place, found.id, /^H[1-6]$/.test(found.tagName));
   put();
-  clearTimeout(telling);
+  place = { ...place, top: window.scrollY };
   tell();
 };
 reader.wikistowScroll = scrollTo;

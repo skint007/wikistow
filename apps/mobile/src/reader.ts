@@ -1053,7 +1053,7 @@ export function pageDocument(
     partHtml,
     codes,
     headings,
-    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; frame-src 'none'"><style>${STYLE}</style></head><body>${heading}${properties}<article>${html}</article><div id="${linkedFrom.id}" class="part"></div>${files}</body></html>`,
+    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; frame-src 'none'"><style>${STYLE}</style></head><body data-read="${read.mark}">${heading}${properties}<article>${html}</article><div id="${linkedFrom.id}" class="part"></div>${files}</body></html>`,
     outside,
   };
 }

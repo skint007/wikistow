@@ -248,7 +248,7 @@ export function usePartsIn(
   heard: {
     ready?: (doc: string) => void;
     found?: (found: { count: number; current: number | null }) => void;
-    place?: (doc: string, place: unknown) => void;
+    place?: (doc: string, place: unknown, asked: number) => void;
   } = {},
 ): { onMessage: (event: WebViewMessageEvent) => void } {
   const told = useRef(heard);
@@ -288,6 +288,7 @@ export function usePartsIn(
         current?: unknown;
         doc?: unknown;
         place?: unknown;
+        asked?: unknown;
       } | null;
       if (said?.type === 'found' && typeof said.count === 'number') {
         const current = typeof said.current === 'number' ? said.current : null;
@@ -296,7 +297,7 @@ export function usePartsIn(
       }
       const doc = typeof said?.doc === 'string' ? said.doc : '';
       if (said?.type === 'place') {
-        told.current.place?.(doc, said.place);
+        told.current.place?.(doc, said.place, typeof said.asked === 'number' ? said.asked : -1);
         return;
       }
       if (said?.type !== 'ready') return;

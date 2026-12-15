@@ -14,6 +14,7 @@ import type { WebView } from 'react-native-webview';
  * and how far below their tops the window is; `top` the window's offset.
  */
 type Place = {
+  block?: unknown;
   near?: { id: string; offset: number } | null;
   heading?: { id: string; offset: number } | null;
   top?: number;
@@ -40,12 +41,16 @@ export function useReaderPlace(
   heading: string | null,
 ): {
   ready: (doc: string) => void;
-  heard: (doc: string, place: unknown) => void;
+  heard: (doc: string, place: unknown, asked: number) => void;
   go: (id: string) => void;
 } {
   const place = useRef<Place | null>(heading ? goneTo(null, heading) : null);
   // The document whose script last said it was there: only its word counts.
   const shown = useRef<string | null>(null);
+  // How many times the app sent the person somewhere: what the page said
+  // before the last, as a report on its way as a heading was chosen, is
+  // older than where they went.
+  const sent = useRef(0);
   const asked = useRef({ pageId, heading });
   const inject = useCallback(
     (script: string) => view.current?.injectJavaScript(`${script}; true;`),
@@ -59,26 +64,34 @@ export function useReaderPlace(
     if (before.pageId === pageId && before.heading === heading) return;
     asked.current = { pageId, heading };
     place.current = heading ? goneTo(null, heading) : null;
+    sent.current += 1;
     if (before.pageId !== pageId) shown.current = null;
     else if (heading)
-      inject(`window.wikistowScroll && window.wikistowScroll(${JSON.stringify(heading)})`);
+      inject(
+        `window.wikistowScroll && window.wikistowScroll(${JSON.stringify(heading)}, ${sent.current})`,
+      );
   }, [pageId, heading, inject]);
   const ready = useCallback(
     (doc: string) => {
       shown.current = doc;
-      inject(`window.wikistowPlace && window.wikistowPlace(${JSON.stringify(place.current)})`);
+      inject(
+        `window.wikistowPlace && window.wikistowPlace(${JSON.stringify(place.current)}, ${sent.current})`,
+      );
     },
     [inject],
   );
-  const heard = useCallback((doc: string, said: unknown) => {
-    if (doc === '' || doc !== shown.current) return;
+  const heard = useCallback((doc: string, said: unknown, count: number) => {
+    if (doc === '' || doc !== shown.current || count !== sent.current) return;
     if (typeof said === 'object' && said !== null) place.current = said as Place;
   }, []);
   const go = useCallback(
     (id: string) => {
       // Kept here too, so a document drawn before its script says so starts there.
       place.current = goneTo(place.current, id);
-      inject(`window.wikistowScroll && window.wikistowScroll(${JSON.stringify(id)})`);
+      sent.current += 1;
+      inject(
+        `window.wikistowScroll && window.wikistowScroll(${JSON.stringify(id)}, ${sent.current})`,
+      );
     },
     [inject],
   );

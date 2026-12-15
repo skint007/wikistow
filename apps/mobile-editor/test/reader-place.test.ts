@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { goneTo, isPlace, placeAt, placeTop, type Marked } from '../src/reader-place';
+import {
+  goneTo,
+  isPlace,
+  pathTop,
+  placeAt,
+  placeTop,
+  type Block,
+  type Marked,
+} from '../src/reader-place';
 
 // A page: its title, a heading, a part (a query table, say) and another heading.
 const page: Marked[] = [
@@ -9,15 +17,21 @@ const page: Marked[] = [
   { id: 'heading-dates', top: 1200, heading: true },
 ];
 
-/** `marked`, as `find` takes it: the top of the element with an ID. */
-const finder = (marked: readonly Marked[]) => (id: string) =>
-  marked.find((each) => each.id === id)?.top ?? null;
+/** `marked`, as `placeTop` finds it: the top of the element with an ID, and no block. */
+const finder = (
+  marked: readonly Marked[],
+  block: (block: Block) => number | null = () => null,
+) => ({
+  id: (id: string) => marked.find((each) => each.id === id)?.top ?? null,
+  block,
+});
 
 describe('placeAt', () => {
   it('names the element nearest above the window, and the heading above it', () => {
     expect(placeAt(700, page)).toEqual({
       near: { id: 'wl1-part-0', offset: 100 },
       heading: { id: 'heading-plan', offset: 300 },
+      block: null,
       top: 700,
     });
   });
@@ -30,6 +44,7 @@ describe('placeAt', () => {
     expect(placeAt(10, [{ id: 'a', top: 50, heading: true }])).toEqual({
       near: null,
       heading: null,
+      block: null,
       top: 10,
     });
   });
@@ -59,6 +74,37 @@ describe('placeTop', () => {
   });
 });
 
+describe('the block being read', () => {
+  // The paragraph after a query table, read 40 px into it.
+  const block: Block = {
+    read: 'wl1',
+    path: [
+      { index: 3, offset: 1240 },
+      { index: 2, offset: 40 },
+    ],
+  };
+
+  it('keeps the paragraph being read, not the part above it, as the part fills in', () => {
+    const place = placeAt(1240, page, block);
+    // The table filled in: the paragraph is now at 2000, the part's top where it was.
+    const top = placeTop(
+      place,
+      finder(page, ({ path }) => pathTop(path, (depth) => [0, 1960][depth - 1] ?? null)),
+    );
+    expect(top).toBe(2000);
+  });
+
+  it('goes as deep as the path still goes', () => {
+    expect(pathTop(block.path, (depth) => (depth === 1 ? 0 : null))).toBe(1240);
+    expect(pathTop(block.path, () => null)).toBeNull();
+  });
+
+  it('falls back to the elements with IDs in a page drawn from another read', () => {
+    const place = placeAt(1240, page, block);
+    expect(placeTop(place, finder(page))).toBe(1240);
+  });
+});
+
 describe('goneTo', () => {
   it('goes to a heading, keeping where the page was behind it', () => {
     const was = placeAt(700, page);
@@ -82,5 +128,11 @@ describe('isPlace', () => {
     expect(isPlace({ near: { id: 3, offset: 0 } })).toBe(false);
     expect(isPlace({ near: { id: 'a', offset: Number.NaN } })).toBe(false);
     expect(isPlace({ near: null, top: 'far' })).toBe(false);
+    expect(isPlace({ near: null, block: { read: 'wl1', path: [{ index: 0, offset: 2 }] } })).toBe(
+      true,
+    );
+    expect(isPlace({ near: null, block: { read: 'wl1', path: [{ index: -1, offset: 2 }] } })).toBe(
+      false,
+    );
   });
 });
