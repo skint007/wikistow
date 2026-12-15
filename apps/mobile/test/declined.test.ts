@@ -2,12 +2,19 @@ import { describe, expect, it } from 'vite-plus/test';
 import { declineLanded, OwedDeclines } from '../src/declined.ts';
 import type { SecretText } from '../src/session.ts';
 
-/** A store in memory, which can be told to fail its writes. */
+/** A store in memory, which can be told to fail its writes, or its next read. */
 function store() {
   let text: string | null = null;
   let failing = false;
+  let unreadable = false;
   const secret: SecretText = {
-    read: async () => text,
+    read: async () => {
+      if (unreadable) {
+        unreadable = false;
+        throw new Error('Keystore busy');
+      }
+      return text;
+    },
     write: async (next) => {
       if (failing) throw new Error('Storage full');
       text = next;
@@ -23,6 +30,9 @@ function store() {
     },
     set: (next: string) => {
       text = next;
+    },
+    failNextRead: () => {
+      unreadable = true;
     },
   };
 }
@@ -99,6 +109,20 @@ describe('the warnings a decline owes', () => {
     kept.fail(false);
     await owed.note(ME, { id: 'alice', keyHash: 'k2' });
     expect(await owed.owed(ME)).toEqual([{ id: 'alice', keyHash: 'k2' }]);
+  });
+
+  it('never writes over warnings it couldn’t read', async () => {
+    const kept = store();
+    const owed = new OwedDeclines(kept.secret);
+    await owed.note(ME, { id: 'alice', keyHash: 'k2' });
+    await owed.note(ME, { id: 'bob', keyHash: 'b5' });
+    kept.failNextRead();
+    await expect(owed.seen(ME, { keyHash: 'k2' })).rejects.toThrow('Keystore busy');
+    // Bob's is still owed, after a restart too.
+    expect(await new OwedDeclines(kept.secret).owed(ME)).toEqual([
+      { id: 'alice', keyHash: 'k2' },
+      { id: 'bob', keyHash: 'b5' },
+    ]);
   });
 
   it('counts as landed only where the record removed the key declined', () => {

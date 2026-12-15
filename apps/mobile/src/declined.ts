@@ -48,8 +48,13 @@ export class OwedDeclines {
     this.#store = store;
   }
 
+  /**
+   * What's kept. A store that can't be read throws, so a change never
+   * writes over warnings it couldn't see; only none kept, or what doesn't
+   * parse, is an empty list.
+   */
   async #read(): Promise<Kept> {
-    const text = await this.#store.read().catch(() => null);
+    const text = await this.#store.read();
     if (!text) return [];
     try {
       const parsed = Kept.safeParse(JSON.parse(text));
@@ -76,7 +81,7 @@ export class OwedDeclines {
     return run;
   }
 
-  /** The account's declines owed, oldest first; none seen while the app runs. */
+  /** The account's declines owed, oldest first; none seen while the app runs. Throws if the store can't be read. */
   async owed(account: DeclineAccount): Promise<OwedDecline[]> {
     await this.#writes;
     return (await this.#read())
