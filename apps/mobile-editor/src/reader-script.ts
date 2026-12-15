@@ -56,7 +56,12 @@ reader.wikistowTasks = (given) => {
   const hint = typeof given.hint === 'string' ? given.hint : null;
   for (const box of boxes()) {
     const checked = given.boxes?.[box.getAttribute('data-task') ?? ''];
-    if (typeof checked === 'boolean') box.checked = checked;
+    // Only a task the page's text has there: not a box the page's own HTML holds.
+    if (typeof checked !== 'boolean') {
+      box.disabled = true;
+      continue;
+    }
+    box.checked = checked;
     // Tappable either way: one that can't be ticked says why when tapped.
     box.disabled = false;
     box.setAttribute('aria-disabled', String(!ticking.allowed));

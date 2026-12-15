@@ -41,13 +41,16 @@ export function tapped(
   tap: Tapped,
   tasks: ShownTasks,
   rights: ReadingRights,
-  lib: Pick<ReadingLibrary, 'taskAt' | 'madeIn'>,
+  lib: Pick<ReadingLibrary, 'taskAt' | 'taskIndex' | 'madeIn'>,
 ):
   | { kind: 'change'; change: ReadingChange }
   | { kind: 'refused'; hint: string | null }
   | { kind: 'none' } {
   if (tap.read !== tasks.mark || !Number.isInteger(tap.offset)) return { kind: 'none' };
-  // Never the box's word alone: only a task the text shown has there.
+  // Never the box's word alone: only a task the text read has there, as
+  // its items parse it (not a task-shaped line in code a box of the page's
+  // own HTML names), as the text shown has it now.
+  if (!lib.taskIndex(tasks.read).has(tap.offset)) return { kind: 'none' };
   const task = lib.taskAt(tasks.shown, tap.offset);
   if (!task) return { kind: 'none' };
   if (!rights.allowed) return { kind: 'refused', hint: rights.hint };
@@ -76,6 +79,62 @@ export function boxesOf(
     boxes[String(item.offset)] = shown[item.mark] !== ' ';
   }
   return boxes;
+}
+
+/**
+ * The texts each page showed on this phone as its own ticks were made in
+ * it, the last few: a version of the page that is one of them came from
+ * those ticks, and keeps the page as drawn (`onlyBoxesDiffer`); one that
+ * differs only in its boxes otherwise, as two same-named sections someone
+ * swapped, is drawn afresh. Page text, in memory only, and gone with the
+ * session (`forgetReading`).
+ */
+const shownTexts = new Map<string, string[]>();
+const SHOWN_KEPT = 8;
+
+/** `text` shown on the page `pageId` as this phone's ticks were made in it. */
+export function shownByTicks(pageId: string, text: string): void {
+  const texts = (shownTexts.get(pageId) ?? []).filter((each) => each !== text);
+  texts.push(text);
+  shownTexts.set(pageId, texts.slice(-SHOWN_KEPT));
+}
+
+/** Whether the page `pageId` showed `text` as this phone's ticks were made in it. */
+export const shownWithTicks = (pageId: string, text: string): boolean =>
+  shownTexts.get(pageId)?.includes(text) ?? false;
+
+/** Each page's reading queue on screen now, by page, so the editor saves what waits first. */
+const queues = new Map<string, { flush: () => Promise<void> }>();
+
+/** `queue` is the page's on screen; returns its end. */
+export function queueShown(pageId: string, queue: { flush: () => Promise<void> }): () => void {
+  queues.set(pageId, queue);
+  return () => {
+    if (queues.get(pageId) === queue) queues.delete(pageId);
+  };
+}
+
+/**
+ * Once what was ticked on the page `pageId` is saved, or failed to: what
+ * waits saved at once, and every flush of the page under way settled, as
+ * the editor opens the draft on top of them (#1251).
+ */
+export async function readingSettled(
+  pageId: string,
+  reading: Pick<ReadingLibrary, 'pageFlushing'>,
+): Promise<void> {
+  await queues.get(pageId)?.flush();
+  for (let flushing = reading.pageFlushing(pageId); flushing;) {
+    await flushing;
+    const next = reading.pageFlushing(pageId);
+    flushing = next === flushing ? undefined : next;
+  }
+}
+
+/** The texts kept for ticks gone, as the session ends: what each page showed, and the parsed tasks. */
+export function forgetReading(reading: Pick<ReadingLibrary, 'forgetTaskItems'>): void {
+  shownTexts.clear();
+  reading.forgetTaskItems();
 }
 
 /** What a tick can wait for: offline it waits on the phone, but not behind another change waiting there (#695). */
@@ -277,7 +336,8 @@ export async function ticksWaiting(
   if (change?.kind !== 'page' || publish?.kind !== 'publish') return null;
   if (!change.basedOn || change.newPage || change.failure) return null;
   // Queued by ticks, not by the person's own Publish, of the draft as it is (#700).
-  if (!publish.publishedOn || publish.draft?.version !== change.version) return null;
+  if (!publish.publishedOn || publish.draft?.version !== change.version || publish.failure)
+    return null;
   if (waiting.some((each) => each !== change && each !== publish)) return null;
   const base = await library.openRevisionOf(ctx, page, 'draft', change.basedOn).catch(() => null);
   if (base?.opened.kind !== 'current') return null;

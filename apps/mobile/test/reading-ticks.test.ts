@@ -3,6 +3,11 @@ import * as reading from '@wikistow/client/reading-changes';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   boxesOf,
+  queueShown,
+  readingSettled,
+  shownByTicks,
+  shownWithTicks,
+  forgetReading,
   flushOf,
   readingNotices,
   rightsHint,
@@ -41,6 +46,25 @@ describe('a box tapped while reading', () => {
     expect(tapped({ read: 'wl1', offset: 3, checked: true }, shown, ALLOWED, reading)).toEqual({
       kind: 'none',
     });
+  });
+
+  it('names only a task the text’s items have, not a task-shaped line in code', () => {
+    const text = '```\n- [ ] sow peas\n```\n\n- [ ] sow peas\n';
+    const inCode = text.indexOf('- [ ] sow');
+    const tasks = { mark: 'wl1', read: text, shown: text };
+    expect(tapped({ read: 'wl1', offset: inCode, checked: true }, tasks, ALLOWED, reading)).toEqual(
+      {
+        kind: 'none',
+      },
+    );
+    expect(
+      tapped(
+        { read: 'wl1', offset: text.lastIndexOf('- [ ]'), checked: true },
+        tasks,
+        ALLOWED,
+        reading,
+      ).kind,
+    ).toBe('change');
   });
 
   it('says why where it can’t be ticked', () => {
@@ -211,5 +235,38 @@ describe('a page whose text differs only in its boxes', () => {
     expect(reading.onlyBoxesDiffer(TEXT, TEXT.replace('Jobs', 'Jabs'))).toBe(false);
     // An `x` where no box is: not a tick.
     expect(reading.onlyBoxesDiffer('a b', 'a x')).toBe(false);
+  });
+});
+
+describe('what the editor waits for', () => {
+  it('saves what waits on the page, then every flush of it under way', async () => {
+    const order: string[] = [];
+    let release!: () => void;
+    const running = reading.inTurn('page-w', () => new Promise<void>((done) => (release = done)));
+    const ends = queueShown('page-w', {
+      flush: async () => {
+        order.push('flushed');
+      },
+    });
+    const settled = readingSettled('page-w', reading).then(() => order.push('settled'));
+    await new Promise((done) => setTimeout(done, 0));
+    expect(order).toEqual(['flushed']);
+    release();
+    await running;
+    await settled;
+    expect(order).toEqual(['flushed', 'settled']);
+    ends();
+  });
+});
+
+describe('the texts this phone’s ticks showed', () => {
+  it('are kept per page, the last few, and go with the session', () => {
+    shownByTicks('page-s', 'one');
+    expect(shownWithTicks('page-s', 'one')).toBe(true);
+    expect(shownWithTicks('page-other', 'one')).toBe(false);
+    for (let at = 0; at < 8; at++) shownByTicks('page-s', `text ${at}`);
+    expect(shownWithTicks('page-s', 'one')).toBe(false);
+    forgetReading(reading);
+    expect(shownWithTicks('page-s', 'text 7')).toBe(false);
   });
 });

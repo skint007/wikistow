@@ -111,7 +111,7 @@ import { ContentsSheet, FindBar, type Found } from './PageFind';
 import { ORDER } from '../page-actions';
 import { useFileSheet } from './FileSheet';
 import { followReaderLink } from './reader-links';
-import { ticksWaiting } from '../reading-ticks';
+import { shownWithTicks, ticksWaiting } from '../reading-ticks';
 import { useReadingTicks } from './reading-ticks-hook';
 import { useShowProperties } from './ShowPropertiesCard';
 
@@ -912,6 +912,10 @@ type Opened =
       revision: string;
       /** What was ticked offline, shown over the publication it was ticked on (`ticksWaiting`). */
       ticked: { version: number } | null;
+      /** The page's own ID, whose texts its ticks showed (`shownWithTicks`). */
+      pageId: string;
+      /** Anything of the page's waits in this phone's queue, which holds a tick (`ticksOnly`). */
+      waitingAny: boolean;
       images: Map<string, string>;
       attachments: Listed[];
       /** The version's files, as the sheet that opens one reads them (`useFileSheet`). */
@@ -1185,11 +1189,14 @@ function readAgain(
   ) {
     return { read: before.read, source: before.source, boxesOnly: before.boxesOnly };
   }
-  // Only boxes ticked since, as by a tick's publication: the same read,
-  // its boxes shown as they are now by the reader's script.
+  // A text this phone's own ticks showed, as their publication: the same
+  // read, its boxes shown as they are now by the reader's script. Any other
+  // text is read afresh, one that differs only in its boxes too, as two
+  // same-named sections someone swapped, whose boxes a tap mustn't name.
   if (
     before?.kind === 'page' &&
     before.source.files === files &&
+    shownWithTicks(before.pageId, markdown) &&
     library.reading.onlyBoxesDiffer(before.source.markdown, markdown)
   ) {
     return { read: before.read, source: { markdown, files }, boxesOnly: true };
@@ -1312,6 +1319,9 @@ async function openPage(
       ? await ticksWaiting(ctx, ref, library, library.reading).catch(() => null)
       : null;
   const markdown = ticked?.markdown ?? payload.markdown;
+  const waitingAny =
+    viewer.role !== 'reader' &&
+    ((await ctx.keptContent?.queue.waiting(pageId).catch(() => null))?.length ?? 0) > 0;
   const { read, source, boxesOnly } = readAgain(before, markdown, attachments, library);
   // A waiting change's own files wait in the queue with it, read from there.
   // Which it holds is told by their names, nothing read (`held`).
@@ -1348,6 +1358,8 @@ async function openPage(
     boxesOnly,
     revision: model.revision as string,
     ticked: ticked && { version: ticked.version },
+    pageId,
+    waitingAny,
     images,
     attachments,
     files: payload.attachments,
@@ -1627,6 +1639,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const letGo = (entry: queueOperations.QueuedPublish | null) => {
     if (!entry) return;
     void (async () => {
+      // Ticks waiting here first: one saved after would queue its publish again.
+      await ticks.stop();
       await tools.ctx.keptContent?.queue.discard(entry);
     })()
       .catch(() => Alert.alert(words.pagePublish.generic))
@@ -1703,7 +1717,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const editorOnPublication =
     opened?.kind === 'page' && opened.audience === 'published' && opened.viewer.role !== 'reader';
   const links = useQuery({
-    queryKey: ['publicLinks', pageSpace],
+    // Asked again with each load of the page, as a link made or ended elsewhere changes who may tick.
+    queryKey: ['publicLinks', pageSpace, query.dataUpdatedAt],
     queryFn: () => library.publicLinks(tools.ctx, pageSpace),
     enabled: editorOnPublication && live(tools),
   });

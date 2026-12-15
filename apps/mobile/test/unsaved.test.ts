@@ -5,6 +5,7 @@ import {
   rescue,
   rescueEdits,
   rescuedTexts,
+  settleBeforeLeaving,
   settleEdits,
   type OpenEditor,
 } from '../src/unsaved.ts';
@@ -95,6 +96,33 @@ describe('what lock and sign-out do with an open editor', () => {
     expect(await settleEdits(async () => (asked = true))).toBe(false);
     expect(asked).toBe(false);
     closing();
+  });
+});
+
+describe('what lock and sign-out do with ticks waiting to be saved', () => {
+  it('saves them first, and asks only where some still aren’t saved', async () => {
+    let saved = 0;
+    let unsaved = false;
+    const ends = settleBeforeLeaving({
+      settle: async () => {
+        saved += 1;
+      },
+      unsaved: () => unsaved,
+    });
+    let asked = 0;
+    const ask = async () => {
+      asked += 1;
+      return false;
+    };
+    expect(await settleEdits(ask)).toBe(true);
+    expect([saved, asked]).toEqual([1, 0]);
+    // A save that failed: asked, and the person stays.
+    unsaved = true;
+    expect(await settleEdits(ask)).toBe(false);
+    expect([saved, asked]).toEqual([2, 1]);
+    ends();
+    expect(await settleEdits(ask)).toBe(true);
+    expect(saved).toBe(2);
   });
 });
 
