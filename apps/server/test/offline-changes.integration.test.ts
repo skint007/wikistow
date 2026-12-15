@@ -6,6 +6,7 @@ import {
   ApiError,
   createApiClient,
   createPageWriter,
+  inlineVaultCrypto,
   memoryKeptStore,
   newId,
   newFolderMetadata,
@@ -14,6 +15,7 @@ import {
   positionBetween,
   positionsBetween,
   QueueReadFailed,
+  replaceKeysOperations as replaceKeys,
   FolderId as FolderIdSchema,
   linkKey,
   linkTableOf,
@@ -33,7 +35,9 @@ import {
   type ClientContext,
   type QueuedPage,
 } from '@wikistow/client';
+import { FAST_KDF } from '@wikistow/client/testing';
 import {
+  identityRoutes,
   JoinId,
   LiveSessionId,
   pageRoutes,
@@ -610,6 +614,91 @@ describe('changes made offline', () => {
     expect((await draft(at)).attachments).toEqual([]);
   });
 
+  it('send an offline page’s files where another tab’s creation, answered after this tab’s duplicate, made it (#1220)', async () => {
+    const { person, store, ctx, queue, spaceId, draft } = await device();
+    // Another tab, which without Web Locks sends on its own.
+    const other = await openSession(person.api, person.vault, {
+      content: { ...store, sending: async (work) => (await work(), true) },
+    });
+    const made = await queue.newPage({
+      spaceId,
+      parentId: null,
+      payload: newPayload({ title: 'Shot', markdown: 'Look at this' }),
+    });
+    const at = { spaceId, pageId: made.id };
+    const ref = await queue.attach(at, {
+      name: 'shot.png',
+      mediaType: 'text/plain',
+      bytes: utf8('pixels'),
+    });
+    await queue.saveDraft({
+      page: at,
+      basedOn: made.newPage!.revisionId,
+      region: null,
+      payload: { ...made.payload, attachments: [ref] },
+      seen: made.version,
+    });
+    const target = structureRoutes.target.path.replace(':spaceId', spaceId);
+    const createPath = pageRoutes.createPage.path.replace(':spaceId', spaceId);
+    // This tab records the creation, then waits before sealing it.
+    let paused!: () => void;
+    const pausing = new Promise<void>((resolve) => (paused = resolve));
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let gated = false;
+    const waiting: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (!gated && new URL(url, 'http://app').pathname === target) {
+            gated = true;
+            paused();
+            await released;
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    const sending = queue.send(waiting);
+    await pausing;
+    // The other tab picks up that try, with no region kept yet, and makes
+    // the page; its answer is slow.
+    let answered!: () => void;
+    const answering = new Promise<void>((resolve) => (answered = resolve));
+    let give!: () => void;
+    const given = new Promise<void>((resolve) => (give = resolve));
+    const slow: ClientContext = {
+      ...other,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await person.browser.fetch(url, init);
+          if (init?.method === 'POST' && new URL(url, 'http://app').pathname === createPath) {
+            answered();
+            await given;
+          }
+          return answer;
+        },
+      }),
+    };
+    const otherSending = other.keptContent!.queue.send(slow);
+    await answering;
+    // This tab's try goes on, is answered `duplicate`, and takes the page as
+    // made: no region is known, so its file stops.
+    release();
+    await sending;
+    await queue.send(ctx);
+    expect(await queue.entries()).toMatchObject([
+      { newPage: null, failure: { message: expect.stringContaining('first saved in') } },
+    ]);
+    // The other tab's answer comes: the page was made where it sealed it.
+    // Its stop goes, and its file goes there, sent by whichever tab sends next.
+    give();
+    await otherSending;
+    await queue.send(ctx);
+    expect(await queue.entries()).toEqual([]);
+    expect((await draft(at)).attachments.map((a) => a.name)).toEqual(['shot.png']);
+  });
+
   it('send no creation another tab let go of as never sent while this tab was about to seal it (#1170)', async () => {
     const { person, store, ctx, queue, spaceId } = await device();
     const other = await openSession(person.api, person.vault, {
@@ -886,6 +975,69 @@ describe('changes made offline', () => {
     ]);
     expect((await draft(at)).attachments).toEqual([]);
   });
+
+  for (const [damaged, interrupted] of [
+    [false, false],
+    [true, false],
+    [false, true],
+  ]) {
+    it(`keep an offline page’s files where it was made${damaged ? ', as none known when what kept it is damaged,' : ''} across a key rotation${interrupted ? ' sealed again in two runs' : ''} (#1221)`, async () => {
+      const d = await madeThenMoved('dropped');
+      const { person, store, spaceId, made, at } = d;
+      if (damaged) await damagedRegion(d);
+      // The person's identity key is replaced on another device, and this
+      // one's next session seals what is queued again under the new key.
+      const prepared = await replaceKeys.prepareRotation(d.ctx, {
+        vault: person.vault,
+        crypto: inlineVaultCrypto,
+        passphrase: 'a brand new vault passphrase',
+        kdf: FAST_KDF,
+        keep: [],
+      });
+      await person.api.call(identityRoutes.rotate, { body: prepared.request });
+      d.ctx.keptContent?.close();
+      if (interrupted) {
+        // The first run stops once the change is under the new key, before
+        // the old copy goes: the next session's run finds both.
+        const remove = store.queue.remove.bind(store.queue);
+        store.queue.remove = async (names) => {
+          if (names.some((name) => name.startsWith('e'))) throw new Error('No luck');
+          return remove(names);
+        };
+        const first = await openSession(person.api, prepared.vault, { content: store });
+        expect(first.keptContent).toBeUndefined();
+        store.queue.remove = remove;
+      }
+      const ctx = await openSession(person.api, prepared.vault, { content: store });
+      const queue = ctx.keptContent!.queue;
+      const names = (await store.queue.list()).map((item) => item.name);
+      expect(names.filter((name) => name.startsWith('r'))).toHaveLength(1);
+      expect(await queue.entries()).toMatchObject([{ id: made.id, newPage: null }]);
+      // Another device moves the page into a shared folder.
+      const shared = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Shared' });
+      await sharing.shareFolder(ctx, {
+        preview: await sharing.previewShare(ctx, { spaceId, rootId: shared }),
+        people: [],
+      });
+      const preview = await moves.previewMove(ctx, { spaceId, nodeId: made.id, parentId: shared });
+      await moves.moveNode(ctx, { preview });
+      // Its file stays here rather than following the move.
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toMatchObject([
+        {
+          failure: {
+            kind: 'refused',
+            message: expect.stringContaining(damaged ? 'first saved in' : 'shared folder'),
+          },
+        },
+      ]);
+      // Read by the session under the new key, which knows the share.
+      const head = (await pages.loadPage(ctx, made.id)).heads.draftHead!;
+      const opened = await pages.openRevisionOf(ctx, at, 'draft', head, { fresh: true });
+      if (opened.opened.kind !== 'current') throw new Error('Not readable');
+      expect(opened.opened.payload.attachments).toEqual([]);
+    });
+  }
 
   it('land a lost file draft of an offline page as itself though the page moved since (#1133)', async () => {
     const { ctx, queue, at, move, draft } = await madeThenMoved('lost');
