@@ -23,6 +23,8 @@ import type { SheetName } from './PageSheets';
 import { linksKey } from './PublicLinkSheet';
 import type { Ask } from './WaitingChanges';
 import { usePageManage } from './page-manage';
+import { useManage } from './ManageSheet';
+import { waitingFor } from '../manage';
 import { useShareRoot } from './ShareScreen';
 
 /**
@@ -519,15 +521,23 @@ function useEdit({ tools, navigation, page, opened }: PageShown): PageAction | n
  * server.
  */
 function useExport({ tools, navigation, page, opened, title, live }: PageShown): PageAction | null {
+  // What waits on this phone, as the page's other menu actions read it.
+  const { entries } = useManage(tools, page.spaceId);
   if (!opened) return null;
+  // Made on this phone and not sent: the server has nothing to export yet.
+  const made = waitingFor(entries, page.pageId) === 'made';
   return {
     id: 'export',
     label: tools.words.transfer.exportAction,
     icon: 'download-outline',
     place: 'menu',
     order: ORDER.export,
-    // What waits on this phone isn't in it: the Export screen says so.
-    waits: live() ? null : tools.words.pagePublish.needsConnection,
+    // A change waiting on this phone isn't in it: the Export screen says so.
+    waits: !live()
+      ? tools.words.pagePublish.needsConnection
+      : made
+        ? tools.words.pagePublish.sendsFirst
+        : null,
     run: () =>
       navigation.push('Export', {
         spaceId: page.spaceId,

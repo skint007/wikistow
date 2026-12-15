@@ -209,7 +209,7 @@ describe('the import’s steps', () => {
     await started;
     const stage = flow.get().stage;
     expect(stage.kind).toBe('found');
-    expect(stage.kind === 'found' && stage.stopped).toContain('Pages still empty drafts: 3.');
+    expect(stage.kind === 'found' && stage.stopped).toContain(`Pages still empty drafts: ${n(3)}.`);
     await flow.start();
     expect(flow.get().stage.kind).toBe('done');
   });
@@ -270,13 +270,16 @@ describe('the import’s steps', () => {
   });
 });
 
+/** A count as the phone writes it, in its own digits. */
+const n = (count: number) => count.toLocaleString();
+
 describe('what the import says', () => {
   it('counts what it found, and what it made, in the phone’s words', () => {
     expect(foundStatus(words, source(120, { encrypted: 2 }))).toBe(
-      'Found an Obsidian vault. Notes: 120. Folders: 0. Other files: 0. Items still encrypted, which can’t be imported: 2.',
+      `Found an Obsidian vault. Notes: ${n(120)}. Folders: ${n(0)}. Other files: ${n(0)}. Items still encrypted, which can’t be imported: ${n(2)}.`,
     );
     expect(doneStatus(words, { ...summary(3), existing: 1 })).toBe(
-      'Imported. Pages: 3. Folders: 1. Attachments: 0. Pages already imported, and left as they were: 1.',
+      `Imported. Pages: ${n(3)}. Folders: ${n(1)}. Attachments: ${n(0)}. Pages already imported, and left as they were: ${n(1)}.`,
     );
   });
 });
@@ -370,7 +373,7 @@ describe('the export’s zip', () => {
         wikilinks: 2,
       }),
     ).toBe(
-      'The zip is ready. Pages left out, as they couldn’t be opened: 1. Attachments left out, as they couldn’t be downloaded: 1. Links that stay wikilinks, such as page embeds and links to pages that aren’t exported: 2.',
+      `The zip is ready. Pages left out, as they couldn’t be opened: ${n(1)}. Attachments left out, as they couldn’t be downloaded: ${n(1)}. Links that stay wikilinks, such as page embeds and links to pages that aren’t exported: ${n(2)}.`,
     );
   });
 });

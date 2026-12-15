@@ -128,7 +128,10 @@ export function ExportScreen({ route, navigation, tools }: Props) {
     handed.current = false;
     setProgress({ phase: 'pages', done: 0, total: 0 });
     const scope = pageId ? { spaceId, pageId } : folderId ? { spaceId, folderId } : { spaceId };
-    const file = `${library.transfer.safeName(name, { fallback: words.transfer.fileName }).stem}.zip`;
+    // Named as shown, unless a change waits here, which may be the name
+    // itself: the zip doesn't hold it, so it isn't named by it either.
+    const named = waiting ? words.transfer.fileName : name;
+    const file = `${library.transfer.safeName(named, { fallback: words.transfer.fileName }).stem}.zip`;
     try {
       const { sink, summary } = await exportToFile(
         () => openForSharing(library.editing.newRevisionId(), file),
