@@ -128,6 +128,15 @@ export interface PagesLibrary {
    * offline, renamed, moved or deleted (`withQueued`).
    */
   withQueued: typeof queueOperations.withQueued;
+  /** What a page made offline says of itself until it is made (`queuedPageInfo`). */
+  queuedPageInfo: typeof queueOperations.queuedPageInfo;
+  /** New page from template, as the web's makes one (#1240). */
+  templates: {
+    templatesIn: typeof import('@wikistow/client').templatesIn;
+    templateFields: typeof import('@wikistow/client').templateFields;
+    fillTemplate: typeof import('@wikistow/client').fillTemplate;
+    createFromTemplate: typeof pageOperations.createFromTemplate;
+  };
   /** What a page or folder's sheet in the tree does (#1241), as the web's menus do it. */
   manage: {
     /** A move within one space, worked out: whether it crosses a share's edge, and what it changes. */

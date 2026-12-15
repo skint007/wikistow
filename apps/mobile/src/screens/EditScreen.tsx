@@ -46,7 +46,7 @@ import { catalogFor, filled } from '../words';
 import { Button, Problem } from './parts';
 import { failureText, oneRecovery, saveAsNew, useConfirm } from './WaitingChanges';
 import { useEditorParts } from './editor-parts';
-import { live, type PageInfoOf, type PagesParams, type PagesTools } from './PagesTab';
+import { live, spaceTree, type PageInfoOf, type PagesParams, type PagesTools } from './PagesTab';
 import { noteActivity } from '../activity';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
@@ -160,10 +160,13 @@ async function prepare(
   // A change waiting on this phone is what the draft is here: edits go on
   // in it, as the web's draft view opens one, until it is sent.
   const entry = await ctx.keptContent?.queue.entryNow(pageId);
-  const waiting = entry?.basedOn ? entry : null;
+  // A page made on this phone and not sent yet is its change: its first
+  // draft is the one it will be made with (`newPage`), as the web edits it.
+  const head = entry?.basedOn ?? entry?.newPage?.revisionId ?? null;
+  const waiting = entry && head ? entry : null;
   let base: EditBase;
-  if (waiting?.basedOn) {
-    base = { revisionId: waiting.basedOn, region: waiting.region, payload: waiting.payload };
+  if (waiting && head) {
+    base = { revisionId: head, region: waiting.region, payload: waiting.payload };
   } else {
     // From the server, not what's kept: the draft edits build on is the
     // newest. Offline, the draft kept, whose saves go into the queue.
@@ -178,9 +181,7 @@ async function prepare(
     base = { revisionId: draftHead, region: revision.region, payload: revision.opened.payload };
   }
   const { payload } = base;
-  const tree = await (
-    served ? library.loadTree(ctx, info.spaceId) : library.keptTree(ctx, info.spaceId)
-  ).catch((error: unknown) => {
+  const tree = await linkTree(tools, info.spaceId, served).catch((error: unknown) => {
     // The session ended stands; anything else only leaves links unhelped.
     if (error instanceof ApiError && error.code === 'unauthenticated') throw error;
     return null;
@@ -204,6 +205,14 @@ async function prepare(
     },
   };
 }
+
+/**
+ * The space's tree that links are worked out from: the server's, or what's
+ * kept, with the changes waiting on this phone (`withQueued`), as the web's
+ * draft view takes the tree it shows, so a page made offline can be linked.
+ */
+const linkTree = (tools: PagesTools, spaceId: SpaceId, fromServer: boolean): Promise<Tree> =>
+  spaceTree(tools, spaceId, fromServer);
 
 /**
  * Where a page made for a link from `pageId` goes, as the space's tree now
@@ -954,38 +963,36 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     if (status === 'saved' && readied.current) sendLinks();
   }, [status]);
   // The space's tree loaded again for the Pages tab, as when the person
-  // comes back or it changed elsewhere: links here follow it, from the
-  // server, never from what's kept, which may lack pages.
+  // comes back, it changed elsewhere, or something was made here: links
+  // here follow it, read again as `reloadLinks` reads it, never taken from
+  // the tab's data, which may be a kept tree missing pages.
   useEffect(() => {
     if (prepared?.kind !== 'draft') return;
     const { spaceId } = prepared.ref;
     return queries.getQueryCache().subscribe((event) => {
       const [kind, space] = event.query.queryKey as unknown[];
       if (event.type !== 'updated' || event.action.type !== 'success') return;
-      // From the server only: offline, the tree kept stays as it opened.
-      if (kind === 'tree' && space === spaceId && live(current.current)) {
-        void reloadLinks();
-      }
+      if (kind === 'tree' && space === spaceId) void reloadLinks();
     });
   }, [prepared, queries]);
 
-  // The space's tree loaded again, from the server: what links may name now,
+  // The space's tree loaded again, from the server or offline as kept, with
+  // what waits on this phone: what links may name now,
   // and the tree saves work links out from, as the web's take its newest.
   // The latest asked for stands: one asked before it waits for it, so an
   // older answer can't put an older tree back. Pages made here that it
   // lists are made: the links written for them mean them.
   const reloadLinks = (): Promise<void> => {
     const editing = session.current;
-    // From the server only, as reads go: offline, the tree it has stays.
-    if (prepared?.kind !== 'draft' || !editing || !live(current.current)) {
-      return Promise.resolve();
-    }
-    const { library, ctx } = current.current;
+    if (prepared?.kind !== 'draft' || !editing) return Promise.resolve();
+    const { library } = current.current;
     const asked = (refreshes.current += 1);
     const reload = (async () => {
       let fresh: Tree;
       try {
-        fresh = await library.loadTree(ctx, prepared.ref.spaceId);
+        // From the server once confirmed online, else what's kept, each
+        // with what waits on this phone, as a page made offline since.
+        fresh = await linkTree(current.current, prepared.ref.spaceId, live(current.current));
       } catch (error) {
         if (error instanceof ApiError && error.code === 'unauthenticated') {
           current.current.signedOut();
