@@ -8,6 +8,7 @@ import type {
   DraftWriter,
   LinkablePage,
   queueOperations,
+  QuoteText,
   RevisionId,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
@@ -46,6 +47,8 @@ import { catalogFor, filled } from '../words';
 import { Button, Problem } from './parts';
 import { failureText, oneRecovery, saveAsNew, useConfirm } from './WaitingChanges';
 import { useEditorParts } from './editor-parts';
+import { quoteIn, selectionOf, unsentKey, unsentQuotes, type CommentsPage } from '../comments';
+import { CommentsSheet } from './CommentsSheet';
 import {
   live,
   spaceTree,
@@ -258,7 +261,8 @@ type Message =
   | { type: 'diagram'; id: number; source: string; look: unknown }
   | { type: 'merged'; payload: unknown }
   | { type: 'mergeCancelled'; why: 'failed' | 'changed' | null }
-  | { type: 'mergeRefused'; why: 'changed' | 'tooMany' };
+  | { type: 'mergeRefused'; why: 'changed' | 'tooMany' }
+  | { type: 'comment'; id: number; quote: QuoteText };
 
 /** What the editor page said, if it is one of its messages. */
 function messageOf(data: string): Message | null {
@@ -330,6 +334,12 @@ function messageOf(data: string): Message | null {
     case 'mergeRefused': {
       const why = message['why'];
       return why === 'changed' || why === 'tooMany' ? { type: 'mergeRefused', why } : null;
+    }
+    case 'comment': {
+      const quote = selectionOf(message['quote']);
+      return typeof message['id'] === 'number' && quote !== null && quote !== 'too-long'
+        ? { type: 'comment', id: message['id'], quote }
+        : null;
     }
     default:
       return null;
@@ -1290,10 +1300,110 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     } else if (message.type === 'mergeRefused') {
       // Still open, to copy from or cancel: why it can't be saved shows above it.
       if (mergeOver.current) setMergeProblem(words.merge[message.why]);
+    } else if (message.type === 'comment') {
+      commentOn(message);
     } else {
       const resolve = reads.current.get(message.id);
       if (reads.current.delete(message.id)) resolve?.(message.markdown);
     }
+  };
+
+  // Comment in the editor's toolbar (#1259), as the web's draft view has
+  // it: for an editor online, once no change of the page waits on this
+  // phone, as the draft a quote names must hold its text.
+  const online = useSyncExternalStore(tools.connection.subscribe, () => live(current.current));
+  const commentable = online && !onDevice && prepared?.kind === 'draft';
+  useEffect(() => {
+    if (openedIn === drawn) post({ type: 'commentable', on: commentable });
+  }, [commentable, openedIn, drawn, post]);
+  // The sheet over the editor: the page as the server said when it opened
+  // (published, and whether this person owns its space), and its passage.
+  const [commenting, setCommenting] = useState<{
+    page: CommentsPage;
+    quote: boolean;
+    owner: boolean;
+  } | null>(null);
+  /**
+   * The draft is saved first, so the version the quote names holds its
+   * text, as the web's `commentOn`; then the page's comments open with it.
+   */
+  const commentOn = ({ id, quote }: { id: number; quote: QuoteText }) => {
+    const asking = renderer.current;
+    void (async () => {
+      const said = current.current.words.comments;
+      if (!live(current.current) || prepared?.kind !== 'draft') {
+        Alert.alert(said.comment, said.needsConnection);
+        return;
+      }
+      // Files going into the editor as it asked, or since: their links may
+      // take the place of the passage before the draft is saved.
+      const filesNow = () => adding.current.count > 0 || uploads.current.size > 0;
+      const filesAsked = filesNow();
+      const filesMoved = adding.current.moved;
+      // The editor and the renderer that asked: one gone or drawn afresh
+      // meanwhile is no longer what the quote was chosen in.
+      const editing = session.current;
+      let spoke = false;
+      try {
+        spoke = await settle();
+      } finally {
+        resume();
+      }
+      if (!editing || editing.closed || session.current !== editing) return;
+      if (renderer.current !== asking) return;
+      if (filesAsked || filesNow() || adding.current.moved !== filesMoved) {
+        Alert.alert(said.comment, said.errorStaleHead);
+        return;
+      }
+      // Only once the editor said its text, and all of it is saved: else the
+      // version named may not hold the passage.
+      const saved = spoke ? editing.savedVersion() : null;
+      if (!saved) {
+        Alert.alert(said.comment, said.errorGeneric);
+        return;
+      }
+      // Published as the server says now, not as when the editor opened:
+      // readers' threads take replies only while it is.
+      const { library: lib, ctx: client } = current.current;
+      const info = await lib.loadPage(client, pageId);
+      const published = info.heads.publishedHead !== null;
+      // A reader now, as the server just said: this person's editor goes,
+      // as it does when that reaches the screen; no comments open from it.
+      if (info.role === 'reader') return;
+      // Left, or drawn afresh, while that was asked: nothing of it is kept.
+      if (renderer.current !== asking || client !== current.current.ctx) return;
+      if (editing.closed || session.current !== editing) return;
+      const region =
+        saved.region ??
+        linking.current.tree?.pages.find((page) => page.id === pageId)?.region ??
+        null;
+      const page: CommentsPage = {
+        spaceId: prepared.ref.spaceId,
+        pageId,
+        view: 'draft',
+        region,
+        version: { revisionId: saved.revisionId, audience: 'draft' },
+        editor: true,
+        published,
+      };
+      // Kept with the box's unsent text, for the page's draft view (`unsentQuotes`).
+      unsentQuotes.set(
+        current.current.ctx,
+        unsentKey(page, 'new'),
+        quoteIn(saved.revisionId, quote),
+      );
+      setCommenting({ page, quote: true, owner: info.role === 'owner' });
+    })()
+      .catch(() =>
+        Alert.alert(
+          current.current.words.comments.comment,
+          current.current.words.comments.errorGeneric,
+        ),
+      )
+      .finally(() => {
+        // To the renderer that asked: one drawn afresh since asked nothing.
+        if (renderer.current === asking) post({ type: 'commented', id });
+      });
   };
 
   const inBrowser = () =>
@@ -1544,6 +1654,31 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       keyboardVerticalOffset={headerHeight}
     >
       {confirm}
+      {commenting && (
+        <CommentsSheet
+          tools={tools}
+          page={commenting.page}
+          live={() => live(current.current)}
+          owner={commenting.owner}
+          open
+          close={() => setCommenting(null)}
+          quote={
+            commenting.quote
+              ? unsentQuotes.get(current.current.ctx, unsentKey(commenting.page, 'new'))
+              : null
+          }
+          dropQuote={(sent) => {
+            const key = unsentKey(commenting.page, 'new');
+            // After a send, only the passage that went: one chosen since stays.
+            if (sent && unsentQuotes.get(current.current.ctx, key) !== sent) return;
+            unsentQuotes.set(current.current.ctx, key, null);
+            setCommenting((now) => now && { ...now, quote: false });
+          }}
+          showing={null}
+          // None from over the editor: another page's editor could open above this one.
+          onNewComments={null}
+        />
+      )}
       <View style={[styles.status, stopped && styles.stopped]} testID="edit-status">
         <Text style={[styles.statusText, stopped && styles.stoppedText]}>{said}</Text>
         {status === 'error' && !refusal && (

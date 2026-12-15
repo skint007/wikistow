@@ -8,7 +8,7 @@ import {
   type QueryClient,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import type { AttachmentRef, ClientContext, queueOperations } from '@wikistow/client';
+import type { AttachmentRef, ClientContext, queueOperations, Region } from '@wikistow/client';
 import {
   isUnpublishedCopy,
   pageView,
@@ -17,7 +17,7 @@ import {
   type Viewer,
 } from '@wikistow/client/page-view';
 import { ApiError, noAnswer } from '@wikistow/client/api';
-import type { FolderId, GroupId, PageId, SpaceId } from '@wikistow/contracts';
+import type { FolderId, GroupId, PageId, RevisionId, SpaceId } from '@wikistow/contracts';
 import {
   createContext,
   use,
@@ -106,6 +106,8 @@ import { ORDER } from '../page-actions';
 import { useFileSheet } from './FileSheet';
 import { followReaderLink } from './reader-links';
 import { useShowProperties } from './ShowPropertiesCard';
+import { useReaderComments } from './PageComments';
+import { CommentsScreen, NewCommentsRow } from './CommentsScreen';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
 export type PagesTools = {
@@ -162,7 +164,11 @@ export type PagesParams = {
     view?: PageViewName;
     /** Opened at an address a move took it from, which the page says (`useArrivedMoved`). */
     moved?: boolean;
+    /** A thread to show in the page's comments, as New comments opens one (#1259). */
+    thread?: string | undefined;
   };
+  /** New comments (#1259), as the web's Comments page lists them. */
+  Comments: undefined;
   Edit: { spaceId: SpaceId; pageId: PageId };
   /** A space's trash, for its owner (#1242); `title` is the space's name. */
   Trash: { spaceId: SpaceId; title: string };
@@ -182,8 +188,18 @@ export type PagesParams = {
 
 const Stack = createNativeStackNavigator<PagesParams>();
 
+/** What New comments reads (#1259): the server, and each space's tree as the tab loads it. */
+const newComments = (tools: PagesTools, queries: QueryClient) => ({
+  tools,
+  live: () => live(tools),
+  // Fetched again once the space's tree changed (invalidated), as a new page's comment needs it.
+  treeOf: (spaceId: SpaceId) =>
+    queries.fetchQuery({ ...treeOptions(tools, spaceId), staleTime: Number.POSITIVE_INFINITY }),
+});
+
 /** The Pages tab: the spaces and what's shared, then a space's or folder's tree, then a page. */
 export function PagesTab({ tools }: { tools: PagesTools }) {
+  const queries = useQueryClient();
   return (
     <Tools value={tools}>
       <Stack.Navigator
@@ -212,6 +228,9 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         />
         <Stack.Screen name="Edit">
           {(props) => <EditScreen {...props} tools={tools} pageInfo={pageInfo} />}
+        </Stack.Screen>
+        <Stack.Screen name="Comments" options={{ title: tools.words.comments.newTitle }}>
+          {(props) => <CommentsScreen {...props} {...newComments(tools, queries)} />}
         </Stack.Screen>
         <Stack.Screen name="Trash" options={{ title: tools.words.trash.title }}>
           {(props) => <TrashScreen {...props} tools={tools} />}
@@ -434,6 +453,7 @@ const unnamedIn = (words: Words): Unnamed => ({
 function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Places'>) {
   const tools = useTools();
   const { ctx, library, words } = tools;
+  const queries = useQueryClient();
   // Apart, so that either failing never hides what the other loaded.
   // Offline, or with no answer, from what the phone kept.
   const spaces = useQuery({
@@ -513,7 +533,11 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
     >
       <OfflineNote />
       {problem && <Failed failure={problem} retry={both} />}
-      <Text style={[styles.section, !problem && styles.first]} accessibilityRole="header">
+      <NewCommentsRow
+        {...newComments(tools, queries)}
+        onPress={() => navigation.push('Comments')}
+      />
+      <Text style={styles.section} accessibilityRole="header">
         {words.pages.spaces}
       </Text>
       {spaceList === null && spaces.isFetching && <Loading />}
@@ -915,6 +939,8 @@ type Opened =
       extensions: Record<string, unknown>;
       /** Shown from this person's change waiting on this phone, not yet sent. */
       onDevice: boolean;
+      /** The version shown, and the region it opened in, which its comments go by. */
+      version: { revisionId: RevisionId; region: Region | null };
     })
   /** Nothing published yet, for someone who reads only the publication. */
   | { kind: 'empty'; asked: number }
@@ -1264,8 +1290,15 @@ async function openPage(
   // The draft here is the change waiting, if one does (ADR 0009, decision 7).
   const onDevice = audience === 'draft' && waiting !== null;
   let payload;
+  // The version shown and its region, which its comments are checked
+  // against (`CommentsPage`): the change's base, for a change waiting here.
+  let version: OpenedPage['version'];
   if (onDevice && waiting) {
     payload = waiting.payload;
+    version = {
+      revisionId: (waiting.basedOn ?? model.revision) as RevisionId,
+      region: waiting.region ?? null,
+    };
   } else {
     let revision;
     try {
@@ -1282,6 +1315,7 @@ async function openPage(
     }
     if (revision.opened.kind !== 'current') return { kind: 'newer', asked, state };
     payload = revision.opened.payload;
+    version = { revisionId: model.revision as RevisionId, region: revision.region };
   }
   const attachments = payload.attachments.map(({ id, name, mediaType }) => ({
     id,
@@ -1333,6 +1367,7 @@ async function openPage(
         )
       : payload.extensions,
     onDevice,
+    version,
   };
 }
 
@@ -1372,7 +1407,7 @@ const NO_TABLE: ReadonlyMap<string, string> = new Map();
 function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Page'>) {
   const tools = useTools();
   const { library, words, server, openInBrowser } = tools;
-  const { spaceId, pageId, title, emoji, view, moved } = route.params;
+  const { spaceId, pageId, title, emoji, view, moved, thread } = route.params;
   // Under its space, so the space's changes load it again (`useFollowing`).
   const query = useQuery({
     queryKey: ['page', spaceId, pageId, view ?? null],
@@ -1557,6 +1592,45 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // as they open: either changing closes them (`usePageSheet`). Access as
   // it changes (`accessNow`), so a reader's History stays as pages load.
   const sheet = usePageSheet([pageId, accessNow(taken)].join(':'));
+  // Its comments, against the version shown (#1259), while one does.
+  const body = useRef<ComponentRef<typeof WebView>>(null);
+  const commentsPage = useMemo(
+    () =>
+      opened?.kind === 'page'
+        ? {
+            spaceId: pageSpace,
+            pageId,
+            view: opened.audience,
+            region: opened.version.region,
+            version: { revisionId: opened.version.revisionId, audience: opened.audience },
+            editor: opened.viewer.role !== 'reader',
+            published: opened.heads.publishedHead !== null,
+          }
+        : null,
+    [opened, pageSpace, pageId],
+  );
+  const comments = useReaderComments({
+    tools,
+    page: gone || refusedHere ? null : commentsPage,
+    read: opened?.kind === 'page' ? opened.read.mark : null,
+    live: () => live(tools),
+    owner: opened?.kind === 'page' && opened.viewer.role === 'owner',
+    commentable:
+      opened?.kind === 'page' &&
+      (opened.audience === 'published'
+        ? opened.heads.publishedHead !== null
+        : opened.viewer.role !== 'reader' && !opened.onDevice && !opened.waiting),
+    view: body,
+    onNewComments: () => navigation.push('Comments'),
+  });
+  // New comments opens the page with its thread, once: the route lets it go.
+  const { openThread } = comments;
+  const hasComments = comments.comments !== null;
+  useEffect(() => {
+    if (!thread || !hasComments) return;
+    openThread(thread);
+    navigation.setParams({ thread: undefined });
+  }, [thread, hasComments, openThread, navigation]);
   const actions = usePageActions({
     tools,
     navigation,
@@ -1569,6 +1643,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     ask: askHere,
     onScreen: () => pageOnScreen.current,
     openSheet: sheet.open,
+    comments: comments.comments,
   });
 
   /** Let go of a Publish waiting here, or one that stopped, as the person chose. */
@@ -1625,7 +1700,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
 
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
-  const body = useRef<ComponentRef<typeof WebView>>(null);
   const script = useReaderScript();
   const scrollTo = (id: string) =>
     body.current?.injectJavaScript(
@@ -1653,8 +1727,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       // A page drawn afresh has no highlights: what the find bar holds is found again.
       setFound(null);
       if (findTextNow.current) findIn(findTextNow.current);
+      // Nor comments' passages.
+      comments.drawn();
     },
     found: setFound,
+    said: comments.said,
   });
   const headings = document?.headings ?? [];
   const pageActions = [
@@ -1827,6 +1904,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     />
                   </ScrollView>
                 )}
+                {/* Its comments' sheet, and Comment over a passage selected in it. */}
+                {page.kind === 'page' && comments.shown}
               </View>
             )}
           </Loaded>
@@ -1992,7 +2071,6 @@ const styles = StyleSheet.create({
     marginBottom: space.small,
     marginHorizontal: space.small,
   },
-  first: { marginTop: 0 },
   place: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -17,6 +17,7 @@ import type {
   watchTreeChanges,
 } from '@wikistow/client';
 import type { ReaderLibrary } from './reader';
+import type { CommentsLibrary } from './comments';
 import type { EditLibrary } from './editing';
 import type { SharingLibrary } from './sharing';
 import { noWord } from './connection';
@@ -161,6 +162,8 @@ export interface PagesLibrary {
     RenameSendsFirst: typeof import('@wikistow/client').RenameSendsFirst;
     RenameNeedsQueue: typeof import('@wikistow/client').RenameNeedsQueue;
   };
+  /** A page's comments and New comments (#1259), as the web's comments panel has them. */
+  comments: CommentsLibrary;
   /** What a page or folder's sheet in the tree does (#1241), as the web's menus do it. */
   manage: {
     /** A move within one space, worked out: whether it crosses a share's edge, and what it changes. */

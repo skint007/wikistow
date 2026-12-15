@@ -252,6 +252,28 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       });
     },
     watchTreeChanges: client.watchTreeChanges,
+    comments: {
+      rules: client.commentRules,
+      pageComments: client.commentOperations.pageComments,
+      addComment: client.commentOperations.addComment,
+      editComment: client.commentOperations.editComment,
+      deleteComment: client.commentOperations.deleteComment,
+      resolveThread: client.commentOperations.resolveThread,
+      markSeen: client.commentOperations.markSeen,
+      newComments: client.commentOperations.newComments,
+      agentAuthors: client.commentOperations.agentAuthors,
+      watchCommentChanges: client.watchCommentChanges,
+      lookupPeople: client.lookupPeople,
+      naming: {
+        pinLabel: client.pinLabel,
+        isUsableLabel: client.isUsableLabel,
+        normalizeEmail: client.normalizeEmail,
+        fingerprint: client.fingerprint,
+        agentLabelName: client.agentLabelName,
+      },
+      scalarCount: client.scalarCount,
+      MAX_COMMENT_TEXT: client.MAX_COMMENT_TEXT,
+    },
     reader: await readerLibrary(),
     loadPage: client.pageOperations.loadPage,
     agentLabelName: client.agentLabelName,
@@ -445,6 +467,9 @@ async function readerLibrary(): Promise<ReaderLibrary> {
     nameOf: client.searchOperations.nameOf,
     otherPages: client.otherPages,
     mayReferOtherPages: client.mayReferOtherPages,
+    ownSource: client.ownSource,
+    claimedBlock: reader.claimedBlock,
+    claimedInline: reader.claimedInline,
   };
 }
 
