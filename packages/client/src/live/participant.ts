@@ -2786,7 +2786,6 @@ export class LiveParticipant {
       this.#outOfStepTimer,
       this.#caughtUpTimer,
       this.#fadeTimer,
-      this.#fileTimer,
     ]) {
       if (timer) clearTimeout(timer);
     }
@@ -2892,7 +2891,6 @@ export class LiveParticipant {
   // that one: a placed fold's notice may be the next line.
   #backlogIn(): void {
     this.#compare();
-    this.#fileHeldBack();
     const head = this.#head;
     const waited = head && this.#olderSince?.head === head && this.#outsiders.has(head);
     if (waited && !this.#folded.has(head)) void this.#fromOutside(head);
@@ -3160,9 +3158,6 @@ export class LiveParticipant {
             queueMicrotask(() => this.#foldNotice(notice.revision, notice.join, notice.state));
           }
         }
-        // The last head's fold, saved on by another app, may be in now (#1203).
-        const last = this.#lastHead && this.#grants.get(this.#lastHead.revisionId);
-        if (last?.position === stored.position) queueMicrotask(() => this.#fileHeldBack());
       }
     } else if (opened.kind === 'saved') {
       try {
@@ -3738,9 +3733,6 @@ export class LiveParticipant {
   #lastHeadBefore: SessionDraft | null = null;
   // The latest session draft seen as head since the last, which didn't hold its state.
   #heldBack: RevisionId | null = null;
-  // Whether more than one session draft was held back since the last head
-  // last moved on: then nothing is filed late against either (#1203).
-  #heldOthers = false;
 
   // A session draft is head: what it descends from can't be head again.
   #sawHead(draft: SessionDraft): void {
@@ -3748,12 +3740,8 @@ export class LiveParticipant {
       if (this.#lastHead !== draft) this.#lastHeadBefore = this.#lastHead;
       this.#lastHead = draft;
       this.#heldBack = null;
-      this.#heldOthers = false;
     } else {
-      if (this.#heldBack && this.#heldBack !== draft.revisionId) this.#heldOthers = true;
       this.#heldBack = draft.revisionId;
-      // Held back against a last head another app's fold of it may have saved on (#1203).
-      queueMicrotask(() => this.#fileHeldBack());
     }
     for (
       let at = this.#basedOn.get(draft.revisionId) ?? null;
@@ -3762,165 +3750,6 @@ export class LiveParticipant {
     ) {
       this.#ancestors.add(at);
     }
-  }
-
-  #filingHeld: Promise<void> | null = null;
-  #fileAgain = false;
-  #fileTimer: ReturnType<typeof setTimeout> | null = null;
-
-  /**
-   * The head held back against the last head, looked at as for
-   * `#fileFoldedLast`, one look at a time. A chain that couldn't be read
-   * just now is read again in 2 s, while the last head stands.
-   */
-  #fileHeldBack(): void {
-    if (this.#filingHeld) {
-      this.#fileAgain = true;
-      return;
-    }
-    const run = (async () => {
-      const held = this.#heldBack ? this.#drafts.get(this.#heldBack) : undefined;
-      if (!held) return;
-      const unread = (await this.#fileFoldedLast(held)) === 'unread';
-      if (unread && !this.#fileTimer && !this.#abort.signal.aborted) {
-        const last = this.#lastHead;
-        this.#fileTimer = setTimeout(() => {
-          this.#fileTimer = null;
-          if (this.#lastHead === last && !this.#abort.signal.aborted) this.#fileHeldBack();
-        }, 2_000);
-      }
-    })().finally(() => {
-      this.#filingHeld = null;
-      if (this.#fileAgain) {
-        this.#fileAgain = false;
-        this.#fileHeldBack();
-      }
-    });
-    this.#filingHeld = run;
-  }
-
-  /**
-   * The last head G, a session draft claiming a gone join's changes, once
-   * another app's fold of it is placed and saved on (#1203). Each window
-   * files such a draft as from outside by its own 30 s rule, from when it
-   * opened it, so another may fold it, and save on the fold, before this
-   * one has: then `later`, a session draft held back against G's claims or
-   * the base a fold from outside found, descends from G by signed `basedOn`
-   * though it lacks the gone join's own changes. As for counting that fold,
-   * those claims make G from outside: it is filed as such, and `later`,
-   * whose chain was read through G, is the bar. Only while one session
-   * draft at most was held back since G was seen as head, which `later` is
-   * or holds: with two, one of them was saved beside the other, and nothing
-   * is filed, as on `main`.
-   *
-   * Only once caught up, the fold's change taken in, no notice of G's fold
-   * waiting or being counted (a fold placed without a save counts by its
-   * notice), and `later`'s signed chain read down to G, the draft on G in it
-   * signed by the grant's holder, as the fold's save is. A chain that
-   * reaches what G descends from without G is a fork, as a refused save is,
-   * and files nothing. Every check is made again after the reads.
-   * 'unread' when a draft of the chain couldn't be read just now, or what
-   * it looked at moved on meanwhile: looked at again later, never taken as
-   * a fork.
-   */
-  async #fileFoldedLast(later: SessionDraft): Promise<'filed' | 'unread' | 'no'> {
-    const last = this.#lastHead;
-    if (!last || !this.#mayFileLast(last, later)) return 'no';
-    // What G descends from, as far as this app has read: a chain reaching any of it forks.
-    const beneath = new Set<RevisionId>();
-    for (
-      let at: RevisionId | null = last.opened?.basedOn ?? null, steps = 0;
-      at && steps < 256 && !beneath.has(at);
-      at = this.#basedOn.get(at) ?? null, steps++
-    ) {
-      beneath.add(at);
-    }
-    const read = async (revision: RevisionId): Promise<OpenedDraft | null> => {
-      const known = this.#drafts.get(revision)?.opened ?? this.#outsiderDrafts.get(revision);
-      if (known) return known;
-      try {
-        const opened = await this.#ports.openDraft(revision);
-        this.#basedOn.set(revision, opened.basedOn);
-        return opened;
-      } catch {
-        return null;
-      }
-    };
-    // Moved on while it read, `later` counted or filed meanwhile among it: looked at again.
-    const moved = () =>
-      this.#lastHead !== last ||
-      this.#abort.signal.aborted ||
-      this.#drafts.get(later.revisionId) !== later;
-    let on: RevisionId = later.revisionId;
-    for (let steps = 0; ; steps++) {
-      if (steps >= 64) return 'no';
-      let next = this.#basedOn.get(on);
-      if (next === undefined) {
-        const opened = await read(on);
-        if (moved()) return 'unread';
-        if (!opened) return 'unread';
-        next = opened.basedOn;
-      }
-      if (next === last.revisionId) break;
-      if (!next || beneath.has(next)) return 'no';
-      on = next;
-    }
-    // The draft on G: the fold's save, signed by the grant's holder.
-    const save = await read(on);
-    if (moved() || !save) return 'unread';
-    if (save.basedOn !== last.revisionId) return 'no';
-    const grant = this.#grants.get(last.revisionId);
-    if (!grant || save.authorId !== grant.holder.senderId) return 'no';
-    if (!this.#mayFileLast(last, later) || !last.opened) return 'no';
-    const gone = this.#goneFrom(last, this.document.state(), { folded: true });
-    // What G was saved on, which `later` holds, as a draft through G does.
-    const parent = last.opened.basedOn ? this.#drafts.get(last.opened.basedOn) : undefined;
-    if (!gone || (parent && !holdsState(later.state, parent.state))) return 'no';
-    this.#asOutsider(last, last.opened, gone);
-    // The bar is `later` now, the latest session draft known to come through G.
-    this.#lastHeadBefore = this.#lastHead;
-    this.#lastHead = later;
-    this.#heldBack = null;
-    this.#heldOthers = false;
-    for (
-      let at = this.#basedOn.get(later.revisionId) ?? null;
-      at && !this.#ancestors.has(at);
-      at = this.#basedOn.get(at) ?? null
-    ) {
-      this.#ancestors.add(at);
-    }
-    this.#compare();
-    this.#update();
-    return 'filed';
-  }
-
-  // Whether the last head `last` may be filed late against `later` (`#fileFoldedLast`).
-  #mayFileLast(last: SessionDraft, later: SessionDraft): boolean {
-    if (this.#lastHead !== last || last === later || !last.opened) return false;
-    if (last.foldedBy || last.compared || last.ours || this.#head === last.revisionId) return false;
-    if (!this.#caughtUp || !this.#keyed() || this.#abort.signal.aborted) return false;
-    if (this.#outsiders.has(later.revisionId) || !this.#drafts.has(later.revisionId)) return false;
-    if (this.#drafts.get(later.revisionId) !== later || this.#heldOthers) return false;
-    // The one held back is `later`, or one it holds (a fold's base on it).
-    const held = this.#heldBack ? this.#drafts.get(this.#heldBack) : undefined;
-    if (held && held !== later && !holdsState(later.state, held.state)) return false;
-    // Another app's fold of it, placed, its change taken in here.
-    const grant = this.#grants.get(last.revisionId);
-    if (!grant || grant.position === null || key(grant.holder) === key(this.#me)) return false;
-    if (grant.position > this.#covers) return false;
-    // No notice of that fold waiting, or being counted: then it counts by that notice.
-    if (this.#counting.has(last.revisionId)) return false;
-    if ([...this.#foldNotices.values()].some((notice) => notice.revision === last.revisionId)) {
-      return false;
-    }
-    let state: LiveState;
-    try {
-      state = this.document.state();
-    } catch {
-      return false;
-    }
-    if (holdsState(state, last.state) || holdsState(later.state, last.state)) return false;
-    return this.#goneFrom(last, state, { folded: true }) !== null;
   }
 
   // A fold grant, as the server told of it: who holds it, and once placed, where.
@@ -3953,10 +3782,6 @@ export class LiveParticipant {
       // A note its update placed before this line came counts now.
       const id = revision.data;
       if (this.#status) queueMicrotask(() => this.#noteChanged(id));
-      // The last head, folded by another app and maybe saved on (#1203).
-      if (this.#status && this.#lastHead?.revisionId === id) {
-        queueMicrotask(() => this.#fileHeldBack());
-      }
     }
     // A Saved notice that came first.
     for (const notice of [...this.#foldNotices.values()]) {
@@ -4160,12 +3985,6 @@ export class LiveParticipant {
     // A newcomer that never saw an earlier fold doesn't fold it again.
     const last = this.#lastHead;
     if (last && !holdsState(base.state, last.state)) {
-      // Another app's fold of the last head, saved on, which this app files
-      // late: the bar is the session draft before it, looked at again (#1203).
-      const filed = await this.#fileFoldedLast(base);
-      if (filed !== 'no') return this.#armFold();
-      // What it looked at moved on while it read: looked at again.
-      if (this.#head !== head || this.#lastHead !== last) return this.#armFold();
       // Unless the last head's own fold may yet be counted, which may lower
       // its claim: the backlog still coming (for 30 s from the first look at
       // this head that found it older, however often the stream breaks), its
