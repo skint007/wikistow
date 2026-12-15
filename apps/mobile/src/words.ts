@@ -70,6 +70,7 @@ export function wordsFor(language: string): Words {
     share: { ...en.share, ...catalog.share },
     pageActions: { ...en.pageActions, ...catalog.pageActions },
     reader: { ...en.reader, ...catalog.reader },
+    trash: { ...en.trash, ...catalog.trash },
   };
 }
 
