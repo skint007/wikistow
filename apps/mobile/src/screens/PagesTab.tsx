@@ -565,7 +565,7 @@ export type OpenedPage = Extract<Opened, { kind: 'page' }>;
 /** The page's state as it opened (`PageState`), whether its version opened or not; null for none. */
 function stateOf(opened: Opened | undefined): PageState | null {
   if (opened?.kind === 'page') return opened;
-  if (opened?.kind === 'newer' || opened?.kind === 'unopened') return opened.state;
+  if (opened?.kind === 'newer') return opened.state;
   return null;
 }
 
@@ -614,8 +614,6 @@ type Opened =
   | { kind: 'empty'; asked: number }
   /** The version asked for was saved by a newer version of WikiStow; its switch stays. */
   | { kind: 'newer'; asked: number; state: PageState }
-  /** The version asked for failed to open, as offline when the phone didn't keep it; its switch stays. */
-  | { kind: 'unopened'; asked: number; state: PageState; failure: Failure }
   /** Moved to another space, where this person can open it. */
   | { kind: 'moved'; spaceId: SpaceId; pageId: PageId };
 
@@ -932,12 +930,8 @@ async function openPage(
       );
     } catch (error) {
       // Offline, a version the phone didn't keep is not kept, rather than unreachable.
-      const failed = !online && noWord(error) ? new library.NotKept() : error;
-      // Signed out, refused, or given up: as any failure to open the page.
-      const failure = failureOf(failed);
-      if (failure === 'signedOut' || refusal(failed) || signal?.aborted) throw failed;
-      // Else the page is still as it opened, with its switch to the other version.
-      return { kind: 'unopened', asked, state, failure };
+      if (!online && noWord(error)) throw new library.NotKept();
+      throw error;
     }
     if (revision.opened.kind !== 'current') return { kind: 'newer', asked, state };
     payload = revision.opened.payload;
@@ -1145,8 +1139,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   });
 
   // The page as it opened, its version shown or not: the switch, notes and
-  // actions stay when the version asked for fails to open (`newer`,
-  // `unopened`), as the web's do, to go back.
+  // actions stay when the version asked for is a newer app's (`newer`), to go back.
   const notesOf = stateOf(opened);
   const notes = useMemo(
     () =>
@@ -1246,14 +1239,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                       dataDetectorTypes: 'none' as const,
                     })}
                   />
-                ) : page.kind === 'unopened' ? (
-                  // The version asked for failed to open; the switch above goes back.
-                  <ScrollView contentContainerStyle={styles.middle}>
-                    <Failed
-                      failure={page.failure}
-                      retry={() => void askingFirst(tools.connection, () => void query.refetch())}
-                    />
-                  </ScrollView>
                 ) : (
                   <ScrollView contentContainerStyle={styles.page}>
                     <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
