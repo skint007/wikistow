@@ -492,11 +492,9 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
   const places = placesOf(tr);
   const { maps } = places?.mapping ?? tr.mapping;
   let [from, to] = [selection.from, selection.to];
-  const known = numbering();
   if (selection instanceof AllSelection) {
-    const before = tr.docs[step] ?? tr.doc;
-    if (takenOnly(before, tr.doc, known)) return new AllSelection(tr.doc);
-    [from, to] = textSpan(before);
+    if (!maps.slice(step).some(putsIn)) return new AllSelection(tr.doc);
+    [from, to] = textSpan(tr.docs[step] ?? tr.doc);
   }
   // What it covered, as text: the whole page's, its first text to its last.
   const was = [from, to] as const;
@@ -505,6 +503,7 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
   let ends: readonly [boolean, boolean] = [false, false];
   // Whether another put text at its start, or its end (`inward`).
   let [atStart, atEnd] = [false, false];
+  const known = numbering();
   for (let k = step; k < maps.length; k++) {
     // In a textblock split, its text found more than once: which is the
     // person's can't be told for certain, so a place at its start.
@@ -587,75 +586,17 @@ function inlineIn(doc: Node, from: number, to: number): boolean {
 }
 
 /**
- * Whether `after` is `before` with only some of it taken out (#1222): the
- * top-level blocks where they differ, each as `tokensOf` reads it, found
- * in order in those of `before`. Blocks taken out whole, two joined, or
- * text taken from several in one edit, as another's source editor makes
- * with two cursors, are only taken out; a block or text put in, a block
- * made another kind, a character changed or marked otherwise, or a link
- * split in two, put something in. Text put in that's the same as some
- * taken out round it, `Me` in place of `Mine`, reads as taken out: the
- * same characters, in the same order, were there before.
+ * Whether `map` puts anything in, not only takes out. A whole page selected
+ * stays so only through changes none of whose steps put anything in
+ * (#1222); one edit over two paragraphs, a letter taken from each, puts
+ * their text between back in, so it then keeps to the text, as through any
+ * other change: never over what another put in, though it may be less than
+ * the whole page.
  */
-function takenOnly(before: Node, after: Node, known: Numbering): boolean {
-  if (before === after || before.eq(after)) return true;
-  let [first, end, endAfter] = [0, before.childCount, after.childCount];
-  while (first < endAfter && first < end && before.child(first) === after.child(first)) first++;
-  while (end > first && endAfter > first && before.child(end - 1) === after.child(endAfter - 1)) {
-    end--;
-    endAfter--;
-  }
-  const mine = tokensOf(before.content.content.slice(first, end), known);
-  const now = tokensOf(after.content.content.slice(first, endAfter), known);
-  let k = 0;
-  for (const token of mine) if (token === now[k]) k++;
-  return k === now.length;
-}
-
-/**
- * `nodes` and all they hold, in order, one number a token: where each
- * block starts, by its kind (`kindOf`), and where it ends; each inline leaf
- * and each character, a whole code point, with its marks, a link's without
- * its `id` and the text it was `read` with, which taking text out changes;
- * and where two links meet.
- */
-function tokensOf(nodes: readonly Node[], known: Numbering): number[] {
-  const tokens: number[] = [];
-  const idOf = (key: string) => {
-    if (!known.keys.has(key)) known.keys.set(key, known.keys.size);
-    return known.keys.get(key) ?? 0;
-  };
-  const marksOf = (node: Node) =>
-    node.marks
-      .map((mark) =>
-        kindOf(known, mark.type, mark.attrs, mark.type.name === 'link' ? ['id', 'read'] : []),
-      )
-      .join(',');
-  const linkOf = (node: Node) => node.marks.find((mark) => mark.type.name === 'link');
-  const walk = (node: Node) => {
-    if (node.isText) {
-      const marks = idOf(`marks:${marksOf(node)}`);
-      for (const char of node.text ?? '')
-        tokens.push(marks * 0x110000 + (char.codePointAt(0) ?? 0));
-      return;
-    }
-    if (node.isLeaf) {
-      tokens.push(-1 - idOf(`leaf:${kindOf(known, node.type, node.attrs)}:${marksOf(node)}`));
-      return;
-    }
-    tokens.push(-1 - idOf(`open:${kindOf(known, node.type, node.attrs)}`));
-    let link: Mark | undefined;
-    node.forEach((child) => {
-      const next = linkOf(child);
-      if (link && next && link.attrs['id'] !== next.attrs['id'])
-        tokens.push(-1 - idOf('links meet'));
-      link = next;
-      walk(child);
-    });
-    tokens.push(-1 - idOf('close'));
-  };
-  for (const node of nodes) walk(node);
-  return tokens;
+function putsIn(map: StepMap): boolean {
+  let put = false;
+  map.forEach((_from, _to, start, end) => (put ||= end > start));
+  return put;
 }
 
 /** From `doc`'s first place in text to its last; with no text, all of it. */
@@ -754,16 +695,11 @@ type Branch = { next: Map<unknown, Branch>; id?: number };
 const numbering = (): Numbering => ({ keys: new Map(), kinds: { next: new Map() }, count: 0 });
 
 /**
- * The number of a node or mark of `type` with `attrs`, those named in
- * `bare` left out, as a link's `id`: an attribute's value is its own key,
- * a string's hash kept by the engine, or, if an object, its JSON.
+ * The number of a node or mark of `type` with `attrs`, a link's `id` left
+ * out (`bare`): an attribute's value is its own key, a string's hash kept
+ * by the engine, or, if an object, its JSON.
  */
-function kindOf(
-  known: Numbering,
-  type: object,
-  attrs: Attrs,
-  bare: readonly string[] = [],
-): number {
+function kindOf(known: Numbering, type: object, attrs: Attrs, bare = false): number {
   const step = (branch: Branch, key: unknown): Branch => {
     const next: Branch = branch.next.get(key) ?? { next: new Map() };
     branch.next.set(key, next);
@@ -771,7 +707,7 @@ function kindOf(
   };
   let branch = step(known.kinds, type);
   for (const [name, value] of Object.entries(attrs)) {
-    const kept = bare.includes(name) ? null : value;
+    const kept = bare && name === 'id' ? null : value;
     branch = step(branch, typeof kept === 'object' && kept !== null ? JSON.stringify(kept) : kept);
   }
   branch.id ??= known.count++;
@@ -789,8 +725,7 @@ function unitsIn(block: Node, from: number, to: number, known: Numbering): numbe
     if (!known.keys.has(key)) known.keys.set(key, known.keys.size);
     return known.keys.get(key) ?? 0;
   };
-  const markOf = (mark: Mark) =>
-    kindOf(known, mark.type, mark.attrs, mark.type.name === 'link' ? ['id'] : []);
+  const markOf = (mark: Mark) => kindOf(known, mark.type, mark.attrs, mark.type.name === 'link');
   const marksOf = (node: Node) => node.marks.map(markOf).join(',');
   block.forEach((child, offset) => {
     const end = offset + child.nodeSize;

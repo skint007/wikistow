@@ -2189,6 +2189,14 @@ describe('the visual surface', () => {
             expect(m.handle.read()).toMatch(/---\n\nTheirs\n$/);
           });
 
+          it('keeps a quote another put inside another, typed over', async () => {
+            const { m, view } = await all('> A\n\n> B\n\nC\n');
+            await take(m, '> A\n>\n> > B\n');
+            expect(view.state.selection).not.toBeInstanceOf(AllSelection);
+            await type('y');
+            expect(m.handle.read()).toContain('> > ');
+          });
+
           it('leaves a cursor at its start once another put in a character made of halves of two', async () => {
             const { m, view } = await all('😀🤔\n');
             await take(m, '🔔\n');
@@ -2223,11 +2231,9 @@ describe('the visual surface', () => {
 
           it.each([
             ['a paragraph', 'Mine\n\nMore\n', 'Mine\n'],
-            // One edit over both, as two cursors in the source editor make it.
-            ['a letter from each paragraph', 'Mine\n\nMore\n', 'Min\n\nMor\n'],
             // Two joined, after a block left as it was.
             ['all after a word', '---\n\nMine\n\nMore\n', '---\n\nMin\n'],
-            ['a letter from a link', '[ABC](https://a.test/)\n', '[AB](https://a.test/)\n'],
+            ['the space between two links', '---\n\n[A](a) [B](b)\n', '---\n\n[A](a)[B](b)\n'],
           ])(
             'still selects the whole page once another only took out %s',
             async (_what, body, theirs) => {
