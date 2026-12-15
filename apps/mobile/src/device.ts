@@ -74,6 +74,9 @@ export const sessionSecret = secretText('wikistow.session');
  */
 export const keepChoice = secretText('wikistow.keep.every');
 
+/** How the vault locks by itself, when idle and on leaving the app (`vault-keys.ts`). */
+export const autoLockChoice = secretText('wikistow.vault.autoLock');
+
 /**
  * The phone's check that guards a remembered vault key (`unlock.ts`), as
  * the words name it: Face ID or Touch ID on iOS, a fingerprint or a face on
@@ -150,6 +153,11 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
       sameKeys: client.sameKeys,
       confirmSession: client.confirmSession,
       CryptoError: client.CryptoError,
+    },
+    keys: {
+      changeVaultPassphrase: client.changeVaultPassphrase,
+      confirmNewPassphrase: client.confirmNewPassphrase,
+      minPassphrase: client.MIN_PASSPHRASE,
     },
   };
 }

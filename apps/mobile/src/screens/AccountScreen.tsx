@@ -27,7 +27,8 @@ import { askToDrop } from './ask-to-drop';
 import { rescueEdits, settleEdits } from '../unsaved';
 import { Button, Centered, Problem, Wordmark } from './parts';
 import { SignedInTabs } from './SignedInTabs';
-import { SignInSettings } from './SignInSettings';
+import { SignInSettings, type SecurityTools } from './SignInSettings';
+import { VaultSettings } from './VaultSettings';
 import { VaultPanel, type VaultTools } from './VaultPanel';
 
 /**
@@ -225,6 +226,20 @@ export function AccountScreen({
   askAgain.current = () => void ask(true);
 
   const recheck = useCallback(() => void ask(true), [ask]);
+  // What the sign-in and vault settings ask the server with.
+  const security = useMemo<SecurityTools>(
+    () => ({
+      words,
+      session,
+      send,
+      swaps,
+      turns,
+      openInBrowser: vault.openInBrowser,
+      online,
+      recheck,
+    }),
+    [words, session, send, swaps, turns, vault.openInBrowser, online, recheck],
+  );
 
   useEffect(() => {
     void ask(false);
@@ -356,6 +371,7 @@ export function AccountScreen({
       connection={connection}
       // What's kept is this account's: `keptFor` made it so, or `keptMe` read it as theirs.
       kept={kept.forSession}
+      security={security}
       frame={{
         locked: lockedScreen,
         open: (open, vaultCard) =>
@@ -376,6 +392,12 @@ export function AccountScreen({
                 <>
                   {accountCard}
                   {vaultCard}
+                  <VaultSettings
+                    words={words}
+                    keys={open.keys}
+                    online={online}
+                    server={session.server}
+                  />
                   <SignInSettings
                     tools={{
                       words,

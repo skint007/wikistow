@@ -9,7 +9,9 @@
 // keeps (`KeptForUnlock`), as in tests, the keys are taken on the server's
 // word, as a browser that keeps nothing takes them (A15).
 import type {
+  changeVaultPassphrase,
   ClientContext,
+  confirmNewPassphrase,
   confirmSession,
   CryptoError,
   KeptFile,
@@ -72,6 +74,8 @@ export type UnlockProblem =
   | 'unreachable'
   /** The server no longer knows the session. */
   | 'signedOut'
+  /** What was typed as a recovery key isn't the shape of one. */
+  | 'malformedKey'
   | 'failed';
 
 export type UnlockResult =
@@ -87,6 +91,16 @@ export interface VaultLibrary {
   unlocks(wrapper: { format: number }): boolean;
   /** What unlocking with what the phone keeps adds: absent in tests that keep nothing. */
   offline?: OfflineLibrary;
+  /** Changing the vault's passphrase (#1265): absent in tests that don't. */
+  keys?: KeysLibrary;
+}
+
+/** The client library's calls for changing the vault's passphrase. */
+export interface KeysLibrary {
+  changeVaultPassphrase: typeof changeVaultPassphrase;
+  confirmNewPassphrase: typeof confirmNewPassphrase;
+  /** The shortest passphrase taken. */
+  minPassphrase: number;
 }
 
 /** The client library's calls for keeping and unlocking offline. */
@@ -235,6 +249,7 @@ function problemOf(error: unknown): UnlockProblem {
   }
   const code = error instanceof Error && 'code' in error ? error.code : null;
   if (code === 'decrypt-failed') return 'wrongPassphrase';
+  if (code === 'malformed') return 'malformedKey';
   if (code === 'unsupported-format') return 'newerFormat';
   return 'failed';
 }
