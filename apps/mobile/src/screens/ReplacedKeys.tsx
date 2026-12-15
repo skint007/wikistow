@@ -13,12 +13,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import {
   declineLanded,
+  nextOwed,
   type DeclineAccount,
   type OwedDecline,
   type OwedDeclines,
 } from '../declined';
 import { useAccessChanged } from './access-changed';
-import { AppState, Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isolated, openedName, shown } from '../pages';
 import { colors, space } from '../theme';
@@ -481,53 +482,49 @@ export function OwedDeclineNotice({
   server: string;
 }) {
   const [showing, setShowing] = useState<OwedDecline | null>(null);
-  // Read once for each open vault, once it is confirmed.
-  const [looked, setLooked] = useState(0);
   const insets = useSafeAreaInsets();
   const accessChanged = useAccessChanged();
-  // Put off until the next unlock, as by Done before the spaces could be read.
-  const later = useRef(new Set<string>());
   const { owed, account } = declined;
-  // Read again as the app comes back to the front: a store that couldn't be read now may be then.
+  // The declines owed as this unlock began, read once it is confirmed: only
+  // these are looked at here. One started in this unlock has its own screen,
+  // and its record may not show it yet if its answer was lost.
+  const carried = useRef<Promise<OwedDecline[]> | null>(null);
+  // Seen, dropped, or put off until the next unlock, in this one.
+  const handled = useRef(new Set<string>());
   useEffect(() => {
-    const listening = AppState.addEventListener('change', (now) => {
-      if (now === 'active') setLooked((count) => count + 1);
-    });
-    return () => listening.remove();
-  }, []);
-  useEffect(() => {
-    // One at a time: the one shown is read again only once it is done.
+    // One at a time: the next is looked for once the one shown is done.
     if (!confirmed || showing) return;
     let over = false;
-    void (async () => {
-      const all = await owed.owed(account).catch(() => [] as OwedDecline[]);
-      const { removed } = ctx.contacts.book.payloads.shared;
-      for (const each of all) {
-        if (over) return;
-        if (later.current.has(each.keyHash)) continue;
-        if (declineLanded(removed, each)) {
-          // Landed, perhaps with its answer lost: what was read under the
-          // key declined, as by an index built offline before, goes as
-          // after any decline.
-          accessChanged?.();
-          return setShowing(each);
-        }
+    // A store that can't be read now owes nothing in this unlock: the next reads it again.
+    carried.current ??= owed.owed(account).catch(() => []);
+    void carried.current.then(async (all) => {
+      if (over) return;
+      const { show, drop } = nextOwed(
+        all,
+        handled.current,
+        ctx.contacts.book.payloads.shared.removed,
+      );
+      for (const each of drop) {
+        handled.current.add(each.keyHash);
         await owed.seen(account, each).catch(() => {});
       }
-    })();
+      if (over || !show) return;
+      // Landed, perhaps with its answer lost in an unlock before: what was
+      // read under the key declined, as by an index built offline, goes as
+      // after any decline.
+      accessChanged?.();
+      setShowing(show);
+    });
     return () => {
       over = true;
     };
     // `account` is made afresh on each draw, with the same values.
-  }, [ctx, owed, account.server, account.accountId, confirmed, looked, showing, accessChanged]);
+  }, [ctx, owed, account.server, account.accountId, confirmed, showing, accessChanged]);
   if (!showing) return null;
-  const next = () => {
-    const seen = showing;
+  const finish = (seen: boolean) => {
+    handled.current.add(showing.keyHash);
+    if (seen) void owed.seen(account, showing).catch(() => {});
     setShowing(null);
-    void owed
-      .seen(account, seen)
-      .catch(() => {})
-      .then(() => setLooked((count) => count + 1));
   };
   return (
     <Modal visible animationType="slide" statusBarTranslucent onRequestClose={() => {}}>
@@ -548,11 +545,8 @@ export function OwedDeclineNotice({
           found={null}
           openInBrowser={openInBrowser}
           server={server}
-          onDone={next}
-          onLater={() => {
-            later.current.add(showing.keyHash);
-            setShowing(null);
-          }}
+          onDone={() => finish(true)}
+          onLater={() => finish(false)}
         />
       </ScrollView>
     </Modal>

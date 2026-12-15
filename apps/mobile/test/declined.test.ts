@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { declineLanded, OwedDeclines } from '../src/declined.ts';
+import { declineLanded, nextOwed, OwedDeclines } from '../src/declined.ts';
 import type { SecretText } from '../src/session.ts';
 
 /** A store in memory, which can be told to fail its writes, or its next read. */
@@ -128,5 +128,25 @@ describe('the warnings a decline owes', () => {
   it('counts as landed only where the record removed the key declined', () => {
     expect(declineLanded([{ keyHash: 'k1' }, { keyHash: 'k2' }], { keyHash: 'k2' })).toBe(true);
     expect(declineLanded([{ keyHash: 'k1' }], { keyHash: 'k2' })).toBe(false);
+  });
+});
+
+describe('the declines carried into an unlock', () => {
+  const alice = { id: 'alice', keyHash: 'k2' };
+  const bob = { id: 'bob', keyHash: 'b5' };
+  const carol = { id: 'carol', keyHash: 'c3' };
+
+  it('shows the first the record holds, dropping those before it that never landed', () => {
+    expect(
+      nextOwed([alice, bob, carol], new Set(), [{ keyHash: 'b5' }, { keyHash: 'c3' }]),
+    ).toEqual({ show: bob, drop: [alice] });
+  });
+
+  it('skips what this unlock already handled, and shows nothing when none landed', () => {
+    expect(nextOwed([alice, bob], new Set(['b5']), [{ keyHash: 'b5' }])).toEqual({
+      show: null,
+      drop: [alice],
+    });
+    expect(nextOwed([], new Set(), [])).toEqual({ show: null, drop: [] });
   });
 });

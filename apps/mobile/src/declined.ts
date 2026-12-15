@@ -34,6 +34,27 @@ export const declineLanded = (
   owed: Pick<OwedDecline, 'keyHash'>,
 ): boolean => removed.some((entry) => entry.keyHash === owed.keyHash);
 
+/**
+ * What to do next with the declines carried into an unlock, those not
+ * `handled` yet in it: show the first whose decline the record holds, and
+ * drop, before it, those it doesn't hold, which never landed. Declines
+ * started in this unlock are never among them: their own screen has them,
+ * and an answer lost there leaves the record as it was until the next unlock.
+ */
+export function nextOwed(
+  carried: readonly OwedDecline[],
+  handled: ReadonlySet<string>,
+  removed: readonly { keyHash: string }[],
+): { show: OwedDecline | null; drop: OwedDecline[] } {
+  const drop: OwedDecline[] = [];
+  for (const each of carried) {
+    if (handled.has(each.keyHash)) continue;
+    if (declineLanded(removed, each)) return { show: each, drop };
+    drop.push(each);
+  }
+  return { show: null, drop };
+}
+
 /** The declines owed, kept on the phone, one write at a time. */
 export class OwedDeclines {
   readonly #store: SecretText;
