@@ -4167,6 +4167,11 @@ export class LiveParticipant {
       return;
     }
     this.#placing = true;
+    let answered = () => {};
+    const answering = {
+      done: new Promise<void>((resolve) => (answered = resolve)),
+      answered: () => answered(),
+    };
     try {
       this.#folded.add(head);
       if (folded.parts.length > 0) {
@@ -4180,6 +4185,8 @@ export class LiveParticipant {
       this.#placeCopy(update, copied, draft.authorId);
       // Others may count the fold by its notice, and save on it, before this answer comes.
       const checked = this.#checked;
+      // A count of a fold on top of this one waits for this answer (#1224).
+      if (!saved) this.#answering.set(head, answering.done);
       await send(placing, head);
       const revisionId = saved?.revisionId ?? head;
       this.#drafts.set(revisionId, {
@@ -4193,6 +4200,8 @@ export class LiveParticipant {
         ...(!saved && { foldedBy: key(this.#me) }),
       });
       this.#outsiders.delete(head);
+      if (this.#answering.get(head) === answering.done) this.#answering.delete(head);
+      answering.answered();
       // In once: never again, for any join of this app in the session.
       for (const [client, range] of goneNow) this.#foldedGone.set(client, range);
       this.#unplaced = new Map();
@@ -4212,6 +4221,8 @@ export class LiveParticipant {
       // The draft claims a change the others never got: the session can't go on with it.
       this.#stop('a change made outside the live session couldn’t be sent', null, true);
     } finally {
+      if (this.#answering.get(head) === answering.done) this.#answering.delete(head);
+      answering.answered();
       this.#placing = false;
       this.#schedule();
       // A Saved notice due, which the trail held back while this was placed.
@@ -4288,6 +4299,9 @@ export class LiveParticipant {
   // Folds whose Saved notice is being counted now, since when, and once
   // that count settles: the latest count of each.
   readonly #counting = new Map<RevisionId, { since: number; done: Promise<void> }>();
+  // This app's own folds placed without a save whose request waits for its
+  // answer, and once that comes and the fold counts here, or fails (#1224).
+  readonly #answering = new Map<RevisionId, Promise<void>>();
 
   // Whether `draft`'s chain, down to `base`, holds a session draft now that
   // `#foldBase` walked past, as one counted while it read (#1208).
@@ -4302,13 +4316,15 @@ export class LiveParticipant {
 
   // A count settling of a fold `draft` descends from, down to `base` (the
   // draft its fold merged from, as found now), which may yet change what
-  // `draft`'s fold merged from: once it counts, the base is that fold's.
+  // `draft`'s fold merged from: once it counts, the base is that fold's. So
+  // may this app's own fold placed without a save, waiting for its answer,
+  // which counts once that comes (#1224).
   #countingBeneath(draft: OpenedDraft, base: RevisionId | null): Promise<void> | null {
     let at = draft.basedOn;
     for (let steps = 0; at && steps < 256; steps++) {
       // However long it has run: the wait is bounded by the waiting count's own deadline.
-      const counting = this.#counting.get(at);
-      if (counting) return counting.done;
+      const counting = this.#counting.get(at)?.done ?? this.#answering.get(at);
+      if (counting) return counting;
       if (at === base) return null;
       at = this.#basedOn.get(at) ?? this.#outsiderDrafts.get(at)?.basedOn ?? null;
     }

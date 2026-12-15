@@ -633,6 +633,76 @@ describe('a draft saved from outside a live session', () => {
     for (const one of [mine, theirs]) expect(one.status().state).toEqual({ kind: 'live' });
   }, 90_000);
 
+  it('counts a fold placed without a save on its own fold while that one waits for its answer (#1224)', async () => {
+    const { owner, editor, page } = await sharedPage(t);
+    // Neither window is visible at first, so the one listed longest saves
+    // and folds. Its request placing its fold lands, and its answer waits
+    // until the other window, visible from then on and so the saver, has
+    // folded a second save from outside on that fold, and a moment more for
+    // that fold's lines to come here. A timed hold, as nothing this window
+    // shows marks a line's arrival.
+    let held = false;
+    let visible = false;
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    let mine: LiveParticipant | null = null;
+    let theirs: LiveParticipant | null = null;
+    mine = await join(owner, page, {
+      ports: (ports) => {
+        ports.visible = () => false;
+        const api = ports.ctx.api;
+        const call = (async (route, ...args) => {
+          const [input] = args as unknown as [{ body?: { parent?: unknown; fold?: unknown } }?];
+          const body = input?.body;
+          const result = await api.call(route, ...args);
+          if (
+            (route as unknown) === liveRoutes.sendMessages &&
+            body?.parent &&
+            body.fold &&
+            !held
+          ) {
+            held = true;
+            visible = true;
+            theirs?.presenceChanged();
+            await answered;
+          }
+          return result;
+        }) as typeof api.call;
+        ports.ctx = { ...ports.ctx, api: { ...api, call } };
+      },
+    });
+    theirs = await join(editor, page, {
+      ports: (ports) => {
+        ports.visible = () => visible;
+      },
+    });
+    const other = theirs;
+    await expect.poll(() => mine.status().people.length).toBe(1);
+    await saveOutside(editor, page, (now) => `${now}\n\nFirst outside.\n`);
+    await expect.poll(() => held, { timeout: 30_000 }).toBe(true);
+    // The other window counts that fold by its notice.
+    await expect.poll(() => body(other), { timeout: 30_000 }).toContain('First outside.');
+    await expect.poll(() => other.status().saved, { timeout: 30_000 }).toBe(true);
+    // A second save from outside, on the first, which the other window folds.
+    const second = await saveOutside(editor, page, (now) => `${now}\nSecond outside.\n`);
+    await expect.poll(() => body(other), { timeout: 30_000 }).toContain('Second outside.');
+    await expect.poll(() => other.status().saved, { timeout: 30_000 }).toBe(true);
+    expect((await draftOf(owner.ctx, page)).revisionId).toBe(second);
+    await expect.poll(() => mine.status().head, { timeout: 30_000 }).toBe(second);
+    await new Promise((resolve) => setTimeout(resolve, 2_000));
+    answer();
+    // Both folds count here as their notices say: the head is the session's, and saved.
+    await expect.poll(() => body(mine), { timeout: 30_000 }).toBe(body(other));
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+    // A wait: that the window stays live has no signal. 35 s outlasts the
+    // 30 s a fold placed without a save waits for its notice.
+    await new Promise((resolve) => setTimeout(resolve, 35_000));
+    expect(mine.status().state).toEqual({ kind: 'live' });
+    setBody(other, `${body(other)}More.\n`);
+    await expect.poll(() => body(mine), { timeout: 30_000 }).toContain('More.');
+    await expect.poll(() => mine.status().saved, { timeout: 30_000 }).toBe(true);
+  }, 180_000);
+
   it('says a fold without a save is saved when the folding window stops as its answer is lost (#1088)', async () => {
     const { owner, editor, page } = await sharedPage(t);
     // The folding window's request placing the fold lands, its answer is
