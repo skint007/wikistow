@@ -79,6 +79,7 @@ export function wordsFor(language: string): Words {
     pagePublish: { ...en.pagePublish, ...catalog.pagePublish },
     pageHistory: { ...en.pageHistory, ...catalog.pageHistory },
     pageDiscard: { ...en.pageDiscard, ...catalog.pageDiscard },
+    pageDetach: { ...en.pageDetach, ...catalog.pageDetach },
     security: { ...en.security, ...catalog.security },
     authErrors: { ...en.authErrors, ...catalog.authErrors },
     merge: { ...en.merge, ...catalog.merge },

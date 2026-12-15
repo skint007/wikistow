@@ -959,5 +959,18 @@
     "close": "Fechar",
     "notKept": "“{{name}}” não está guardado neste celular. Abra quando estiver online.",
     "failed": "Não foi possível abrir “{{name}}”."
+  },
+  "pageDetach": {
+    "detach": "Desvincular para editar…",
+    "title": "Desvincular “{{name}}” da origem?",
+    "description": "Ela vira aqui uma página própria, que você e os outros editores podem alterar.",
+    "note": "O rascunho dela começa da versão publicada mais recente. Ninguém mais pode publicar nela a partir da página de onde veio; publicar aquela página aqui de novo cria uma página nova. Os leitores continuam vendo o que está publicado agora, ainda indicando de onde veio, até alguém publicar o rascunho.",
+    "cancel": "Cancelar",
+    "button": "Desvincular",
+    "stale": "Esta página foi desvinculada ou alterada nesse meio-tempo, então nada mudou. Confira de novo.",
+    "permission": "Quem tem acesso a esta página mudou desde que você a abriu, então nada mudou. Confira de novo.",
+    "forbidden": "Só quem pode publicar aqui pode desvincular esta página.",
+    "gone": "Esta página não é mais publicada a partir de outra página.",
+    "unclear": "A resposta do servidor não fez sentido, então este app não sabe se funcionou. Feche isto e confira de novo."
   }
 }

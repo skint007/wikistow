@@ -959,5 +959,18 @@
     "close": "Cerrar",
     "notKept": "«{{name}}» no está guardado en este teléfono. Ábrelo cuando tengas conexión.",
     "failed": "No se pudo abrir «{{name}}»."
+  },
+  "pageDetach": {
+    "detach": "Separar para editar…",
+    "title": "¿Separar «{{name}}» de su origen?",
+    "description": "Se convierte aquí en una página propia, que los editores, tú incluido, pueden cambiar.",
+    "note": "Su borrador empieza desde su última versión publicada. Ya nadie puede publicar en ella desde la página de la que vino; volver a publicar esa página aquí crea una página nueva. Los lectores siguen viendo lo que está publicado ahora, todavía con la indicación de dónde vino, hasta que alguien publique el borrador.",
+    "cancel": "Cancelar",
+    "button": "Separar",
+    "stale": "Esta página se separó o cambió mientras tanto, así que no cambió nada. Vuelve a mirarla.",
+    "permission": "Quién tiene acceso a esta página cambió desde que la abriste, así que no cambió nada. Vuelve a mirarla.",
+    "forbidden": "Solo alguien que pueda publicar aquí puede separar esta página.",
+    "gone": "Esta página ya no se publica desde otra página.",
+    "unclear": "La respuesta del servidor no tenía sentido, así que esta app no sabe si funcionó. Cierra esto y vuelve a mirar."
   }
 }

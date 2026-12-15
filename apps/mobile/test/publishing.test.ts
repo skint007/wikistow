@@ -2,6 +2,7 @@ import { ApiError } from '@wikistow/client/api';
 import { describe, expect, it } from 'vite-plus/test';
 import { doneOn, runningOn, startOn } from '../src/page-running.ts';
 import {
+  detachMessage,
   LinkedPage,
   NeedsConnection,
   publishDraft,
@@ -91,6 +92,19 @@ describe('what a failure says', () => {
       words.pagePublish.unpublishPermission,
     );
     expect(unpublishMessage(words, refused('not-found'))).toBe(words.pagePublish.unpublishGone);
+  });
+
+  it('says a refused Detach as the web’s detach dialog does', () => {
+    expect(detachMessage(words, refused('stale-head'))).toBe(
+      'This page was detached or changed meanwhile, so nothing changed. Look again.',
+    );
+    expect(detachMessage(words, refused('forbidden'))).toBe(words.pageDetach.forbidden);
+    expect(detachMessage(words, refused('not-found'))).toBe(words.pageDetach.gone);
+    expect(detachMessage(words, refused('storage-full'))).toBe(words.pagePublish.storageFull);
+    expect(detachMessage(words, refused('unreadable-response'))).toBe(words.pageDetach.unclear);
+    expect(detachMessage(words, refused('network'))).toBe(words.sharing.refusedNetwork);
+    expect(detachMessage(words, new NeedsConnection())).toBe(words.pagePublish.needsConnection);
+    expect(detachMessage(words, new Error('other'))).toBe(words.pagePublish.generic);
   });
 });
 

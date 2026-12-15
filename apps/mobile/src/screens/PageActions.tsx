@@ -8,6 +8,7 @@ import { ORDER, type PageAction } from '../page-actions';
 import { doneOn, onRunning, runningChanges, runningOn, startOn } from '../page-running';
 import { isolated, shown as shownName } from '../pages';
 import {
+  detachMessage,
   NeedsConnection,
   PublishFirst,
   publishDraft,
@@ -57,6 +58,7 @@ export function usePageActions(shown: PageShown): (PageAction | null)[] {
     useHistory(shown),
     useShare(shown),
     useEdit(shown),
+    useDetach(shown),
     usePublish(shown),
     useDiscard(shown),
     useUnpublish(shown),
@@ -293,6 +295,58 @@ function useUnpublish(shown: PageShown): PageAction | null {
         if (queued.some((entry) => entry.kind === 'publish' && entry.failure === null))
           throw new PublishFirst();
         await library.unpublishPage(ctx, page, seen as Parameters<typeof library.unpublishPage>[2]);
+      }),
+  };
+}
+
+/**
+ * Detach to edit…, on the bar where Edit is, for a copy of another page
+ * that this person can publish (`pageView`'s `detach`), as the web's
+ * toolbar has it: asked first, with what the web's dialog says, then the
+ * copy becomes a page of its own, its draft from its latest publication
+ * (section 13), and the page turns to that draft, where Edit is. It needs
+ * the server.
+ */
+function useDetach(shown: PageShown): PageAction | null {
+  const { tools, navigation, page, opened, live, title, ask, onScreen } = shown;
+  const { busy, disabled, run, words } = useRunning(shown, 'detach', (error) =>
+    detachMessage(tools.words, error),
+  );
+  if (!opened?.detach) return null;
+  const said = words.pageDetach;
+  const { ctx, library } = tools;
+  return {
+    id: 'detach',
+    label: said.detach,
+    icon: 'unlink-outline',
+    place: 'bar',
+    order: ORDER.detach,
+    busy,
+    disabled,
+    waits: live() ? null : words.pagePublish.needsConnection,
+    run: () =>
+      run(said.detach, async () => {
+        // Asked first, before anything is awaited, about the page in front of the person.
+        const go = await ask(
+          filled(said.title, { name: isolated(shownName(title || words.pages.untitled)) }),
+          [said.description, said.note].join('\n\n'),
+          said.button,
+        );
+        if (!go) return;
+        // The connection may have gone while the person decided.
+        if (!live()) throw new NeedsConnection();
+        let left = false;
+        const stopListening = navigation.addListener('blur', () => {
+          left = true;
+        });
+        try {
+          await library.detachPublication(ctx, page);
+        } finally {
+          stopListening();
+        }
+        // Turned to its draft, as the web's, only if the screen still shows this page.
+        if (!left && onScreen() === page.pageId && navigation.isFocused())
+          navigation.setParams({ view: 'draft' });
       }),
   };
 }

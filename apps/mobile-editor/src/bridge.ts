@@ -35,8 +35,16 @@ export type IndexOpening = {
 /** What the app opens the editor on. */
 export type Opening = {
   page: { spaceId: string; pageId: string };
+  /** The draft's title, as typed if it was. */
+  title: string;
   markdown: string;
   attachments: AttachmentRef[];
+  /**
+   * The draft's cover as saved (its `wikistow.cover` extension), whose
+   * files (its banner, its icon) the Attachments panel leaves out, as the
+   * web's draft view does (`coverOf`).
+   */
+  cover: unknown;
   /** The pages a wikilink may name, or null until the app has them. */
   pages: LinkablePage[] | null;
   /** The page's link table, key → page. */
@@ -45,6 +53,11 @@ export type Opening = {
   targets: string[] | null;
   /** Whether a page can be made here for a link to one that doesn't exist. */
   canCreate: boolean;
+  /**
+   * The folder the page is in as the space's tree has it (null at the top),
+   * whose pages' keys Add property suggests; absent while the tree doesn't list it.
+   */
+  parentId?: string | null | undefined;
   /** The language the app shows, as the web names it. */
   language: string;
 };
@@ -67,6 +80,7 @@ export type ToEditor =
       targets: string[] | null;
       table: [string, string][];
       canCreate: boolean;
+      parentId?: string | null | undefined;
     }
   /** A diagram the editor asked for (`drawInApp`): its SVG, or why it didn't draw. */
   | { type: 'diagram'; id: number; svg: string }
@@ -96,6 +110,12 @@ export type ToEditor =
 export type FromEditor =
   | { type: 'ready' }
   | { type: 'changed'; markdown: string }
+  /** The title as typed, said with each change, as the web's title field saves it. */
+  | { type: 'title'; title: string }
+  /** Take this file out of the page's list (the Attachments panel's Remove). */
+  | { type: 'remove'; id: string }
+  /** The space's pages are wanted, as for Add property's key suggestions (`PropertyKeys.load`). */
+  | { type: 'wantIndex' }
   | { type: 'attachment'; id: string }
   /** The text as it is now, for the app's `read`. */
   | { type: 'text'; id: number; markdown: string }

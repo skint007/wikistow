@@ -71,6 +71,11 @@ export interface PagesLibrary {
   publishPage: typeof pageOperations.publishPage;
   /** Hide the page from readers (`unpublishPage`), refused if what was seen changed since. */
   unpublishPage: typeof pageOperations.unpublishPage;
+  /**
+   * Make a copy of another page a page of its own here, its draft from its
+   * latest publication (`detachPublication`, section 13).
+   */
+  detachPublication: typeof import('@wikistow/client').publicationOperations.detachPublication;
   /** A space's public links, by page (`publicLinkOperations.list`). */
   publicLinks: typeof import('@wikistow/client').publicLinkOperations.list;
   /** A page's info as worked out from what's kept; throws `NotKept` with none. */

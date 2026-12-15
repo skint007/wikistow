@@ -959,5 +959,18 @@
     "close": "Fermer",
     "notKept": "« {{name}} » n’est pas conservé sur ce téléphone. Ouvrez-le une fois en ligne.",
     "failed": "Impossible d’ouvrir « {{name}} »."
+  },
+  "pageDetach": {
+    "detach": "Détacher pour modifier…",
+    "title": "Détacher « {{name}} » de sa source ?",
+    "description": "Elle devient ici une page à part entière, que vous et les autres éditeurs pouvez modifier.",
+    "note": "Son brouillon part de sa dernière version publiée. Personne ne peut plus y publier depuis la page d’origine ; publier à nouveau cette page ici crée une nouvelle page. Les lecteurs continuent de voir ce qui est publié maintenant, toujours avec l’indication de sa provenance, jusqu’à ce que quelqu’un publie le brouillon.",
+    "cancel": "Annuler",
+    "button": "Détacher",
+    "stale": "Cette page a été détachée ou modifiée entre-temps, donc rien n’a changé. Vérifiez à nouveau.",
+    "permission": "Les personnes ayant accès à cette page ont changé depuis que vous l’avez ouverte, donc rien n’a changé. Vérifiez à nouveau.",
+    "forbidden": "Seule une personne pouvant publier ici peut détacher cette page.",
+    "gone": "Cette page n’est plus publiée depuis une autre page.",
+    "unclear": "La réponse du serveur n’avait pas de sens, cette app ne peut donc pas savoir si l’action a abouti. Fermez ceci et regardez à nouveau."
   }
 }

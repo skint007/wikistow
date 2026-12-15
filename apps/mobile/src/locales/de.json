@@ -959,5 +959,18 @@
     "close": "Schließen",
     "notKept": "„{{name}}“ ist nicht auf diesem Telefon gespeichert. Öffne die Datei, sobald du online bist.",
     "failed": "„{{name}}“ konnte nicht geöffnet werden."
+  },
+  "pageDetach": {
+    "detach": "Zum Bearbeiten lösen…",
+    "title": "„{{name}}“ von seiner Quelle lösen?",
+    "description": "Sie wird hier zu einer eigenen Seite, die du und die anderen Bearbeiter ändern können.",
+    "note": "Ihr Entwurf beginnt mit ihrer neuesten veröffentlichten Version. Aus der Seite, von der sie stammt, kann niemand mehr in sie veröffentlichen; wird jene Seite erneut hierher veröffentlicht, entsteht eine neue Seite. Leser sehen weiter, was jetzt veröffentlicht ist, noch mit dem Hinweis, woher es stammt, bis jemand den Entwurf veröffentlicht.",
+    "cancel": "Abbrechen",
+    "button": "Lösen",
+    "stale": "Diese Seite wurde inzwischen gelöst oder geändert, daher wurde nichts geändert. Sieh sie dir noch einmal an.",
+    "permission": "Wer Zugriff auf diese Seite hat, hat sich geändert, seit du sie geöffnet hast, daher wurde nichts geändert. Sieh sie dir noch einmal an.",
+    "forbidden": "Nur jemand, der hier veröffentlichen kann, kann diese Seite lösen.",
+    "gone": "Diese Seite wird nicht mehr aus einer anderen Seite veröffentlicht.",
+    "unclear": "Die Antwort des Servers ergab keinen Sinn, daher kann diese App nicht sagen, ob es geklappt hat. Schließ das hier und schau noch einmal nach."
   }
 }

@@ -46,7 +46,14 @@ import { catalogFor, filled } from '../words';
 import { Button, Problem } from './parts';
 import { failureText, oneRecovery, saveAsNew, useConfirm } from './WaitingChanges';
 import { useEditorParts } from './editor-parts';
-import { live, spaceTree, type PageInfoOf, type PagesParams, type PagesTools } from './PagesTab';
+import {
+  live,
+  spaceTree,
+  treeChanged,
+  type PageInfoOf,
+  type PagesParams,
+  type PagesTools,
+} from './PagesTab';
 import { noteActivity } from '../activity';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
@@ -238,6 +245,9 @@ const base64 = (bytes: Uint8Array): string => {
 type Message =
   | { type: 'ready' }
   | { type: 'changed'; markdown: string }
+  | { type: 'title'; title: string }
+  | { type: 'remove'; id: string }
+  | { type: 'wantIndex' }
   | { type: 'attachment'; id: string }
   | { type: 'text'; id: number; markdown: string }
   | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
@@ -267,6 +277,14 @@ function messageOf(data: string): Message | null {
       return typeof message['markdown'] === 'string'
         ? { type: 'changed', markdown: message['markdown'] }
         : null;
+    case 'title':
+      return typeof message['title'] === 'string'
+        ? { type: 'title', title: message['title'] }
+        : null;
+    case 'remove':
+      return typeof message['id'] === 'string' ? { type: 'remove', id: message['id'] } : null;
+    case 'wantIndex':
+      return { type: 'wantIndex' };
     case 'attachment':
       return typeof message['id'] === 'string' ? { type: 'attachment', id: message['id'] } : null;
     case 'text':
@@ -367,6 +385,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const stoppedByRefusal = useRef(false);
   stoppedByRefusal.current = refusal;
   const session = useRef<EditSession | null>(null);
+  // Whether a title was typed here, which the space's tree shows.
+  const titled = useRef(false);
   // The draft's files, with those added here since it opened.
   const files = useRef<AttachmentRef[]>([]);
   // What a link in the draft may name, and the tree a page made for one
@@ -802,8 +822,12 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       void queries
         .cancelQueries({ queryKey: ['page'] })
         .then(() => queries.invalidateQueries({ queryKey: ['page'] }));
+      // A title typed shows in the space's tree, which lists the draft's:
+      // loaded again once any was, even typed back, as a save between may
+      // have shown another meanwhile.
+      if (titled.current) void treeChanged(queries, spaceId);
     },
-    [queries],
+    [queries, spaceId],
   );
 
   useEffect(() => {
@@ -881,7 +905,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       prepared?.kind === 'draft' &&
       live(current.current) &&
       madeIn(linking.current.tree, prepared.ref.pageId) !== null;
-    return { pages, targets: targets ? [...targets] : null, table: [...table], canCreate };
+    // The page's folder as the tree has it, whose pages' keys Add property suggests.
+    const entry = linking.current.tree?.pages.find((page) => page.id === pageId);
+    return {
+      pages,
+      targets: targets ? [...targets] : null,
+      table: [...table],
+      canCreate,
+      ...(entry && { parentId: entry.parentId }),
+    };
   };
   // Given to the editor when it changed: a page made, a pick, or a save whose
   // table dropped a link's entry, its link gone from the text.
@@ -1154,10 +1186,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         type: 'open',
         opening: {
           page: prepared.ref,
+          // As typed, saved or not, as the text is.
+          title: session.current?.title ?? prepared.title,
           // As last said, saved or not: drawn afresh, it carries on.
           markdown:
             session.current?.unsaved() ?? session.current?.saved ?? prepared.base.payload.markdown,
           attachments: files.current,
+          cover:
+            (session.current?.extensions ?? prepared.base.payload.extensions)['wikistow.cover'] ??
+            null,
           ...links,
           language: catalogFor(phoneLanguage()),
         },
@@ -1171,6 +1208,16 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       noteActivity();
       session.current?.edit(message.markdown);
       parts.text(message.markdown);
+    } else if (message.type === 'title') {
+      noteActivity();
+      titled.current = true;
+      session.current?.setTitle(message.title);
+    } else if (message.type === 'remove') {
+      // Out of the list the next save sends, and no longer shown in the editor.
+      session.current?.removeAttachment(message.id);
+      files.current = files.current.filter((ref) => ref.id !== message.id);
+    } else if (message.type === 'wantIndex') {
+      parts.want();
     } else if (message.type === 'diagram') {
       parts.draw(message);
     } else if (message.type === 'attachment') {

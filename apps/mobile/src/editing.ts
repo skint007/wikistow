@@ -91,6 +91,10 @@ export class EditSession {
   #closed = false;
   /** Files added since the last save, which the next lists. */
   #added: AttachmentRef[] = [];
+  /** Files the person removed from the list (Remove), which no save lists again. */
+  #removed = new Set<string>();
+  /** The title as typed in the editor, or null while it is the draft's. */
+  #title: string | null = null;
   // Those whose link the text has had: no room is kept for them after.
   #placed = new Set<string>();
   /** The text as the editor last said it, which an added file is saved with. */
@@ -211,16 +215,10 @@ export class EditSession {
     if (this.#closed) return;
     const base = this.#base;
     const merged = this.#merged;
-    const from = merged ?? base.payload;
-    const listed = new Set(from.attachments.map((ref) => ref.id));
-    const added = this.#added.filter((ref) => !listed.has(ref.id));
     const picks = this.#pickCount;
     const picked = picks !== this.#picksSaved;
-    if (!merged && base.payload.markdown === markdown && added.length === 0 && !picked) return;
-    const payload = this.#library.revisePayload(
-      { kind: 'current', payload: from },
-      added.length > 0 ? { markdown, attachments: [...from.attachments, ...added] } : { markdown },
-    );
+    const payload = this.#payload(markdown);
+    if (!merged && !picked && sameContent(payload, base.payload)) return;
     this.#attemptPicks = picks;
     this.#attemptMerged = merged;
     const worked = await this.#send({
@@ -263,11 +261,35 @@ export class EditSession {
     const holding = [...this.#picks].filter(([, pageId]) => allowed?.has(pageId));
     return new Map([...this.#library.linkTableOf(this.#merged ?? this.#base.payload), ...holding]);
   }
-  /** The files the next save lists: the draft's, and those added since. */
+  /**
+   * The files the next save lists: the draft's, and those added since, but
+   * those the person removed, as the web's session lists them.
+   */
   #files(): AttachmentRef[] {
     const from = this.#merged ?? this.#base.payload;
     const listed = new Set(from.attachments.map((ref) => ref.id));
-    return [...from.attachments, ...this.#added.filter((ref) => !listed.has(ref.id))];
+    return [...from.attachments, ...this.#added.filter((ref) => !listed.has(ref.id))].filter(
+      (ref) => !this.#removed.has(ref.id),
+    );
+  }
+
+  /**
+   * The draft the next save sends with `markdown`: built on the merge or
+   * the base, with the title typed and the files as listed now. Only what
+   * changed is given (`revisePayload`), so the rest stays as saved.
+   */
+  #payload(markdown: string): PagePayload {
+    const from = this.#merged ?? this.#base.payload;
+    const files = this.#files();
+    const title = this.#title ?? from.title;
+    return this.#library.revisePayload(
+      { kind: 'current', payload: from },
+      {
+        markdown,
+        ...(title !== from.title && { title }),
+        ...(!sameFiles(files, from.attachments) && { attachments: files }),
+      },
+    );
   }
 
   /**
@@ -277,12 +299,7 @@ export class EditSession {
    */
   mergeVersions(): { base: EditBase; yours: PagePayload } {
     const from = this.#merged ?? this.#base.payload;
-    const markdown = this.#latest ?? from.markdown;
-    const files = this.#files();
-    const yours = this.#library.revisePayload(
-      { kind: 'current', payload: from },
-      files.length > from.attachments.length ? { markdown, attachments: files } : { markdown },
-    );
+    const yours = this.#payload(this.#latest ?? from.markdown);
     return { base: this.#base, yours };
   }
 
@@ -299,9 +316,11 @@ export class EditSession {
     this.#base = over;
     this.#tableRegion = over.region;
     this.#merged = merged;
-    // The merge lists the files it keeps; a save of the old base's, lost, is
-    // in the merge's text, so it isn't sent again over theirs.
+    // The merge lists the files it keeps, and has the title it chose; a save
+    // of the old base's, lost, is in the merge's text, so it isn't sent again over theirs.
     this.#added = [];
+    this.#removed.clear();
+    this.#title = null;
     this.#placed.clear();
     this.#attempt = null;
     this.#attemptMerged = null;
@@ -321,11 +340,16 @@ export class EditSession {
     // doesn't have yet, as the editor puts them in (`attachmentLink`), at the most.
     const text = this.#latest ?? this.#base.payload.markdown;
     const links = [...this.#added, ref]
-      .filter((file) => !this.#placed.has(file.id) && !text.includes(`(attachment:${file.id})`))
+      .filter(
+        (file) =>
+          !this.#removed.has(file.id) &&
+          !this.#placed.has(file.id) &&
+          !text.includes(`(attachment:${file.id})`),
+      )
       .map((file) => `\n\n![${file.name.replace(/[[\]\\]/g, '\\$&')}](attachment:${file.id})\n`);
     const markdown = text + links.join('');
     const payload = this.#library.revisePayload(
-      { kind: 'current', payload: this.#merged ?? this.#base.payload },
+      { kind: 'current', payload: this.#payload(text) },
       { markdown, attachments: [...files, ref] },
     );
     try {
@@ -344,6 +368,39 @@ export class EditSession {
     if (this.#closed) return;
     this.#added = [...this.#added, ref];
     this.#autosave.schedule(this.#latest ?? this.#base.payload.markdown);
+  }
+
+  /**
+   * A file taken out of the page's list (the Attachments panel's Remove),
+   * as the web's `removeAttachment`: no save lists it again. Its link stays
+   * in the text, as the web leaves it.
+   */
+  removeAttachment(id: string) {
+    if (this.#closed || !this.#files().some((ref) => ref.id === id)) return;
+    this.#removed.add(id);
+    this.#autosave.schedule(this.#latest ?? this.#base.payload.markdown);
+  }
+
+  /** The title typed in the editor, saved with the next draft, as the web's `setTitle`. */
+  setTitle(title: string) {
+    if (this.#closed) return;
+    this.#title = title;
+    this.#autosave.schedule(this.#latest ?? this.#base.payload.markdown);
+  }
+
+  /** The title as the next save gives it: as typed, or the draft's. */
+  get title(): string {
+    return this.#title ?? (this.#merged ?? this.#base.payload).title;
+  }
+
+  /** The extensions of the draft the next save builds on, as its cover. */
+  get extensions(): PagePayload['extensions'] {
+    return (this.#merged ?? this.#base.payload).extensions;
+  }
+
+  /** The files the next save lists, as the Attachments panel shows them. */
+  get files(): AttachmentRef[] {
+    return this.#files();
   }
 
   edit(markdown: string) {
@@ -443,3 +500,13 @@ export class EditSession {
     return this.#base.revisionId;
   }
 }
+
+/** Whether two lists hold the same files, in the same order. */
+const sameFiles = (a: readonly AttachmentRef[], b: readonly AttachmentRef[]) =>
+  a.length === b.length && a.every((ref, at) => ref.id === b[at]?.id);
+
+/** Whether a save of `next` would change nothing of `saved` that the phone edits. */
+const sameContent = (next: PagePayload, saved: PagePayload) =>
+  next.markdown === saved.markdown &&
+  next.title === saved.title &&
+  sameFiles(next.attachments, saved.attachments);
