@@ -141,6 +141,10 @@ export class MirrorHost {
   // The copy's edits that couldn't go in as the participant was no longer in
   // the session: the copy holds them, and they build its text here (`copyPayload`).
   readonly #untaken: Uint8Array[] = [];
+  // Where the next untaken edit must start for the copy's text to be built
+  // here; none once one didn't (`copyPayload` can't tell it then).
+  #untakenFrom: number | null = null;
+  #untakenClash = false;
 
   constructor(participant: MirroredParticipant, send: (message: ToMirror) => void) {
     this.#participant = participant;
@@ -201,7 +205,7 @@ export class MirrorHost {
     const bytes = message.update === '' ? null : decodeBytes(message.update);
     const participant = this.#participant;
     if (this.#closed || participant.status().state.kind !== 'live') {
-      if (bytes) this.#untaken.push(bytes);
+      if (bytes) this.#keepUntaken(bytes);
       return 'not-live';
     }
     const doc = participant.document.doc;
@@ -240,6 +244,37 @@ export class MirrorHost {
     this.#send({ type: 'liveChange', id, change });
   }
 
+  // Kept for the copy's text, if it starts where the person's own items
+  // stand, here and in those kept before: one the participant made items
+  // under the same ID ahead of, before it stopped, would be dropped by Yjs.
+  #keepUntaken(bytes: Uint8Array): void {
+    if (this.#untakenClash) return;
+    const doc = this.#participant.document.doc;
+    const at = this.#untakenFrom ?? Y.getState(doc.store, doc.clientID);
+    let meta: { from: Map<number, number>; to: Map<number, number> };
+    try {
+      meta = Y.parseUpdateMeta(bytes);
+    } catch {
+      this.#untakenClash = true;
+      return;
+    }
+    const from = meta.from.get(doc.clientID);
+    if (from !== undefined && from !== at) {
+      this.#untakenClash = true;
+      return;
+    }
+    this.#untaken.push(bytes);
+    this.#untakenFrom = meta.to.get(doc.clientID) ?? at;
+  }
+
+  /**
+   * Whether the copy's text can't be built here: an edit of its own that
+   * couldn't go in clashed with the participant's (`copyPayload` is null).
+   */
+  get untakenClash(): boolean {
+    return this.#untakenClash;
+  }
+
   /** The changes handed to the copy that it hasn't brought in yet, in order: a new copy is handed them again. */
   handed(): Handed[] {
     return [...this.#handed.values()];
@@ -251,6 +286,7 @@ export class MirrorHost {
    * the session (`take`). Null if it can't be built.
    */
   copyPayload(): PagePayload | null {
+    if (this.#untakenClash) return null;
     const participant = this.#participant;
     try {
       const copy = new LiveDocument(participant.document.doc.clientID);

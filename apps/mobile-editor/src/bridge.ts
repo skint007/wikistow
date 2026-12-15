@@ -110,6 +110,8 @@ export type ToEditor =
   | { type: 'livePeople'; people: LivePerson[] }
   /** The app left the live session, or it stopped: the editor goes on with its text outside it. */
   | { type: 'liveEnd' }
+  /** The files the draft the editor goes on from lists, once a session is over for it. */
+  | { type: 'files'; attachments: AttachmentRef[] }
   /**
    * Show this text instead, as the draft to go on from once a session is
    * over (`replace`, not said back): only over `from`, the text it was
@@ -121,7 +123,8 @@ export type ToEditor =
 /** To the app. */
 export type FromEditor =
   | { type: 'ready' }
-  | { type: 'changed'; markdown: string }
+  /** The editor's text, edited; `ended` once the live session's copy was closed, so it holds all the copy did. */
+  | { type: 'changed'; markdown: string; ended?: boolean }
   | { type: 'attachment'; id: string }
   /** The text as it is now, for the app's `read`. */
   | { type: 'text'; id: number; markdown: string }

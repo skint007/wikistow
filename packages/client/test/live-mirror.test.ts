@@ -227,6 +227,17 @@ describe('a participant’s document mirrored in an editor’s copy', () => {
     expect(host.handed()).toHaveLength(1);
   });
 
+  it('can’t tell the copy’s text once an edit that came after the session clashed', () => {
+    const { app, host, copy, toApp } = pair('Beds');
+    copy.edit((document) => document.text('body').insert(4, '!'));
+    // The participant made an item of the person's own meanwhile, then stopped.
+    app.document.edit(() => app.document.text('body').insert(0, 'x'), PUT_BACK_ORIGIN);
+    app.stop();
+    expect(host.take(toApp.shift()!)).toBe('not-live');
+    expect(host.untakenClash).toBe(true);
+    expect(host.copyPayload()).toBeNull();
+  });
+
   it('tells the copy’s text with its edits that came once the participant was out of the session', () => {
     const { app, host, copy, toApp } = pair('Beds');
     copy.edit((document) => document.text('body').insert(4, ' and peas'));

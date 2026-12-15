@@ -206,6 +206,11 @@ export class PhoneLive {
     return this.#host?.copyPayload() ?? null;
   }
 
+  /** Whether the copy's text can't be built here, as an edit of its own clashed after the session was over. */
+  get copyClashed(): boolean {
+    return this.#host?.untakenClash ?? false;
+  }
+
   // The pages the person picked for links in the session, by key: each the
   // person's until the copy's edit making it is in the document (`taken`),
   // then while the document still holds it.

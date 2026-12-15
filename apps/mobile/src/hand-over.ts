@@ -53,6 +53,14 @@ export type HandOver = {
   document: PagePayload | null;
   /** The editor's text, read once while held; null until then, or if neither it nor the app can tell. */
   text: string | null;
+  /** That read, under way: a recovery meanwhile waits for it, never reads apart. */
+  reading: Promise<string | null> | null;
+  /**
+   * The editor's text as it last said it once its copy was closed (`ended`),
+   * so it holds everything the copy did: an edit it said as the read blurred
+   * a field, though the read itself never came back.
+   */
+  saidAfter: string | null;
   /** Over at a clash: the document lacks the edit that clashed. */
   clash: boolean;
 };
@@ -75,20 +83,25 @@ export function handOverOf(phone: PhoneLive, why: LiveOver): HandOver {
         : { kind: 'stopped', why: 'clash', saveOver: null, rejoin: false },
     document,
     text: null,
+    reading: null,
+    saidAfter: null,
     clash: why.kind === 'clash',
   };
 }
 
 /**
  * The editor's text as the hand-over has it, or can tell while the editor
- * can't say: read, else after a clash as the editor last said it (`said`;
- * the document lacks the edit that clashed), else the document with what
- * the copy said after the session was over, newer than anything it said.
+ * can't say: read; else as it said it once its copy was closed; else after
+ * a clash as it last said it (`said`; the document lacks the edit that
+ * clashed, and so does the copy's text built here); else the document with
+ * what the copy said after the session was over, newer than anything it
+ * said while in it.
  */
 export function handedText(over: HandOver, said: string | null): string | null {
   return (
     over.text ??
-    (over.clash ? said : null) ??
+    over.saidAfter ??
+    (over.clash || over.phone.copyClashed ? said : null) ??
     over.phone.copyPayload()?.markdown ??
     over.document?.markdown ??
     said
@@ -119,7 +132,8 @@ export async function goOnFrom(over: HandOver, ports: HandOverPorts): Promise<vo
   try {
     const editing = ports.editing();
     if (!editing || editing.closed) return;
-    over.text = handedText({ ...over, text: await ports.read() }, ports.said());
+    over.reading = ports.read();
+    over.text = handedText({ ...over, text: await over.reading }, ports.said());
     if (editing.closed) return;
     try {
       await goOnFromSession(

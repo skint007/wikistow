@@ -359,7 +359,7 @@ const base64 = (bytes: Uint8Array): string => {
 
 type Message =
   | { type: 'ready' }
-  | { type: 'changed'; markdown: string }
+  | { type: 'changed'; markdown: string; ended?: boolean }
   | { type: 'attachment'; id: string }
   | { type: 'text'; id: number; markdown: string }
   | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
@@ -393,7 +393,11 @@ function messageOf(data: string): Message | null {
       return { type: 'ready' };
     case 'changed':
       return typeof message['markdown'] === 'string'
-        ? { type: 'changed', markdown: message['markdown'] }
+        ? {
+            type: 'changed',
+            markdown: message['markdown'],
+            ...(message['ended'] === true && { ended: true }),
+          }
         : null;
     case 'attachment':
       return typeof message['id'] === 'string' ? { type: 'attachment', id: message['id'] } : null;
@@ -1031,7 +1035,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           ...files.current,
           ...listed.filter((ref) => !files.current.some((held) => held.id === ref.id)),
         ];
-        // The table the draft it goes on from holds, the session's choices gone.
+        // The files and table the draft it goes on from holds, the session's gone.
+        post({ type: 'files', attachments: listed });
         if (readied.current) sendLinksNow.current();
       })
       .finally(() => {
@@ -1168,10 +1173,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
               // What the editor holds first, any edit it hadn't said yet
               // included, then whether the session saved just that. Going on
               // outside it, as the hand-over has it if the editor can't say.
+              // Going on outside it: its own read, a long paste being checked
+              // included, never one apart that the paste would land after.
+              const read = over?.reading ? await over.reading : await readText();
               const text =
-                (await readText()) ??
-                (over ? handedText(over, liveText.current) : null) ??
-                liveText.current;
+                read ?? (over ? handedText(over, liveText.current) : null) ?? liveText.current;
               const { participant } = phone ?? over!.phone;
               const settled = participant.settled();
               session.current?.close();
@@ -1691,6 +1697,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       noteActivity();
       // In the session, its document has it: kept, for going on outside it.
       if (liveNow.current || goingOut.current) liveText.current = message.markdown;
+      // Said once its copy was closed: all the copy held, and what's typed since.
+      if (message.ended && handingOver.current) handingOver.current.saidAfter = message.markdown;
       else session.current?.edit(message.markdown);
       parts.text(message.markdown);
     } else if (message.type === 'diagram') {

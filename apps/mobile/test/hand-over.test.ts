@@ -171,6 +171,20 @@ describe('the editor’s text at a hand-over', () => {
     expect(handedText(over, 'said')).toBe('Read');
   });
 
+  it('is the text the editor said once its copy was closed, over the copy’s as the app tells it', () => {
+    const { phone } = phoneOf({ document: page('Pat'), copy: 'Pat' });
+    const over = handOverOf(phone, stopped);
+    // A property's edit said as the read blurred it, the read never answered.
+    over.saidAfter = 'Sam';
+    expect(handedText(over, 'Pat')).toBe('Sam');
+  });
+
+  it('is the text the editor last said when the copy’s can’t be built here', () => {
+    const { phone } = phoneOf({ document: page('Beds'), copy: null });
+    (phone as { copyClashed: boolean }).copyClashed = true;
+    expect(handedText(handOverOf(phone, stopped), 'Beds!')).toBe('Beds!');
+  });
+
   it('is the text the editor last said after a clash, which the document lacks', () => {
     const { phone } = phoneOf({ document: page('Doc'), copy: 'Doc' });
     const over = handOverOf(phone, { kind: 'clash' });

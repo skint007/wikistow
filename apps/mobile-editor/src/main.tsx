@@ -41,6 +41,10 @@ import { applyChange } from '@wikistow/client/live';
 import { EditorLive } from './live';
 import { PendingWork } from '@/page/editor/pending-work';
 
+/** Whether two lists name the same files, in the same order. */
+const sameFiles = (a: readonly AttachmentRef[], b: readonly AttachmentRef[]) =>
+  a.length === b.length && a.every((ref, i) => ref.id === b[i]!.id);
+
 /** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
 function attachmentLink(ref: AttachmentRef) {
   const text = ref.name.replace(/[[\]\\]/g, '\\$&');
@@ -145,12 +149,25 @@ function Editor({
   // Whether the editor said an edit since its text was last read settled,
   // as going on outside a session reads it.
   const editedSinceRead = useRef(false);
+  // The editor's text said to the app; once the session's copy is closed,
+  // marked so (`ended`): newer than anything the copy held.
+  const say = (markdown: string) =>
+    send({ type: 'changed', markdown, ...(live?.copy.closed && { ended: true }) });
   // The live session the app joined, while the editor takes part in it.
   const [live] = useState(() => (opening.live ? new EditorLive(opening.live) : null));
   const [inSession, setInSession] = useState(live !== null);
   // The page's files, with those added here since it opened, and in a
   // session those anyone added, as its document lists them.
   const [files, setFiles] = useState<AttachmentRef[]>(opening.attachments);
+  // The files the draft lists outside the session, with any added here since and not yet in it.
+  const withFiles = (listed: readonly AttachmentRef[]) =>
+    setFiles((now) => {
+      const merged = [
+        ...listed,
+        ...now.filter((ref) => !listed.some((held) => held.id === ref.id)),
+      ];
+      return sameFiles(now, merged) ? now : merged;
+    });
   // A change in the session's document that the editors may not show at
   // once (someone else's, a file's link put at the end): the parts they
   // don't bind to (the frontmatter, as Properties holds it), and the body
@@ -166,11 +183,10 @@ function Editor({
         handle.replaceParts(parts);
       }
     }
+    // In the session, exactly the files the document lists: one someone
+    // took out is gone, and one added here is there once.
     const listed = live.attachments();
-    setFiles((now) => {
-      const added = listed.filter((ref) => !now.some((held) => held.id === ref.id));
-      return added.length > 0 ? [...now, ...added] : now;
-    });
+    setFiles((now) => (sameFiles(now, listed) ? now : listed));
   }, [live]);
   useEffect(() => {
     // Heard before what came while it opened is taken in, and once after.
@@ -179,25 +195,21 @@ function Editor({
       if (message.type === 'replace') {
         // The draft to go on from, once the session is over: not said back,
         // with the files it lists, as a head someone else saved may add.
-        const listed = message.attachments ?? [];
-        if (listed.length > 0) {
-          setFiles((now) => {
-            const added = listed.filter((ref) => !now.some((held) => held.id === ref.id));
-            return added.length > 0 ? [...now, ...added] : now;
-          });
-        }
+        if (message.attachments) withFiles(message.attachments);
         const handle = surface.current;
         if (!handle) return;
         // Only over the text it was decided on: anything else the editor
         // holds now is the person's, said as an edit and kept, never put over.
         const now = handle.read();
         if (message.from !== undefined && editedSinceRead.current && now !== message.from) {
-          send({ type: 'changed', markdown: now });
+          say(now);
           return;
         }
         handle.replace(message.markdown);
         return;
       }
+      // The files the draft gone on from lists, once the session is over, as the text may not change.
+      if (message.type === 'files') return withFiles(message.attachments);
       if (!live) return;
       if (message.type === 'liveUpdate' || message.type === 'liveChange') live.take(message);
       else if (message.type === 'livePeople') live.people(message.people);
@@ -242,7 +254,7 @@ function Editor({
         // Said before the bracket closes: the visual editor says its edits
         // a moment later, and the app counts the files added once it closes.
         const handle = surface.current;
-        if (handle) send({ type: 'changed', markdown: handle.read() });
+        if (handle) say(handle.read());
         send({ type: 'adding', on: false });
         adding.current -= 1;
       }
@@ -255,7 +267,7 @@ function Editor({
       if (ref) added.push(ref);
     }
     if (added.length === 0) return;
-    setFiles((now) => [...now, ...added]);
+    setFiles((now) => [...now, ...added.filter((ref) => !now.some((held) => held.id === ref.id))]);
     const links = added.map(attachmentLink);
     // One line each where the editor puts them, as the web's: a blank line
     // would split the table or list they go in.
@@ -282,7 +294,7 @@ function Editor({
           .filter(Boolean)
           .join(lineBreakOf(text).repeat(2));
         handle.replace(markdown);
-        send({ type: 'changed', markdown });
+        say(markdown);
       }
     }
   };
@@ -490,7 +502,7 @@ function Editor({
             editedSinceRead.current = true;
             // In the session, into its document first, as the web's session puts it.
             if (live && inSession) live.edited(markdown, surface.current?.parts?.());
-            send({ type: 'changed', markdown });
+            say(markdown);
           }}
           live={inSession ? live?.source : null}
           page={opening.page as Parameters<typeof PageEditor>[0]['page']}
@@ -546,7 +558,14 @@ function takeEarlyMerge(): MergeMessage | null {
 // What the app says for the editor before it is there to hear it, as while
 // its words load: a live session's changes, who's editing, its end, and the
 // text to go on from. The editor takes them in order once it listens.
-const LIVE_TYPES = new Set(['liveUpdate', 'liveChange', 'livePeople', 'liveEnd', 'replace']);
+const LIVE_TYPES = new Set([
+  'liveUpdate',
+  'liveChange',
+  'livePeople',
+  'liveEnd',
+  'replace',
+  'files',
+]);
 const waitingLive: ToEditor[] = [];
 let liveHeard = false;
 
