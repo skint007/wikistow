@@ -518,6 +518,7 @@
     "failed": "No se pudo crear. Inténtalo de nuevo.",
     "madeIn": "Se creó. Sal de la página que estás editando para abrirlo.",
     "mayBeMade": "Puede que ya se haya creado, con lo que se pudo guardar. Mira en {{place}} antes de volver a intentarlo.",
-    "templateChanged": "La plantilla cambió desde que la abriste, así que no se creó nada. Revísala y vuelve a crear la página."
+    "templateChanged": "La plantilla cambió desde que la abriste, así que no se creó nada. Revísala y vuelve a crear la página.",
+    "placeChanged": "El lugar cambió desde que lo elegiste, así que no se creó nada. Vuelve a elegir dónde va."
   }
 }

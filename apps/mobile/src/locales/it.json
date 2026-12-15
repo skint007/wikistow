@@ -518,6 +518,7 @@
     "failed": "Non è stato possibile crearlo. Riprova.",
     "madeIn": "È stato creato. Esci dalla pagina che stai modificando per aprirlo.",
     "mayBeMade": "Potrebbe essere stato creato, con ciò che è stato possibile salvare. Controlla in {{place}} prima di riprovare.",
-    "templateChanged": "Il modello è cambiato da quando l’hai aperto, quindi non è stato creato nulla. Controllalo, poi crea di nuovo la pagina."
+    "templateChanged": "Il modello è cambiato da quando l’hai aperto, quindi non è stato creato nulla. Controllalo, poi crea di nuovo la pagina.",
+    "placeChanged": "La posizione è cambiata da quando l’hai scelta, quindi non è stato creato nulla. Scegli di nuovo dove metterlo."
   }
 }

@@ -70,6 +70,9 @@ class MayBeMade extends Error {
   }
 }
 
+/** Where it goes was moved, renamed or taken away since it was chosen: nothing was made. */
+class PlaceChanged extends Error {}
+
 /** Asked for while the server can't be reached: nothing was sent. */
 class NeedsServer extends Error {}
 
@@ -87,6 +90,7 @@ function failureText(error: unknown, tools: PagesTools, where = ''): string | nu
       : filled(tools.words.newTab.mayBeMade, { place: where });
   }
   if (error instanceof NeedsServer) return tools.words.newTab.needsConnection;
+  if (error instanceof PlaceChanged) return tools.words.newTab.placeChanged;
   if (error instanceof TemplateChanged) return tools.words.newTab.templateChanged;
   if (error instanceof ApiError && error.code === 'unauthenticated') return null;
   if (noAnswer(error)) return filled(tools.words.pages.unreachable, { server: tools.server });
@@ -189,10 +193,30 @@ function MakeForm({
   );
   const toolsNow = useRef(tools);
   toolsNow.current = tools;
-  // Loaded again once the server answers, whose word stands over what's kept.
+  // Loaded again once the server answers, whose word stands over what's
+  // kept, and whenever a space's tree or the lists of spaces load again, as
+  // after a folder moved or was renamed: where it goes follows the tree.
   const online = live(tools);
+  const [changes, setChanges] = useState(0);
+  useEffect(
+    () =>
+      queries.getQueryCache().subscribe((event) => {
+        const [kind] = event.query.queryKey as unknown[];
+        if (event.type !== 'updated' || event.action.type !== 'success') return;
+        if (kind === 'tree' || kind === 'spaces' || kind === 'shared') setChanges((n) => n + 1);
+      }),
+    [queries],
+  );
   const loads = useRef(0);
   const defaulted = useRef(false);
+  // The place chosen, by what the form showed it as: one that is listed
+  // under another path since, moved or renamed, is let go, never taken for
+  // what the person chose.
+  const chosenPath = useRef<string | null>(null);
+  const choose = (each: SharePlace | null) => {
+    chosenPath.current = each ? pathText(each, words) : null;
+    setChosen(each ? placeKey(each) : null);
+  };
   useEffect(() => {
     loads.current += 1;
     const mine = loads.current;
@@ -204,19 +228,22 @@ function MakeForm({
         const first =
           found.find((each) => each.spaceId === home && each.folderId === null) ?? found[0];
         // The home space's top is chosen first, once. A place chosen that
-        // is gone since is let go, for the person to choose again, never
-        // another chosen for them, which might be read by others.
-        const defaulting = !defaulted.current;
-        if (first) defaulted.current = true;
-        setChosen((now) =>
-          defaulting && now === null
-            ? first
-              ? placeKey(first)
-              : null
-            : now !== null && found.some((each) => placeKey(each) === now)
-              ? now
-              : null,
-        );
+        // is gone since, or listed under another path, is let go, for the
+        // person to choose again, never another chosen for them, which
+        // might be read by others.
+        if (!defaulted.current) {
+          if (first) defaulted.current = true;
+          if (chosenPath.current === null) {
+            choose(first ?? null);
+            return;
+          }
+        }
+        if (chosenPath.current === null) return;
+        const still = found.find((each) => placeKey(each) === chosenNow.current);
+        if (!still || pathText(still, words) !== chosenPath.current) {
+          choose(null);
+          setProblem(words.newTab.placeChanged);
+        }
       },
       (error: unknown) => {
         if (!current()) return;
@@ -224,7 +251,9 @@ function MakeForm({
         else setPlaces([]);
       },
     );
-  }, [online]);
+  }, [online, changes]);
+  const chosenNow = useRef(chosen);
+  chosenNow.current = chosen;
   const place = places?.find((each) => placeKey(each) === chosen) ?? null;
 
   /** Make it, once: what the editor shows first, then what was made opens. */
@@ -239,6 +268,13 @@ function MakeForm({
     setProblem(null);
     const where = place ? isolated(pathText(place, words)) : '';
     try {
+      // Where it goes, as listed now: made only where it is still what the
+      // form shows, not in a folder moved or renamed since.
+      const { places: now } = await loadPlaces(tools);
+      const still = place && now.find((each) => placeKey(each) === placeKey(place));
+      if (!place || !still || pathText(still, words) !== pathText(place, words)) {
+        throw new PlaceChanged();
+      }
       const made = await work();
       if (gone.current) return;
       await treeChanged(queries, made.spaceId);
@@ -250,6 +286,7 @@ function MakeForm({
       // What may have been made, as a template's page, is listed.
       if (place) void treeChanged(queries, place.spaceId);
       if (gone.current) return;
+      if (error instanceof PlaceChanged) choose(null);
       const text = failureText(error, tools, where);
       if (text === null) tools.signedOut();
       else setProblem(text);
@@ -323,7 +360,10 @@ function MakeForm({
                   accessibilityRole="radio"
                   accessibilityState={{ checked: picked, disabled: busy }}
                   disabled={busy}
-                  onPress={() => setChosen(key)}
+                  onPress={() => {
+                    choose(each);
+                    setProblem(null);
+                  }}
                   style={({ pressed }) => [
                     styles.row,
                     index < places.length - 1 && styles.divided,
@@ -406,8 +446,13 @@ function ChooseTemplate({
 }) {
   const { words, library } = tools;
   const tree = useQuery(treeOptions(tools, place.spaceId as SpaceId));
-  // As the Pages tab shows it: not a tree the server refused since.
-  const listed = shownData(tree);
+  // As the Pages tab shows it: not a tree the server refused since, nor
+  // anything once the session ended, which signs the phone out.
+  const ended = tree.error instanceof ApiError && tree.error.code === 'unauthenticated';
+  useEffect(() => {
+    if (ended) tools.signedOut();
+  }, [ended, tools]);
+  const listed = ended ? undefined : shownData(tree);
   const templates = useMemo(
     () => (listed ? templatesOf(listed, library.templates, words.pages.untitled) : null),
     [listed, library, words],
@@ -568,8 +613,21 @@ function FillTemplate({
       (data.kind === 'version' && (data.audience === 'draft' || data.role !== 'reader')));
   // A load that failed, a refusal above all, shows nothing it loaded before.
   const current = gone || read.isError || !read.isFetchedAfterMount ? undefined : data;
-  const [typed, setTyped] = useState<Record<string, string>>({});
-  const [title, setTitle] = useState<string | null>(null);
+  // What was typed holds for the version it was typed over: once what this
+  // person sees changes, as a move to reader, or the server takes anything
+  // away, it goes, as it may hold text of the draft they no longer see.
+  const typedFor = `${current?.kind === 'version' ? current.audience : ''}:${taken?.at ?? 0}`;
+  const [form, setForm] = useState<{
+    for: string;
+    typed: Record<string, string>;
+    title: string | null;
+  }>({ for: typedFor, typed: {}, title: null });
+  const mine = form.for === typedFor ? form : { for: typedFor, typed: {}, title: null };
+  const typed = mine.typed;
+  const title = mine.title;
+  const setTitle = (text: string) => setForm({ ...mine, title: text });
+  const setTyped = (next: (now: Record<string, string>) => Record<string, string>) =>
+    setForm({ ...mine, typed: next(mine.typed) });
   // One time for the title and the page, when the template was picked.
   const [now] = useState(() => new Date());
   const opened = current?.kind === 'version' ? current.revision.opened : undefined;
@@ -592,7 +650,9 @@ function FillTemplate({
   if (current.kind === 'none')
     return <Text style={styles.detail}>{words.newTab.templateEmpty}</Text>;
   if (!payload) return <Text style={styles.detail}>{words.newTab.templateNewer}</Text>;
-  const asked = Object.fromEntries(fields.map((f) => [f.key, typed[f.key] ?? f.initial]));
+  const asked = Object.fromEntries(
+    fields.map((f) => [f.key, Object.hasOwn(typed, f.key) ? (typed[f.key] as string) : f.initial]),
+  );
   const values = { me: tools.accountName, asked, now };
   const shownTitle = title ?? suggestedTitle(library.templates, payload.title, values);
   const { head, audience, revision } = current;
@@ -609,7 +669,14 @@ function FillTemplate({
         void read.refetch();
         throw error;
       });
-      if (again.kind !== 'version' || again.head !== head || again.audience !== audience) {
+      // Anything the server took away since this read began stands too.
+      const since = takenAway(ctx, template.pageId);
+      if (
+        again.kind !== 'version' ||
+        again.head !== head ||
+        again.audience !== audience ||
+        (since !== undefined && since.at > again.asked)
+      ) {
         void read.refetch();
         throw new TemplateChanged();
       }
@@ -650,7 +717,7 @@ function FillTemplate({
           <TextInput
             testID={`new-field-${index}`}
             style={styles.input}
-            value={asked[field.key] ?? ''}
+            value={Object.hasOwn(asked, field.key) ? (asked[field.key] as string) : ''}
             editable={!busy}
             onChangeText={(text) => setTyped((current) => ({ ...current, [field.key]: text }))}
             accessibilityLabel={shown(field.label)}
