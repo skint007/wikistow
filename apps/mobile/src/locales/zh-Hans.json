@@ -230,5 +230,30 @@
     "restoreTaken": "此服务器已从 {{date}} 的备份恢复。之后所做的更改都已丢失。",
     "restoreOlder": "此服务器于 {{date}} 从较早的备份恢复。该备份之后所做的更改都已丢失。",
     "restoreOk": "确定"
+  },
+  "pagePublish": {
+    "publish": "发布",
+    "unpublish": "取消发布…",
+    "publishWaits": "发布等待发送",
+    "cancel": "取消",
+    "needsConnection": "需要联网",
+    "linkedInBrowser": "此页面有公开链接，发布它也会更新公开页面。目前请在浏览器中发布。",
+    "unpublishTitle": "要取消发布“{{name}}”吗？",
+    "unpublishDescription": "读者将无法再访问此页面及其发布历史。",
+    "unpublishNoRecall": "副本无法收回。已经读过此页面，或下载了它或其附件的人，会保留他们已有的内容。发布到其他空间的副本会留在那里，供那里的读者阅读。",
+    "unpublishKeepPage": "你和其他编辑者会保留草稿和所有版本。如果你再次发布它，读者只能看到你从那以后发布的内容。",
+    "unpublishKeepCopy": "你和其他编辑者会保留所有版本。当它的来源再次发布给它时（前提是它在这里仍是那个页面的副本），或者有人将它分离并发布后，读者可以再次看到它。届时读者只能看到从那以后发布的内容。",
+    "unpublishButton": "取消发布",
+    "unpublishCancel": "取消",
+    "unpublishStale": "自你打开此页面以来，有人发布或取消发布了它，因此没有任何更改。请再查看一次。",
+    "unpublishPermission": "自你打开此页面以来，它的访问权限发生了变化，因此没有任何更改。请再查看一次。",
+    "unpublishForbidden": "只有能在这里发布的人才能取消发布此页面。",
+    "unpublishGone": "此页面已不存在。",
+    "staleHead": "你工作时有人更改了这里，因此没有做任何更改。请再看一下。",
+    "forbidden": "你没有在这里执行此操作的权限。",
+    "notFound": "这里的某些内容已被移除，或者你已无法查看。",
+    "storageFull": "你的存储空间已满，因此没有做任何更改。请腾出空间，或向管理员申请更多空间。",
+    "permissionVersion": "这期间有权访问的人发生了变化，因此没有做任何更改。请重试。",
+    "generic": "出了点问题。请重试。"
   }
 }

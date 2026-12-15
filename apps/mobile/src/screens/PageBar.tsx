@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Modal,
   Platform,
@@ -18,6 +19,7 @@ type Icon = ComponentProps<typeof Ionicons>['name'];
 
 /** A press on an action that waits says why, as the web's hint does, rather than doing nothing. */
 function press(action: PageAction) {
+  if (action.busy) return;
   if (action.waits) Alert.alert(action.label, action.waits);
   else action.run();
 }
@@ -62,7 +64,7 @@ export function PageBar({
           accessibilityRole="button"
           accessibilityLabel={action.label}
           accessibilityHint={action.waits ?? undefined}
-          accessibilityState={{ disabled: !!action.waits }}
+          accessibilityState={{ disabled: !!action.waits, busy: !!action.busy }}
           onPress={() => press(action)}
           style={({ pressed }) => [
             styles.item,
@@ -70,11 +72,15 @@ export function PageBar({
             (pressed || action.waits) && styles.dimmed,
           ]}
         >
-          <Ionicons
-            name={action.icon as Icon}
-            size={22}
-            color={action.primary ? colors.onPrimary : colors.primary}
-          />
+          {action.busy ? (
+            <ActivityIndicator color={action.primary ? colors.onPrimary : colors.primary} />
+          ) : (
+            <Ionicons
+              name={action.icon as Icon}
+              size={22}
+              color={action.primary ? colors.onPrimary : colors.primary}
+            />
+          )}
           <Text numberOfLines={1} style={[styles.label, action.primary && styles.primaryLabel]}>
             {action.label}
           </Text>

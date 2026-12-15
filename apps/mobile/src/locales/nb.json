@@ -230,5 +230,30 @@
     "restoreTaken": "Denne serveren ble gjenopprettet fra en sikkerhetskopi tatt {{date}}. Endringer gjort etter det, er borte.",
     "restoreOlder": "Denne serveren ble gjenopprettet {{date}} fra en eldre sikkerhetskopi. Endringer gjort etter at den sikkerhetskopien ble tatt, er borte.",
     "restoreOk": "OK"
+  },
+  "pagePublish": {
+    "publish": "Publiser",
+    "unpublish": "Avpubliser…",
+    "publishWaits": "Publisering venter på å bli sendt",
+    "cancel": "Avbryt",
+    "needsConnection": "Trenger tilkobling",
+    "linkedInBrowser": "Denne siden har en offentlig lenke, og å publisere den oppdaterer også den offentlige siden. Publiser den i nettleseren foreløpig.",
+    "unpublishTitle": "Avpublisere «{{name}}»?",
+    "unpublishDescription": "Leserne mister tilgangen til siden og den publiserte historikken.",
+    "unpublishNoRecall": "Kopier kan ikke hentes tilbake. Alle som allerede har lest siden, eller lastet ned den eller vedleggene, beholder det de har. Kopier som er publisert til andre områder, blir værende der, for leserne sine.",
+    "unpublishKeepPage": "Du og de andre redaktørene beholder utkastet og alle versjoner. Hvis du publiserer den igjen, ser leserne bare det du publiserer fra da av.",
+    "unpublishKeepCopy": "Du og de andre redaktørene beholder alle versjoner. Leserne kan se den igjen når kilden publiseres til den igjen (mens den fortsatt er kopien av den siden her), eller når noen kobler den fra og publiserer den. Leserne ser da bare det som publiseres fra da av.",
+    "unpublishButton": "Avpubliser",
+    "unpublishCancel": "Avbryt",
+    "unpublishStale": "Noen har publisert eller avpublisert denne siden etter at du åpnet den, så ingenting ble endret. Se på den igjen.",
+    "unpublishPermission": "Hvem som har tilgang til denne siden, ble endret etter at du åpnet den, så ingenting ble endret. Se på den igjen.",
+    "unpublishForbidden": "Bare noen som kan publisere her, kan avpublisere denne siden.",
+    "unpublishGone": "Denne siden finnes ikke lenger.",
+    "staleHead": "Noen endret dette mens du arbeidet, så ingenting ble endret. Se en gang til.",
+    "forbidden": "Du har ikke tillatelse til å gjøre det her.",
+    "notFound": "Noe her er fjernet, eller du kan ikke lenger se det.",
+    "storageFull": "Lagringsplassen din er full, så ingenting ble endret. Frigjør plass, eller be administratoren om mer.",
+    "permissionVersion": "Hvem som har tilgang her, endret seg i mellomtiden, så ingenting ble endret. Prøv igjen.",
+    "generic": "Noe gikk galt. Prøv igjen."
   }
 }

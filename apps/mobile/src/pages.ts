@@ -62,6 +62,12 @@ export interface PagesLibrary {
   loadPage: typeof pageOperations.loadPage;
   /** This person's own name for one of their agents, from their contacts record (`agentLabelName`). */
   agentLabelName: typeof import('@wikistow/client').agentLabelName;
+  /** Publish the page's draft as the server has it now (`publishPage`). */
+  publishPage: typeof pageOperations.publishPage;
+  /** Hide the page from readers (`unpublishPage`), refused if what was seen changed since. */
+  unpublishPage: typeof pageOperations.unpublishPage;
+  /** A space's public links, by page (`publicLinkOperations.list`). */
+  publicLinks: typeof import('@wikistow/client').publicLinkOperations.list;
   /** A page's info as worked out from what's kept; throws `NotKept` with none. */
   keptPageInfo: typeof keptOperations.keptPageInfo;
   /** A version, from what's kept first, else the server (`openRevisionOf`). */

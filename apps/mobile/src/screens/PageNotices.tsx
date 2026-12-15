@@ -13,18 +13,24 @@ export function PageNotices({
   notes,
   when,
   onSwitch,
+  onCancelPublish,
+  cancel,
 }: {
   notes: PageNotes;
   /** When something was, as the phone writes a day and time. */
   when: (iso: string) => string;
   onSwitch: (view: View) => void;
+  /** Cancel the Publish waiting on this phone, until it is sent. */
+  onCancelPublish: (() => void) | null;
+  /** The words of Cancel. */
+  cancel: string;
 }) {
-  const { pills, agent, moved, changedHere } = notes;
-  if (pills.length === 0 && !agent && !moved && !changedHere) return null;
+  const { pills, agent, moved, changedHere, publishWaits } = notes;
+  if (pills.length === 0 && !agent && !moved && !changedHere && !publishWaits) return null;
   return (
     // However large the text: the page and its bar stay in reach below.
     <ScrollView style={styles.scroll} contentContainerStyle={styles.notes}>
-      {(pills.length > 0 || agent) && (
+      {(pills.length > 0 || agent || publishWaits) && (
         <Box style={styles.pills} testID="page-pills">
           {pills.map((pill) => {
             if (pill.kind === 'not-published') {
@@ -64,6 +70,21 @@ export function PageNotices({
               </Pressable>
             );
           })}
+          {publishWaits && (
+            <Box style={[styles.pill, styles.waits]} testID="page-publish-waits">
+              <Text style={styles.pillLabel}>{publishWaits}</Text>
+              {onCancelPublish && (
+                <Pressable
+                  testID="page-publish-cancel"
+                  accessibilityRole="button"
+                  onPress={onCancelPublish}
+                  hitSlop={8}
+                >
+                  <Text style={[styles.pillLabel, styles.link]}>{cancel}</Text>
+                </Pressable>
+              )}
+            </Box>
+          )}
           {agent && (
             <Box style={styles.pill} testID="page-agent-edit" accessible>
               <Text style={styles.pillLabel}>
@@ -109,4 +130,6 @@ const styles = StyleSheet.create({
   pillLabel: { fontSize: 14, color: colors.muted },
   currentLabel: { color: colors.background, fontWeight: '600' },
   note: { fontSize: 14, color: colors.muted },
+  waits: { flexDirection: 'row', alignItems: 'center', gap: space.small },
+  link: { color: colors.primary, textDecorationLine: 'underline' },
 });

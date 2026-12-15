@@ -1,8 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import type { ClientContext } from '@wikistow/client';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import type { ClientContext, queueOperations } from '@wikistow/client';
 import {
   isUnpublishedCopy,
   pageView,
@@ -24,6 +24,7 @@ import {
 } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Platform,
   Pressable,
   RefreshControl,
@@ -59,6 +60,7 @@ import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
 import { PageBar } from './PageBar';
 import { PageNotices } from './PageNotices';
+import { useConfirm } from './WaitingChanges';
 import { pageNotes } from '../page-notes';
 import { usePageActions } from './PageActions';
 import { TrashScreen } from './TrashScreen';
@@ -594,6 +596,8 @@ export type PageState = {
   heads: PageHeads;
   /** For an unpublished copy (`isUnpublishedCopy`), the newest version in its history. */
   lastPublished: string | null;
+  /** A Publish waiting on this phone, which the person can cancel until it is sent. */
+  publishWaiting: queueOperations.QueuedPublish | null;
 };
 
 type Opened =
@@ -901,6 +905,14 @@ async function openPage(
   });
   if (!model.found) return { kind: 'empty', asked };
   const audience = model.view;
+  // A Publish waiting here, as the web's page says it: not one that failed, which You lists.
+  const publishWaiting =
+    viewer.role === 'reader'
+      ? null
+      : ((await ctx.keptContent?.queue.waiting(pageId).catch(() => null))?.find(
+          (entry): entry is queueOperations.QueuedPublish =>
+            entry.kind === 'publish' && entry.failure === null,
+        ) ?? null);
   const state: PageState = {
     spaceId: info.spaceId,
     audience,
@@ -913,6 +925,7 @@ async function openPage(
     viewer,
     heads: shownHeads,
     lastPublished,
+    publishWaiting,
   };
   // The draft here is the change waiting, if one does (ADR 0009, decision 7).
   const onDevice = audience === 'draft' && waiting !== null;
@@ -1003,6 +1016,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   });
   // A draft the server took away isn't drawn while the publication opens.
   useSyncExternalStore(onWithdrawn, withdrawnCount);
+  // Drawn again as the connection comes and goes: what needs the server says so.
+  useSyncExternalStore(tools.connection.subscribe, () => live(tools));
+  // Asked in the screen itself, which goes with it, as Unpublish asks.
+  const [asking, ask] = useConfirm(words);
+  const queries = useQueryClient();
   // Withdrawn, unless the keeper since kept the page from a tree the server listed after.
   // What the server took away since the page shown was asked for isn't
   // drawn, the cached copy included, until a newer one has opened.
@@ -1135,7 +1153,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     navigation,
     page: { spaceId: pageSpace, pageId },
     opened: stateOf(opened),
+    // Not the name of a draft, or a page, the server took away.
+    title: gone || refusedHere ? '' : shownTitle,
     inBrowser,
+    live: () => live(tools),
+    ask,
   });
 
   // The page as it opened, its version shown or not: the switch, notes and
@@ -1154,6 +1176,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             lastPublished: notesOf.lastPublished,
             agentEdit: notesOf.info.agentEdit,
             waiting: notesOf.waiting,
+            publishWaiting: notesOf.publishWaiting !== null,
             moved: moved
               ? { space: (tree.data?.space && openedName(tree.data.space.metadata)) || null }
               : null,
@@ -1203,6 +1226,22 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               notes={notes}
               when={(iso) => whenOf(new Date(iso))}
               onSwitch={(next) => navigation.setParams({ view: next })}
+              cancel={words.pagePublish.cancel}
+              onCancelPublish={
+                notesOf?.publishWaiting
+                  ? () => {
+                      const entry = notesOf.publishWaiting;
+                      if (!entry) return;
+                      void (async () => {
+                        await tools.ctx.keptContent?.queue.discard(entry);
+                      })()
+                        .catch(() => Alert.alert(words.pagePublish.generic))
+                        .finally(
+                          () => void queries.invalidateQueries({ queryKey: ['page', pageSpace] }),
+                        );
+                    }
+                  : null
+              }
             />
           )}
           <Loaded query={query} hidden={gone}>
@@ -1261,6 +1300,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       )}
       {/* Under every state of the page, failed too: Open in browser always works. */}
       <PageBar actions={actions} words={words} />
+      {asking}
     </View>
   );
 }

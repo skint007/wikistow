@@ -71,6 +71,7 @@ export function wordsFor(language: string): Words {
     pageActions: { ...en.pageActions, ...catalog.pageActions },
     trash: { ...en.trash, ...catalog.trash },
     pageView: { ...en.pageView, ...catalog.pageView },
+    pagePublish: { ...en.pagePublish, ...catalog.pagePublish },
   };
 }
 

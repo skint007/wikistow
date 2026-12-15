@@ -230,5 +230,30 @@
     "restoreTaken": "Dieser Server wurde aus einer Sicherung vom {{date}} wiederhergestellt. Änderungen, die danach gemacht wurden, sind weg.",
     "restoreOlder": "Dieser Server wurde am {{date}} aus einer älteren Sicherung wiederhergestellt. Änderungen, die nach dieser Sicherung gemacht wurden, sind weg.",
     "restoreOk": "OK"
+  },
+  "pagePublish": {
+    "publish": "Veröffentlichen",
+    "unpublish": "Veröffentlichung zurücknehmen…",
+    "publishWaits": "Veröffentlichen wartet auf das Senden",
+    "cancel": "Abbrechen",
+    "needsConnection": "Braucht die Verbindung",
+    "linkedInBrowser": "Diese Seite hat einen öffentlichen Link, und Veröffentlichen aktualisiert auch die öffentliche Seite. Veröffentliche sie vorerst in deinem Browser.",
+    "unpublishTitle": "Veröffentlichung von „{{name}}“ aufheben?",
+    "unpublishDescription": "Leser verlieren den Zugriff auf die Seite und ihren Veröffentlichungsverlauf.",
+    "unpublishNoRecall": "Kopien lassen sich nicht zurückholen. Wer die Seite schon gelesen oder sie oder ihre Anhänge heruntergeladen hat, behält, was er hat. In andere Bereiche veröffentlichte Kopien bleiben dort, für ihre Leser.",
+    "unpublishKeepPage": "Du und die anderen Bearbeiter behalten den Entwurf und jede Version. Wenn du sie erneut veröffentlichst, sehen Leser nur, was du ab dann veröffentlichst.",
+    "unpublishKeepCopy": "Du und die anderen Bearbeiter behalten jede Version. Leser können sie wieder sehen, sobald ihre Quelle erneut dorthin veröffentlicht wird (solange sie hier noch die Kopie jener Seite ist), oder sobald jemand sie löst und veröffentlicht. Leser sehen dann nur, was ab dann veröffentlicht wird.",
+    "unpublishButton": "Veröffentlichung aufheben",
+    "unpublishCancel": "Abbrechen",
+    "unpublishStale": "Jemand hat diese Seite veröffentlicht oder ihre Veröffentlichung aufgehoben, seit du sie geöffnet hast, daher wurde nichts geändert. Sieh sie dir noch einmal an.",
+    "unpublishPermission": "Wer Zugriff auf diese Seite hat, hat sich geändert, seit du sie geöffnet hast, daher wurde nichts geändert. Sieh sie dir noch einmal an.",
+    "unpublishForbidden": "Nur jemand, der hier veröffentlichen kann, kann die Veröffentlichung dieser Seite aufheben.",
+    "unpublishGone": "Diese Seite ist nicht mehr da.",
+    "staleHead": "Jemand hat das geändert, während du gearbeitet hast, deshalb wurde nichts geändert. Sieh es dir noch einmal an.",
+    "forbidden": "Dazu hast du hier keine Berechtigung.",
+    "notFound": "Etwas hier wurde entfernt, oder du kannst es nicht mehr sehen.",
+    "storageFull": "Dein Speicher ist voll, deshalb wurde nichts geändert. Schaffe Platz, oder bitte die Verwaltung um mehr.",
+    "permissionVersion": "Wer hier Zugriff hat, hat sich inzwischen geändert, deshalb wurde nichts geändert. Versuch es noch einmal.",
+    "generic": "Etwas ist schiefgegangen. Versuch es noch einmal."
   }
 }
