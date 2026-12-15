@@ -19,6 +19,8 @@ export type Template = {
   label: string;
   /** Its draft, or for a reader its publication, as the tree last listed it. */
   head: RevisionId;
+  /** Listed by its draft's title, which a move to reader takes away. */
+  draft: boolean;
 };
 
 /**
@@ -36,7 +38,14 @@ export function templatesOf(tree: Tree, library: TemplateLibrary, untitled: stri
     const head = (page.draftHead ?? page.publishedHead) as RevisionId | null;
     if (!head) return [];
     const title = page.title?.trim() || untitled;
-    return [{ pageId: page.id as PageId, label: [...path, title].map(shown).join(' › '), head }];
+    return [
+      {
+        pageId: page.id as PageId,
+        label: [...path, title].map(shown).join(' › '),
+        head,
+        draft: page.draftHead !== null && page.draftHead !== undefined,
+      },
+    ];
   });
 }
 

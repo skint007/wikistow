@@ -57,7 +57,7 @@ describe('templatesOf', () => {
       'Untitled',
     );
     expect(found.map((each) => each.label)).toEqual(['Untitled', 'Meeting', 'Family › Recipe']);
-    expect(found[1]).toMatchObject({ pageId: 'a', head: 'r-a' });
+    expect(found[1]).toMatchObject({ pageId: 'a', head: 'r-a', draft: true });
   });
 
   it('copies the publication for a reader, and leaves out what has no version to copy', () => {
@@ -72,7 +72,7 @@ describe('templatesOf', () => {
       library,
       'Untitled',
     );
-    expect(found).toEqual([{ pageId: 'a', label: 'Read', head: 'p-a' }]);
+    expect(found).toEqual([{ pageId: 'a', label: 'Read', head: 'p-a', draft: false }]);
   });
 
   it('shows hidden characters in a template’s names', () => {

@@ -177,6 +177,8 @@ function MakeForm({
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // Said apart from what making said, which a place let go never replaces.
+  const [placeNote, setPlaceNote] = useState<string | null>(null);
   const gone = useRef(false);
   useEffect(
     () => () => {
@@ -235,7 +237,7 @@ function MakeForm({
         const still = found.find((each) => placeKey(each) === chosenNow.current);
         if (!still || pathText(still, words) !== chosenPath.current) {
           choose(null);
-          setProblem(words.newTab.placeChanged);
+          setPlaceNote(words.newTab.placeChanged);
         }
       },
       (error: unknown) => {
@@ -349,7 +351,7 @@ function MakeForm({
                   disabled={busy}
                   onPress={() => {
                     choose(each);
-                    setProblem(null);
+                    setPlaceNote(null);
                   }}
                   style={({ pressed }) => [
                     styles.row,
@@ -368,6 +370,7 @@ function MakeForm({
             })}
           </View>
         )}
+        {placeNote && <Problem>{placeNote}</Problem>}
         {making === 'template' ? (
           place && (
             <ChooseTemplate
@@ -440,10 +443,28 @@ function ChooseTemplate({
     if (ended) tools.signedOut();
   }, [ended, tools]);
   const listed = ended ? undefined : shownData(tree);
-  const templates = useMemo(
+  const listedTemplates = useMemo(
     () => (listed ? templatesOf(listed, library.templates, words.pages.untitled) : null),
     [listed, library, words],
   );
+  // A template the server took away from what the list shows of it, as its
+  // form found (`takenAway`), refused or moved to reader while the list
+  // names it by its draft, isn't listed until the tree has loaded again
+  // since: its name may be the draft's.
+  useSyncExternalStore(onWithdrawn, withdrawnCount);
+  const seen = useRef(new Map<string, number>());
+  const hidden = (each: Template) => {
+    const taken = takenAway(tools.ctx, each.pageId);
+    if (!taken || !(taken.refused || each.draft)) return false;
+    const key = `${each.pageId}:${taken.at}`;
+    if (!seen.current.has(key)) seen.current.set(key, tree.dataUpdatedAt);
+    return tree.dataUpdatedAt <= (seen.current.get(key) ?? 0);
+  };
+  const templates = listedTemplates?.filter((each) => !hidden(each)) ?? null;
+  const hiding = (listedTemplates?.length ?? 0) !== (templates?.length ?? 0);
+  useEffect(() => {
+    if (hiding) void tree.refetch();
+  }, [hiding, tree]);
   // The first listed is picked once, when the list first shows; after that
   // only the person picks. One that goes is let go, never replaced by another,
   // as a template made elsewhere meanwhile would take the place of theirs.
