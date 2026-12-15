@@ -31,7 +31,13 @@ import {
   type Tapped,
 } from '../reading-ticks';
 import { settleBeforeLeaving } from '../unsaved';
-import { madeNow, queueShown, shownByTicks, ticksCancelled } from '../reading-ticks';
+import {
+  madeNow,
+  publicationLeft,
+  queueShown,
+  shownByTicks,
+  ticksCancelled,
+} from '../reading-ticks';
 import type { PageState, PagesTools } from './PagesTab';
 
 /** The page shown, as ticks need it: its version, who is looking, its text and the read it was drawn from. */
@@ -169,14 +175,11 @@ export function useReadingTicks({
   const onPage = shown !== null;
   useEffect(() => {
     if (!onPage || latest) return;
-    // Then what failed to save doesn't wait to go in under the draft the
-    // person now edits, which it would overwrite: the page said why, as
-    // the web's (`failedBeforeDraft`).
-    void reading.holding(queue.flush()).then(() => {
-      const { saving, error, changes } = queue.get();
-      if (!saving && error !== null && changes.length > 0) queue.discard();
-    });
-  }, [onPage, latest, reading, queue]);
+    // What was tried before doesn't go in under the draft the person now
+    // edits (`publicationLeft`); what wasn't is tried once, now.
+    publicationLeft(pageId);
+    void reading.holding(queue.flush());
+  }, [onPage, latest, reading, queue, pageId]);
   const made = useMemo(
     () => (latest ? state.changes.map(({ change }) => change) : []),
     [latest, state.changes],
