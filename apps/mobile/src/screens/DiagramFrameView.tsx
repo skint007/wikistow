@@ -72,6 +72,10 @@ function Frame({ diagrams }: { diagrams: Diagrams }) {
         onShouldStartLoadWithRequest={({ url }) => url === 'about:blank' || url.startsWith('data:')}
         onLoadEnd={() => diagrams.loaded()}
         onMessage={({ nativeEvent }) => diagrams.heard(nativeEvent.data)}
+        // Its renderer ended by the system, as for memory: the next diagram
+        // makes a new frame, rather than waiting on this one.
+        onRenderProcessGone={() => diagrams.remove()}
+        onContentProcessDidTerminate={() => diagrams.remove()}
         setSupportMultipleWindows={false}
       />
     </View>
