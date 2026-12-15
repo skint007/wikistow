@@ -54,6 +54,7 @@ import { heldShare, letGo, nextShare, type HeldShare } from '../shares-in';
 import { editorOpen } from '../unsaved';
 import { keepChoice, seenRestores } from '../device';
 import { RestoreNotice } from './RestoreNotice';
+import { forgetOpenedFiles } from './FileSheet';
 
 /** What following the server needs besides the tab's tools. */
 export type Following = {
@@ -410,6 +411,11 @@ export function SignedInTabs({
   // The session's diagram frame, which goes with the tabs, and what it drew.
   const diagrams = useMemo(() => new Diagrams(), []);
   useEffect(() => () => diagrams.end(), [diagrams]);
+  // The files decrypted for the share sheet go as a session starts and ends (#1319).
+  useEffect(() => {
+    forgetOpenedFiles();
+    return forgetOpenedFiles;
+  }, []);
   const pages = useMemo<PagesTools>(
     () => ({
       ...given,

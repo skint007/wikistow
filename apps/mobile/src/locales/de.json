@@ -573,5 +573,12 @@
     "madeIn": "Es wurde erstellt. Verlasse die Seite, die du bearbeitest, um es zu öffnen.",
     "mayBeMade": "Es wurde vielleicht schon erstellt, mit dem, was davon gespeichert werden konnte. Sieh in {{place}} nach, bevor du es noch einmal versuchst.",
     "placeChanged": "Der Ort hat sich geändert, seit du ihn gewählt hast. Wähle erneut, wohin es kommt."
+  },
+  "files": {
+    "decrypting": "{{name}} wird entschlüsselt…",
+    "share": "Teilen…",
+    "close": "Schließen",
+    "notKept": "„{{name}}“ ist nicht auf diesem Telefon gespeichert. Öffne die Datei, sobald du online bist.",
+    "failed": "„{{name}}“ konnte nicht geöffnet werden."
   }
 }

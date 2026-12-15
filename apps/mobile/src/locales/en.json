@@ -573,5 +573,12 @@
     "madeIn": "It was made. Leave the page you’re editing to open it.",
     "mayBeMade": "It may have been made, with what of it could be saved. Look in {{place}} before you try again.",
     "placeChanged": "Where it goes changed since you chose it. Choose where it goes again."
+  },
+  "files": {
+    "decrypting": "Decrypting {{name}}…",
+    "share": "Share…",
+    "close": "Close",
+    "notKept": "“{{name}}” isn’t kept on this phone. Open it once you’re online.",
+    "failed": "“{{name}}” couldn’t be opened."
   }
 }

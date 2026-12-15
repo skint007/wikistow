@@ -8,7 +8,7 @@ import {
   type QueryClient,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import type { ClientContext, queueOperations } from '@wikistow/client';
+import type { AttachmentRef, ClientContext, queueOperations } from '@wikistow/client';
 import {
   isUnpublishedCopy,
   pageView,
@@ -107,6 +107,7 @@ import type { Diagrams } from '../diagrams';
 import { usePartsIn, useReaderParts, useReaderScript } from './reader-parts';
 import { ContentsSheet, FindBar, type Found } from './PageFind';
 import { ORDER } from '../page-actions';
+import { useFileSheet } from './FileSheet';
 import { followReaderLink } from './reader-links';
 import { useShowProperties } from './ShowPropertiesCard';
 
@@ -871,6 +872,8 @@ type Opened =
       source: { markdown: string; files: string };
       images: Map<string, string>;
       attachments: Listed[];
+      /** The version's files, as the sheet that opens one reads them (`useFileSheet`). */
+      files: AttachmentRef[];
       /** The version's extensions, whose link table resolves its wikilinks. */
       extensions: Record<string, unknown>;
       /** Shown from this person's change waiting on this phone, not yet sent. */
@@ -1282,6 +1285,7 @@ async function openPage(
     source,
     images,
     attachments,
+    files: payload.attachments,
     // A waiting change's links mean the pages picked for them, as its editor shows them.
     extensions: onDevice
       ? withPicks(
@@ -1565,6 +1569,22 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [notesOf, publishes, tools.ctx, library, words, moved, tree.data],
   );
 
+  // The sheet a file of the page opens in, the page as shown now: none while
+  // none is, as while what the server took away is shown again.
+  const shownFiles = useMemo(
+    () =>
+      opened?.kind === 'page'
+        ? {
+            spaceId: opened.spaceId,
+            pageId,
+            audience: opened.audience,
+            files: opened.files,
+          }
+        : null,
+    [opened, pageId],
+  );
+  const fileSheet = useFileSheet(tools, shownFiles);
+
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
   const body = useRef<ComponentRef<typeof WebView>>(null);
@@ -1635,6 +1655,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         tools,
         view: body,
         codes: document?.codes ?? [],
+        file: fileSheet.open,
         search: (query) =>
           navigation.getParent()?.navigate('Search', { query, asked: Date.now() } as never),
       })
@@ -1796,6 +1817,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         when={(iso) => whenOf(new Date(iso))}
       />
       {asking}
+      {fileSheet.sheet}
       <ContentsSheet
         headings={headings}
         open={contents}
