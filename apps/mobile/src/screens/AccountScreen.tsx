@@ -27,6 +27,7 @@ import { askToDrop } from './ask-to-drop';
 import { rescueEdits, settleEdits } from '../unsaved';
 import { Button, Centered, Problem, Wordmark } from './parts';
 import { SignedInTabs } from './SignedInTabs';
+import { OwedDeclineNotice } from './ReplacedKeys';
 import { SignInSettings, type SecurityTools } from './SignInSettings';
 import { VaultSettings } from './VaultSettings';
 import { VaultPanel, type VaultTools } from './VaultPanel';
@@ -401,6 +402,21 @@ export function AccountScreen({
                 confirmed: open.confirmed,
               }}
               following={{ fetch: open.fetch, confirmed: open.confirmed, recheck }}
+              // A decline's warnings that a lock dropped, shown again inside
+              // the tabs, which refresh access as they are found.
+              notice={
+                open.keys.rotation && (
+                  <OwedDeclineNotice
+                    words={words}
+                    ctx={open.ctx}
+                    client={open.keys.rotation.client}
+                    declined={open.keys.rotation.declined}
+                    confirmed={open.confirmed}
+                    openInBrowser={vault.openInBrowser}
+                    server={session.server}
+                  />
+                )
+              }
               you={
                 <>
                   {accountCard}

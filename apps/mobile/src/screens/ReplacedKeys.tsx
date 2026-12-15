@@ -10,7 +10,7 @@ import type { ClientContext, FollowedEntry, followOperations, IdentityId } from 
 import type { KeysLibrary } from '../unlock';
 import type { RotationTools } from './VaultPanel';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   declineLanded,
   type DeclineAccount,
@@ -18,7 +18,7 @@ import {
   type OwedDeclines,
 } from '../declined';
 import { useAccessChanged } from './access-changed';
-import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isolated, openedName, shown } from '../pages';
 import { colors, space } from '../theme';
@@ -484,16 +484,34 @@ export function OwedDeclineNotice({
   // Read once for each open vault, once it is confirmed.
   const [looked, setLooked] = useState(0);
   const insets = useSafeAreaInsets();
+  const accessChanged = useAccessChanged();
+  // Put off until the next unlock, as by Done before the spaces could be read.
+  const later = useRef(new Set<string>());
   const { owed, account } = declined;
+  // Read again as the app comes back to the front: a store that couldn't be read now may be then.
   useEffect(() => {
-    if (!confirmed) return;
+    const listening = AppState.addEventListener('change', (now) => {
+      if (now === 'active') setLooked((count) => count + 1);
+    });
+    return () => listening.remove();
+  }, []);
+  useEffect(() => {
+    // One at a time: the one shown is read again only once it is done.
+    if (!confirmed || showing) return;
     let over = false;
     void (async () => {
       const all = await owed.owed(account).catch(() => [] as OwedDecline[]);
       const { removed } = ctx.contacts.book.payloads.shared;
       for (const each of all) {
         if (over) return;
-        if (declineLanded(removed, each)) return setShowing(each);
+        if (later.current.has(each.keyHash)) continue;
+        if (declineLanded(removed, each)) {
+          // Landed, perhaps with its answer lost: what was read under the
+          // key declined, as by an index built offline before, goes as
+          // after any decline.
+          accessChanged?.();
+          return setShowing(each);
+        }
         await owed.seen(account, each).catch(() => {});
       }
     })();
@@ -501,7 +519,7 @@ export function OwedDeclineNotice({
       over = true;
     };
     // `account` is made afresh on each draw, with the same values.
-  }, [ctx, owed, account.server, account.accountId, confirmed, looked]);
+  }, [ctx, owed, account.server, account.accountId, confirmed, looked, showing, accessChanged]);
   if (!showing) return null;
   const next = () => {
     const seen = showing;
@@ -531,7 +549,10 @@ export function OwedDeclineNotice({
           openInBrowser={openInBrowser}
           server={server}
           onDone={next}
-          onLater={() => setShowing(null)}
+          onLater={() => {
+            later.current.add(showing.keyHash);
+            setShowing(null);
+          }}
         />
       </ScrollView>
     </Modal>

@@ -86,7 +86,6 @@ import { finishLanded, HeldRotation, sameKeyring, type RotationOutcome } from '.
 type PreparedRotation = replaceKeysOperations.PreparedRotation;
 import { Button, Problem } from './parts';
 import type { DeclineAccount, OwedDeclines } from '../declined';
-import { OwedDeclineNotice } from './ReplacedKeys';
 
 /** What a passphrase change came to (`changeOpenPassphrase`), which a lock waiting for it says. */
 type ChangeOutcome = 'changed' | 'changedForgot' | 'unknown' | 'unknownForgot';
@@ -1580,18 +1579,6 @@ export function VaultPanel({
         }}
       >
         {opened}
-        {/* A decline's warnings that a lock dropped: shown again once the server answers. */}
-        {library.current?.keys && (
-          <OwedDeclineNotice
-            words={words}
-            ctx={open.ctx}
-            client={library.current.keys}
-            declined={declined}
-            confirmed={!open.ctx.unconfirmed}
-            openInBrowser={tools.openInBrowser}
-            server={session.server}
-          />
-        )}
       </View>
     );
   }

@@ -313,10 +313,13 @@ export function SignedInTabs({
   pages: given,
   following,
   you,
+  notice,
 }: {
   pages: Omit<PagesTools, 'keepSpace' | 'index' | 'diagrams'>;
   following: Following;
   you: ReactNode;
+  /** Shown over the tabs, with their access refresh (`AccessChanged`), as a decline's owed warnings. */
+  notice?: ReactNode;
 }) {
   const [queries] = useState(
     () =>
@@ -602,6 +605,7 @@ export function SignedInTabs({
             />
           )}
           <DiagramFrameView diagrams={diagrams} />
+          {notice}
         </NavigationContainer>
       </AccessChanged.Provider>
       <RestoreNotice tools={pages} live={online && following.confirmed} seen={seenRestores} />
