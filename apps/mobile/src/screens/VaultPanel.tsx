@@ -1,4 +1,4 @@
-import type { ClientContext, PublicIdentity } from '@wikistow/client';
+import type { ClientContext, PassphraseFields, PublicIdentity } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import {
   useCallback,
@@ -11,6 +11,7 @@ import {
 } from 'react';
 import {
   ActivityIndicator,
+  AppState,
   Platform,
   StyleSheet,
   Switch,
@@ -18,8 +19,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { securityApi } from '../account-security';
 import { PROBE_MS, type Connection } from '../connection';
-import type { Session } from '../session';
+import type { SecretText, Session } from '../session';
 import { colors, space } from '../theme';
 import {
   checkKept,
@@ -41,10 +43,37 @@ import {
   type UnlockProblem,
   type VaultLibrary,
 } from '../unlock';
+import {
+  AutoLock,
+  KeyChanges,
+  LockedMeanwhile,
+  NO_AUTO_LOCK,
+  type OpenKeyChanges,
+  passphraseFailure,
+  readAutoLock,
+  sendPassphraseChange,
+  verifyPassword,
+  writeAutoLock,
+  type AutoLockChoice,
+} from '../vault-keys';
+import { securityMessage, useReauth, type Reauth, type SecurityTools } from './SignInSettings';
+import {
+  formStyles,
+  passphraseText,
+  PassphraseForm,
+  RecoveryKeyForm,
+  useSending,
+  type Sending,
+} from './VaultForms';
 import { filled, type Words } from '../words';
 import { askToDrop } from './ask-to-drop';
 import { keepEditsBeforeLock, settleEdits } from '../unsaved';
+import { Hint, Notice as NoticeLine } from './settings-parts';
+import { onActivity } from '../activity';
 import { Button, Problem } from './parts';
+
+/** What a passphrase change came to (`changeOpenPassphrase`), which a lock waiting for it says. */
+type ChangeOutcome = 'changed' | 'changedForgot' | 'unknown' | 'unknownForgot';
 
 // Sessions being confirmed, so each is confirmed once at a time.
 const confirming = new WeakSet<ClientContext>();
@@ -60,6 +89,8 @@ export interface VaultTools {
   /** The face or finger check the phone has set up, if any. */
   check: () => Promise<Check | null>;
   openInBrowser: (url: string) => Promise<void>;
+  /** Where the phone keeps how the vault locks by itself (`vault-keys.ts`). */
+  autoLock: SecretText;
 }
 
 /** Something said above the passphrase, or under an open vault. */
@@ -76,6 +107,9 @@ type Notice =
   | 'changedElsewhere'
   | 'otherInstallation'
   | 'didIt'
+  /** Locked once a passphrase change ended: it changed, or may have. */
+  | 'lockedChanged'
+  | 'lockedUnknown'
   | 'failed';
 
 type State =
@@ -102,7 +136,22 @@ type State =
   | { kind: 'notThem'; remembered: Marker | null }
   /** No vault to unlock here, or none reached. */
   | { kind: 'stopped'; problem: 'noVault' | 'newerFormat' | 'unreachable' | 'failed' }
-  | { kind: 'open'; remembered: boolean; busy: boolean; notice?: Notice };
+  /** The recovery key opens the vault, as the web's recovery page does. */
+  | { kind: 'recovering'; busy: boolean; problem: string | null }
+  /** Opened with the recovery key: a new passphrase before anything else. */
+  | { kind: 'newPassphrase' }
+  /**
+   * `said`: what the last passphrase change on this open vault came to, once
+   * it landed or may have: said on the vault's own card, which stays in
+   * sight above Sign out and goes with the vault.
+   */
+  | {
+      kind: 'open';
+      remembered: boolean;
+      busy: boolean;
+      notice?: Notice;
+      said?: { tone: 'problem' | 'notice'; text: string };
+    };
 
 /**
  * Where the panel's card goes: on the locked screen, or, once the vault is
@@ -124,6 +173,24 @@ export interface OpenVault {
    * keeps pages (ADR 0009, decision 5).
    */
   confirmed: boolean;
+  /** What the vault's settings under You change (`VaultSettings`). */
+  keys: VaultKeysTools;
+}
+
+/** What the vault's settings under You change (#1265). */
+export interface VaultKeysTools {
+  /** How the vault locks by itself, and choosing it. */
+  lockChoice: AutoLockChoice;
+  /** False if the phone couldn't keep it: the choice before stays. */
+  chooseLock: (choice: AutoLockChoice) => Promise<boolean>;
+  /**
+   * Sending a new passphrase, and what came of it: kept with the panel, so
+   * the form drawn again (as after leaving You) joins the send under way
+   * and says how the last one ended, and nothing typed outlives the form.
+   */
+  passphrase: Sending;
+  /** Counts the changes that landed or may have: the apps signed in load again. */
+  landed: number;
 }
 
 /**
@@ -141,9 +208,15 @@ export function VaultPanel({
   frame,
   connection,
   kept,
+  security,
+  openChanges,
 }: {
   words: Words;
   session: Session;
+  /** What a recent sign-in asks with (`useReauth`). */
+  security: SecurityTools;
+  /** Told of the open vault's key changes, so signing out waits for a write in flight. */
+  openChanges?: OpenKeyChanges;
   /** The account signed in, whose remembered key alone is used. */
   accountId: string;
   tools: VaultTools;
@@ -167,10 +240,39 @@ export function VaultPanel({
 }) {
   const [state, setState] = useState<State>({ kind: 'checking' });
   const [passphrase, setPassphrase] = useState('');
+  // What was typed is for the locked screen it was typed on: any move to
+  // another (recovery, an open vault, a question) drops it, as the web's
+  // forms drop theirs as they go.
+  const [typedOn, setTypedOn] = useState<State['kind']>('checking');
+  if (state.kind !== typedOn) {
+    setTypedOn(state.kind);
+    if (passphrase !== '') setPassphrase('');
+  }
   const [check, setCheck] = useState<Check | null>(null);
   const [rememberNext, setRememberNext] = useState(true);
   // Counts the sessions confirmed, so the open app draws again when one is.
   const [confirmations, setConfirmations] = useState(0);
+  // Changing the passphrase, and the recovery's new one, need a recent sign-in.
+  const { withReauth, prompt, cancel: cancelReauth } = useReauth(security);
+  // How the vault locks by itself, as the phone kept it.
+  const [lockChoice, setLockChoice] = useState<AutoLockChoice>(NO_AUTO_LOCK);
+  useEffect(() => {
+    void readAutoLock(tools.autoLock).then((choice) => {
+      if (!gone.current) setLockChoice(choice);
+    });
+  }, [tools.autoLock]);
+  const autoLock = useRef<AutoLock | null>(null);
+  // The keys open now, from the moment `took` takes them: what the locks watch.
+  const [keysOpen, setKeysOpen] = useState<Unlocked | null>(null);
+  // Read through a ref, as the parent may make it afresh.
+  const openChangesNow = useRef(openChanges);
+  openChangesNow.current = openChanges;
+  // Lock, pressed, waiting for what is under way.
+  const [lockingByHand, setLockingByHand] = useState(false);
+  // The open vault's key changes, which a lock holds and waits for (`KeyChanges`).
+  const changes = useRef<KeyChanges<ChangeOutcome> | null>(null);
+  const lockChoiceNow = useRef(lockChoice);
+  lockChoiceNow.current = lockChoice;
   // The vault's requests tell the connection whether the server answers.
   const send = useMemo(() => connection.watch(tools.send), [connection, tools.send]);
   const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
@@ -206,6 +308,8 @@ export function VaultPanel({
     () => () => {
       gone.current = true;
       step.current += 1;
+      changes.current?.close();
+      openChangesNow.current?.use(null);
       if (unlocked.current && library.current) lock(unlocked.current, library.current);
       unlocked.current = null;
     },
@@ -219,7 +323,13 @@ export function VaultPanel({
       return false;
     }
     if (unlocked.current) lock(unlocked.current, lib);
+    changes.current?.close();
     unlocked.current = opened;
+    changes.current = new KeyChanges();
+    openChangesNow.current?.use(changes.current as KeyChanges<unknown>);
+    // The locks watch from here, before what follows the unlock (a key
+    // remembered, which may wait for a finger): a departure meanwhile counts.
+    setKeysOpen(opened);
     // An approval of replaced keys is for one unlock.
     approved.current = null;
     // However it opened: a passphrase typed before the face or finger
@@ -249,7 +359,7 @@ export function VaultPanel({
           kind: 'locked',
           remembered,
           busy: false,
-          notice: problem,
+          notice: problem === 'malformedKey' ? 'failed' : problem,
           ...(keptAt && { keptAt }),
         });
     },
@@ -415,6 +525,20 @@ export function VaultPanel({
    * Lock: the open app goes at once. With `forgetting`, the remembered key
    * goes too, as when the passphrase changed elsewhere; `notice` says why.
    */
+  /**
+   * The keys go, at once, with all that watches them: a recent sign-in
+   * still being asked for (which answers no), the key changes, and the locks.
+   */
+  const dropKeys = useCallback(() => {
+    cancelReauth();
+    changes.current?.close();
+    changes.current = null;
+    openChangesNow.current?.use(null);
+    setKeysOpen(null);
+    if (unlocked.current && library.current) lock(unlocked.current, library.current);
+    unlocked.current = null;
+  }, [cancelReauth]);
+
   const lockNow = useCallback(
     async ({
       notice,
@@ -427,8 +551,7 @@ export function VaultPanel({
       first?: () => Promise<unknown>;
     } = {}) => {
       const mine = ++step.current;
-      if (unlocked.current && library.current) lock(unlocked.current, library.current);
-      unlocked.current = null;
+      dropKeys();
       setPassphrase('');
       // The open app goes at once, while the phone is asked what it can check.
       setState({ kind: 'checking' });
@@ -452,7 +575,7 @@ export function VaultPanel({
       const said = news === 'substituted' ? 'keysRollback' : notice;
       setState({ kind: 'locked', remembered: marker, busy: false, ...(said && { notice: said }) });
     },
-    [tools, session, accountId],
+    [tools, session, accountId, dropKeys],
   );
 
   // Once the server answers, run what an offline unlock skipped
@@ -484,8 +607,7 @@ export function VaultPanel({
         else if (outcome === 'update-app') {
           await keepEditsBeforeLock();
           if (!current()) return;
-          lock(opened, vaultLib);
-          unlocked.current = null;
+          dropKeys();
           step.current += 1;
           setState({ kind: 'stopped', problem: 'newerFormat' });
         } else {
@@ -526,7 +648,7 @@ export function VaultPanel({
       clearTimeout(retry);
     };
     // `keeping` reads a ref, and so isn't listed.
-  }, [opened, online, confirmations, session, send, lockNow]);
+  }, [opened, online, confirmations, session, send, lockNow, dropKeys]);
 
   /** The switch under an open vault: remember its key now, or forget it. */
   const setRemembered = async (on: boolean) => {
@@ -534,7 +656,14 @@ export function VaultPanel({
     if (state.kind !== 'open' || state.busy || !unlocked.current || leaving()) return;
     const mine = ++step.current;
     const since = keyChanges(tools.stores);
-    setState({ kind: 'open', remembered: state.remembered, busy: true });
+    // What a passphrase change came to stays said on the card.
+    const keepSaid = (now: State) => (now.kind === 'open' && now.said ? { said: now.said } : {});
+    setState((now) => ({
+      kind: 'open',
+      remembered: state.remembered,
+      busy: true,
+      ...keepSaid(now),
+    }));
     let kept = false;
     let notice: Notice | undefined;
     if (on) {
@@ -556,8 +685,354 @@ export function VaultPanel({
     // The locked screen's switch says the same after Lock, so the next
     // passphrase doesn't quietly undo what was chosen here.
     setRememberNext(kept);
-    setState({ kind: 'open', remembered: kept, busy: false, ...(notice && { notice }) });
+    setState((now) => ({
+      kind: 'open',
+      remembered: kept,
+      busy: false,
+      ...(notice && { notice }),
+      ...keepSaid(now),
+    }));
   };
+
+  /** The library with the calls for making keys, which the phone's build has. */
+  const keysLibrary = async () => {
+    const lib = (library.current ??= await tools.library());
+    if (!lib.keys) throw new Error('This build makes no vaults');
+    return { lib, keys: lib.keys };
+  };
+  /** What a vault step's failure says, in the words of the web's `vaultMessage`. */
+  const vaultText = (error: unknown): string => {
+    const code = error instanceof Error && 'code' in error ? String(error.code) : '';
+    if (code === 'decrypt-failed') return words.vaultKeys.decryptFailed;
+    if (code === 'malformed') return words.vaultKeys.malformed;
+    if (code === 'kdf-failed') return words.vaultKeys.kdfFailed;
+    return securityMessage(words, error);
+  };
+  /**
+   * The new passphrase typed, checked on the phone, then the account
+   * password with the server (`confirmNewPassphrase`), which never sees the
+   * passphrase. A refusal says why; a value goes on.
+   */
+  const checked = async (
+    fields: PassphraseFields,
+  ): Promise<{ value: string } | { problem: string }> => {
+    const { keys } = await keysLibrary();
+    const confirmed = await keys.confirmNewPassphrase(
+      fields,
+      verifyPassword(securityApi(session, tools.send)),
+    );
+    if ('problem' in confirmed)
+      return { problem: passphraseText(words, confirmed.problem, keys.minPassphrase) };
+    return confirmed;
+  };
+
+  /** Forget the key remembered behind the face or finger: it names the old passphrase's vault version. */
+  const forgetRemembered = async (): Promise<boolean> => {
+    const had = (await rememberedFor(tools.stores, session, accountId)) !== null;
+    // Even with none kept: a key still being written behind the finger (the
+    // switch under the open vault) names the old version, and forgetting
+    // counts at once, so that write keeps nothing.
+    try {
+      await forget(tools.stores);
+    } catch {
+      // Left, it names the old version, and the next open forgets it.
+      return false;
+    }
+    if (!had) return false;
+    // The locked screen's switch says the same, so the next unlock keeps nothing unasked.
+    setRememberNext(false);
+    return true;
+  };
+
+  /**
+   * A new passphrase for the open vault (#1265), as the web's Settings and
+   * recovery change it (`changeVaultPassphrase`): the same vault key, keys
+   * and recovery key under a new passphrase. The server signs every other
+   * device out. The wrapper is kept for unlocking offline, and the key the
+   * phone remembered, which names the old version, is forgotten, as a
+   * browser that remembers the unlock forgets it.
+   */
+  const changeOpenPassphrase = useCallback(
+    async (open: Unlocked, passphrase: string, reauth: Reauth): Promise<ChangeOutcome> => {
+      const { lib, keys } = await keysLibrary();
+      // Each try is sent through the open vault's changes, which a lock
+      // holds and waits for; never the recent sign-in asked for between.
+      return reauth(() => {
+        const owner = changes.current;
+        // Locked, or locked and opened again, since it began: nothing is
+        // sent for a vault the person didn't change it for.
+        if (gone.current || !owner || unlocked.current !== open) throw new LockedMeanwhile();
+        return owner.send(async (writing) => {
+          const sent = await sendPassphraseChange(
+            open.ctx.api,
+            (tracked) =>
+              keys.changeVaultPassphrase({
+                api: tracked,
+                crypto: lib.crypto,
+                vault: open.vault,
+                passphrase,
+              }),
+            // Just before the write goes: nothing is written for a vault
+            // that locked, began to, or is being signed out of meanwhile.
+            () => {
+              if (gone.current || leaving() || unlocked.current !== open)
+                throw new LockedMeanwhile();
+              writing();
+            },
+          );
+          if (sent.outcome === 'unknown') {
+            // It may have landed: the key remembered may no longer open it.
+            const forgot = await forgetRemembered();
+            if (unlocked.current === open)
+              setState((now) => (now.kind === 'open' ? { ...now, remembered: false } : now));
+            return forgot ? 'unknownForgot' : 'unknown';
+          }
+          // From here it is changed, whatever the phone manages next. A session
+          // opened offline compares the version once the server answers: this
+          // change is this phone's own.
+          if (open.ctx.unconfirmed) open.ctx.unconfirmed.vaultVersion = sent.changed.version;
+          open.version = sent.changed.version;
+          const keeping = keptNow.current?.();
+          if (keeping && lib.offline)
+            await lib.offline.keepWrapper(keeping.content, sent.changed).catch(() => {});
+          const forgot = await forgetRemembered();
+          if (unlocked.current === open)
+            setState((now) => (now.kind === 'open' ? { ...now, remembered: false } : now));
+          return forgot ? 'changedForgot' : 'changed';
+        });
+      });
+    },
+    // `keysLibrary`, `forgetRemembered` and `keptNow` read refs and props that stay.
+    [session, accountId, tools],
+  );
+
+  /**
+   * What a passphrase change's outcome says. A key forgotten with no face
+   * or finger to name says nothing of it: the switch isn't shown either.
+   */
+  const outcomeText = (outcome: ChangeOutcome): { tone: 'problem' | 'notice'; text: string } => {
+    const w = words.vaultKeys;
+    const named = checkName !== '';
+    if (outcome === 'changed' || (outcome === 'changedForgot' && !named))
+      return { tone: 'notice', text: w.changed };
+    if (outcome === 'changedForgot')
+      return { tone: 'notice', text: filled(w.changedForgot, { check: checkName }) };
+    if (outcome === 'unknown' || !named) return { tone: 'problem', text: w.unknown };
+    return { tone: 'problem', text: filled(w.unknownForgot, { check: checkName }) };
+  };
+
+  /** What the passphrase form says of a change, as the web's does. */
+  const attemptChange = async (
+    fields: PassphraseFields,
+  ): Promise<
+    { open: Unlocked; outcome: ChangeOutcome } | { tone: 'problem' | 'notice'; text: string } | null
+  > => {
+    // The vault it is for, as the form was sent: checked again before anything goes.
+    const open = unlocked.current;
+    if (!open) return { tone: 'problem', text: words.vaultKeys.locked };
+    const said = await refusalOf(open, fields);
+    // A refusal for a vault since locked is no longer anyone's to read.
+    if (said && !('outcome' in said) && unlocked.current !== open) return null;
+    return said;
+  };
+
+  /** A change sent for `open`: what it came to, or why nothing changed. */
+  const refusalOf = async (
+    open: Unlocked,
+    fields: PassphraseFields,
+  ): Promise<
+    { open: Unlocked; outcome: ChangeOutcome } | { tone: 'problem' | 'notice'; text: string }
+  > => {
+    // A session opened offline sends nothing until the server confirms it.
+    if (open.ctx.unconfirmed)
+      return { tone: 'problem', text: filled(words.vaultKeys.offline, { server: session.server }) };
+    try {
+      const value = await checked(fields);
+      if ('problem' in value) return { tone: 'problem', text: value.problem };
+      return { open, outcome: await changeOpenPassphrase(open, value.value, withReauth) };
+    } catch (error) {
+      // Refused as a lock began: said so while the vault is still open, as
+      // when the lock couldn't save an editor's text and so didn't happen.
+      if (error instanceof LockedMeanwhile)
+        return {
+          tone: 'problem',
+          text: unlocked.current === open ? words.vaultKeys.notSent : words.vaultKeys.locked,
+        };
+      const failure = passphraseFailure(error);
+      if (failure !== 'other') return { tone: 'problem', text: words.vaultKeys[failure] };
+      return { tone: 'problem', text: vaultText(error) };
+    }
+  };
+
+  /** Open with the recovery key, judged as an unlock is; a new passphrase comes next. */
+  const recover = async (recoveryKey: string) => {
+    if (state.kind !== 'recovering' || state.busy) return;
+    const mine = ++step.current;
+    setState({ kind: 'recovering', busy: true, problem: null });
+    const lib = (library.current ??= await tools.library());
+    const result = await open(
+      session,
+      { kind: 'recovery-key', recoveryKey },
+      // From the server's own wrapper only: the new passphrase it asks for
+      // goes to the server, and a recovery key is judged against what the
+      // server holds now, never an older wrapper the phone kept.
+      { send, library: lib, link: connection, ...keeping(), offline: false, serverOnly: true },
+    );
+    if (gone.current || mine !== step.current) {
+      if (result.ok) lock(result.unlocked, lib);
+      return;
+    }
+    if (result.ok) {
+      if (took(mine, result.unlocked, lib)) setState({ kind: 'newPassphrase' });
+      return;
+    }
+    const { problem } = result;
+    // As an unlock's: a newer format asks for an update, which trying again can't help.
+    if (problem === 'signedOut' || problem === 'keysReplaced' || problem === 'newerFormat')
+      return failed(problem, null);
+    setState({
+      kind: 'recovering',
+      busy: false,
+      problem:
+        problem === 'wrongPassphrase' || problem === 'keptRefused'
+          ? words.vaultKeys.decryptFailed
+          : problem === 'malformedKey'
+            ? words.vaultKeys.malformed
+            : problem === 'unreachable'
+              ? filled(words.unlock.unreachable, { server: session.server })
+              : problem === 'keysRollback'
+                ? words.unlock.keysRollback
+                : words.unlock.failed,
+    });
+  };
+
+  /** The new passphrase after recovery, before the vault is shown; changed, the vault opens. */
+  const recoveredPassphrase = async (fields: PassphraseFields) => {
+    const result = await attemptChange(fields);
+    if (!result || !('outcome' in result)) return result;
+    const { open, outcome } = result;
+    if (unlocked.current !== open) return null;
+    if (outcome === 'changed' || outcome === 'changedForgot') {
+      setState({ kind: 'open', remembered: false, busy: false });
+      return null;
+    }
+    // It may have landed: still on this vault's new passphrase, to send again.
+    return outcomeText(outcome);
+  };
+
+  /**
+   * The settings' passphrase change. Its form says only refusals, which
+   * changed nothing. What a change came to once it landed or may have is
+   * said on the open vault's card, and the apps signed in are loaded again.
+   */
+  const settingsChange = async (fields: PassphraseFields) => {
+    const result = await attemptChange(fields);
+    if (!result || !('outcome' in result)) return result;
+    const { open, outcome } = result;
+    if (unlocked.current === open) {
+      const said = outcomeText(outcome);
+      setState((now) => (now.kind === 'open' ? { ...now, said } : now));
+      setLanded((count) => count + 1);
+    }
+    return null;
+  };
+
+  // Kept with the panel: Cancel waits for a new passphrase being sent.
+  const recovering = useSending(recoveredPassphrase);
+  // Kept with the panel too, past the settings' form (`VaultKeysTools.passphrase`).
+  const changingPassphrase = useSending(settingsChange);
+  // Counts the changes that landed or may have, so the settings load the apps signed in again.
+  const [landed, setLanded] = useState(0);
+  // What the form said is for the vault open as it was said: another drops it.
+  const { reset: resetChangeSaid } = changingPassphrase;
+  useEffect(() => {
+    resetChangeSaid();
+  }, [keysOpen, resetChangeSaid]);
+
+  /**
+   * Lock once nothing is left under way, by itself or by hand. The open
+   * vault's changes are held, so nothing not yet sent goes, and the one in
+   * flight is waited for, so its outcome stands and the locked screen says
+   * it. Then `settle` saves an editor's text, or asks about it: if that
+   * says no, the vault stays open, and the changes go on. A recent sign-in
+   * still being asked for closes, answering no, only once the lock goes
+   * ahead. True if it locked.
+   */
+  const lockWhenQuiet = useCallback(
+    async (settle: () => Promise<boolean>): Promise<boolean> => {
+      const open = unlocked.current;
+      const owner = changes.current;
+      if (!open || !owner) return false;
+      const held = owner.hold();
+      // A write that an earlier try waited for, whose lock didn't happen, is still said.
+      const outcome = (await held.settled) ?? owner.waited();
+      const go = await settle().catch(() => false);
+      // Locked meanwhile some other way, or gone: nothing more is this lock's.
+      if (gone.current || unlocked.current !== open) {
+        held.release();
+        return unlocked.current === null;
+      }
+      if (!go) {
+        held.release();
+        return false;
+      }
+      const notice: Notice | undefined =
+        outcome === 'changed' || outcome === 'changedForgot'
+          ? 'lockedChanged'
+          : outcome === 'unknown' || outcome === 'unknownForgot'
+            ? 'lockedUnknown'
+            : undefined;
+      await lockNow(notice ? { notice } : {});
+      return true;
+    },
+    [lockNow],
+  );
+
+  /** Choose how the vault locks by itself; kept on the phone. */
+  const chooseLock = useCallback(
+    async (choice: AutoLockChoice): Promise<boolean> => {
+      const before = lockChoiceNow.current;
+      setLockChoice(choice);
+      try {
+        await writeAutoLock(tools.autoLock, choice);
+        return true;
+      } catch {
+        // Not kept, it wouldn't hold after a restart: the choice before stays.
+        setLockChoice(before);
+        return false;
+      }
+    },
+    [tools.autoLock],
+  );
+
+  // Locks the open vault by itself, as chosen (`AutoLock`): after the
+  // delay with nobody using the app, and on leaving it. What an editor holds
+  // is saved first; if it can't be, the vault stays open, as on the web.
+  // From the moment keys are open: the open app's, and recovery's before
+  // its new passphrase.
+  useEffect(() => {
+    if (!keysOpen) return;
+    const auto = new AutoLock({
+      now: () => Date.now(),
+      setTimer: (run, ms) => setTimeout(run, ms),
+      clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+      // With nobody there to answer: an editor's text that can't be saved keeps it open.
+      lock: () => lockWhenQuiet(() => settleEdits(async () => false)),
+    });
+    auto.choose(lockChoice);
+    autoLock.current = auto;
+    const listening = AppState.addEventListener('change', (now) => auto.appState(now));
+    // Opened while the app went to the background, as an unlock that ended there.
+    if (AppState.currentState !== 'active') auto.appState('background');
+    // Typing makes no touch: what is typed says so (`noteActivity`).
+    const typing = onActivity(() => auto.active());
+    return () => {
+      typing();
+      auto.stop();
+      listening.remove();
+      if (autoLock.current === auto) autoLock.current = null;
+    };
+  }, [keysOpen, lockChoice, lockWhenQuiet]);
 
   const checkName = check ? words.biometrics[check] : '';
   const noticeText = (notice: Notice, keptAt?: string): string => {
@@ -566,6 +1041,7 @@ export function VaultPanel({
     if (notice === 'notKept' || notice === 'notForgotten')
       return filled(words.unlock[notice], { check: checkName });
     if (notice === 'didIt') return words.unlock.didItNote;
+    if (notice === 'lockedChanged' || notice === 'lockedUnknown') return words.vaultKeys[notice];
     if (notice === 'keptRefused')
       return filled(words.unlock.keptRefused, { day: keptAt ? dayOf(keptAt) : '' });
     return words.unlock[notice];
@@ -630,6 +1106,57 @@ export function VaultPanel({
     );
   }
 
+  if (state.kind === 'recovering') {
+    return frame.locked(
+      <View style={styles.card} testID="vault-recover">
+        <RecoveryKeyForm
+          words={words}
+          busy={state.busy}
+          problem={state.problem}
+          onOpen={(key) => void recover(key)}
+          onBack={() => void start()}
+        />
+      </View>,
+    );
+  }
+
+  if (state.kind === 'newPassphrase') {
+    return frame.locked(
+      <View
+        style={styles.card}
+        testID="vault-new-passphrase"
+        // The keys are open here too: a touch is someone using the app (`AutoLock`).
+        onStartShouldSetResponderCapture={() => {
+          autoLock.current?.active();
+          return false;
+        }}
+      >
+        <Text style={formStyles.title} accessibilityRole="header">
+          {words.vaultKeys.newTitle}
+        </Text>
+        <Hint>{words.vaultKeys.newDescription}</Hint>
+        <PassphraseForm
+          words={words}
+          testID="recovered"
+          submitLabel={words.vaultKeys.save}
+          busyLabel={words.vaultKeys.saving}
+          sending={recovering}
+        />
+        {/* Leaving before a new passphrase is saved drops the keys the recovery
+            key opened; not while one is being sent, whose outcome it would lose. */}
+        {!recovering.busy && (
+          <Button
+            testID="recovered-cancel"
+            quiet
+            label={words.vaultKeys.cancel}
+            onPress={() => void lockWhenQuiet(async () => true)}
+          />
+        )}
+        {prompt}
+      </View>,
+    );
+  }
+
   if (state.kind === 'stopped') {
     return frame.locked(
       <View style={styles.card}>
@@ -661,13 +1188,24 @@ export function VaultPanel({
     // Open with no vault held is only ever the moment Lock takes it.
     if (!unlocked.current) return checking();
     const open = unlocked.current;
-    return frame.open(
-      { ctx: open.ctx, fetch: open.fetch, confirmed: !open.ctx.unconfirmed },
+    const opened = frame.open(
+      {
+        ctx: open.ctx,
+        fetch: open.fetch,
+        confirmed: !open.ctx.unconfirmed,
+        keys: { lockChoice, chooseLock, passphrase: changingPassphrase, landed },
+      },
       <View style={styles.card}>
         <Text testID="vault-open" style={styles.title}>
           {words.unlock.open}
         </Text>
         {state.notice && <Problem>{noticeText(state.notice)}</Problem>}
+        {state.said &&
+          (state.said.tone === 'problem' ? (
+            <Problem>{state.said.text}</Problem>
+          ) : (
+            <NoticeLine testID="vault-change-outcome">{state.said.text}</NoticeLine>
+          ))}
         {check && (
           <Remember
             testID="remember-open"
@@ -681,13 +1219,31 @@ export function VaultPanel({
           testID="lock"
           quiet
           label={words.unlock.lock}
-          onPress={() =>
-            void settleEdits(() => askToDrop(words, words.edit.lockUnsaved)).then((go) => {
-              if (go) void lockNow();
-            })
-          }
+          // Waits for a key change in flight, as a lock by itself does.
+          busy={lockingByHand}
+          onPress={() => {
+            if (lockingByHand) return;
+            setLockingByHand(true);
+            void lockWhenQuiet(() =>
+              settleEdits(() => askToDrop(words, words.edit.lockUnsaved)),
+            ).finally(() => setLockingByHand(false));
+          }}
         />
+        {prompt}
       </View>,
+    );
+    return (
+      // Every touch in the open app counts as someone using it (`AutoLock`):
+      // seen on its way down, never taken from what it lands on.
+      <View
+        style={styles.fill}
+        onStartShouldSetResponderCapture={() => {
+          autoLock.current?.active();
+          return false;
+        }}
+      >
+        {opened}
+      </View>
     );
   }
 
@@ -739,13 +1295,29 @@ export function VaultPanel({
         busy={state.busy}
         onPress={() => void unlock()}
       />
-      <Text style={styles.hint}>{words.unlock.recover}</Text>
-      <Button
-        testID="recover-in-browser"
-        quiet
-        label={words.unlock.openBrowser}
-        onPress={() => inBrowser('/vault/recover')}
-      />
+      {library.current?.keys ? (
+        !state.busy && (
+          <Button
+            testID="use-recovery-key"
+            quiet
+            label={words.vaultKeys.useRecoveryKey}
+            onPress={() => {
+              recovering.reset();
+              setState({ kind: 'recovering', busy: false, problem: null });
+            }}
+          />
+        )
+      ) : (
+        <>
+          <Text style={styles.hint}>{words.unlock.recover}</Text>
+          <Button
+            testID="recover-in-browser"
+            quiet
+            label={words.unlock.openBrowser}
+            onPress={() => inBrowser('/vault/recover')}
+          />
+        </>
+      )}
     </View>,
   );
 }
@@ -813,5 +1385,6 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
   remember: { flexDirection: 'row', alignItems: 'center', gap: space.small },
+  fill: { flex: 1 },
   rememberLabel: { flex: 1, fontSize: 15, color: colors.foreground },
 });

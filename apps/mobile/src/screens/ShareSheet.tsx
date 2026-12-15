@@ -23,6 +23,7 @@ import { filled, type Words } from '../words';
 import { Button } from './parts';
 import { live, type PagesTools } from './PagesTab';
 import { homeSpace } from './WaitingChanges';
+import { noteActivity } from '../activity';
 
 const placeKey = (place: { spaceId: string; folderId: string | null }) =>
   `${place.spaceId}/${place.folderId ?? ''}`;
@@ -362,7 +363,10 @@ export function ShareSheet({
                 testID="share-title"
                 style={styles.field}
                 value={title}
-                onChangeText={setTitle}
+                onChangeText={(text) => {
+                  noteActivity();
+                  setTitle(text);
+                }}
                 editable={!busy && !progress.sent}
                 placeholder={words.pages.untitled}
                 placeholderTextColor={colors.muted}

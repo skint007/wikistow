@@ -7,6 +7,7 @@ The app for Android and iOS is being built (#1013). It isn't released. What is i
 - [Run it](#run-it)
 - [Signing in](#signing-in)
 - [Unlocking](#unlocking)
+- [Vault and keys](#vault-and-keys)
 - [Sign-in settings](#sign-in-settings)
 - [The Pages tab](#the-pages-tab)
 - [The trash](#the-trash)
@@ -106,11 +107,27 @@ Beside the key, and outside the check, the app keeps which server, account and v
 
 Lock closes the session and zeroes the keys, and the locked screen takes the tabs' place, with everything they loaded. So does leaving the signed-in screen.
 
-An account with no vault yet is told to set it up in the browser, with a button that opens the server's setup page. The recovery key is used there too: the app's link opens the server's recovery page. A vault in a format this version doesn't open asks for an update.
+An account with no vault yet is told to set it up in the browser, with a button that opens the server's setup page; a native setup is #1299. **Use your recovery key instead**, under the passphrase, opens the vault with the recovery key, judged as an unlock is (section 4.6), and asks for a new passphrase before anything else, as the web's recovery page does; Cancel there locks again, dropping the keys. A vault in a format this version doesn't open asks for an update.
 
 iOS asks once before an app first uses Face ID, with the line in `app.config.js`, in English whatever the phone's language: the app has no translated `InfoPlist` strings yet.
 
 On the emulator, a fingerprint needs a PIN first: `adb shell locksettings set-pin 1234`, then Settings' fingerprint setup (`adb shell am start -a android.settings.FINGERPRINT_ENROLL`), touching the sensor with `adb emu finger touch 1` and lifting with `adb emu finger remove 1`. Another finger number enrolls another finger.
+
+## Vault and keys
+
+Under You, **Vault and keys** has what the web's Settings → Vault and keys has (`src/screens/VaultSettings.tsx`, `src/vault-keys.ts`); Lock and the face or finger switch stay on the vault's card above it.
+
+- **Lock when idle.** Off, or after 5, 15 or 30 minutes or an hour with nobody touching the app, as the web offers, off by default. Time in the background counts as idle, by the clock: timers don't run there, so the app looks as it comes back, and the first touch after the delay passed locks rather than starting over.
+- **Lock when you leave the app.** Locks each time the app goes to the background, off by default.
+- **Passphrase.** A new passphrase, its repeat and the account password, checked as the web checks them (`confirmNewPassphrase`, in the client library: at least 12 characters, not the account password, which is compared on the phone, and the account password checked with the server, which never sees the passphrase), sent as the web sends it (`changeVaultPassphrase`), after a recent sign-in. The same vault key, keys and recovery key under the new passphrase; the server signs every other device out. The wrapper is kept for unlocking offline, and a key remembered behind the face or finger, which names the old version, is forgotten, as a browser that remembers the unlock forgets it, and the notice says so. An answer lost after the change went out says the phone can't tell whether it landed, as the web does.
+
+Both locks are asked for with nobody there to answer, as the web's idle lock is: what an editor holds is saved first, and if some can't be, the vault stays open, the idle lock trying again once the delay has passed again, the background lock as the app comes back to the front (and once more if it comes back while the save still settles). Touches anywhere in the open app count as someone using it, and so does typing, which makes none: the editor's changes and the app's own fields say so (`src/activity.ts`). The locks hold the keys from the moment they open, recovery's before its new passphrase too, and one that opened while the app went to the background locks at once. The choices are kept on the phone (`wikistow.vault.autoLock`), as they are about the phone; one the phone can't keep says so, and the choice before stays.
+
+The passphrase change is for the vault it was sent on: locked, or locked and opened again, before it goes, nothing is sent. A session opened offline sends none until the server confirms it. Closing the row mid-send neither starts a second change nor loses what the first came to.
+
+One owner holds each change (`KeyChanges` in `src/vault-keys.ts`), and its write once that goes, until what it came to is kept. Every lock goes through it, by itself, by hand (**Lock vault**) or recovery's Cancel: the lock holds the changes, so no write not yet sent goes, waits for the one in flight, and the locked screen then says what it came to (changed, or may have), even when an earlier try at the lock waited for it and couldn't save an editor's text. Only the write is guarded (`replaceVault`), never what comes before it: reading the vault, or the recent sign-in asked for. A lock goes ahead while that prompt is open, and closes it, answering no, and a change still reading is refused as it comes to write. If an editor's text can't be saved, the vault stays open and the changes go on; a change refused meanwhile says so, to try again. **Sign out** never meets a change under way: it is busy while one runs, from its first read until its outcome is kept and shown, and once pressed it holds the changes, so none starts while the person is asked about unsaved work. A later write ends what an earlier lock waited for: the person sees the later one's outcome instead. A change made forgets the key remembered behind the finger even when none is kept yet, so a key still being written behind it keeps nothing. The locks watch from the moment the keys open, before a key is remembered behind the finger, so leaving the app during that prompt still locks. The Vault and keys section, like Sign-in, is drawn only while You is shown, so nothing typed into its passphrase form stays after leaving it; a change under way goes on with the vault panel. The form says only refusals, which changed nothing. What a change came to once it landed or may have is said on the open vault's own card, which stays in sight above Sign out and goes with the vault: a lock, or another vault opened, never shows it again. A change made reloads the list of apps signed in. The recovery's new-passphrase screen counts touches, as the open app does, and a vault in a newer format there asks for an update.
+
+Recovery opens only from the server's own wrapper and session (`open(..., { serverOnly: true })`): with no answer nothing opens, never the wrapper kept for unlocking offline, and the keys are still judged against those the phone last unlocked with. It stays on the new passphrase until one is changed. A passphrase typed on the locked screen goes as soon as the screen moves on, to recovery or anywhere else, and Use your recovery key waits for an unlock under way.
 
 ## Sign-in settings
 

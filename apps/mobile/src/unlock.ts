@@ -9,7 +9,9 @@
 // keeps (`KeptForUnlock`), as in tests, the keys are taken on the server's
 // word, as a browser that keeps nothing takes them (A15).
 import type {
+  changeVaultPassphrase,
   ClientContext,
+  confirmNewPassphrase,
   confirmSession,
   CryptoError,
   KeptFile,
@@ -72,6 +74,8 @@ export type UnlockProblem =
   | 'unreachable'
   /** The server no longer knows the session. */
   | 'signedOut'
+  /** What was typed as a recovery key isn't the shape of one. */
+  | 'malformedKey'
   | 'failed';
 
 export type UnlockResult =
@@ -87,6 +91,16 @@ export interface VaultLibrary {
   unlocks(wrapper: { format: number }): boolean;
   /** What unlocking with what the phone keeps adds: absent in tests that keep nothing. */
   offline?: OfflineLibrary;
+  /** Changing the vault's passphrase (#1265): absent in tests that don't. */
+  keys?: KeysLibrary;
+}
+
+/** The client library's calls for changing the vault's passphrase. */
+export interface KeysLibrary {
+  changeVaultPassphrase: typeof changeVaultPassphrase;
+  confirmNewPassphrase: typeof confirmNewPassphrase;
+  /** The shortest passphrase taken. */
+  minPassphrase: number;
 }
 
 /** The client library's calls for keeping and unlocking offline. */
@@ -235,6 +249,7 @@ function problemOf(error: unknown): UnlockProblem {
   }
   const code = error instanceof Error && 'code' in error ? error.code : null;
   if (code === 'decrypt-failed') return 'wrongPassphrase';
+  if (code === 'malformed') return 'malformedKey';
   if (code === 'unsupported-format') return 'newerFormat';
   return 'failed';
 }
@@ -245,15 +260,18 @@ type Wrapped = { wrapper: Wrapper; version: number; keptAt: string | null };
 /**
  * The wrapper the server serves; with no answer, the one the phone kept, if
  * it kept one (`vaultWrapper`). Otherwise the server's failure stands.
+ * `serverOnly`: never the one kept, as for the recovery key.
  */
 async function wrapperFor(
   api: ApiClient,
   keeping: Keeping | null,
   giveUp: AbortSignal,
   link?: Link,
+  serverOnly = false,
 ): Promise<Wrapped> {
   // As the connection stood when the wrapper was asked for.
   const period = link?.now();
+  if (serverOnly) return { ...(await api.call(vaultRoutes.getVault)), keptAt: null };
   if (keeping?.offline) {
     const kept = await keeping.lib
       .keptUnlock(keeping.content)
@@ -545,6 +563,7 @@ export async function open(
     offline,
     approved = null,
     link,
+    serverOnly = false,
     waitMs = UNLOCK_WAIT_MS,
     sessionWaitMs = SESSION_WAIT_MS,
   }: {
@@ -563,6 +582,12 @@ export async function open(
     approved?: PublicIdentity | null;
     /** Told whether the open session's requests are answered (`answerWithin`). */
     link?: Link;
+    /**
+     * The server's wrapper and session only, never what the phone kept, as
+     * the recovery key opens (#1265): with no answer, nothing opens. The
+     * keys are still judged against those the phone last unlocked with.
+     */
+    serverOnly?: boolean;
     waitMs?: number;
     /** How long the open session's requests wait (`SESSION_WAIT_MS`). */
     sessionWaitMs?: number;
@@ -579,12 +604,12 @@ export async function open(
     ...(link && { link }),
     held: () => !!started?.unconfirmed,
   });
-  const keeping = keepingWith(library, kept, offline);
+  const keeping = keepingWith(library, kept, !serverOnly && offline);
   // As the connection stood when the unlock began.
   const period = link?.now();
   let vault: UnlockedVault | null = null;
   try {
-    const served = await wrapperFor(api, keeping, giveUp, link);
+    const served = await wrapperFor(api, keeping, giveUp, link, serverOnly);
     const online = served.keptAt === null;
     // The version before the format: a remembered key for a vault that
     // moved is no use, whatever format it moved to.
@@ -631,7 +656,7 @@ export async function open(
           : await library.openSession(api, vault);
     } catch (error) {
       const offline =
-        keeping && (giveUp.aborted || noWord(error))
+        keeping && !serverOnly && (giveUp.aborted || noWord(error))
           ? await keeping.lib.openKeptSession(api, vault, keeping, vaultVersion)
           : null;
       if (!offline) throw error;

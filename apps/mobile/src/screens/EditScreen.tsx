@@ -45,6 +45,7 @@ import { Button, Problem } from './parts';
 import { failureText, oneRecovery, saveAsNew, useConfirm } from './WaitingChanges';
 import { useEditorParts } from './editor-parts';
 import { live, type PageInfoOf, type PagesParams, type PagesTools } from './PagesTab';
+import { noteActivity } from '../activity';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
 const EDITOR = require('../../assets/editor/index.html') as number;
@@ -1141,6 +1142,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       );
       setOpenedIn(drawn);
     } else if (message.type === 'changed') {
+      // Typing in the editor makes no touch: it is someone using the app all the same.
+      noteActivity();
       session.current?.edit(message.markdown);
       parts.text(message.markdown);
     } else if (message.type === 'diagram') {
