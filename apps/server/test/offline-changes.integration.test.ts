@@ -2252,6 +2252,66 @@ describe('changes made offline', () => {
     expect(heard).toEqual([]);
   });
 
+  it('hold a recorded try as the page’s own no more once it was discarded and another waits in its place (#1155)', async () => {
+    const { ctx, person, store, queue, page, based, head, payload } = await device();
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('A'),
+      seen: null,
+    });
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    // Its request goes, but the server is still saving it as the answer is lost.
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let late: Promise<Response> | undefined;
+    const slow: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (init?.method === 'POST' && new URL(url, 'http://app').pathname === path && !late) {
+            late = gate.then(() => person.browser.fetch(url, init));
+            throw new TypeError('Lost');
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(slow)).toBe('offline');
+    const [waiting] = await queue.entries();
+    const recorded = waiting?.kind === 'page' ? waiting.sending?.revisionId : undefined;
+    if (!recorded) throw new Error('Not recorded');
+    const holds = () => queue.holdsTry(page.pageId, recorded);
+    expect(await holds()).toBe(true);
+    // A read that fails throws, never counting what it couldn't read as none.
+    const read = store.queue.read.bind(store.queue);
+    store.queue.read = async () => {
+      throw new Error('Not now');
+    };
+    await expect(holds()).rejects.toThrow();
+    store.queue.read = read;
+    // Discarded, then another window's change waits on the old base in its place.
+    await queue.discard({ kind: 'page', id: page.pageId });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('B'),
+      seen: null,
+    });
+    release();
+    expect((await late)?.ok).toBe(true);
+    expect(await head()).toBe(recorded);
+    // It landed, but is the page's own no more: a session meets it as a conflict.
+    expect(await holds()).toBe(false);
+    // Once nothing waits, as once a try landed and went, it counts as held.
+    await queue.discard({ kind: 'page', id: page.pageId });
+    expect(await holds()).toBe(true);
+  });
+
   it('leave a change made anew alone when a publish’s draft sent before the one discarded lands (#1131)', async () => {
     const { ctx, person, queue, page, based, draft, payload } = await device();
     const ready = await queue.saveDraft({
