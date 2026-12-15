@@ -107,6 +107,7 @@ import { usePartsIn, useReaderParts, useReaderScript } from './reader-parts';
 import { ContentsSheet, FindBar, type Found } from './PageFind';
 import { ORDER } from '../page-actions';
 import { followReaderLink } from './reader-links';
+import { useReaderPlace } from './reader-place';
 import { useShowProperties } from './ShowPropertiesCard';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
@@ -162,6 +163,8 @@ export type PagesParams = {
     view?: PageViewName;
     /** Opened at an address a move took it from, which the page says (`useArrivedMoved`). */
     moved?: boolean;
+    /** The heading a link named (`#dates`), which it opens at, as the web's page does. */
+    heading?: string;
   };
   Edit: { spaceId: SpaceId; pageId: PageId };
   /** A space's trash, for its owner (#1242); `title` is the space's name. */
@@ -1261,7 +1264,7 @@ const NO_TABLE: ReadonlyMap<string, string> = new Map();
 function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Page'>) {
   const tools = useTools();
   const { library, words, server, openInBrowser } = tools;
-  const { spaceId, pageId, title, emoji, view, moved } = route.params;
+  const { spaceId, pageId, title, emoji, view, moved, heading } = route.params;
   // Under its space, so the space's changes load it again (`useFollowing`).
   const query = useQuery({
     queryKey: ['page', spaceId, pageId, view ?? null],
@@ -1424,11 +1427,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         title,
         emoji,
         ...(view && { view }),
+        ...(heading && { heading }),
         // Where it is says it moved, as the web's page does (`useArrivedMoved`).
         moved: true,
       });
     }
-  }, [opened, navigation, title, emoji, view]);
+  }, [opened, navigation, title, emoji, view, heading]);
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],
@@ -1495,10 +1499,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const [drawn, setDrawn] = useState(0);
   const body = useRef<ComponentRef<typeof WebView>>(null);
   const script = useReaderScript();
-  const scrollTo = (id: string) =>
-    body.current?.injectJavaScript(
-      `window.wikistowScroll && window.wikistowScroll(${JSON.stringify(id)}); true;`,
-    );
+  // Where the person is, kept as the page is drawn afresh; at the heading a link named, to start.
+  const place = useReaderPlace(body, pageId, heading ?? null);
+  const scrollTo = place.go;
   const headerHeight = useHeaderHeight();
   // Find on page, and the page's contents, from the page's menu.
   const [finding, setFinding] = useState(false);
@@ -1517,12 +1520,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     );
   };
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
-    ready: () => {
+    ready: (doc) => {
       // A page drawn afresh has no highlights: what the find bar holds is found again.
       setFound(null);
       if (findTextNow.current) findIn(findTextNow.current);
+      // Then the person back where they were, which a match found again doesn't move.
+      place.ready(doc);
     },
     found: setFound,
+    place: place.heard,
   });
   const headings = document?.headings ?? [];
   const pageActions = [
@@ -1586,6 +1592,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         title: '',
         emoji: null,
         ...(link.draft && { view: 'draft' as const }),
+        // Opened at the heading it names, as the web opens it.
+        ...(heading && { heading }),
       });
       return false;
     }

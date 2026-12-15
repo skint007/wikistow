@@ -240,10 +240,15 @@ export function usePartsIn(
    */
   page: string | null,
   drawn: number,
-  /** The page's script is there, for what goes to it once loaded; what Find on page found. */
+  /**
+   * The page's script is there, in the document `doc`, for what goes to it
+   * once loaded and its parts are in; what Find on page found; where the
+   * person is in the document `doc` as they read (`reader-place.ts`).
+   */
   heard: {
-    ready?: () => void;
+    ready?: (doc: string) => void;
     found?: (found: { count: number; current: number | null }) => void;
+    place?: (doc: string, place: unknown) => void;
   } = {},
 ): { onMessage: (event: WebViewMessageEvent) => void } {
   const told = useRef(heard);
@@ -277,16 +282,27 @@ export function usePartsIn(
       } catch {
         return;
       }
-      const said = message as { type?: unknown; count?: unknown; current?: unknown } | null;
+      const said = message as {
+        type?: unknown;
+        count?: unknown;
+        current?: unknown;
+        doc?: unknown;
+        place?: unknown;
+      } | null;
       if (said?.type === 'found' && typeof said.count === 'number') {
         const current = typeof said.current === 'number' ? said.current : null;
         told.current.found?.({ count: said.count, current });
         return;
       }
+      const doc = typeof said?.doc === 'string' ? said.doc : '';
+      if (said?.type === 'place') {
+        told.current.place?.(doc, said.place);
+        return;
+      }
       if (said?.type !== 'ready') return;
       sent.current = {};
       send();
-      told.current.ready?.();
+      told.current.ready?.(doc);
     },
     [send],
   );
