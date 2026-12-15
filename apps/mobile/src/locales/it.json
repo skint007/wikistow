@@ -547,5 +547,31 @@
     "lockedChanged": "La passphrase è cambiata. Sblocca con quella nuova.",
     "lockedUnknown": "Il server non ha risposto, quindi WikiStow non sa se la passphrase è cambiata. Prova quella nuova, poi quella vecchia.",
     "notSent": "La cassaforte ha iniziato a bloccarsi, quindi la passphrase non è cambiata. Riprova."
+  },
+  "newTab": {
+    "tab": "Nuovo",
+    "newPage": "Nuova pagina",
+    "newFolder": "Nuova cartella",
+    "newFromTemplate": "Nuova pagina da modello…",
+    "where": "Dove",
+    "title": "Titolo",
+    "name": "Nome",
+    "pageNote": "Inizia come bozza privata. Pubblicala quando è pronta.",
+    "folderNote": "Il nome, l’emoji, l’icona o l’immagine e il colore sono cifrati.",
+    "templateNote": "Inizia come bozza privata, con i campi del modello compilati.",
+    "savedHere": "Offline, viene salvato su questo dispositivo e inviato quando torni online.",
+    "pageSubmit": "Crea pagina",
+    "folderSubmit": "Crea cartella",
+    "template": "Modello",
+    "noTemplates": "Qui non ci sono ancora modelli. Ogni pagina in una cartella chiamata Templates è un modello. Scrivi {{Name}} dove va chiesto un valore.",
+    "templateEmpty": "Questo modello non ha ancora niente da copiare.",
+    "templateNewer": "Una versione più recente di WikiStow ha salvato questo modello. Aggiorna l’app per usarlo.",
+    "loadFailed": "Impossibile caricare il modello.",
+    "needsConnection": "Serve la connessione",
+    "leaveEditor": "Stai modificando una pagina. Esci prima dall’editor, poi crea il nuovo elemento.",
+    "failed": "Non è stato possibile crearlo. Riprova.",
+    "madeIn": "È stato creato. Esci dalla pagina che stai modificando per aprirlo.",
+    "mayBeMade": "Potrebbe essere stato creato, con ciò che è stato possibile salvare. Controlla in {{place}} prima di riprovare.",
+    "placeChanged": "La posizione è cambiata da quando l’hai scelta. Scegli di nuovo dove metterlo."
   }
 }

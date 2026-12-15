@@ -547,5 +547,31 @@
     "lockedChanged": "Sua frase secreta foi alterada. Desbloqueie com a nova.",
     "lockedUnknown": "O servidor não respondeu, então o WikiStow não sabe se sua frase secreta mudou. Tente a nova e depois a antiga.",
     "notSent": "Seu cofre começou a ser trancado, então sua frase secreta não foi alterada. Tente novamente."
+  },
+  "newTab": {
+    "tab": "Novo",
+    "newPage": "Nova página",
+    "newFolder": "Nova pasta",
+    "newFromTemplate": "Nova página a partir de modelo…",
+    "where": "Onde",
+    "title": "Título",
+    "name": "Nome",
+    "pageNote": "Ela começa como um rascunho privado. Publique quando estiver pronta.",
+    "folderNote": "O nome, o emoji, o ícone ou a imagem e a cor são criptografados.",
+    "templateNote": "Ela começa como um rascunho privado, com os campos do modelo preenchidos.",
+    "savedHere": "Offline, fica salvo neste dispositivo e é enviado quando você voltar a ficar online.",
+    "pageSubmit": "Criar página",
+    "folderSubmit": "Criar pasta",
+    "template": "Modelo",
+    "noTemplates": "Ainda não há modelos aqui. Qualquer página em uma pasta chamada Templates é um. Escreva {{Name}} onde um valor deve ser pedido.",
+    "templateEmpty": "Este modelo ainda não tem nada para copiar.",
+    "templateNewer": "Uma versão mais nova do WikiStow salvou este modelo. Atualize o app para usá-lo.",
+    "loadFailed": "Não foi possível carregar o modelo.",
+    "needsConnection": "Precisa de conexão",
+    "leaveEditor": "Você está editando uma página. Saia do editor primeiro e depois crie o novo item.",
+    "failed": "Não foi possível criar. Tente de novo.",
+    "madeIn": "Foi criado. Saia da página que você está editando para abri-lo.",
+    "mayBeMade": "Talvez já tenha sido criado, com o que foi possível salvar. Veja em {{place}} antes de tentar de novo.",
+    "placeChanged": "O local mudou desde que você o escolheu. Escolha de novo onde colocar."
   }
 }

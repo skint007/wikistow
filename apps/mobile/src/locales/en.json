@@ -547,5 +547,31 @@
     "lockedChanged": "Your passphrase is changed. Unlock with the new one.",
     "lockedUnknown": "The server didn’t answer, so WikiStow can’t tell whether your passphrase changed. Try the new one, then the old one.",
     "notSent": "Your vault began to lock, so your passphrase didn’t change. Try again."
+  },
+  "newTab": {
+    "tab": "New",
+    "newPage": "New page",
+    "newFolder": "New folder",
+    "newFromTemplate": "New page from template…",
+    "where": "Where it goes",
+    "title": "Title",
+    "name": "Name",
+    "pageNote": "It starts as a private draft. Publish it when it’s ready.",
+    "folderNote": "Its name, emoji, icon or image, and colour are encrypted.",
+    "templateNote": "It starts as a private draft, with the template’s fields filled in.",
+    "savedHere": "Offline, it’s saved on this device and sent when you’re back online.",
+    "pageSubmit": "Create page",
+    "folderSubmit": "Create folder",
+    "template": "Template",
+    "noTemplates": "There are no templates here yet. Any page in a folder named Templates is one. Write {{Name}} where a value should be asked for.",
+    "templateEmpty": "This template has nothing to copy yet.",
+    "templateNewer": "A newer version of WikiStow saved this template. Update the app to use it.",
+    "loadFailed": "Couldn’t load the template.",
+    "needsConnection": "Needs the connection",
+    "leaveEditor": "You’re editing a page. Leave the editor first, then make a new one.",
+    "failed": "It couldn’t be made. Try again.",
+    "madeIn": "It was made. Leave the page you’re editing to open it.",
+    "mayBeMade": "It may have been made, with what of it could be saved. Look in {{place}} before you try again.",
+    "placeChanged": "Where it goes changed since you chose it. Choose where it goes again."
   }
 }

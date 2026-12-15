@@ -41,6 +41,7 @@ import {
   type PagesTools,
 } from './PagesTab';
 import { SearchTab } from './SearchTab';
+import { NewTab, openMade } from './NewTab';
 import { PhoneIndex } from './page-index';
 import { Diagrams } from '../diagrams';
 import { DiagramFrameView } from './DiagramFrameView';
@@ -208,9 +209,13 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
     return queue.subscribe((event) => {
       // What waits here, as the tree's sheets read it (#1241).
       void reloaded(queries, ['queue']);
-      // Saved into a change waiting: the page, which shows it, loads again.
+      // Saved into a change waiting: the page, which shows it, loads again,
+      // and the tree too for a page made here, which is listed by it.
       if (event.kind === 'saved') {
         void queries.invalidateQueries({ queryKey: ['page', event.entry.spaceId] });
+        if (event.entry.kind === 'page' && event.entry.newPage) {
+          void treeChanged(queries, event.entry.spaceId);
+        }
         return;
       }
       // A delete or rename that landed: the trash has it, and what's kept
@@ -285,6 +290,7 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
 type TabParams = {
   Pages: NavigatorScreenParams<PagesParams> | undefined;
   Search: undefined;
+  New: undefined;
   You: undefined;
 };
 
@@ -304,7 +310,7 @@ const THEME: Theme = {
 
 /**
  * The app once the vault is open: tabs at the bottom (#1013, Navigation B),
- * Pages, Search and You for now; New comes with its step. Everything
+ * Pages, Search, New (#1240) and You. Everything
  * loaded is held for this open vault only: locking draws the locked screen
  * in its place, and the cache of what was loaded is emptied.
  */
@@ -369,8 +375,12 @@ export function SignedInTabs({
           await choiceRead;
           const opened = pending.current;
           await given.library.keep(ctx, spaces, scope.current, opened, setProgress);
-          // Kept, and marked opened by it: not passed again.
-          pending.current = pending.current.filter((page) => !opened.includes(page));
+          // Kept, and marked opened by it: not passed again. One the server
+          // didn't list yet, as a page made offline not sent, is passed again.
+          const kept = ctx.keptContent;
+          pending.current = pending.current.filter(
+            (page) => !opened.includes(page) || !kept?.page(page.spaceId, page.pageId),
+          );
         },
         () => {
           if (given.connection.get().online) return;
@@ -531,6 +541,27 @@ export function SignedInTabs({
                 tools={pages}
                 navigation={navigation}
                 asked={route.params as { query: string; asked: number } | undefined}
+              />
+            )}
+          </Tab.Screen>
+          <Tab.Screen
+            name="New"
+            options={{
+              title: words.newTab.tab,
+              tabBarButtonTestID: 'tab-new',
+              tabBarIcon: ({ color, size, focused }) => (
+                <Ionicons
+                  name={focused ? 'add-circle' : 'add-circle-outline'}
+                  size={size}
+                  color={color}
+                />
+              ),
+            }}
+          >
+            {({ navigation }) => (
+              <NewTab
+                tools={pages}
+                opened={(made) => openMade(navigation as never, made, words.newTab.madeIn)}
               />
             )}
           </Tab.Screen>
