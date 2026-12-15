@@ -24,7 +24,9 @@ import { useConfirm } from './WaitingChanges';
 type Props = NativeStackScreenProps<PagesParams, 'Trash'> & { tools: PagesTools };
 
 /** What runs: an item's Restore or Delete for good, or Empty trash. */
-type Working = { action: 'restore' | 'purge'; trashId: string } | { action: 'empty' };
+type Working =
+  | { action: 'restore' | 'purge'; trashId: string }
+  | { action: 'empty'; spaceId: string };
 
 /**
  * What runs in each session's trash, whichever screen began it: one at a
@@ -146,27 +148,19 @@ export function TrashScreen({ route, tools }: Props) {
   };
 
   const empty = async () => {
-    // What the person looked at when asked, and only that, is deleted for
-    // good, one item at a time: something deleted meanwhile, which they
-    // never saw, stays in the trash. The server's own Empty would take it too.
-    const shown = rows;
     const question = filled(words.trash.emptySpaceTitle, { name: isolated(title) });
     if (!(await confirmed(question, words.trash.emptyBody, words.trash.deleteForGood))) return;
-    await act({ action: 'empty' }, async () => {
-      for (const row of shown) {
-        try {
-          await library.trash.purge(ctx, row.trashId);
-        } catch (error) {
-          // Gone already, as restored or deleted by another owner: nothing to do.
-          if (!(error instanceof ApiError && error.code === 'not-found')) throw error;
-        }
-      }
+    // The server's Empty, as the web's, for everything in the space's trash (#1288).
+    await act({ action: 'empty', spaceId }, async () => {
+      await library.trash.empty(ctx, spaceId);
       return words.trash.emptied;
     });
   };
   const busy = (action: Working['action'], trashId?: string) =>
     working?.action === action &&
-    (!trashId || ('trashId' in working && working.trashId === trashId));
+    (working.action === 'empty'
+      ? working.spaceId === spaceId
+      : trashId !== undefined && working.trashId === trashId);
 
   return (
     <>
