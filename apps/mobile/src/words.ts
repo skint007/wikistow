@@ -75,6 +75,7 @@ export function wordsFor(language: string): Words {
     manage: { ...en.manage, ...catalog.manage },
     security: { ...en.security, ...catalog.security },
     authErrors: { ...en.authErrors, ...catalog.authErrors },
+    merge: { ...en.merge, ...catalog.merge },
   };
 }
 

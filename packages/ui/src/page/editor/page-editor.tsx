@@ -25,6 +25,7 @@ import { PropertiesEditor, type PropertyKeys } from '../properties-box';
 import type { Findable } from '../find/findable';
 import { useFindTarget } from '../find/find-bar';
 import { pastedFiles } from './pasted-files';
+import { PendingWork } from './pending-work';
 import { preloadSourceEditor, SourceEditor } from './source-editor';
 import { lineBreakOf, type EditorSurfaceHandle, type EditorSurfaceProps } from './surface';
 import { BodyLoading, checkFidelity, VisualEditor } from './visual-editor';
@@ -248,6 +249,18 @@ export function PageEditor({
   };
   const [note, setNote] = useState<Note | null>(null);
   const asked = useRef(0);
+  // Work either editor has under way that changes the text once it's done
+  // (`pending`): a long paste being checked, files being added.
+  const [work] = useState(() => new PendingWork());
+  const onWork = (doing: Promise<unknown>) => {
+    work.add(doing);
+    assist.onWork?.(doing);
+  };
+  const onFiles: EditorSurfaceProps['onFiles'] = (files, place) => {
+    const upload = assist.onFiles(files, place);
+    if (upload instanceof Promise) work.add(upload);
+    return upload;
+  };
   // An editor still loading takes the body it's shown with when it's made.
   const [, redraw] = useReducer((n: number) => n + 1, 0);
 
@@ -679,6 +692,10 @@ export function PageEditor({
         give(split.body, false);
       },
       focus: () => surface.current?.focus(),
+      // Either editor's, split mode's two included. The page's own checks of
+      // text given aren't counted: the page holds that text already (`bodyNow`).
+      pending: () => work.pending(),
+      settled: () => work.settled(),
       // Either editor shown, split mode's two included.
       behind: () => (surface.current?.behind?.() ?? false) || (mirror.current?.behind?.() ?? false),
       selection: () => atCursor()?.selection?.() ?? '',
@@ -745,7 +762,8 @@ export function PageEditor({
       mirror.current?.replace(text);
     },
     onFiles: (files, place) =>
-      assist.onFiles(files, (markdown) => given.current === null && place(markdown)),
+      onFiles(files, (markdown) => given.current === null && place(markdown)),
+    onWork,
     lineBreak,
     properties: propertyData,
     setProperty: setOneProperty,
@@ -760,6 +778,8 @@ export function PageEditor({
     live: assist.live ?? null,
     ref: attachMirror,
     initial: body.current,
+    onFiles,
+    onWork,
     onChange: (text) => {
       changed(text);
       // In a live session the shared text carries it across, but not once

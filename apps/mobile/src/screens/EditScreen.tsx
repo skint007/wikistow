@@ -233,7 +233,10 @@ type Message =
   | { type: 'pick'; key: string; pageId: string }
   | { type: 'create'; title: string }
   | { type: 'adding'; on: boolean }
-  | { type: 'diagram'; id: number; source: string; look: unknown };
+  | { type: 'diagram'; id: number; source: string; look: unknown }
+  | { type: 'merged'; payload: unknown }
+  | { type: 'mergeCancelled'; why: 'failed' | 'changed' | null }
+  | { type: 'mergeRefused'; why: 'changed' | 'tooMany' };
 
 /** What the editor page said, if it is one of its messages. */
 function messageOf(data: string): Message | null {
@@ -285,6 +288,19 @@ function messageOf(data: string): Message | null {
       return typeof message['id'] === 'number' && typeof message['source'] === 'string'
         ? { type: 'diagram', id: message['id'], source: message['source'], look: message['look'] }
         : null;
+    // Read as a payload where it is taken (`parsePayload`).
+    case 'merged':
+      return typeof message['payload'] === 'object' && message['payload'] !== null
+        ? { type: 'merged', payload: message['payload'] }
+        : null;
+    case 'mergeCancelled': {
+      const why = message['why'];
+      return { type: 'mergeCancelled', why: why === 'failed' || why === 'changed' ? why : null };
+    }
+    case 'mergeRefused': {
+      const why = message['why'];
+      return why === 'changed' || why === 'tooMany' ? { type: 'mergeRefused', why } : null;
+    }
     default:
       return null;
   }
@@ -582,21 +598,44 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     [tools.connection],
   );
 
+  // Merge… (ADR 0013): opening the versions, then shown in the editor's
+  // page until saved or cancelled; and why the last couldn't be opened.
+  const [merging, setMergingShown] = useState<'opening' | 'open' | null>(null);
+  // As shown, read where a render's closure would be stale.
+  const mergePhase = useRef<'opening' | 'open' | null>(null);
+  const setMerging = useCallback((phase: 'opening' | 'open' | null) => {
+    mergePhase.current = phase;
+    setMergingShown(phase);
+  }, []);
+  const [mergeProblem, setMergeProblem] = useState<string | null>(null);
+  // The draft the merge open reads as theirs, which its save goes on top of.
+  const mergeOver = useRef<EditBase | null>(null);
+  // Each opening, so one the person left meanwhile shows nothing.
+  const mergeOpening = useRef(0);
+  // Theirs' files, whose pictures the merge shows too.
+  const mergeFiles = useRef<AttachmentRef[]>([]);
+
   // Drawn afresh after its renderer ended (`redraw`).
   const [drawn, setDrawn] = useState(0);
+  // Whether the editor's page said it is there, for Merge…, which it shows.
+  const [ready, setReady] = useState(false);
   const renderer = useRef(0);
   const redraw = () => {
     renderer.current += 1;
     readied.current = false;
+    setReady(false);
     loaded.current = false;
     // The images the renderer that ended was given went with it.
     const before = images.current;
     before.closed = true;
     for (const wake of before.waiting.splice(0)) wake();
     images.current = { taken: 0, reading: 0, closed: false, waiting: [] };
-    // What it was adding went with it.
+    // What it was adding went with it, and a merge it showed.
     adding.current.count = 0;
     stir();
+    mergeOpening.current += 1;
+    mergeOver.current = null;
+    setMerging(null);
     setDrawn((count) => count + 1);
   };
   const post = useCallback((message: unknown) => {
@@ -629,6 +668,40 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     [post],
   );
   /**
+   * Wait for files being added, until their links are in the text; true if
+   * some are still being added, as when `hurry` (Lock and Sign out) waits
+   * for none, or the editor stopped short and never said it was done.
+   */
+  const filesIn = useCallback(async (hurry: boolean): Promise<boolean> => {
+    let stalled = false;
+    for (;;) {
+      if (hurry && (uploads.current.size > 0 || adding.current.count > 0)) {
+        stalled = true;
+        break;
+      }
+      if (uploads.current.size > 0) {
+        await Promise.allSettled([...uploads.current]);
+        continue;
+      }
+      const now = adding.current;
+      if (now.count === 0) break;
+      // An editor that stopped short never says it's done: what it holds
+      // then may lack links, and isn't counted as said.
+      const left = now.moved + ADDING_WAIT - Date.now();
+      if (left <= 0) {
+        stalled = true;
+        break;
+      }
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await new Promise<void>((resolve) => {
+        now.waiting.push(resolve);
+        timer = setTimeout(resolve, left);
+      });
+      clearTimeout(timer);
+    }
+    return stalled;
+  }, []);
+  /**
    * Save what the editor holds now. False if it didn't say, once open:
    * what it holds may not be saved, whatever the session says.
    */
@@ -639,32 +712,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // Files being added first: their links then go in before the text is read.
       // Lock and Sign out (`hurry`) don't wait for them, which may take minutes:
       // files still being added count as unsaved, and the person is asked.
-      let stalled = false;
-      for (;;) {
-        if (hurry && (uploads.current.size > 0 || adding.current.count > 0)) {
-          stalled = true;
-          break;
-        }
-        if (uploads.current.size > 0) {
-          await Promise.allSettled([...uploads.current]);
-          continue;
-        }
-        const now = adding.current;
-        if (now.count === 0) break;
-        // An editor that stopped short never says it's done: what it holds
-        // then may lack links, and isn't counted as said.
-        const left = now.moved + ADDING_WAIT - Date.now();
-        if (left <= 0) {
-          stalled = true;
-          break;
-        }
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        await new Promise<void>((resolve) => {
-          now.waiting.push(resolve);
-          timer = setTimeout(resolve, left);
-        });
-        clearTimeout(timer);
-      }
+      const stalled = await filesIn(hurry);
       // Held while it saves, so nothing typed meanwhile is left out; `resume` lets go.
       post({ type: 'hold', on: true });
       const text = await readText();
@@ -672,7 +720,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       await editing.flush();
       return !stalled && (text !== null || !readied.current);
     },
-    [readText, post],
+    [readText, post, filesIn],
   );
   const resume = useCallback(() => post({ type: 'hold', on: false }), [post]);
 
@@ -688,7 +736,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           settle: async () => {
             answered.current = await settle(true);
           },
-          unsaved: () => !answered.current || !(session.current?.done ?? true),
+          // A merge open is the person's choices, not saved anywhere yet.
+          unsaved: () =>
+            !answered.current || !(session.current?.done ?? true) || mergePhase.current === 'open',
           close: () => session.current?.close(),
           resume,
           expired: () => expiredNow.current,
@@ -716,7 +766,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // Taken away, or signed out, meanwhile: the recovery decides.
       if (latched.current || expiredNow.current) return;
       const leave = () => navigation.dispatch(data.action);
-      if (spoke && (session.current?.done ?? true)) return leave();
+      // A merge open is the person's choices, not saved anywhere yet.
+      if (spoke && (session.current?.done ?? true) && mergePhase.current !== 'open') return leave();
       Alert.alert(words.edit.error, words.edit.leaveUnsaved, [
         { text: words.edit.cancel, style: 'cancel', onPress: resume },
         {
@@ -1018,7 +1069,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
   const image = async (id: string): Promise<string | null> => {
     if (prepared?.kind !== 'draft') return null;
-    const attachment = files.current.find((each) => each.id === id);
+    const attachment = [...files.current, ...mergeFiles.current].find((each) => each.id === id);
     const given = images.current;
     if (!attachment || attachment.size > IMAGE_LIMIT) return null;
     while (given.reading >= IMAGES_AT_ONCE && !given.closed) {
@@ -1070,6 +1121,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // Once for the page loaded: the draft goes to it alone.
       if (readied.current) return;
       readied.current = true;
+      setReady(true);
       const links = linksNow();
       lastLinks.current = JSON.stringify(links);
       post({
@@ -1153,6 +1205,16 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       });
     } else if (message.type === 'fileRefused') {
       Alert.alert(words.edit.fileNotAdded);
+    } else if (message.type === 'merged') {
+      saveMerge(message.payload);
+    } else if (message.type === 'mergeCancelled') {
+      if (!mergeOver.current) return;
+      mergeOver.current = null;
+      setMerging(null);
+      if (message.why) setMergeProblem(words.merge[message.why]);
+    } else if (message.type === 'mergeRefused') {
+      // Still open, to copy from or cancel: why it can't be saved shows above it.
+      if (mergeOver.current) setMergeProblem(words.merge[message.why]);
     } else {
       const resolve = reads.current.get(message.id);
       if (reads.current.delete(message.id)) resolve?.(message.markdown);
@@ -1236,6 +1298,120 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       }
     });
 
+  // Merge… (ADR 0013, decision 2), as the web's conflict prompt offers it:
+  // the draft someone else saved, merged with the person's own from the
+  // draft it is based on, in the editor's page, which hands back what the
+  // person reviewed. Nothing is held while the versions are read: typing
+  // goes on, and the editor's page takes its text as it is once it shows
+  // the merge, which covers the editor until it is saved or cancelled.
+  const startMerge = () =>
+    void (async () => {
+      const editing = session.current;
+      // Only once the editor is there to show the merge.
+      if (prepared?.kind !== 'draft' || !editing || mergePhase.current || !readied.current) return;
+      const mine = (mergeOpening.current += 1);
+      const drawnAt = renderer.current;
+      const still = () =>
+        mine === mergeOpening.current &&
+        session.current === editing &&
+        !editing.closed &&
+        renderer.current === drawnAt &&
+        readied.current;
+      setMergeProblem(null);
+      setMerging('opening');
+      const fail = (problem: string) => {
+        if (!still()) return;
+        setMerging(null);
+        setMergeProblem(problem);
+      };
+      // A file still being added goes in first, so the merge has it.
+      if ((await filesIn(false)) || !still()) return fail(words.merge.failed);
+      const { library, ctx } = current.current;
+      const from = editing.mergeVersions().base;
+      let over: EditBase;
+      let basePayload;
+      let who: { kind: 'self' } | { kind: 'unknown' };
+      try {
+        // The base as saved, kept on this phone first, as the web's revision
+        // cache opens it: a change waiting here holds the person's text, not its base's.
+        const base = await library.openRevisionOf(ctx, prepared.ref, 'draft', from.revisionId);
+        if (base.opened.kind !== 'current') return fail(words.merge.newer);
+        basePayload = base.opened.payload;
+        // The draft as the server has it now: never one kept on this phone.
+        const head = (await library.loadPage(ctx, prepared.ref.pageId)).heads
+          .draftHead as RevisionId | null;
+        if (!head || head === from.revisionId) return fail(words.merge.nothing);
+        const theirs = await library.openRevisionOf(ctx, prepared.ref, 'draft', head, {
+          fresh: true,
+        });
+        if (theirs.opened.kind !== 'current') return fail(words.merge.newer);
+        over = { revisionId: head, region: theirs.region, payload: theirs.opened.payload };
+        who =
+          theirs.record.authorId === ctx.identity.public.id
+            ? { kind: 'self' }
+            : { kind: 'unknown' };
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'unauthenticated') {
+          current.current.signedOut();
+        }
+        return fail(words.merge.failed);
+      }
+      if (!still()) return;
+      // The person's own as it is now, built on the same base as asked: its
+      // text the editor's page puts in as it shows the merge.
+      const now = editing.mergeVersions();
+      if (now.base.revisionId !== from.revisionId) return fail(words.merge.failed);
+      // Files still being added would go into the editor under the merge, and its save over them.
+      if (uploads.current.size > 0 || adding.current.count > 0) return fail(words.merge.changed);
+      mergeOver.current = over;
+      mergeFiles.current = over.payload.attachments;
+      setMerging('open');
+      post({
+        type: 'merge',
+        base: basePayload,
+        yours: now.yours,
+        theirs: over.payload,
+        who,
+        maxFiles: library.editing.maxAttachments,
+      });
+    })();
+
+  // The merge the person reviewed in the editor's page: saved whole on top
+  // of theirs (ADR 0013, decision 7), into this phone's queue too, where
+  // the page's change waits (`onTopOf`). Someone saving again meanwhile
+  // stops it at the conflict as usual, with theirs the base.
+  const saveMerge = (json: unknown) => {
+    const editing = session.current;
+    const over = mergeOver.current;
+    if (!editing || !over || editing.closed) return;
+    // The editor's page shows it already, so it is saved however else
+    // this phone is busy: a file can't be going into the editor beneath the
+    // merge (its page cancels a merge while one is, and takes none while one
+    // shows), and a page still being made for a link only chooses the link.
+    mergeOver.current = null;
+    setMerging(null);
+    let payload;
+    try {
+      const { editing: library } = current.current.library;
+      const opened = library.parsePayload(json);
+      if (opened.kind !== 'current') throw new Error('Not a payload this app writes');
+      payload = opened.payload;
+      // As the editor's page refuses it: more files than a version may list.
+      if (payload.attachments.length > library.maxAttachments) {
+        setMergeProblem(words.merge.tooMany);
+        return;
+      }
+    } catch {
+      // Never from this app's own editor: the text it shows stays to save.
+      setMergeProblem(words.merge.failed);
+      return;
+    }
+    setMergeProblem(null);
+    files.current = payload.attachments;
+    drafts.current?.onTopOf(over.revisionId);
+    void editing.saveMerged(over, payload);
+  };
+
   // The text not saved, to keep elsewhere before choosing in the browser.
   const copyText = () =>
     void readText().then((read) => {
@@ -1298,11 +1474,23 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         {status === 'error' && !refusal && (
           <Button label={words.unlock.retry} quiet onPress={() => void session.current?.retry()} />
         )}
+        {status === 'conflict' && !refusal && !failure && merging !== 'open' && (
+          <Button
+            label={merging === 'opening' ? words.merge.merging : words.merge.merge}
+            quiet
+            disabled={!ready}
+            onPress={startMerge}
+          />
+        )}
         {(status === 'conflict' || refusal) && (
           <>
-            <Button label={words.edit.copyText} quiet onPress={copyText} />
+            {/* Not while a merge shows: it copies the editor's text beneath, not the merge's. */}
+            {merging !== 'open' && <Button label={words.edit.copyText} quiet onPress={copyText} />}
             <Button label={words.unlock.openBrowser} quiet onPress={inBrowser} />
           </>
+        )}
+        {mergeProblem && (status === 'conflict' || failure?.kind === 'conflict') && (
+          <Text style={[styles.statusText, styles.stoppedText]}>{mergeProblem}</Text>
         )}
       </View>
       {failure && (
@@ -1316,7 +1504,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           {failure.kind === 'gone' && (
             <Button label={words.edit.saveAsNew} quiet onPress={saveWaitingAsNew} />
           )}
-          <Button label={words.edit.copyText} quiet onPress={copyText} />
+          {failure.kind === 'conflict' && merging !== 'open' && (
+            <Button
+              label={merging === 'opening' ? words.merge.merging : words.merge.merge}
+              quiet
+              disabled={!ready}
+              onPress={startMerge}
+            />
+          )}
+          {merging !== 'open' && <Button label={words.edit.copyText} quiet onPress={copyText} />}
           <Button label={words.edit.discard} quiet onPress={discardWaiting} />
         </View>
       )}

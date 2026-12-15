@@ -392,5 +392,14 @@
     "INVALID_PASSWORD": "La password non è corretta.",
     "PASSWORD_TOO_SHORT": "Usa almeno 12 caratteri",
     "PASSWORD_TOO_LONG": "Usa al massimo 256 caratteri"
+  },
+  "merge": {
+    "merge": "Unisci…",
+    "merging": "Unione in corso…",
+    "nothing": "Al momento non c’è niente da unire.",
+    "newer": "L’altra versione è stata scritta da una versione più recente di WikiStow. Aggiorna per unirla.",
+    "failed": "Non è stato possibile leggere l’altra versione. Riprova.",
+    "changed": "Il testo è cambiato durante l’unione. Unisci di nuovo.",
+    "tooMany": "Insieme, le due versioni hanno più file di quanti una pagina ne possa contenere, quindi questa unione non può essere salvata qui. Apri la pagina nel browser per rimuoverne alcuni."
   }
 }

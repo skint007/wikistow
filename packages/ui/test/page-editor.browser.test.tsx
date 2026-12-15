@@ -8,7 +8,11 @@ import { afterEach, describe, expect, it } from 'vite-plus/test';
 import * as Y from 'yjs';
 import { PageEditor } from '../src/page/editor/page-editor.tsx';
 import type { LiveSource } from '../src/page/editor/source/live.ts';
-import type { EditorSurfaceHandle, LinkAssist } from '../src/page/editor/surface.ts';
+import type {
+  EditorSurfaceHandle,
+  EditorSurfaceProps,
+  LinkAssist,
+} from '../src/page/editor/surface.ts';
 import '@milkdown/kit/prose/view/style/prosemirror.css';
 import { viewOf } from './editor-view.ts';
 import { openVault, PAGE_REF } from './page-view.ts';
@@ -59,6 +63,7 @@ function mount(
   initial: string,
   mode: 'source' | 'split' | 'visual',
   live: LiveSource | null = null,
+  onFiles: EditorSurfaceProps['onFiles'] = () => {},
 ): Mounted {
   window.localStorage.setItem('wikistow.editor', mode);
   const container = document.createElement('div');
@@ -77,7 +82,7 @@ function mount(
         status={null}
         links={links}
         attachments={{ list: [], url: async () => null }}
-        onFiles={() => {}}
+        onFiles={onFiles}
         page={PAGE_REF}
         live={live}
       />,
@@ -216,6 +221,61 @@ describe('the page editor', () => {
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     expect(blocks()).toEqual(last);
     expect(m.handle.read()).toBe('One\n\n```\nTwo\n```\n\nThree more\n');
+  });
+
+  it('counts a long paste as pending until it is checked and in, which settled waits for', async () => {
+    const m = mount('Start\n', 'visual');
+    await expect.poll(() => shown(m)).toBe('visual');
+    const editor = visual(m);
+    if (!editor) throw new Error('No visual editor');
+    editor.focus();
+    const long = 'x'.repeat(1_100);
+    const data = new DataTransfer();
+    data.setData('text/plain', long);
+    act(() => {
+      editor.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    });
+    // Checked off the page's thread: not in the text yet, but pending.
+    expect(m.handle.pending?.()).toBe(true);
+    expect(m.handle.read()).not.toContain(long);
+    await m.handle.settled?.();
+    expect(m.handle.pending?.()).toBe(false);
+    expect(m.handle.read()).toContain(long);
+  });
+
+  it('counts files being added as pending until their links are in', async () => {
+    let finish = () => {};
+    const m = mount('Start\n', 'visual', null, (_files, place) => {
+      return new Promise<void>((resolve) => {
+        finish = () => {
+          place('[photo.png](wikistow:photo)');
+          resolve();
+        };
+      });
+    });
+    await expect.poll(() => shown(m)).toBe('visual');
+    const editor = visual(m);
+    if (!editor) throw new Error('No visual editor');
+    editor.focus();
+    expect(m.handle.pending?.()).toBe(false);
+    const data = new DataTransfer();
+    data.items.add(new File(['x'], 'photo.png', { type: 'image/png' }));
+    act(() => {
+      editor.dispatchEvent(
+        new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+      );
+    });
+    expect(m.handle.pending?.()).toBe(true);
+    let settled = false;
+    void m.handle.settled?.().then(() => (settled = true));
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    act(() => finish());
+    await expect.poll(() => settled).toBe(true);
+    expect(m.handle.pending?.()).toBe(false);
+    expect(m.handle.read()).toContain('wikistow:photo');
   });
 
   it('holds the newest text the session gives while text pasted is checked', async () => {

@@ -11,7 +11,7 @@ import {
 } from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
 import { Check } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import { Picture } from '@/components/symbol-icon';
 import { cn } from '@/lib/utils';
@@ -42,12 +42,21 @@ const YOU: Yours = { kind: 'you' };
 
 const MONO = 'font-mono text-[13px] leading-relaxed whitespace-pre-wrap wrap-anywhere';
 
-/** Where the merge view finds the pictures a banner or icon overlap shows: the page's draft attachments. */
-export type MergePictures = {
-  ctx: ClientContext;
-  page: pageOperations.PageRef;
-  attachments: readonly AttachmentRef[];
-};
+/**
+ * Where the merge view finds the pictures a banner or icon overlap shows:
+ * the page's draft attachments, decrypted here, or asked for (`url`), as
+ * the phone's editor asks its app for them.
+ */
+export type MergePictures =
+  | {
+      ctx: ClientContext;
+      page: pageOperations.PageRef;
+      attachments: readonly AttachmentRef[];
+    }
+  | {
+      url: (ref: AttachmentRef) => Promise<string | null>;
+      attachments: readonly AttachmentRef[];
+    };
 
 /**
  * Review of a note in a live session (ADR 0015 decision 8): the merge
@@ -387,7 +396,6 @@ function CoverValue({
   value: Json | null;
   pictures: MergePictures;
 }) {
-  const { t } = useT('editor');
   const banner = part === 'banner' ? Banner.safeParse(value) : null;
   const icon = part === 'icon' && isObject(value) ? value : null;
   const image = banner?.success
@@ -396,9 +404,26 @@ function CoverValue({
       : null
     : icon && CoverIcon.safeParse(icon.icon).data?.attachmentId;
   const ref = pictures.attachments.find((a) => a.id === image);
-  const { data: url } = useQuery(
-    decryptedQuery({ ctx: pictures.ctx, page: pictures.page, audience: 'draft' }, ref),
+  return (
+    <WithPicture pictures={pictures} attachment={ref}>
+      {(url) => <Cover banner={banner} icon={icon} image={image} url={url} />}
+    </WithPicture>
   );
+}
+
+/** A banner or icon, its picture at `url` once read. */
+function Cover({
+  banner,
+  icon,
+  image,
+  url,
+}: {
+  banner: ReturnType<typeof Banner.safeParse> | null;
+  icon: Record<string, Json> | null;
+  image: string | null | undefined;
+  url: string | undefined;
+}) {
+  const { t } = useT('editor');
   if (banner?.success)
     return (
       <div
@@ -421,6 +446,66 @@ function CoverValue({
       <Picture image={url ?? null} symbol={symbol ?? null} emoji={emoji ?? null} />
     </span>
   );
+}
+
+/** `children` drawn with the address of `attachment`'s picture, once it is read; none without one. */
+function WithPicture({
+  pictures,
+  attachment,
+  children,
+}: {
+  pictures: MergePictures;
+  attachment: AttachmentRef | undefined;
+  children: (url: string | undefined) => ReactNode;
+}) {
+  return 'url' in pictures ? (
+    <AskedPicture ask={pictures.url} attachment={attachment}>
+      {children}
+    </AskedPicture>
+  ) : (
+    <DecryptedPicture pictures={pictures} attachment={attachment}>
+      {children}
+    </DecryptedPicture>
+  );
+}
+
+function DecryptedPicture({
+  pictures,
+  attachment,
+  children,
+}: {
+  pictures: Extract<MergePictures, { ctx: ClientContext }>;
+  attachment: AttachmentRef | undefined;
+  children: (url: string | undefined) => ReactNode;
+}) {
+  const { data: url } = useQuery(
+    decryptedQuery({ ctx: pictures.ctx, page: pictures.page, audience: 'draft' }, attachment),
+  );
+  return children(url);
+}
+
+function AskedPicture({
+  ask,
+  attachment,
+  children,
+}: {
+  ask: (ref: AttachmentRef) => Promise<string | null>;
+  attachment: AttachmentRef | undefined;
+  children: (url: string | undefined) => ReactNode;
+}) {
+  const [answer, setAnswer] = useState<{ id: string; url: string | null } | null>(null);
+  useEffect(() => {
+    if (!attachment) return;
+    let current = true;
+    void ask(attachment).then(
+      (url) => current && setAnswer({ id: attachment.id, url }),
+      () => current && setAnswer({ id: attachment.id, url: null }),
+    );
+    return () => {
+      current = false;
+    };
+  }, [ask, attachment]);
+  return children(answer && answer.id === attachment?.id ? (answer.url ?? undefined) : undefined);
 }
 
 const isObject = (value: Json | null): value is Record<string, Json> =>
