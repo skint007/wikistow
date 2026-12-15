@@ -137,8 +137,11 @@ export type CommentsSheetProps = {
   findsPassages?: boolean;
   /** Select the thread's passage in the page, the sheet gone; none where the page can't. */
   onShow?: ((thread: string) => void) | null;
-  /** New comments, across the person's pages. */
-  onNewComments: () => void;
+  /**
+   * New comments, across the person's pages; none over the editor, from
+   * which another page's editor could open above this one's.
+   */
+  onNewComments: (() => void) | null;
 };
 
 /**
@@ -166,9 +169,11 @@ export function CommentsSheet(props: CommentsSheetProps) {
           if (idle) onShow(thread);
         }
       : null,
-    onNewComments: () => {
-      if (idle) onNewComments();
-    },
+    onNewComments: onNewComments
+      ? () => {
+          if (idle) onNewComments();
+        }
+      : null,
   };
   return (
     <Modal
@@ -457,7 +462,9 @@ function Threads({
               <Pressable
                 testID="comments-resolved"
                 accessibilityRole="button"
-                accessibilityState={{ expanded: unfolded }}
+                // Not while a comment is sending: folding would close its box.
+                accessibilityState={{ expanded: unfolded, disabled: anySending }}
+                disabled={anySending}
                 onPress={() => {
                   // Folded by hand: a thread shown on opening no longer holds it open.
                   setToShow(null);
@@ -491,14 +498,16 @@ function Threads({
               ))}
           </>
         )}
-        <Pressable
-          testID="comments-new-comments"
-          accessibilityRole="link"
-          onPress={onNewComments}
-          style={({ pressed }) => [styles.link, pressed && styles.dimmed]}
-        >
-          <Text style={styles.linkLabel}>{said.newTitle} ›</Text>
-        </Pressable>
+        {onNewComments && (
+          <Pressable
+            testID="comments-new-comments"
+            accessibilityRole="link"
+            onPress={onNewComments}
+            style={({ pressed }) => [styles.link, pressed && styles.dimmed]}
+          >
+            <Text style={styles.linkLabel}>{said.newTitle} ›</Text>
+          </Pressable>
+        )}
       </ScrollView>
     </>
   );
@@ -892,8 +901,11 @@ function CommentBox({
           <Pressable
             testID={`${testID}-cancel`}
             accessibilityRole="button"
+            // Not while sending: the box would go, and come back as if nothing were on its way.
+            accessibilityState={{ disabled: busy }}
+            disabled={busy}
             onPress={onCancel}
-            style={({ pressed }) => [styles.quietButton, pressed && styles.dimmed]}
+            style={({ pressed }) => [styles.quietButton, (pressed || busy) && styles.dimmed]}
           >
             <Text style={styles.quietLabel}>{words.edit.cancel}</Text>
           </Pressable>

@@ -8,7 +8,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import type WebView from 'react-native-webview';
 import {
   badgeOf,
@@ -161,6 +161,7 @@ export function useReaderComments({
       if (!shownPage || shownRead === null || message['read'] !== shownRead) return;
       if (message.type === 'selection') {
         const chosen = selectionOf(message['quote']);
+        setHeld(null);
         setSelected(
           chosen && {
             chosen,
@@ -181,9 +182,13 @@ export function useReaderComments({
     open: () => openSheet(),
   };
   // Said of the version and view on screen: one said of another is gone.
+  // The selection as a press on Comment began, kept until it ends: the
+  // WebView may let go of it as the touch leaves it.
+  const [held, setHeld] = useState<typeof selected>(null);
+  const pressed = held ?? selected;
   const selection =
-    page && selected && selected.key === newKey && selected.revisionId === page.version.revisionId
-      ? selected.chosen
+    page && pressed && pressed.key === newKey && pressed.revisionId === page.version.revisionId
+      ? pressed.chosen
       : null;
   const onSelection = () => {
     if (!page || !selection || !newKey) return;
@@ -205,7 +210,11 @@ export function useReaderComments({
           label={words.comments.comment}
           accessibilityLabel={words.comments.onSelection}
           dimmed={selection === 'too-long' || !online}
-          onPress={onSelection}
+          onPressIn={() => setHeld(selected)}
+          onPress={() => {
+            onSelection();
+            setHeld(null);
+          }}
         />
       )}
       <CommentsSheet
@@ -248,11 +257,14 @@ function CommentOnSelection({
   label,
   accessibilityLabel,
   dimmed,
+  onPressIn,
   onPress,
 }: {
   label: string;
   accessibilityLabel: string;
   dimmed: boolean;
+  /** The touch began: what's selected is held for the press. */
+  onPressIn: () => void;
   onPress: () => void;
 }) {
   return (
@@ -261,9 +273,9 @@ function CommentOnSelection({
         testID="comment-on-selection"
         accessibilityRole="button"
         accessibilityLabel={accessibilityLabel}
-        // Pressed at once: the selection may go as the WebView loses the touch.
-        onPressIn={Platform.OS === 'android' ? onPress : undefined}
-        onPress={Platform.OS === 'android' ? undefined : onPress}
+        onPressIn={onPressIn}
+        // A press, or a screen reader's activation, which only presses.
+        onPress={onPress}
         style={({ pressed }) => [styles.button, (pressed || dimmed) && styles.dimmed]}
       >
         <Ionicons name="chatbubble-outline" size={18} color={colors.onPrimary} />

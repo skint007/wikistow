@@ -792,6 +792,11 @@ describe('finding your way around a page', () => {
     expect(body).toContain('the notes<span data-quote-skip=""> (notes.pdf)</span>');
   });
 
+  it('reads an image that isn’t loaded as nothing in the page’s own text, as the web’s reader does', () => {
+    const body = article(render('Before ![a map](https://example.com/map.png) after').html);
+    expect(body).toContain('<span class="not-loaded" data-quote-source="">');
+  });
+
   it('names the read it was made from, which the script says with each message', () => {
     const page = read('Body.');
     const { html } = pageDocument(page, input(page), lib);

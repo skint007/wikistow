@@ -1361,6 +1361,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         Alert.alert(said.comment, said.errorGeneric);
         return;
       }
+      // Published as the server says now, not as when the editor opened:
+      // readers' threads take replies only while it is.
+      const { library: lib, ctx: client } = current.current;
+      const published = (await lib.loadPage(client, pageId)).heads.publishedHead !== null;
+      if (renderer.current !== asking || client !== current.current.ctx) return;
       const region =
         saved.region ??
         linking.current.tree?.pages.find((page) => page.id === pageId)?.region ??
@@ -1372,7 +1377,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         region,
         version: { revisionId: saved.revisionId, audience: 'draft' },
         editor: true,
-        published: prepared.published,
+        published,
       };
       // Kept with the box's unsent text, for the page's draft view (`unsentQuotes`).
       unsentQuotes.set(
@@ -1663,10 +1668,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             setCommenting((now) => now && { ...now, quote: false });
           }}
           showing={null}
-          onNewComments={() => {
-            setCommenting(null);
-            navigation.push('Comments');
-          }}
+          // None from over the editor: another page's editor could open above this one.
+          onNewComments={null}
         />
       )}
       <View style={[styles.status, stopped && styles.stopped]} testID="edit-status">

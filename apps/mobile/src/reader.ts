@@ -729,7 +729,8 @@ export function pageDocument(
     if (!file || !shown) {
       // Nothing is fetched from anywhere else, as in the app.
       const name = alt || file?.name;
-      return element('span', { className: ['not-loaded'] }, [
+      // An image reads as nothing in the page's own text, loaded or not, as the web's does.
+      return element('span', { className: ['not-loaded'], [QUOTE_SOURCE]: '' }, [
         text(name ? `${input.words.imageNotLoaded}: ${name}` : input.words.imageNotLoaded),
       ]);
     }
