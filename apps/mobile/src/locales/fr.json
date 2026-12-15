@@ -182,5 +182,24 @@
   },
   "pageActions": {
     "menu": "Actions de la page"
+  },
+  "reader": {
+    "empty": "Vide",
+    "diagramAlt": "Diagramme",
+    "diagramDrawing": "Dessin du diagramme…",
+    "diagramFailed": "Ce diagramme n’a pas pu être dessiné.",
+    "diagramFailedWhy": "Ce diagramme n’a pas pu être dessiné. {{reason}}",
+    "diagramNotLoaded": "Mermaid ne s’est pas chargé.",
+    "diagramTooLong": "Le dessin du diagramme a pris trop de temps.",
+    "diagramFrameFailed": "Le diagramme n’a pas pu être dessiné.",
+    "diagramLocked": "Le coffre est verrouillé.",
+    "showSource": "Afficher la source",
+    "queryPage": "Page",
+    "queryBuilding": "Création de l’index de recherche pour ce tableau…",
+    "queryNoIndex": "Ce tableau ne peut pas être affiché : l’index de recherche n’a pas pu être créé.",
+    "queryNoFolders": "Ce tableau ne peut pas être affiché : les dossiers de l’espace n’ont pas pu être chargés.",
+    "queryNone": "Aucune page ne correspond.",
+    "queryTotal": "Pages listées : {{count}}",
+    "queryFirst": "{{shown}} pages affichées sur {{count}}."
   }
 }

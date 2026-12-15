@@ -26,6 +26,9 @@ import { sendLaterDeadline } from '@wikistow/client/send-later';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import { checkOpenPage, PagesTab, type PagesParams, type PagesTools } from './PagesTab';
 import { SearchTab } from './SearchTab';
+import { PhoneIndex } from './page-index';
+import { Diagrams } from '../diagrams';
+import { DiagramFrameView } from './DiagramFrameView';
 import { WaitingChanges } from './WaitingChanges';
 import { KeepForOffline } from './KeepForOffline';
 import { ShareSheet } from './ShareSheet';
@@ -281,7 +284,7 @@ export function SignedInTabs({
   following,
   you,
 }: {
-  pages: Omit<PagesTools, 'keepSpace'>;
+  pages: Omit<PagesTools, 'keepSpace' | 'index' | 'diagrams'>;
   following: Following;
   you: ReactNode;
 }) {
@@ -353,9 +356,26 @@ export function SignedInTabs({
     [given.library, given.connection, queries, kept, choiceRead],
   );
   // The tab keeps a space at once when access to it changed under it.
+  // The session's search index, which Search and pages read (`PhoneIndex`),
+  // ended with the tabs.
+  const indexTools = useRef<PagesTools | null>(null);
+  const index = useMemo(
+    () =>
+      new PhoneIndex(() => {
+        if (!indexTools.current) throw new Error('The index is read before its tools');
+        return indexTools.current;
+      }, queries),
+    [queries],
+  );
+  useEffect(() => () => index.end(), [index]);
+  // The session's diagram frame, which goes with the tabs, and what it drew.
+  const diagrams = useMemo(() => new Diagrams(), []);
+  useEffect(() => () => diagrams.end(), [diagrams]);
   const pages = useMemo<PagesTools>(
     () => ({
       ...given,
+      index,
+      diagrams,
       keepSpace: (spaceId) => keeper.changed(given.ctx, [spaceId]),
       onKept: (listener) => {
         kept.add(listener);
@@ -380,8 +400,9 @@ export function SignedInTabs({
           .catch(() => {});
       },
     }),
-    [given, keeper, kept],
+    [given, keeper, kept, index, diagrams],
   );
+  indexTools.current = pages;
   // Chosen under You: kept on the phone, and what's kept follows at once.
   const chooseKeep = useCallback(
     async (all: boolean) => {
@@ -523,6 +544,7 @@ export function SignedInTabs({
             }}
           />
         )}
+        <DiagramFrameView diagrams={diagrams} />
       </NavigationContainer>
     </QueryClientProvider>
   );

@@ -43,6 +43,7 @@ import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { catalogFor, filled } from '../words';
 import { Button, Problem } from './parts';
 import { failureText, oneRecovery, saveAsNew, useConfirm } from './WaitingChanges';
+import { useEditorParts } from './editor-parts';
 import { live, type PageInfoOf, type PagesParams, type PagesTools } from './PagesTab';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
@@ -231,7 +232,8 @@ type Message =
   | { type: 'fileRefused'; name: string }
   | { type: 'pick'; key: string; pageId: string }
   | { type: 'create'; title: string }
-  | { type: 'adding'; on: boolean };
+  | { type: 'adding'; on: boolean }
+  | { type: 'diagram'; id: number; source: string; look: unknown };
 
 /** What the editor page said, if it is one of its messages. */
 function messageOf(data: string): Message | null {
@@ -278,6 +280,10 @@ function messageOf(data: string): Message | null {
     case 'create':
       return typeof message['title'] === 'string' && message['title'] !== ''
         ? { type: 'create', title: message['title'] }
+        : null;
+    case 'diagram':
+      return typeof message['id'] === 'number' && typeof message['source'] === 'string'
+        ? { type: 'diagram', id: message['id'], source: message['source'], look: message['look'] }
         : null;
     default:
       return null;
@@ -597,6 +603,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     const text = JSON.stringify(JSON.stringify(message));
     view.current?.injectJavaScript(`window.wikistowReceive(${text}); true;`);
   }, []);
+  // Its diagrams, query tables and references to other pages (`useEditorParts`).
+  const [openedIn, setOpenedIn] = useState(-1);
+  const parts = useEditorParts(tools, {
+    post,
+    spaceId: prepared?.kind === 'draft' ? prepared.ref.spaceId : null,
+    ready: openedIn === drawn,
+    drawn,
+    tree: () => linking.current.tree,
+  });
 
   // The editor's text as it is now: the visual editor says an edit only once checked.
   const reads = useRef(new Map<number, (markdown: string | null) => void>());
@@ -1062,8 +1077,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           language: catalogFor(phoneLanguage()),
         },
       });
+      parts.text(
+        session.current?.unsaved() ?? session.current?.saved ?? prepared.base.payload.markdown,
+      );
+      setOpenedIn(drawn);
     } else if (message.type === 'changed') {
       session.current?.edit(message.markdown);
+      parts.text(message.markdown);
+    } else if (message.type === 'diagram') {
+      parts.draw(message);
     } else if (message.type === 'attachment') {
       // To the renderer that asked: one drawn afresh since asks again.
       const asking = renderer.current;

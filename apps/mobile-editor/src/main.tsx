@@ -17,7 +17,8 @@ import '@wikistow/ui/styles.css';
 import './keyboard.css';
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { imageUrl, listen, send, upload, type Opening } from './bridge';
+import { imageUrl, listen, send, upload, type IndexOpening, type Opening } from './bridge';
+import { EditorQueryTable, editorOtherPages, indexOf } from './query-table';
 import { ATTACHMENT_SCHEME } from '@/page/attachments';
 import type { AttachmentRef } from '@wikistow/client';
 import { followKeyboard } from './keyboard';
@@ -36,10 +37,13 @@ type Linking = Pick<Opening, 'pages' | 'targets' | 'table' | 'canCreate'>;
 function Editor({
   opening,
   onLinks,
+  indexed,
 }: {
   opening: Opening;
   /** Shows a change to what links may name before the app says it, as a pick. */
   onLinks: (change: (now: Linking) => Linking) => void;
+  /** The space's pages as the phone's index holds them, or null until the app sends them. */
+  indexed: IndexOpening | null;
 }) {
   // As opened, then as the app says after a page is made, a link picked or a save.
   const linking = opening;
@@ -84,6 +88,25 @@ function Editor({
       choose: setChoosing,
     }),
     [opening, linking.pages, targets, table, pick],
+  );
+  // Query tables and references to other pages, from the index the app sent.
+  const { spaceId, pageId } = opening.page;
+  const index = useMemo(() => (indexed ? indexOf(spaceId, indexed) : null), [spaceId, indexed]);
+  const others = useMemo(
+    () => editorOtherPages(index, { spaceId, selfId: pageId, pages: linking.pages, links: table }),
+    [index, spaceId, pageId, linking.pages, table],
+  );
+  const folders = indexed?.folders ?? null;
+  const queryTable = useCallback(
+    (source: string) => (
+      <EditorQueryTable
+        source={source}
+        index={index}
+        folders={folders}
+        scope={{ spaceId, pages: linking.pages, editor: true }}
+      />
+    ),
+    [index, folders, spaceId, linking.pages],
   );
   const surface = useRef<EditorSurfaceHandle | null>(null);
   // The page's files, with those added here since it opened.
@@ -160,6 +183,8 @@ function Editor({
         links={links}
         attachments={attachments}
         onFiles={addFiles}
+        otherPages={others}
+        queryTable={queryTable}
       />
       {/* Which page an ambiguous link means, as the web's editor asks. */}
       <LinkChooser
@@ -188,6 +213,7 @@ function Editor({
 
 function Root() {
   const [opening, setOpening] = useState<Opening | null>(null);
+  const [indexed, setIndexed] = useState<IndexOpening | null>(null);
   // What the app said of links before the editor opened, as it does when a
   // page made meanwhile lands while the words load: taken in when it opens.
   const early = useRef<Linking | null>(null);
@@ -205,6 +231,10 @@ function Root() {
           onLinks(() => ({ pages, targets, table, canCreate }));
           return;
         }
+        if (message.type === 'index') {
+          setIndexed(message.index);
+          return;
+        }
         if (message.type === 'hold') {
           // Nothing typed meanwhile, which saving what was said would leave out.
           const page = document.getElementById('root');
@@ -220,7 +250,9 @@ function Root() {
     [onLinks],
   );
   useEffect(() => send({ type: 'ready' }), []);
-  return opening ? <Editor key={opening.page.pageId} opening={opening} onLinks={onLinks} /> : null;
+  return opening ? (
+    <Editor key={opening.page.pageId} opening={opening} onLinks={onLinks} indexed={indexed} />
+  ) : null;
 }
 
 // A link in the draft, or one the editor draws (a tag's search, a page in a

@@ -262,6 +262,21 @@ async function readerLibrary(): Promise<ReaderLibrary> {
     linkKey: client.linkKey,
     withHeading: markdown.withHeading,
     toHtml: html.toHtml,
+    parsePropertyReference: client.parsePropertyReference,
+    findProperty: client.findProperty,
+    parseWikilink: client.parseWikilink,
+    propertyText: client.propertyText,
+    formatPropertyDate: client.formatPropertyDate,
+    queryDateText: client.queryDateText,
+    propertyLabel: client.propertyLabel,
+    QUERY_LANGUAGE: client.QUERY_LANGUAGE,
+    DIAGRAM_LANGUAGE: client.DIAGRAM_LANGUAGE,
+    SYNTAX: reader.SYNTAX,
+    parsePageQuery: client.parsePageQuery,
+    runPageQuery: client.runPageQuery,
+    nameOf: client.searchOperations.nameOf,
+    otherPages: client.otherPages,
+    mayReferOtherPages: client.mayReferOtherPages,
   };
 }
 

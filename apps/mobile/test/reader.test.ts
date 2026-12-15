@@ -1,10 +1,24 @@
 import { withHeading } from '@wikistow/client/markdown';
 import {
+  DIAGRAM_LANGUAGE,
+  findProperty,
+  formatPropertyDate,
   linkablePages,
   linkKey,
   linkTableOf,
+  mayReferOtherPages,
+  otherPages,
+  parsePageQuery,
+  parsePropertyReference,
+  parseWikilink,
   propertyData,
+  propertyLabel,
+  propertyText,
+  QUERY_LANGUAGE,
+  queryDateText,
   resolveLinked,
+  runPageQuery,
+  searchOperations,
   splitFrontmatter,
 } from '@wikistow/client';
 import {
@@ -15,6 +29,7 @@ import {
   headingId,
   highlightCode,
   readBody,
+  SYNTAX,
 } from '@wikistow/client/reader';
 import { renderMath } from '@wikistow/client/reader/math';
 import { toHtml } from 'hast-util-to-html';
@@ -29,6 +44,7 @@ import {
   pageLink,
   readPage,
   type DocumentInput,
+  type PartWords,
   type ReaderLibrary,
 } from '../src/reader.ts';
 
@@ -49,6 +65,21 @@ const lib: ReaderLibrary = {
   linkKey,
   withHeading,
   toHtml,
+  parsePropertyReference,
+  findProperty,
+  parseWikilink,
+  propertyText,
+  formatPropertyDate,
+  queryDateText,
+  propertyLabel,
+  QUERY_LANGUAGE,
+  DIAGRAM_LANGUAGE,
+  SYNTAX,
+  parsePageQuery,
+  runPageQuery,
+  nameOf: searchOperations.nameOf,
+  otherPages,
+  mayReferOtherPages,
 };
 
 const SERVER = 'https://wiki.example.com';
@@ -74,6 +105,22 @@ const TREE = {
 
 const read = (markdown: string) => readPage(markdown, [PHOTO, NOTES, MAP], lib);
 
+const PART_WORDS: PartWords = {
+  empty: 'Empty',
+  diagramAlt: 'Diagram',
+  diagramDrawing: 'Drawing diagram…',
+  diagramFailed: 'This diagram couldn’t be drawn.',
+  diagramFailedWhy: 'This diagram couldn’t be drawn. {{reason}}',
+  showSource: 'Show source',
+  queryPage: 'Page',
+  queryBuilding: 'Building the search index for this table…',
+  queryNoIndex: 'No index',
+  queryNoFolders: 'No folders',
+  queryNone: 'No pages match.',
+  queryTotal: 'Pages listed: {{count}}',
+  queryFirst: 'Showing {{shown}} of {{count}} pages.',
+};
+
 const input = (
   page: ReturnType<typeof read>,
   over: Partial<DocumentInput> = {},
@@ -98,7 +145,11 @@ const input = (
       warning: 'Warning',
       caution: 'Caution',
     },
+    untitled: 'Untitled',
+    parts: PART_WORDS,
   },
+  pages: linkablePages(TREE),
+  table: new Map(),
   ...over,
 });
 
@@ -325,5 +376,156 @@ describe('the reader', () => {
     expect(ownLink(`${OUT_SCHEME}0`)).toBe(true);
     expect(ownLink('https://wiki.example.com/s/a/p/b')).toBe(false);
     expect(ownLink('about:blank')).toBe(false);
+  });
+});
+
+describe('the parts the page fills in', () => {
+  const props = '---\nservings: 4\nnotes: ""\ngoes_with: "[[Seed list]]"\n---\n';
+
+  it('shows a reference to the page’s own value as the value, and one that names none as written', () => {
+    const { html, parts } = render(
+      `${props}Serves \`=servings\`, with \`=goes_with\`; \`=notes\` and \`=missing\`, and \`=SUM(A1)\`.`,
+    );
+    expect(html).toContain('<span class="reference">4</span>');
+    expect(html).toContain(
+      '<span class="reference"><a href="wikistow-page:space-1/page-seeds" class="chip">Seed list</a></span>',
+    );
+    expect(html).toContain('<span class="reference"><span class="empty">–</span></span>');
+    expect(html).toContain('<code class="reference-none">=missing</code>');
+    // Not a reference: code.
+    expect(html).toContain('<code>=SUM(A1)</code>');
+    expect(parts).toEqual([]);
+  });
+
+  it('shows a page link value in a link’s text as its text, as a link holds no other', () => {
+    const { html } = render(`${props}[With \`=goes_with\`](https://example.com/)`);
+    expect(html).toContain('<span class="reference">Seed list</span>');
+    expect(html).not.toContain('class="chip"');
+  });
+
+  it('never takes the page’s own HTML for a reference, whatever it marks', () => {
+    const { html, parts } = render(
+      `${props}<code>=servings</code> <span data-syntax="x-r0">kept</span>`,
+    );
+    expect(html).toContain('<code>=servings</code>');
+    expect(html).toContain('kept');
+    expect(html).not.toContain('class="reference"');
+    expect(parts).toEqual([]);
+  });
+
+  it('fills in another page’s value once the index has it, and says nothing of one it can’t open', () => {
+    const doc = render('Cook for `=[[Seed list]].cook_time`.');
+    const [part] = doc.parts;
+    expect(part).toMatchObject({ kind: 'reference', name: 'cook_time', inLink: false });
+    if (!part) throw new Error('no part');
+    // As readers see it while it's looked up.
+    expect(doc.html).toContain(
+      `<span id="${part.id}" class="part"><code class="reference-none">=[[Seed list]].cook_time</code></span>`,
+    );
+    const page = {
+      kind: 'page' as const,
+      pageId: 'page-seeds',
+      title: 'Seed list',
+      properties: [{ key: 'cook_time', type: 'number' as const, value: 20 }],
+    };
+    expect(doc.partHtml(part, { kind: 'reference', other: page })).toBe(
+      '<span class="reference">20</span>',
+    );
+    expect(doc.partHtml(part, { kind: 'reference', other: { kind: 'none' } })).toBe(
+      '<code class="reference-none">=[[Seed list]].cook_time</code>',
+    );
+    expect(doc.partHtml(part, { kind: 'reference', other: undefined })).toBe(
+      '<code class="reference-none">=[[Seed list]].cook_time</code>',
+    );
+  });
+
+  it('fills in a query table: each page a link, each value as its type shows it', () => {
+    const doc = render('```wikistow-query\nfrom: Trips\nshow: status, site, due\n```\n\nAfter.');
+    const [part] = doc.parts;
+    if (part?.kind !== 'query') throw new Error('no query part');
+    expect(part.source).toBe('from: Trips\nshow: status, site, due\n');
+    expect(doc.html).toContain('Building the search index for this table…');
+    const table = doc.partHtml(part, {
+      kind: 'query',
+      shown: {
+        kind: 'table',
+        columns: ['status', 'site', 'due'],
+        total: 3,
+        rows: [
+          {
+            pageId: 'page-trip-plan',
+            title: 'Plan',
+            links: [{ key: 'plan', pageId: 'page-plan' }],
+            values: [
+              { key: 'status', type: 'wikilink', value: '[[Plan]]' },
+              { key: 'site', type: 'url', value: 'https://example.com/<b>' },
+              { key: 'due', type: 'date', value: '2026-12-15' },
+            ],
+          },
+          { pageId: 'page-seeds', title: ' ', links: [], values: [null, null, null] },
+        ],
+      },
+    });
+    expect(table).toContain('<th>Page</th><th>Status</th><th>Site</th><th>Due</th>');
+    expect(table).toContain('<a href="wikistow-page:space-1/page-trip-plan" class="page">Plan</a>');
+    // The row's own link table says which Plan it means.
+    expect(table).toContain('<a href="wikistow-page:space-1/page-plan" class="chip">Plan</a>');
+    // A web address goes out, as the body's do, never as the address itself.
+    const out = doc.outside.indexOf('https://example.com/%3Cb%3E');
+    expect(out).toBeGreaterThanOrEqual(0);
+    expect(table).toContain(
+      `<a href="wikistow-out:${out}" class="url">https://example.com/&#x3C;b></a>`,
+    );
+    expect(table).toContain('<time datetime="2026-12-15">2026-12-15</time>');
+    expect(table).toContain('>Untitled</a>');
+    expect(table).toContain('<figcaption>Showing 2 of 3 pages.</figcaption>');
+  });
+
+  it('shows a query that can’t run as its code, with why', () => {
+    const doc = render('```wikistow-query\nfrom: Nowhere\n```');
+    const [part] = doc.parts;
+    if (part?.kind !== 'query') throw new Error('no query part');
+    const failed = doc.partHtml(part, {
+      kind: 'query',
+      shown: { kind: 'failed', error: 'No folder Nowhere' },
+    });
+    expect(failed).toContain(
+      '<pre><code class="language-wikistow-query">from: Nowhere\n</code></pre>',
+    );
+    expect(failed).toContain('<p class="note">No folder Nowhere</p>');
+    expect(doc.partHtml(part, { kind: 'query', shown: { kind: 'noIndex' } })).toContain('No index');
+  });
+
+  it('fills in a diagram as an image, its source a tap away, or its source and why it didn’t draw', () => {
+    const doc = render('```mermaid\ngraph TD; A-->B\n```');
+    const [part] = doc.parts;
+    if (part?.kind !== 'diagram') throw new Error('no diagram part');
+    expect(doc.html).toContain('Drawing diagram…');
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><text>A & B</text></svg>';
+    const drawn = doc.partHtml(part, { kind: 'diagram', state: { kind: 'drawn', svg } });
+    expect(drawn).toContain(
+      `<img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg).replaceAll('&', '&#x26;')}" alt="Diagram">`,
+    );
+    expect(drawn).toContain(
+      '<details><summary>Show source</summary><pre><code class="language-mermaid">graph TD; A-->B\n</code></pre></details>',
+    );
+    const failed = doc.partHtml(part, {
+      kind: 'diagram',
+      state: { kind: 'failed', why: 'Parse error on line 1' },
+    });
+    expect(failed).toContain(
+      '<p class="note">This diagram couldn’t be drawn. Parse error on line 1</p>',
+    );
+    expect(failed).not.toContain('<img');
+  });
+
+  it('gives each part its own place, which nothing the page writes can take', () => {
+    const doc = render(
+      '<div id="x"></div>\n\n```mermaid\nA\n```\n\n```mermaid\nA\n```\n\n`=[[Plan]].a`',
+    );
+    const ids = doc.parts.map((part) => part.id);
+    expect(new Set(ids).size).toBe(3);
+    for (const id of ids) expect(doc.html.split(`id="${id}"`).length).toBe(2);
+    expect(ids.every((id) => id.startsWith(read('x').mark.slice(0, 2)))).toBe(true);
   });
 });

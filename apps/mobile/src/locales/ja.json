@@ -182,5 +182,24 @@
   },
   "pageActions": {
     "menu": "ページの操作"
+  },
+  "reader": {
+    "empty": "空",
+    "diagramAlt": "図",
+    "diagramDrawing": "図を描画しています…",
+    "diagramFailed": "この図を描画できませんでした。",
+    "diagramFailedWhy": "この図を描画できませんでした。{{reason}}",
+    "diagramNotLoaded": "Mermaid を読み込めませんでした。",
+    "diagramTooLong": "図の描画に時間がかかりすぎました。",
+    "diagramFrameFailed": "図を描画できませんでした。",
+    "diagramLocked": "保管庫がロックされています。",
+    "showSource": "ソースを表示",
+    "queryPage": "ページ",
+    "queryBuilding": "この表の検索インデックスを作成しています…",
+    "queryNoIndex": "この表は表示できません: 検索インデックスを作成できませんでした。",
+    "queryNoFolders": "この表は表示できません: スペースのフォルダを読み込めませんでした。",
+    "queryNone": "一致するページはありません。",
+    "queryTotal": "一覧のページ：{{count}}",
+    "queryFirst": "{{count}} ページ中 {{shown}} ページを表示。"
   }
 }

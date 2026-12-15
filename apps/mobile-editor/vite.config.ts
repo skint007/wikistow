@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -101,6 +102,36 @@ export function useVault(): VaultState {
 };
 
 /**
+ * The editor's diagrams (`page/diagrams.ts`), drawn in the app's diagram
+ * frame, which the reader's diagrams share (`DiagramHost.tsx`), rather than
+ * a frame of the editor's own: the editor page is one file, with no address
+ * to frame Mermaid from. The editor asks the app (`drawInApp`), and a
+ * diagram that doesn't draw fails as the web's do (`DiagramError`), with
+ * Mermaid's reason or the frame's.
+ */
+const diagramsModule = ui('src/page/diagrams.ts');
+const DRAW_IN_FRAME =
+  'export const drawDiagram = (source: string, look: DiagramLook): Promise<string> =>\n  (frame ??= new DiagramFrame()).draw(source, look);';
+const editorDiagrams = {
+  name: 'wikistow-editor-diagrams',
+  enforce: 'pre' as const,
+  transform(code: string, id: string) {
+    if (id !== diagramsModule) return null;
+    if (!code.includes(DRAW_IN_FRAME))
+      throw new Error('diagrams.ts no longer draws in its frame as expected');
+    return `import { drawInApp } from '${fileURLToPath(new URL('src/bridge.ts', import.meta.url))}';\n${code.replace(
+      DRAW_IN_FRAME,
+      `export const drawDiagram = (source: string, look: DiagramLook): Promise<string> =>
+  drawInApp(source, look).catch((error: unknown) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new DiagramError(reason in WHY ? why(reason as keyof typeof WHY) : reason);
+  });
+const WHY = { notLoaded: 1, offline: 1, tooLong: 1, failed: 1, locked: 1 } as const;`,
+    )}`;
+  },
+};
+
+/**
  * The words of the areas the editor shows, in the other languages: its
  * own, a page's (properties, attachments) and the shell's (dialogs, pickers).
  * The rest (settings, sharing, plugins, the app's routes) are the app's,
@@ -142,7 +173,7 @@ const oneFile = {
     if (!page || page.type !== 'asset') throw new Error('No index.html in the build');
     let html = String(page.source);
     for (const [name, file] of Object.entries(bundle)) {
-      if (name === 'index.html') continue;
+      if (name === 'index.html' || name === DIAGRAM_PAGE) continue;
       if (file.type === 'chunk') {
         const tag = new RegExp(
           `<script type="module" crossorigin src="[^"]*${escape(name)}"></script>`,
@@ -171,10 +202,64 @@ const oneFile = {
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** The diagram frame's page, beside the editor's: the app draws in it (`DiagramHost.tsx`). */
+const DIAGRAM_PAGE = 'diagram.html';
+
+/**
+ * The diagram frame's page (ADR 0010), as the web app's frame
+ * (`apps/web/diagram/host.js`) with Mermaid's own single-file build, in one
+ * file the app loads into a hidden WebView of its own: JavaScript on, a
+ * policy that allows no requests, and nothing but Mermaid and the host's
+ * script. The web's host answers its frame's parent; here there is none, so
+ * its answers go to the app (`ReactNativeWebView`), and the app's requests
+ * come as the window's own messages, which the host's check of their
+ * source lets through. It never sees the editor or the app's keys.
+ */
+const diagramHost = {
+  name: 'wikistow-diagram-host',
+  generateBundle(this: {
+    emitFile: (file: { type: 'asset'; fileName: string; source: string }) => string;
+  }) {
+    const require = createRequire(import.meta.url);
+    const mermaid = readFileSync(require.resolve('mermaid/dist/mermaid.min.js'), 'utf8');
+    const host = readFileSync(new URL('../web/diagram/host.js', import.meta.url), 'utf8');
+    const answers = host.split('parent.postMessage(').length - 1;
+    if (answers !== 3 || !host.includes('event.source !== parent')) {
+      throw new Error('apps/web/diagram/host.js no longer answers its parent as expected');
+    }
+    const script = (code: string) =>
+      `<script>${code.replaceAll('</script', '<\\/script')}</script>`;
+    const page = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; frame-src 'none'" />
+    <title>WikiStow diagram host</title>
+    ${script('function wikistowPost(message) { window.ReactNativeWebView.postMessage(JSON.stringify(message)); }')}
+    ${script(mermaid)}
+    ${script(host.replaceAll('parent.postMessage(', 'wikistowPost('))}
+  </head>
+  <body></body>
+</html>
+`;
+    this.emitFile({ type: 'asset', fileName: DIAGRAM_PAGE, source: page });
+  },
+};
+
 export default {
-  plugins: [react(), tailwindcss(), noSodium, editorVault, editorWords, workers, oneFile],
+  plugins: [
+    react(),
+    tailwindcss(),
+    noSodium,
+    editorVault,
+    editorWords,
+    workers,
+    editorDiagrams,
+    diagramHost,
+    oneFile,
+  ],
   define: {
-    // No diagram frame on the phone yet: a diagram shows as its source.
+    // Never framed: the editor's diagrams are drawn in the app's frame (`editorDiagrams`).
     __DIAGRAM_HOST__: JSON.stringify('about:blank'),
   },
   resolve: { alias: { '@': ui('src'), 'decode-named-character-reference': entities } },
