@@ -1,5 +1,5 @@
-// The page's "…" menu entries that manage it (#1241): Rename…, Move to…
-// and Delete page, where the web's page menu has them (`ORDER`), each
+// The page's "…" menu entries that manage it (#1241): Rename…, Move to…,
+// Copy to… and Delete page, where the web's page menu has them (`ORDER`), each
 // offered by the same rules as the page's sheet in the tree (`offeredFor`).
 import { useQueryClient } from '@tanstack/react-query';
 import type { FolderId } from '@wikistow/contracts';
@@ -19,7 +19,7 @@ const heldText = (words: Words, held: Held | null) =>
       ? words.manage.needsConnection
       : words.manage.sendsFirst;
 
-/** The page's Rename…, Move to… and Delete page, as the tree's sheet offers them for the page. */
+/** The page's Rename…, Move to…, Copy to… and Delete page, as the tree's sheet offers them for the page. */
 export function usePageManage(shown_: PageShown): (PageAction | null)[] {
   const { tools, navigation, page, opened, ask, onScreen, title } = shown_;
   const { words } = tools;
@@ -94,6 +94,21 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
         }
       : null;
 
+  // Copy to…: for an editor, as the web's page menu; it needs the server.
+  const copyOffer = offer('copy');
+  const copyItem: PageAction | null =
+    copyOffer && acting
+      ? {
+          id: 'copy',
+          label: words.moves.copyTo,
+          icon: 'copy-outline',
+          place: 'menu',
+          order: ORDER.copy,
+          waits: heldText(words, copyOffer.held),
+          run: () => navigation.push('Move', { ...acting, copy: true }),
+        }
+      : null;
+
   const del = offer('delete');
   const deleteItem: PageAction | null =
     del && acting && tree
@@ -151,5 +166,5 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
         }
       : null;
 
-  return [renameItem, moveItem, deleteItem];
+  return [renameItem, moveItem, copyItem, deleteItem];
 }

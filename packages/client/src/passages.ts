@@ -2,7 +2,19 @@
 // text: a quote's `exact` in the page's own text, with what comes just
 // before and after it. The reader and the visual editor each read the
 // page's own text in their own way; these rules are the same for both.
-import { MAX_QUOTE, MAX_QUOTE_CONTEXT, scalarCount } from './comments.ts';
+// Its own entry too (`@wikistow/client/passages`), with nothing it
+// imports, for the phone reader's script, which has no libsodium.
+
+/** The longest passage a quote holds, and the context on each side of it. */
+export const MAX_QUOTE = 500;
+export const MAX_QUOTE_CONTEXT = 64;
+
+/** How many Unicode scalar values `text` holds, as section 3.3 counts characters. */
+export function scalarCount(text: string): number {
+  let count = 0;
+  for (const _ of text) count += 1;
+  return count;
+}
 
 /** A quote's text, without the version it was chosen in. */
 export type QuoteText = { exact: string; prefix: string; suffix: string };

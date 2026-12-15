@@ -51,6 +51,7 @@ import {
   canReply,
   canResolve,
   commentsBadge,
+  newestOf,
   ordered,
   pillOf,
   quoteOf,
@@ -345,15 +346,6 @@ function CommentsPanel({ page, onClose }: { page: CommentsPage; onClose: () => v
 }
 
 export const threadElementId = (thread: string) => `comment-thread-${thread}`;
-
-// The time of the newest comment shown, or the seen time if that is later.
-function newestOf({ threads, seenAt }: { threads: readonly Thread[]; seenAt: string | null }) {
-  const times = threads.flatMap((t) => [t.first, ...t.replies]).map((c) => c.createdAt);
-  return [...times, ...(seenAt ? [seenAt] : [])].reduce<string | null>(
-    (newest, time) => (newest === null || Date.parse(time) > Date.parse(newest) ? time : newest),
-    null,
-  );
-}
 
 /** How each author is named: their label, or "agent (for person)" (decision 4). */
 type Names = (id: IdentityId) => ReactNode;

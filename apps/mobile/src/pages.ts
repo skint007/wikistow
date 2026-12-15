@@ -3,6 +3,7 @@
 // shows. Kept apart from the screens, so it runs in Node's tests.
 import type {
   ClientContext,
+  copyOperations,
   keptOperations,
   moveOperations,
   movedOperations,
@@ -17,6 +18,7 @@ import type {
   watchTreeChanges,
 } from '@wikistow/client';
 import type { ReaderLibrary } from './reader';
+import type { CommentsLibrary } from './comments';
 import type { EditLibrary } from './editing';
 import type { OwnerLibrary } from './owner-work';
 import type { SharingLibrary } from './sharing';
@@ -79,6 +81,10 @@ export interface PagesLibrary {
   detachPublication: typeof import('@wikistow/client').publicationOperations.detachPublication;
   /** A space's public links, by page (`publicLinkOperations.list`). */
   publicLinks: typeof import('@wikistow/client').publicLinkOperations.list;
+  /** Turning a public link on and off, and uploading its public page (`public-links.ts`). */
+  links: import('./public-links').LinkLibrary;
+  /** Publishing to another space, and the page's copies there (`publish-elsewhere.ts`). */
+  publication: import('./publish-elsewhere').PublicationLibrary;
   /** A page's info as worked out from what's kept; throws `NotKept` with none. */
   keptPageInfo: typeof keptOperations.keptPageInfo;
   /** A version, from what's kept first, else the server (`openRevisionOf`). */
@@ -164,12 +170,26 @@ export interface PagesLibrary {
     RenameSendsFirst: typeof import('@wikistow/client').RenameSendsFirst;
     RenameNeedsQueue: typeof import('@wikistow/client').RenameNeedsQueue;
   };
+  /** A page's comments and New comments (#1259), as the web's comments panel has them. */
+  comments: CommentsLibrary;
   /** What a page or folder's sheet in the tree does (#1241), as the web's menus do it. */
   manage: {
     /** A move within one space, worked out: whether it crosses a share's edge, and what it changes. */
     previewMove: typeof moveOperations.previewMove;
     /** Make a move worked out by `previewMove`. */
     moveNode: typeof moveOperations.moveNode;
+    /** A copy, or a move into another space, worked out (`copyOperations.previewCopy`), for Copy to… and Move to…. */
+    previewCopy: typeof copyOperations.previewCopy;
+    /** Make a copy or move worked out by `previewCopy`. */
+    makeCopy: typeof copyOperations.makeCopy;
+    /** `makeCopy` stopped before its finish was sent: nothing was made. */
+    CopyStopped: typeof copyOperations.CopyStopped;
+    /** What a failed `makeCopy` means to the person (`FinishUnknown`, `PagesRefused`). */
+    copyFailure: typeof import('@wikistow/client').copyFailure;
+    PagesRefused: typeof import('@wikistow/client').PagesRefused;
+    /** What a failed move, copy, or move into another space says, as the web's (`move-messages.ts`). */
+    moveSaid: typeof import('@wikistow/client').moveSaid;
+    copySaid: typeof import('@wikistow/client').copySaid;
     /** Write positions in a folder, or at the top (`orderOperations.arrange`). */
     arrange: typeof orderOperations.arrange;
     sortByName: typeof orderOperations.sortByName;
