@@ -43,50 +43,53 @@ export type ReaderShown = {
 /**
  * Give the reader in `view` its plugins once `ready` (its script there),
  * for `shown`, if a running plugin claims something in it, and answer what
- * they ask (`heard`). `drawn` counts the page drawn afresh, which takes
- * them again.
+ * they ask (`heard`). `doc` names the document drawn (its HTML, and each
+ * time it is drawn afresh): each takes the script once, and answers go only
+ * to the document that asked.
  */
 export function useReaderPlugins(
   plugins: PhonePlugins | undefined,
   {
     view,
     shown,
+    doc,
     ready,
-    drawn,
     open,
   }: {
     view: RefObject<ComponentRef<typeof WebView> | null>;
     shown: ReaderShown | null;
+    doc: string | null;
     ready: boolean;
-    drawn: number;
     open: CallPlace['open'];
   },
 ) {
   const latest = useRef(shown);
   latest.current = shown;
-  /** The page drawn that was given the plugins' script, whose links come as messages. */
-  const givenIn = useRef<number | null>(null);
   const opener = useRef(open);
   opener.current = open;
+  /** The document drawn now, which answers and links go by. */
+  const docNow = useRef(doc);
+  docNow.current = doc;
+  /** The document that was given the plugins' script, whose links come as messages. */
+  const givenIn = useRef<string | null>(null);
   const run = useCallback(
     (code: string) => view.current?.injectJavaScript(`${code}; true;`),
     [view],
   );
   useEffect(() => {
-    if (!plugins || !ready || !shown) return;
+    if (!plugins || !ready || doc === null) return;
     let gone = false;
-    // The script goes once per page drawn; the plugins with it, and again as they change.
-    let given = false;
+    // The script goes once per document; the plugins with it, and again as they change.
     const give = () =>
       void plugins.set().then(
         async (set) => {
           const now = latest.current;
+          const given = givenIn.current === doc;
           if (gone || !now || (!given && !claimsAny(set, now.parts))) return;
           const script = given ? '' : await readerPluginsText();
-          if (gone) return;
-          given = true;
+          if (gone || docNow.current !== doc) return;
           // From now, the page's own links reach the app only as its script's messages.
-          givenIn.current = drawn;
+          givenIn.current = doc;
           const { page, version, revision, properties, parts, language } = now;
           const sent = { set, page, version, revision, language, properties, ...parts };
           run(
@@ -101,11 +104,7 @@ export function useReaderPlugins(
       gone = true;
       stop();
     };
-    // Once per page drawn and its plugins: what it shows changing draws it afresh.
-  }, [plugins, ready, drawn, shown, run]);
-  // Answered to the page that asked: one drawn afresh since asks again.
-  const asked = useRef(drawn);
-  asked.current = drawn;
+  }, [plugins, ready, doc, run]);
   /** A plugin's call in what the reader said: answered, and true; false for anything else. */
   const heard = useCallback(
     (message: { type: string } & Record<string, unknown>): boolean => {
@@ -113,14 +112,15 @@ export function useReaderPlugins(
       const call = pluginCallOf(message);
       const now = latest.current;
       if (!call || !plugins || !now) return true;
-      const from = asked.current;
+      // Answered to the document that asked: one drawn since asks again.
+      const from = docNow.current;
       const place: CallPlace = {
         page: now.page,
         read: (pluginId) => plugins.readVersion(pluginId, now.page, now.version, now.revision),
         open: (page) => opener.current(page),
       };
       const answer = (reply: object) => {
-        if (asked.current === from)
+        if (docNow.current === from)
           run(
             `window.wikistowPluginAnswer && window.wikistowPluginAnswer(${JSON.stringify(reply)})`,
           );
@@ -133,7 +133,10 @@ export function useReaderPlugins(
     },
     [plugins, run],
   );
-  /** Whether the page drawn now was given the plugins' script: its links come as messages. */
-  const given = useCallback(() => givenIn.current === asked.current, []);
+  /** Whether the document drawn now was given the plugins' script: its links come as messages. */
+  const given = useCallback(
+    () => givenIn.current !== null && givenIn.current === docNow.current,
+    [],
+  );
   return { heard, given };
 }

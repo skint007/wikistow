@@ -1733,8 +1733,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       `window.wikistowFind && window.wikistowFind(${JSON.stringify(text)}); true;`,
     );
   };
-  // Its plugins (#1270): given once the page's own script is there.
-  const [scriptIn, setScriptIn] = useState(-1);
+  // Its plugins (#1270): given once the page's own script is there, in the
+  // document drawn (its HTML, each time drawn afresh).
+  const doc = document ? `${drawn}\n${document.html}` : null;
+  const [scriptIn, setScriptIn] = useState<string | null>(null);
   const readerShown = useMemo<ReaderShown | null>(
     () =>
       opened?.kind === 'page' && document
@@ -1742,7 +1744,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             page: { spaceId: pageSpace, pageId },
             version: opened.audience,
             revision: opened.version.revisionId,
-            properties: opened.read.data,
+            // None, not an empty set, for a block that doesn't read, as the SDK says.
+            properties: opened.read.box?.kind === 'text' ? null : opened.read.data,
             parts: document.plugins,
             language: catalogFor(phoneLanguage()),
           }
@@ -1752,20 +1755,21 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const { heard: pluginHeard, given: pluginsIn } = useReaderPlugins(tools.plugins, {
     view: body,
     shown: readerShown,
-    ready: scriptIn === drawn,
-    drawn,
+    doc,
+    ready: doc !== null && scriptIn === doc,
     open: (page) =>
       navigation.push('Page', {
         spaceId: page.spaceId as SpaceId,
         pageId: page.pageId as PageId,
         title: '',
         emoji: null,
+        ...(page.version && { view: page.version }),
       }),
   });
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
     read: opened?.kind === 'page' ? opened.read.mark : null,
     ready: () => {
-      setScriptIn(drawn);
+      setScriptIn(doc);
       // A page drawn afresh has no highlights: what the find bar holds is found again.
       setFound(null);
       if (findTextNow.current) findIn(findTextNow.current);

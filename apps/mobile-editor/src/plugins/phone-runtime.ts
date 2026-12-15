@@ -129,8 +129,13 @@ function scriptFrame(plugin: PhonePlugin, on: ScriptHandlers) {
 /** The page's plugin runtime, and how the app gives it plugins. */
 export type PhoneRuntime = {
   runtime: PluginRuntime;
-  /** The plugins to run now, or null for none, as while the app has none for this page. */
-  set(next: PluginSet | null): void;
+  /**
+   * The plugins to run now, or null for none, as while the app has none for
+   * this page: listed again, as the web lists again after a change, so what
+   * still runs keeps running and is told of its settings' change; settled
+   * once each has started, so what it registers as it starts is in place.
+   */
+  set(next: PluginSet | null): Promise<void>;
   /** Where the person is, which plugins read and are told of. */
   location: ReturnType<typeof createLocation>;
 };
@@ -643,10 +648,18 @@ export function createPhoneRuntime({
   return {
     runtime,
     location,
-    set(next) {
+    async set(next) {
+      const opening = (current === null) !== (next === null);
       current = next;
-      token = next ? {} : null;
-      for (const listener of listeners) listener();
+      // Opened or ended: what ran ends, and what is listed starts afresh.
+      if (opening) {
+        token = next ? {} : null;
+        for (const listener of listeners) listener();
+      }
+      const own = runtime;
+      if (!own) return;
+      await own.refresh();
+      await Promise.all((next?.plugins ?? []).map(({ plugin }) => own.started(plugin.manifest.id)));
     },
   };
 }

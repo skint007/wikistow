@@ -53,8 +53,29 @@ export const editorPlugins = createPhoneRuntime({
   },
 });
 
+/** The page the editor shows, told to plugins as shown once they have started. */
+let shownNow: { page: PageRef; revision: string } | null = null;
+let stopShowing: (() => void) | null = null;
+/** Each set of plugins given, in turn. */
+let giving: Promise<void> = Promise.resolve();
+
 listen((message) => {
-  if (message.type === 'plugins') editorPlugins.set(message.set);
+  if (message.type === 'plugins') {
+    const { set } = message;
+    giving = giving.then(async () => {
+      await editorPlugins.set(set);
+      // Told once they run, so they hear of it, as the web's plugins, running
+      // before a page opens, do.
+      if (shownNow && !stopShowing)
+        stopShowing = editorPlugins.location.showing({ ...shownNow, version: 'draft' });
+    });
+  } else if (message.type === 'draftSaved' && shownNow) {
+    // The editor's own save, as the web tells it (`editorSaved`).
+    editorPlugins.runtime.deliver({
+      event: 'draft.saved',
+      payload: { page: shownNow.page, revision: message.revision },
+    });
+  }
 });
 
 /**
@@ -72,9 +93,16 @@ export function useEditorToolbar(
     editing = surface;
     const { location } = editorPlugins;
     location.routed({ kind: 'page', spaceId, pageId, version: 'draft' });
-    const shown = location.showing({ page: { spaceId, pageId }, revision, version: 'draft' });
+    shownNow = { page: { spaceId, pageId }, revision };
+    // Shown now if plugins run already; else once they have started.
+    void giving.then(() => {
+      if (shownNow?.page.pageId !== pageId || stopShowing) return;
+      stopShowing = location.showing({ ...shownNow, version: 'draft' });
+    });
     return () => {
-      shown();
+      shownNow = null;
+      stopShowing?.();
+      stopShowing = null;
       if (editing === surface) editing = null;
     };
   }, [spaceId, pageId, revision, surface]);

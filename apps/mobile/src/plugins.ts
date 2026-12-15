@@ -71,8 +71,8 @@ export type CallPlace = {
   page: { spaceId: string; pageId: string };
   /** What a handle's `read` gives: the draft as typed and saved, or the version shown. */
   read: (pluginId: string) => Promise<unknown>;
-  /** Open a page, as `host.app.navigate` goes to one. */
-  open: (page: { spaceId: string; pageId: string }) => void;
+  /** Open a page, in the version named if one is, as `host.app.navigate` goes to one. */
+  open: (page: { spaceId: string; pageId: string; version?: 'draft' | 'published' }) => void;
 };
 
 /** An ID as the server gives them. */
@@ -245,17 +245,23 @@ export class PhonePlugins {
           return await this.#spaces(plugin);
         case 'app.navigate': {
           const to = z
-            .object({ kind: z.literal('page'), spaceId: Id, pageId: Id })
+            .object({
+              kind: z.literal('page'),
+              spaceId: Id,
+              pageId: Id,
+              version: z.enum(['draft', 'published']).optional(),
+            })
             .safeParse(first);
           if (!to.success) throw unsupported();
-          place.open({ spaceId: to.data.spaceId, pageId: to.data.pageId });
+          const { spaceId, pageId, version } = to.data;
+          place.open({ spaceId, pageId, ...(version && { version }) });
           return null;
         }
         case 'settings.set':
           if (!plugin) throw invalid();
           await pluginOperations.setPluginSettings(ctx, pluginId, first as never);
-          // The record changed: the next page reads the settings as they are now.
-          this.#listed = null;
+          // Every page running it hears of it, as the web's other windows do.
+          this.#changed();
           return null;
         case 'enable':
           if (!plugin || typeof first !== 'boolean') throw invalid();

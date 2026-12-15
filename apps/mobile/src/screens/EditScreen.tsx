@@ -524,6 +524,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             },
             (now, error) => {
               setStatus(now);
+              // Its plugins hear of the editor's own saves (#1270), as the web's do.
+              const landed = now === 'saved' ? session.current?.savedVersion() : null;
+              if (landed) post({ type: 'draftSaved', revision: landed.revisionId });
               setOnDevice(session.current?.onDevice ?? false);
               // The session ended by the server: signed out, as anywhere.
               if (error instanceof ApiError && error.code === 'unauthenticated') {
@@ -701,25 +704,37 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     drawn,
     place: {
       page: { spaceId, pageId },
+      // What the editor holds, saved first, as Comment saves it: only a
+      // version the server holds, with all of it, is read.
       read: async (pluginId) => {
         const editing = session.current;
-        if (!editing || editing.closed)
-          throw new PluginRefusal('unloaded', 'The draft view was closed');
-        await editing.flush();
-        if (editing.onDevice)
-          throw new PluginRefusal(
-            'unsupported',
-            'This draft has changes saved on this device only. Try again once they are sent.',
-          );
-        if (!tools.plugins) throw new PluginRefusal('unloaded', 'The plugin isn’t running');
-        return tools.plugins.readVersion(pluginId, { spaceId, pageId }, 'draft', editing.base);
+        const closed = () => new PluginRefusal('unloaded', 'The draft view was closed');
+        if (!editing || editing.closed || !tools.plugins) throw closed();
+        let spoke = false;
+        try {
+          spoke = await settle();
+        } finally {
+          resume();
+        }
+        if (editing.closed || session.current !== editing) throw closed();
+        const saved = spoke ? editing.savedVersion() : null;
+        if (!saved)
+          throw editing.onDevice
+            ? new PluginRefusal(
+                'unsupported',
+                'This draft has changes saved on this device only. Try again once they are sent.',
+              )
+            : new PluginRefusal('failed', 'The draft couldn’t be saved');
+        return tools.plugins.readVersion(pluginId, { spaceId, pageId }, 'draft', saved.revisionId);
       },
+      // In the editor's place, so leaving saves and asks as it does (`usePreventRemove`).
       open: (page) =>
-        navigation.push('Page', {
+        navigation.replace('Page', {
           spaceId: page.spaceId as SpaceId,
           pageId: page.pageId as PageId,
           title: '',
           emoji: null,
+          ...(page.version && { view: page.version }),
         }),
     },
   });
