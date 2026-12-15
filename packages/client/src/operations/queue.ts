@@ -378,6 +378,19 @@ const MADE_IN = 'r';
  * none is known: its files go nowhere (#1170).
  */
 const MadeInJson = z.strictObject({ at: z.number(), region: RegionJson.nullable() });
+type MadeIn = z.output<typeof MadeInJson>;
+
+const madeInNameOf = (sealer: KeptSealer, pageId: string) =>
+  MADE_IN + sealer.name(`queued made in ${pageId}`);
+
+// What a region item opened to, or null if it doesn't parse, as damaged.
+const madeInOf = (opened: Uint8Array): MadeIn | null => {
+  try {
+    return MadeInJson.parse(JSON.parse(decodeUtf8(opened, 'made in')));
+  } catch {
+    return null;
+  }
+};
 
 // That the base kept beside a page's entry may count another's text as the
 // person's (#1199): an item of its own, as `MADE_IN` is.
@@ -505,6 +518,8 @@ export async function sealQueueAgain(
     files: string[];
     /** What marks the page's bases in doubt (#1199), moved with its entry. */
     doubt: { old: string; renamed: string; plaintext: Uint8Array } | null;
+    /** The region its page was made in (#1133), moved with its entry (#1221). */
+    made: { old: string; renamed: string; kept: MadeIn } | null;
   };
   const moving: Moving[] = [];
   // Each file's old name, with what it opened to, read once however many changes name it.
@@ -566,7 +581,25 @@ export async function sealQueueAgain(
             : null;
       if (kept) doubt = { old: doubtName, renamed: inDoubtNameOf(to, id), plaintext: kept };
     }
-    moving.push({ name, plaintext, renamed: entryNameOf(to, kind, id), files: named, doubt });
+    // The region a page made offline was made in goes too, or under `to`
+    // the page would count as one with none kept, and its files' save
+    // follow it wherever it moved (#1221). Read even when the listing left
+    // it out, as for a file. One that doesn't open or parse, as damaged,
+    // goes as none known for the entry, never as none kept (#1170).
+    let made: Moving['made'] = null;
+    const madeName = madeInNameOf(from, id);
+    const entryAt = Reflect.get(json as object, 'at');
+    if (kind === 'page' && typeof entryAt === 'number') {
+      const sealedMade = listed.has(madeName)
+        ? await readListed(store.queue, madeName)
+        : await store.queue.read(madeName);
+      if (sealedMade !== null) {
+        const opened = from.open(madeName, sealedMade);
+        const kept = (opened && madeInOf(opened)) ?? { at: entryAt, region: null };
+        made = { old: madeName, renamed: madeInNameOf(to, id), kept };
+      }
+    }
+    moving.push({ name, plaintext, renamed: entryNameOf(to, kind, id), files: named, doubt, made });
   }
   // With changes to move and one that couldn't be read, the run stops, and
   // the session keeps nothing there (`sealKeptAgain`), so no change moves
@@ -574,7 +607,7 @@ export async function sealQueueAgain(
   // unreadable change is skipped, as the queue skips it.
   if (unread !== null && moving.length > 0) throw unread;
   const moved = new Set<string>();
-  for (const { name, plaintext, renamed, files: named, doubt } of moving) {
+  for (const { name, plaintext, renamed, files: named, doubt, made } of moving) {
     // Under `to` before its entry, so the entry never moves without it,
     // with the bases one there already marks, as one an interrupted run
     // copied, or a session under `to` wrote, so none is lost.
@@ -596,9 +629,13 @@ export async function sealQueueAgain(
       const current = await store.queue.read(renamed).catch(() => null);
       const opened = current && to.open(renamed, current);
       if (opened && sameBytes(opened, plaintext)) {
+        // Its region too, with one kept under `to` since: a session there,
+        // or a tab still under `from`, may each have kept another for it.
+        if (made) await keepMadeInAgain(store, to, made, { merge: true });
         await store.queue.remove([name]);
         for (const old of named) moved.add(old);
         if (doubt) moved.add(doubt.old);
+        if (made) moved.add(made.old);
       }
       continue;
     }
@@ -609,11 +646,17 @@ export async function sealQueueAgain(
       }
       moved.add(old);
     }
+    // Under `to` before its entry, so the entry never moves without it.
+    // With the entry not there yet, no session under `to` has kept a region
+    // for it: one there is an interrupted run's copy, and what `from` holds
+    // now is as new or newer.
+    if (made) await keepMadeInAgain(store, to, made, { merge: false });
     await store.queue.write(renamed, to.seal(renamed, plaintext));
     // Each change goes from the old key as soon as it is copied, so a run
     // that stops leaves at most this one under both.
     await store.queue.remove([name]);
     if (doubt) moved.add(doubt.old);
+    if (made) moved.add(made.old);
   }
   if (moved.size > 0) await store.queue.remove([...moved]);
   // Files held for what outlives a session (`hold`), which no change names
@@ -646,6 +689,35 @@ export async function sealQueueAgain(
   // So does its send-later deadline: under `to`, a send finds the limit afresh.
   const oldLater = laterName(from);
   if (listed.has(oldLater)) await store.queue.remove([oldLater]).catch(() => {});
+}
+
+/**
+ * Keep under `to` the region `made` moves (`sealQueueAgain`, #1221). With
+ * `merge`, one already there for the same entry (`at`) and another region,
+ * or damaged, makes it none known, as either may be the newer, so the
+ * files go nowhere rather than to a region that may be wrong (#1170).
+ */
+async function keepMadeInAgain(
+  store: KeptStore,
+  to: KeptSealer,
+  made: { renamed: string; kept: MadeIn },
+  { merge }: { merge: boolean },
+) {
+  let kept = made.kept;
+  if (merge) {
+    const there = await store.queue.read(made.renamed);
+    const opened = there && to.open(made.renamed, there);
+    const theirs = opened && madeInOf(opened);
+    if (there !== null && (!theirs || theirs.at === kept.at)) {
+      const agree =
+        theirs &&
+        (theirs.region === null
+          ? kept.region === null
+          : kept.region !== null && sameRegion(theirs.region, kept.region));
+      if (!agree) kept = { at: kept.at, region: null };
+    }
+  }
+  await store.queue.write(made.renamed, to.seal(made.renamed, utf8(JSON.stringify(kept))));
 }
 
 /** An item `list` showed: its bytes, or a throw when it can't be read. */
@@ -825,7 +897,7 @@ export class OfflineQueue {
   // other kinds existed still open.
   #entryName = ({ kind, id }: QueueKey) => entryNameOf(this.#sealer, kind, id);
   #blobName = (blobHash: string) => blobNameOf(this.#sealer, blobHash);
-  #madeInName = (pageId: PageId) => MADE_IN + this.#sealer.name(`queued made in ${pageId}`);
+  #madeInName = (pageId: PageId) => madeInNameOf(this.#sealer, pageId);
 
   // What is kept beside `entry` of the region its page was made in: null if
   // nothing is, or only for another entry of the page, and `'damaged'` if
@@ -836,13 +908,8 @@ export class OfflineQueue {
     const sealed = await this.#readSealed(name);
     if (sealed === null) return null;
     const opened = this.#sealer.open(name, sealed);
-    if (!opened) return 'damaged';
-    let kept: z.output<typeof MadeInJson>;
-    try {
-      kept = MadeInJson.parse(JSON.parse(decodeUtf8(opened, 'made in')));
-    } catch {
-      return 'damaged';
-    }
+    const kept = opened && madeInOf(opened);
+    if (!kept) return 'damaged';
     return kept.at === entry.at ? { region: kept.region } : null;
   }
 

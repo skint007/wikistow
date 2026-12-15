@@ -6,6 +6,7 @@ import {
   ApiError,
   createApiClient,
   createPageWriter,
+  inlineVaultCrypto,
   memoryKeptStore,
   newId,
   newFolderMetadata,
@@ -14,6 +15,7 @@ import {
   positionBetween,
   positionsBetween,
   QueueReadFailed,
+  replaceKeysOperations as replaceKeys,
   FolderId as FolderIdSchema,
   linkKey,
   linkTableOf,
@@ -33,7 +35,9 @@ import {
   type ClientContext,
   type QueuedPage,
 } from '@wikistow/client';
+import { FAST_KDF } from '@wikistow/client/testing';
 import {
+  identityRoutes,
   JoinId,
   LiveSessionId,
   pageRoutes,
@@ -886,6 +890,69 @@ describe('changes made offline', () => {
     ]);
     expect((await draft(at)).attachments).toEqual([]);
   });
+
+  for (const [damaged, interrupted] of [
+    [false, false],
+    [true, false],
+    [false, true],
+  ]) {
+    it(`keep an offline page’s files where it was made${damaged ? ', as none known when what kept it is damaged,' : ''} across a key rotation${interrupted ? ' sealed again in two runs' : ''} (#1221)`, async () => {
+      const d = await madeThenMoved('dropped');
+      const { person, store, spaceId, made, at } = d;
+      if (damaged) await damagedRegion(d);
+      // The person's identity key is replaced on another device, and this
+      // one's next session seals what is queued again under the new key.
+      const prepared = await replaceKeys.prepareRotation(d.ctx, {
+        vault: person.vault,
+        crypto: inlineVaultCrypto,
+        passphrase: 'a brand new vault passphrase',
+        kdf: FAST_KDF,
+        keep: [],
+      });
+      await person.api.call(identityRoutes.rotate, { body: prepared.request });
+      d.ctx.keptContent?.close();
+      if (interrupted) {
+        // The first run stops once the change is under the new key, before
+        // the old copy goes: the next session's run finds both.
+        const remove = store.queue.remove.bind(store.queue);
+        store.queue.remove = async (names) => {
+          if (names.some((name) => name.startsWith('e'))) throw new Error('No luck');
+          return remove(names);
+        };
+        const first = await openSession(person.api, prepared.vault, { content: store });
+        expect(first.keptContent).toBeUndefined();
+        store.queue.remove = remove;
+      }
+      const ctx = await openSession(person.api, prepared.vault, { content: store });
+      const queue = ctx.keptContent!.queue;
+      const names = (await store.queue.list()).map((item) => item.name);
+      expect(names.filter((name) => name.startsWith('r'))).toHaveLength(1);
+      expect(await queue.entries()).toMatchObject([{ id: made.id, newPage: null }]);
+      // Another device moves the page into a shared folder.
+      const shared = await spaces.createFolder(ctx, { spaceId, parentId: null, name: 'Shared' });
+      await sharing.shareFolder(ctx, {
+        preview: await sharing.previewShare(ctx, { spaceId, rootId: shared }),
+        people: [],
+      });
+      const preview = await moves.previewMove(ctx, { spaceId, nodeId: made.id, parentId: shared });
+      await moves.moveNode(ctx, { preview });
+      // Its file stays here rather than following the move.
+      expect(await queue.send(ctx)).toBe('sent');
+      expect(await queue.entries()).toMatchObject([
+        {
+          failure: {
+            kind: 'refused',
+            message: expect.stringContaining(damaged ? 'first saved in' : 'shared folder'),
+          },
+        },
+      ]);
+      // Read by the session under the new key, which knows the share.
+      const head = (await pages.loadPage(ctx, made.id)).heads.draftHead!;
+      const opened = await pages.openRevisionOf(ctx, at, 'draft', head, { fresh: true });
+      if (opened.opened.kind !== 'current') throw new Error('Not readable');
+      expect(opened.opened.payload.attachments).toEqual([]);
+    });
+  }
 
   it('land a lost file draft of an offline page as itself though the page moved since (#1133)', async () => {
     const { ctx, queue, at, move, draft } = await madeThenMoved('lost');
