@@ -23,6 +23,9 @@ import type { AttachmentRef } from '@wikistow/client';
 import { followKeyboard } from './keyboard';
 import { LinkChooser } from '@/page/editor/link-chooser';
 import { candidatesFor } from '@/page/editor/link-model';
+import { MergeView } from '@/page/merge/merge-view';
+import type { Theirs } from '@/page/merge/merge-model';
+import { pageMerge } from '@wikistow/client';
 
 /** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
 function attachmentLink(ref: AttachmentRef) {
@@ -134,6 +137,34 @@ function Editor({
       }
     }
   };
+  // A merge the app opened, shown over the editor, which stays as it is
+  // beneath, until it is saved or cancelled.
+  const [merging, setMerging] = useState<{
+    merge: pageMerge.Merge;
+    who: Theirs;
+    attachments: AttachmentRef[];
+  } | null>(null);
+  useEffect(
+    () =>
+      listen((message) => {
+        if (message.type !== 'merge') return;
+        const { base, yours, theirs, who } = message;
+        let merge: pageMerge.Merge;
+        try {
+          merge = pageMerge.mergePayloads(base, yours, theirs);
+        } catch {
+          send({ type: 'mergeCancelled', failed: true });
+          return;
+        }
+        const focused = document.activeElement;
+        if (focused instanceof HTMLElement) focused.blur();
+        // Held while the app read the text: the merge is the person's to work now.
+        const page = document.getElementById('root');
+        if (page) page.inert = false;
+        setMerging({ merge, who, attachments: [...yours.attachments, ...theirs.attachments] });
+      }),
+    [],
+  );
   // Read afresh: the visual editor says an edit only once it is checked,
   // and a property's field once it loses focus, so it does first.
   useEffect(
@@ -151,6 +182,26 @@ function Editor({
   );
   return (
     <>
+      {merging && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-background p-4">
+          <MergeView
+            merge={merging.merge}
+            theirs={merging.who}
+            pictures={{ url: (ref) => imageUrl(ref.id), attachments: merging.attachments }}
+            onCancel={() => {
+              setMerging(null);
+              send({ type: 'mergeCancelled', failed: false });
+            }}
+            onSave={(payload) => {
+              setMerging(null);
+              // Shown at once, as the web's: the app saves it on top of theirs.
+              setFiles(payload.attachments);
+              surface.current?.replace(payload.markdown);
+              send({ type: 'merged', payload });
+            }}
+          />
+        </div>
+      )}
       <PageEditor
         ref={surface}
         initial={opening.markdown}

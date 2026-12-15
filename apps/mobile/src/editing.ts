@@ -26,6 +26,8 @@ export interface EditLibrary {
   withoutLinkTable(payload: PagePayload): PagePayload;
   /** The most files a version may list (`MAX_ATTACHMENTS`). */
   maxAttachments: number;
+  /** A payload as JSON read strictly, as the editor's page hands back a merge (`parsePayload`). */
+  parsePayload(json: unknown): OpenedPayload;
   /** A payload's link table, key → page (`linkTableOf`). */
   linkTableOf(payload: Pick<PagePayload, 'extensions'>): ReadonlyMap<string, PageId>;
 }
@@ -113,6 +115,11 @@ export class EditSession {
   #tableRegion: Region | null;
   /** The pick count the save in `#attempt` went with, saved once it lands. */
   #attemptPicks = 0;
+  /**
+   * A merge the person saved (`saveMerged`), whole, which the next save
+   * sends, with the text as typed since, until one lands.
+   */
+  #merged: PagePayload | null = null;
   readonly #save: SaveDraft;
   readonly #reopen: Reopen;
   readonly #library: EditLibrary;
@@ -198,16 +205,16 @@ export class EditSession {
     // Closed while that was sent: nothing newer goes.
     if (this.#closed) return;
     const base = this.#base;
-    const listed = new Set(base.payload.attachments.map((ref) => ref.id));
+    const merged = this.#merged;
+    const from = merged ?? base.payload;
+    const listed = new Set(from.attachments.map((ref) => ref.id));
     const added = this.#added.filter((ref) => !listed.has(ref.id));
     const picks = this.#pickCount;
     const picked = picks !== this.#picksSaved;
-    if (base.payload.markdown === markdown && added.length === 0 && !picked) return;
+    if (!merged && base.payload.markdown === markdown && added.length === 0 && !picked) return;
     const payload = this.#library.revisePayload(
-      { kind: 'current', payload: base.payload },
-      added.length > 0
-        ? { markdown, attachments: [...base.payload.attachments, ...added] }
-        : { markdown },
+      { kind: 'current', payload: from },
+      added.length > 0 ? { markdown, attachments: [...from.attachments, ...added] } : { markdown },
     );
     this.#attemptPicks = picks;
     const worked = await this.#send({
@@ -220,6 +227,8 @@ export class EditSession {
     });
     // Picks are saved once a save took them into its links; carried, they go again.
     if (worked) this.#picksSaved = Math.max(this.#picksSaved, picks);
+    // In the draft now: the next save builds on what landed.
+    if (this.#merged === merged) this.#merged = null;
   }
 
   /** Picks a save sent that its table now holds, unless picked again since: the table carries them. */
@@ -248,12 +257,53 @@ export class EditSession {
    */
   links(allowed: ReadonlySet<PageId> | null): Map<string, PageId> {
     const holding = [...this.#picks].filter(([, pageId]) => allowed?.has(pageId));
-    return new Map([...this.#library.linkTableOf(this.#base.payload), ...holding]);
+    return new Map([...this.#library.linkTableOf(this.#merged ?? this.#base.payload), ...holding]);
   }
   /** The files the next save lists: the draft's, and those added since. */
   #files(): AttachmentRef[] {
-    const listed = new Set(this.#base.payload.attachments.map((ref) => ref.id));
-    return [...this.#base.payload.attachments, ...this.#added.filter((ref) => !listed.has(ref.id))];
+    const from = this.#merged ?? this.#base.payload;
+    const listed = new Set(from.attachments.map((ref) => ref.id));
+    return [...from.attachments, ...this.#added.filter((ref) => !listed.has(ref.id))];
+  }
+
+  /**
+   * What a merge of a conflict reads (ADR 0013, decision 2), as the web's
+   * session gives it: the draft this text is based on, and the person's
+   * own, as typed and not saved, with the files added since.
+   */
+  mergeVersions(): { base: EditBase; yours: PagePayload } {
+    const from = this.#merged ?? this.#base.payload;
+    const markdown = this.#latest ?? from.markdown;
+    const files = this.#files();
+    const yours = this.#library.revisePayload(
+      { kind: 'current', payload: from },
+      files.length > from.attachments.length ? { markdown, attachments: files } : { markdown },
+    );
+    return { base: this.#base, yours };
+  }
+
+  /**
+   * Save `merged`, a merge the person reviewed, on top of `over`, the draft
+   * the merge read as theirs (ADR 0013, decision 7), as the web's
+   * `saveMerged`: the whole payload, so theirs' banner or data isn't put
+   * back to the base's. Its text is what the editor holds from now on. If
+   * someone saved again meanwhile, it stops at the conflict as usual, with
+   * theirs the base. Resolves once it is saved, or saving failed.
+   */
+  saveMerged(over: EditBase, merged: PagePayload): Promise<void> {
+    if (this.#closed) return Promise.resolve();
+    this.#base = over;
+    this.#tableRegion = over.region;
+    this.#merged = merged;
+    // The merge lists the files it keeps; a save of the old base's, lost, is
+    // in the merge's text, so it isn't sent again over theirs.
+    this.#added = [];
+    this.#placed.clear();
+    this.#attempt = null;
+    this.#latest = merged.markdown;
+    this.#autosave.resume();
+    this.#autosave.schedule(merged.markdown);
+    return this.#autosave.flush();
   }
 
   /** Whether another file may be listed: under the count, and the draft still small enough to save. */
@@ -270,7 +320,7 @@ export class EditSession {
       .map((file) => `\n\n![${file.name.replace(/[[\]\\]/g, '\\$&')}](attachment:${file.id})\n`);
     const markdown = text + links.join('');
     const payload = this.#library.revisePayload(
-      { kind: 'current', payload: this.#base.payload },
+      { kind: 'current', payload: this.#merged ?? this.#base.payload },
       { markdown, attachments: [...files, ref] },
     );
     try {

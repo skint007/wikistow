@@ -3,6 +3,7 @@ import {
   checkPayloadSize,
   linkTableOf,
   newPayload,
+  parsePayload,
   PageTooLarge,
   revisePayload,
   withoutLinkTable,
@@ -21,6 +22,7 @@ const library = {
   withoutLinkTable,
   maxAttachments: 2,
   linkTableOf,
+  parsePayload,
   newRevisionId: () => `new-${(made += 1)}` as EditBase['revisionId'],
 };
 const REGION = { kind: 'owner' } as const;
@@ -420,5 +422,91 @@ describe('editing a page on the phone', () => {
       ['draft-0', '# Offline'],
     ]);
     expect(statuses).toContain('error');
+  });
+
+  describe('Merge… after a conflict', () => {
+    // Someone else's draft, with a banner the base didn't have.
+    const theirs = (): EditBase => {
+      const draft = base('draft-t', '# Beds\n\nTheirs');
+      return {
+        ...draft,
+        payload: {
+          ...draft.payload,
+          extensions: { ...draft.payload.extensions, 'test.banner': { colour: 'green' } },
+        },
+      };
+    };
+
+    it('reads the base and the person’s own text, files added included', async () => {
+      const { save } = server(() => new ApiError(409, 'stale-head', 'Saved elsewhere'));
+      const { editing } = session(save);
+      const file = { id: 'file-1', name: 'peas.png', mediaType: 'image/png', size: 3 };
+      editing.attach(file as never);
+      editing.edit('# Mine');
+      await editing.flush();
+      expect(editing.status).toBe('conflict');
+      const { base: from, yours } = editing.mergeVersions();
+      expect(from.revisionId).toBe('draft-0');
+      expect(yours.markdown).toBe('# Mine');
+      expect(yours.attachments.map((ref) => ref.id)).toEqual(['file-1']);
+    });
+
+    it('saves the merge whole on top of theirs, then builds on it', async () => {
+      const { sent, save } = server((call) =>
+        call === 1 ? new ApiError(409, 'stale-head', 'Saved elsewhere') : null,
+      );
+      const { editing } = session(save);
+      editing.edit('# Mine');
+      await editing.flush();
+      expect(editing.status).toBe('conflict');
+      const over = theirs();
+      const merged = {
+        ...over.payload,
+        title: 'Beds merged',
+        markdown: '# Beds\n\nMine and theirs',
+      };
+      await editing.saveMerged(over, merged);
+      expect(editing.status).toBe('saved');
+      expect(sent).toHaveLength(2);
+      expect(sent[1]!.basedOn).toBe('draft-t');
+      expect(sent[1]!.payload).toEqual(merged);
+      // Typing goes on from the merge as saved: its title and banner kept.
+      editing.edit('# Beds\n\nMine and theirs, and more');
+      await editing.flush();
+      expect(sent).toHaveLength(3);
+      expect(sent[2]!.basedOn).toBe(sent[1]!.revisionId);
+      expect(sent[2]!.payload.title).toBe('Beds merged');
+      expect(sent[2]!.payload.extensions['test.banner']).toEqual({ colour: 'green' });
+    });
+
+    it('saves a merge whose text is theirs as it stands', async () => {
+      const { sent, save } = server((call) =>
+        call === 1 ? new ApiError(409, 'stale-head', 'Saved elsewhere') : null,
+      );
+      const { editing } = session(save);
+      editing.edit('# Mine');
+      await editing.flush();
+      const over = theirs();
+      // The person kept theirs everywhere but the title.
+      await editing.saveMerged(over, { ...over.payload, title: 'Beds again' });
+      expect(sent).toHaveLength(2);
+      expect(sent[1]!.payload.title).toBe('Beds again');
+      expect(editing.done).toBe(true);
+    });
+
+    it('merges again from the merge when someone saved meanwhile', async () => {
+      const { sent, save } = server(() => new ApiError(409, 'stale-head', 'Saved elsewhere'));
+      const { editing } = session(save);
+      editing.edit('# Mine');
+      await editing.flush();
+      const over = theirs();
+      await editing.saveMerged(over, { ...over.payload, markdown: '# Both' });
+      expect(editing.status).toBe('conflict');
+      expect(sent.map((input) => input.basedOn)).toEqual(['draft-0', 'draft-t']);
+      const again = editing.mergeVersions();
+      expect(again.base.revisionId).toBe('draft-t');
+      expect(again.yours.markdown).toBe('# Both');
+      expect(again.yours.extensions['test.banner']).toEqual({ colour: 'green' });
+    });
   });
 });

@@ -179,5 +179,12 @@
     "nowhere": "Det finnes ingen steder du kan legge til sider.",
     "tooLong": "Dette er for langt for én side.",
     "stays": "«{{title}}» kan allerede ligge i {{path}}, med det som ble lagret av den. Slett den der hvis du ikke vil ha den."
+  },
+  "merge": {
+    "merge": "Slå sammen…",
+    "merging": "Slår sammen…",
+    "nothing": "Det er ingenting å slå sammen med nå.",
+    "newer": "Den andre versjonen ble skrevet av en nyere versjon av WikiStow. Oppdater for å slå den sammen.",
+    "failed": "Den andre versjonen kunne ikke leses akkurat nå. Prøv igjen."
   }
 }

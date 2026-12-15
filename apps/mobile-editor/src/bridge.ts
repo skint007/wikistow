@@ -1,4 +1,5 @@
-import type { AttachmentRef, LinkablePage } from '@wikistow/client';
+import type { AttachmentRef, LinkablePage, PagePayload } from '@wikistow/client';
+import type { Theirs } from '@/page/merge/merge-model';
 
 /** What the app opens the editor on. */
 export type Opening = {
@@ -35,7 +36,14 @@ export type ToEditor =
       targets: string[] | null;
       table: [string, string][];
       canCreate: boolean;
-    };
+    }
+  /**
+   * Merge the person's text (`yours`, as the app read it) with `theirs`, a
+   * draft saved meanwhile, from `base`, the draft the text is based on
+   * (ADR 0013, decision 2): shown in place of the editor until saved
+   * (`merged`) or cancelled (`mergeCancelled`). `who` saved theirs.
+   */
+  | { type: 'merge'; base: PagePayload; yours: PagePayload; theirs: PagePayload; who: Theirs };
 
 /** To the app. */
 export type FromEditor =
@@ -53,7 +61,11 @@ export type FromEditor =
   /** Links written `key` mean this page (`LinkAssist.pick`, or the chooser). */
   | { type: 'pick'; key: string; pageId: string }
   /** Make a page with this title, next to this one, for a link to it (`LinkAssist.create`). */
-  | { type: 'create'; title: string };
+  | { type: 'create'; title: string }
+  /** The merge the person reviewed, to save on top of theirs: the editor holds its text now. */
+  | { type: 'merged'; payload: PagePayload }
+  /** The merge was cancelled, or couldn't be worked out (`failed`): the editor is back as it was. */
+  | { type: 'mergeCancelled'; failed: boolean };
 
 declare global {
   interface Window {

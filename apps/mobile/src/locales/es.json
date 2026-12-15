@@ -179,5 +179,12 @@
     "nowhere": "No hay ningún lugar donde puedas añadir páginas.",
     "tooLong": "Es demasiado largo para una página.",
     "stays": "Puede que «{{title}}» ya esté en {{path}}, con lo que se guardó. Elimínala allí si no la quieres."
+  },
+  "merge": {
+    "merge": "Combinar…",
+    "merging": "Combinando…",
+    "nothing": "Ahora mismo no hay nada que combinar.",
+    "newer": "La otra versión la escribió una versión más reciente de WikiStow. Actualiza para combinarla.",
+    "failed": "No se ha podido leer la otra versión. Inténtalo de nuevo."
   }
 }
