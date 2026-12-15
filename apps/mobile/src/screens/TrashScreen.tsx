@@ -1,3 +1,4 @@
+import { ownerWorkChanged } from './PendingOwnerWork';
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -149,6 +150,8 @@ export function TrashScreen({ route, tools }: Props) {
     await Promise.all([
       queries.invalidateQueries({ queryKey: ['trash'] }),
       queries.invalidateQueries({ queryKey: ['tree', spaceId] }),
+      // A folder put back can be one left to finish, or to give access in (#1262).
+      ownerWorkChanged(queries),
     ]);
     tools.keepSpace(spaceId);
   };

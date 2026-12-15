@@ -94,6 +94,7 @@ export * as copyOperations from './operations/copies.ts';
 export * as movedOperations from './operations/moved.ts';
 export * as publicLinkOperations from './operations/public-links.ts';
 export * as ownerOperations from './operations/owners.ts';
+export * as ownerWorkOperations from './operations/owner-work.ts';
 export * as searchOperations from './operations/search.ts';
 export * as keptOperations from './operations/kept.ts';
 export * as queueOperations from './operations/queue.ts';

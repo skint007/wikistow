@@ -17,6 +17,9 @@ import {
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import { OfflineNote, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
+import { ConfirmFirst } from './OwnerConfirm';
+import { ownerWorkChanged } from './PendingOwnerWork';
+import { AddAgain, OwnerTasks, RenewKeys, RotateKeys } from './OwnerTasks';
 import { shareTitle, StopSharing } from './ShareScreen';
 import {
   agentLabelOf,
@@ -58,8 +61,14 @@ type Doing =
   | { kind: 'transfer' }
   /** A transfer's new owner is added: leaving is next, kept here across an owner check. */
   | { kind: 'handed'; person: Person }
-  /** Remove an owner, this person included. */
-  | { kind: 'remove'; ownerId: IdentityId }
+  /** Remove an owner, this person included; `retry` when an earlier try didn't go through. */
+  | { kind: 'remove'; ownerId: IdentityId; retry?: boolean }
+  /** After a transfer, renew the keys the previous owner still knows (#1262). */
+  | { kind: 'renew'; previousOwner: IdentityId }
+  /** New keys for a share an agent kept the keys of (#1262). */
+  | { kind: 'rotate'; shareId: ShareId }
+  /** Add again a co-owner who replaced their keys (#1262). */
+  | { kind: 'add-again'; ownerId: IdentityId }
   | { kind: 'stop'; shareId: ShareId; rootId: FolderId | null }
   | { kind: 'everywhere'; identityId: IdentityId };
 
@@ -76,7 +85,7 @@ export function MembersScreen({ route, navigation, tools }: Props) {
   const styles = useStyles();
   const { words, ctx, library } = tools;
   const w = words.sharing;
-  const { spaceId } = route.params;
+  const { spaceId, start } = route.params;
   const online = useLive(tools);
   const treeQuery = useQuery(treeOptions(tools, spaceId));
   useSignedOutOn(tools, treeQuery.error);
@@ -85,8 +94,6 @@ export function MembersScreen({ route, navigation, tools }: Props) {
   const standing = useOwnerStanding(tools, spaceId, tree.data);
   const owner = standing === 'owner';
   const keys = useSpaceKeys(tools, spaceId, owner);
-  // The owner check's own read, whose failure says why owner actions wait.
-  const ownerCheck = useSpaceKeys(tools, spaceId, tree.data?.space?.role === 'owner');
   const shares = useShares(tools, spaceId, owner);
   const groups = useGroups(tools, spaceId, owner);
   const owners = keys.data?.listed.map((o) => o.identity.id) ?? [];
@@ -133,6 +140,15 @@ export function MembersScreen({ route, navigation, tools }: Props) {
     setDone(message);
   };
   const here = { tools, spaceId, tree: tree.data, review, sheet, onBusy: hold };
+
+  // Opened for one task, as from the owner work card (#1262): started once
+  // the owner check lets owner actions go ahead.
+  useEffect(() => {
+    if (!start || !owner || !keys.data) return;
+    navigation.setParams({ start: undefined });
+    setDone(null);
+    setDoing(start);
+  }, [start, owner, keys.data, navigation]);
 
   // Each person's effective access in a share, through groups too, once the groups list has it.
   type Share = NonNullable<typeof shares.data>[number];
@@ -185,10 +201,41 @@ export function MembersScreen({ route, navigation, tools }: Props) {
           {...here}
           ownerId={doing.ownerId}
           owners={owners}
+          retry={doing.retry ?? false}
           onClose={finish}
           onLeft={leave}
         />
       );
+    }
+    if (doing?.kind === 'renew') {
+      return (
+        <RenewKeys
+          {...here}
+          previousOwner={doing.previousOwner}
+          ownerIds={new Set(owners)}
+          onClose={finish}
+        />
+      );
+    }
+    if (doing?.kind === 'rotate') {
+      return (
+        <RotateKeys {...here} shareId={doing.shareId} ownerIds={new Set(owners)} onClose={finish} />
+      );
+    }
+    if (doing?.kind === 'add-again') {
+      const listed = keys.data?.listed.find((o) => o.identity.id === doing.ownerId);
+      if (listed) {
+        const { ownerId } = doing;
+        return (
+          <AddAgain
+            {...here}
+            owner={listed}
+            spaceName={spaceName}
+            onRemove={() => act({ kind: 'remove', ownerId })}
+            onClose={finish}
+          />
+        );
+      }
     }
     if (doing?.kind === 'stop') {
       return (
@@ -225,6 +272,14 @@ export function MembersScreen({ route, navigation, tools }: Props) {
           </View>
         )}
         {done && <Status testID="members-done">{done}</Status>}
+        {owner && keys.data && (
+          <OwnerTasks
+            tools={tools}
+            keys={keys.data}
+            onRetryRemoval={(ownerId) => act({ kind: 'remove', ownerId, retry: true })}
+            onRenew={(previousOwner) => act({ kind: 'renew', previousOwner })}
+          />
+        )}
         {owner && keys.data && (
           <View style={styles.stack}>
             <Heading>{w.owners}</Heading>
@@ -366,11 +421,20 @@ export function MembersScreen({ route, navigation, tools }: Props) {
                     );
                   })}
                   {share.formerAgents.length > 0 && (
-                    <Line muted>
-                      {share.formerAgents.length === 1
-                        ? w.formerAgentOne
-                        : filled(w.formerAgentsMany, { count: String(share.formerAgents.length) })}
-                    </Line>
+                    <View style={styles.buttons}>
+                      <Text style={[styles.muted, { flex: 1 }]}>
+                        {share.formerAgents.length === 1
+                          ? w.formerAgentOne
+                          : filled(w.formerAgentsMany, {
+                              count: String(share.formerAgents.length),
+                            })}
+                      </Text>
+                      <SmallButton
+                        testID={`members-rotate-${share.shareId}`}
+                        label={words.ownerWork.rotateKeys}
+                        onPress={() => act({ kind: 'rotate', shareId: share.shareId })}
+                      />
+                    </View>
                   )}
                 </View>
               );
@@ -411,13 +475,30 @@ export function MembersScreen({ route, navigation, tools }: Props) {
           {/* Kept under the key-change warning, so what was being done survives it. */}
           <View style={[styles.stack, panel !== null && { display: 'none' }]}>
             <Line muted>{filled(w.membersAbout, { name: named(spaceName) })}</Line>
+            {/* The space's tree, which says who owns it: loading, or why it didn't, as when opened from Waiting for you. */}
+            {!tree.data && !tree.error && <Working label={w.loading} />}
+            {!tree.data && tree.error && (
+              <>
+                <Problem>{sharingMessage(w, tree.error, library.sharing)}</Problem>
+                <View style={styles.buttons}>
+                  <Button
+                    testID="members-again"
+                    label={words.ownerWork.tryAgain}
+                    busy={tree.isFetching}
+                    onPress={() => void tree.refetch()}
+                  />
+                </View>
+              </>
+            )}
             {standing === null && tree.data && <Line muted>{w.ownersOnly}</Line>}
-            {standing === 'unconfirmed' &&
-              (ownerCheck.error ? (
-                <Problem>{sharingMessage(w, ownerCheck.error, library.sharing)}</Problem>
-              ) : (
-                <Note>{w.confirmFirst}</Note>
-              ))}
+            {standing === 'unconfirmed' && (
+              <ConfirmFirst
+                tools={tools}
+                spaceId={spaceId}
+                tree={tree.data}
+                note={w.confirmFirst}
+              />
+            )}
             {owner && failed && <Problem>{sharingMessage(w, failed, library.sharing)}</Problem>}
             {!owner && standing !== null && standing !== 'unconfirmed' && online && (
               <Working label={w.loading} />
@@ -563,12 +644,15 @@ function RemoveOwner({
   owners,
   intro,
   cancelLabel,
+  retry = false,
   onClose,
   onLeft,
   ...here
 }: Here & {
   ownerId: IdentityId;
   owners: readonly string[];
+  /** An earlier try didn't go through: this finishes it, as the web's dialog titles it. */
+  retry?: boolean;
   intro?: string;
   cancelLabel?: string;
   onClose: (message: string | null) => void;
@@ -584,13 +668,16 @@ function RemoveOwner({
   const leaving = ownerId === ctx.identity.public.id;
   const who = person(ownerId);
   const { ticks, onTick, chosen } = useTicks(tools);
+  // However it ended, as a removal that stopped halfway: the owner work is
+  // worked out again, as the web's when its dialog closes.
+  useEffect(() => () => void ownerWorkChanged(queries), [queries]);
   return (
     <View style={styles.stack}>
+      {retry && <Heading>{words.ownerWork.finishRemovingTitle}</Heading>}
       {/* What the web's dialog says under its title, rotations or none. */}
       <Line muted>{leaving ? w.aboutLeave : w.aboutRemove}</Line>
       <RotationConfirm
         tools={tools}
-        spaceId={spaceId}
         title={
           leaving
             ? intro
@@ -669,7 +756,6 @@ function RemoveEverywhere({
       <Line muted>{w.removeEverywhereAbout}</Line>
       <RotationConfirm
         tools={tools}
-        spaceId={spaceId}
         title={w.whoKeeps}
         confirmLabel={w.removeEverywhere}
         none={filled(w.notInAnyShare, { name: named(name) })}

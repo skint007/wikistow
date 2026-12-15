@@ -71,6 +71,7 @@ import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { live, type PagesTools } from './PagesTab';
 import { LabelledField } from './settings-parts';
+import { ownerWorkChanged } from './PendingOwnerWork';
 
 type SharingWords = Words['sharing'];
 
@@ -117,13 +118,19 @@ export function useSignedOutOn(tools: PagesTools, error: unknown) {
 }
 
 /** The space's keys as this app sees them, for its owners: who they are, and who added this one. */
-export function useSpaceKeys(tools: PagesTools, spaceId: SpaceId, enabled: boolean) {
+export function useSpaceKeys(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  enabled: boolean,
+  /** Only look at what another part of the screen reads; `refetch` still reads it. */
+  { observeOnly = false }: { observeOnly?: boolean } = {},
+) {
   const online = useLive(tools);
   const { ctx, library } = tools;
   return useSharingQuery(tools, {
     queryKey: ['sharing', 'keys', spaceId],
     queryFn: () => library.sharing.spaceKeys(ctx, spaceId, { refresh: true }),
-    enabled: enabled && online,
+    enabled: enabled && online && !observeOnly,
   });
 }
 
@@ -204,18 +211,29 @@ export function usePeople(tools: PagesTools, ids: readonly string[]) {
  * web's `refreshAccess`, and what the phone keeps follows: a page whose
  * access went is let go of, one shared is kept.
  */
-export async function refreshAccess(queries: QueryClient, tools: PagesTools, spaceId: SpaceId) {
+export async function refreshAccess(
+  queries: QueryClient,
+  tools: PagesTools,
+  /** The space whose access changed, kept anew; null for a change of whom the phone trusts. */
+  spaceId: SpaceId | null,
+) {
   tools.ctx.revisions.clear();
-  tools.keepSpace(spaceId);
+  if (spaceId) tools.keepSpace(spaceId);
+  // A read of the tree's owner check under way began before the change: given
+  // up, so its answer doesn't count as fresh (`useOwnerActs`).
+  await queries.cancelQueries({ queryKey: ['adder-to-confirm'] });
   await Promise.all([
     // Not the server's list of people, which a change of access leaves as it
     // is, and which the web keeps its minute, as the server limits its reads.
     queries.invalidateQueries({
       predicate: ({ queryKey }) => queryKey[0] === 'sharing' && queryKey[1] !== 'server-people',
     }),
-    ...[['tree'], ['spaces'], ['shared'], ['page']].map((queryKey) =>
+    // The tree's own owner check (`useOwnerActs`), which confirming who added you changes.
+    ...[['tree'], ['spaces'], ['shared'], ['page'], ['adder-to-confirm']].map((queryKey) =>
       queries.invalidateQueries({ queryKey }),
     ),
+    // Worked out again once the spaces show again (`PendingOwnerWork`).
+    ownerWorkChanged(queries),
   ]);
 }
 
@@ -627,7 +645,8 @@ export const needsKeyReview = needsReview;
  */
 export function useKeyReview(
   tools: PagesTools,
-  spaceId: SpaceId,
+  /** Where it is asked, for `refreshAccess`; null where shares of several spaces show. */
+  spaceId: SpaceId | null,
   hold?: (on: boolean) => void,
   /** Brings the screen's top into view, where the warning shows. */
   toTop?: () => void,
@@ -680,7 +699,7 @@ function KeyChangePanel({
   toTop,
 }: {
   tools: PagesTools;
-  spaceId: SpaceId;
+  spaceId: SpaceId | null;
   person: Person;
   onClose: (outcome: KeyOutcome) => void;
   hold: ((on: boolean) => void) | undefined;
@@ -1033,7 +1052,6 @@ export type LabelledPlan = { label: string; plan: RotationPlan };
  */
 function RotationReview({
   tools,
-  spaceId,
   plans,
   ownerIds,
   busy,
@@ -1043,9 +1061,9 @@ function RotationReview({
   onTick,
 }: {
   tools: PagesTools;
-  spaceId: SpaceId;
   plans: readonly LabelledPlan[];
-  ownerIds: ReadonlySet<string>;
+  /** Who owns each plan's space, shown as owners: one confirmation may rotate shares of several. */
+  ownerIds: ReadonlySet<string> | ((spaceId: SpaceId) => ReadonlySet<string>);
   busy: boolean;
   onReviewKey: (person: Person) => void;
   plain: boolean;
@@ -1064,11 +1082,8 @@ function RotationReview({
     ]),
   );
   const [first] = plans;
-  // Publish rights don't change in a rotation; the share's list says who has them.
-  const shares = useShares(tools, spaceId, true);
-  const canPublish = (shareId: ShareId, id: string) =>
-    !!shares.data?.find((s) => s.shareId === shareId)?.members.find((m) => m.identityId === id)
-      ?.canPublish;
+  const ownersOf = (spaceId: SpaceId) =>
+    typeof ownerIds === 'function' ? ownerIds(spaceId) : ownerIds;
   const leftOut: Record<RotationPlan['leftOut'][number]['reason'], string> = {
     'left-out': w.leftOutLeftOut,
     'key-changed': w.leftOutKeyChanged,
@@ -1090,16 +1105,23 @@ function RotationReview({
             return (
               <PersonRow key={identity.id} words={words} person={kept}>
                 <Text style={styles.muted}>
-                  {ownerIds.has(identity.id)
-                    ? w.owner
-                    : role === 'reader'
-                      ? plan.demoted.includes(identity.id)
-                        ? w.becomesReader
-                        : w.reader
-                      : accessLabel(
-                          w,
-                          accessOf({ role, canPublish: canPublish(plan.shareId, identity.id) }),
-                        )}
+                  {ownersOf(plan.spaceId).has(identity.id) ? (
+                    w.owner
+                  ) : role === 'reader' ? (
+                    plan.demoted.includes(identity.id) ? (
+                      w.becomesReader
+                    ) : (
+                      w.reader
+                    )
+                  ) : (
+                    <KeptAccess
+                      tools={tools}
+                      spaceId={plan.spaceId}
+                      shareId={plan.shareId}
+                      identityId={identity.id}
+                      role={role}
+                    />
+                  )}
                 </Text>
               </PersonRow>
             );
@@ -1190,6 +1212,31 @@ function RotationReview({
 }
 
 /**
+ * The access someone keeps in a rotation: publish rights don't change in
+ * one, so the share's list says who has them, read in the plan's own space,
+ * as one confirmation may rotate shares of several (finishing, #1262).
+ */
+function KeptAccess({
+  tools,
+  spaceId,
+  shareId,
+  identityId,
+  role,
+}: {
+  tools: PagesTools;
+  spaceId: SpaceId;
+  shareId: ShareId;
+  identityId: string;
+  role: 'editor';
+}) {
+  const shares = useShares(tools, spaceId, true);
+  const canPublish = !!shares.data
+    ?.find((s) => s.shareId === shareId)
+    ?.members.find((m) => m.identityId === identityId)?.canPublish;
+  return <>{accessLabel(tools.words.sharing, accessOf({ role, canPublish }))}</>;
+}
+
+/**
  * Confirm a key rotation, or several (protocol section 7.5), as the web's
  * `RotationConfirm`: `make` works them out, the owner looks over who keeps
  * each share, and `apply` sends them. If someone else changed access
@@ -1200,7 +1247,6 @@ function RotationReview({
  */
 export function RotationConfirm<T>({
   tools,
-  spaceId,
   title,
   intro,
   confirmLabel,
@@ -1221,7 +1267,6 @@ export function RotationConfirm<T>({
   cancelLabel,
 }: {
   tools: PagesTools;
-  spaceId: SpaceId;
   title?: string;
   intro?: string;
   confirmLabel: string;
@@ -1231,7 +1276,7 @@ export function RotationConfirm<T>({
   plansOf: (made: T) => LabelledPlan[];
   summary?: (made: T) => ReactNode;
   apply: (made: T) => Promise<void>;
-  ownerIds: ReadonlySet<string>;
+  ownerIds: ReadonlySet<string> | ((spaceId: SpaceId) => ReadonlySet<string>);
   review: (person: Person) => Promise<KeyOutcome>;
   onCancel: () => void;
   onDone: () => Promise<void> | void;
@@ -1287,7 +1332,6 @@ export function RotationConfirm<T>({
       {plans.length > 0 && (
         <RotationReview
           tools={tools}
-          spaceId={spaceId}
           plans={plans}
           ownerIds={ownerIds}
           busy={busy}

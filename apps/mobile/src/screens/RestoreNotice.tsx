@@ -8,7 +8,7 @@ import { Button } from './parts';
 import type { PagesTools } from './PagesTab';
 
 /** When `iso` was, as the phone writes a day and time. */
-function dayTime(iso: string): string {
+export function dayTime(iso: string): string {
   try {
     return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
       new Date(iso),

@@ -4,7 +4,9 @@
 // app says it in its own words.
 import { AGENT_ID } from '@wikistow/contracts';
 import { ApiError, noAnswer } from './api/client.ts';
+import type { FollowedEntry } from './followed.ts';
 import type { Group } from './operations/groups.ts';
+import type { Finishing } from './operations/rotated-shares.ts';
 import type { RotationOffer, RotationPlan } from './rotation.ts';
 
 /** What sharing offers: a reader, an editor, or an editor who can also publish. */
@@ -195,3 +197,23 @@ export const tickedRole = (
   offer: RotationOffer,
   role: 'reader' | 'editor' | null | undefined,
 ) => (!role ? null : role === 'editor' && !raisable(plan, offer) ? 'reader' : role);
+
+/**
+ * The folders left to finish after replacing one's keys (section 4.6),
+ * counted from `planFinishing`, for a note: `null` while unknown.
+ */
+export const leftToFinish = (finishing: readonly Finishing[] | undefined) =>
+  finishing === undefined
+    ? null
+    : finishing.reduce((count, space) => count + space.rotations.length + space.failed.length, 0);
+
+/** One follow (section 8.4): whom, and the key it reached. */
+export const followKey = (entry: FollowedEntry) => `${entry.from.identity.id} ${entry.to.keyHash}`;
+
+/**
+ * The follows a person's record holds, seen or not, as one string, which
+ * owner work keeps to be worked out again once they change: an owner who
+ * replaced their keys is one to add again only once the app follows them.
+ */
+export const followsNow = (follows: readonly FollowedEntry[]) =>
+  follows.map(followKey).sort().join('\n');

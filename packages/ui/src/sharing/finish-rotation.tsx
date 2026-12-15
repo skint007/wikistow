@@ -5,6 +5,7 @@ import {
   type SpaceId,
 } from '@wikistow/client';
 import { queryOptions, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { leftToFinish } from '@wikistow/client/sharing-model';
 import { useEffect, useState } from 'react';
 import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
@@ -206,8 +207,5 @@ export function FinishRotationDialog({ open, onClose }: { open: boolean; onClose
   );
 }
 
-/** The folders left to finish, counted, for a note: `null` while unknown. */
-export const leftToFinish = (finishing: readonly rotatedShareOperations.Finishing[] | undefined) =>
-  finishing === undefined
-    ? null
-    : finishing.reduce((count, space) => count + space.rotations.length + space.failed.length, 0);
+/** The folders left to finish, counted, for a note: `null` while unknown (in the client). */
+export { leftToFinish };

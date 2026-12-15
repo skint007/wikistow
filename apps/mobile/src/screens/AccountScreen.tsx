@@ -22,7 +22,7 @@ import { askToDrop } from './ask-to-drop';
 import { rescueEdits, settleEdits } from '../unsaved';
 import { Button, Centered, Problem, Wordmark } from './parts';
 import { SignedInTabs } from './SignedInTabs';
-import { OwedDeclineNotice } from './ReplacedKeys';
+import { KeyNotices } from './FollowNotice';
 import { AccountSettings, Avatar } from './AccountSettings';
 import { AppearanceSettings } from './AppearanceSettings';
 import { SignInSettings, type SecurityTools } from './SignInSettings';
@@ -459,14 +459,13 @@ export function AccountScreen({
               }}
               following={{ fetch: open.fetch, confirmed: open.confirmed, recheck }}
               // A decline's warnings that a lock dropped, shown again inside
-              // the tabs, which refresh access as they are found.
+              // the tabs, which refresh access as they are found; then the
+              // notices of keys replaced (#1262).
               notice={
                 open.keys.rotation && (
-                  <OwedDeclineNotice
+                  <KeyNotices
                     words={words}
-                    ctx={open.ctx}
-                    client={open.keys.rotation.client}
-                    declined={open.keys.rotation.declined}
+                    rotation={open.keys.rotation}
                     confirmed={open.confirmed}
                     openInBrowser={vault.openInBrowser}
                     server={session.server}
