@@ -1717,11 +1717,17 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const editorOnPublication =
     opened?.kind === 'page' && opened.audience === 'published' && opened.viewer.role !== 'reader';
   const links = useQuery({
-    // Asked again with each load of the page, as a link made or ended elsewhere changes who may tick.
-    queryKey: ['publicLinks', pageSpace, query.dataUpdatedAt],
+    // Kept across loads offline, which can't ask, and asked again with each
+    // load online, as a link made or ended elsewhere changes who may tick.
+    queryKey: ['publicLinks', pageSpace],
     queryFn: () => library.publicLinks(tools.ctx, pageSpace),
     enabled: editorOnPublication && live(tools),
   });
+  const refetchLinks = links.refetch;
+  const linksWanted = editorOnPublication && live(tools);
+  useEffect(() => {
+    if (linksWanted) void refetchLinks();
+  }, [linksWanted, refetchLinks, query.dataUpdatedAt]);
   const publicLink = links.data ? links.data.some((link) => link.pageId === pageId) : null;
   // Tasks ticked while reading (#1251).
   const ticks = useReadingTicks({
