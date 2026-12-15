@@ -230,5 +230,25 @@
     "restoreTaken": "Ce serveur a été restauré à partir d’une sauvegarde du {{date}}. Les modifications faites après ont disparu.",
     "restoreOlder": "Ce serveur a été restauré le {{date}} à partir d’une sauvegarde plus ancienne. Les modifications faites après cette sauvegarde ont disparu.",
     "restoreOk": "OK"
+  },
+  "reader": {
+    "empty": "Vide",
+    "diagramAlt": "Diagramme",
+    "diagramDrawing": "Dessin du diagramme…",
+    "diagramFailed": "Ce diagramme n’a pas pu être dessiné.",
+    "diagramFailedWhy": "Ce diagramme n’a pas pu être dessiné. {{reason}}",
+    "diagramNotLoaded": "Mermaid ne s’est pas chargé.",
+    "diagramTooLong": "Le dessin du diagramme a pris trop de temps.",
+    "diagramFrameFailed": "Le diagramme n’a pas pu être dessiné.",
+    "diagramLocked": "Le coffre est verrouillé.",
+    "showSource": "Afficher la source",
+    "queryPage": "Page",
+    "queryBuilding": "Création de l’index de recherche pour ce tableau…",
+    "queryNoIndex": "Ce tableau ne peut pas être affiché : l’index de recherche n’a pas pu être créé.",
+    "queryNoFolders": "Ce tableau ne peut pas être affiché : les dossiers de l’espace n’ont pas pu être chargés.",
+    "queryNone": "Aucune page ne correspond.",
+    "queryTotal": "Pages listées : {{count}}",
+    "queryFirst": "{{shown}} pages affichées sur {{count}}.",
+    "referenceHint": "{{key}} · propriété"
   }
 }

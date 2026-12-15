@@ -8,6 +8,7 @@
     "build": "vp build"
   },
   "dependencies": {
+    "@tanstack/react-query": "5.104.1",
     "@tanstack/react-router": "1.170.41",
     "@wikistow/client": "workspace:*",
     "@wikistow/ui": "workspace:*",
@@ -19,6 +20,7 @@
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.1.1",
+    "mermaid": "12.2.0",
     "tailwindcss": "4.3.3"
   }
 }

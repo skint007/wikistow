@@ -230,5 +230,25 @@
     "restoreTaken": "Questo server è stato ripristinato da un backup del {{date}}. Le modifiche fatte dopo sono andate perse.",
     "restoreOlder": "Questo server è stato ripristinato il {{date}} da un backup più vecchio. Le modifiche fatte dopo quel backup sono andate perse.",
     "restoreOk": "OK"
+  },
+  "reader": {
+    "empty": "Vuoto",
+    "diagramAlt": "Diagramma",
+    "diagramDrawing": "Disegno del diagramma…",
+    "diagramFailed": "Non è stato possibile disegnare questo diagramma.",
+    "diagramFailedWhy": "Non è stato possibile disegnare questo diagramma. {{reason}}",
+    "diagramNotLoaded": "Mermaid non è stato caricato.",
+    "diagramTooLong": "Il disegno del diagramma ha richiesto troppo tempo.",
+    "diagramFrameFailed": "Non è stato possibile disegnare il diagramma.",
+    "diagramLocked": "La cassaforte è bloccata.",
+    "showSource": "Mostra sorgente",
+    "queryPage": "Pagina",
+    "queryBuilding": "Creazione dell’indice di ricerca per questa tabella…",
+    "queryNoIndex": "Questa tabella non può essere mostrata: non è stato possibile creare l’indice di ricerca.",
+    "queryNoFolders": "Questa tabella non può essere mostrata: non è stato possibile caricare le cartelle dello spazio.",
+    "queryNone": "Nessuna pagina corrisponde.",
+    "queryTotal": "Pagine elencate: {{count}}",
+    "queryFirst": "Mostrate {{shown}} pagine su {{count}}.",
+    "referenceHint": "{{key}} · proprietà"
   }
 }

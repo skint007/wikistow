@@ -18,8 +18,10 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
+  type ComponentRef,
   type ReactNode,
 } from 'react';
 import {
@@ -74,6 +76,9 @@ import {
   type Listed,
   type ReadPage,
 } from '../reader';
+import type { PhoneIndex } from './page-index';
+import type { Diagrams } from '../diagrams';
+import { READER_SCRIPT, usePartsIn, useReaderParts } from './reader-parts';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
 export type PagesTools = {
@@ -98,6 +103,10 @@ export type PagesTools = {
   onKept?: (listener: () => void) => () => void;
   /** A page was opened here: kept, where the phone keeps only the pages opened on it. */
   pageOpened?: (page: { spaceId: SpaceId; pageId: PageId }) => void;
+  /** The session's search index (`PhoneIndex`): Search's, and what a page's queries and references read. */
+  index: PhoneIndex;
+  /** The session's diagram frame (`Diagrams`), which the reader and the editor draw in. */
+  diagrams: Diagrams;
 };
 
 /** Online, and the session confirmed: what reads and writes the server go by. */
@@ -603,6 +612,8 @@ type Opened =
       asked: number;
       title: string;
       read: ReadPage;
+      /** What `read` was read from: the text, and the files as the reader takes them. */
+      source: { markdown: string; files: string };
       images: Map<string, string>;
       attachments: Listed[];
       /** The version's extensions, whose link table resolves its wikilinks. */
@@ -840,6 +851,31 @@ function withPicks(
 }
 const LINKS = 'wikistow.links';
 
+/**
+ * `markdown` read for the reader, or the read `before` took, the page as
+ * the screen shows it now, where that was read from the same text and
+ * files: its mark (`ReadPage.mark`) stays with it, so the document drawn
+ * from it is the same, and the page isn't drawn again, its place lost,
+ * when it loads again unchanged, as after another page's save. Kept no
+ * longer than the screen's own copy of the page.
+ */
+function readAgain(
+  before: Opened | undefined,
+  markdown: string,
+  attachments: Listed[],
+  library: PagesLibrary,
+): { read: ReadPage; source: { markdown: string; files: string } } {
+  const files = JSON.stringify(attachments);
+  if (
+    before?.kind === 'page' &&
+    before.source.markdown === markdown &&
+    before.source.files === files
+  ) {
+    return { read: before.read, source: before.source };
+  }
+  return { read: readPage(markdown, attachments, library.reader), source: { markdown, files } };
+}
+
 async function openPage(
   tools: PagesTools,
   spaceId: SpaceId,
@@ -847,6 +883,8 @@ async function openPage(
   /** The view asked for, as the web's `?view=`. */
   view: PageViewName | undefined,
   signal?: AbortSignal,
+  /** The page as the screen shows it now, whose read the same text keeps (`readAgain`). */
+  before?: Opened,
 ): Promise<Opened> {
   const { ctx, library } = tools;
   const online = live(tools);
@@ -941,7 +979,7 @@ async function openPage(
     name,
     mediaType,
   }));
-  const read = readPage(payload.markdown, attachments, library.reader);
+  const { read, source } = readAgain(before, payload.markdown, attachments, library);
   // A waiting change's own files wait in the queue with it, read from there.
   // Which it holds is told by their names, nothing read (`held`).
   const queued = new Set<string>();
@@ -973,6 +1011,7 @@ async function openPage(
     asked,
     title: payload.title,
     read,
+    source,
     images,
     attachments,
     // A waiting change's links mean the pages picked for them, as its editor shows them.
@@ -987,8 +1026,12 @@ async function openPage(
   };
 }
 
+/** A page with no link table. */
+const NO_TABLE: ReadonlyMap<string, string> = new Map();
+
 /**
- * A page, as the reader shows it (`reader.ts`), in a WebView with no script.
+ * A page, as the reader shows it (`reader.ts`), in a WebView with no script
+ * but the reader's own (`READER_SCRIPT`).
  * A link to another page opens it here; any other link opens in the
  * browser, and the WebView loads nothing else.
  */
@@ -999,7 +1042,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // Under its space, so the space's changes load it again (`useFollowing`).
   const query = useQuery({
     queryKey: ['page', spaceId, pageId, view ?? null],
-    queryFn: ({ signal }) => openPage(tools, spaceId, pageId, view, signal),
+    queryFn: ({ signal, client }) =>
+      openPage(
+        tools,
+        spaceId,
+        pageId,
+        view,
+        signal,
+        client.getQueryData<Opened>(['page', spaceId, pageId, view ?? null]),
+      ),
   });
   // A draft the server took away isn't drawn while the publication opens.
   useSyncExternalStore(onWithdrawn, withdrawnCount);
@@ -1071,6 +1122,18 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       }),
     [resolved, moves.data],
   );
+  // What values' page links resolve against: the space's pages, then the page's own table.
+  const pages = useMemo(
+    () => (tree.data ? library.reader.linkablePages(tree.data) : null),
+    [tree.data, library],
+  );
+  const table = useMemo(
+    () =>
+      opened?.kind === 'page'
+        ? library.reader.linkTableOf({ extensions: opened.extensions as never })
+        : NO_TABLE,
+    [opened, library],
+  );
   const shownTitle = opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : title;
   // As the tree lists it now; the row's, until it has.
   const listed = tree.data?.pages.find((page) => page.id === pageId);
@@ -1089,10 +1152,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               linked,
               images: opened.images,
               attachments: opened.attachments,
+              pages,
+              table,
               words: {
                 imageNotLoaded: words.pages.imageNotLoaded,
                 properties: words.pages.properties,
                 attachments: words.pages.attachments,
+                untitled: words.pages.untitled,
+                parts: words.reader,
                 alerts: {
                   note: words.pages.alertNote,
                   tip: words.pages.alertTip,
@@ -1105,8 +1172,18 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             library.reader,
           )
         : null,
-    [opened, server, shownTitle, shownEmoji, linked, words, library],
+    [opened, server, shownTitle, shownEmoji, linked, pages, table, words, library],
   );
+  // Its diagrams, query tables and references to other pages, put in once worked out.
+  const parts = useReaderParts(tools, {
+    document,
+    read: opened?.kind === 'page' ? opened.read : null,
+    spaceId: pageSpace,
+    pageId,
+    pages,
+    table,
+    tree: tree.data ?? (tree.isError ? undefined : null),
+  });
   // Moved meanwhile, or in another space than the link named: the page
   // where it is takes this one's place.
   useEffect(() => {
@@ -1165,6 +1242,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
 
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
+  const body = useRef<ComponentRef<typeof WebView>>(null);
+  const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn);
   /** Where a tap in the page goes: only the page itself loads in the WebView. */
   const follow = (
     request: Parameters<NonNullable<WebViewProps['onShouldStartLoadWithRequest']>>[0],
@@ -1217,13 +1296,18 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                 {page.kind === 'page' && document !== null ? (
                   <WebView
                     key={drawn}
+                    ref={body}
                     testID="page-body"
                     style={styles.reader}
                     source={{ html: document.html }}
                     // Every address goes through `follow`: the WebView opens one
                     // outside this list itself, before asking.
                     originWhitelist={['*']}
-                    javaScriptEnabled={false}
+                    // Only for the reader's own script, which the app gives it: the
+                    // page's policy lets nothing in it run.
+                    javaScriptEnabled
+                    injectedJavaScript={READER_SCRIPT}
+                    onMessage={onMessage}
                     onShouldStartLoadWithRequest={follow}
                     // Android lets a link load itself when the app is slow to say
                     // where it goes (250 ms): it fails, for want of a scheme the

@@ -230,5 +230,25 @@
     "restoreTaken": "Este servidor foi restaurado de um backup feito em {{date}}. As alterações feitas depois disso foram perdidas.",
     "restoreOlder": "Este servidor foi restaurado em {{date}} a partir de um backup mais antigo. As alterações feitas depois desse backup foram perdidas.",
     "restoreOk": "OK"
+  },
+  "reader": {
+    "empty": "Vazio",
+    "diagramAlt": "Diagrama",
+    "diagramDrawing": "Desenhando o diagrama…",
+    "diagramFailed": "Não foi possível desenhar este diagrama.",
+    "diagramFailedWhy": "Não foi possível desenhar este diagrama. {{reason}}",
+    "diagramNotLoaded": "O Mermaid não carregou.",
+    "diagramTooLong": "O diagrama demorou demais para ser desenhado.",
+    "diagramFrameFailed": "Não foi possível desenhar o diagrama.",
+    "diagramLocked": "O cofre está bloqueado.",
+    "showSource": "Mostrar código-fonte",
+    "queryPage": "Página",
+    "queryBuilding": "Criando o índice de pesquisa para esta tabela…",
+    "queryNoIndex": "Esta tabela não pode ser mostrada: não foi possível criar o índice de pesquisa.",
+    "queryNoFolders": "Esta tabela não pode ser mostrada: não foi possível carregar as pastas do espaço.",
+    "queryNone": "Nenhuma página corresponde.",
+    "queryTotal": "Páginas listadas: {{count}}",
+    "queryFirst": "Mostrando {{shown}} de {{count}} páginas.",
+    "referenceHint": "{{key}} · propriedade"
   }
 }

@@ -1,12 +1,19 @@
 // A page as the phone reads it: its Markdown rendered by the reader's own
 // rules (`@wikistow/client/reader`), the pipeline the server's public pages
 // use (`packages/server/src/public-links/render.ts`), as a document for a
-// WebView with no script. Links to other pages, images and attachments are
-// worked out here; the screen supplies what it found of each. Kept apart
-// from the screen, so it runs in Node's tests.
+// WebView whose policy runs none of its script. Links to other pages,
+// images and attachments are worked out here; the screen supplies what it
+// found of each. What needs more (diagrams, query tables, other pages'
+// values) stands in its place as a part, filled in by the reader's own
+// script once the screen has it (`Part`). Kept apart from the screen, so
+// it runs in Node's tests.
+
+import type { OtherPage, PropertyData, Wikilink } from '@wikistow/client';
+import type { QueryLibrary, QueryShown } from './page-query';
+import { valueHtml, type ValueScope } from './reader-values';
 
 /** The reader's calls this needs, from the client library and `hast-util-to-html`. */
-export interface ReaderLibrary {
+export interface ReaderLibrary extends QueryLibrary {
   splitFrontmatter: typeof import('@wikistow/client').splitFrontmatter;
   propertyData: typeof import('@wikistow/client').propertyData;
   readBody: typeof import('@wikistow/client/reader').readBody;
@@ -24,6 +31,22 @@ export interface ReaderLibrary {
   linkKey: typeof import('@wikistow/client').linkKey;
   withHeading: typeof import('@wikistow/client/markdown').withHeading;
   toHtml: typeof import('hast-util-to-html').toHtml;
+  /** What a page's references (`` `=key` ``) name, and the values they show. */
+  parsePropertyReference: typeof import('@wikistow/client').parsePropertyReference;
+  findProperty: typeof import('@wikistow/client').findProperty;
+  parseWikilink: typeof import('@wikistow/client').parseWikilink;
+  propertyText: typeof import('@wikistow/client').propertyText;
+  formatPropertyDate: typeof import('@wikistow/client').formatPropertyDate;
+  queryDateText: typeof import('@wikistow/client').queryDateText;
+  propertyLabel: typeof import('@wikistow/client').propertyLabel;
+  /** The code blocks the reader draws, by their language: a query table, a diagram. */
+  QUERY_LANGUAGE: typeof import('@wikistow/client').QUERY_LANGUAGE;
+  DIAGRAM_LANGUAGE: typeof import('@wikistow/client').DIAGRAM_LANGUAGE;
+  /** The mark a placeholder span carries, which sanitizing keeps (`data-syntax`). */
+  SYNTAX: typeof import('@wikistow/client/reader').SYNTAX;
+  /** Other pages' values, as the index holds them (`otherPages`), and whether a body names any. */
+  otherPages: typeof import('@wikistow/client').otherPages;
+  mayReferOtherPages: typeof import('@wikistow/client').mayReferOtherPages;
 }
 
 // The tree's types, as the library's own calls take them.
@@ -71,6 +94,14 @@ export type ReadPage = {
   tree: HastRoot;
   /** The properties its frontmatter holds, as text, in order. */
   properties: { key: string; value: string }[];
+  /** The same, as values, which its references show (`` `=key` ``). */
+  data: PropertyData[];
+  /**
+   * Its references to values (`` `=key` ``, `` `=[[Page]].key` ``): the body
+   * holds the n-th as a span marked `<mark>-r<n>`, which sanitizing keeps
+   * and nothing written in the page can make.
+   */
+  references: { source: string; name: string; page?: Wikilink | undefined }[];
   /**
    * The attachments it shows as images the phone can draw, by ID, with how
    * many times each is shown: each use is a copy in the document. Only
@@ -118,9 +149,8 @@ export function readPage(
   lib: ReaderLibrary,
 ): ReadPage {
   const { frontmatter, body } = lib.splitFrontmatter(markdown);
-  const properties = lib
-    .propertyData(frontmatter)
-    .map(({ key, value }) => ({ key, value: valueText(value) }));
+  const data = lib.propertyData(frontmatter);
+  const properties = data.map(({ key, value }) => ({ key, value: valueText(value) }));
   const mark = newMark();
   const wikilinks: ReadPage['wikilinks'] = [];
   const wikilink = (link: WikilinkNode): ElementContent | undefined => {
@@ -131,7 +161,29 @@ export function readPage(
     wikilinks.push({ link, hash });
     return element('a', { href: `#${mark}-${wikilinks.length - 1}` }, [text(link.value)]);
   };
-  const tree = lib.bodyHtml(lib.renderMath(lib.highlightCode(lib.readBody(body))), wikilink);
+  const read = lib.readBody(body);
+  // Inline code that is a reference, marked for `pageDocument` to draw as
+  // its value, as the web's reader draws `PropertyReferenceView`. Without
+  // recursion: a page can nest deeper than the stack.
+  const references: ReadPage['references'] = [];
+  const marking: unknown[] = [read];
+  for (let node = marking.pop(); node; node = marking.pop()) {
+    const each = node as { type?: string; value?: string; data?: object; children?: unknown[] };
+    if (each.type === 'inlineCode' && typeof each.value === 'string') {
+      const reference = lib.parsePropertyReference(each.value);
+      if (reference) {
+        references.push({ source: each.value, name: reference.name, page: reference.page });
+        each.data = {
+          ...each.data,
+          hName: 'span',
+          hProperties: { [lib.SYNTAX]: `${mark}-r${references.length - 1}` },
+          hChildren: [text(each.value)],
+        };
+      }
+    }
+    if (each.children) marking.push(...[...each.children].reverse());
+  }
+  const tree = lib.bodyHtml(lib.renderMath(lib.highlightCode(read)), wikilink);
   const listed = new Map(attachments.map((a) => [a.id, a]));
   // In the document's order, so a budget fetches the first ones: without
   // recursion, children pushed last to first.
@@ -147,7 +199,7 @@ export function readPage(
     }
     if (each.children) stack.push(...[...each.children].reverse());
   }
-  return { tree, properties, images, wikilinks, mark };
+  return { tree, properties, data, references, images, wikilinks, mark };
 }
 
 /**
@@ -242,6 +294,13 @@ export type DocumentInput = {
   /** Each image fetched, by attachment ID, as a `data:` address. */
   images: ReadonlyMap<string, string>;
   attachments: readonly Listed[];
+  /**
+   * The space's pages, as the tree lists them (`linkablePages`), which a
+   * page link in a value opens; null until the tree is in, when each is text.
+   */
+  pages: Parameters<ReaderLibrary['resolveLinked']>[1]['pages'] | null;
+  /** The page's link table (`linkTableOf`), which its own values' page links read first. */
+  table: ReadonlyMap<string, string>;
   /** The words it says, in the language shown. */
   words: {
     imageNotLoaded: string;
@@ -249,11 +308,78 @@ export type DocumentInput = {
     attachments: string;
     /** Each callout's label, as the web's reader says it. */
     alerts: Record<'note' | 'tip' | 'important' | 'warning' | 'caution', string>;
+    untitled: string;
+    parts: PartWords;
   };
 };
 
-/** The document, and the addresses its `wikistow-out:` links stand for. */
-export type PageDocument = { html: string; outside: string[] };
+/** The words the parts the page fills in say (`Part`), as the web's reader says them. */
+export type PartWords = {
+  /** A property with no value. */
+  empty: string;
+  /** What a reference to this page's value says it is: `{{key}}`, a property. */
+  referenceHint: string;
+  diagramAlt: string;
+  diagramDrawing: string;
+  /** Why a diagram didn't draw: `{{reason}}`. */
+  diagramFailedWhy: string;
+  diagramFailed: string;
+  showSource: string;
+  queryPage: string;
+  queryBuilding: string;
+  queryNoIndex: string;
+  queryNoFolders: string;
+  queryNone: string;
+  /** `{{count}}` pages listed. */
+  queryTotal: string;
+  /** The first `{{shown}}` of `{{count}}`. */
+  queryFirst: string;
+};
+
+/**
+ * A part of the document the page fills in once the app has worked it out
+ * (`PageDocument.partHtml`): a diagram, drawn in the diagram frame; a query
+ * table, from the search index; a reference to another page's value, from
+ * the index too. Each stands in its element, `id`, until then, saying what
+ * the web's reader says meanwhile.
+ */
+export type Part =
+  | { id: string; kind: 'diagram'; source: string; pre: Element }
+  | { id: string; kind: 'query'; source: string; pre: Element }
+  | {
+      id: string;
+      kind: 'reference';
+      source: string;
+      name: string;
+      page: Wikilink;
+      /** In a link's text, where a page link value is its text, as the link can't hold another. */
+      inLink: boolean;
+    };
+
+/** What a diagram is: still drawing, drawn as SVG, or why it couldn't be. */
+export type DiagramState =
+  | { kind: 'drawing' }
+  | { kind: 'drawn'; svg: string }
+  | { kind: 'failed'; why: string | null };
+
+/** What each kind of part shows, as the app has worked it out. */
+export type PartState =
+  | { kind: 'diagram'; state: DiagramState }
+  | { kind: 'query'; shown: QueryShown }
+  /** The page the reference names; undefined while the index is built. */
+  | { kind: 'reference'; other: OtherPage | undefined };
+
+/**
+ * The document, and the addresses its `wikistow-out:` links stand for; the
+ * parts it fills in, and each part's HTML as it is now, whose links go out
+ * as the document's do, its `outside` growing with them.
+ */
+export type PageDocument = {
+  html: string;
+  outside: string[];
+  parts: Part[];
+  partHtml: (part: Part, state: PartState) => string;
+};
 
 const escape = (value: string) =>
   value.replace(
@@ -278,11 +404,84 @@ export function pageDocument(
 ): PageDocument {
   const listed = new Map(input.attachments.map((a) => [a.id, a]));
   const outside: string[] = [];
+  // Each address once: a part drawn again links the same addresses.
   const out = (href: string) => {
-    outside.push(href);
-    return `${OUT_SCHEME}${outside.length - 1}`;
+    let at = outside.indexOf(href);
+    if (at === -1) at = outside.push(href) - 1;
+    return `${OUT_SCHEME}${at}`;
   };
   const named = new Set<string>();
+  const { words } = input;
+  const parts: Part[] = [];
+  const partId = () => `${read.mark}-part-${parts.length}`;
+
+  // Where a value's links go: a page link resolved as a body's is, by the
+  // table given (the page's own, or the row's), then by title among the
+  // space's pages; a web address out, as the body's are.
+  const valueScope = (selfId: string, table: ReadonlyMap<string, string>): ValueScope => ({
+    wikilink: (value) => {
+      const link = lib.parseWikilink(value);
+      if (!link) return { text: value };
+      if (link.unsupported || link.embed || !input.pages) return { text: link.value };
+      const [found] = lib.resolveLinked([link], { pages: input.pages, selfId, table });
+      const pageId = found?.status === 'resolved' ? found.targets[0] : undefined;
+      if (!pageId) return { text: link.value };
+      const title = input.pages.find((page) => page.id === pageId)?.title ?? link.target;
+      const hash = link.heading ? `#${lib.headingId(link.heading)}` : '';
+      return {
+        href: pageHref(input.spaceId, pageId, hash),
+        // A link to a heading of this page shows just the heading.
+        text: link.shown ?? lib.withHeading(link.target && title, link.heading),
+      };
+    },
+    out: (href) => {
+      let url: URL;
+      try {
+        url = new URL(href);
+      } catch {
+        return null;
+      }
+      return ['https:', 'http:', 'mailto:'].includes(url.protocol) ? out(url.href) : null;
+    },
+    words: { empty: words.parts.empty },
+  });
+
+  /**
+   * A reference's value, as the web's `PropertyReferenceView` shows it:
+   * the value, dotted underneath; a page link as a chip, or as its text in
+   * a link's text; an empty one as a dash. One that shows no value shows as
+   * written, the same whether the name is unknown or the page is missing,
+   * unpublished or not this person's, so it never says which.
+   */
+  const referenceShown = (
+    source: string,
+    property: Readonly<PropertyData> | undefined,
+    scope: ValueScope,
+    inLink: boolean,
+    /** The other page it is of, by its title; none for this page's own. */
+    of?: string,
+  ): ElementContent => {
+    if (!property) return element('code', { className: ['reference-none'] }, [text(source)]);
+    const said = lib.propertyText(property);
+    const chip = property.type === 'wikilink' && !inLink;
+    // Which property it is, and of which page, as the web's hint says (`referenceHint`).
+    const hint =
+      of === undefined
+        ? filledIn(words.parts.referenceHint, { key: property.key })
+        : `${property.key} · ${of}`;
+    return element(
+      'span',
+      { className: ['reference'], 'aria-description': hint },
+      chip
+        ? (valueHtml(property, scope, lib) as ElementContent[])
+        : said === ''
+          ? [element('span', { className: ['empty'] }, [text('–')])]
+          : [text(said)],
+    );
+  };
+  const ownScope = valueScope(input.pageId, input.table);
+  // Another page's value: that page's link resolves by title, as its table isn't this one's.
+  const otherScope = valueScope(input.pageId, new Map());
 
   const image = (node: Element): ElementContent => {
     const alt = typeof node.properties['alt'] === 'string' ? node.properties['alt'] : '';
@@ -376,6 +575,44 @@ export function pageDocument(
       if (node.type !== 'element') return node;
       if (node.tagName === 'a') return link(node, inLink);
       if (node.tagName === 'img') return image(node);
+      const marked = node.properties[lib.SYNTAX];
+      if (
+        node.tagName === 'span' &&
+        typeof marked === 'string' &&
+        marked.startsWith(`${read.mark}-r`)
+      ) {
+        const reference = read.references[Number(marked.slice(read.mark.length + 2))];
+        if (reference) {
+          const { source, name, page } = reference;
+          if (!page) {
+            return referenceShown(source, lib.findProperty(read.data, name), ownScope, inLink);
+          }
+          // Another page's, from the index: as readers see it while it's looked up.
+          const id = partId();
+          parts.push({ id, kind: 'reference', source, name, page, inLink });
+          return element('span', { id, className: ['part'] }, [
+            element('code', { className: ['reference-none'] }, [text(source)]),
+          ]);
+        }
+      }
+      const language = node.tagName === 'pre' ? codeLanguage(node) : null;
+      if (language === lib.QUERY_LANGUAGE || language === lib.DIAGRAM_LANGUAGE) {
+        const id = partId();
+        const source = textOf(node);
+        const pre: Element = { ...node, children: walk(node.children, inLink) };
+        const kind = language === lib.QUERY_LANGUAGE ? 'query' : 'diagram';
+        const part: Part = { id, kind, source, pre };
+        parts.push(part);
+        // As the web's reader shows each while the app works it out.
+        return element('div', { id, className: ['part'] }, [
+          kind === 'query'
+            ? element('p', { className: ['status'] }, [text(words.parts.queryBuilding)])
+            : element('div', { className: ['code-block'] }, [
+                element('div', { className: ['code-language'] }, [text('mermaid')]),
+                element('p', { className: ['status'] }, [text(words.parts.diagramDrawing)]),
+              ]),
+        ]);
+      }
       const children = walk(node.children, inLink);
       const alert = alertType(node);
       if (alert) {
@@ -407,11 +644,166 @@ export function pageDocument(
           .map((a) => `<li class="file">${escape(a.name)}</li>`)
           .join('')}</ul></section>`;
   const heading = `<h1 class="title">${input.emoji ? `<span class="emoji">${escape(input.emoji)}</span> ` : ''}${escape(input.title)}</h1>`;
+  /** A part as it is now: its HTML, for the page to put in its element. */
+  const partHtml = (part: Part, state: PartState): string => {
+    let shown: ElementContent[];
+    if (part.kind === 'reference' && state.kind === 'reference') {
+      const { other } = state;
+      if (other === undefined) {
+        shown = [element('code', { className: ['reference-none'] }, [text(part.source)])];
+      } else {
+        const property =
+          other.kind === 'page' ? lib.findProperty(other.properties, part.name) : undefined;
+        const of = other.kind === 'page' ? other.title : undefined;
+        shown = [referenceShown(part.source, property, otherScope, part.inLink, of)];
+      }
+    } else if (part.kind === 'diagram' && state.kind === 'diagram') {
+      shown = [diagramShown(part, state.state)];
+    } else if (part.kind === 'query' && state.kind === 'query') {
+      shown = queryShownHtml(part, state.shown);
+    } else {
+      throw new Error(`A ${state.kind} for a ${part.kind}`);
+    }
+    return lib.toHtml({ type: 'root', children: shown });
+  };
+
+  /** A diagram, as the web's `DiagramBlock` shows it: drawn, with its source a tap away; or its source, and why not. */
+  const diagramShown = (part: Part & { kind: 'diagram' }, state: DiagramState): Element => {
+    const label = element('div', { className: ['code-language'] }, [text('mermaid')]);
+    const { pre } = part;
+    if (state.kind === 'drawing') {
+      return element('div', { className: ['code-block'] }, [
+        label,
+        element('p', { className: ['status'] }, [text(words.parts.diagramDrawing)]),
+      ]);
+    }
+    if (state.kind === 'failed') {
+      return element('div', { className: ['code-block'] }, [
+        label,
+        pre,
+        element('p', { className: ['note'] }, [
+          text(
+            state.why
+              ? filledIn(words.parts.diagramFailedWhy, { reason: state.why })
+              : words.parts.diagramFailed,
+          ),
+        ]),
+      ]);
+    }
+    return element('div', { className: ['code-block'] }, [
+      label,
+      element('div', { className: ['diagram'] }, [
+        // As an image, where nothing in it runs.
+        element(
+          'img',
+          {
+            src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(state.svg)}`,
+            alt: words.parts.diagramAlt,
+          },
+          [],
+        ),
+      ]),
+      element('details', {}, [element('summary', {}, [text(words.parts.showSource)]), pre]),
+    ]);
+  };
+
+  /** A query block, as the web's `QueryTable` shows it. */
+  const queryShownHtml = (part: Part & { kind: 'query' }, shown: QueryShown): ElementContent[] => {
+    const status = (said: string) => [element('p', { className: ['status'] }, [text(said)])];
+    switch (shown.kind) {
+      case 'failed':
+        return [part.pre, element('p', { className: ['note'] }, [text(shown.error)])];
+      case 'building':
+        return status(words.parts.queryBuilding);
+      case 'noIndex':
+        return status(words.parts.queryNoIndex);
+      case 'noFolders':
+        return status(words.parts.queryNoFolders);
+      case 'table':
+    }
+    const { columns, rows, total } = shown;
+    const head = element('tr', {}, [
+      element('th', {}, [text(words.parts.queryPage)]),
+      ...columns.map((column) => element('th', {}, [text(lib.propertyLabel(column))])),
+    ]);
+    const body = rows.map((row) => {
+      // Each value's links are its own page's, as the index keeps them.
+      const table = new Map(
+        row.links.flatMap(({ key, pageId }) => (pageId === null ? [] : [[key, pageId] as const])),
+      );
+      const scope = valueScope(row.pageId, table);
+      return element('tr', {}, [
+        element('td', {}, [
+          element('a', { href: pageHref(input.spaceId, row.pageId), className: ['page'] }, [
+            text(row.title.trim() ? row.title : words.untitled),
+          ]),
+        ]),
+        ...row.values.map((value) =>
+          element(
+            'td',
+            {},
+            value ? (valueHtml(value, scope, lib, { queryDates: true }) as ElementContent[]) : [],
+          ),
+        ),
+      ]);
+    });
+    const caption =
+      total === 0
+        ? words.parts.queryNone
+        : rows.length < total
+          ? filledIn(words.parts.queryFirst, { shown: String(rows.length), count: String(total) })
+          : filledIn(words.parts.queryTotal, { count: String(total) });
+    return [
+      element('figure', { className: ['query-table'] }, [
+        element('div', { className: ['table-scroll'] }, [
+          element('table', {}, [element('thead', {}, [head]), element('tbody', {}, body)]),
+        ]),
+        element('figcaption', {}, [text(caption)]),
+      ]),
+    ];
+  };
+
   return {
+    parts,
+    partHtml,
     html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; frame-src 'none'"><style>${STYLE}</style></head><body>${heading}${properties}<article>${html}</article>${files}</body></html>`,
     outside,
   };
 }
+
+/** A code block's language, by its code's class (`language-…`), or null for none. */
+function codeLanguage(pre: Element): string | null {
+  const code = pre.children.find(
+    (child): child is Element => child.type === 'element' && child.tagName === 'code',
+  );
+  const names = code?.properties['className'];
+  const found = Array.isArray(names)
+    ? names.map(String).find((name) => name.startsWith('language-'))
+    : undefined;
+  return found ? found.slice('language-'.length) : null;
+}
+
+/**
+ * A code block's text, as written: its code's, its highlighting aside, less
+ * the line break the reader ends it with, as the web reads it (`textOf`).
+ * Without recursion.
+ */
+function textOf(pre: Element): string {
+  const code = pre.children.find(
+    (child): child is Element => child.type === 'element' && child.tagName === 'code',
+  );
+  let said = '';
+  const stack: ElementContent[] = [...(code ?? pre).children].reverse();
+  for (let each = stack.pop(); each; each = stack.pop()) {
+    if (each.type === 'text') said += each.value;
+    else if (each.type === 'element') stack.push(...[...each.children].reverse());
+  }
+  return said.replace(/\n$/, '');
+}
+
+/** `said` with each `{{name}}` filled in, as the app's words are (`filled`). */
+const filledIn = (said: string, values: Record<string, string>) =>
+  said.replace(/\{\{\s*(\w+)\s*\}\}/g, (whole, name: string) => values[name] ?? whole);
 
 /** The callout a `div` is (`remarkAlerts`), by its class, or null, as the public pages read it. */
 function alertType(node: Element): 'note' | 'tip' | 'important' | 'warning' | 'caution' | null {
@@ -472,6 +864,24 @@ dl.properties { display: grid; grid-template-columns: max-content 1fr; gap: 4px 
 dl.properties dt { color: #71695f; font-weight: 600; } dl.properties dd { margin: 0; }
 section.attachments { border-top: 1px solid #d9d1c4; margin-top: 2em; }
 math { font-size: 1.05em; }
+.text { white-space: pre-wrap; }
+.reference { text-decoration: underline dotted #c8461a; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+code.reference-none, .empty, .status, .note { color: #71695f; }
+.status, .note { font-size: 14px; }
+.pills { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
+.pill { display: inline-block; border-radius: 999px; background: #dde9ff; padding: 1px 8px; font-size: 13px; font-weight: 600; color: #2d2a26; text-decoration: none; }
+.chip { border-radius: 6px; background: #fbe3d6; padding: 1px 6px; font-weight: 700; color: #a8390b; text-decoration: none; }
+.chip.unresolved { background: none; padding: 0; font-weight: inherit; color: #71695f; }
+.code-block { background: #ece6dc; border-radius: 8px; margin: 0 0 1em; }
+.code-block .code-language { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #71695f; padding: 8px 12px 0; }
+.code-block pre { margin: 0; }
+.code-block .status, .code-block .note { margin: 0; padding: 4px 12px 12px; }
+.diagram { overflow-x: auto; padding: 4px 12px 12px; }
+.diagram img { border-radius: 0; }
+details summary { padding: 0 12px 10px; color: #c8461a; font-size: 14px; }
+figure.query-table { margin: 0 0 1em; }
+figure.query-table .table-scroll { margin: 0; }
+figure.query-table figcaption { color: #71695f; font-size: 13px; margin-top: 4px; }
 .hljs-keyword, .hljs-built_in { color: #9a3412; } .hljs-string { color: #3f6212; }
 .hljs-comment { color: #71695f; font-style: italic; } .hljs-number, .hljs-literal { color: #1d4ed8; }
 `;

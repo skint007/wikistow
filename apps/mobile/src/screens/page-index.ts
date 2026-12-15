@@ -1,0 +1,309 @@
+// The phone's search index, one for the signed-in session: what Search
+// finds, and what a page's query tables and references to other pages read,
+// as the web's `usePageIndex` serves every caller from one index. Moved
+// here from the Search tab, which built it alone.
+import { useFocusEffect } from '@react-navigation/native';
+import type { QueryClient } from '@tanstack/react-query';
+import type { searchOperations } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
+import type { PageId, SpaceId } from '@wikistow/contracts';
+import { useCallback, useSyncExternalStore } from 'react';
+import { accessOfPage, tick } from '../access';
+import { noWord } from '../connection';
+import { onWithdrawn, takenAway } from '../withdrawals';
+// Types only: PagesTab reads this module, and a cycle shows a warning over the tabs.
+import type { PagesTools } from './PagesTab';
+
+/** How long after the first of a run of changes the index is built again, while it's wanted. */
+const REBUILD_MS = 1_000;
+
+type PageIndex = searchOperations.PageIndex;
+
+/** What the index is: being built, built, or failed with why. */
+export type Indexing =
+  | { state: 'building' }
+  | {
+      state: 'ready';
+      index: PageIndex;
+      builtAt: number;
+      /** When its build began, by the clock, and the spaces kept then: what's kept after holds against it. */
+      startedAt: number;
+      keptThen: ReadonlySet<string>;
+    }
+  | { state: 'failed'; why: string };
+
+/** The index as shown, and how many keeper passes there have been: a new object at each change. */
+export type IndexShown = { indexing: Indexing | null; keptRuns: number };
+
+/** A page as the index holds it, as far as what's allowed reads it. */
+export type Indexed = {
+  spaceId: SpaceId;
+  pageId: PageId;
+  revisionId: string;
+  draft: boolean;
+  unpublished: boolean;
+};
+
+/**
+ * The session's index. Built when something first wants it (`want`), and
+ * again after what it holds changed: the pages kept (the keeper's runs), a
+ * space's tree loaded again, the changes waiting on this phone, what the
+ * server took away, or the connection. While something wants it, a moment
+ * after the first of a run of changes; otherwise when next wanted. A
+ * running build finishes, and one more follows if anything changed
+ * meanwhile, so a run of changes never keeps it from being built.
+ */
+export class PhoneIndex {
+  #shown: IndexShown = { indexing: null, keptRuns: 0 };
+  readonly #listeners = new Set<() => void>();
+  // Whether the pages changed since the index was built: built again when wanted.
+  #stale = true;
+  #building: AbortController | null = null;
+  // The index last built, whose pages the next build takes again (`keptPages`).
+  #last: PageIndex | null = null;
+  #running = false;
+  #again = false;
+  #wanted = 0;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  /**
+   * Every space kept in this session, as each pass and build saw: one gone
+   * since finds nothing, from whatever index is shown.
+   */
+  readonly #seen = new Set<string>();
+  #stops: (() => void)[] | null = null;
+  #ended = false;
+
+  readonly #tools: () => PagesTools;
+  readonly #queries: QueryClient;
+
+  constructor(tools: () => PagesTools, queries: QueryClient) {
+    this.#tools = tools;
+    this.#queries = queries;
+  }
+
+  /** What changes it, followed from when it is first wanted. */
+  #follow() {
+    if (this.#stops) return;
+    const now = this.#tools();
+    this.#stops = [
+      this.#queries.getQueryCache().subscribe((event) => {
+        const [kind] = event.query.queryKey as unknown[];
+        if (event.type === 'updated' && event.action.type === 'success' && kind === 'tree') {
+          this.#changed();
+        }
+      }),
+      now.onKept?.(() => {
+        // Spaces kept since the build began, which a later removal holds against.
+        for (const id of this.#tools().ctx.keptContent?.spaceIds() ?? []) this.#seen.add(id);
+        this.#set({ ...this.#shown, keptRuns: this.#shown.keptRuns + 1 });
+        this.#changed();
+      }) ?? (() => {}),
+      now.ctx.keptContent?.queue.subscribe(() => this.#changed()) ?? (() => {}),
+      onWithdrawn(() => this.#changed()),
+      // Online again, or not: built from the server, or from what's kept.
+      now.connection.subscribe(() => this.#changed()),
+    ];
+  }
+
+  readonly subscribe = (listener: () => void) => {
+    this.#listeners.add(listener);
+    return () => void this.#listeners.delete(listener);
+  };
+
+  readonly get = (): IndexShown => this.#shown;
+
+  #set(shown: IndexShown) {
+    this.#shown = shown;
+    for (const listener of this.#listeners) listener();
+  }
+
+  /** Wanted shown, until the call it gives back: built now if stale, and kept current meanwhile. */
+  want(): () => void {
+    if (this.#ended) return () => {};
+    this.#follow();
+    this.#wanted += 1;
+    if (this.#stale) this.build();
+    let wanted = true;
+    return () => {
+      if (!wanted) return;
+      wanted = false;
+      this.#wanted -= 1;
+      if (this.#wanted > 0) return;
+      // Not wanted: built when next wanted, as it is still stale.
+      clearTimeout(this.#timer);
+      this.#timer = undefined;
+    };
+  }
+
+  #changed() {
+    this.#stale = true;
+    // The first of a run of changes sets when: later ones don't put it off.
+    if (this.#wanted === 0 || this.#timer !== undefined || this.#ended) return;
+    this.#timer = setTimeout(() => {
+      this.#timer = undefined;
+      this.build();
+    }, REBUILD_MS);
+  }
+
+  /** Build it now, as after it failed; or once more after the build running. */
+  readonly build = () => {
+    if (this.#ended) return;
+    if (this.#running) {
+      this.#again = true;
+      return;
+    }
+    this.#running = true;
+    const stop = new AbortController();
+    this.#building = stop;
+    this.#stale = false;
+    const tools = this.#tools();
+    const { ctx: opened, library } = tools;
+    // What the server takes away from now on holds against this index (`allowed`),
+    // and what's kept after: a listing newer than the build, or a space gone since.
+    const builtAt = tick();
+    const startedAt = Date.now();
+    const keptThen = new Set<string>(opened.keptContent?.spaceIds() ?? []);
+    for (const id of keptThen) this.#seen.add(id);
+    if (this.#shown.indexing?.state !== 'ready') {
+      this.#set({ ...this.#shown, indexing: { state: 'building' } });
+    }
+    // Online and confirmed, from the server, as the web builds it, taking
+    // again what the last build read; otherwise from what the phone keeps,
+    // which is every page (ADR 0009), and asks the server nothing.
+    const live = tools.connection.get().online && !opened.unconfirmed;
+    const from = live || !opened.keptContent ? 'server' : 'kept';
+    const kept = from === 'server' && this.#last ? library.keptPages(this.#last) : null;
+    // Each page's links too, which query tables' page links and Linked from
+    // read through (`IndexedEntry.links`), as the web's index keeps them.
+    const readLinks = library.readWikilinksHere;
+    void (async () => {
+      const built = await library
+        .indexSpaces(opened, { from, kept, signal: stop.signal, readLinks })
+        .catch((error: unknown) => {
+          // No answer, though it seemed online: from what's kept, as the web falls back.
+          if (from !== 'server' || !opened.keptContent || !noWord(error)) throw error;
+          return library.indexSpaces(opened, { from: 'kept', signal: stop.signal, readLinks });
+        });
+      // The drafts waiting on this phone, at the version they're based on,
+      // as the page shows them (ADR 0009, decision 7), as the web's index takes them.
+      const drafts = (await opened.keptContent?.queue.drafts().catch(() => null)) ?? [];
+      const saved = drafts.filter(
+        (draft) => built.page(draft.spaceId, draft.pageId)?.revisionId === draft.basedOn,
+      );
+      return saved.length === 0
+        ? built
+        : library.updateIndex(
+            opened,
+            built,
+            { spaces: [], saved },
+            { signal: stop.signal, readLinks },
+          );
+    })()
+      .then(
+        (index) => {
+          if (stop.signal.aborted) return;
+          this.#last = index;
+          this.#set({
+            ...this.#shown,
+            indexing: { state: 'ready', index, builtAt, startedAt, keptThen },
+          });
+        },
+        (error: unknown) => {
+          if (stop.signal.aborted) return;
+          this.#stale = true;
+          // The server ended the session: signed out, as anywhere in the app.
+          if (error instanceof ApiError && error.code === 'unauthenticated') {
+            this.#tools().signedOut();
+            return;
+          }
+          this.#set({
+            ...this.#shown,
+            indexing: {
+              state: 'failed',
+              why: error instanceof Error ? error.message : String(error),
+            },
+          });
+        },
+      )
+      .finally(() => {
+        this.#running = false;
+        if (stop.signal.aborted || !this.#again) return;
+        this.#again = false;
+        // Built again now if wanted, or when next wanted.
+        this.#stale = true;
+        if (this.#wanted > 0) this.build();
+      });
+  };
+
+  /**
+   * Whether a page the index holds is this person's to see now, as built
+   * at `indexing`: what the server took away isn't found, a page refused,
+   * or one this person reads now, but at its publication only. As the
+   * server answered (`accessOfPage`), and whatever it took away since the
+   * index was built (`takenAway`), which holds after what's kept forgets
+   * the answer. And the trees as kept now, which the keeper keeps current,
+   * where they were listed after the index was built: a page they no
+   * longer list, or list at other versions, isn't found from it. A space
+   * kept then and gone now finds nothing; one not kept yet, as at first
+   * unlock, or listed before the build, leaves the index as built. Read
+   * again for each use: what's kept and allowed changes under it.
+   */
+  allowed(indexing: Extract<Indexing, { state: 'ready' }>): (doc: Indexed) => boolean {
+    const { ctx } = this.#tools();
+    const trees = new Map<
+      string,
+      Map<string, { draftHead: string | null; publishedHead: string | null }> | 'gone' | null
+    >();
+    const newer = (spaceId: string) => {
+      if (trees.has(spaceId)) return trees.get(spaceId) ?? null;
+      const space = ctx.keptContent?.space(spaceId as SpaceId);
+      const found = !space
+        ? indexing.keptThen.has(spaceId) || this.#seen.has(spaceId)
+          ? ('gone' as const)
+          : null
+        : Date.parse(space.listedAt) > indexing.startedAt
+          ? new Map(space.tree.pages.map((page) => [page.id, page]))
+          : null;
+      trees.set(spaceId, found);
+      return found;
+    };
+    const inTree = (doc: Indexed) => {
+      const tree = newer(doc.spaceId);
+      if (tree === null) return true;
+      if (tree === 'gone') return false;
+      const page = tree.get(doc.pageId);
+      if (!page) return false;
+      if (doc.unpublished) return page.draftHead === null && page.publishedHead === null;
+      // A draft at the draft the tree lists now; a change waiting keeps its base, which is that.
+      if (doc.draft) return doc.revisionId === page.draftHead;
+      return doc.revisionId === page.publishedHead || doc.revisionId === page.draftHead;
+    };
+    return (doc) => {
+      if (!inTree(doc)) return false;
+      const away = takenAway(ctx, doc.pageId);
+      if (away && away.at >= indexing.builtAt && (away.refused || doc.draft)) return false;
+      const held = accessOfPage(ctx, doc.pageId);
+      if (!held) return true;
+      if (held.refused) return false;
+      return !doc.draft && doc.revisionId === held.publishedHead;
+    };
+  }
+
+  /** Ended with the session: a build running is given up, and nothing changes it after. */
+  end() {
+    this.#ended = true;
+    this.#building?.abort();
+    clearTimeout(this.#timer);
+    for (const stop of this.#stops ?? []) stop();
+    this.#listeners.clear();
+  }
+}
+
+/**
+ * The session's index as shown (`PhoneIndex`), wanted while the screen is
+ * focused and `wanted`: built then if stale, and kept current while it is.
+ */
+export function usePhoneIndex(index: PhoneIndex, wanted = true): IndexShown {
+  useFocusEffect(useCallback(() => (wanted ? index.want() : undefined), [index, wanted]));
+  return useSyncExternalStore(index.subscribe, index.get);
+}

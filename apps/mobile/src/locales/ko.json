@@ -230,5 +230,25 @@
     "restoreTaken": "이 서버는 {{date}}에 만든 백업에서 복원되었습니다. 그 이후의 변경 사항은 사라졌습니다.",
     "restoreOlder": "이 서버는 {{date}}에 오래된 백업에서 복원되었습니다. 그 백업 이후의 변경 사항은 사라졌습니다.",
     "restoreOk": "확인"
+  },
+  "reader": {
+    "empty": "비어 있음",
+    "diagramAlt": "다이어그램",
+    "diagramDrawing": "다이어그램을 그리는 중…",
+    "diagramFailed": "이 다이어그램을 그릴 수 없습니다.",
+    "diagramFailedWhy": "이 다이어그램을 그릴 수 없습니다. {{reason}}",
+    "diagramNotLoaded": "Mermaid를 불러오지 못했습니다.",
+    "diagramTooLong": "다이어그램을 그리는 데 시간이 너무 오래 걸렸습니다.",
+    "diagramFrameFailed": "다이어그램을 그릴 수 없습니다.",
+    "diagramLocked": "보관함이 잠겨 있습니다.",
+    "showSource": "소스 보기",
+    "queryPage": "페이지",
+    "queryBuilding": "이 표의 검색 색인을 만드는 중…",
+    "queryNoIndex": "이 표를 표시할 수 없습니다: 검색 색인을 만들 수 없습니다.",
+    "queryNoFolders": "이 표를 표시할 수 없습니다: 스페이스의 폴더를 불러올 수 없습니다.",
+    "queryNone": "일치하는 페이지가 없습니다.",
+    "queryTotal": "나열된 페이지: {{count}}",
+    "queryFirst": "페이지 {{count}}개 중 {{shown}}개 표시.",
+    "referenceHint": "{{key}} · 속성"
   }
 }

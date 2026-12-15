@@ -180,6 +180,8 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     indexSpaces: client.searchOperations.indexSpaces,
     updateIndex: client.searchOperations.updateIndex,
     keptPages: client.searchOperations.keptPages,
+    /** The links a page's text holds, which the index keeps for query tables and Linked from. */
+    readWikilinksHere: client.readWikilinksHere,
     childrenInOrder: client.childrenInOrder,
     keptSpaceList: keptOperations.keptSpaceList,
     keptTree: keptOperations.keptTree,
@@ -283,6 +285,21 @@ async function readerLibrary(): Promise<ReaderLibrary> {
     linkKey: client.linkKey,
     withHeading: markdown.withHeading,
     toHtml: html.toHtml,
+    parsePropertyReference: client.parsePropertyReference,
+    findProperty: client.findProperty,
+    parseWikilink: client.parseWikilink,
+    propertyText: client.propertyText,
+    formatPropertyDate: client.formatPropertyDate,
+    queryDateText: client.queryDateText,
+    propertyLabel: client.propertyLabel,
+    QUERY_LANGUAGE: client.QUERY_LANGUAGE,
+    DIAGRAM_LANGUAGE: client.DIAGRAM_LANGUAGE,
+    SYNTAX: reader.SYNTAX,
+    parsePageQuery: client.parsePageQuery,
+    runPageQuery: client.runPageQuery,
+    nameOf: client.searchOperations.nameOf,
+    otherPages: client.otherPages,
+    mayReferOtherPages: client.mayReferOtherPages,
   };
 }
 

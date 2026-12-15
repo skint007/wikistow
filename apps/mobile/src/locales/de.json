@@ -230,5 +230,25 @@
     "restoreTaken": "Dieser Server wurde aus einer Sicherung vom {{date}} wiederhergestellt. Änderungen, die danach gemacht wurden, sind weg.",
     "restoreOlder": "Dieser Server wurde am {{date}} aus einer älteren Sicherung wiederhergestellt. Änderungen, die nach dieser Sicherung gemacht wurden, sind weg.",
     "restoreOk": "OK"
+  },
+  "reader": {
+    "empty": "Leer",
+    "diagramAlt": "Diagramm",
+    "diagramDrawing": "Diagramm wird gezeichnet…",
+    "diagramFailed": "Dieses Diagramm konnte nicht gezeichnet werden.",
+    "diagramFailedWhy": "Dieses Diagramm konnte nicht gezeichnet werden. {{reason}}",
+    "diagramNotLoaded": "Mermaid wurde nicht geladen.",
+    "diagramTooLong": "Das Zeichnen des Diagramms hat zu lange gedauert.",
+    "diagramFrameFailed": "Das Diagramm konnte nicht gezeichnet werden.",
+    "diagramLocked": "Der Tresor ist gesperrt.",
+    "showSource": "Quelltext anzeigen",
+    "queryPage": "Seite",
+    "queryBuilding": "Suchindex für diese Tabelle wird erstellt…",
+    "queryNoIndex": "Diese Tabelle kann nicht angezeigt werden: Der Suchindex konnte nicht erstellt werden.",
+    "queryNoFolders": "Diese Tabelle kann nicht angezeigt werden: Die Ordner des Bereichs konnten nicht geladen werden.",
+    "queryNone": "Keine Seiten passen.",
+    "queryTotal": "Aufgeführte Seiten: {{count}}",
+    "queryFirst": "{{shown}} von {{count}} Seiten werden gezeigt.",
+    "referenceHint": "{{key}} · Eigenschaft"
   }
 }

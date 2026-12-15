@@ -38,6 +38,8 @@ export interface PagesLibrary {
   updateIndex: typeof searchOperations.updateIndex;
   /** What an index read, by version, for the next build to take again (`keptPages`). */
   keptPages: typeof searchOperations.keptPages;
+  /** The links a page's text holds, which the index keeps for query tables and Linked from. */
+  readWikilinksHere: typeof import('@wikistow/client').readWikilinksHere;
   /** The person's spaces in order, with their home space (`homeId`). */
   loadSpaceOrder: typeof spaceOperations.loadSpaceOrder;
   childrenInOrder: typeof import('@wikistow/client').childrenInOrder;

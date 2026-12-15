@@ -15,9 +15,11 @@ import {
 } from '@tanstack/react-router';
 import '@wikistow/ui/styles.css';
 import './keyboard.css';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { imageUrl, listen, send, upload, type Opening } from './bridge';
+import { imageUrl, listen, send, upload, type IndexOpening, type Opening } from './bridge';
+import { EditorQueryTable, editorOtherPages, indexOf } from './query-table';
 import { ATTACHMENT_SCHEME } from '@/page/attachments';
 import type { AttachmentRef } from '@wikistow/client';
 import { followKeyboard } from './keyboard';
@@ -36,10 +38,13 @@ type Linking = Pick<Opening, 'pages' | 'targets' | 'table' | 'canCreate'>;
 function Editor({
   opening,
   onLinks,
+  indexed,
 }: {
   opening: Opening;
   /** Shows a change to what links may name before the app says it, as a pick. */
   onLinks: (change: (now: Linking) => Linking) => void;
+  /** The space's pages as the phone's index holds them, null until the app sends them, or why not. */
+  indexed: IndexOpening | 'failed' | null;
 }) {
   // As opened, then as the app says after a page is made, a link picked or a save.
   const linking = opening;
@@ -84,6 +89,28 @@ function Editor({
       choose: setChoosing,
     }),
     [opening, linking.pages, targets, table, pick],
+  );
+  // Query tables and references to other pages, from the index the app sent.
+  const { spaceId, pageId } = opening.page;
+  const opened = indexed === 'failed' ? null : indexed;
+  const index = useMemo(() => (opened ? indexOf(spaceId, opened) : null), [spaceId, opened]);
+  const others = useMemo(
+    () => editorOtherPages(index, { spaceId, selfId: pageId, pages: linking.pages, links: table }),
+    [index, spaceId, pageId, linking.pages, table],
+  );
+  const folders = opened?.folders ?? null;
+  const failed = indexed === 'failed';
+  const queryTable = useCallback(
+    (source: string) => (
+      <EditorQueryTable
+        source={source}
+        index={index}
+        failed={failed}
+        folders={folders}
+        scope={{ spaceId, pages: linking.pages, editor: true }}
+      />
+    ),
+    [index, failed, folders, spaceId, linking.pages],
   );
   const surface = useRef<EditorSurfaceHandle | null>(null);
   // The page's files, with those added here since it opened.
@@ -160,6 +187,8 @@ function Editor({
         links={links}
         attachments={attachments}
         onFiles={addFiles}
+        otherPages={others}
+        queryTable={queryTable}
       />
       {/* Which page an ambiguous link means, as the web's editor asks. */}
       <LinkChooser
@@ -188,6 +217,7 @@ function Editor({
 
 function Root() {
   const [opening, setOpening] = useState<Opening | null>(null);
+  const [indexed, setIndexed] = useState<IndexOpening | 'failed' | null>(null);
   // What the app said of links before the editor opened, as it does when a
   // page made meanwhile lands while the words load: taken in when it opens.
   const early = useRef<Linking | null>(null);
@@ -205,6 +235,13 @@ function Root() {
           onLinks(() => ({ pages, targets, table, canCreate }));
           return;
         }
+        if (message.type === 'index') {
+          // A build that failed takes the index's place, as it does in the
+          // app's Search and reader: nothing listed from what may no longer
+          // be allowed.
+          setIndexed(message.index ?? (message.failed ? 'failed' : null));
+          return;
+        }
         if (message.type === 'hold') {
           // Nothing typed meanwhile, which saving what was said would leave out.
           const page = document.getElementById('root');
@@ -220,7 +257,9 @@ function Root() {
     [onLinks],
   );
   useEffect(() => send({ type: 'ready' }), []);
-  return opening ? <Editor key={opening.page.pageId} opening={opening} onLinks={onLinks} /> : null;
+  return opening ? (
+    <Editor key={opening.page.pageId} opening={opening} onLinks={onLinks} indexed={indexed} />
+  ) : null;
 }
 
 // A link in the draft, or one the editor draws (a tag's search, a page in a
@@ -249,8 +288,17 @@ const router = createRouter({
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');
+// What the UI's drawing keeps as queries, as the web app's: a diagram drawn
+// (`page/diagram.tsx`), kept while the editor is open. Nothing here asks
+// the server, so nothing is tried again.
+const queries = new QueryClient({
+  defaultOptions: { queries: { retry: false, networkMode: 'always' } },
+});
+
 createRoot(root).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <QueryClientProvider client={queries}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
   </StrictMode>,
 );

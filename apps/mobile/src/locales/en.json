@@ -230,5 +230,25 @@
     "restoreTaken": "This server was restored from a backup taken on {{date}}. Changes made after that are gone.",
     "restoreOlder": "This server was restored from an older backup on {{date}}. Changes made after that backup was taken are gone.",
     "restoreOk": "OK"
+  },
+  "reader": {
+    "empty": "Empty",
+    "diagramAlt": "Diagram",
+    "diagramDrawing": "Drawing diagram…",
+    "diagramFailed": "This diagram couldn’t be drawn.",
+    "diagramFailedWhy": "This diagram couldn’t be drawn. {{reason}}",
+    "diagramNotLoaded": "Mermaid didn’t load.",
+    "diagramTooLong": "The diagram took too long to draw.",
+    "diagramFrameFailed": "The diagram couldn’t be drawn.",
+    "diagramLocked": "The vault is locked.",
+    "showSource": "Show source",
+    "queryPage": "Page",
+    "queryBuilding": "Building the search index for this table…",
+    "queryNoIndex": "This table can’t be shown: the search index couldn’t be built.",
+    "queryNoFolders": "This table can’t be shown: the space’s folders couldn’t be loaded.",
+    "queryNone": "No pages match.",
+    "queryTotal": "Pages listed: {{count}}",
+    "queryFirst": "Showing {{shown}} of {{count}} pages.",
+    "referenceHint": "{{key}} · property"
   }
 }

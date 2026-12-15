@@ -230,5 +230,25 @@
     "restoreTaken": "Denne serveren ble gjenopprettet fra en sikkerhetskopi tatt {{date}}. Endringer gjort etter det, er borte.",
     "restoreOlder": "Denne serveren ble gjenopprettet {{date}} fra en eldre sikkerhetskopi. Endringer gjort etter at den sikkerhetskopien ble tatt, er borte.",
     "restoreOk": "OK"
+  },
+  "reader": {
+    "empty": "Tom",
+    "diagramAlt": "Diagram",
+    "diagramDrawing": "Tegner diagrammet …",
+    "diagramFailed": "Dette diagrammet kunne ikke tegnes.",
+    "diagramFailedWhy": "Dette diagrammet kunne ikke tegnes. {{reason}}",
+    "diagramNotLoaded": "Mermaid ble ikke lastet inn.",
+    "diagramTooLong": "Det tok for lang tid å tegne diagrammet.",
+    "diagramFrameFailed": "Diagrammet kunne ikke tegnes.",
+    "diagramLocked": "Hvelvet er låst.",
+    "showSource": "Vis kilde",
+    "queryPage": "Side",
+    "queryBuilding": "Bygger søkeindeksen for denne tabellen …",
+    "queryNoIndex": "Denne tabellen kan ikke vises: Søkeindeksen kunne ikke bygges.",
+    "queryNoFolders": "Denne tabellen kan ikke vises: Mappene i området kunne ikke lastes inn.",
+    "queryNone": "Ingen sider passer.",
+    "queryTotal": "Sider i listen: {{count}}",
+    "queryFirst": "Viser {{shown}} av {{count}} sider.",
+    "referenceHint": "{{key}} · egenskap"
   }
 }

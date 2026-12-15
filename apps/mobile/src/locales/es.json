@@ -230,5 +230,25 @@
     "restoreTaken": "Este servidor se restauró desde una copia de seguridad hecha el {{date}}. Los cambios hechos después se perdieron.",
     "restoreOlder": "Este servidor se restauró el {{date}} desde una copia de seguridad más antigua. Los cambios hechos después de esa copia se perdieron.",
     "restoreOk": "Aceptar"
+  },
+  "reader": {
+    "empty": "Vacío",
+    "diagramAlt": "Diagrama",
+    "diagramDrawing": "Dibujando el diagrama…",
+    "diagramFailed": "No se pudo dibujar este diagrama.",
+    "diagramFailedWhy": "No se pudo dibujar este diagrama. {{reason}}",
+    "diagramNotLoaded": "Mermaid no se cargó.",
+    "diagramTooLong": "El diagrama tardó demasiado en dibujarse.",
+    "diagramFrameFailed": "No se pudo dibujar el diagrama.",
+    "diagramLocked": "La bóveda está bloqueada.",
+    "showSource": "Mostrar código",
+    "queryPage": "Página",
+    "queryBuilding": "Creando el índice de búsqueda para esta tabla…",
+    "queryNoIndex": "Esta tabla no se puede mostrar: no se pudo crear el índice de búsqueda.",
+    "queryNoFolders": "Esta tabla no se puede mostrar: no se pudieron cargar las carpetas del espacio.",
+    "queryNone": "Ninguna página coincide.",
+    "queryTotal": "Páginas en la lista: {{count}}",
+    "queryFirst": "Se muestran {{shown}} de {{count}} páginas.",
+    "referenceHint": "{{key}} · propiedad"
   }
 }

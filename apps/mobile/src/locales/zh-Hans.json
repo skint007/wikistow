@@ -230,5 +230,25 @@
     "restoreTaken": "此服务器已从 {{date}} 的备份恢复。之后所做的更改都已丢失。",
     "restoreOlder": "此服务器于 {{date}} 从较早的备份恢复。该备份之后所做的更改都已丢失。",
     "restoreOk": "确定"
+  },
+  "reader": {
+    "empty": "空",
+    "diagramAlt": "图表",
+    "diagramDrawing": "正在绘制图表…",
+    "diagramFailed": "无法绘制此图表。",
+    "diagramFailedWhy": "无法绘制此图表。{{reason}}",
+    "diagramNotLoaded": "Mermaid 没有加载。",
+    "diagramTooLong": "图表绘制耗时过长。",
+    "diagramFrameFailed": "无法绘制图表。",
+    "diagramLocked": "保险库已锁定。",
+    "showSource": "显示源代码",
+    "queryPage": "页面",
+    "queryBuilding": "正在为此表格建立搜索索引…",
+    "queryNoIndex": "无法显示此表格：无法建立搜索索引。",
+    "queryNoFolders": "无法显示此表格：无法加载空间中的文件夹。",
+    "queryNone": "没有匹配的页面。",
+    "queryTotal": "列出的页面：{{count}}",
+    "queryFirst": "显示 {{shown}} 个，共 {{count}} 个页面。",
+    "referenceHint": "{{key}} · 属性"
   }
 }

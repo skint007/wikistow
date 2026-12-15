@@ -1,4 +1,29 @@
-import type { AttachmentRef, LinkablePage } from '@wikistow/client';
+import type { AttachmentRef, IndexedLink, LinkablePage, PropertyData } from '@wikistow/client';
+
+/**
+ * The pages of the page's space as the phone's search index holds them, as
+ * this person may see them now, which the editor's query tables and
+ * references to other pages read; and the space's folders, which a query's
+ * `from` names. Only what those read: no page's text.
+ */
+export type IndexOpening = {
+  pages: {
+    pageId: string;
+    revisionId: string;
+    parentId: string | null;
+    folderIds: string[];
+    path: (string | null)[];
+    draft: boolean;
+    restored?: boolean;
+    unpublished: boolean;
+    title: string;
+    properties: PropertyData[];
+    links: IndexedLink[];
+    updated: string | null;
+  }[];
+  /** The space's folders, or null when the app couldn't load its tree. */
+  folders: { id: string; parentId: string | null; name: string | null }[] | null;
+};
 
 /** What the app opens the editor on. */
 export type Opening = {
@@ -35,7 +60,12 @@ export type ToEditor =
       targets: string[] | null;
       table: [string, string][];
       canCreate: boolean;
-    };
+    }
+  /** A diagram the editor asked for (`drawInApp`): its SVG, or why it didn't draw. */
+  | { type: 'diagram'; id: number; svg: string }
+  | { type: 'diagram'; id: number; error: string }
+  /** The pages of the space as the phone's index holds them, for queries and references (`IndexOpening`). */
+  | { type: 'index'; index: IndexOpening | null; failed?: boolean };
 
 /** To the app. */
 export type FromEditor =
@@ -53,7 +83,9 @@ export type FromEditor =
   /** Links written `key` mean this page (`LinkAssist.pick`, or the chooser). */
   | { type: 'pick'; key: string; pageId: string }
   /** Make a page with this title, next to this one, for a link to it (`LinkAssist.create`). */
-  | { type: 'create'; title: string };
+  | { type: 'create'; title: string }
+  /** Draw a Mermaid diagram in the app's diagram frame, in `look`'s colours (`drawInApp`). */
+  | { type: 'diagram'; id: number; source: string; look: unknown };
 
 declare global {
   interface Window {
@@ -149,4 +181,29 @@ export async function upload(file: File): Promise<AttachmentRef | null> {
     data: base64(bytes),
   });
   return answered;
+}
+
+const drawings = new Map<
+  number,
+  { resolve: (svg: string) => void; reject: (error: Error) => void }
+>();
+let drawingsAsked = 0;
+listen((message) => {
+  if (message.type !== 'diagram') return;
+  const waiting = drawings.get(message.id);
+  drawings.delete(message.id);
+  if ('svg' in message) waiting?.resolve(message.svg);
+  else waiting?.reject(new Error(message.error));
+});
+
+/**
+ * A Mermaid diagram drawn in the app's diagram frame, which the reader's
+ * share: its SVG text, or an error saying why not, Mermaid's reason or one
+ * of the frame's (`notLoaded`, `tooLong`, `failed`, `locked`).
+ */
+export function drawInApp(source: string, look: unknown): Promise<string> {
+  const id = (drawingsAsked += 1);
+  const drawn = new Promise<string>((resolve, reject) => drawings.set(id, { resolve, reject }));
+  send({ type: 'diagram', id, source, look });
+  return drawn;
 }
