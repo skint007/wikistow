@@ -122,7 +122,7 @@ export function useReadingTicks({
           // The page and its space loaded again, the new version shown, before the flush settles.
           refreshed: () =>
             Promise.all([
-              now.queries.refetchQueries({ queryKey: ['page', now.spaceId, pageId] }),
+              reloadPage(now.queries, now.spaceId, pageId),
               now.queries.invalidateQueries({ queryKey: ['tree', now.spaceId] }),
             ]),
         })(changes, on),
@@ -144,6 +144,8 @@ export function useReadingTicks({
   useEffect(() => ticks.view(visit, audience), [ticks, visit, audience]);
 
   const state = useSyncExternalStore(queue.subscribe, queue.get);
+  // A Cancel of the Publish ticks queued holds them until the page has loaded again.
+  const held = useSyncExternalStore(ticks.subscribe, ticks.held);
   // Only on the publication, as the web makes them (`readingRights`).
   const latest = shown?.audience === 'published';
   const made = useMemo(
@@ -164,27 +166,29 @@ export function useReadingTicks({
   const online = tools.connection.get().online && !ctx.unconfirmed;
   const rights: ReadingRights = useMemo(
     () =>
-      shown
-        ? reading.readingRights({
-            viewer: shown.viewer,
-            // As the server gave them: a change waiting here shows as the
-            // draft's own, though one of ticks alone takes more (`ticked`).
-            heads: shown.info.heads,
-            view: shown.audience,
-            revision: shown.revision,
-            publicLink,
-            offline: !online,
-            // Only what was ticked waits, which more ticks go into (`ticksOnly`).
-            // Anything of the page's waiting here holds a tick, but what was
-            // ticked alone, which more go into (`ticksOnly`).
-            available: tickAvailable(
-              shown.ticked === null && (shown.waitingAny || shown.waiting || waiting),
-              words,
-            ),
-            hint: rightsHint(words),
-          })
-        : { allowed: false, hint: null },
-    [shown, reading, publicLink, online, waiting, words],
+      held
+        ? { allowed: false, hint: null }
+        : shown
+          ? reading.readingRights({
+              viewer: shown.viewer,
+              // As the server gave them: a change waiting here shows as the
+              // draft's own, though one of ticks alone takes more (`ticked`).
+              heads: shown.info.heads,
+              view: shown.audience,
+              revision: shown.revision,
+              publicLink,
+              offline: !online,
+              // Only what was ticked waits, which more ticks go into (`ticksOnly`).
+              // Anything of the page's waiting here holds a tick, but what was
+              // ticked alone, which more go into (`ticksOnly`).
+              available: tickAvailable(
+                shown.ticked === null && (shown.waitingAny || shown.waiting || waiting),
+                words,
+              ),
+              hint: rightsHint(words),
+            })
+          : { allowed: false, hint: null },
+    [held, shown, reading, publicLink, online, waiting, words],
   );
 
   // The boxes as the page shows them now, put in the page by its script.
@@ -208,6 +212,11 @@ export function useReadingTicks({
 
   const tap = (given: Tapped) => {
     if (!shown || markdown === null || shownText === null) return;
+    // Held by a Cancel since the page last drew: left as it shows.
+    if (ticks.held()) {
+      send();
+      return;
+    }
     const result = tapped(
       given,
       { mark: shown.mark, read: markdown, shown: shownText },
@@ -228,7 +237,11 @@ export function useReadingTicks({
 
   const notices = readingNotices(state, !online, words, (error) => publishMessage(words, error));
   /** Cancel `cancel`, the page's Publish its ticks queued (`PageTicks.stop`). */
-  const stop = useCallback((cancel: () => Promise<unknown>) => ticks.stop(cancel), [ticks]);
+  const stop = useCallback(
+    (cancel: () => Promise<unknown>) =>
+      ticks.stop(cancel, () => reloadPage(queries, spaceId, pageId)),
+    [ticks, queries, spaceId, pageId],
+  );
   return { tap, ready, notices, stop };
 }
 
@@ -251,4 +264,18 @@ export function useTicksSession(session: object, reading: ReadingLibrary): void 
       });
     };
   }, [session, reading]);
+}
+
+/**
+ * The page loaded again, every view of it: a load still running from
+ * before is given up first, as one with no data yet would be reused, and
+ * may hold the page from before a flush (as `EditScreen` does).
+ */
+function reloadPage(
+  queries: ReturnType<typeof useQueryClient>,
+  spaceId: SpaceId,
+  pageId: PageId,
+): Promise<unknown> {
+  const queryKey = ['page', spaceId, pageId];
+  return queries.cancelQueries({ queryKey }).then(() => queries.refetchQueries({ queryKey }));
 }

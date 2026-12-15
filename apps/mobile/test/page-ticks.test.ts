@@ -30,6 +30,7 @@ const made = (): MadeOn => madeNow({ version: null, publishedOn: 'p1' });
 /** A page's ticks whose flushes the test answers: each saves, or fails while `failing`. */
 function page(pageId: string) {
   const saved: string[][] = [];
+  const tried: string[][] = [];
   const state = { failing: false };
   // A flush held open until the test lets it go, when `holding` is set.
   let hold: { until: Promise<void>; go: () => void; started: () => void } | null = null;
@@ -38,16 +39,18 @@ function page(pageId: string) {
     reading,
     { title: 'Jobs' },
     async (_now, changes): Promise<Flushed> => {
+      const lines = changes.map((change) => (change.kind === 'task' ? change.line : ''));
+      tried.push(lines);
       if (hold) {
         hold.started();
         await hold.until;
       }
       if (state.failing) throw new ApiError(403, 'forbidden', 'refused');
-      saved.push(changes.map((change) => (change.kind === 'task' ? change.line : '')));
+      saved.push(lines);
       return { outcome: 'published', dropped: [] };
     },
-    // Only flushes save, as the test calls them, not timers.
-    { quietMs: 600_000, atMostMs: 600_000 },
+    // Only flushes save, as the test calls them: no timer ever runs out.
+    { quietMs: 3000, atMostMs: 15_000, clock: { now: () => 0, after: () => () => {} } },
   );
   /** Flushes wait until let go; `started` settles once one is under way. */
   const holdFlushes = () => {
@@ -64,7 +67,7 @@ function page(pageId: string) {
       { started: begun },
     );
   };
-  return { ticks, saved, state, holdFlushes };
+  return { ticks, saved, tried, state, holdFlushes };
 }
 
 describe('a page’s ticks, one queue for every visit', () => {
@@ -83,7 +86,7 @@ describe('a page’s ticks, one queue for every visit', () => {
     // what failed is tried once more, then goes.
     ticks.view(drafted, 'draft');
     ticks.focus(drafted);
-    await reading.pageFlushing('page-a');
+    await ticks.turned();
     expect(ticks.queue.get().changes).toHaveLength(0);
     expect(saved).toEqual([]);
     // Back on the publication, a new tick is saved alone.
@@ -123,7 +126,7 @@ describe('a page’s ticks, one queue for every visit', () => {
     ticks.queue.add(water, made());
     ticks.view(visit, 'draft');
     expect(ticks.queue.get().last).toBeNull();
-    await reading.pageFlushing('page-c');
+    await ticks.turned();
     expect(saved).toEqual([['sow peas'], ['water']]);
     ticks.forget();
   });
@@ -143,7 +146,7 @@ describe('a page’s ticks, one queue for every visit', () => {
     ticks.queue.add(water, made());
     await ticks.blur(visit);
     ticks.focus(visit);
-    expect(ticks.queue.get().last?.outcome).toBe('published');
+    expect(ticks.queue.get().before?.last?.outcome).toBe('published');
     ticks.forget();
   });
 
@@ -159,7 +162,7 @@ describe('a page’s ticks, one queue for every visit', () => {
     const again: Visit = {};
     ticks.view(again, 'published');
     ticks.focus(again);
-    expect(ticks.queue.get().error).not.toBeNull();
+    expect(ticks.queue.get().before?.error).toBeInstanceOf(ApiError);
     ticks.forget();
   });
 
@@ -226,7 +229,7 @@ describe('a Cancel of the Publish ticks queued', () => {
     await letGo.started;
     // Made while the first is saving: Cancel can't drop it from the queue.
     ticks.queue.add(water, made());
-    const cancelled = ticks.stop(async () => 'cancelled');
+    const cancelled = ticks.stop(async () => 'cancelled', async () => {});
     letGo();
     await first;
     expect(await cancelled).toBe('cancelled');
@@ -253,3 +256,69 @@ function pageTicksIn(pageId: string) {
   pageTicks({}, pageId, () => made.ticks);
   return made;
 }
+
+describe('round 1 cases', () => {
+  it('tries a tick made while a failing save ran before dropping it on the draft', async () => {
+    const { ticks, tried, state, holdFlushes } = page('page-r1');
+    const visit: Visit = {};
+    ticks.view(visit, 'published');
+    ticks.focus(visit);
+    state.failing = true;
+    ticks.queue.add(sow, made());
+    const letGo = holdFlushes();
+    const first = ticks.queue.flush();
+    await letGo.started;
+    // Made while the first save runs, then the person turns to the draft.
+    ticks.queue.add(water, made());
+    ticks.view(visit, 'draft');
+    letGo();
+    await first;
+    await ticks.turned();
+    // The draft's flush tried the newer one too before what failed went.
+    expect(tried).toEqual([['sow peas'], ['sow peas', 'water']]);
+    expect(ticks.queue.get().changes).toHaveLength(0);
+    ticks.forget();
+  });
+
+  it('holds ticks from a Cancel until the page has loaded again', async () => {
+    const { ticks } = page('page-r2');
+    let loaded = () => {};
+    const reloading = new Promise<void>((resolve) => (loaded = resolve));
+    let told = 0;
+    let free = () => {};
+    const freed = new Promise<void>((resolve) => (free = resolve));
+    const ends = ticks.subscribe(() => {
+      told += 1;
+      if (!ticks.held()) free();
+    });
+    const cancelled = ticks.stop(async () => 'gone', () => reloading);
+    expect(ticks.held()).toBe(true);
+    expect(await cancelled).toBe('gone');
+    // Cancelled, but the page not loaded again yet.
+    expect(ticks.held()).toBe(true);
+    loaded();
+    await freed;
+    expect(told).toBe(2);
+    ends();
+    ticks.forget();
+  });
+
+  it('keeps a failure that settled out of sight as the person returns to the draft', async () => {
+    const { ticks, state } = pageTicksIn('page-r3');
+    const visit: Visit = {};
+    ticks.view(visit, 'published');
+    ticks.focus(visit);
+    state.failing = true;
+    ticks.queue.add(sow, made());
+    // Edit opens: the visit is left, and the editor waits for the tick, which fails.
+    void ticks.blur(visit);
+    await readingSettled('page-r3', reading);
+    expect(ticks.queue.get().changes).toHaveLength(0);
+    // Back from Edit, the page shows its draft: why the tick went is still said.
+    ticks.focus(visit);
+    ticks.view(visit, 'draft');
+    await ticks.turned();
+    expect(ticks.queue.get().before?.error).toBeInstanceOf(ApiError);
+    forgetPageTicks();
+  });
+});
