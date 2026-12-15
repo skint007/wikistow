@@ -88,6 +88,71 @@ function placesOf(tr: Transaction): Places | null {
   return places && places.steps === tr.steps.length ? places : null;
 }
 
+/**
+ * What undoing or redoing the person's own changes would replace, in the
+ * document as it is now: what each step of theirs put in, undo's and
+ * redo's too, each mapped as ProseMirror's history maps the step that
+ * undoes it, its start after what's put in there and its end before, and
+ * those that touch joined. Kept for as long as the editor is, so it holds
+ * at least what the history does, which keeps only its last events.
+ */
+const undoable = new PluginKey<readonly HeldRange[]>('wikistow-undoable');
+
+/** Keeps `undoable`, from each change as prosemirror-history records it. */
+export const ownSteps = $prose(
+  () =>
+    new Plugin<readonly HeldRange[]>({
+      key: undoable,
+      state: {
+        init: () => [],
+        apply: (tr, ranges) => (tr.docChanged ? throughOwn(ranges, tr) : ranges),
+      },
+    }),
+);
+
+function throughOwn(ranges: readonly HeldRange[], tr: Transaction): readonly HeldRange[] {
+  // As the history tells a change of the person's from one it only maps through.
+  const appended = tr.getMeta('appendedTransaction') as Transaction | undefined;
+  const own = tr.getMeta('addToHistory') !== false && appended?.getMeta('addToHistory') !== false;
+  let kept = [...ranges];
+  for (const map of tr.mapping.maps) {
+    kept = kept
+      .map(({ from, to }) => ({ from: map.map(from, 1), to: map.map(to, -1) }))
+      .filter(({ from, to }) => from < to);
+    if (own)
+      map.forEach((_from, _to, start, end) => {
+        if (end > start) kept.push({ from: start, to: end });
+      });
+  }
+  kept.sort((a, b) => a.from - b.from);
+  const joined: HeldRange[] = [];
+  for (const range of kept) {
+    const last = joined.at(-1);
+    if (last && range.from <= last.to)
+      joined[joined.length - 1] = { ...last, to: Math.max(last.to, range.to) };
+    else joined.push(range);
+  }
+  return joined;
+}
+
+/**
+ * Whether something put in at a place in `state`'s document would be
+ * inside what undoing or redoing one of the person's own changes replaces
+ * (`undoable`), and so go with it: at either end of it, it stays.
+ */
+export function undoesOver(state: EditorState): (at: number) => boolean {
+  const ranges = undoable.getState(state) ?? [];
+  return (at) => {
+    let [lo, hi] = [0, ranges.length];
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if ((ranges[mid]?.from ?? 0) < at) lo = mid + 1;
+      else hi = mid;
+    }
+    return (ranges[lo - 1]?.to ?? 0) > at;
+  };
+}
+
 const edits = new PluginKey<number>('wikistow-edits');
 
 /** `edited` runs after each change the person made, not the session. */
@@ -364,21 +429,30 @@ function placeAt(doc: Node, at: number): Selection {
  * cursor maps as the editor maps it, but in text too. With no text left on
  * the page, a place between blocks (`TextlessPlace`), never a block
  * selected, as a rule, which what's typed next would replace; and it goes
- * back into text once there is some, as any cursor does (#1116). Null if it isn't
- * a selection of text, or where it was is no longer in text, which then
- * maps as the editor maps any.
+ * back into text once there is some, as any cursor does (#1116). A
+ * selection of text with no text left in it, as one across a rule whose
+ * text all went, is a place at its start too, never the rule (#1223). The
+ * whole page (`AllSelection`) stays so while another only took out of it;
+ * once they put something in, it's the text it held, kept as a selection
+ * of text is, so a paste or the next keystroke leaves what they put in
+ * (#1222). Null if it isn't a selection of text, or where it was is no
+ * longer in text, which then maps as the editor maps any.
  */
 function keptText(selection: Selection, tr: Transaction, step = 0): Selection | null {
   if (!keepable(selection) && !isPlace(selection)) return null;
+  const places = placesOf(tr);
+  const { maps } = places?.mapping ?? tr.mapping;
   let [from, to] = [selection.from, selection.to];
+  if (selection instanceof AllSelection) {
+    if (!maps.slice(step).some(putsIn)) return new AllSelection(tr.doc);
+    [from, to] = textSpan(tr.docs[step] ?? tr.doc);
+  }
   let wanted: number[] | null = null;
   // Where a copy of it counts (`copyCounts`).
   let ends: readonly [boolean, boolean] = [false, false];
   // Whether another put text at its start, or its end (`inward`).
   let [atStart, atEnd] = [false, false];
   const known = numbering();
-  const places = placesOf(tr);
-  const { maps } = places?.mapping ?? tr.mapping;
   for (let k = step; k < maps.length; k++) {
     // In a textblock split, its text found more than once: which is the
     // person's can't be told for certain, so a place at its start.
@@ -434,6 +508,10 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
   const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
   // A place: there, or the nearest in text, after it first, never a block such as a rule.
   if (from === to) return placeAt(doc, from);
+  // With no text left in it, as across a rule whose text all went: a place
+  // at its start, never the rule selected (#1223).
+  const first = Selection.findFrom($from, 1, true);
+  if (!first || first.from >= to) return placeAt(doc, from);
   const kept =
     selection.anchor < selection.head
       ? TextSelection.between($from, $to)
@@ -441,6 +519,20 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
   if (!(kept instanceof TextSelection) || kept.empty || kept.from < from || kept.to > to)
     return null;
   return kept;
+}
+
+/** Whether `map` puts anything in, not only takes out. */
+function putsIn(map: StepMap): boolean {
+  let put = false;
+  map.forEach((_from, _to, start, end) => (put ||= end > start));
+  return put;
+}
+
+/** From `doc`'s first place in text to its last; with no text, all of it. */
+function textSpan(doc: Node): [number, number] {
+  const first = Selection.findFrom(doc.resolve(0), 1, true);
+  const last = Selection.findFrom(doc.resolve(doc.content.size), -1, true);
+  return first && last ? [first.from, last.to] : [0, doc.content.size];
 }
 
 /**
@@ -667,10 +759,11 @@ const mapPlace = (at: number, tr: Transaction) => placeAt(tr.doc, placesThrough(
 const isPlace = (selection: Selection) =>
   (selection instanceof TextSelection && selection.empty) || selection instanceof GapCursor;
 
-/** Whether `selection` keeps to what it covers from outside (`keptText`): of text, or an inline node. */
+/** Whether `selection` keeps to what it covers from outside (`keptText`): of text, an inline node, or the whole page. */
 const keepable = (selection: Selection) =>
   (selection instanceof TextSelection && !selection.empty) ||
-  (selection instanceof NodeSelection && selection.node.isInline);
+  (selection instanceof NodeSelection && selection.node.isInline) ||
+  selection instanceof AllSelection;
 
 function mapPending({ place, bookmark, text, at }: Pending, tr: Transaction): Pending {
   if (place) return { place: mapPlace(place.head, tr) };

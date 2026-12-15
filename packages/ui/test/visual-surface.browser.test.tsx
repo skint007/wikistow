@@ -2106,6 +2106,164 @@ describe('the visual surface', () => {
           },
         );
 
+        it.each([
+          ['no text left', 'Mine\n\n---\n\nYours\n', '---\n', 'y\n\n---\n'],
+          [
+            'text left before it',
+            'Before\n\nMine\n\n---\n\nYours\n',
+            'Before\n\n---\n',
+            'Beforey\n\n---\n',
+          ],
+        ])(
+          'leaves a place, not the rule, once another took out the text of a selection across it, with %s (#1223)',
+          async (_how, body, theirs, now) => {
+            const m = await mount(body);
+            m.dom.focus();
+            const view = viewOf(m.dom);
+            const [from, to] = [at(m, 'Mine') + 2, at(m, 'Yours') + 2];
+            act(() =>
+              view.dispatch(
+                view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)),
+              ),
+            );
+            await take(m, theirs);
+            expect(view.state.selection).not.toBeInstanceOf(NodeSelection);
+            await type('y');
+            expect(m.handle.read()).toBe(now);
+          },
+        );
+
+        describe('over the whole page (#1222)', () => {
+          const all = async (body: string) => {
+            const m = await mount(body);
+            m.dom.focus();
+            const view = viewOf(m.dom);
+            act(() => view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc))));
+            return { m, view };
+          };
+          const long = 'x'.repeat(1_100);
+
+          it.each([
+            // All of it replaced: before what they put in.
+            ['put in place of it', 'Mine\n', '---\n', `${long}\n\n---\n`],
+            // Put in after it: in place of what was selected, theirs kept.
+            ['put in after it', 'Mine\n', 'Mine\n\nTheirs\n', `${long}\n\nTheirs\n`],
+            ['put in before it', 'Mine\n', 'Theirs\n\nMine\n', `Theirs\n\n${long}\n`],
+            // Changed inside: which part is whose can't be told, so at its start.
+            [
+              'changed inside',
+              'Mine\n\nAnd more\n',
+              'Mine\n\nAnd so more\n',
+              `${long}Mine\n\nAnd so more\n`,
+            ],
+          ])('keeps what another %s while a long paste waits', async (_how, body, theirs, now) => {
+            const { m } = await all(body);
+            paste(m, { 'text/plain': long });
+            await take(m, theirs);
+            await expect.poll(() => m.handle.read()).toBe(now);
+          });
+
+          it('keeps what another put in after it from what the person types next', async () => {
+            const { m, view } = await all('Mine\n');
+            await take(m, 'Mine\n\nTheirs\n');
+            expect(view.state.selection).not.toBeInstanceOf(AllSelection);
+            await type('y');
+            expect(m.handle.read()).toBe('y\n\nTheirs\n');
+          });
+
+          it('still selects the whole page once another changed nothing in it', async () => {
+            const { m, view } = await all('Mine\n\nMore\n');
+            await take(m, 'Mine\n\nMore\n\n');
+            expect(view.state.selection).toBeInstanceOf(AllSelection);
+            await type('y');
+            expect(m.handle.read()).toBe('y\n');
+          });
+        });
+
+        describe('undone, once another put a paragraph in beside it (#1168)', () => {
+          it.each([
+            // Files put in between blocks, as a paragraph of their own.
+            [
+              'between blocks',
+              'Mine\n\n---\n',
+              '---\n',
+              (link: string) => `After\n\n${link}\n\n---\n`,
+              'After\n\n---\n',
+            ],
+            // Files put in after code, as a paragraph of their own (#1055).
+            [
+              'after code',
+              '```\ncode\n```\n',
+              null,
+              (link: string) => `\`\`\`\ncode\n\`\`\`\n\nAfter\n\n${link}\n`,
+              '```\ncode\n```\n\nAfter\n',
+            ],
+          ])('keeps it, with files put in %s', async (_where, body, first, theirs, now) => {
+            const m = await mount(body);
+            m.dom.focus();
+            const view = viewOf(m.dom);
+            const end = body.startsWith('```') ? at(m, 'code') + 4 : at(m, 'Mine') + 4;
+            act(() =>
+              view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end))),
+            );
+            if (first) await take(m, first);
+            paste(m, {}, [bed()]);
+            act(() => void m.uploads[0]?.place(LINK));
+            await take(m, theirs(LINK));
+            act(() => void undo(view.state, view.dispatch));
+            expect(m.handle.read()).toBe(now);
+          });
+
+          it('keeps one put in before a paragraph the person typed, that starts alike', async () => {
+            const { m, view } = await noText();
+            await take(m, '---\n');
+            await type('Mine');
+            expect(m.handle.read()).toBe('Mine\n\n---\n');
+            await take(m, 'Meeting\n\nMine\n\n---\n');
+            act(() => void undo(view.state, view.dispatch));
+            expect(m.handle.read()).toBe('Meeting\n\n---\n');
+          });
+
+          it.each([
+            ['a paragraph', 'foobar\n', 'foo\n\nnew\n\nbar\n', 'foonew\n\nbar\n'],
+            ['a list item', '- foobar\n', '- foo\n- new\n- bar\n', '- foonew\n- bar\n'],
+          ])(
+            'keeps one put in between the halves of %s split by Enter',
+            async (_what, body, theirs, now) => {
+              const m = await mount(body);
+              m.dom.focus();
+              const view = viewOf(m.dom);
+              const split = at(m, 'bar');
+              act(() =>
+                view.dispatch(
+                  view.state.tr.setSelection(TextSelection.create(view.state.doc, split)),
+                ),
+              );
+              await userEvent.keyboard('{Enter}');
+              await take(m, theirs);
+              act(() => void undo(view.state, view.dispatch));
+              expect(m.handle.read()).toBe(now);
+            },
+          );
+
+          it('keeps one put in between a rule pasted and the text after it', async () => {
+            const m = await mount('foobar\n');
+            m.dom.focus();
+            const view = viewOf(m.dom);
+            const split = at(m, 'bar');
+            act(() =>
+              view.dispatch(
+                view.state.tr.setSelection(TextSelection.create(view.state.doc, split)),
+              ),
+            );
+            paste(m, { 'text/plain': '***' });
+            expect(m.handle.read()).toBe('foo\n\n***\n\nbar\n');
+            await take(m, 'foo\n\n***\n\nnew\n\nbar\n');
+            act(() => void undo(view.state, view.dispatch));
+            expect(m.handle.read()).toBe('foonew\n\nbar\n');
+          });
+        });
+
         it('keeps files over a selection and the cursor together at the end of the page', async () => {
           const m = await mount('Before\n\nSelected\n');
           m.dom.focus();

@@ -1,6 +1,6 @@
 import { Fragment, Slice, type Mark, type Node } from '@milkdown/kit/prose/model';
 import type { Transaction } from '@milkdown/kit/prose/state';
-import { Mapping, Transform } from '@milkdown/kit/prose/transform';
+import { Mapping, ReplaceStep, Transform } from '@milkdown/kit/prose/transform';
 import { normalizeIdentifier } from 'micromark-util-normalize-identifier';
 import { withoutEndBreaks } from './config';
 import { mapFromOutside, onlyAt, PLACES, sameButIds, type Places } from './plugins';
@@ -933,15 +933,59 @@ function inOrder(
 }
 
 /**
+ * `edit`, of `doc` from `at`, blocks put in open at an edge, as `within`
+ * makes where they start or end as the blocks beside them do, moved to the
+ * nearest edge of a block around it where it puts the same blocks in
+ * whole, if where it is lies inside what undoing one of the person's own
+ * changes would replace (`undoes`) and there it doesn't. Undo then leaves
+ * what another put in: files put in as a paragraph of their own, and
+ * another's paragraph put in before them, at the start of theirs, which
+ * undoing the files took out with them (#1168). Which edge is safe is told
+ * by the person's own changes, not by the documents: one between the halves
+ * of a paragraph split by Enter is inside what undoing the split takes
+ * out. As it is, if no edge is safe.
+ */
+function aroundUndo(doc: Node, at: number, edit: Edit, undoes: (at: number) => boolean): Edit {
+  const { from, to, slice, parts } = edit;
+  const place = at + from;
+  const open = slice.openStart > 0 || slice.openEnd > 0;
+  if (from !== to || parts || !open || !undoes(place)) return edit;
+  const made = new ReplaceStep(place, place, slice).apply(doc).doc;
+  if (!made) return edit;
+  const $place = doc.resolve(place);
+  const edges: number[] = [];
+  for (let depth = $place.depth; depth > 0; depth--)
+    edges.push($place.before(depth), $place.after(depth));
+  edges.sort((a, b) => Math.abs(a - place) - Math.abs(b - place));
+  for (const edge of edges) {
+    if (undoes(edge) || edge + slice.size > made.content.size) continue;
+    const whole = made.slice(edge, edge + slice.size);
+    if (whole.openStart > 0 || whole.openEnd > 0) continue;
+    if (new ReplaceStep(edge, edge, whole).apply(doc).doc?.eq(made))
+      return { from: edge - at, to: edge - at, slice: whole };
+  }
+  return edit;
+}
+
+/**
  * `tr` with `edits`, of the document from `at` in it, put in, as a change
  * from outside. Each goes in whole, as undo and the rest map through it;
  * places, as the person's selection and where files uploading go, map as
  * if it went in in its parts (`PLACES`), and a selection of text keeps to
- * the text it covered (`mapFromOutside`).
+ * the text it covered (`mapFromOutside`). With `undoes`, which says what
+ * undoing the person's own changes would replace, blocks put in one edit
+ * go in where undo leaves them (`aroundUndo`).
  */
-export function replaceIn(tr: Transaction, edits: readonly Edit[], at = 0): Transaction {
+export function replaceIn(
+  tr: Transaction,
+  given: readonly Edit[],
+  at = 0,
+  undoes?: (at: number) => boolean,
+): Transaction {
   const was = tr.selection;
   const [start, before] = [tr.doc, tr.mapping.maps.length];
+  const [one] = given;
+  const edits = undoes && one && given.length === 1 ? [aroundUndo(start, at, one, undoes)] : given;
   for (const edit of edits.toReversed()) tr.replace(at + edit.from, at + edit.to, edit.slice);
   if (edits.some((edit) => edit.parts)) {
     const apart = new Transform(start);

@@ -1259,6 +1259,25 @@ describe('the edits that show other text (`replacement`)', () => {
     expect(tr.doc.textBetween(tr.selection.from, tr.selection.to)).toBe('Meeting');
   });
 
+  it('moves blocks put in to an edge only where undo would take them out there and not at the edge (#1168)', async () => {
+    const t = await transformer();
+    const [doc, read] = [t.parse('Mine\n\n---\n'), t.parse('Meeting\n\nMine\n\n---\n')];
+    const edits = replacement(doc, read) ?? [];
+    // As `within` makes it: after the `M` both paragraphs start with.
+    expect(edits).toMatchObject([{ from: 2, to: 2 }]);
+    const starts = (undoes?: (at: number) => boolean) => {
+      const tr = replaceIn(EditorState.create({ doc }).tr, edits, 0, undoes);
+      expect(unnumbered(tr.doc).eq(unnumbered(read))).toBe(true);
+      return tr.steps.map((step) => (step.toJSON() as { from: number }).from);
+    };
+    expect(starts()).toEqual([2]);
+    expect(starts(() => false)).toEqual([2]);
+    // Inside what undoing `Mine` typed takes out: before it, whole.
+    expect(starts((at) => at > 0 && at < 6)).toEqual([0]);
+    // Its edges inside something undo takes out too: where it was.
+    expect(starts((at) => at < 7)).toEqual([2]);
+  });
+
   it('finds the run to keep in one pass, however many runs there are (#1056)', async () => {
     const t = await transformer();
     for (const [was, now] of [

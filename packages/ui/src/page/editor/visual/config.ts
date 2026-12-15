@@ -29,7 +29,7 @@ import { markdownSyntaxes } from '../../../registries';
 import { inertHost, type VisualHost } from './host';
 import { isLiteral } from './literals';
 import { HIGHLIGHT, highlightEditorNode, TEXT_COLOR } from './highlight-marks';
-import { gapShown, leaveLastBlock } from './plugins';
+import { gapShown, leaveLastBlock, ownSteps } from './plugins';
 import { pluginInlineNode } from './plugin-inline';
 import { readAlone } from './read-alone';
 import { meaningOf } from './reader-fidelity';
@@ -714,6 +714,7 @@ export function visualPlugins(host: VisualHost, nodes: readonly SyntaxNode[]): M
     ...gfm,
     history,
     gapShown,
+    ownSteps,
     serializeWritable,
     readingSpans,
     ...schemaChanges,
