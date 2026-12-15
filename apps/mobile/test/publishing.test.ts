@@ -62,7 +62,7 @@ describe('Publish', () => {
     const { all, ran } = steps({ linked: true });
     await expect(publishDraft(all)).rejects.toBeInstanceOf(LinkedPage);
     expect(ran).toEqual(['waiting', 'linked']);
-    expect(publishMessage(words, new LinkedPage())).toBe(words.pagePublish.linkedInBrowser);
+    expect(publishMessage(words, new LinkedPage())).toBe(words.pageLinks.linkedNow);
   });
 
   it('fails with what the server said, nothing queued', async () => {

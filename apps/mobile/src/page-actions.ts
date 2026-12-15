@@ -64,6 +64,7 @@ export const ORDER = {
   move: 130,
   copy: 140,
   publishElsewhere: 150,
+  copies: 155,
   shareLink: 160,
   unpublish: 170,
   inBrowser: 180,
