@@ -1,4 +1,4 @@
-import { showLanguage } from '@/i18n/i18n';
+import { showLanguage, useT } from '@/i18n/i18n';
 import type { ShownLanguage } from '@/i18n/languages';
 import { PageEditor } from '@/page/editor/page-editor';
 import {
@@ -18,7 +18,15 @@ import './keyboard.css';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { imageUrl, listen, send, upload, type IndexOpening, type Opening } from './bridge';
+import {
+  imageUrl,
+  listen,
+  send,
+  upload,
+  type IndexOpening,
+  type Opening,
+  type ToEditor,
+} from './bridge';
 import { EditorQueryTable, editorOtherPages, indexOf } from './query-table';
 import { ATTACHMENT_SCHEME } from '@/page/attachments';
 import type { AttachmentRef } from '@wikistow/client';
@@ -26,6 +34,9 @@ import { followKeyboard } from './keyboard';
 import { LinkChooser } from '@/page/editor/link-chooser';
 import { FindBar, PageFind, PageFindContext } from '@/page/find/find-bar';
 import { candidatesFor } from '@/page/editor/link-model';
+import { MergeView } from '@/page/merge/merge-view';
+import type { Theirs } from '@/page/merge/merge-model';
+import { pageMerge } from '@wikistow/client';
 
 /** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
 function attachmentLink(ref: AttachmentRef) {
@@ -49,7 +60,12 @@ function Editor({
 }) {
   // As opened, then as the app says after a page is made, a link picked or a save.
   const linking = opening;
+  const { t } = useT('editor');
   const [choosing, setChoosing] = useState<{ key: string; target: string } | null>(null);
+  // Whether a merge is opening or shown: the editor then takes no files, makes
+  // no page and opens no chooser, as the merge saves only over the text and
+  // files it was made from, and a chooser would sit over it.
+  const merged = useRef(false);
   // Not while held: the chooser is outside what holding makes inert, and a
   // pick then would come after the text leaving saves was read.
   useEffect(
@@ -85,9 +101,15 @@ function Editor({
       headings: async () => [],
       ownHeadings: async () => [],
       // Made by the app, which then says what links may name.
-      create: opening.canCreate ? (title) => send({ type: 'create', title }) : null,
+      create: opening.canCreate
+        ? (title) => {
+            if (!merged.current) send({ type: 'create', title });
+          }
+        : null,
       pick,
-      choose: setChoosing,
+      choose: (link) => {
+        if (!merged.current) setChoosing(link);
+      },
     }),
     [opening, linking.pages, targets, table, pick],
   );
@@ -123,8 +145,15 @@ function Editor({
   // Files the person chose or pasted: added through the app, then linked
   // where the editor says, or at the end of the page where it can't. Done,
   // as the editor's told, once every one is added or refused.
-  const addFiles = (chosen: File[], place: (markdown: string) => boolean) =>
-    (async () => {
+  // Files being added now, which a merge waits for.
+  const adding = useRef(0);
+  const addFiles = (chosen: File[], place: (markdown: string) => boolean) => {
+    if (merged.current) {
+      for (const file of chosen) send({ type: 'fileRefused', name: file.name });
+      return Promise.resolve();
+    }
+    adding.current += 1;
+    return (async () => {
       // Leaving waits until their links are in and said.
       send({ type: 'adding', on: true });
       try {
@@ -135,8 +164,10 @@ function Editor({
         const handle = surface.current;
         if (handle) send({ type: 'changed', markdown: handle.read() });
         send({ type: 'adding', on: false });
+        adding.current -= 1;
       }
     })();
+  };
   const addAll = async (chosen: File[], place: (markdown: string) => boolean) => {
     const added: AttachmentRef[] = [];
     for (const file of chosen) {
@@ -162,6 +193,103 @@ function Editor({
       }
     }
   };
+  // A merge the app opened, shown over the editor, which stays as it is
+  // beneath, until it is saved or cancelled.
+  const [merging, setMerging] = useState<{
+    merge: pageMerge.Merge;
+    who: Theirs;
+    attachments: AttachmentRef[];
+    /** The text it was made from, which it saves over only as it is. */
+    from: string | undefined;
+    maxFiles: number;
+  } | null>(null);
+  // What links may name as the editor shows them: kept as they were while a
+  // merge opens or shows, so its completion list doesn't open again over it.
+  const lastLinks = useRef(links);
+  useEffect(() => {
+    if (!merged.current) lastLinks.current = links;
+  });
+  // The merge, in a modal dialog from the moment it comes until it closes:
+  // in the top layer, it leaves everything else out of reach (`inert`), the
+  // editor and anything drawn outside it alike, as a link's suggestions are.
+  const mergeDialog = useRef<HTMLDialogElement | null>(null);
+  const [mergeOpening, setMergeOpening] = useState(false);
+  // The editor back in reach, as a merge closes.
+  const closeMerge = () => {
+    merged.current = false;
+    mergeDialog.current?.close();
+    setMergeOpening(false);
+    setMerging(null);
+  };
+  const startMerge = useCallback((message: MergeMessage) => {
+    const { base, theirs, who, maxFiles } = message;
+    // Files still going in would land beneath the merge, which would save over them.
+    if (adding.current > 0) {
+      send({ type: 'mergeCancelled', why: 'changed' });
+      return;
+    }
+    merged.current = true;
+    // From now on the editor takes nothing: no typing, property edit or
+    // tap goes in after the merge takes its text. Opened at once, not on
+    // the next draw, saying it merges until the merge shows.
+    const dialog = mergeDialog.current;
+    if (dialog && !dialog.open) dialog.showModal();
+    setMergeOpening(true);
+    // Nothing chosen for a link meanwhile: its dialog would sit over the merge.
+    setChoosing(null);
+    // Read afresh, as for `read`: a property's field says its edit once
+    // it loses focus, so it does first.
+    const blur = () => {
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement) focused.blur();
+    };
+    blur();
+    const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+    void (async () => {
+      await turn();
+      // A long paste still being checked goes in first (`pending`): the
+      // merge's save replaces the text, and would lose it. A field it left
+      // focused says its edit as it loses focus, again after.
+      for (let handle = surface.current; handle?.pending?.(); handle = surface.current) {
+        await handle.settled?.();
+        blur();
+        await turn();
+      }
+      // The person's own as the editor holds it now: typing went on
+      // while the app read the versions.
+      const markdown = surface.current?.read();
+      const yours = markdown === undefined ? message.yours : { ...message.yours, markdown };
+      let merge: pageMerge.Merge;
+      try {
+        merge = pageMerge.mergePayloads(base, yours, theirs);
+      } catch {
+        closeMerge();
+        send({ type: 'mergeCancelled', why: 'failed' });
+        return;
+      }
+      setMergeOpening(false);
+      setMerging({
+        merge,
+        who,
+        attachments: [...yours.attachments, ...theirs.attachments],
+        from: markdown,
+        maxFiles,
+      });
+    })();
+  }, []);
+  useEffect(() => {
+    // One that came before the editor listened, as while its words loaded.
+    const early = takeEarlyMerge();
+    if (early) startMerge(early);
+    return listen((message) => {
+      if (message.type === 'merge') startMerge(message);
+      // Held while leaving saves: the dialog, in the top layer, isn't
+      // within what holding makes inert, so it is held too.
+      else if (message.type === 'hold' && mergeDialog.current) {
+        mergeDialog.current.inert = message.on;
+      }
+    });
+  }, [startMerge]);
   // Read afresh: the visual editor says an edit only once it is checked,
   // and a property's field once it loses focus, so it does first.
   useEffect(
@@ -190,42 +318,123 @@ function Editor({
   );
   return (
     <PageFindContext value={find}>
-      <FindBar find={find} />
-      <PageEditor
-        ref={surface}
-        initial={opening.markdown}
-        onChange={(markdown) => send({ type: 'changed', markdown })}
-        page={opening.page as Parameters<typeof PageEditor>[0]['page']}
-        status={null}
-        links={links}
-        attachments={attachments}
-        onFiles={addFiles}
-        otherPages={others}
-        queryTable={queryTable}
-      />
-      {/* Which page an ambiguous link means, as the web's editor asks. */}
-      <LinkChooser
-        link={choosing}
-        candidates={
-          choosing
-            ? candidatesFor(choosing.target, {
-                pages: linking.pages ?? [],
-                selfId: opening.page.pageId,
-              })
-            : []
-        }
-        chosen={choosing ? (table.get(choosing.key) ?? null) : null}
-        allowed={targets}
-        onPick={(pageId) => {
-          if (choosing) pick(choosing.key, pageId);
-          setChoosing(null);
+      <dialog
+        ref={mergeDialog}
+        aria-label={t('draft.merge')}
+        className="bg-background text-foreground"
+        style={{
+          margin: 0,
+          padding: 16,
+          border: 'none',
+          width: '100%',
+          height: '100%',
+          maxWidth: 'none',
+          maxHeight: 'none',
+          overflowY: 'auto',
         }}
-        onOpenChange={(open) => {
-          if (!open) setChoosing(null);
+        // Not closed by a key or a tap outside it: only Cancel or Save closes
+        // it. One closed otherwise all the same, as a browser may after
+        // repeated Escape, opens again while the merge is the person's.
+        {...{ closedby: 'none' }}
+        onCancel={(event) => event.preventDefault()}
+        onClose={() => {
+          const dialog = mergeDialog.current;
+          if (merged.current && dialog && !dialog.open) dialog.showModal();
         }}
-      />
+      >
+        {!merging && mergeOpening && (
+          <p className="text-sm text-muted-foreground">{t('draft.merging')}</p>
+        )}
+        {merging && (
+          <MergeView
+            merge={merging.merge}
+            theirs={merging.who}
+            pictures={{ url: (ref) => imageUrl(ref.id), attachments: merging.attachments }}
+            onCancel={() => {
+              closeMerge();
+              send({ type: 'mergeCancelled', why: null });
+            }}
+            onSave={(payload) => {
+              // Refused, the merge stays as the person left it, what they
+              // typed at a place included, to copy before they cancel: the
+              // app says why. Something went into the editor beneath it
+              // since, as a paste checked late, which saving would lose.
+              // Work still under way in it, as a paste being checked, would
+              // go in after the merge replaced the text, and be lost.
+              if (surface.current?.pending?.() || surface.current?.read() !== merging.from) {
+                send({ type: 'mergeRefused', why: 'changed' });
+                return;
+              }
+              // Both versions' files together may be more than one may list,
+              // and the phone can't take a file out: it can't be saved here.
+              if (payload.attachments.length > merging.maxFiles) {
+                send({ type: 'mergeRefused', why: 'tooMany' });
+                return;
+              }
+              closeMerge();
+              // Shown at once, as the web's: the app saves it on top of theirs.
+              setFiles(payload.attachments);
+              surface.current?.replace(payload.markdown);
+              send({ type: 'merged', payload });
+            }}
+          />
+        )}
+      </dialog>
+      {/* Out of reach while merging, as the web hides it: kept as it is beneath. */}
+      <div style={{ display: merging ? 'none' : 'contents' }}>
+        <FindBar find={find} />
+        <PageEditor
+          ref={surface}
+          initial={opening.markdown}
+          onChange={(markdown) => send({ type: 'changed', markdown })}
+          page={opening.page as Parameters<typeof PageEditor>[0]['page']}
+          status={null}
+          links={mergeOpening || merging ? lastLinks.current : links}
+          attachments={attachments}
+          onFiles={addFiles}
+          otherPages={others}
+          queryTable={queryTable}
+        />
+        {/* Which page an ambiguous link means, as the web's editor asks. */}
+        <LinkChooser
+          link={choosing}
+          candidates={
+            choosing
+              ? candidatesFor(choosing.target, {
+                  pages: linking.pages ?? [],
+                  selfId: opening.page.pageId,
+                })
+              : []
+          }
+          chosen={choosing ? (table.get(choosing.key) ?? null) : null}
+          allowed={targets}
+          onPick={(pageId) => {
+            if (choosing) pick(choosing.key, pageId);
+            setChoosing(null);
+          }}
+          onOpenChange={(open) => {
+            if (!open) setChoosing(null);
+          }}
+        />
+      </div>
     </PageFindContext>
   );
+}
+
+type MergeMessage = Extract<ToEditor, { type: 'merge' }>;
+
+// A merge the app asked for before the editor listened, as while its words
+// load: the editor takes it as it starts listening.
+let earlyMerge: MergeMessage | null = null;
+let mergesTaken = false;
+listen((message) => {
+  if (message.type === 'merge' && !mergesTaken) earlyMerge = message;
+});
+function takeEarlyMerge(): MergeMessage | null {
+  mergesTaken = true;
+  const early = earlyMerge;
+  earlyMerge = null;
+  return early;
 }
 
 function Root() {

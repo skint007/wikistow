@@ -84,7 +84,7 @@ function heard(recheck: () => void, error: unknown) {
     recheck();
 }
 
-type Reauth = <T>(action: () => Promise<T>) => Promise<T>;
+export type Reauth = <T>(action: () => Promise<T>) => Promise<T>;
 
 /**
  * Sensitive changes need a sign-in from the last few minutes, as on the
@@ -92,7 +92,12 @@ type Reauth = <T>(action: () => Promise<T>) => Promise<T>;
  * the password, and a code where two-factor is on, then runs once more.
  * The server marks this session as recent, rather than making a new one.
  */
-function useReauth(tools: SecurityTools): { withReauth: Reauth; prompt: ReactNode } {
+export function useReauth(tools: SecurityTools): {
+  withReauth: Reauth;
+  prompt: ReactNode;
+  /** Close a prompt still asking, which answers no, and drop what was typed. */
+  cancel: () => void;
+} {
   const { words } = tools;
   const w = words.security;
   const [asking, setAsking] = useState(false);
@@ -106,6 +111,7 @@ function useReauth(tools: SecurityTools): { withReauth: Reauth; prompt: ReactNod
   const pending = useRef<((ok: boolean) => void) | null>(null);
 
   const finish = (ok: boolean) => {
+    round.current += 1;
     pending.current?.(ok);
     pending.current = null;
     password.current = '';
@@ -153,15 +159,20 @@ function useReauth(tools: SecurityTools): { withReauth: Reauth; prompt: ReactNod
     [ask],
   );
 
+  // Counts the prompts asked and closed: a submit's answer that comes after
+  // its prompt was closed (`cancel`) changes nothing, and keeps nothing typed.
+  const round = useRef(0);
   const submit = async () => {
     // Offline nothing is sent; the prompt stays to try again.
     if (busy || typed === '' || !tools.online) return;
+    const mine = round.current;
     setBusy(true);
     setProblem(null);
     const api = securityApi(tools.session, tools.send);
     try {
       if (step === 'password') {
         const status = await reauthenticate(api, typed);
+        if (mine !== round.current) return;
         if (status === 'confirmed') return finish(true);
         password.current = typed;
         setTyped('');
@@ -171,9 +182,11 @@ function useReauth(tools: SecurityTools): { withReauth: Reauth; prompt: ReactNod
           kind: backup ? 'backup' : 'totp',
           value: typed.trim(),
         });
+        if (mine !== round.current) return;
         finish(true);
       }
     } catch (error) {
+      if (mine !== round.current) return;
       heard(tools.recheck, error);
       setProblem(securityMessage(words, error));
     } finally {
@@ -260,7 +273,15 @@ function useReauth(tools: SecurityTools): { withReauth: Reauth; prompt: ReactNod
       </KeyboardAvoidingView>
     </Modal>
   );
-  return { withReauth, prompt };
+  const cancel = useCallback(() => {
+    round.current += 1;
+    pending.current?.(false);
+    pending.current = null;
+    password.current = '';
+    setTyped('');
+    setAsking(false);
+  }, []);
+  return { withReauth, prompt, cancel };
 }
 
 /**
@@ -443,6 +464,9 @@ function PasswordForm({ tools, guard }: { tools: SecurityTools; guard: Guard }) 
 const TWO_FACTOR = ['security', 'two-factor'];
 const PASSKEYS = ['security', 'passkeys'];
 const APPS = ['security', 'apps'];
+
+/** Load the desktop and phone apps signed in again, as after a change that signs others out. */
+export const reloadApps = (queries: ReturnType<typeof useQueryClient>) => reload(queries, APPS);
 
 /** Set two-factor up, get new backup codes, or turn it off, as the web's `TwoFactorFlow`. */
 function TwoFactor({ tools, withReauth }: { tools: SecurityTools; withReauth: Reauth }) {

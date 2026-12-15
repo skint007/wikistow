@@ -714,6 +714,33 @@ describe('opening with what the phone kept', () => {
     expect(seen.asked).toHaveLength(2);
   });
 
+  it('opens nothing from what’s kept when only the server’s will do, as for the recovery key', async () => {
+    const { lib, kept, started } = keeping();
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    const result = await open(SESSION, passphrase(), {
+      send: silent().send,
+      library: lib,
+      kept,
+      serverOnly: true,
+    });
+    expect(result).toEqual({ ok: false, problem: 'unreachable' });
+    expect(started.offline).toEqual([]);
+    // Only the session gets no answer: nor does it open from what’s kept.
+    const { lib: plain } = library(async () => {
+      throw new ApiError(0, 'network', 'No answer');
+    });
+    lib.openSession = (api, vault) => plain.openSession(api, vault);
+    const sessionLost = await open(SESSION, passphrase(), {
+      send: server().send,
+      library: lib,
+      kept,
+      serverOnly: true,
+      offline: true,
+    });
+    expect(sessionLost.ok).toBe(false);
+    expect(started.offline).toEqual([]);
+  });
+
   it('opens from what’s kept at once when the app knows it is offline, asking the server nothing', async () => {
     const { lib, kept, started } = keeping();
     await open(SESSION, passphrase(), { send: server().send, library: lib, kept });

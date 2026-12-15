@@ -19,6 +19,7 @@ import type { PagesTools } from './PagesTab';
 import { editorOpen } from '../unsaved';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
+import { noteActivity } from '../activity';
 
 /** The words around a result's match, worked out as it is drawn. */
 function Snippet({ hit }: { hit: Found }) {
@@ -107,7 +108,10 @@ export function SearchTab({
         testID="search-field"
         style={styles.field}
         value={query}
-        onChangeText={setQuery}
+        onChangeText={(text) => {
+          noteActivity();
+          setQuery(text);
+        }}
         placeholder={words.search.searchPages}
         placeholderTextColor={colors.muted}
         autoCapitalize="none"

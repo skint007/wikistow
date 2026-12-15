@@ -74,6 +74,8 @@ export function wordsFor(language: string): Words {
     pageView: { ...en.pageView, ...catalog.pageView },
     security: { ...en.security, ...catalog.security },
     authErrors: { ...en.authErrors, ...catalog.authErrors },
+    merge: { ...en.merge, ...catalog.merge },
+    vaultKeys: { ...en.vaultKeys, ...catalog.vaultKeys },
   };
 }
 
