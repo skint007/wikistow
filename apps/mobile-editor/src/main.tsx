@@ -32,6 +32,7 @@ import { ATTACHMENT_SCHEME } from '@/page/attachments';
 import type { AttachmentRef } from '@wikistow/client';
 import { followKeyboard } from './keyboard';
 import { LinkChooser } from '@/page/editor/link-chooser';
+import { FindBar, PageFind, PageFindContext } from '@/page/find/find-bar';
 import { candidatesFor } from '@/page/editor/link-model';
 import { MergeView } from '@/page/merge/merge-view';
 import type { Theirs } from '@/page/merge/merge-model';
@@ -304,8 +305,19 @@ function Editor({
       }),
     [opening],
   );
+  // Find on page, with replace, over the editor, as the web's page has it:
+  // the editor shown is what it searches (`useFindTarget`), and the app's
+  // Find button opens it.
+  const [find] = useState(() => new PageFind());
+  useEffect(
+    () =>
+      listen((message) => {
+        if (message.type === 'find') find.open();
+      }),
+    [find],
+  );
   return (
-    <>
+    <PageFindContext value={find}>
       <dialog
         ref={mergeDialog}
         aria-label={t('draft.merge')}
@@ -370,6 +382,7 @@ function Editor({
       </dialog>
       {/* Out of reach while merging, as the web hides it: kept as it is beneath. */}
       <div style={{ display: merging ? 'none' : 'contents' }}>
+        <FindBar find={find} />
         <PageEditor
           ref={surface}
           initial={opening.markdown}
@@ -404,7 +417,7 @@ function Editor({
           }}
         />
       </div>
-    </>
+    </PageFindContext>
   );
 }
 
@@ -452,9 +465,9 @@ function Root() {
           return;
         }
         if (message.type === 'hold') {
-          // Nothing typed meanwhile, which saving what was said would leave out.
-          const page = document.getElementById('root');
-          if (page) page.inert = message.on;
+          // Nothing typed meanwhile, which saving what was said would leave out:
+          // the whole page, the find bar's Replace too, which isn't in `#root`.
+          document.body.inert = message.on;
           return;
         }
         if (message.type !== 'open') return;

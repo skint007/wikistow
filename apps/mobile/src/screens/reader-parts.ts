@@ -2,7 +2,7 @@
 // `reader.ts`): diagrams, drawn in the session's diagram frame; query
 // tables and references to other pages' values, from the session's search
 // index, as this person may see each now. Each goes into the page in the
-// WebView by the reader's own script (`READER_SCRIPT`), so the page isn't
+// WebView by the reader's own script (`useReaderScript`), so the page isn't
 // drawn again, and its place in it kept, as a part changes.
 import type { LinkablePage } from '@wikistow/client';
 import type { SpaceId } from '@wikistow/contracts';
@@ -17,49 +17,73 @@ import {
   type RefObject,
 } from 'react';
 import type { WebView, WebViewMessageEvent } from 'react-native-webview';
+import { Asset } from 'expo-asset';
+import { File } from 'expo-file-system';
 import { failureReason } from '../diagrams';
 import { queryShown } from '../page-query';
-import type { Tree } from '../pages';
-import type { DiagramState, PageDocument, PartState, ReadPage } from '../reader';
+import { shown, type Tree } from '../pages';
+import type { DiagramState, LinkingPage, PageDocument, PartState, ReadPage } from '../reader';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
 import type { PagesTools } from './PagesTab';
 
+/** The reader's own script, built by `apps/mobile-editor` (`src/reader-script.ts`) as text. */
+const SCRIPT = require('../../assets/editor/reader-script.txt') as number;
+
+let scriptText: Promise<string> | null = null;
+function loadScript(): Promise<string> {
+  scriptText ??= (async () => {
+    const asset = Asset.fromModule(SCRIPT);
+    await asset.downloadAsync();
+    if (!asset.localUri) throw new Error('The reader script is missing');
+    return new File(asset.localUri).text();
+  })();
+  scriptText.catch(() => {
+    scriptText = null;
+  });
+  return scriptText;
+}
+
 /**
- * The reader's own script, which the app gives the WebView (`injectedJavaScript`).
- * The page itself runs none: its policy allows no script, and what it
- * holds is sanitized. This puts each part the app sends in its place
- * (`wikistowParts`), as HTML the app made from the page's own tree and
- * values, marks a Copy that copied (`wikistowCopied`), and says when it's
- * there to take them.
+ * The reader's own script, which the app gives the WebView
+ * (`injectedJavaScript`), once read from the app's files; null until then.
+ * The page itself runs none: its policy allows no script, and what it holds
+ * is sanitized. The script puts each part the app sends in its place, finds
+ * on the page, goes to a heading, and says when it's there to take them
+ * (`apps/mobile-editor/src/reader-script.ts`).
  */
-export const READER_SCRIPT = `(function () {
-  window.wikistowParts = function (parts) {
-    for (var id in parts) {
-      var at = document.getElementById(id);
-      if (at) at.innerHTML = parts[id];
-    }
-  };
-  // A code block's Copy says it copied, for a moment, as the web's does.
-  window.wikistowCopied = function (at, said) {
-    var link = document.querySelector('a.copy[href="wikistow-copy:' + Number(at) + '"]');
-    if (!link) return;
-    var was = link.getAttribute('data-said') || link.textContent;
-    link.setAttribute('data-said', was);
-    link.textContent = said;
-    clearTimeout(link.wikistowTimer);
-    link.wikistowTimer = setTimeout(function () {
-      link.textContent = was;
-    }, 1500);
-  };
-  window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ready' }));
-})();
-true;`;
+export function useReaderScript(): string | null {
+  const [script, setScript] = useState<string | null>(null);
+  useEffect(() => {
+    let gone = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let tries = 0;
+    const read = () =>
+      void loadScript().then(
+        (text) => {
+          if (!gone) setScript(text);
+        },
+        // Read again a moment later, a few times; then the page opens
+        // without it, as its static document, with none of its parts.
+        () => {
+          if (gone) return;
+          tries += 1;
+          if (tries < 3) timer = setTimeout(read, 1_000);
+          else setScript('');
+        },
+      );
+    read();
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+  }, []);
+  return script;
+}
 
 /**
  * Each part of `document` as it is now, its HTML by its element's ID. The
- * index is wanted only while the page has a query table or a reference to
- * another page's value.
+ * index is wanted by every page, for Linked from, as the web's pages want it.
  */
 export function useReaderParts(
   tools: PagesTools,
@@ -84,9 +108,9 @@ export function useReaderParts(
 ): Record<string, string> {
   const lib = tools.library.reader;
   const words = tools.words.reader;
+  // Every page lists those linking to it (Linked from), as the web's do, from the index.
+  const { indexing, keptRuns } = usePhoneIndex(tools.index, document !== null);
   const parts = document?.parts ?? [];
-  const wanted = parts.some((part) => part.kind !== 'diagram');
-  const { indexing, keptRuns } = usePhoneIndex(tools.index, wanted);
   // What the server took away since: the parts read again at once.
   const withdrawals = useSyncExternalStore(onWithdrawn, withdrawnCount);
 
@@ -139,6 +163,23 @@ export function useReaderParts(
       { spaceId, selfId: pageId, pages, links: table },
       read.data,
     );
+    // The pages linking here, as this person may see them now, each with the folders it is in.
+    const linking: LinkingPage[] = ready
+      ? ready.index
+          .linksTo(spaceId, pageId as Parameters<typeof ready.index.linksTo>[1])
+          .filter(allowed)
+          .map((entry) => ({
+            pageId: entry.pageId,
+            // Names someone else chose, shown so none can reorder what's around it.
+            title: shown(entry.title),
+            folders: entry.path
+              .slice(entry.path.length - entry.folderIds.length)
+              .map((name) => (name === null ? null : shown(name))),
+            draft: entry.draft,
+            restored: entry.restored === true,
+            unpublished: entry.unpublished,
+          }))
+      : [];
     const html: Record<string, string> = {};
     for (const part of document.parts) {
       let state: PartState;
@@ -157,6 +198,8 @@ export function useReaderParts(
           lib,
         );
         state = { kind: 'query', shown };
+      } else if (part.kind === 'linkedFrom') {
+        state = { kind: 'linkedFrom', pages: linking };
       } else {
         state = { kind: 'reference', other: others(part.page) };
       }
@@ -197,7 +240,14 @@ export function usePartsIn(
    */
   page: string | null,
   drawn: number,
+  /** The page's script is there, for what goes to it once loaded; what Find on page found. */
+  heard: {
+    ready?: () => void;
+    found?: (found: { count: number; current: number | null }) => void;
+  } = {},
 ): { onMessage: (event: WebViewMessageEvent) => void } {
+  const told = useRef(heard);
+  told.current = heard;
   const sent = useRef<Record<string, string> | null>(null);
   const latest = useRef(html);
   latest.current = html;
@@ -227,9 +277,16 @@ export function usePartsIn(
       } catch {
         return;
       }
-      if ((message as { type?: unknown } | null)?.type !== 'ready') return;
+      const said = message as { type?: unknown; count?: unknown; current?: unknown } | null;
+      if (said?.type === 'found' && typeof said.count === 'number') {
+        const current = typeof said.current === 'number' ? said.current : null;
+        told.current.found?.({ count: said.count, current });
+        return;
+      }
+      if (said?.type !== 'ready') return;
       sent.current = {};
       send();
+      told.current.ready?.();
     },
     [send],
   );

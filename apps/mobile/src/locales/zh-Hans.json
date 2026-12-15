@@ -285,7 +285,19 @@
     "copyCode": "复制代码",
     "copied": "已复制",
     "showProperties": "显示属性",
-    "showPropertiesState": "页面的属性展开显示，而不是折叠成一行"
+    "showPropertiesState": "页面的属性展开显示，而不是折叠成一行",
+    "contents": "本页内容",
+    "find": "在页面中查找",
+    "findPrevious": "上一个匹配",
+    "findNext": "下一个匹配",
+    "findClose": "关闭查找",
+    "findNone": "无匹配",
+    "findMatches": "匹配：{{count}}",
+    "findAt": "第 {{current}} 个，共 {{total}} 个",
+    "linkedFrom": "链接到此页的页面",
+    "draft": "草稿",
+    "unpublished": "已取消发布",
+    "unreadableFolder": "无法读取的文件夹"
   },
   "manage": {
     "rename": "重命名…",

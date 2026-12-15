@@ -39,3 +39,18 @@ html.typing #page-visual {
     overflow-x: auto;
   }
 }
+
+/*
+ * Find on page, over the editors: at the top of what shows, and the
+ * editors start below it while it's open, so the first line's match
+ * isn't under it.
+ */
+body:has([role='search']) [role='search'].fixed {
+  top: 0.5rem;
+}
+body:has([role='search']) #root {
+  padding-top: 7rem;
+}
+html:has([role='search']) {
+  scroll-padding-top: 7rem;
+}

@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { useHeaderHeight } from '@react-navigation/elements';
 import {
   useQuery,
   useQueryClient,
@@ -32,6 +33,7 @@ import {
 import {
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   RefreshControl,
@@ -101,7 +103,9 @@ import {
 } from '../reader';
 import type { PhoneIndex } from './page-index';
 import type { Diagrams } from '../diagrams';
-import { READER_SCRIPT, usePartsIn, useReaderParts } from './reader-parts';
+import { usePartsIn, useReaderParts, useReaderScript } from './reader-parts';
+import { ContentsSheet, FindBar, type Found } from './PageFind';
+import { ORDER } from '../page-actions';
 import { followReaderLink } from './reader-links';
 import { useShowProperties } from './ShowPropertiesCard';
 
@@ -1250,7 +1254,7 @@ const NO_TABLE: ReadonlyMap<string, string> = new Map();
 
 /**
  * A page, as the reader shows it (`reader.ts`), in a WebView with no script
- * but the reader's own (`READER_SCRIPT`).
+ * but the reader's own (`useReaderScript`).
  * A link to another page opens it here; any other link opens in the
  * browser, and the WebView loads nothing else.
  */
@@ -1490,7 +1494,59 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
   const body = useRef<ComponentRef<typeof WebView>>(null);
-  const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn);
+  const script = useReaderScript();
+  const scrollTo = (id: string) =>
+    body.current?.injectJavaScript(
+      `window.wikistowScroll && window.wikistowScroll(${JSON.stringify(id)}); true;`,
+    );
+  const headerHeight = useHeaderHeight();
+  // Find on page, and the page's contents, from the page's menu.
+  const [finding, setFinding] = useState(false);
+  const [found, setFound] = useState<Found | null>(null);
+  const [contents, setContents] = useState(false);
+  // What the find bar holds, shown there and found again when the page is
+  // drawn afresh, a version switched to included.
+  const [findText, setFindText] = useState('');
+  const findTextNow = useRef('');
+  findTextNow.current = findText;
+  const findIn = (text: string | null) => {
+    setFindText(text ?? '');
+    findTextNow.current = text ?? '';
+    body.current?.injectJavaScript(
+      `window.wikistowFind && window.wikistowFind(${JSON.stringify(text)}); true;`,
+    );
+  };
+  const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
+    ready: () => {
+      // A page drawn afresh has no highlights: what the find bar holds is found again.
+      setFound(null);
+      if (findTextNow.current) findIn(findTextNow.current);
+    },
+    found: setFound,
+  });
+  const headings = document?.headings ?? [];
+  const pageActions = [
+    ...actions,
+    // Only with the reader's own script, which goes to a heading and finds.
+    !!script &&
+      headings.length > 0 && {
+        id: 'contents',
+        label: words.reader.contents,
+        icon: 'list-outline',
+        place: 'menu' as const,
+        order: ORDER.contents,
+        run: () => setContents(true),
+      },
+    !!script &&
+      document !== null && {
+        id: 'find',
+        label: words.reader.find,
+        icon: 'search-outline',
+        place: 'menu' as const,
+        order: ORDER.find,
+        run: () => setFinding(true),
+      },
+  ];
   /** Where a tap in the page goes: only the page itself loads in the WebView. */
   const follow = (
     request: Parameters<NonNullable<WebViewProps['onShouldStartLoadWithRequest']>>[0],
@@ -1513,11 +1569,23 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     }
     const link = pageLink(url);
     if (link) {
+      let heading = link.heading ?? '';
+      try {
+        heading = decodeURIComponent(heading);
+      } catch {
+        // As written.
+      }
+      // A link to a heading of this page goes there, without opening it again.
+      if (link.spaceId === pageSpace && link.pageId === pageId && heading) {
+        scrollTo(heading);
+        return false;
+      }
       navigation.push('Page', {
         spaceId: link.spaceId as SpaceId,
         pageId: link.pageId as PageId,
         title: '',
         emoji: null,
+        ...(link.draft && { view: 'draft' as const }),
       });
       return false;
     }
@@ -1531,7 +1599,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // While what the server allows opens, the bar stays, Open in browser with it.
   const reopening = (gone && query.isFetching) || query.data?.kind === 'moved';
   return (
-    <View style={styles.grow}>
+    // The keyboard Find on page brings shrinks the page, so no match hides behind it.
+    <KeyboardAvoidingView
+      style={styles.grow}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={headerHeight}
+    >
       {reopening ? (
         <Loading />
       ) : (
@@ -1554,7 +1627,27 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     {words.edit.notSentYet}
                   </Text>
                 )}
-                {page.kind === 'page' && document !== null ? (
+                {finding && page.kind === 'page' && (
+                  <FindBar
+                    found={found}
+                    text={findText}
+                    find={(text) => findIn(text)}
+                    step={(by) =>
+                      body.current?.injectJavaScript(
+                        `window.wikistowFindStep && window.wikistowFindStep(${by}); true;`,
+                      )
+                    }
+                    close={() => {
+                      findIn(null);
+                      setFinding(false);
+                      setFound(null);
+                    }}
+                    words={words}
+                  />
+                )}
+                {page.kind === 'page' && document !== null && script === null ? (
+                  <Loading />
+                ) : page.kind === 'page' && document !== null && script !== null ? (
                   <WebView
                     key={drawn}
                     ref={body}
@@ -1567,7 +1660,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     // Only for the reader's own script, which the app gives it: the
                     // page's policy lets nothing in it run.
                     javaScriptEnabled
-                    injectedJavaScript={READER_SCRIPT}
+                    injectedJavaScript={script}
                     onMessage={onMessage}
                     onShouldStartLoadWithRequest={follow}
                     // Android lets a link load itself when the app is slow to say
@@ -1606,7 +1699,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       )}
       {/* Under every state of the page, failed too: Open in browser always works. */}
       <PageBar
-        actions={actions}
+        actions={pageActions}
         words={words}
         // The page, its access, the publication shown and who could read it:
         // a menu choice made on one of these is dropped if it changes.
@@ -1618,7 +1711,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         ].join(':')}
       />
       {asking}
-    </View>
+      <ContentsSheet
+        headings={headings}
+        open={contents}
+        close={() => setContents(false)}
+        go={scrollTo}
+        words={words}
+      />
+    </KeyboardAvoidingView>
   );
 }
 

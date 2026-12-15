@@ -88,7 +88,9 @@ export type ToEditor =
       who: Theirs;
       /** The most files a version may list (`MAX_ATTACHMENTS`), more than which a merge can't be saved. */
       maxFiles: number;
-    };
+    }
+  /** Open Find on page over the editor, as the web's page menu does. */
+  | { type: 'find' };
 
 /** To the app. */
 export type FromEditor =

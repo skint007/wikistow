@@ -285,7 +285,19 @@
     "copyCode": "Copier le code",
     "copied": "Copié",
     "showProperties": "Afficher les propriétés",
-    "showPropertiesState": "Affiche les propriétés d’une page ouvertes, et non réduites à une ligne"
+    "showPropertiesState": "Affiche les propriétés d’une page ouvertes, et non réduites à une ligne",
+    "contents": "Sur cette page",
+    "find": "Rechercher dans la page",
+    "findPrevious": "Résultat précédent",
+    "findNext": "Résultat suivant",
+    "findClose": "Fermer la recherche",
+    "findNone": "Aucun résultat",
+    "findMatches": "Résultats : {{count}}",
+    "findAt": "{{current}} sur {{total}}",
+    "linkedFrom": "Liée depuis",
+    "draft": "Brouillon",
+    "unpublished": "Dépubliée",
+    "unreadableFolder": "Dossier illisible"
   },
   "manage": {
     "rename": "Renommer…",

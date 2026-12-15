@@ -49,6 +49,8 @@ export const ORDER = {
   edit: 40,
   publish: 50,
   // The "…" menu, top to bottom, as the web's menu lists them.
+  contents: 100,
+  find: 105,
   discard: 110,
   rename: 120,
   move: 130,

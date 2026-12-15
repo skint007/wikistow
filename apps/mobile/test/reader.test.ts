@@ -115,6 +115,10 @@ const read = (markdown: string) => readPage(markdown, [PHOTO, NOTES, MAP], lib);
 
 const PART_WORDS: PartWords = {
   empty: 'Empty',
+  linkedFrom: 'Linked from',
+  draft: 'Draft',
+  unpublished: 'Unpublished',
+  unreadableFolder: 'Unreadable folder',
   referenceHint: '{{key}} · property',
   propertiesCount: 'Properties · {{count}}',
   propertiesAsText: 'Properties (as text)',
@@ -283,6 +287,7 @@ describe('the reader', () => {
       spaceId: 'space-1',
       pageId: 'page-9',
       heading: 'heading-peas',
+      draft: false,
     });
     expect(pageLink('wikistow-page:space-1/page-9')).toMatchObject({ heading: null });
     expect(pageLink('wikistow-page:../x')).toBeNull();
@@ -419,7 +424,7 @@ describe('the parts the page fills in', () => {
     expect(html).toContain('<code class="reference-none">=missing</code>');
     // Not a reference: code.
     expect(html).toContain('<code>=SUM(A1)</code>');
-    expect(parts).toEqual([]);
+    expect(parts.filter((part) => part.kind !== 'linkedFrom')).toEqual([]);
   });
 
   it('shows a page link value in a link’s text as its text, as a link holds no other', () => {
@@ -437,7 +442,7 @@ describe('the parts the page fills in', () => {
     expect(html).toContain('<code>=servings</code>');
     expect(html).toContain('kept');
     expect(html).not.toContain('class="reference"');
-    expect(parts).toEqual([]);
+    expect(parts.filter((part) => part.kind !== 'linkedFrom')).toEqual([]);
   });
 
   it('fills in another page’s value once the index has it, and says nothing of one it can’t open', () => {
@@ -550,7 +555,7 @@ describe('the parts the page fills in', () => {
     const doc = render(
       '<div id="x"></div>\n\n```mermaid\nA\n```\n\n```mermaid\nA\n```\n\n`=[[Plan]].a`',
     );
-    const ids = doc.parts.map((part) => part.id);
+    const ids = doc.parts.filter((part) => part.kind !== 'linkedFrom').map((part) => part.id);
     expect(new Set(ids).size).toBe(3);
     for (const id of ids) expect(doc.html.split(`id="${id}"`).length).toBe(2);
     expect(ids.every((id) => id.startsWith(read('x').mark.slice(0, 2)))).toBe(true);
@@ -564,7 +569,7 @@ describe('the reader’s details', () => {
   it('shows the Properties box as one line, opening to each value as its type shows it', () => {
     const { html } = render(ROWS);
     expect(html).toContain(
-      '<details class="properties" aria-label="Properties"><summary>Properties · 7</summary>',
+      '<details class="properties" aria-label="Properties" data-find="skip"><summary>Properties · 7</summary>',
     );
     expect(html).toContain(
       '<dt>Done</dt><dd><input type="checkbox" checked disabled aria-label="Done"></dd>',
@@ -588,7 +593,9 @@ describe('the reader’s details', () => {
 
   it('opens the box from the start where Show properties is on', () => {
     const { html } = render(ROWS, { showProperties: true });
-    expect(html).toContain('<details class="properties" aria-label="Properties" open>');
+    expect(html).toContain(
+      '<details class="properties" aria-label="Properties" data-find="skip" open>',
+    );
   });
 
   it('makes each tag a link to its search, and leaves what isn’t one a pill', () => {
@@ -629,5 +636,104 @@ describe('the reader’s details', () => {
     expect(raw.codes).toEqual([]);
     expect(raw.html).not.toContain('class="copy"');
     for (const own of ['wikistow-search:a', 'wikistow-copy:0']) expect(ownLink(own)).toBe(true);
+  });
+});
+
+describe('finding your way around a page', () => {
+  it('lists the page’s headings for its contents, but not the reader’s hidden ones', () => {
+    const doc = render('# Beds\n\nText.\n\n## Peas *early*\n\nMore.[^1]\n\n[^1]: A note.');
+    expect(doc.headings.map(({ text, level }) => [text, level])).toEqual([
+      ['Beds', 1],
+      ['Peas early', 2],
+    ]);
+    for (const { id } of doc.headings) expect(doc.html).toContain(`id="${id}"`);
+  });
+
+  it('lists a heading with code in it by all its text', () => {
+    const doc = render('## Install `git` on Linux\n\n## Upgrade `git` on Windows');
+    expect(doc.headings.map(({ text }) => text)).toEqual([
+      'Install git on Linux',
+      'Upgrade git on Windows',
+    ]);
+  });
+
+  it('leaves out of the contents a heading with no text, as an image alone', () => {
+    const doc = render(`# Beds\n\n## ![Apple](attachment:${PHOTO.id})`);
+    expect(doc.headings.map(({ text }) => text)).toEqual(['Beds']);
+  });
+
+  it('lists a heading as the page shows it, its references’ values in', () => {
+    const doc = render('---\nservings: 4\n---\n## Serves `=servings`');
+    expect(doc.headings.map(({ text }) => text)).toEqual(['Serves 4']);
+  });
+
+  it('opens a restored draft as the draft, without a draft mark', () => {
+    const doc = render('Body.');
+    const part = doc.parts.find((each) => each.kind === 'linkedFrom');
+    if (!part) throw new Error('no Linked from');
+    const listed = doc.partHtml(part, {
+      kind: 'linkedFrom',
+      pages: [
+        {
+          pageId: 'page-plan',
+          title: 'Plan',
+          folders: [],
+          draft: true,
+          restored: true,
+          unpublished: false,
+        },
+      ],
+    });
+    expect(listed).toContain('href="wikistow-page:space-1/page-plan?view=draft"');
+    expect(listed).not.toContain('status-pill');
+  });
+
+  it('opens a draft that links here as the draft, and reads back the view a link asks for', () => {
+    expect(pageLink('wikistow-page:space-1/page-plan?view=draft#x')).toEqual({
+      spaceId: 'space-1',
+      pageId: 'page-plan',
+      heading: 'x',
+      draft: true,
+    });
+    expect(pageLink('wikistow-page:space-1/page-plan?view=other')).toBeNull();
+  });
+
+  it('leaves Copy code out of Find on page', () => {
+    const { html } = render('```js\nx\n```');
+    expect(html).toMatch(/<a href="wikistow-copy:0"[^>]*data-find="skip"/);
+  });
+
+  it('lists the pages linking here below the page, once the index has them', () => {
+    const doc = render('Body.');
+    const part = doc.parts.find((each) => each.kind === 'linkedFrom');
+    if (!part) throw new Error('no Linked from');
+    expect(doc.html).toContain(`<article>`);
+    expect(doc.html.indexOf(`id="${part.id}"`)).toBeGreaterThan(doc.html.indexOf('</article>'));
+    expect(doc.partHtml(part, { kind: 'linkedFrom', pages: [] })).toBe('');
+    const listed = doc.partHtml(part, {
+      kind: 'linkedFrom',
+      pages: [
+        {
+          pageId: 'page-plan',
+          title: 'Plan',
+          folders: ['Trips', null],
+          draft: true,
+          unpublished: false,
+        },
+        { pageId: 'page-seeds', title: '', folders: [], draft: false, unpublished: true },
+      ],
+    });
+    expect(listed).toContain('<h2>Linked from</h2>');
+    expect(listed).toContain(
+      '<li><a href="wikistow-page:space-1/page-plan?view=draft" class="page"><bdi>Plan</bdi></a> <span class="status-pill">Draft</span> <span class="folders"><bdi>Trips</bdi> / <bdi>Unreadable folder</bdi></span></li>',
+    );
+    expect(listed).toContain(
+      'class="page"><bdi>Untitled</bdi></a> <span class="status-pill">Unpublished</span></li>',
+    );
+  });
+
+  it('leaves the properties out of Find on page, as the web does', () => {
+    const { html } = render('---\nstatus: draft\n---\nBody.');
+    expect(html).toMatch(/<details class="properties"[^>]* data-find="skip"/);
   });
 });
