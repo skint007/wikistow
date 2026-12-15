@@ -32,9 +32,13 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
+  type ComponentRef,
+  type Ref,
 } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
+  findNodeHandle,
   Modal,
   Platform,
   Pressable,
@@ -78,11 +82,40 @@ export function useLive(tools: PagesTools): boolean {
  */
 export const treeKey = (spaceId: SpaceId) => ['tree', spaceId];
 
+/**
+ * A sharing read: asked afresh each time a screen shows it, as the web's
+ * dialogs read who has access when they open, and the server having ended
+ * the session signs the phone out, as the Pages tab's lists do.
+ */
+export function useSharingQuery<T>(
+  tools: PagesTools,
+  options: {
+    queryKey: unknown[];
+    queryFn: () => Promise<T>;
+    enabled?: boolean;
+    staleTime?: number;
+    gcTime?: number;
+  },
+) {
+  const query = useQuery({ staleTime: 0, ...options });
+  useSignedOutOn(tools, query.error);
+  return query;
+}
+
+/** Sign the phone out when `error` is the server saying the session ended. */
+export function useSignedOutOn(tools: PagesTools, error: unknown) {
+  const out = error instanceof ApiError && error.code === 'unauthenticated';
+  const { signedOut } = tools;
+  useEffect(() => {
+    if (out) signedOut();
+  }, [out, signedOut]);
+}
+
 /** The space's keys as this app sees them, for its owners: who they are, and who added this one. */
 export function useSpaceKeys(tools: PagesTools, spaceId: SpaceId, enabled: boolean) {
   const online = useLive(tools);
   const { ctx, library } = tools;
-  return useQuery({
+  return useSharingQuery(tools, {
     queryKey: ['sharing', 'keys', spaceId],
     queryFn: () => library.sharing.spaceKeys(ctx, spaceId, { refresh: true }),
     enabled: enabled && online,
@@ -114,7 +147,7 @@ export function useOwnerStanding(
 /** A space's shares and their members, for its owners. */
 export function useShares(tools: PagesTools, spaceId: SpaceId, enabled: boolean) {
   const online = useLive(tools);
-  return useQuery({
+  return useSharingQuery(tools, {
     queryKey: ['sharing', 'shares', spaceId],
     queryFn: () => tools.library.sharing.listShares(tools.ctx, spaceId),
     enabled: enabled && online,
@@ -124,7 +157,7 @@ export function useShares(tools: PagesTools, spaceId: SpaceId, enabled: boolean)
 /** A space's groups, shares and direct grants, for its owners: for showing only. */
 export function useGroups(tools: PagesTools, spaceId: SpaceId, enabled: boolean) {
   const online = useLive(tools);
-  return useQuery({
+  return useSharingQuery(tools, {
     queryKey: ['sharing', 'groups', spaceId],
     queryFn: () => tools.library.sharing.loadGroups(tools.ctx, spaceId),
     enabled: enabled && online,
@@ -149,7 +182,7 @@ export function usePeople(tools: PagesTools, ids: readonly string[]) {
   const unique = [...new Set(ids)].sort();
   const online = useLive(tools);
   const describe = describer(tools);
-  const query = useQuery({
+  const query = useSharingQuery(tools, {
     queryKey: ['sharing', 'people', ...unique],
     queryFn: async () => {
       const entries = await tools.library.sharing.lookupPeople(tools.ctx, unique);
@@ -357,9 +390,15 @@ export function AccessChoice({
 }
 
 /** A heading inside a sharing screen. */
-export function Heading({ children }: { children: ReactNode }) {
+export function Heading({
+  children,
+  ref,
+}: {
+  children: ReactNode;
+  ref?: Ref<ComponentRef<typeof Text>>;
+}) {
   return (
-    <Text style={styles.heading} accessibilityRole="header">
+    <Text ref={ref} style={styles.heading} accessibilityRole="header">
       {children}
     </Text>
   );
@@ -495,7 +534,13 @@ export const needsKeyReview = needsReview;
  * the owner confirms their new key; declining keeps it out for good, and
  * "Not now" decides nothing. Leaving the screen decides nothing either.
  */
-export function useKeyReview(tools: PagesTools, spaceId: SpaceId, hold?: (on: boolean) => void) {
+export function useKeyReview(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  hold?: (on: boolean) => void,
+  /** Brings the screen's top into view, where the warning shows. */
+  toTop?: () => void,
+) {
   const [pending, setPending] = useState<{
     person: Person;
     resolve: (outcome: KeyOutcome) => void;
@@ -529,6 +574,7 @@ export function useKeyReview(tools: PagesTools, spaceId: SpaceId, hold?: (on: bo
       person={pending.person}
       onClose={close}
       hold={hold}
+      toTop={toTop}
     />
   );
   return { panel, review };
@@ -540,18 +586,28 @@ function KeyChangePanel({
   person,
   onClose,
   hold,
+  toTop,
 }: {
   tools: PagesTools;
   spaceId: SpaceId;
   person: Person;
   onClose: (outcome: KeyOutcome) => void;
   hold: ((on: boolean) => void) | undefined;
+  toTop: (() => void) | undefined;
 }) {
   const { words, library, ctx } = tools;
   const w = words.sharing;
   const queries = useQueryClient();
   const { busy, error, run } = useAction(tools);
   useHolding(hold, busy);
+  // It takes the place of what was shown, so it is shown from its top, and
+  // read out from its heading, as the web's takes focus.
+  const heading = useRef<ComponentRef<typeof Text>>(null);
+  useEffect(() => {
+    toTop?.();
+    const node = heading.current && findNodeHandle(heading.current);
+    if (node) AccessibilityInfo.setAccessibilityFocus(node);
+  }, []);
   const { entry } = person;
   const declined = person.status === 'declined';
   const decide = (outcome: 'confirmed' | 'declined') =>
@@ -564,7 +620,7 @@ function KeyChangePanel({
     });
   return (
     <View style={styles.stack} testID="key-change">
-      <Heading>
+      <Heading ref={heading}>
         {filled(declined ? w.keyDeclinedTitle : w.keyChangedTitle, { name: named(person.name) })}
       </Heading>
       <Line muted>
@@ -630,7 +686,7 @@ function KeyChangePanel({
 // enough: someone missing can still be found by their whole email.
 function useServerPeople(tools: PagesTools) {
   const online = useLive(tools);
-  return useQuery({
+  return useSharingQuery(tools, {
     queryKey: ['sharing', 'server-people'],
     queryFn: () => tools.library.sharing.listPeople(tools.ctx),
     staleTime: 60_000,
@@ -1283,6 +1339,7 @@ export const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   rowText: { flex: 1, gap: 2 },
+  shrink: { flexShrink: 1 },
   nameLine: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   name: { fontSize: 16, fontWeight: '600', color: colors.foreground, flexShrink: 1 },
   controls: {

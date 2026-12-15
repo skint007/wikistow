@@ -20,7 +20,7 @@ import {
   type Access,
 } from '@wikistow/client/sharing-model';
 import type { FolderId, GroupId, ShareId, SpaceId } from '@wikistow/contracts';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -77,7 +77,9 @@ import {
   useOwnerStanding,
   usePeople,
   useShares,
+  useSharingQuery,
   useSheet,
+  useSignedOutOn,
   useSpaceKeys,
   Working,
   type Choice,
@@ -115,6 +117,7 @@ export function ShareScreen({ route, navigation, tools }: Props) {
   const w = words.sharing;
   const { spaceId, rootId } = route.params;
   const tree = useQuery(treeOptions(tools, spaceId));
+  useSignedOutOn(tools, tree.error);
   const online = useLive(tools);
   const standing = useOwnerStanding(tools, spaceId, tree.data);
   const owner = standing === 'owner';
@@ -129,7 +132,10 @@ export function ShareScreen({ route, navigation, tools }: Props) {
   );
   // Held open while a share, rotation, ending, grant or key decision is sent.
   const onBusy = useHoldOpen();
-  const { panel, review } = useKeyReview(tools, spaceId, onBusy);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const { panel, review } = useKeyReview(tools, spaceId, onBusy, () =>
+    scroll.current?.scrollTo({ y: 0, animated: false }),
+  );
   const [sheetElement, sheet] = useSheet(words);
   const name = shareName(w, tree.data, shown);
   useEffect(() => {
@@ -220,6 +226,7 @@ export function ShareScreen({ route, navigation, tools }: Props) {
     >
       {sheetElement}
       <ScrollView
+        ref={scroll}
         testID="share"
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={styles.screen}
@@ -335,7 +342,7 @@ function ConfirmShare({
   const [records, setRecords] = useState<number | null>(null);
   const online = useLive(tools);
   // Looked over afresh every time: it is what the owner confirms.
-  const preview = useQuery({
+  const preview = useSharingQuery(tools, {
     queryKey: ['sharing', 'share-preview', spaceId, rootId],
     queryFn: () => library.sharing.previewShare(ctx, { spaceId, rootId }),
     staleTime: 0,
@@ -408,7 +415,15 @@ function ConfirmShare({
           {rows.map((row) => (
             <View
               key={row.key}
-              style={[styles.buttons, { paddingLeft: row.depth * 16, flexWrap: 'nowrap' }]}
+              // Deep folders stay readable: past six levels the indent stops growing.
+              style={[
+                styles.buttons,
+                {
+                  paddingLeft: Math.min(row.depth, 6) * 16,
+                  flexWrap: 'nowrap',
+                  alignItems: 'flex-start',
+                },
+              ]}
             >
               <Ionicons
                 name={row.kind === 'folder' ? 'folder-outline' : 'document-text-outline'}
@@ -417,9 +432,10 @@ function ConfirmShare({
               />
               <Text
                 style={
-                  row.name === null ? [styles.line, styles.destructive, styles.bold] : styles.line
+                  row.name === null
+                    ? [styles.line, styles.destructive, styles.bold, styles.shrink]
+                    : [styles.line, styles.shrink]
                 }
-                numberOfLines={1}
               >
                 {row.name === null
                   ? row.kind === 'folder'
@@ -915,7 +931,7 @@ function AccessPanel({
                   <Text style={styles.small}>
                     {filled(w.groupPeople, { count: String(members.length) })}
                   </Text>
-                  <Text style={styles.small} numberOfLines={3}>
+                  <Text style={styles.small}>
                     {members.length === 0
                       ? w.noOneYet
                       : members.map((m) => named(m.name)).join(w.listSeparator)}
@@ -1133,7 +1149,7 @@ export function StopSharing({
   const [records, setRecords] = useState<number | null>(null);
   const groups = useGroups(tools, spaceId, true);
   // Worked out afresh each time: it is what the owner confirms.
-  const preview = useQuery({
+  const preview = useSharingQuery(tools, {
     queryKey: ['sharing', 'ending-preview', spaceId, shareId],
     queryFn: () => lib.previewEnding(ctx, { spaceId, shareId }),
     staleTime: 0,
