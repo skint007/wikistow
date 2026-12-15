@@ -3409,6 +3409,30 @@ export class OfflineQueue {
     await this.#landed(entry, attempt, madeIn);
   }
 
+  // A creation answered as made after its entry was taken as made already,
+  // as by another tab's try of it answered `duplicate` (without Web Locks,
+  // each tab sends on its own): the page was made by this request, in
+  // `madeIn`. So while the entry is still that creation's, based on what it
+  // made, a region kept as none known becomes this one, and a stop for none
+  // known goes, so its files go there (#1220). A region kept stays: kept
+  // past this request's own sealing (`#sealedIn`), it is the one this
+  // request was sealed in. Best effort: left as it was, its files wait.
+  // Only from within `queueExclusive`.
+  async #madeAfterAll(current: QueuedPage, entry: QueuedPage, sent: Sending, madeIn: Region) {
+    if (current.at !== entry.at || current.newPage || current.basedOn !== sent.revisionId) return;
+    try {
+      const kept = await this.#keptMadeIn(current);
+      if (kept === 'damaged' || kept?.region !== null) return;
+      await this.#keepMadeIn(current, madeIn);
+      const { failure } = current;
+      if (failure?.kind === 'refused' && failure.message === NOWHERE_FOR_FILES.message) {
+        await this.#write({ ...current, failure: null });
+      }
+    } catch {
+      // Left as it was.
+    }
+  }
+
   // What was recorded as `revisionId` is known not to have landed: it goes,
   // unless recorded again since.
   async #unrecord(entry: QueuedPage, revisionId: RevisionId) {
@@ -3499,6 +3523,7 @@ export class OfflineQueue {
       }
       if (!own) {
         await this.#orphan(orphaned);
+        if (madeIn && current) await this.#madeAfterAll(current, entry, sent, madeIn);
         return false;
       }
       if (current.version === sent.version && !sent.partial) {
@@ -3784,7 +3809,7 @@ const MOVED_BEFORE_FILES: QueueFailure = {
   message:
     'This change wasn’t saved: the page was moved into or out of a shared folder while its files waited to be sent. Take the files out and try again to save the rest where the page is now, or move the page back and try again. Versions saved before the move may hold them already.',
 };
-const NOWHERE_FOR_FILES: QueueFailure = {
+const NOWHERE_FOR_FILES: Extract<QueueFailure, { kind: 'refused' }> = {
   kind: 'refused',
   message:
     'This change wasn’t saved: the app can’t tell which folder the page was first saved in, so its files weren’t sent, in case it was moved into or out of a shared folder since. Take the files out and try again to save the rest.',

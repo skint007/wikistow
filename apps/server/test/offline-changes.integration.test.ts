@@ -614,6 +614,91 @@ describe('changes made offline', () => {
     expect((await draft(at)).attachments).toEqual([]);
   });
 
+  it('send an offline page’s files where another tab’s creation, answered after this tab’s duplicate, made it (#1220)', async () => {
+    const { person, store, ctx, queue, spaceId, draft } = await device();
+    // Another tab, which without Web Locks sends on its own.
+    const other = await openSession(person.api, person.vault, {
+      content: { ...store, sending: async (work) => (await work(), true) },
+    });
+    const made = await queue.newPage({
+      spaceId,
+      parentId: null,
+      payload: newPayload({ title: 'Shot', markdown: 'Look at this' }),
+    });
+    const at = { spaceId, pageId: made.id };
+    const ref = await queue.attach(at, {
+      name: 'shot.png',
+      mediaType: 'text/plain',
+      bytes: utf8('pixels'),
+    });
+    await queue.saveDraft({
+      page: at,
+      basedOn: made.newPage!.revisionId,
+      region: null,
+      payload: { ...made.payload, attachments: [ref] },
+      seen: made.version,
+    });
+    const target = structureRoutes.target.path.replace(':spaceId', spaceId);
+    const createPath = pageRoutes.createPage.path.replace(':spaceId', spaceId);
+    // This tab records the creation, then waits before sealing it.
+    let paused!: () => void;
+    const pausing = new Promise<void>((resolve) => (paused = resolve));
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    let gated = false;
+    const waiting: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (!gated && new URL(url, 'http://app').pathname === target) {
+            gated = true;
+            paused();
+            await released;
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    const sending = queue.send(waiting);
+    await pausing;
+    // The other tab picks up that try, with no region kept yet, and makes
+    // the page; its answer is slow.
+    let answered!: () => void;
+    const answering = new Promise<void>((resolve) => (answered = resolve));
+    let give!: () => void;
+    const given = new Promise<void>((resolve) => (give = resolve));
+    const slow: ClientContext = {
+      ...other,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const answer = await person.browser.fetch(url, init);
+          if (init?.method === 'POST' && new URL(url, 'http://app').pathname === createPath) {
+            answered();
+            await given;
+          }
+          return answer;
+        },
+      }),
+    };
+    const otherSending = other.keptContent!.queue.send(slow);
+    await answering;
+    // This tab's try goes on, is answered `duplicate`, and takes the page as
+    // made: no region is known, so its file stops.
+    release();
+    await sending;
+    await queue.send(ctx);
+    expect(await queue.entries()).toMatchObject([
+      { newPage: null, failure: { message: expect.stringContaining('first saved in') } },
+    ]);
+    // The other tab's answer comes: the page was made where it sealed it.
+    // Its stop goes, and its file goes there, sent by whichever tab sends next.
+    give();
+    await otherSending;
+    await queue.send(ctx);
+    expect(await queue.entries()).toEqual([]);
+    expect((await draft(at)).attachments.map((a) => a.name)).toEqual(['shot.png']);
+  });
+
   it('send no creation another tab let go of as never sent while this tab was about to seal it (#1170)', async () => {
     const { person, store, ctx, queue, spaceId } = await device();
     const other = await openSession(person.api, person.vault, {
