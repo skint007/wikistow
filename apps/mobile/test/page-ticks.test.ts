@@ -1,0 +1,255 @@
+import { ApiError } from '@wikistow/client/api';
+import * as reading from '@wikistow/client/reading-changes';
+import type { Flushed, MadeOn, ReadingChange } from '@wikistow/client/reading-changes';
+import { describe, expect, it } from 'vite-plus/test';
+import {
+  forgetPageTicks,
+  madeNow,
+  pageTicks,
+  PageTicks,
+  readingSettled,
+  type Visit,
+} from '../src/page-ticks.ts';
+import { settleEdits } from '../src/unsaved.ts';
+
+const TEXT = '# Jobs\n\n- [ ] sow peas\n- [ ] water\n';
+const sow: ReadingChange = {
+  kind: 'task',
+  offset: TEXT.indexOf('- [ ] sow'),
+  line: 'sow peas',
+  checked: true,
+};
+const water: ReadingChange = {
+  kind: 'task',
+  offset: TEXT.indexOf('- [ ] water'),
+  line: 'water',
+  checked: true,
+};
+const made = (): MadeOn => madeNow({ version: null, publishedOn: 'p1' });
+
+/** A page's ticks whose flushes the test answers: each saves, or fails while `failing`. */
+function page(pageId: string) {
+  const saved: string[][] = [];
+  const state = { failing: false };
+  // A flush held open until the test lets it go, when `holding` is set.
+  let hold: { until: Promise<void>; go: () => void; started: () => void } | null = null;
+  const ticks = new PageTicks(
+    pageId,
+    reading,
+    { title: 'Jobs' },
+    async (_now, changes): Promise<Flushed> => {
+      if (hold) {
+        hold.started();
+        await hold.until;
+      }
+      if (state.failing) throw new ApiError(403, 'forbidden', 'refused');
+      saved.push(changes.map((change) => (change.kind === 'task' ? change.line : '')));
+      return { outcome: 'published', dropped: [] };
+    },
+    // Only flushes save, as the test calls them, not timers.
+    { quietMs: 600_000, atMostMs: 600_000 },
+  );
+  /** Flushes wait until let go; `started` settles once one is under way. */
+  const holdFlushes = () => {
+    let go = () => {};
+    let started = () => {};
+    const until = new Promise<void>((resolve) => (go = resolve));
+    const begun = new Promise<void>((resolve) => (started = resolve));
+    hold = { until, go, started };
+    return Object.assign(
+      () => {
+        hold = null;
+        go();
+      },
+      { started: begun },
+    );
+  };
+  return { ticks, saved, state, holdFlushes };
+}
+
+describe('a page’s ticks, one queue for every visit', () => {
+  it('drops what failed once the visit the person sees turns to the draft, from any visit', async () => {
+    const { ticks, saved, state } = page('page-a');
+    const reader: Visit = {};
+    const drafted: Visit = {};
+    ticks.view(reader, 'published');
+    ticks.focus(reader);
+    state.failing = true;
+    ticks.queue.add(sow, made());
+    await ticks.blur(reader);
+    expect(ticks.queue.get().error).not.toBeNull();
+    expect(ticks.queue.get().changes).toHaveLength(1);
+    // A later visit to the page, under the first in the stack, shows its draft:
+    // what failed is tried once more, then goes.
+    ticks.view(drafted, 'draft');
+    ticks.focus(drafted);
+    await reading.pageFlushing('page-a');
+    expect(ticks.queue.get().changes).toHaveLength(0);
+    expect(saved).toEqual([]);
+    // Back on the publication, a new tick is saved alone.
+    await ticks.blur(drafted);
+    ticks.focus(reader);
+    state.failing = false;
+    ticks.queue.add(water, made());
+    await ticks.queue.flush();
+    expect(saved).toEqual([['water']]);
+    ticks.forget();
+  });
+
+  it('keeps what failed while a visit not in sight shows the draft', async () => {
+    const { ticks, state } = page('page-b');
+    const drafted: Visit = {};
+    const reader: Visit = {};
+    ticks.view(drafted, 'draft');
+    ticks.view(reader, 'published');
+    ticks.focus(reader);
+    state.failing = true;
+    ticks.queue.add(sow, made());
+    await ticks.queue.flush().catch(() => {});
+    // The draft's visit is under this one: what this one shows stays, to try again.
+    expect(ticks.queue.get().changes).toHaveLength(1);
+    expect(ticks.queue.get().error).not.toBeNull();
+    ticks.forget();
+  });
+
+  it('turning to the draft saves what waits at once, saying only how that went', async () => {
+    const { ticks, saved } = page('page-c');
+    const visit: Visit = {};
+    ticks.view(visit, 'published');
+    ticks.focus(visit);
+    ticks.queue.add(sow, made());
+    await ticks.queue.flush();
+    expect(ticks.queue.get().last?.outcome).toBe('published');
+    ticks.queue.add(water, made());
+    ticks.view(visit, 'draft');
+    expect(ticks.queue.get().last).toBeNull();
+    await reading.pageFlushing('page-c');
+    expect(saved).toEqual([['sow peas'], ['water']]);
+    ticks.forget();
+  });
+
+  it('says how a flush went that settled out of sight, and not again one seen', async () => {
+    const { ticks } = page('page-d');
+    const visit: Visit = {};
+    ticks.view(visit, 'published');
+    ticks.focus(visit);
+    ticks.queue.add(sow, made());
+    await ticks.queue.flush();
+    // Seen as it settled: the next visit says nothing of it.
+    await ticks.blur(visit);
+    ticks.focus(visit);
+    expect(ticks.queue.get().last).toBeNull();
+    // Settled while the person was on another page: said when they come back.
+    ticks.queue.add(water, made());
+    await ticks.blur(visit);
+    ticks.focus(visit);
+    expect(ticks.queue.get().last?.outcome).toBe('published');
+    ticks.forget();
+  });
+
+  it('drops what fails as the page’s last visit goes, and the next visit says why', async () => {
+    const { ticks, state } = page('page-e');
+    const visit: Visit = {};
+    ticks.view(visit, 'published');
+    ticks.focus(visit);
+    state.failing = true;
+    ticks.queue.add(sow, made());
+    await ticks.end(visit);
+    expect(ticks.queue.get().changes).toHaveLength(0);
+    const again: Visit = {};
+    ticks.view(again, 'published');
+    ticks.focus(again);
+    expect(ticks.queue.get().error).not.toBeNull();
+    ticks.forget();
+  });
+
+  it('asks before a lock only while the page is in the stack', async () => {
+    const { ticks, state } = page('page-f');
+    const visit: Visit = {};
+    ticks.view(visit, 'published');
+    ticks.focus(visit);
+    state.failing = true;
+    ticks.queue.add(sow, made());
+    let asked = 0;
+    const ask = async () => {
+      asked += 1;
+      return false;
+    };
+    expect(await settleEdits(ask)).toBe(false);
+    expect(asked).toBe(1);
+    await ticks.end(visit);
+    expect(await settleEdits(ask)).toBe(true);
+    expect(asked).toBe(1);
+    ticks.forget();
+  });
+});
+
+describe('what the editor waits for', () => {
+  it('saves what waits, drops what fails, and waits for the page’s flushes', async () => {
+    const { ticks, saved, state, holdFlushes } = pageTicksIn('page-g');
+    const visit: Visit = {};
+    ticks.view(visit, 'published');
+    ticks.focus(visit);
+    ticks.queue.add(sow, made());
+    // The visit is left for the editor, its leave flush still running.
+    const letGo = holdFlushes();
+    const leaving = ticks.blur(visit);
+    let opened = false;
+    const opening = readingSettled('page-g', reading).then(() => (opened = true));
+    // Opened only once the leave flush is done, not while it runs.
+    await letGo.started;
+    expect(opened).toBe(false);
+    letGo();
+    await opening;
+    await leaving;
+    expect(saved).toEqual([['sow peas']]);
+    // What fails as the editor opens never waits to go in under the draft.
+    ticks.focus(visit);
+    state.failing = true;
+    ticks.queue.add(water, made());
+    void ticks.blur(visit);
+    await readingSettled('page-g', reading);
+    expect(ticks.queue.get().changes).toHaveLength(0);
+    forgetPageTicks();
+  });
+});
+
+describe('a Cancel of the Publish ticks queued', () => {
+  it('never saves a tick made before it, one a flush under way kept included', async () => {
+    const { ticks, saved, holdFlushes } = page('page-h');
+    const visit: Visit = {};
+    ticks.view(visit, 'published');
+    ticks.focus(visit);
+    ticks.queue.add(sow, made());
+    const letGo = holdFlushes();
+    const first = ticks.queue.flush();
+    await letGo.started;
+    // Made while the first is saving: Cancel can't drop it from the queue.
+    ticks.queue.add(water, made());
+    const cancelled = ticks.stop(async () => 'cancelled');
+    letGo();
+    await first;
+    expect(await cancelled).toBe('cancelled');
+    await ticks.queue.flush();
+    expect(saved).toEqual([['sow peas']]);
+    ticks.forget();
+  });
+});
+
+describe('the session’s pages', () => {
+  it('give every visit to a page its one queue, and a new session a new one', () => {
+    const session = {};
+    const make = () => page('page-i').ticks;
+    const one = pageTicks(session, 'page-i', make);
+    expect(pageTicks(session, 'page-i', make)).toBe(one);
+    expect(pageTicks({}, 'page-i', make)).not.toBe(one);
+    forgetPageTicks();
+  });
+});
+
+/** `page`, kept as the session's ticks for `pageId`, as the editor finds them. */
+function pageTicksIn(pageId: string) {
+  const made = page(pageId);
+  pageTicks({}, pageId, () => made.ticks);
+  return made;
+}

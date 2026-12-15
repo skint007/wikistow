@@ -3,10 +3,6 @@ import * as reading from '@wikistow/client/reading-changes';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   boxesOf,
-  madeNow,
-  ticksCancelled,
-  queueShown,
-  readingSettled,
   shownByTicks,
   shownWithTicks,
   forgetReading,
@@ -230,31 +226,6 @@ describe('a flush of what was ticked', () => {
   });
 });
 
-describe('a Cancel of the Publish ticks queued', () => {
-  it('leaves out every tick made before it, from any queue, and none made after', async () => {
-    const at = server(TEXT);
-    const page = { spaceId: 'space-1', pageId: 'page-c' } as FlushSteps['page'];
-    const flush = flushOf({
-      ctx: {} as FlushSteps['ctx'],
-      page,
-      title: () => 'Jobs',
-      library: at.library,
-      reading,
-      online: () => true,
-      heads: () => undefined,
-      words,
-      refreshed: async () => {},
-    });
-    const sow = { kind: 'task' as const, offset: SOW, line: 'sow peas', checked: true };
-    const before = madeNow({ version: 1, publishedOn: 'p1' });
-    ticksCancelled('page-c');
-    expect(await flush([sow], [before])).toEqual({ outcome: 'unchanged', dropped: [] });
-    expect(at.calls).toEqual([]);
-    const after = madeNow({ version: 1, publishedOn: 'p1' });
-    expect((await flush([sow], [after])).outcome).toBe('published');
-  });
-});
-
 describe('a page whose text differs only in its boxes', () => {
   it('is told apart from one that differs in anything else', () => {
     const ticked = TEXT.replace('- [ ] sow', '- [x] sow');
@@ -262,49 +233,6 @@ describe('a page whose text differs only in its boxes', () => {
     expect(reading.onlyBoxesDiffer(TEXT, TEXT.replace('Jobs', 'Jabs'))).toBe(false);
     // An `x` where no box is: not a tick.
     expect(reading.onlyBoxesDiffer('a b', 'a x')).toBe(false);
-  });
-});
-
-describe('what the editor and Cancel wait for', () => {
-  const sow = { kind: 'task' as const, offset: SOW, line: 'sow peas', checked: true };
-  it('tries what waits once as the editor opens, and never again what was tried before', async () => {
-    const at = server(TEXT);
-    let failing = true;
-    const page = { spaceId: 'space-1', pageId: 'page-e' } as FlushSteps['page'];
-    const flush = flushOf({
-      ctx: {} as FlushSteps['ctx'],
-      page,
-      title: () => 'Jobs',
-      library: {
-        ...at.library,
-        saveDraft: async (...args: Parameters<FlushSteps['library']['saveDraft']>) => {
-          if (failing) throw new ApiError(429, 'rate-limited', 'later');
-          return at.library.saveDraft(...args);
-        },
-      } as FlushSteps['library'],
-      reading,
-      online: () => true,
-      heads: () => undefined,
-      words,
-      refreshed: async () => {},
-    });
-    const queue = new reading.ReadingQueue(flush, { quietMs: 60_000, atMostMs: 60_000 });
-    const ends = queueShown('page-e', queue);
-    // Tried, and failed, before the editor opens.
-    queue.add(sow, madeNow({ version: null, publishedOn: 'p1' }));
-    await queue.flush();
-    expect(queue.get().error).not.toBeNull();
-    // A tick not tried yet is tried once as the editor opens.
-    const water = { ...sow, offset: TEXT.indexOf('- [ ] water'), line: 'water' };
-    queue.add(water, madeNow({ version: null, publishedOn: 'p1' }));
-    failing = false;
-    await readingSettled('page-e', reading);
-    expect(at.calls).toEqual(['save d2', 'publish p2']);
-    expect(at.drafts.get('d2')).toContain('- [x] water');
-    // The one tried before never goes in under the draft edited since.
-    expect(at.drafts.get('d2')).toContain('- [ ] sow peas');
-    expect(queue.busy()).toBe(false);
-    ends();
   });
 });
 

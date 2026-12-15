@@ -1,10 +1,11 @@
-// Ticking a task while reading a page (#1251): the page's queue of
-// changes (`ReadingQueue`), saved once changes pause, as the person leaves
-// the page or the app, and before a lock or sign-out; the boxes as the
+// Ticking a task while reading a page (#1251): the page's one queue of
+// changes this session (`PageTicks`), saved once changes pause, as the
+// person leaves the page or the app, and before a lock or sign-out, which
+// every visit to the page shows; the boxes as the
 // page shows them now, which the reader's script puts in the page
 // (`wikistowTasks`); and what the queue says. As the web's
 // `useReadingQueue`, with the phone's steps (`reading-ticks.ts`).
-import type { NavigationProp, ParamListBase } from '@react-navigation/native';
+import { useFocusEffect } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ReadingChange, ReadingRights } from '@wikistow/client/reading-changes';
 import type { PageId, SpaceId } from '@wikistow/contracts';
@@ -19,26 +20,38 @@ import {
 } from 'react';
 import { Alert, AppState } from 'react-native';
 import type { WebView } from 'react-native-webview';
+import {
+  forgetPageTicks,
+  leaveAll,
+  madeNow,
+  PageTicks,
+  pageTicks,
+  type Visit,
+} from '../page-ticks';
 import { publishMessage } from '../publishing';
 import {
   boxesOf,
   flushOf,
+  forgetReading,
   readingNotices,
   readingWords,
   rightsHint,
+  shownByTicks,
   tapped,
   tickAvailable,
+  type ReadingLibrary,
   type Tapped,
 } from '../reading-ticks';
-import { settleBeforeLeaving } from '../unsaved';
-import {
-  madeNow,
-  publicationLeft,
-  queueShown,
-  shownByTicks,
-  ticksCancelled,
-} from '../reading-ticks';
 import type { PageState, PagesTools } from './PagesTab';
+
+/** What a page's flush runs with, as its visits last gave it: the batch's, as it starts. */
+type TickNow = {
+  tools: PagesTools;
+  queries: ReturnType<typeof useQueryClient>;
+  spaceId: SpaceId;
+  title: string;
+  heads: TickedPage['info']['heads'] | undefined;
+};
 
 /** The page shown, as ticks need it: its version, who is looking, its text and the read it was drawn from. */
 export type TickedPage = PageState & {
@@ -61,7 +74,6 @@ export type TickedPage = PageState & {
  */
 export function useReadingTicks({
   tools,
-  navigation,
   spaceId,
   pageId,
   title,
@@ -71,7 +83,6 @@ export function useReadingTicks({
   view,
 }: {
   tools: PagesTools;
-  navigation: NavigationProp<ParamListBase>;
   spaceId: SpaceId;
   pageId: PageId;
   title: string;
@@ -89,97 +100,52 @@ export function useReadingTicks({
   const { ctx, library, words } = tools;
   const { reading } = library;
   const queries = useQueryClient();
-  const now = useRef({ tools, shown, title, heads: shown?.info.heads, page: pageId as string });
-  const lastHeads =
-    shown?.info.heads ?? (now.current.page === pageId ? now.current.heads : undefined);
-  now.current = { tools, shown, title, heads: lastHeads, page: pageId };
-  const { queue, shownHere } = useMemo(() => {
-    const page = { spaceId, pageId };
-    let left = false;
-    const flush = flushOf({
-      ctx,
-      page,
-      title: () => now.current.title,
-      library,
-      reading,
-      online: () => now.current.tools.connection.get().online && !ctx.unconfirmed,
-      // As the server last gave them, not as a change waiting here shows them.
-      // As the page last showed them, while its next view loads.
-      heads: () => now.current.shown?.info.heads ?? now.current.heads,
-      words,
-      // The page and its space loaded again, the new version shown, before the flush settles.
-      refreshed: () =>
-        Promise.all([
-          queries.refetchQueries({ queryKey: ['page', spaceId, pageId] }),
-          queries.invalidateQueries({ queryKey: ['tree', spaceId] }),
-        ]),
-    });
-    const queue = new reading.ReadingQueue((changes, on) =>
-      reading
-        .inTurn(pageId, () => flush(changes, on))
-        .then(
-          (last) => {
-            if (left) reading.leftOutcome(pageId, { last, error: null });
-            return last;
-          },
-          (error: unknown) => {
-            if (left) reading.leftOutcome(pageId, { last: null, error });
-            throw error;
-          },
-        ),
-    );
-    return {
-      queue,
-      shownHere: (here: boolean) => {
-        left = !here;
-      },
-    };
-  }, [ctx, library, reading, words, queries, spaceId, pageId]);
-  // How a flush made after the page was left went, said when it shows again.
-  useEffect(() => {
-    shownHere(true);
-    const ends = reading.showing(pageId, queue);
-    return () => {
-      ends();
-      shownHere(false);
-    };
-  }, [reading, pageId, queue, shownHere]);
-  // Saved at once as the person leaves the page, or the app; and before a
-  // lock or sign-out, which wait for it.
-  useEffect(() => {
-    const leave = () => reading.holding(queue.flush());
-    const blur = navigation.addListener('blur', () => void leave());
-    const app = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') void leave();
-    });
-    // Lock and sign-out wait for it, and ask where it couldn't be saved,
-    // until its last flush has settled, the page left meanwhile included.
-    const settles = settleBeforeLeaving({
-      settle: () => queue.flush(),
-      unsaved: () => queue.busy(),
-    });
-    // The editor saves what waits here first (`readingSettled`).
-    const shownHere = queueShown(pageId, queue);
-    return () => {
-      blur();
-      app.remove();
-      shownHere();
-      void leave().finally(settles);
-    };
-  }, [reading, queue, navigation, pageId]);
+  // What the page's next flush runs with, as this visit gives it now. The
+  // heads as the server last gave them, not as a change waiting here shows
+  // them; as the page last showed them, while its next view loads.
+  const given: TickNow = { tools, queries, spaceId, title, heads: shown?.info.heads };
+  // The page's one queue this session, which every visit to it shows.
+  const ticks = pageTicks<TickNow>(
+    ctx,
+    pageId,
+    () =>
+      new PageTicks(pageId, reading, given, (now, changes, on) =>
+        flushOf({
+          ctx: now.tools.ctx,
+          page: { spaceId: now.spaceId, pageId },
+          title: () => now.title,
+          library: now.tools.library,
+          reading: now.tools.library.reading,
+          online: () => now.tools.connection.get().online && !now.tools.ctx.unconfirmed,
+          heads: () => now.heads,
+          words: now.tools.words,
+          // The page and its space loaded again, the new version shown, before the flush settles.
+          refreshed: () =>
+            Promise.all([
+              now.queries.refetchQueries({ queryKey: ['page', now.spaceId, pageId] }),
+              now.queries.invalidateQueries({ queryKey: ['tree', now.spaceId] }),
+            ]),
+        })(changes, on),
+      ),
+  );
+  ticks.now = { ...given, heads: given.heads ?? ticks.now.heads };
+  const { queue } = ticks;
+  // This visit, as the page's ticks know it: which is focused, what each
+  // shows. Leaving it, for another screen or page, saves what waits at once.
+  const visit = useRef<Visit>({}).current;
+  useFocusEffect(
+    useCallback(() => {
+      ticks.focus(visit);
+      return () => void ticks.blur(visit);
+    }, [ticks, visit]),
+  );
+  useEffect(() => () => void ticks.end(visit), [ticks, visit]);
+  const audience = shown?.audience ?? null;
+  useEffect(() => ticks.view(visit, audience), [ticks, visit, audience]);
 
   const state = useSyncExternalStore(queue.subscribe, queue.get);
-  // Only on the publication, as the web makes them (`readingRights`);
-  // turning to the draft saves what waits at once, as the web's does.
+  // Only on the publication, as the web makes them (`readingRights`).
   const latest = shown?.audience === 'published';
-  const onPage = shown !== null;
-  useEffect(() => {
-    if (!onPage || latest) return;
-    // What was tried before doesn't go in under the draft the person now
-    // edits (`publicationLeft`); what wasn't is tried once, now.
-    publicationLeft(pageId);
-    void reading.holding(queue.flush());
-  }, [onPage, latest, reading, queue, pageId]);
   const made = useMemo(
     () => (latest ? state.changes.map(({ change }) => change) : []),
     [latest, state.changes],
@@ -261,20 +227,28 @@ export function useReadingTicks({
   };
 
   const notices = readingNotices(state, !online, words, (error) => publishMessage(words, error));
-  /**
-   * Cancel `cancel`, the page's Publish its ticks queued: what was ticked
-   * before it never saved after it, by any queue of the page, a visit's
-   * left behind included (`ticksCancelled`), and what waits here dropped;
-   * the Publish cancelled in turn with the page's flushes, after one under
-   * way, which may queue it again just before (#695).
-   */
-  const stop = useCallback(
-    (cancel: () => Promise<unknown>) => {
-      ticksCancelled(pageId);
-      queue.discard();
-      return reading.inTurn(pageId, cancel);
-    },
-    [queue, reading, pageId],
-  );
+  /** Cancel `cancel`, the page's Publish its ticks queued (`PageTicks.stop`). */
+  const stop = useCallback((cancel: () => Promise<unknown>) => ticks.stop(cancel), [ticks]);
   return { tap, ready, notices, stop };
+}
+
+/**
+ * The session's ticks: what waits on every page saved as the app leaves
+ * the foreground; the queues and the texts kept for them gone as the
+ * session ends, once its flushes have settled, and as the next starts.
+ */
+export function useTicksSession(session: object, reading: ReadingLibrary): void {
+  useEffect(() => {
+    forgetReading(reading);
+    const app = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') leaveAll();
+    });
+    return () => {
+      app.remove();
+      void (reading.flushesUnderway() ?? Promise.resolve()).finally(() => {
+        forgetPageTicks(session);
+        forgetReading(reading);
+      });
+    };
+  }, [session, reading]);
 }

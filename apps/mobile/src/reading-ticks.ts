@@ -103,93 +103,9 @@ export function shownByTicks(pageId: string, text: string): void {
 export const shownWithTicks = (pageId: string, text: string): boolean =>
   shownTexts.get(pageId)?.includes(text) ?? false;
 
-/** A page's reading queue, as the editor and Cancel need it (`ReadingQueue`). */
-export type ShownQueue = Pick<
-  InstanceType<ReadingLibrary['ReadingQueue']>,
-  'flush' | 'discard' | 'get' | 'subscribe'
->;
-
-/** Every reading queue of each page mounted now, a visit under another included, so the editor saves what waits first. */
-const queues = new Map<string, Set<ShownQueue>>();
-
-/** `queue` is one of the page's, mounted; returns its end. */
-export function queueShown(pageId: string, queue: ShownQueue): () => void {
-  let all = queues.get(pageId);
-  if (!all) queues.set(pageId, (all = new Set()));
-  all.add(queue);
-  return () => {
-    all.delete(queue);
-    if (all.size === 0 && queues.get(pageId) === all) queues.delete(pageId);
-  };
-}
-
-/**
- * Once what was ticked on the page `pageId` is saved, or failed to: what
- * waits saved at once, and every flush of the page under way settled, as
- * the editor opens the draft on top of them (#1251).
- */
-export async function readingSettled(
-  pageId: string,
-  reading: Pick<ReadingLibrary, 'pageFlushing'>,
-): Promise<void> {
-  // What was tried before is never tried again, under the draft the person
-  // now edits (`publicationLeft`); what wasn't is tried once, now.
-  publicationLeft(pageId);
-  await Promise.allSettled([...(queues.get(pageId) ?? [])].map((queue) => queue.flush()));
-  for (let flushing = reading.pageFlushing(pageId); flushing;) {
-    await flushing;
-    const next = reading.pageFlushing(pageId);
-    flushing = next === flushing ? undefined : next;
-  }
-}
-
-// When each change was made, by what it was made on (the object the
-// queue keeps with it), and when each page's Publish its ticks queued was
-// cancelled: a change made before that Cancel is never saved after it, by
-// any queue of the page, so the Publish can't come back (#695).
-let clock = 0;
-const madeAt = new WeakMap<object, number>();
-const cancelledAt = new Map<string, number>();
-
-/** `on`, what a change is made on now, marked with when. */
-export function madeNow(on: MadeOn): MadeOn {
-  madeAt.set(on, ++clock);
-  return on;
-}
-
-/** The Publish ticks queued for `pageId` is cancelled: what was ticked before is not saved. */
-export function ticksCancelled(pageId: string): void {
-  cancelledAt.set(pageId, ++clock);
-}
-
-/** Whether a change made on `on` was made before the page's Publish was cancelled. */
-const beforeCancel = (pageId: string, on: MadeOn | null) =>
-  on !== null && (madeAt.get(on) ?? 0) <= (cancelledAt.get(pageId) ?? 0);
-
-// When each page last left the publication for its draft or editor, and
-// the changes a flush has tried: one tried before that, as one whose save
-// failed, is never tried again after it, by any queue of the page, so it
-// can't go in under the draft the person edits since (the web's
-// `failedBeforeDraft`). One not tried yet is tried once, as the page is
-// left. Nothing is discarded from a queue, so a tick made after is never
-// lost with it.
-const leftAt = new Map<string, number>();
-const tried = new WeakSet<object>();
-
-/** The page `pageId` left the publication, for its draft or editor. */
-export function publicationLeft(pageId: string): void {
-  leftAt.set(pageId, ++clock);
-}
-
-/** Whether a change made on `on` was tried before the page last left the publication. */
-const triedBeforeLeaving = (pageId: string, on: MadeOn | null) =>
-  on !== null && tried.has(on) && (madeAt.get(on) ?? 0) <= (leftAt.get(pageId) ?? 0);
-
 /** The texts kept for ticks gone, as the session ends: what each page showed, and the parsed tasks. */
 export function forgetReading(reading: Pick<ReadingLibrary, 'forgetTaskItems'>): void {
   shownTexts.clear();
-  cancelledAt.clear();
-  leftAt.clear();
   reading.forgetTaskItems();
 }
 
@@ -347,18 +263,8 @@ export function flushOf(steps: FlushSteps) {
     );
   return async (given: readonly ReadingChange[], madeOn: readonly (MadeOn | null)[]) => {
     try {
-      // Those made before the page's Publish was cancelled go, unsaved.
-      // Those tried already before the page was left for its draft too.
-      const kept = given.flatMap((change, at) => {
-        const made = madeOn[at] ?? null;
-        return beforeCancel(page.pageId, made) || triedBeforeLeaving(page.pageId, made)
-          ? []
-          : [{ change, on: made }];
-      });
-      for (const { on } of kept) if (on) tried.add(on);
-      if (kept.length === 0) return { outcome: 'unchanged' as const, dropped: [] };
-      const changes = kept.map((each) => each.change);
-      const on = kept.map((each) => each.on);
+      const changes = given;
+      const on = madeOn;
       const here = await device(changes, on);
       if (here) return here;
       wrote = false;

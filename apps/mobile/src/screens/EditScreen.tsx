@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { readingSettled } from '../reading-ticks';
+import { readingSettled } from '../page-ticks';
 import { usePreventRemove } from '@react-navigation/native';
 import { useHeaderHeight } from '@react-navigation/elements';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';

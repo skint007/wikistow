@@ -1731,7 +1731,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // Tasks ticked while reading (#1251).
   const ticks = useReadingTicks({
     tools,
-    navigation,
     spaceId: pageSpace,
     pageId,
     title: shownTitle,
