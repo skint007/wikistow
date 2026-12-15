@@ -100,10 +100,4 @@ reader.wikistowFind = (text) => {
 };
 reader.wikistowFindStep = (by) => session?.step(by);
 
-// The person's first touch, from which a heading the page opened at is theirs to leave.
-document.addEventListener('touchstart', () => post({ type: 'touched' }), {
-  once: true,
-  passive: true,
-});
-
 post({ type: 'ready' });

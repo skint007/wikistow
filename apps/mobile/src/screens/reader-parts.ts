@@ -21,7 +21,7 @@ import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import { failureReason } from '../diagrams';
 import { queryShown } from '../page-query';
-import type { Tree } from '../pages';
+import { shown, type Tree } from '../pages';
 import type { DiagramState, LinkingPage, PageDocument, PartState, ReadPage } from '../reader';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
@@ -171,8 +171,11 @@ export function useReaderParts(
           .filter(allowed)
           .map((entry) => ({
             pageId: entry.pageId,
-            title: entry.title,
-            folders: entry.path.slice(entry.path.length - entry.folderIds.length),
+            // Names someone else chose, shown so none can reorder what's around it.
+            title: shown(entry.title),
+            folders: entry.path
+              .slice(entry.path.length - entry.folderIds.length)
+              .map((name) => (name === null ? null : shown(name))),
             draft: entry.draft,
             restored: entry.restored === true,
             unpublished: entry.unpublished,
@@ -242,8 +245,6 @@ export function usePartsIn(
   heard: {
     ready?: () => void;
     found?: (found: { count: number; current: number | null }) => void;
-    /** The person touched the page, as to scroll it. */
-    touched?: () => void;
   } = {},
 ): { onMessage: (event: WebViewMessageEvent) => void } {
   const told = useRef(heard);
@@ -281,10 +282,6 @@ export function usePartsIn(
       if (said?.type === 'found' && typeof said.count === 'number') {
         const current = typeof said.current === 'number' ? said.current : null;
         told.current.found?.({ count: said.count, current });
-        return;
-      }
-      if (said?.type === 'touched') {
-        told.current.touched?.();
         return;
       }
       if (said?.type !== 'ready') return;

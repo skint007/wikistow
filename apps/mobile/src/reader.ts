@@ -961,7 +961,7 @@ export function pageDocument(
         element(
           'a',
           { href: pageHref(input.spaceId, page.pageId, '', page.draft), className: ['page'] },
-          [text(page.title.trim() ? page.title : words.untitled)],
+          [element('bdi', {}, [text(page.title.trim() ? page.title : words.untitled)])],
         ),
         ...((page.draft && !page.restored) || page.unpublished
           ? [
@@ -975,7 +975,10 @@ export function pageDocument(
           ? [
               text(' '),
               element('span', { className: ['folders'] }, [
-                text(page.folders.map((name) => name ?? words.parts.unreadableFolder).join(' / ')),
+                ...page.folders.flatMap((name, at) => [
+                  ...(at > 0 ? [text(' / ')] : []),
+                  element('bdi', {}, [text(name ?? words.parts.unreadableFolder)]),
+                ]),
               ]),
             ]
           : []),

@@ -1273,11 +1273,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     body.current?.injectJavaScript(
       `window.wikistowScroll && window.wikistowScroll(${JSON.stringify(id)}); true;`,
     );
-  // The heading a link named, gone to once the page first shows.
-  // Kept through the first loads of the page, as its wikilinks resolve and it
-  // is drawn again, until the person touches the page (`touched`) or goes
-  // elsewhere in it.
+  // The heading a link named, gone to once, when the page first shows. The
+  // page waits to be drawn until its space's tree is in (`waitsForTree`), so
+  // that first drawing is the one its wikilinks resolve in, and isn't
+  // drawn again from the top just after.
   const headingFirst = useRef(route.params.heading ?? null);
+  const waitsForTree = route.params.heading !== undefined && tree.isPending;
   const headerHeight = useHeaderHeight();
   // Find on page, and the page's contents, from the page's menu.
   const [finding, setFinding] = useState(false);
@@ -1298,35 +1299,36 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
     ready: () => {
       const heading = headingFirst.current;
+      headingFirst.current = null;
       if (heading) scrollTo(heading);
       // A page drawn afresh has no highlights: what the find bar holds is found again.
       setFound(null);
       if (findTextNow.current) findIn(findTextNow.current);
     },
     found: setFound,
-    touched: () => {
-      headingFirst.current = null;
-    },
   });
   const headings = document?.headings ?? [];
   const pageActions = [
     ...actions,
-    headings.length > 0 && {
-      id: 'contents',
-      label: words.reader.contents,
-      icon: 'list-outline',
-      place: 'menu' as const,
-      order: ORDER.contents,
-      run: () => setContents(true),
-    },
-    document !== null && {
-      id: 'find',
-      label: words.reader.find,
-      icon: 'search-outline',
-      place: 'menu' as const,
-      order: ORDER.find,
-      run: () => setFinding(true),
-    },
+    // Only with the reader's own script, which goes to a heading and finds.
+    !!script &&
+      headings.length > 0 && {
+        id: 'contents',
+        label: words.reader.contents,
+        icon: 'list-outline',
+        place: 'menu' as const,
+        order: ORDER.contents,
+        run: () => setContents(true),
+      },
+    !!script &&
+      document !== null && {
+        id: 'find',
+        label: words.reader.find,
+        icon: 'search-outline',
+        place: 'menu' as const,
+        order: ORDER.find,
+        run: () => setFinding(true),
+      },
   ];
   /** Where a tap in the page goes: only the page itself loads in the WebView. */
   const follow = (
@@ -1425,7 +1427,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     words={words}
                   />
                 )}
-                {page.kind === 'page' && document !== null && script === null ? (
+                {page.kind === 'page' && document !== null && (script === null || waitsForTree) ? (
                   <Loading />
                 ) : page.kind === 'page' && document !== null && script !== null ? (
                   <WebView

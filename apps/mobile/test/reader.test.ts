@@ -720,10 +720,10 @@ describe('finding your way around a page', () => {
     });
     expect(listed).toContain('<h2>Linked from</h2>');
     expect(listed).toContain(
-      '<li><a href="wikistow-page:space-1/page-plan?view=draft" class="page">Plan</a> <span class="status-pill">Draft</span> <span class="folders">Trips / Unreadable folder</span></li>',
+      '<li><a href="wikistow-page:space-1/page-plan?view=draft" class="page"><bdi>Plan</bdi></a> <span class="status-pill">Draft</span> <span class="folders"><bdi>Trips</bdi> / <bdi>Unreadable folder</bdi></span></li>',
     );
     expect(listed).toContain(
-      'class="page">Untitled</a> <span class="status-pill">Unpublished</span></li>',
+      'class="page"><bdi>Untitled</bdi></a> <span class="status-pill">Unpublished</span></li>',
     );
   });
 
