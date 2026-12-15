@@ -17,7 +17,7 @@ import {
   type Viewer,
 } from '@wikistow/client/page-view';
 import { ApiError, noAnswer } from '@wikistow/client/api';
-import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
+import type { FolderId, PageId, RevisionId, SpaceId } from '@wikistow/contracts';
 import {
   createContext,
   use,
@@ -75,6 +75,7 @@ import { useConfirm } from './WaitingChanges';
 import { useQueuedPublish } from './queued-publish';
 import { pageNotes } from '../page-notes';
 import { usePageActions } from './PageActions';
+import { PageSheets, usePageSheet } from './PageSheets';
 import { TrashScreen } from './TrashScreen';
 import { MoveScreen } from './MoveScreen';
 import { NodeSheet } from './NodeSheet';
@@ -160,6 +161,11 @@ export type PagesParams = {
     emoji: string | null;
     /** The draft or the publication, as the web's `?view=`; as the web opens it when not given (`pageView`). */
     view?: PageViewName;
+    /**
+     * An older published version from History, as the web's `?rev=`;
+     * the latest when not given. The draft view shows the draft whatever it says.
+     */
+    rev?: RevisionId | undefined;
     /** Opened at an address a move took it from, which the page says (`useArrivedMoved`). */
     moved?: boolean;
   };
@@ -1081,6 +1087,8 @@ async function openPage(
   pageId: PageId,
   /** The view asked for, as the web's `?view=`. */
   view: PageViewName | undefined,
+  /** The published version asked for, as the web's `?rev=`. */
+  rev: RevisionId | undefined,
   signal?: AbortSignal,
   /** The page as the screen shows it now, whose read the same text keeps (`readAgain`). */
   before?: Opened,
@@ -1132,7 +1140,7 @@ async function openPage(
   const model = pageView({
     viewer,
     heads: shownHeads,
-    requested: { view },
+    requested: { view, rev },
     lastPublished,
     say: () => '',
   });
@@ -1262,18 +1270,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const tools = useTools();
   const { library, words, server, openInBrowser } = tools;
   const { spaceId, pageId, title, emoji, view, moved } = route.params;
+  // An older version from History, which the draft view never shows.
+  const rev = view === 'draft' ? undefined : route.params.rev;
   // Under its space, so the space's changes load it again (`useFollowing`).
+  const key = ['page', spaceId, pageId, view ?? null, rev ?? null];
   const query = useQuery({
-    queryKey: ['page', spaceId, pageId, view ?? null],
+    queryKey: key,
     queryFn: ({ signal, client }) =>
-      openPage(
-        tools,
-        spaceId,
-        pageId,
-        view,
-        signal,
-        client.getQueryData<Opened>(['page', spaceId, pageId, view ?? null]),
-      ),
+      openPage(tools, spaceId, pageId, view, rev, signal, client.getQueryData<Opened>(key)),
   });
   // A draft the server took away isn't drawn while the publication opens.
   useSyncExternalStore(onWithdrawn, withdrawnCount);
@@ -1424,11 +1428,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         title,
         emoji,
         ...(view && { view }),
+        ...(rev && { rev }),
         // Where it is says it moved, as the web's page does (`useArrivedMoved`).
         moved: true,
       });
     }
-  }, [opened, navigation, title, emoji, view]);
+  }, [opened, navigation, title, emoji, view, rev]);
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],
@@ -1442,6 +1447,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const pageOnScreen = useRef(pageId);
   pageOnScreen.current = pageId;
   useEffect(() => cancelAsking(), [pageId, taken?.at, cancelAsking]);
+  // History and Discard changes, in sheets bound to the page and its access
+  // as they open: either changing closes them (`usePageSheet`).
+  const sheet = usePageSheet([pageId, taken?.at ?? 0].join(':'));
   const actions = usePageActions({
     tools,
     navigation,
@@ -1453,6 +1461,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     live: () => live(tools),
     ask: askHere,
     onScreen: () => pageOnScreen.current,
+    openSheet: sheet.open,
   });
 
   /** Let go of a Publish waiting here, or one that stopped, as the person chose. */
@@ -1477,6 +1486,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             viewer: notesOf.viewer,
             heads: notesOf.heads,
             view: notesOf.audience,
+            rev: notesOf.audience === 'published' ? (rev ?? null) : null,
             lastPublished: notesOf.lastPublished,
             agentEdit: notesOf.info.agentEdit,
             waiting: notesOf.waiting,
@@ -1488,7 +1498,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             name: (text) => isolated(shown(text)),
           })
         : null,
-    [notesOf, publishes, tools.ctx, library, words, moved, tree.data],
+    [notesOf, rev, publishes, tools.ctx, library, words, moved, tree.data],
   );
 
   // Drawn afresh after a link loaded itself (`onError`).
@@ -1613,7 +1623,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             <PageNotices
               notes={notes}
               when={(iso) => whenOf(new Date(iso))}
-              onSwitch={(next) => navigation.setParams({ view: next })}
+              // The latest version of either, as the web's pills go (`go`).
+              onSwitch={(next) => navigation.setParams({ view: next, rev: undefined })}
               cancel={words.pagePublish.cancel}
               onCancelPublish={publishes.waiting ? () => letGo(publishes.waiting) : null}
             />
@@ -1709,6 +1720,16 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           openedState?.heads.publishedHead ?? '',
           openedState?.info.permissionVersion ?? '',
         ].join(':')}
+      />
+      <PageSheets
+        sheet={sheet}
+        tools={tools}
+        navigation={navigation}
+        page={{ spaceId: pageSpace, pageId }}
+        opened={openedState}
+        showing={openedState?.audience === 'published' ? (rev ?? null) : null}
+        live={() => live(tools)}
+        when={(iso) => whenOf(new Date(iso))}
       />
       {asking}
       <ContentsSheet

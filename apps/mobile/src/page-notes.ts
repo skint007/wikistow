@@ -53,6 +53,7 @@ export function pageNotes({
   viewer,
   heads,
   view,
+  rev = null,
   lastPublished,
   agentEdit,
   waiting,
@@ -71,6 +72,8 @@ export function pageNotes({
   viewer: Viewer;
   heads: PageHeads;
   view: View;
+  /** An older published version shown from History, as the web's `?rev=`; null for the latest. */
+  rev?: string | null;
   lastPublished: string | null;
   agentEdit: { agentId: string; at: string } | null;
   /** A change of this person's waits on this phone. */
@@ -87,11 +90,20 @@ export function pageNotes({
   const model = pageView({
     viewer,
     heads,
-    requested: { view },
+    requested: { view, ...(rev !== null && { rev }) },
     lastPublished,
     say: pillWords(words),
   });
-  const pills = model.found ? model.pills : [];
+  // An older version's pill goes to the latest, as the web's says (`Pills`).
+  const pills = !model.found
+    ? []
+    : model.older
+      ? model.pills.map((pill): Pill =>
+          pill.kind === 'published'
+            ? { ...pill, label: words.pageHistory.latestVersion, current: false }
+            : pill,
+        )
+      : model.pills;
   const editor = viewer.role !== 'reader';
   const own = agentEdit
     ? agentLabelName(agentEdit.agentId, ctx.contacts.book.payloads.shared.agents)

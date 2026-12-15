@@ -1,6 +1,7 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import type { PageId, SpaceId } from '@wikistow/contracts';
+import { showsDraftChanges } from '@wikistow/client/page-view';
 import { useSyncExternalStore } from 'react';
 import { Alert } from 'react-native';
 import { ORDER, type PageAction } from '../page-actions';
@@ -15,6 +16,7 @@ import {
 } from '../publishing';
 import { filled } from '../words';
 import type { PageState, PagesParams, PagesTools } from './PagesTab';
+import type { SheetName } from './PageSheets';
 import type { Ask } from './WaitingChanges';
 
 /**
@@ -37,6 +39,8 @@ export type PageShown = {
   ask: Ask;
   /** The page the screen shows now: the Page route is reused for another from Search. */
   onScreen: () => PageId;
+  /** Open one of the page's sheets (`PageSheets`), bound to the page as it is now. */
+  openSheet: (sheet: SheetName) => void;
 };
 
 /**
@@ -47,7 +51,70 @@ export type PageShown = {
  * offered, as the web leaves its button out.
  */
 export function usePageActions(shown: PageShown): (PageAction | null)[] {
-  return [useEdit(shown), usePublish(shown), useUnpublish(shown), useInBrowser(shown)];
+  return [
+    useHistory(shown),
+    useEdit(shown),
+    usePublish(shown),
+    useDiscard(shown),
+    useUnpublish(shown),
+    useInBrowser(shown),
+  ];
+}
+
+/**
+ * History, on the bar, for anyone the page opened for, as the web's
+ * toolbar has it: its published versions in a sheet (`HistorySheet`),
+ * each to view, and for an editor to restore as the draft. It reads the
+ * server.
+ */
+function useHistory({ tools, opened, live, openSheet }: PageShown): PageAction | null {
+  if (!opened) return null;
+  return {
+    id: 'history',
+    label: tools.words.pageHistory.title,
+    icon: 'time-outline',
+    place: 'bar',
+    order: ORDER.history,
+    waits: live() ? null : tools.words.pagePublish.needsConnection,
+    run: () => openSheet('history'),
+  };
+}
+
+/**
+ * Discard changes, in the menu of a published page's draft that has
+ * changes, for an editor, as the web's draft view has it (#945): a sheet
+ * that describes at once which version comes back and whose changes go,
+ * then makes the publication the draft again (`DiscardSheet`). It needs
+ * the server, and waits for a change of the page on this phone to be sent.
+ */
+function useDiscard({ tools, page, opened, live, openSheet }: PageShown): PageAction | null {
+  useSyncExternalStore(onRunning, runningChanges);
+  if (
+    !opened ||
+    opened.audience !== 'draft' ||
+    opened.viewer.role === 'reader' ||
+    !opened.heads.publishedHead ||
+    !showsDraftChanges(opened.heads)
+  )
+    return null;
+  const { words } = tools;
+  const now = runningOn(tools.ctx, page.pageId);
+  return {
+    id: 'discard',
+    label: words.pageDiscard.discardChanges,
+    icon: 'arrow-undo-outline',
+    place: 'menu',
+    order: ORDER.discard,
+    destructive: true,
+    busy: now === 'discard',
+    disabled: now !== null && now !== 'discard',
+    waits: !live()
+      ? words.pagePublish.needsConnection
+      : opened.waiting
+        ? words.pagePublish.sendsFirst
+        : null,
+    run: () => openSheet('discard'),
+  };
 }
 
 /**
@@ -144,7 +211,7 @@ function usePublish(shown: PageShown): PageAction | null {
         }
         // Turned to the publication only if the screen still shows this page.
         if (done === 'published' && !left && onScreen() === page.pageId && navigation.isFocused())
-          navigation.setParams({ view: 'published' });
+          navigation.setParams({ view: 'published', rev: undefined });
       }),
   };
 }
@@ -218,7 +285,7 @@ function useEdit({ tools, navigation, page, opened }: PageShown): PageAction | n
     // The draft, as the web's Edit opens its draft view: back from the
     // editor, the page shows what was typed, with Publish beside Edit.
     run: () => {
-      navigation.setParams({ view: 'draft' });
+      navigation.setParams({ view: 'draft', rev: undefined });
       navigation.push('Edit', page);
     },
   };
