@@ -624,6 +624,7 @@
     "declinedTitle": "Du hast den neuen Schlüssel von {{name}} abgelehnt",
     "declinedAbout": "Diese App teilt jetzt mit keinem der beiden Schlüssel etwas Neues.",
     "declinedChecking": "Die Bereiche, in denen ein Eigentümer diesen Schlüssel angenommen hat, werden geprüft…",
+    "notNoted": "Dieses Telefon konnte das Ablehnen nicht vorher vermerken, daher hat sich nichts geändert. Versuche es noch einmal.",
     "declinedAboutSpaces": "Diese App teilt jetzt mit keinem der beiden Schlüssel etwas Neues. Aber in den Bereichen unten hat ein Eigentümer den Schlüssel akzeptiert, den du abgelehnt hast, daher kann, wer diesen Schlüssel hat, lesen, was dort jemand speichert, bis ein Eigentümer diese Person entfernt. Personen und Eigentümer, die über diesen Schlüssel hinzugekommen sind und die andere Eigentümer akzeptiert haben, können bleiben.",
     "unnamedSpace": "Ein Bereich, den diese App nicht benennen kann",
     "unknownAdder": "Der Server hat nicht gesagt, welcher Eigentümer ihn akzeptiert hat; versuch es später erneut, um es zu sehen.",

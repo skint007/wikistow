@@ -624,6 +624,7 @@
     "declinedTitle": "You declined {{name}}’s new key",
     "declinedAbout": "This app shares nothing new with either of their keys now.",
     "declinedChecking": "Checking the spaces where an owner accepted that key…",
+    "notNoted": "This phone couldn’t note the decline first, so nothing changed. Try again.",
     "declinedAboutSpaces": "This app shares nothing new with either of their keys now. But in the spaces below an owner accepted the key you declined, so it may read what anyone saves there, until an owner removes that person. People and owners it brought in, whom other owners accepted, may stay.",
     "unnamedSpace": "A space this app can’t name",
     "unknownAdder": "The server didn’t say which owner accepted it; try again later to see.",

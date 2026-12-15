@@ -1291,7 +1291,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const gone = goneSince(taken, data, data?.kind === 'moved' ? undefined : data?.asked);
   const refusedHere = taken?.refused === true && query.data?.kind !== 'page';
   // As the reader shows it (`shownData`): not a load the phone can no longer show, as offline before it was kept.
-  const opened = gone ? undefined : shownData(query);
+  // A page that can't be opened or checked now, as after declining the key
+  // that signed it (#1265), isn't shown as read before either.
+  const unchecked = query.error instanceof Error && query.error.name === 'CryptoError';
+  const opened = gone || unchecked ? undefined : shownData(query);
   const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;
   // A Publish of this phone's for the page, followed from the queue itself,
   // apart from the page's load, which may be a read from before it changed.

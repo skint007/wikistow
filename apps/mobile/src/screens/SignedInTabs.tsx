@@ -449,6 +449,9 @@ export function SignedInTabs({
     index.reset();
     // A keeper run under way ends with the revisions it read; this runs it again.
     keeper.changed(given.ctx);
+    // A page not on screen goes, as the web drops revisions not shown: reopened, it is read again
+    // under the changed pins. One on screen keeps what it shows while it loads again.
+    queries.removeQueries({ queryKey: ['page'], type: 'inactive' });
     void queries.cancelQueries().then(() => queries.invalidateQueries());
   }, [given.ctx, index, keeper, queries]);
   useFollowing(queries, pages, following, keeper);

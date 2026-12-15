@@ -183,7 +183,14 @@ export function FollowDetails({
     setProblem(null);
     // Owed with the account before it goes: a lock while the warnings are
     // read, or shown, leaves them to the next unlock (`OwedDeclineNotice`).
-    await declined.owed.note(declined.account, owed).catch(() => {});
+    // Not declined unless that could be noted: the warnings could be lost.
+    try {
+      await declined.owed.note(declined.account, owed);
+    } catch {
+      setProblem(w.notNoted);
+      setBusy(false);
+      return;
+    }
     try {
       const spaces = await client.declineFollow(ctx, follow);
       refresh();

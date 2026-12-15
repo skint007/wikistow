@@ -624,6 +624,7 @@
     "declinedTitle": "Vous avez refusé la nouvelle clé de {{name}}",
     "declinedAbout": "Cette app ne partage plus rien de nouveau avec aucune de ses clés.",
     "declinedChecking": "Vérification des espaces où un propriétaire a accepté cette clé…",
+    "notNoted": "Ce téléphone n’a pas pu noter le refus d’abord, donc rien n’a changé. Réessayez.",
     "declinedAboutSpaces": "Cette app ne partage plus rien de nouveau avec aucune de ses clés. Mais dans les espaces ci-dessous, un propriétaire a accepté la clé que vous avez refusée : quiconque détient cette clé peut donc lire ce que chacun y enregistre, jusqu’à ce qu’un propriétaire retire cette personne. Les personnes et propriétaires entrés avec cette clé, et que d’autres propriétaires ont acceptés, peuvent rester.",
     "unnamedSpace": "Un espace que cette app ne peut pas nommer",
     "unknownAdder": "Le serveur n’a pas indiqué quel propriétaire l’a acceptée ; réessayez plus tard pour le voir.",

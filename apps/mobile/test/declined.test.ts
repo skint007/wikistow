@@ -75,6 +75,32 @@ describe('the warnings a decline owes', () => {
     expect(await owed.owed(ME)).toEqual([{ id: 'bob', keyHash: 'b5' }]);
   });
 
+  it('keeps another account’s owed warnings when this one changes its own', async () => {
+    const kept = store();
+    const owed = new OwedDeclines(kept.secret);
+    await owed.note(OTHER, { id: 'carol', keyHash: 'c3' });
+    await owed.note(ME, { id: 'alice', keyHash: 'k2' });
+    await owed.seen(ME, { keyHash: 'k2' });
+    expect(await new OwedDeclines(kept.secret).owed(OTHER)).toEqual([
+      { id: 'carol', keyHash: 'c3' },
+    ]);
+  });
+
+  it('owes nothing seen again while the app runs, even where the phone couldn’t write that down', async () => {
+    const kept = store();
+    const owed = new OwedDeclines(kept.secret);
+    await owed.note(ME, { id: 'alice', keyHash: 'k2' });
+    kept.fail(true);
+    await expect(owed.seen(ME, { keyHash: 'k2' })).rejects.toThrow('Storage full');
+    expect(await owed.owed(ME)).toEqual([]);
+    // After a restart it is still written down, so it is shown once more.
+    expect(await new OwedDeclines(kept.secret).owed(ME)).toEqual([{ id: 'alice', keyHash: 'k2' }]);
+    // Declined again: owed again.
+    kept.fail(false);
+    await owed.note(ME, { id: 'alice', keyHash: 'k2' });
+    expect(await owed.owed(ME)).toEqual([{ id: 'alice', keyHash: 'k2' }]);
+  });
+
   it('counts as landed only where the record removed the key declined', () => {
     expect(declineLanded([{ keyHash: 'k1' }, { keyHash: 'k2' }], { keyHash: 'k2' })).toBe(true);
     expect(declineLanded([{ keyHash: 'k1' }], { keyHash: 'k2' })).toBe(false);

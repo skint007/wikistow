@@ -38,6 +38,11 @@ export const declineLanded = (
 export class OwedDeclines {
   readonly #store: SecretText;
   #writes: Promise<unknown> = Promise.resolve();
+  /**
+   * Seen while the app runs, by account and key: not owed again until it
+   * restarts, even where the phone couldn't write that down.
+   */
+  readonly #seenHere = new Set<string>();
 
   constructor(store: SecretText) {
     this.#store = store;
@@ -54,38 +59,51 @@ export class OwedDeclines {
     }
   }
 
-  /** Change the list, after any change before it: another account's are dropped. */
+  /** Change the account's list, after any change before it; other accounts' stay as they are. */
   #change(account: DeclineAccount, change: (mine: OwedDecline[]) => OwedDecline[]) {
     const run = this.#writes.then(async () => {
       const all = await this.#read();
-      const mine = all
-        .filter((each) => each.server === account.server && each.accountId === account.accountId)
-        .map(({ id, keyHash }) => ({ id, keyHash }));
-      const next = change(mine).map((each) => ({ ...account, ...each }));
+      const isMine = (each: Kept[number]) =>
+        each.server === account.server && each.accountId === account.accountId;
+      const mine = all.filter(isMine).map(({ id, keyHash }) => ({ id, keyHash }));
+      const next = [
+        ...all.filter((each) => !isMine(each)),
+        ...change(mine).map((each) => ({ ...account, ...each })),
+      ];
       await this.#store.write(JSON.stringify(next));
     });
     this.#writes = run.catch(() => {});
     return run;
   }
 
-  /** The account's declines owed, oldest first. */
+  /** The account's declines owed, oldest first; none seen while the app runs. */
   async owed(account: DeclineAccount): Promise<OwedDecline[]> {
     await this.#writes;
     return (await this.#read())
       .filter((each) => each.server === account.server && each.accountId === account.accountId)
+      .filter((each) => !this.#seenHere.has(seenKey(account, each.keyHash)))
       .map(({ id, keyHash }) => ({ id, keyHash }));
   }
 
   /** A decline about to go: its warnings are owed until `seen`. */
   note(account: DeclineAccount, decline: OwedDecline): Promise<void> {
+    this.#seenHere.delete(seenKey(account, decline.keyHash));
     return this.#change(account, (mine) => [
       ...mine.filter((each) => each.keyHash !== decline.keyHash),
       decline,
     ]);
   }
 
-  /** Its warnings were seen, or nothing is owed for it. */
+  /**
+   * Its warnings were seen, or nothing is owed for it. Not owed again while
+   * the app runs even if the phone can't write it down; after a restart,
+   * then, they are shown once more.
+   */
   seen(account: DeclineAccount, decline: Pick<OwedDecline, 'keyHash'>): Promise<void> {
+    this.#seenHere.add(seenKey(account, decline.keyHash));
     return this.#change(account, (mine) => mine.filter((each) => each.keyHash !== decline.keyHash));
   }
 }
+
+const seenKey = (account: DeclineAccount, keyHash: string) =>
+  JSON.stringify([account.server, account.accountId, keyHash]);
