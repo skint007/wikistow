@@ -1422,5 +1422,16 @@
     "unnamed": "Contacto sin nombre {{fingerprint}}…",
     "you": "Tú",
     "toCheck": "Huellas nuevas por comprobar: {{count}}"
+  },
+  "treeExtras": {
+    "filter": "Filtrar páginas",
+    "noMatch": "Ninguna página coincide.",
+    "onDevice": "Guardado en este dispositivo, aún sin enviar",
+    "unpublished": "Cambios sin publicar"
+  },
+  "searchHints": {
+    "filters": "Filtra por tag:sopa o por cualquier propiedad: status:\"en curso\".",
+    "tags": "Etiquetas",
+    "searchTag": "Buscar {{query}}"
   }
 }

@@ -1422,5 +1422,16 @@
     "unnamed": "Contato sem nome {{fingerprint}}…",
     "you": "Você",
     "toCheck": "Novas impressões digitais para conferir: {{count}}"
+  },
+  "treeExtras": {
+    "filter": "Filtrar páginas",
+    "noMatch": "Nenhuma página corresponde.",
+    "onDevice": "Salvo neste dispositivo, ainda não enviado",
+    "unpublished": "Alterações não publicadas"
+  },
+  "searchHints": {
+    "filters": "Filtre por tag:sopa, ou por qualquer propriedade: status:\"em andamento\".",
+    "tags": "Tags",
+    "searchTag": "Pesquisar {{query}}"
   }
 }

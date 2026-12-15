@@ -1422,5 +1422,16 @@
     "unnamed": "Unbenannter Kontakt {{fingerprint}}…",
     "you": "Du",
     "toCheck": "Neue Fingerabdrücke zu prüfen: {{count}}"
+  },
+  "treeExtras": {
+    "filter": "Seiten filtern",
+    "noMatch": "Keine Seite passt.",
+    "onDevice": "Auf diesem Gerät gespeichert, noch nicht gesendet",
+    "unpublished": "Unveröffentlichte Änderungen"
+  },
+  "searchHints": {
+    "filters": "Filtere nach tag:suppe oder nach einer beliebigen Eigenschaft: status:\"in Arbeit\".",
+    "tags": "Tags",
+    "searchTag": "{{query}} suchen"
   }
 }

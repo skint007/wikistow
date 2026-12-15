@@ -1422,5 +1422,16 @@
     "unnamed": "未命名联系人 {{fingerprint}}…",
     "you": "你",
     "toCheck": "待核对的新指纹：{{count}}"
+  },
+  "treeExtras": {
+    "filter": "筛选页面",
+    "noMatch": "没有匹配的页面。",
+    "onDevice": "已保存在此设备上，尚未发送",
+    "unpublished": "未发布的更改"
+  },
+  "searchHints": {
+    "filters": "可按 tag:汤 筛选，或按任意属性筛选：status:\"进行中\"。",
+    "tags": "标签",
+    "searchTag": "搜索 {{query}}"
   }
 }

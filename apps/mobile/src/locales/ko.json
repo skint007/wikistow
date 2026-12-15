@@ -1422,5 +1422,16 @@
     "unnamed": "이름 없는 연락처 {{fingerprint}}…",
     "you": "나",
     "toCheck": "확인할 새 지문: {{count}}"
+  },
+  "treeExtras": {
+    "filter": "페이지 필터",
+    "noMatch": "일치하는 페이지가 없습니다.",
+    "onDevice": "이 기기에 저장됨, 아직 전송 안 됨",
+    "unpublished": "게시되지 않은 변경"
+  },
+  "searchHints": {
+    "filters": "tag:수프처럼 태그로, 또는 status:\"진행 중\"처럼 아무 속성으로나 거를 수 있습니다.",
+    "tags": "태그",
+    "searchTag": "{{query}} 검색"
   }
 }

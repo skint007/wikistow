@@ -220,6 +220,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     /** The links a page's text holds, which the index keeps for query tables and Linked from. */
     readWikilinksHere: client.readWikilinksHere,
     childrenInOrder: client.childrenInOrder,
+    showsDraftChanges: client.showsDraftChanges,
     keptSpaceList: keptOperations.keptSpaceList,
     keptTree: keptOperations.keptTree,
     NotKept: keptOperations.NotKept,
@@ -276,6 +277,12 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       MAX_COMMENT_TEXT: client.MAX_COMMENT_TEXT,
     },
     reader: await readerLibrary(),
+    searchHints: {
+      parseSearch: client.parseSearch,
+      searchTerms: client.searchTerms,
+      tagProperties: client.tagProperties,
+      searchFilter: client.searchFilter,
+    },
     loadPage: client.pageOperations.loadPage,
     agentLabelName: client.agentLabelName,
     publishPage: client.pageOperations.publishPage,

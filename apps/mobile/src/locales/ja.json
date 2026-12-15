@@ -1422,5 +1422,16 @@
     "unnamed": "名前のない連絡先 {{fingerprint}}…",
     "you": "あなた",
     "toCheck": "確認する新しいフィンガープリント: {{count}}"
+  },
+  "treeExtras": {
+    "filter": "ページを絞り込む",
+    "noMatch": "一致するページはありません。",
+    "onDevice": "このデバイスに保存済み、未送信",
+    "unpublished": "未公開の変更"
+  },
+  "searchHints": {
+    "filters": "tag:スープ や、任意のプロパティ status:\"進行中\" で絞り込めます。",
+    "tags": "タグ",
+    "searchTag": "{{query}} を検索"
   }
 }

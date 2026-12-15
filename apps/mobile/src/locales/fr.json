@@ -1422,5 +1422,16 @@
     "unnamed": "Contact sans nom {{fingerprint}}…",
     "you": "Vous",
     "toCheck": "Nouvelles empreintes à vérifier : {{count}}"
+  },
+  "treeExtras": {
+    "filter": "Filtrer les pages",
+    "noMatch": "Aucune page ne correspond.",
+    "onDevice": "Enregistré sur cet appareil, pas encore envoyé",
+    "unpublished": "Modifications non publiées"
+  },
+  "searchHints": {
+    "filters": "Filtrez par tag:soupe, ou par n’importe quelle propriété : status:\"en cours\".",
+    "tags": "Étiquettes",
+    "searchTag": "Rechercher {{query}}"
   }
 }

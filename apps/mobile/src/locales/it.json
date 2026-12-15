@@ -1422,5 +1422,16 @@
     "unnamed": "Contatto senza nome {{fingerprint}}…",
     "you": "Tu",
     "toCheck": "Nuove impronte da verificare: {{count}}"
+  },
+  "treeExtras": {
+    "filter": "Filtra le pagine",
+    "noMatch": "Nessuna pagina corrisponde.",
+    "onDevice": "Salvato su questo dispositivo, non ancora inviato",
+    "unpublished": "Modifiche non pubblicate"
+  },
+  "searchHints": {
+    "filters": "Filtra per tag:zuppa, o per qualsiasi proprietà: status:\"in corso\".",
+    "tags": "Tag",
+    "searchTag": "Cerca {{query}}"
   }
 }

@@ -1422,5 +1422,16 @@
     "unnamed": "Unnamed contact {{fingerprint}}…",
     "you": "You",
     "toCheck": "New fingerprints to check: {{count}}"
+  },
+  "treeExtras": {
+    "filter": "Filter pages",
+    "noMatch": "No pages match.",
+    "onDevice": "Saved on this device, not sent yet",
+    "unpublished": "Unpublished changes"
+  },
+  "searchHints": {
+    "filters": "Filter by tag:soup, or by any property: status:\"in progress\".",
+    "tags": "Tags",
+    "searchTag": "Search {{query}}"
   }
 }

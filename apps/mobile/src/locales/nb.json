@@ -1422,5 +1422,16 @@
     "unnamed": "Kontakt uten navn {{fingerprint}}…",
     "you": "Du",
     "toCheck": "Nye fingeravtrykk å sjekke: {{count}}"
+  },
+  "treeExtras": {
+    "filter": "Filtrer sider",
+    "noMatch": "Ingen sider passer.",
+    "onDevice": "Lagret på denne enheten, ikke sendt ennå",
+    "unpublished": "Upubliserte endringer"
+  },
+  "searchHints": {
+    "filters": "Filtrer på tag:suppe, eller på en hvilken som helst egenskap: status:\"pågår\".",
+    "tags": "Tagger",
+    "searchTag": "Søk etter {{query}}"
   }
 }
