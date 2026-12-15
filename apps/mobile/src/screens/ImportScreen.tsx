@@ -9,7 +9,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import type { importOperations } from '@wikistow/client';
 import { File, FileMode, type FileHandle } from 'expo-file-system';
-import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { isolated, shown } from '../pages';
 import { colors, space } from '../theme';
@@ -25,7 +25,8 @@ import {
   skipReason,
   type ImportStage,
 } from '../transfer';
-import { inOwnPicker } from '../vault-keys';
+import { readAutoLock } from '../vault-keys';
+import { autoLockChoice } from '../device';
 import { filled, type Words } from '../words';
 import { Bar } from './ExportScreen';
 import { failureText } from './node-actions';
@@ -50,12 +51,7 @@ export function ImportScreen({ route, navigation, tools }: Props) {
       new ImportFlow(
         {
           pick: async () => {
-            // On Android the picker is another activity: the app's own, not
-            // leaving the app, for the background lock. iOS shows it inside
-            // the app, which locks as usual if the person leaves.
-            const picked = await (Platform.OS === 'android'
-              ? inOwnPicker(() => File.pickFileAsync())
-              : File.pickFileAsync());
+            const picked = await File.pickFileAsync();
             if (picked.canceled) return null;
             const file = picked.result;
             return {
@@ -128,6 +124,21 @@ export function ImportScreen({ route, navigation, tools }: Props) {
     [library, ctx, spaceId, folderId, queries, words],
   );
   useEffect(() => () => flow.close(), [flow]);
+  // On Android the picker is another app's screen: with Lock when you leave
+  // the app on, choosing a file locks the vault and loses it. The screen
+  // says so, and Choose waits for the setting to be turned off.
+  const [locksOnLeave, setLocksOnLeave] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    let gone = false;
+    void readAutoLock(autoLockChoice).then(
+      (choice) => !gone && setLocksOnLeave(choice.background),
+      () => {},
+    );
+    return () => {
+      gone = true;
+    };
+  }, []);
   const { stage, error } = useSyncExternalStore(flow.subscribe, flow.get);
   useEffect(() => {
     navigation.setOptions({
@@ -150,11 +161,16 @@ export function ImportScreen({ route, navigation, tools }: Props) {
             <Button
               quiet
               testID="import-choose"
-              disabled={busy || !online}
+              disabled={busy || !online || locksOnLeave}
               label={words.transfer.chooseFile}
               onPress={() => void flow.choose()}
             />
           </View>
+          {locksOnLeave && (
+            <Text style={styles.note} testID="import-locks">
+              {words.transfer.locksOnLeave}
+            </Text>
+          )}
           {stage.kind === 'reading' && (
             <Working testID="import-reading" text={words.transfer.reading} />
           )}

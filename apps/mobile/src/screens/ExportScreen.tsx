@@ -45,11 +45,6 @@ export function ExportScreen({ route, navigation, tools }: Props) {
   // What waits on this phone in the space: not in the zip, which says so.
   const queue = useQuery(queueQuery(tools));
   const waiting = spaceWaitsIn(queue.data ?? [], spaceId);
-  // A change seen waiting here while the screen is open: the name shown
-  // may be that change's, even once it is sent or discarded, so the zip
-  // isn't named by it.
-  const unsure = useRef(false);
-  if (waiting) unsure.current = true;
   // Off by default: wikilinks, which Obsidian reads.
   const [markdownLinks, setMarkdownLinks] = useState(false);
   const [progress, setProgress] = useState<exportOperations.ExportProgress | null>(null);
@@ -133,11 +128,9 @@ export function ExportScreen({ route, navigation, tools }: Props) {
     handed.current = false;
     setProgress({ phase: 'pages', done: 0, total: 0 });
     const scope = pageId ? { spaceId, pageId } : folderId ? { spaceId, folderId } : { spaceId };
-    // Named as shown, unless a change waited here (`unsure`), which may be
-    // the name itself, or what waits isn't known yet: the zip doesn't hold
-    // it, so it isn't named by it.
-    const named = unsure.current || queue.data === undefined ? words.transfer.fileName : name;
-    const file = `${library.transfer.safeName(named, { fallback: words.transfer.fileName }).stem}.zip`;
+    // One name for every zip: a name shown here may be a change waiting
+    // on this phone, which the zip doesn't hold.
+    const file = `${library.transfer.safeName(words.transfer.fileName, { fallback: 'WikiStow export' }).stem}.zip`;
     try {
       const { sink, summary } = await exportToFile(
         () => openForSharing(library.editing.newRevisionId(), file),
@@ -160,9 +153,11 @@ export function ExportScreen({ route, navigation, tools }: Props) {
       }
       const left = exportSummary(words, summary);
       setMade({ written: sink.written, left });
-      // Straight to the share sheet, as the web's downloads at once; with
-      // nothing to say, the screen goes once it has been handed out.
-      void share(sink.written, left === null);
+      // Straight to the share sheet, as the web's downloads at once, and
+      // the screen goes once it has been handed out. With something left
+      // out, the screen says so first, with Share…: leaving for the share
+      // sheet can lock the vault, which would take what it says away.
+      if (left === null) void share(sink.written, true);
     } catch (error) {
       if (gone.current || controller.signal.aborted) return;
       if (error instanceof library.transfer.ExportAbandoned) return;

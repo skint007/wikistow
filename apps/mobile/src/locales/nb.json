@@ -526,7 +526,8 @@
     "done": "Importert. Sider: {{pages}}. Mapper: {{folders}}. Vedlegg: {{attachments}}.",
     "doneExisting": "Sider som allerede var importert, og ble latt være: {{count}}.",
     "unreadableFile": "Dette er ikke en JEX- eller zip-fil, eller den kan ikke leses.",
-    "waitingNote": "Endringer gjort på denne telefonen som ikke er sendt ennå, er ikke med i eksporten: den har det serveren har."
+    "waitingNote": "Endringer gjort på denne telefonen som ikke er sendt ennå, er ikke med i eksporten: den har det serveren har.",
+    "locksOnLeave": "«Lås når du forlater appen» er på, og Androids filvelger regnes som å forlate appen: hvelvet ville låses mens du velger. Slå det av under Deg for å importere på denne telefonen."
   },
   "whatsNew": {
     "title": "Hva er nytt",

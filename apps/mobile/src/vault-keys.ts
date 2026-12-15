@@ -51,25 +51,6 @@ export interface AutoLockTools {
   lock(): Promise<boolean>;
 }
 
-/** The app's own file pickers open now (`inOwnPicker`). */
-let ownPickers = 0;
-
-/**
- * Open one of the app's own file pickers with `open`, as Import… does
- * (#1273). On Android the system's picker is another activity, so the app
- * goes to the background while it is up: that doesn't count as leaving
- * the app for the background lock, which would lock the vault and lose
- * the file picked. Time spent there still counts as idle.
- */
-export async function inOwnPicker<T>(open: () => Promise<T>): Promise<T> {
-  ownPickers++;
-  try {
-    return await open();
-  } finally {
-    ownPickers--;
-  }
-}
-
 /**
  * Locks the open vault once the chosen delay has passed with nobody using
  * the app, and, if chosen, as it goes to the background. Time in the
@@ -114,8 +95,7 @@ export class AutoLock {
   appState(state: string) {
     if (this.#stopped) return;
     if (state === 'background') {
-      // Away in a picker the app opened itself: not leaving the app.
-      if (this.#choice.background && ownPickers === 0) {
+      if (this.#choice.background) {
         this.#owed = true;
         void this.#attempt();
       }
