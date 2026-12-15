@@ -31,7 +31,7 @@ import {
   type Tapped,
 } from '../reading-ticks';
 import { settleBeforeLeaving } from '../unsaved';
-import { queueShown, shownByTicks } from '../reading-ticks';
+import { idle, queueShown, readingSettled, shownByTicks } from '../reading-ticks';
 import type { PageState, PagesTools } from './PagesTab';
 
 /** The page shown, as ticks need it: its version, who is looking, its text and the read it was drawn from. */
@@ -160,6 +160,18 @@ export function useReadingTicks({
   }, [reading, queue, navigation, pageId]);
 
   const state = useSyncExternalStore(queue.subscribe, queue.get);
+  // Changes that failed to save don't wait to go in under the draft the
+  // person now edits, which they would overwrite: the page said why, as
+  // the web's (`failedBeforeDraft`).
+  const failedBeforeDraft =
+    shown !== null &&
+    shown.audience !== 'published' &&
+    !state.saving &&
+    state.error !== null &&
+    state.changes.length > 0;
+  useEffect(() => {
+    if (failedBeforeDraft) queue.discard();
+  }, [failedBeforeDraft, queue]);
   // Only on the publication, as the web makes them (`readingRights`);
   // turning to the draft saves what waits at once, as the web's does.
   const latest = shown?.audience === 'published';
@@ -254,13 +266,9 @@ export function useReadingTicks({
    * its publish again (#695).
    */
   const stop = useCallback(async () => {
-    queue.discard();
-    for (let flushing = reading.pageFlushing(pageId); flushing;) {
-      await flushing;
-      const next = reading.pageFlushing(pageId);
-      flushing = next === flushing ? undefined : next;
-    }
-    queue.discard();
+    await idle(queue);
+    await readingSettled(pageId, reading, { flush: false });
+    await idle(queue);
   }, [queue, reading, pageId]);
   return { tap, ready, notices, stop };
 }

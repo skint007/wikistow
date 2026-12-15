@@ -103,11 +103,17 @@ export function shownByTicks(pageId: string, text: string): void {
 export const shownWithTicks = (pageId: string, text: string): boolean =>
   shownTexts.get(pageId)?.includes(text) ?? false;
 
+/** A page's reading queue, as the editor and Cancel need it (`ReadingQueue`). */
+export type ShownQueue = Pick<
+  InstanceType<ReadingLibrary['ReadingQueue']>,
+  'flush' | 'discard' | 'get' | 'subscribe'
+>;
+
 /** Each page's reading queue on screen now, by page, so the editor saves what waits first. */
-const queues = new Map<string, { flush: () => Promise<void> }>();
+const queues = new Map<string, ShownQueue>();
 
 /** `queue` is the page's on screen; returns its end. */
-export function queueShown(pageId: string, queue: { flush: () => Promise<void> }): () => void {
+export function queueShown(pageId: string, queue: ShownQueue): () => void {
   queues.set(pageId, queue);
   return () => {
     if (queues.get(pageId) === queue) queues.delete(pageId);
@@ -122,12 +128,45 @@ export function queueShown(pageId: string, queue: { flush: () => Promise<void> }
 export async function readingSettled(
   pageId: string,
   reading: Pick<ReadingLibrary, 'pageFlushing'>,
+  { flush = true }: { flush?: boolean } = {},
 ): Promise<void> {
-  await queues.get(pageId)?.flush();
+  const queue = queues.get(pageId);
+  if (flush && queue) {
+    await queue.flush();
+    // What failed to save doesn't go in under the draft the person now
+    // edits, which it would overwrite: the page said why, as the web's
+    // (`failedBeforeDraft`).
+    const { saving, error, changes } = queue.get();
+    if (!saving && error !== null && changes.length > 0) queue.discard();
+  }
   for (let flushing = reading.pageFlushing(pageId); flushing;) {
     await flushing;
     const next = reading.pageFlushing(pageId);
     flushing = next === flushing ? undefined : next;
+  }
+}
+
+/**
+ * Once `queue` holds nothing and saves nothing: what waits dropped, its
+ * timer with it, a flush under way waited for, then what came meanwhile
+ * dropped too.
+ */
+export async function idle(queue: ShownQueue): Promise<void> {
+  for (;;) {
+    queue.discard();
+    const { saving, changes } = queue.get();
+    if (!saving && changes.length === 0) return;
+    await new Promise<void>((done) => {
+      const off = queue.subscribe(() => {
+        if (queue.get().saving) return;
+        off();
+        done();
+      });
+      if (!queue.get().saving) {
+        off();
+        done();
+      }
+    });
   }
 }
 

@@ -3,6 +3,7 @@ import * as reading from '@wikistow/client/reading-changes';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   boxesOf,
+  idle,
   queueShown,
   readingSettled,
   shownByTicks,
@@ -238,24 +239,53 @@ describe('a page whose text differs only in its boxes', () => {
   });
 });
 
-describe('what the editor waits for', () => {
-  it('saves what waits on the page, then every flush of it under way', async () => {
-    const order: string[] = [];
-    let release!: () => void;
-    const running = reading.inTurn('page-w', () => new Promise<void>((done) => (release = done)));
-    const ends = queueShown('page-w', {
-      flush: async () => {
-        order.push('flushed');
-      },
-    });
-    const settled = readingSettled('page-w', reading).then(() => order.push('settled'));
+describe('what the editor and Cancel wait for', () => {
+  const sow = { kind: 'task' as const, offset: SOW, line: 'sow peas', checked: true };
+  /** A queue whose flushes settle when the test says. */
+  const held = () => {
+    const flushes: { changes: readonly unknown[]; settle: (ok: boolean) => void }[] = [];
+    const queue = new reading.ReadingQueue(
+      (changes) =>
+        new Promise((resolve, reject) =>
+          flushes.push({
+            changes,
+            settle: (ok) =>
+              ok ? resolve({ outcome: 'published', dropped: [] }) : reject(new Error('limited')),
+          }),
+        ),
+      { quietMs: 60_000, atMostMs: 60_000 },
+    );
+    return { queue, flushes };
+  };
+
+  it('saves what waits on the page first, and drops it where that failed', async () => {
+    const { queue, flushes } = held();
+    const ends = queueShown('page-w', queue);
+    queue.add(sow);
+    const settled = readingSettled('page-w', reading);
     await new Promise((done) => setTimeout(done, 0));
-    expect(order).toEqual(['flushed']);
-    release();
-    await running;
+    expect(flushes).toHaveLength(1);
+    flushes[0]!.settle(false);
     await settled;
-    expect(order).toEqual(['flushed', 'settled']);
+    // Not left to go in under the draft the person now edits.
+    expect(queue.get().changes).toEqual([]);
+    expect(queue.get().error).not.toBeNull();
     ends();
+  });
+
+  it('leaves nothing for a tick made during a save to publish again (Cancel)', async () => {
+    const { queue, flushes } = held();
+    queue.add(sow);
+    void queue.flush();
+    await new Promise((done) => setTimeout(done, 0));
+    // A tick while the first saves: kept, its timer running.
+    queue.add({ ...sow, checked: false });
+    const stopped = idle(queue);
+    flushes[0]!.settle(true);
+    await stopped;
+    expect(queue.get().changes).toEqual([]);
+    expect(queue.busy()).toBe(false);
+    expect(flushes).toHaveLength(1);
   });
 });
 
