@@ -465,6 +465,9 @@ const TWO_FACTOR = ['security', 'two-factor'];
 const PASSKEYS = ['security', 'passkeys'];
 const APPS = ['security', 'apps'];
 
+/** Load the desktop and phone apps signed in again, as after a change that signs others out. */
+export const reloadApps = (queries: ReturnType<typeof useQueryClient>) => reload(queries, APPS);
+
 /** Set two-factor up, get new backup codes, or turn it off, as the web's `TwoFactorFlow`. */
 function TwoFactor({ tools, withReauth }: { tools: SecurityTools; withReauth: Reauth }) {
   const { words } = tools;

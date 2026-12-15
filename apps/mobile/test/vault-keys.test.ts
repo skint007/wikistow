@@ -6,6 +6,7 @@ import {
   KeyChanges,
   LockedMeanwhile,
   NO_AUTO_LOCK,
+  OpenKeyChanges,
   passphraseFailure,
   readAutoLock,
   sendPassphraseChange,
@@ -254,23 +255,49 @@ describe('a key change and the locks', () => {
     return { promise, answer, fail };
   }
 
-  it('has a lock wait for the change in flight, and tells it what the change came to', async () => {
+  /** A change that reads first, then writes, each answered by hand. */
+  function change(changes: KeyChanges<string>) {
+    const read = pending<void>();
+    const write = pending<string>();
+    let wrote = false;
+    const sent = changes.send(async (writing) => {
+      await read.promise;
+      writing();
+      wrote = true;
+      return write.promise;
+    });
+    return { read, write, sent, wrote: () => wrote };
+  }
+
+  it('has a lock wait for a write in flight, and tells it what the change came to', async () => {
     const changes = new KeyChanges<string>();
-    const request = pending<string>();
-    const sent = changes.send(() => request.promise);
-    expect(changes.sending()).toBe(true);
+    const run = change(changes);
+    run.read.answer();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(changes.writing()).toBe(true);
     const held = changes.hold();
     let settled: string | null | undefined;
     void held.settled.then((outcome) => (settled = outcome));
     await Promise.resolve();
     expect(settled).toBeUndefined();
-    request.answer('changed');
-    expect(await sent).toBe('changed');
+    run.write.answer('changed');
+    expect(await run.sent).toBe('changed');
     expect(await held.settled).toBe('changed');
-    expect(changes.sending()).toBe(false);
+    expect(changes.writing()).toBe(false);
   });
 
-  it('refuses a change not yet sent while a lock holds them, and sends again once released', async () => {
+  it('refuses the write of a change still reading when a lock begins, and doesn’t wait for it', async () => {
+    const changes = new KeyChanges<string>();
+    const run = change(changes);
+    const held = changes.hold();
+    expect(await held.settled).toBeNull();
+    run.read.answer();
+    await expect(run.sent).rejects.toBeInstanceOf(LockedMeanwhile);
+    expect(run.wrote()).toBe(false);
+  });
+
+  it('refuses a change while held, and sends again once released', async () => {
     const changes = new KeyChanges<string>();
     const held = changes.hold();
     let ran = false;
@@ -281,40 +308,100 @@ describe('a key change and the locks', () => {
       }),
     ).rejects.toBeInstanceOf(LockedMeanwhile);
     expect(ran).toBe(false);
-    expect(await held.settled).toBeNull();
     // The lock didn't go ahead, as when an editor's text couldn't be saved.
     held.release();
     held.release();
-    expect(await changes.send(async () => 'changed')).toBe('changed');
+    expect(await changes.send(async (writing) => (writing(), 'changed'))).toBe('changed');
   });
 
-  it('answers a lock at once with nothing in flight, as while a recent sign-in is asked for', async () => {
+  it('keeps what a waited-for write came to for the next lock, when the first didn’t happen', async () => {
+    const changes = new KeyChanges<string>();
+    const run = change(changes);
+    run.read.answer();
+    await Promise.resolve();
+    await Promise.resolve();
+    const first = changes.hold();
+    run.write.answer('changed');
+    expect(await first.settled).toBe('changed');
+    first.release();
+    // The second try finds nothing in flight, and still knows what the first waited for.
+    expect(await changes.hold().settled).toBeNull();
+    expect(changes.waited()).toBe('changed');
+  });
+
+  it('answers a lock at once with nothing written, as while a recent sign-in is asked for', async () => {
     const changes = new KeyChanges<string>();
     // A first try refused for want of a recent sign-in: it ended, and nothing is in flight.
     await expect(
       changes.send(() => Promise.reject(new ApiError(403, 'reauth-required', 'Sign in'))),
     ).rejects.toThrow();
     expect(await changes.hold().settled).toBeNull();
+    expect(changes.waited()).toBeNull();
   });
 
-  it('tells a lock that a failed change came to nothing', async () => {
+  it('tells a lock that a failed write came to nothing', async () => {
     const changes = new KeyChanges<string>();
-    const request = pending<string>();
-    const sent = changes.send(() => request.promise);
+    const run = change(changes);
+    run.read.answer();
+    await Promise.resolve();
+    await Promise.resolve();
     const held = changes.hold();
-    request.fail(new ApiError(409, 'stale-vault-version', 'Moved'));
-    await expect(sent).rejects.toThrow();
+    run.write.fail(new ApiError(409, 'stale-vault-version', 'Moved'));
+    await expect(run.sent).rejects.toThrow();
     expect(await held.settled).toBeNull();
   });
 
-  it('sends one change at a time, and nothing once the vault locked', async () => {
+  it('runs one change at a time, and none once the vault locked', async () => {
     const changes = new KeyChanges<string>();
-    const request = pending<string>();
-    const first = changes.send(() => request.promise);
+    const run = change(changes);
     await expect(changes.send(async () => 'again')).rejects.toBeInstanceOf(LockedMeanwhile);
-    request.answer('changed');
-    await first;
+    run.read.answer();
+    run.write.answer('changed');
+    await run.sent;
     changes.close();
     await expect(changes.send(async () => 'later')).rejects.toBeInstanceOf(LockedMeanwhile);
+  });
+
+  it('has signing out wait for a write in flight, and stay when one ended meanwhile', async () => {
+    const open = new OpenKeyChanges();
+    expect(await open.beforeLeaving()).toMatchObject({ ended: false });
+    const changes = new KeyChanges<string>();
+    open.use(changes as KeyChanges<unknown>);
+    const run = change(changes);
+    run.read.answer();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(open.writing()).toBe(true);
+    const leaving = open.beforeLeaving();
+    run.write.answer('changed');
+    const { ended, release } = await leaving;
+    expect(ended).toBe(true);
+    // Held until released: nothing more is written meanwhile.
+    await expect(changes.send(async (writing) => (writing(), 'x'))).rejects.toBeInstanceOf(
+      LockedMeanwhile,
+    );
+    release();
+    open.use(null);
+    expect(open.writing()).toBe(false);
+  });
+});
+
+describe('the write a passphrase change makes', () => {
+  it('is refused, with nothing sent, when the hook before it says no', async () => {
+    const asked: unknown[] = [];
+    const api = {
+      call: async (route: unknown) => {
+        asked.push(route);
+        return { version: 2 };
+      },
+    } as unknown as ApiClient;
+    const change = (tracked: ApiClient) =>
+      tracked.call(vaultRoutes.replaceVault, { body: {} } as never);
+    await expect(
+      sendPassphraseChange(api, change, () => {
+        throw new LockedMeanwhile();
+      }),
+    ).rejects.toBeInstanceOf(LockedMeanwhile);
+    expect(asked).toEqual([]);
   });
 });

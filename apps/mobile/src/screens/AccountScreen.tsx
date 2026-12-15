@@ -30,6 +30,7 @@ import { SignedInTabs } from './SignedInTabs';
 import { SignInSettings, type SecurityTools } from './SignInSettings';
 import { VaultSettings } from './VaultSettings';
 import { VaultPanel, type VaultTools } from './VaultPanel';
+import { OpenKeyChanges } from '../vault-keys';
 
 /**
  * Who the session is: the server's answer, or with none, the account the
@@ -126,6 +127,9 @@ export function AccountScreen({
     [session, keepSwapped],
   );
   const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
+  // The open vault's key changes: Sign out waits for a write in flight, never cutting it short.
+  const [openChanges] = useState(() => new OpenKeyChanges());
+  const keyWriting = useSyncExternalStore(openChanges.subscribe, openChanges.writing);
   // The sign-in settings' changes, one at a time, for as long as this screen is.
   const turns = useMemo(() => securityTurns(), []);
 
@@ -286,9 +290,11 @@ export function AccountScreen({
     <Button
       testID="sign-out"
       quiet
-      busy={leaving}
+      // A passphrase being written goes first, and says what came of it.
+      busy={leaving || keyWriting}
       label={leaving ? words.account.signingOut : words.account.signOut}
       onPress={() =>
+        !keyWriting &&
         void settleEdits(
           () => askToDrop(words, words.edit.leaveUnsaved),
           // Changes waiting on this phone go with what's kept: asked first,
@@ -299,8 +305,13 @@ export function AccountScreen({
               waiting === 0 || askToDrop(words, words.account.notSentWarning, words.account.signOut)
             );
           },
-        ).then((go) => {
-          if (go) signOut();
+        ).then(async (go) => {
+          if (!go) return;
+          // A write that began while the person was asked is waited for. If
+          // one ended meanwhile, its outcome is shown, and Sign out pressed again.
+          const { ended, release } = await openChanges.beforeLeaving();
+          if (ended) return release();
+          signOut();
         })
       }
     />
@@ -375,6 +386,7 @@ export function AccountScreen({
       // What's kept is this account's: `keptFor` made it so, or `keptMe` read it as theirs.
       kept={kept.forSession}
       security={security}
+      openChanges={openChanges}
       frame={{
         locked: lockedScreen,
         open: (open, vaultCard) =>

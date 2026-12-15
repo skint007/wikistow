@@ -174,17 +174,22 @@ export type PassphraseChange<T> =
  * Send a passphrase change made by `change`, through `api`, as the web's
  * passphrase form does: `sent` says whether the change itself went out,
  * rather than only the read before it, so a lost answer to it is told
- * apart from a failure before it.
+ * apart from a failure before it. `writing` runs just before the change
+ * itself goes, and may refuse it by throwing: nothing is written then.
  */
 export async function sendPassphraseChange<T>(
   api: ApiClient,
   change: (tracked: ApiClient) => Promise<T>,
+  writing: () => void = () => {},
 ): Promise<PassphraseChange<T>> {
   let sent = false;
   const tracked: ApiClient = {
     ...api,
     call: ((route, input) => {
-      if ((route as unknown) === vaultRoutes.replaceVault) sent = true;
+      if ((route as unknown) === vaultRoutes.replaceVault) {
+        writing();
+        sent = true;
+      }
       return api.call(route, input as never);
     }) as ApiClient['call'],
   };
@@ -205,40 +210,62 @@ export class LockedMeanwhile extends Error {
 
 /**
  * One open vault's key changes, such as a new passphrase (#1265): the one
- * owner of each change's request, from the moment it is sent until what it
- * came to is kept. A lock, by itself or by hand, never cuts one short, which
- * would lose the only word of which passphrase works: it holds the changes
- * (`hold`), so nothing not yet sent goes, and waits for the one in flight.
- * Only the request is guarded, never what comes before it, such as a
- * recent sign-in still being asked for: the lock goes on, and that change
- * is refused once it is ready to send (`LockedMeanwhile`).
+ * owner of each change, and of its write once that goes, until what it came
+ * to is kept. A lock, by itself or by hand, and signing out never cut a
+ * write short, which would lose the only word of which passphrase works:
+ * they hold the changes (`hold`), so no write not yet sent goes, and wait
+ * for the one in flight. Only the write is guarded, never what comes
+ * before it, such as reading the vault or a recent sign-in still being
+ * asked for: the lock goes on, and that change is refused at the moment it
+ * would write (`LockedMeanwhile`).
  */
 export class KeyChanges<Outcome> {
-  #inFlight: Promise<Outcome> | null = null;
+  /** The change under way, from its first read. */
+  #running: Promise<Outcome> | null = null;
+  /** Whether its write went out: only then does a hold wait for it. */
+  #written = false;
   #holds = 0;
   #closed = false;
+  /** What a write a hold waited for came to, kept until the vault locks. */
+  #waited: Outcome | null = null;
   #listeners = new Set<() => void>();
 
   /**
-   * Send a change, `request`, which also keeps what it came to: refused
-   * while held, or with another in flight. What it answers is the change's
-   * outcome, which a lock waiting for it is told.
+   * Run a change, `request`, which also keeps what it came to. It calls
+   * `writing` just before its write goes, which throws `LockedMeanwhile`
+   * while the changes are held. Refused at once while held, or with
+   * another under way. What it answers is the change's outcome.
    */
-  async send(request: () => Promise<Outcome>): Promise<Outcome> {
-    if (this.#closed || this.#holds > 0 || this.#inFlight) throw new LockedMeanwhile();
-    const run = request();
-    this.#inFlight = run;
-    this.#tell();
+  async send(request: (writing: () => void) => Promise<Outcome>): Promise<Outcome> {
+    if (this.#closed || this.#holds > 0 || this.#running) throw new LockedMeanwhile();
+    let settle!: { resolve: (outcome: Outcome) => void; reject: (error: unknown) => void };
+    const running = new Promise<Outcome>((resolve, reject) => {
+      settle = { resolve, reject };
+    });
+    // Only a hold waits on it; one that failed is no hold's error.
+    running.catch(() => {});
+    this.#running = running;
+    const writing = () => {
+      if (this.#closed || this.#holds > 0 || this.#running !== running) throw new LockedMeanwhile();
+      this.#written = true;
+      this.#tell();
+    };
     try {
-      return await run;
+      const outcome = await request(writing);
+      settle.resolve(outcome);
+      return outcome;
+    } catch (error) {
+      settle.reject(error);
+      throw error;
     } finally {
-      this.#inFlight = null;
+      this.#running = null;
+      this.#written = false;
       this.#tell();
     }
   }
 
-  /** Whether a change is in flight. */
-  sending = (): boolean => this.#inFlight !== null;
+  /** Whether a change's write is in flight. */
+  writing = (): boolean => this.#running !== null && this.#written;
 
   subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
@@ -248,18 +275,19 @@ export class KeyChanges<Outcome> {
   };
 
   /**
-   * Hold the changes for a lock: nothing more is sent until `release`.
-   * `settled` answers once the change in flight, if any, has ended, with
-   * its outcome (null for none, or one that failed, which changed nothing).
+   * Hold the changes: no write goes until `release`. `settled` answers once
+   * the write in flight, if any, has ended, with its outcome (null for none,
+   * or one that failed, which changed nothing). A change still reading is
+   * not waited for: it is refused as it comes to write.
    */
   hold(): { settled: Promise<Outcome | null>; release: () => void } {
     this.#holds += 1;
     let released = false;
-    const run = this.#inFlight;
+    const run = this.#written ? this.#running : null;
     return {
       settled: run
         ? run.then(
-            (outcome) => outcome,
+            (outcome) => (this.#waited = outcome),
             () => null,
           )
         : Promise.resolve(null),
@@ -271,9 +299,61 @@ export class KeyChanges<Outcome> {
     };
   }
 
+  /**
+   * What the last write a hold waited for came to, even if that hold's lock
+   * didn't happen, as when an editor's text couldn't be saved: the next
+   * lock still says it. Null for none.
+   */
+  waited = (): Outcome | null => this.#waited;
+
   /** The vault locked: nothing is sent from now on. */
   close() {
     this.#closed = true;
+  }
+
+  #tell() {
+    for (const listener of this.#listeners) listener();
+  }
+}
+
+/**
+ * The open vault's key changes, as signing out sees them: whichever
+ * `KeyChanges` the vault open now has, or none.
+ */
+export class OpenKeyChanges {
+  #changes: KeyChanges<unknown> | null = null;
+  #stop: (() => void) | null = null;
+  #listeners = new Set<() => void>();
+
+  /** The vault opened with `changes`, or locked (null). */
+  use(changes: KeyChanges<unknown> | null) {
+    this.#stop?.();
+    this.#changes = changes;
+    this.#stop = changes?.subscribe(() => this.#tell()) ?? null;
+    this.#tell();
+  }
+
+  /** Whether a change's write is in flight. */
+  writing = (): boolean => this.#changes?.writing() ?? false;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
+  };
+
+  /**
+   * Before signing out: wait for a write in flight, and refuse any after,
+   * until `go` or `stay`. `ended` is true when a write ended meanwhile, whose
+   * outcome the person should see before leaving.
+   */
+  async beforeLeaving(): Promise<{ ended: boolean; release: () => void }> {
+    const changes = this.#changes;
+    if (!changes) return { ended: false, release: () => {} };
+    const held = changes.hold();
+    const outcome = await held.settled;
+    return { ended: outcome !== null, release: held.release };
   }
 
   #tell() {

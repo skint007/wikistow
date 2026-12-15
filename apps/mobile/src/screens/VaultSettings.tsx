@@ -7,12 +7,25 @@ import { colors, space } from '../theme';
 import { IDLE_DELAYS } from '../vault-keys';
 import { filled, type Words } from '../words';
 import type { VaultKeysTools } from './VaultPanel';
-import { useState } from 'react';
-import { PassphraseForm, useSending } from './VaultForms';
+import { useIsFocused } from '@react-navigation/native';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
+import { PassphraseForm } from './VaultForms';
+import { reloadApps } from './SignInSettings';
 import { Problem } from './parts';
 import { Hint, SettingRow, SettingsSection } from './settings-parts';
 
-export function VaultSettings({
+/**
+ * You → Vault and keys, drawn only while You is shown, as the sign-in
+ * settings are: leaving it drops whatever was typed into the passphrase
+ * form. A change under way goes on with the vault panel, and the section
+ * drawn again joins it.
+ */
+export function VaultSettings(props: Parameters<typeof VaultSection>[0]) {
+  return useIsFocused() ? <VaultSection {...props} /> : null;
+}
+
+function VaultSection({
   words,
   keys,
   online,
@@ -25,9 +38,16 @@ export function VaultSettings({
 }) {
   const w = words.vaultKeys;
   const { lockChoice } = keys;
-  // Kept with the section, not the row's form: closing the row mid-send
-  // neither starts a second change nor loses what the first came to.
-  const sending = useSending(keys.changePassphrase);
+  // Kept with the vault panel, not the row's form: closing the row, or
+  // leaving You, mid-send neither starts a second change nor loses what the
+  // first came to.
+  const sending = keys.passphrase;
+  // A change signs the other devices out: the list of them is loaded again.
+  const queries = useQueryClient();
+  const changed = sending.said?.tone === 'notice';
+  useEffect(() => {
+    if (changed) void reloadApps(queries);
+  }, [changed, queries]);
   const [notKept, setNotKept] = useState(false);
   const chooseLock = async (choice: typeof lockChoice) =>
     setNotKept(!(await keys.chooseLock(choice)));

@@ -48,6 +48,7 @@ import {
   KeyChanges,
   LockedMeanwhile,
   NO_AUTO_LOCK,
+  type OpenKeyChanges,
   passphraseFailure,
   readAutoLock,
   sendPassphraseChange,
@@ -62,6 +63,7 @@ import {
   PassphraseForm,
   RecoveryKeyForm,
   useSending,
+  type Sending,
 } from './VaultForms';
 import { filled, type Words } from '../words';
 import { askToDrop } from './ask-to-drop';
@@ -170,10 +172,12 @@ export interface VaultKeysTools {
   lockChoice: AutoLockChoice;
   /** False if the phone couldn't keep it: the choice before stays. */
   chooseLock: (choice: AutoLockChoice) => Promise<boolean>;
-  /** A new passphrase; answers what to say. */
-  changePassphrase: (
-    fields: PassphraseFields,
-  ) => Promise<{ tone: 'problem' | 'notice'; text: string }>;
+  /**
+   * Sending a new passphrase, and what came of it: kept with the panel, so
+   * the form drawn again (as after leaving You) joins the send under way
+   * and says how the last one ended, and nothing typed outlives the form.
+   */
+  passphrase: Sending;
 }
 
 /**
@@ -192,11 +196,14 @@ export function VaultPanel({
   connection,
   kept,
   security,
+  openChanges,
 }: {
   words: Words;
   session: Session;
   /** What a recent sign-in asks with (`useReauth`). */
   security: SecurityTools;
+  /** Told of the open vault's key changes, so signing out waits for a write in flight. */
+  openChanges?: OpenKeyChanges;
   /** The account signed in, whose remembered key alone is used. */
   accountId: string;
   tools: VaultTools;
@@ -242,6 +249,11 @@ export function VaultPanel({
     });
   }, [tools.autoLock]);
   const autoLock = useRef<AutoLock | null>(null);
+  // The keys open now, from the moment `took` takes them: what the locks watch.
+  const [keysOpen, setKeysOpen] = useState<Unlocked | null>(null);
+  // Read through a ref, as the parent may make it afresh.
+  const openChangesNow = useRef(openChanges);
+  openChangesNow.current = openChanges;
   // Lock, pressed, waiting for what is under way.
   const [lockingByHand, setLockingByHand] = useState(false);
   // The open vault's key changes, which a lock holds and waits for (`KeyChanges`).
@@ -283,6 +295,8 @@ export function VaultPanel({
     () => () => {
       gone.current = true;
       step.current += 1;
+      changes.current?.close();
+      openChangesNow.current?.use(null);
       if (unlocked.current && library.current) lock(unlocked.current, library.current);
       unlocked.current = null;
     },
@@ -299,6 +313,10 @@ export function VaultPanel({
     changes.current?.close();
     unlocked.current = opened;
     changes.current = new KeyChanges();
+    openChangesNow.current?.use(changes.current as KeyChanges<unknown>);
+    // The locks watch from here, before what follows the unlock (a key
+    // remembered, which may wait for a finger): a departure meanwhile counts.
+    setKeysOpen(opened);
     // An approval of replaced keys is for one unlock.
     approved.current = null;
     // However it opened: a passphrase typed before the face or finger
@@ -510,6 +528,8 @@ export function VaultPanel({
       cancelReauth();
       changes.current?.close();
       changes.current = null;
+      openChangesNow.current?.use(null);
+      setKeysOpen(null);
       if (unlocked.current && library.current) lock(unlocked.current, library.current);
       unlocked.current = null;
       setPassphrase('');
@@ -706,14 +726,23 @@ export function VaultPanel({
         // Locked, or locked and opened again, since it began: nothing is
         // sent for a vault the person didn't change it for.
         if (gone.current || !owner || unlocked.current !== open) throw new LockedMeanwhile();
-        return owner.send(async () => {
-          const sent = await sendPassphraseChange(open.ctx.api, (tracked) =>
-            keys.changeVaultPassphrase({
-              api: tracked,
-              crypto: lib.crypto,
-              vault: open.vault,
-              passphrase,
-            }),
+        return owner.send(async (writing) => {
+          const sent = await sendPassphraseChange(
+            open.ctx.api,
+            (tracked) =>
+              keys.changeVaultPassphrase({
+                api: tracked,
+                crypto: lib.crypto,
+                vault: open.vault,
+                passphrase,
+              }),
+            // Just before the write goes: nothing is written for a vault
+            // that locked, began to, or is being signed out of meanwhile.
+            () => {
+              if (gone.current || leaving() || unlocked.current !== open)
+                throw new LockedMeanwhile();
+              writing();
+            },
           );
           if (sent.outcome === 'unknown') {
             // It may have landed: the key remembered may no longer open it.
@@ -838,6 +867,8 @@ export function VaultPanel({
 
   // Kept with the panel: Cancel waits for a new passphrase being sent.
   const recovering = useSending(recoveredPassphrase);
+  // Kept with the panel too, past the settings' form (`VaultKeysTools.passphrase`).
+  const changingPassphrase = useSending(changeOutcome);
 
   /**
    * Lock once nothing is left under way, by itself or by hand. The open
@@ -854,7 +885,8 @@ export function VaultPanel({
       const owner = changes.current;
       if (!open || !owner) return false;
       const held = owner.hold();
-      const outcome = await held.settled;
+      // A write that an earlier try waited for, whose lock didn't happen, is still said.
+      const outcome = (await held.settled) ?? owner.waited();
       const go = await settle().catch(() => false);
       // Locked meanwhile some other way, or gone: nothing more is this lock's.
       if (gone.current || unlocked.current !== open) {
@@ -899,9 +931,8 @@ export function VaultPanel({
   // is saved first; if it can't be, the vault stays open, as on the web.
   // From the moment keys are open: the open app's, and recovery's before
   // its new passphrase.
-  const isOpen = state.kind === 'open' || state.kind === 'newPassphrase';
   useEffect(() => {
-    if (!isOpen) return;
+    if (!keysOpen) return;
     const auto = new AutoLock({
       now: () => Date.now(),
       setTimer: (run, ms) => setTimeout(run, ms),
@@ -922,7 +953,7 @@ export function VaultPanel({
       listening.remove();
       if (autoLock.current === auto) autoLock.current = null;
     };
-  }, [isOpen, lockChoice, lockWhenQuiet]);
+  }, [keysOpen, lockChoice, lockWhenQuiet]);
 
   const checkName = check ? words.biometrics[check] : '';
   const noticeText = (notice: Notice, keptAt?: string): string => {
@@ -1075,7 +1106,7 @@ export function VaultPanel({
         ctx: open.ctx,
         fetch: open.fetch,
         confirmed: !open.ctx.unconfirmed,
-        keys: { lockChoice, chooseLock, changePassphrase: changeOutcome },
+        keys: { lockChoice, chooseLock, passphrase: changingPassphrase },
       },
       <View style={styles.card}>
         <Text testID="vault-open" style={styles.title}>
