@@ -276,6 +276,22 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       empty: trashOperations.emptyTrash,
       days: pageRoutes.TRASH_DAYS,
     },
+    manage: {
+      previewMove: client.moveOperations.previewMove,
+      moveNode: client.moveOperations.moveNode,
+      arrange: client.orderOperations.arrange,
+      sortByName: client.orderOperations.sortByName,
+      stepping: client.orderOperations.stepping,
+      undoing: client.orderOperations.undoing,
+      restoreDeleted: trashOperations.restoreDeleted,
+      droppedOnDelete: client.queueOperations.droppedOnDelete,
+      adderToConfirm: async (ctx, spaceId) =>
+        client.ownerOperations.adderToConfirm(
+          ctx,
+          await client.spaceKeys(ctx, spaceId, { refresh: true }),
+        ) !== null,
+    },
+    withQueued: client.queueOperations.withQueued,
   };
 }
 

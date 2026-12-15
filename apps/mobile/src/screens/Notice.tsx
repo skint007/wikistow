@@ -1,0 +1,158 @@
+import type { ClientContext } from '@wikistow/client';
+import { Ionicons } from '@expo/vector-icons';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { colors, space } from '../theme';
+import type { Words } from '../words';
+import { Button } from './parts';
+
+/**
+ * What the notice says, as the web's `UndoNotice`: what happened, with a
+ * way to take it back (`undo`), or what failed (`failed`). Each belongs to
+ * the session it was made in, and shows only there.
+ */
+export type Notice = {
+  ctx: ClientContext;
+  message: string;
+  /** Takes it back. Its failure is said in the notice, by `undoFailed`. */
+  undo?: () => Promise<void>;
+  /** What an Undo's failure says; null where the session ended, which signs the phone out (`signedOut`). */
+  undoFailed?: (error: unknown) => string | null;
+  signedOut?: () => void;
+  failed?: boolean;
+  /** Something still going, as a move: the notice stays, with nothing to undo, until what comes next. */
+  running?: boolean;
+};
+
+/** The sessions whose notice bar is shown: a notice of any other, as one finished after a lock, is dropped. */
+const open = new Set<ClientContext>();
+
+let shown: Notice | null = null;
+const listeners = new Set<() => void>();
+const show = (next: Notice | null) => {
+  shown = next;
+  for (const listener of listeners) listener();
+};
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+};
+
+/** Show `notice` in place of any other, if its session is still open. */
+export const showNotice = (notice: Notice) => {
+  if (open.has(notice.ctx)) show(notice);
+};
+
+// How long a notice stays, as on the web.
+const SHOWN_MS = 10_000;
+
+/**
+ * The notice above the tab bar after a delete, a move or a sort: what
+ * happened, and Undo. It goes after 10 seconds, or when its session ends,
+ * or when dismissed; an Undo running keeps it until it's done, and a
+ * failed Undo says why in it.
+ */
+export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) {
+  const notice = useSyncExternalStore(subscribe, () => shown);
+  // An Undo's progress and failure belong to its own notice, not a later one.
+  const [undoing, setUndoing] = useState<{
+    of: Notice;
+    busy: boolean;
+    error: string | null;
+  } | null>(null);
+  const busy = undoing?.of === notice && undoing.busy;
+  const error = undoing?.of === notice ? undoing.error : null;
+  useEffect(() => {
+    // A failure stays until dismissed, so it isn't missed while the tab is
+    // hidden; something still going stays until it is done.
+    if (!notice || busy || notice.failed || notice.running || error !== null) return;
+    const timer = setTimeout(() => shown === notice && show(null), SHOWN_MS);
+    return () => clearTimeout(timer);
+  }, [notice, busy, error]);
+  // A session gone, as at Lock: its notice goes with it, and none after.
+  useEffect(() => {
+    open.add(ctx);
+    return () => {
+      open.delete(ctx);
+      if (shown?.ctx === ctx) show(null);
+    };
+  }, [ctx]);
+  if (!notice || notice.ctx !== ctx) return null;
+  const undo = async (item: Notice, run: () => Promise<void>) => {
+    setUndoing({ of: item, busy: true, error: null });
+    try {
+      await run();
+      if (shown === item) show(null);
+      setUndoing((now) => (now?.of === item ? null : now));
+    } catch (caught) {
+      const failed = item.undoFailed ? item.undoFailed(caught) : words.trash.failed;
+      // The session ended: the phone signs out, and its notice goes.
+      if (failed === null) {
+        if (shown === item) show(null);
+        setUndoing((now) => (now?.of === item ? null : now));
+        item.signedOut?.();
+        return;
+      }
+      const text = failed;
+      // Its notice went meanwhile: the failure takes its place.
+      if (shown !== item) showNotice({ ctx: item.ctx, message: text, failed: true });
+      else setUndoing((now) => (now?.of === item ? { of: item, busy: false, error: text } : now));
+    }
+  };
+  const failed = notice.failed || error !== null;
+  return (
+    <View
+      testID="notice"
+      style={styles.bar}
+      accessibilityRole={failed ? 'alert' : 'summary'}
+      accessibilityLiveRegion="polite"
+    >
+      <Text style={[styles.text, failed && styles.failed]}>
+        {error ?? (busy ? words.manage.puttingBack : notice.message)}
+      </Text>
+      {notice.undo && (
+        <Button
+          testID="notice-undo"
+          quiet
+          busy={busy}
+          label={words.manage.undo}
+          onPress={() => notice.undo && void undo(notice, notice.undo)}
+        />
+      )}
+      <Pressable
+        testID="notice-dismiss"
+        accessibilityRole="button"
+        accessibilityLabel={words.manage.dismiss}
+        disabled={busy}
+        onPress={() => show(null)}
+        hitSlop={12}
+      >
+        <Ionicons name="close" size={20} color={colors.muted} />
+      </Pressable>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  bar: {
+    position: 'absolute',
+    left: space.medium,
+    right: space.medium,
+    bottom: space.medium,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.medium,
+    padding: space.medium,
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  text: { flex: 1, fontSize: 15, color: colors.foreground },
+  failed: { color: colors.problem },
+});

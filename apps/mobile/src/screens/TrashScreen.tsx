@@ -39,6 +39,22 @@ const hear = (listener: () => void) => {
   heard.add(listener);
   return () => void heard.delete(listener);
 };
+/**
+ * Run `work` in the session's trash as its one action now, as an Undo of
+ * a delete does (#1241), so Empty never runs under a restore still going.
+ * False, without running it, while another runs.
+ */
+export async function inTrash(ctx: ClientContext, work: () => Promise<void>): Promise<boolean> {
+  if (running.has(ctx)) return false;
+  setRunning(ctx, { action: 'restore', trashId: '' });
+  try {
+    await work();
+    return true;
+  } finally {
+    setRunning(ctx, null);
+  }
+}
+
 const setRunning = (ctx: ClientContext, working: Working | null) => {
   if (working) running.set(ctx, working);
   else running.delete(ctx);

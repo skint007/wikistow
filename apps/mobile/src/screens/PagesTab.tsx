@@ -1,7 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import {
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+  type UseQueryResult,
+} from '@tanstack/react-query';
 import type { ClientContext, queueOperations } from '@wikistow/client';
 import {
   isUnpublishedCopy,
@@ -43,6 +48,7 @@ import {
   openedName,
   shown,
   nodeRows,
+  shownChildren,
   orKept,
   pageAddress,
   placeName,
@@ -51,6 +57,7 @@ import {
   type NodeRow,
   type PagesLibrary,
   type PlaceRow,
+  type Tree,
   type Unnamed,
   readImages,
 } from '../pages';
@@ -67,6 +74,19 @@ import { useQueuedPublish } from './queued-publish';
 import { pageNotes } from '../page-notes';
 import { usePageActions } from './PageActions';
 import { TrashScreen } from './TrashScreen';
+import { MoveScreen } from './MoveScreen';
+import { NodeSheet } from './NodeSheet';
+import { NoticeBar } from './Notice';
+import * as act from './node-actions';
+import { noAnswer as noServerAnswer } from '@wikistow/client/api';
+import {
+  deleteKind,
+  nodeName,
+  offeredFor,
+  stoppedFolders,
+  waitingFor,
+  type Action,
+} from '../manage';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import { onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
@@ -142,6 +162,8 @@ export type PagesParams = {
   Edit: { spaceId: SpaceId; pageId: PageId };
   /** A space's trash, for its owner (#1242); `title` is the space's name. */
   Trash: { spaceId: SpaceId; title: string };
+  /** Move to… for a page or folder (#1241), from its sheet in the tree. */
+  Move: act.Acting;
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
@@ -180,7 +202,11 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         <Stack.Screen name="Trash" options={{ title: tools.words.trash.title }}>
           {(props) => <TrashScreen {...props} tools={tools} />}
         </Stack.Screen>
+        <Stack.Screen name="Move">
+          {(props) => <MoveScreen {...props} tools={tools} />}
+        </Stack.Screen>
       </Stack.Navigator>
+      <NoticeBar ctx={tools.ctx} words={tools.words} />
     </Tools>
   );
 }
@@ -259,7 +285,7 @@ const refusal = (error: unknown): error is ApiError =>
   [403, 404, 410].includes(error.status) &&
   error.code !== 'unreadable-response';
 
-function shownData<T>(query: UseQueryResult<T>): T | undefined {
+export function shownData<T>(query: UseQueryResult<T>): T | undefined {
   const notKept = query.error instanceof Error && query.error.name === 'NotKept';
   // Gone, or closed to this person: what was loaded before isn't theirs to read now.
   const refused = refusal(query.error);
@@ -480,19 +506,73 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
 
 /**
  * A space's tree: one load a space, which its folders' screens and its
- * pages' share. Offline, the space's kept pages only.
+ * pages' share. Offline, the space's kept pages only. With the changes
+ * waiting on this phone, as the web's tree shows them (`withQueued`): what
+ * was renamed, moved, put in order or deleted here and isn't sent yet.
  */
-const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
+export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
   queryKey: ['tree', spaceId],
-  queryFn: () =>
-    orKept(
+  queryFn: async () => {
+    const { ctx, library } = tools;
+    // A queue that can't be read shows the tree as the server has it.
+    const entries = (await ctx.keptContent?.queue.entries().catch(() => [])) ?? [];
+    const tree = await orKept(
       live(tools),
-      () => tools.library.loadTree(tools.ctx, spaceId),
-      () => tools.library.keptTree(tools.ctx, spaceId),
-      tools.library,
+      () => library.loadTree(ctx, spaceId),
+      () => library.keptTree(ctx, spaceId),
+      library,
       lostSince(tools.connection),
-    ),
+    );
+    // Not pages or folders made on this phone and not sent, which the
+    // phone doesn't open yet (#1240), as it never listed them before.
+    const changes = entries.filter(
+      (entry) => !(entry.kind === 'folder' || (entry.kind === 'page' && entry.newPage)),
+    );
+    return library.withQueued(tree, spaceId, changes);
+  },
 });
+
+/**
+ * Load a space's tree again after something changed it here. A first load
+ * still running is given up first: invalidating alone would take its
+ * answer, read before the change, as fresh.
+ */
+export const treeChanged = (queries: QueryClient, spaceId: string): Promise<void> =>
+  reloaded(queries, ['tree', spaceId]);
+
+/** `queryKey` loaded again after a change, as `treeChanged`: a first load still running is given up first. */
+export async function reloaded(queries: QueryClient, queryKey: readonly unknown[]): Promise<void> {
+  if (queries.getQueryData(queryKey) === undefined) await queries.cancelQueries({ queryKey });
+  await queries.invalidateQueries({ queryKey });
+}
+
+/** The changes waiting on this phone (its queue), as the sheet in the tree reads them. */
+export const queueQuery = (tools: PagesTools) => ({
+  queryKey: ['queue'],
+  queryFn: async () => (await tools.ctx.keptContent?.queue.entries()) ?? [],
+});
+
+/**
+ * Whether this person acts as an owner of the space, deleting and moving
+ * anywhere in it, as the web's `mayDelete` and `movesAsOwner`: an owner who
+ * has confirmed who added them (protocol section 6.5), or one offline while
+ * that waits for the server. Asked of owners only.
+ */
+export function useOwnerActs(tools: PagesTools, spaceId: SpaceId, owner: boolean): boolean {
+  const check = useQuery({
+    queryKey: ['adder-to-confirm', spaceId],
+    queryFn: () => tools.library.manage.adderToConfirm(tools.ctx, spaceId),
+    enabled: owner && live(tools),
+  });
+  // Refused for want of a session: the phone signs out, as anywhere.
+  useSignedOutBy(check);
+  if (!owner) return false;
+  if (check.data !== undefined && !check.isError) return !check.data;
+  // Checking, or no answer from the server: offline, a delete waits on this
+  // phone and goes to the trash, where an owner can restore it (#330).
+  const checking = check.isPending || (check.isError && noServerAnswer(check.error));
+  return checking && !live(tools);
+}
 
 function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Tree'>) {
   const tools = useTools();
@@ -500,6 +580,16 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const { spaceId, folderId } = route.params;
   const [asking, ask] = useAskingFirst(tools.connection);
   const query = useQuery(treeOptions(tools, spaceId));
+  const queries = useQueryClient();
+  const queue = useQuery(queueQuery(tools));
+  const online = useSyncExternalStore(
+    tools.connection.subscribe,
+    () => tools.connection.get().online,
+  );
+  const offline = !(online && tools.confirmed);
+  // The page or folder whose sheet is open, from a long press on its row (#1241).
+  const [acting, setActing] = useState<act.Acting | null>(null);
+  const actsAsOwner = useOwnerActs(tools, spaceId, shownData(query)?.space?.role === 'owner');
   const rows = useMemo(
     () => (query.data ? nodeRows(query.data, folderId, library, unnamedIn(words)) : []),
     [query.data, folderId, library, words],
@@ -527,7 +617,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         : () => null,
     });
   }, [name, route.params.title, navigation, owner, spaceId, words]);
-  return (
+  const list = (
     <Loaded query={query}>
       {() => (
         <ScrollView
@@ -553,6 +643,16 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                 key={row.id}
                 row={row}
                 last={index === rows.length - 1}
+                actionsLabel={filled(words.manage.actionsFor, { name: isolated(row.name) })}
+                onLongPress={() =>
+                  setActing({
+                    spaceId,
+                    id: row.id,
+                    kind: row.kind,
+                    name: row.name,
+                    parentId: folderId,
+                  })
+                }
                 onPress={() =>
                   row.kind === 'folder'
                     ? navigation.push('Tree', { spaceId, folderId: row.id, title: row.name })
@@ -569,6 +669,96 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         </ScrollView>
       )}
     </Loaded>
+  );
+  const tree = shownData(query);
+  // Gone from the tree, as deleted elsewhere: its sheet goes too, and doesn't
+  // come back by itself if the item does.
+  const listed =
+    acting === null ||
+    (tree !== undefined &&
+      (acting.kind === 'folder' ? tree.folders : tree.pages).some((each) => each.id === acting.id));
+  useEffect(() => {
+    if (!listed) setActing(null);
+  }, [listed]);
+  const node =
+    acting && tree
+      ? acting.kind === 'folder'
+        ? tree.folders.find((each) => each.id === acting.id)
+        : tree.pages.find((each) => each.id === acting.id)
+      : undefined;
+  const sheet =
+    acting && tree && node ? (
+      <NodeSheet
+        key={acting.id}
+        tools={tools}
+        acting={acting}
+        offline={offline}
+        deleteKind={async () =>
+          deleteKind(
+            tree,
+            acting,
+            (await tools.ctx.keptContent?.queue.entries()) ?? [],
+            library.manage.droppedOnDelete,
+          )
+        }
+        folderName={
+          acting.kind === 'folder' && 'metadata' in node && node.metadata?.opened.kind === 'current'
+            ? node.metadata.opened.metadata.name
+            : null
+        }
+        currentName={nodeName(tree, acting, unnamedIn(words)) ?? acting.name}
+        offered={offeredFor(tree, acting, {
+          children: shownChildren(tree, folderId, library, unnamedIn(words)),
+          inside:
+            acting.kind === 'folder'
+              ? shownChildren(tree, acting.id as FolderId, library, unnamedIn(words))
+              : [],
+          waiting: (id) => waitingFor(queue.data ?? [], id),
+          offline,
+          // Delete only once what waits here is known: it decides what goes for good.
+          deleter: actsAsOwner && queue.data !== undefined,
+          owner: actsAsOwner,
+          stopped: stoppedFolders(queue.data ?? []),
+          named:
+            acting.kind === 'folder' &&
+            'metadata' in node &&
+            node.metadata?.opened.kind === 'current',
+        })}
+        run={(action: Exclude<Action, 'move'>, typed?: string) => {
+          const here = { tools, queries, tree, entries: queue.data ?? [] };
+          switch (action) {
+            case 'rename':
+              return act.renameFolder(here, acting, typed ?? '');
+            case 'delete':
+              return act.deleteNode(here, acting);
+            case 'sortByName':
+              return act.sortByName(
+                here,
+                acting,
+                shownChildren(tree, acting.id as FolderId, library, unnamedIn(words)),
+              );
+            case 'moveUp':
+            case 'moveDown':
+              return act.step(
+                here,
+                acting,
+                shownChildren(tree, folderId, library, unnamedIn(words)),
+                action === 'moveUp' ? -1 : 1,
+              );
+          }
+        }}
+        moveTo={() => {
+          setActing(null);
+          navigation.push('Move', acting);
+        }}
+        close={() => setActing(null)}
+      />
+    ) : null;
+  return (
+    <>
+      {list}
+      {sheet}
+    </>
   );
 }
 
@@ -1485,13 +1675,37 @@ function PlaceItem({ row, onPress }: { row: PlaceRow; onPress: () => void }) {
   );
 }
 
-function NodeItem({ row, last, onPress }: { row: NodeRow; last: boolean; onPress: () => void }) {
+function NodeItem({
+  row,
+  last,
+  onPress,
+  onLongPress,
+  actionsLabel,
+}: {
+  row: NodeRow;
+  last: boolean;
+  onPress: () => void;
+  /** Its sheet of actions (#1241), also a screen reader's action on the row. */
+  onLongPress: () => void;
+  actionsLabel: string;
+}) {
   return (
     <Pressable
       testID={`${row.kind}-${row.id}`}
       accessibilityRole="button"
       accessibilityLabel={row.name}
+      // iOS reads an unlabelled `activate` out as an English action of its own:
+      // there the row's press stays the press, and only the sheet is added.
+      accessibilityActions={
+        Platform.OS === 'ios'
+          ? [{ name: 'longpress', label: actionsLabel }]
+          : [{ name: 'activate' }, { name: 'longpress', label: actionsLabel }]
+      }
+      onAccessibilityAction={({ nativeEvent }) =>
+        nativeEvent.actionName === 'longpress' ? onLongPress() : onPress()
+      }
       onPress={onPress}
+      onLongPress={onLongPress}
       style={({ pressed }) => [styles.node, !last && styles.divided, pressed && styles.pressed]}
     >
       <View style={styles.icon}>

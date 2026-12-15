@@ -1,0 +1,346 @@
+import { describe, expect, it } from 'vite-plus/test';
+import {
+  canStep,
+  nodeName,
+  deleteKind,
+  stoppedFolders,
+  editsAt,
+  moveDestinations,
+  moveRoute,
+  offeredFor,
+  ordersAt,
+  waitingFor,
+  type Node,
+} from '../src/manage.ts';
+import type { Tree } from '../src/pages.ts';
+
+const named = (name: string) => ({
+  head: 'm1',
+  opened: { kind: 'current', metadata: { format: { major: 1, minor: 0 }, name, extensions: {} } },
+  region: { kind: 'owner' },
+});
+const folder = (id: string, name: string | null, parentId: string | null = null) => ({
+  id,
+  parentId,
+  permissionVersion: 0,
+  position: null,
+  metadata: name === null ? null : named(name),
+});
+const page = (id: string, parentId: string | null = null) => ({
+  id,
+  parentId,
+  permissionVersion: 0,
+  position: null,
+  draftHead: 'r1',
+  publishedHead: null,
+  draftChanges: false,
+  title: id,
+  emoji: null,
+});
+type Role = 'reader' | 'editor' | 'owner';
+const tree = ({
+  role = 'owner' as Role | null,
+  spaceName = 'Home' as string | null,
+  shares = [] as { shareId: string; rootId: string | null; role: Role }[],
+  folders = [] as object[],
+  pages = [] as object[],
+}): Tree =>
+  ({
+    space:
+      role === null
+        ? null
+        : {
+            id: 's1',
+            role,
+            canPublish: true,
+            permissionVersion: 0,
+            metadata: spaceName === null ? null : named(spaceName),
+          },
+    shares: shares.map((share) => ({ spaceId: 's1', canPublish: true, ...share })),
+    folders,
+    pages,
+    agentActivity: null,
+  }) as unknown as Tree;
+
+const at = (id: string, kind: Node['kind'], parentId: string | null = null): Node =>
+  ({ id, kind, parentId }) as Node;
+
+describe('waitingFor', () => {
+  it('says what waits on this phone for an item, as the web does', () => {
+    const entries = [
+      { kind: 'page', id: 'made', newPage: { parentId: null } },
+      { kind: 'folder', id: 'folder' },
+      { kind: 'page', id: 'edited', newPage: null },
+      { kind: 'move', id: 'moved' },
+    ];
+    expect(waitingFor(entries, 'made')).toBe('made');
+    expect(waitingFor(entries, 'folder')).toBe('made');
+    expect(waitingFor(entries, 'edited')).toBe('changed');
+    expect(waitingFor(entries, 'moved')).toBe('changed');
+    expect(waitingFor(entries, 'other')).toBe('none');
+    expect(waitingFor(entries, null)).toBe('none');
+  });
+});
+
+describe('who may do what where', () => {
+  const shared = tree({
+    role: 'reader',
+    shares: [{ shareId: 'sh', rootId: 'f', role: 'editor' }],
+    folders: [folder('f', 'Garden'), folder('g', 'Beds', 'f'), folder('o', 'Other')],
+  });
+
+  it('goes by the share covering a place, else the space', () => {
+    expect(editsAt(shared, 'g')).toBe(true);
+    expect(editsAt(shared, 'f')).toBe(true);
+    expect(editsAt(shared, 'o')).toBe(false);
+    expect(editsAt(shared, null)).toBe(false);
+  });
+
+  it('orders the top only of a space whose name opened', () => {
+    expect(ordersAt(tree({}), null)).toBe(true);
+    expect(ordersAt(tree({ spaceName: null }), null)).toBe(false);
+    // Someone who holds only folders: the top isn't a place of the space.
+    expect(
+      ordersAt(
+        tree({
+          role: null,
+          shares: [{ shareId: 'sh', rootId: 'f', role: 'editor' }],
+          folders: [folder('f', 'G')],
+        }),
+        null,
+      ),
+    ).toBe(false);
+  });
+});
+
+const owner = { owner: true };
+
+describe('moveDestinations', () => {
+  const plain = tree({
+    folders: [
+      folder('a', 'Alpha'),
+      folder('b', 'Beta', 'a'),
+      folder('c', 'Gamma'),
+      folder('x', null),
+    ],
+  });
+
+  it('offers anywhere they edit but where it is, itself and what is under it, by path', () => {
+    expect(moveDestinations(plain, at('a', 'folder'), owner).map((each) => each.parentId)).toEqual([
+      'c',
+    ]);
+    const forPage = moveDestinations(plain, at('p', 'page', 'b'), owner);
+    expect(forPage.map((each) => each.path.join(' / '))).toEqual([
+      'Home',
+      'Home / Alpha',
+      'Home / Gamma',
+    ]);
+  });
+
+  it('never offers a folder whose name, or whose folders’ names, didn’t open', () => {
+    const under = tree({ folders: [folder('x', null), folder('y', 'Inside', 'x')] });
+    expect(
+      moveDestinations(under, at('p', 'page', null), owner).map((each) => each.parentId),
+    ).toEqual([]);
+  });
+
+  it('stays where the same people read it: no move across a shared folder’s edge', () => {
+    const withShare = tree({
+      shares: [{ shareId: 'sh', rootId: 's', role: 'owner' }],
+      folders: [folder('s', 'Shared'), folder('t', 'Inside', 's'), folder('o', 'Own')],
+    });
+    // In the share: only within it.
+    expect(
+      moveDestinations(withShare, at('p', 'page', 't'), owner).map((each) => each.parentId),
+    ).toEqual(['s']);
+    // Outside it: anywhere outside it, not into it.
+    expect(
+      moveDestinations(withShare, at('q', 'page', 'o'), owner).map((each) => each.parentId),
+    ).toEqual([null]);
+  });
+});
+
+describe('moveDestinations, by the web’s rules', () => {
+  const withShare = tree({
+    shares: [{ shareId: 'sh', rootId: 's', role: 'owner' }],
+    folders: [folder('s', 'Shared'), folder('o', 'Own'), folder('n', 'Nested', 'o')],
+  });
+
+  it('moves a shared folder itself between unshared places, keeping its share', () => {
+    expect(
+      moveDestinations(withShare, at('s', 'folder'), owner).map((each) => each.parentId),
+    ).toEqual(['o', 'n']);
+  });
+
+  it('never puts a folder holding a share into one', () => {
+    const holds = tree({
+      shares: [
+        { shareId: 'a', rootId: 'a', role: 'owner' },
+        { shareId: 'b', rootId: 'b', role: 'owner' },
+      ],
+      folders: [folder('o', 'Outer'), folder('a', 'A', 'o'), folder('b', 'B')],
+    });
+    expect(moveDestinations(holds, at('o', 'folder'), owner).map((each) => each.parentId)).toEqual(
+      [],
+    );
+  });
+
+  it('keeps someone who doesn’t act as an owner within the share it is in', () => {
+    const page = at('p', 'page', 'o');
+    expect(moveDestinations(withShare, page, { owner: false })).toEqual([]);
+    const inShare = tree({
+      shares: [{ shareId: 'sh', rootId: 's', role: 'owner' }],
+      folders: [folder('s', 'Shared'), folder('t', 'Inside', 's')],
+    });
+    expect(
+      moveDestinations(inShare, at('q', 'page', 't'), { owner: false }).map((e) => e.parentId),
+    ).toEqual(['s']);
+  });
+
+  it('never offers a folder whose creation the server refused, nor one made in it', () => {
+    const plain = tree({ folders: [folder('a', 'Alpha'), folder('b', 'Beta', 'a')] });
+    const stopped = stoppedFolders([
+      { kind: 'folder', id: 'a', parentId: null, failure: { kind: 'refused' } },
+      { kind: 'folder', id: 'b', parentId: 'a', failure: null },
+    ]);
+    expect([...stopped].sort()).toEqual(['a', 'b']);
+    expect(
+      moveDestinations(plain, at('p', 'page', null), { owner: true, stopped }).map(
+        (each) => each.parentId,
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('deleteKind', () => {
+  const plain = tree({
+    folders: [folder('f', 'Made')],
+    pages: [page('moved', 'f'), page('p')],
+  });
+  const dropped = (entry: { kind: string; id: string; sending?: unknown }) =>
+    entry.kind === 'folder' || (entry.kind === 'page' && entry.sending === null);
+
+  it('goes to the trash unless made here and never sent', () => {
+    expect(deleteKind(plain, at('p', 'page'), [], dropped)).toBe('trash');
+    // Its creation may have landed: it goes to the trash, as the writer sends it.
+    expect(
+      deleteKind(plain, at('p', 'page'), [{ kind: 'page', id: 'p', sending: {} }], dropped),
+    ).toBe('trash');
+    expect(
+      deleteKind(plain, at('p', 'page'), [{ kind: 'page', id: 'p', sending: null }], dropped),
+    ).toBe('made');
+  });
+
+  it('says what was moved into a folder made here goes to the trash', () => {
+    const entries = [
+      { kind: 'folder', id: 'f' },
+      { kind: 'move', id: 'moved' },
+    ];
+    expect(deleteKind(plain, at('f', 'folder'), entries, dropped)).toBe('madeMoved');
+    expect(deleteKind(plain, at('f', 'folder'), entries.slice(0, 1), dropped)).toBe('made');
+  });
+});
+
+describe('moveRoute', () => {
+  it('waits on this phone offline, after a change waiting, or into a folder made here', () => {
+    expect(moveRoute(false, 'none', 'none')).toBe('server');
+    expect(moveRoute(true, 'none', 'none')).toBe('device');
+    expect(moveRoute(false, 'changed', 'none')).toBe('device');
+    expect(moveRoute(false, 'none', 'made')).toBe('device');
+    expect(moveRoute(false, 'none', 'changed')).toBe('server');
+  });
+});
+
+describe('canStep', () => {
+  const children = [
+    { id: 'a', position: 'a0' },
+    { id: 'made', position: null },
+    { id: 'b', position: 'a1' },
+  ];
+  const waiting = (id: string) => (id === 'made' ? 'made' : 'none');
+
+  it('steps among what this phone orders, never past the ends', () => {
+    expect(canStep(children, waiting, 'a', -1)).toBe(false);
+    expect(canStep(children, waiting, 'a', 1)).toBe(true);
+    expect(canStep(children, waiting, 'b', 1)).toBe(false);
+    // One made here isn't ordered until the server places it.
+    expect(canStep(children, waiting, 'made', 1)).toBe(false);
+  });
+});
+
+describe('offeredFor', () => {
+  const home = tree({ folders: [folder('a', 'Alpha'), folder('c', 'Gamma')], pages: [page('p')] });
+  const children = [
+    { id: 'a', position: null },
+    { id: 'c', position: null },
+    { id: 'p', position: null },
+  ];
+  const none = () => 'none' as const;
+  const base = {
+    children,
+    inside: [],
+    waiting: none,
+    offline: false,
+    deleter: true,
+    owner: true,
+    stopped: new Set<string>(),
+    named: true,
+  };
+
+  it('offers a folder Rename, Move down, Move to and Delete, in the web’s order', () => {
+    expect(offeredFor(home, at('a', 'folder'), base).map((each) => each.action)).toEqual([
+      'rename',
+      'moveDown',
+      'move',
+      'delete',
+    ]);
+  });
+
+  it('offers Sort by name only where the folder has an order of its own, online', () => {
+    const inside = [{ id: 'z', position: 'a0' }];
+    const online = offeredFor(home, at('a', 'folder'), { ...base, inside });
+    expect(online.find((each) => each.action === 'sortByName')).toEqual({
+      action: 'sortByName',
+      held: null,
+    });
+    const offline = offeredFor(home, at('a', 'folder'), { ...base, inside, offline: true });
+    expect(offline.find((each) => each.action === 'sortByName')?.held).toBe('needsConnection');
+  });
+
+  it('holds what waits for a folder made here, and leaves Delete to those who may', () => {
+    const made = offeredFor(home, at('c', 'folder'), {
+      ...base,
+      inside: [{ id: 'z', position: 'a0' }],
+      waiting: (id) => (id === 'c' ? 'made' : 'none'),
+      deleter: false,
+    });
+    expect(made.map((each) => [each.action, each.held])).toEqual([
+      ['rename', null],
+      ['sortByName', 'sendsFirst'],
+      ['move', null],
+    ]);
+  });
+
+  it('offers a page Move up, Move to and Delete; nothing to a reader', () => {
+    expect(offeredFor(home, at('p', 'page'), base).map((each) => each.action)).toEqual([
+      'moveUp',
+      'move',
+      'delete',
+    ]);
+    const reading = tree({ role: 'reader', folders: [folder('a', 'Alpha')], pages: [page('p')] });
+    expect(offeredFor(reading, at('p', 'page'), { ...base, deleter: false })).toEqual([]);
+  });
+});
+
+describe('nodeName', () => {
+  const home = tree({ folders: [folder('a', 'Alpha'), folder('x', null)], pages: [page('p')] });
+  const unnamed = { folder: 'Unreadable folder', page: 'Untitled' };
+
+  it('names it as the tree shows it now, and nothing once the tree lists it no more', () => {
+    expect(nodeName(home, at('a', 'folder'), unnamed)).toBe('Alpha');
+    expect(nodeName(home, at('x', 'folder'), unnamed)).toBe('Unreadable folder');
+    expect(nodeName(home, at('p', 'page'), unnamed)).toBe('p');
+    expect(nodeName(home, at('gone', 'page'), unnamed)).toBeNull();
+    expect(nodeName(undefined, at('a', 'folder'), unnamed)).toBeNull();
+  });
+});

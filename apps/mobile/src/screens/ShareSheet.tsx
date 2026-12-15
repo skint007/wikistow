@@ -13,7 +13,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { isolated, openedName, shown } from '../pages';
+import { isolated, openedName, shown, type Tree } from '../pages';
 import { sharePlaces, sharedTitle, type SharePlace } from '../share';
 import { saveShare, signedOutError, type Outcome } from '../share-save';
 import { heldShare, type HeldShare } from '../shares-in';
@@ -61,6 +61,13 @@ async function loadPlaces(
   const spaces = (await fromServer(() => library.loadSpaces(ctx))) ?? kept?.spaces ?? [];
   const shared = (await fromServer(() => library.sharedWithMe(ctx))) ?? kept?.shared ?? [];
   const home = (await homeSpace(tools)) as SpaceId | null;
+  // The changes waiting on this phone, applied as the Pages tab's tree
+  // applies them (`withQueued`), so places are named and placed as it shows
+  // them: renamed, moved, or gone with a folder deleted here (#1241). Not
+  // folders made here, which the phone doesn't offer yet (#1292).
+  const changes = ((await ctx.keptContent?.queue.entries().catch(() => [])) ?? []).filter(
+    (entry) => !(entry.kind === 'folder' || (entry.kind === 'page' && entry.newPage)),
+  );
   const ids = [
     ...new Set<SpaceId>([
       ...(home ? [home] : []),
@@ -89,10 +96,16 @@ async function loadPlaces(
           ? [{ spaceId, folderId: null, path: [name] }]
           : [];
       }
+      // Its folders only: the pages don't decide where a share can go.
+      const queued = library.withQueued(
+        { ...tree, pages: [] } as unknown as Tree,
+        spaceId,
+        changes,
+      );
       return sharePlaces(spaceId, {
-        space: tree.space && { role: tree.space.role, name: openedName(tree.space.metadata) },
-        shares: tree.shares,
-        folders: tree.folders.map((folder) => ({
+        space: queued.space && { role: queued.space.role, name: openedName(queued.space.metadata) },
+        shares: queued.shares,
+        folders: queued.folders.map((folder) => ({
           id: folder.id as FolderId,
           parentId: folder.parentId as FolderId | null,
           name: openedName(folder.metadata),
