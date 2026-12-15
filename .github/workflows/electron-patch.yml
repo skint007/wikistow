@@ -29,7 +29,10 @@ jobs:
       # found by its title, so a later patch doesn't open another. It goes in
       # the next release, as `board add` would file it, so `board check`
       # finds it with an area and a release.
-      - env:
+      # bash with pipefail, so a failed release lookup stops the step rather
+      # than filing the issue with no milestone.
+      - shell: bash
+        env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TITLE: Raise Electron to its newest patch
