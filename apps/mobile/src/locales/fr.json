@@ -210,5 +210,25 @@
     "failed": "Cela n’a pas fonctionné. Réessayez.",
     "notFound": "Un élément ici a été supprimé, ou vous ne pouvez plus le voir.",
     "forbidden": "Vous n’avez pas l’autorisation de faire cela ici."
+  },
+  "pageView": {
+    "published": "Publiée",
+    "publishedV": "Publiée v{{n}}",
+    "draft": "Brouillon",
+    "draftChanges": "Le brouillon a des modifications",
+    "unpublished": "Dépubliée",
+    "notYet": "Pas encore publiée",
+    "unpublishedHint": "Les lecteurs ne peuvent pas voir cette page. Publiez-la pour la leur montrer à nouveau.",
+    "notYetHint": "Les lecteurs ne peuvent pas voir cette page tant qu’elle n’est pas publiée.",
+    "unpublishedCopyHint": "Les lecteurs ne peuvent pas voir cette copie. Elle revient si sa source y est publiée à nouveau, tant qu’elle est encore la copie de cette page, ou si elle est détachée puis publiée.",
+    "movedTo": "Cette page a été déplacée vers {{name}}.",
+    "movedToOther": "Cette page a été déplacée vers un autre espace.",
+    "changedHere": "Modifiée sur cet appareil, pas encore enregistrée.",
+    "draftEditedBy": "Brouillon modifié par {{agent}}",
+    "anAgent": "un agent",
+    "restoreTitle": "Restauré à partir d’une sauvegarde",
+    "restoreTaken": "Ce serveur a été restauré à partir d’une sauvegarde du {{date}}. Les modifications faites après ont disparu.",
+    "restoreOlder": "Ce serveur a été restauré le {{date}} à partir d’une sauvegarde plus ancienne. Les modifications faites après cette sauvegarde ont disparu.",
+    "restoreOk": "OK"
   }
 }

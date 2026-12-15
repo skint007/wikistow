@@ -37,7 +37,12 @@ function useEdit({ tools, navigation, page, opened }: PageShown): PageAction | n
     icon: 'create-outline',
     place: 'bar',
     order: ORDER.edit,
-    run: () => navigation.push('Edit', page),
+    // The draft, as the web's Edit opens its draft view: back from the
+    // editor, the page shows what was typed, with Publish beside Edit.
+    run: () => {
+      navigation.setParams({ view: 'draft' });
+      navigation.push('Edit', page);
+    },
   };
 }
 

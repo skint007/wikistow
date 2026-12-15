@@ -210,5 +210,25 @@
     "failed": "Det gikk ikke. Prøv igjen.",
     "notFound": "Noe her er fjernet, eller du kan ikke lenger se det.",
     "forbidden": "Du har ikke tillatelse til å gjøre det her."
+  },
+  "pageView": {
+    "published": "Publisert",
+    "publishedV": "Publisert v{{n}}",
+    "draft": "Utkast",
+    "draftChanges": "Utkastet har endringer",
+    "unpublished": "Avpublisert",
+    "notYet": "Ikke publisert ennå",
+    "unpublishedHint": "Leserne kan ikke se denne siden. Publiser den for å vise den til dem igjen.",
+    "notYetHint": "Leserne kan ikke se denne siden før den er publisert.",
+    "unpublishedCopyHint": "Leserne kan ikke se denne kopien. Den kommer tilbake når kilden publiserer til den igjen, mens den fortsatt er kopien av den siden, eller når den kobles fra og publiseres.",
+    "movedTo": "Denne siden er flyttet til {{name}}.",
+    "movedToOther": "Denne siden er flyttet til et annet område.",
+    "changedHere": "Endret på denne enheten, ikke lagret ennå.",
+    "draftEditedBy": "Utkast redigert av {{agent}}",
+    "anAgent": "en agent",
+    "restoreTitle": "Gjenopprettet fra en sikkerhetskopi",
+    "restoreTaken": "Denne serveren ble gjenopprettet fra en sikkerhetskopi tatt {{date}}. Endringer gjort etter det, er borte.",
+    "restoreOlder": "Denne serveren ble gjenopprettet {{date}} fra en eldre sikkerhetskopi. Endringer gjort etter at den sikkerhetskopien ble tatt, er borte.",
+    "restoreOk": "OK"
   }
 }
