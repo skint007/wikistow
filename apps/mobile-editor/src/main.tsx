@@ -202,37 +202,40 @@ function Editor({
           />
         </div>
       )}
-      <PageEditor
-        ref={surface}
-        initial={opening.markdown}
-        onChange={(markdown) => send({ type: 'changed', markdown })}
-        page={opening.page as Parameters<typeof PageEditor>[0]['page']}
-        status={null}
-        links={links}
-        attachments={attachments}
-        onFiles={addFiles}
-      />
-      {/* Which page an ambiguous link means, as the web's editor asks. */}
-      <LinkChooser
-        link={choosing}
-        candidates={
-          choosing
-            ? candidatesFor(choosing.target, {
-                pages: linking.pages ?? [],
-                selfId: opening.page.pageId,
-              })
-            : []
-        }
-        chosen={choosing ? (table.get(choosing.key) ?? null) : null}
-        allowed={targets}
-        onPick={(pageId) => {
-          if (choosing) pick(choosing.key, pageId);
-          setChoosing(null);
-        }}
-        onOpenChange={(open) => {
-          if (!open) setChoosing(null);
-        }}
-      />
+      {/* Out of reach while merging, as the web hides it: kept as it is beneath. */}
+      <div style={{ display: merging ? 'none' : 'contents' }} inert={merging !== null}>
+        <PageEditor
+          ref={surface}
+          initial={opening.markdown}
+          onChange={(markdown) => send({ type: 'changed', markdown })}
+          page={opening.page as Parameters<typeof PageEditor>[0]['page']}
+          status={null}
+          links={links}
+          attachments={attachments}
+          onFiles={addFiles}
+        />
+        {/* Which page an ambiguous link means, as the web's editor asks. */}
+        <LinkChooser
+          link={choosing}
+          candidates={
+            choosing
+              ? candidatesFor(choosing.target, {
+                  pages: linking.pages ?? [],
+                  selfId: opening.page.pageId,
+                })
+              : []
+          }
+          chosen={choosing ? (table.get(choosing.key) ?? null) : null}
+          allowed={targets}
+          onPick={(pageId) => {
+            if (choosing) pick(choosing.key, pageId);
+            setChoosing(null);
+          }}
+          onOpenChange={(open) => {
+            if (!open) setChoosing(null);
+          }}
+        />
+      </div>
     </>
   );
 }

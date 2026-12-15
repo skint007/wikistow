@@ -120,6 +120,8 @@ export class EditSession {
    * sends, with the text as typed since, until one lands.
    */
   #merged: PagePayload | null = null;
+  /** The merge the save in `#attempt` was made from, if it was: in the draft once that lands. */
+  #attemptMerged: PagePayload | null = null;
   readonly #save: SaveDraft;
   readonly #reopen: Reopen;
   readonly #library: EditLibrary;
@@ -187,6 +189,9 @@ export class EditSession {
       );
     }
     this.#attempt = null;
+    // A merge it was made from is in the draft now, sent again or not: what
+    // follows builds on what landed, never on the merge again.
+    if (this.#merged !== null && this.#merged === this.#attemptMerged) this.#merged = null;
     // Kept on the phone while its change landed meanwhile (`landed`): what
     // landed stays the base, as the web's session keeps it, with this text.
     this.#base =
@@ -217,6 +222,7 @@ export class EditSession {
       added.length > 0 ? { markdown, attachments: [...from.attachments, ...added] } : { markdown },
     );
     this.#attemptPicks = picks;
+    this.#attemptMerged = merged;
     const worked = await this.#send({
       basedOn: base.revisionId,
       ...(base.region ? { basedOnRegion: base.region } : {}),
@@ -227,8 +233,6 @@ export class EditSession {
     });
     // Picks are saved once a save took them into its links; carried, they go again.
     if (worked) this.#picksSaved = Math.max(this.#picksSaved, picks);
-    // In the draft now: the next save builds on what landed.
-    if (this.#merged === merged) this.#merged = null;
   }
 
   /** Picks a save sent that its table now holds, unless picked again since: the table carries them. */
@@ -300,6 +304,7 @@ export class EditSession {
     this.#added = [];
     this.#placed.clear();
     this.#attempt = null;
+    this.#attemptMerged = null;
     this.#latest = merged.markdown;
     this.#autosave.resume();
     this.#autosave.schedule(merged.markdown);

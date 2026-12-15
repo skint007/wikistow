@@ -494,6 +494,55 @@ describe('editing a page on the phone', () => {
       expect(editing.done).toBe(true);
     });
 
+    it('builds on a merged save that landed with its answer lost, never on the merge again', async () => {
+      // Theirs first, then the merge answered unreadably though it landed,
+      // its pick worked out, then a duplicate when sent again.
+      let calls = 0;
+      const sent: Parameters<SaveDraft>[0][] = [];
+      const save: SaveDraft = async (input) => {
+        sent.push(input);
+        calls += 1;
+        if (calls === 1) throw new ApiError(409, 'stale-head', 'Saved elsewhere');
+        if (calls === 2) {
+          landed.set(input.revisionId, {
+            revisionId: input.revisionId,
+            region: REGION,
+            payload: { ...input.payload, title: 'As the server keeps it' },
+          });
+          throw new ApiError(200, 'unreadable-response', 'Garbled');
+        }
+        if (calls === 3) throw new ApiError(409, 'duplicate', 'Landed before');
+        return {
+          revisionId: input.revisionId,
+          repaired: false,
+          region: REGION,
+          payload: input.payload,
+          inUse: input.payload,
+          renamed: [],
+          linksKept: false,
+        };
+      };
+      const { editing } = session(save);
+      editing.edit('# Mine');
+      await editing.flush();
+      const over = theirs();
+      await editing.saveMerged(over, { ...over.payload, markdown: '# Both' });
+      expect(editing.status).toBe('error');
+      await editing.retry();
+      expect(editing.status).toBe('saved');
+      // Sent again under its ID, and nothing more: it is the draft now.
+      expect(sent.map((input) => input.revisionId)).toEqual([
+        sent[0]!.revisionId,
+        sent[1]!.revisionId,
+        sent[1]!.revisionId,
+      ]);
+      editing.edit('# Both, and more');
+      await editing.flush();
+      expect(sent).toHaveLength(4);
+      expect(sent[3]!.basedOn).toBe(sent[1]!.revisionId);
+      expect(sent[3]!.payload.title).toBe('As the server keeps it');
+    });
+
     it('merges again from the merge when someone saved meanwhile', async () => {
       const { sent, save } = server(() => new ApiError(409, 'stale-head', 'Saved elsewhere'));
       const { editing } = session(save);

@@ -587,7 +587,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
   // Merge… (ADR 0013): opening the versions, then shown in the editor's
   // page until saved or cancelled; and why the last couldn't be opened.
-  const [merging, setMerging] = useState<'opening' | 'open' | null>(null);
+  const [merging, setMergingShown] = useState<'opening' | 'open' | null>(null);
+  // As shown, read where a render's closure would be stale.
+  const mergePhase = useRef<'opening' | 'open' | null>(null);
+  const setMerging = useCallback((phase: 'opening' | 'open' | null) => {
+    mergePhase.current = phase;
+    setMergingShown(phase);
+  }, []);
   const [mergeProblem, setMergeProblem] = useState<string | null>(null);
   // The draft the merge open reads as theirs, which its save goes on top of.
   const mergeOver = useRef<EditBase | null>(null);
@@ -682,7 +688,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     },
     [readText, post],
   );
-  const resume = useCallback(() => post({ type: 'hold', on: false }), [post]);
+  const resume = useCallback(() => {
+    // Going on as before, as after Cancel: a merge being opened from what was
+    // held is given up, or it would save over what is typed from now on.
+    if (mergePhase.current === 'opening') {
+      mergeOpening.current += 1;
+      setMerging(null);
+    }
+    post({ type: 'hold', on: false });
+  }, [post, setMerging]);
 
   // Whether the editor said its text when last asked.
   const answered = useRef(true);
@@ -1245,9 +1259,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const startMerge = () =>
     void (async () => {
       const editing = session.current;
-      if (prepared?.kind !== 'draft' || !editing || merging) return;
+      // Only once the editor is there to say its text and show the merge.
+      if (prepared?.kind !== 'draft' || !editing || mergePhase.current || !readied.current) return;
       const mine = (mergeOpening.current += 1);
-      const still = () => mine === mergeOpening.current && session.current === editing;
+      const drawnAt = renderer.current;
+      const still = () =>
+        mine === mergeOpening.current &&
+        session.current === editing &&
+        renderer.current === drawnAt &&
+        readied.current;
       setMergeProblem(null);
       setMerging('opening');
       const fail = (problem: string) => {
@@ -1258,13 +1278,24 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       };
       // A file still being added goes in first, so the merge has it.
       const spoke = await settle();
-      if (!still()) return;
+      if (!still()) {
+        // Drawn afresh meanwhile: the hold may have gone to the new editor,
+        // which nothing else let go of, as the opening was given up.
+        if (renderer.current !== drawnAt) post({ type: 'hold', on: false });
+        return;
+      }
       if (!spoke || editing.closed) return fail(words.merge.failed);
       const { base: from, yours } = editing.mergeVersions();
       const { library, ctx } = current.current;
       let over: EditBase;
+      let basePayload;
       let who: { kind: 'self' } | { kind: 'unknown' };
       try {
+        // The base as saved, kept on this phone first, as the web's revision
+        // cache opens it: a change waiting here holds the person's text, not its base's.
+        const base = await library.openRevisionOf(ctx, prepared.ref, 'draft', from.revisionId);
+        if (base.opened.kind !== 'current') return fail(words.merge.newer);
+        basePayload = base.opened.payload;
         // The draft as the server has it now: never one kept on this phone.
         const head = (await library.loadPage(ctx, prepared.ref.pageId)).heads
           .draftHead as RevisionId | null;
@@ -1288,7 +1319,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       mergeOver.current = over;
       mergeFiles.current = over.payload.attachments;
       setMerging('open');
-      post({ type: 'merge', base: from.payload, yours, theirs: over.payload, who });
+      post({ type: 'merge', base: basePayload, yours, theirs: over.payload, who });
     })();
 
   // The merge the person reviewed in the editor's page: saved whole on top
