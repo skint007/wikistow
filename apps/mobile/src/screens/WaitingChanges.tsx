@@ -46,7 +46,7 @@ export type Ask = (title: string, message: string, go: string) => Promise<boolea
  * the screen, as at Lock or a sign-out, which an alert on Android outlives,
  * showing what it names over what comes next. Gone unanswered, it is no.
  */
-export function useConfirm(words: Words): [ReactNode, Ask] {
+export function useConfirm(words: Words): [ReactNode, Ask, () => void] {
   const [asking, setAsking] = useState<{
     title: string;
     message: string;
@@ -100,7 +100,13 @@ export function useConfirm(words: Words): [ReactNode, Ask] {
       </View>
     </Modal>
   );
-  return [element, ask];
+  // Gone unanswered, as when what it asks about was taken away: no.
+  const cancel = useCallback(() => {
+    open.current?.(false);
+    open.current = null;
+    setAsking(null);
+  }, []);
+  return [element, ask, cancel];
 }
 
 /**

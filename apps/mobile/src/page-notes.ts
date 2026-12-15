@@ -2,7 +2,7 @@
 // its pills, Published and Draft, the switch between them; who edited its
 // draft, when an agent did; that it moved; and that a change of this
 // person's waits on this phone. Pure, so Node's tests run it.
-import type { ClientContext } from '@wikistow/client';
+import type { ClientContext, queueOperations } from '@wikistow/client';
 import {
   pageView,
   type PageHeads,
@@ -11,6 +11,7 @@ import {
   type View,
   type Viewer,
 } from '@wikistow/client/page-view';
+import { publishFailedText } from './publishing';
 import { filled, type Words } from './words';
 
 export type Pill = PillOf<string>;
@@ -26,6 +27,10 @@ export type PageNotes = {
   moved: string | null;
   /** "Changed on this device", where the publication shows while a change of this person's waits on this phone. */
   changedHere: string | null;
+  /** "Publish waits to be sent", with Cancel, while a Publish waits on this phone. */
+  publishWaits: string | null;
+  /** Why a Publish of this phone's stopped, with Discard, until the person dismisses it. */
+  publishFailed: string | null;
 };
 
 /** A pill's words in the phone's (`pageView.*`), `publishedV` with its number. */
@@ -51,6 +56,8 @@ export function pageNotes({
   lastPublished,
   agentEdit,
   waiting,
+  publishWaiting = false,
+  publishFailed = null,
   moved,
   name,
 }: {
@@ -68,6 +75,10 @@ export function pageNotes({
   agentEdit: { agentId: string; at: string } | null;
   /** A change of this person's waits on this phone. */
   waiting: boolean;
+  /** A Publish of this person's waits on this phone, not failed. */
+  publishWaiting?: boolean;
+  /** Why a Publish of this person's on this phone stopped, if one did. */
+  publishFailed?: queueOperations.QueueFailure | null;
   /** Opened where a move took it (`moved`), in the space named so, or null if it has no name to say. */
   moved: { space: string | null } | null;
   /** A name as the page shows it: control characters shown, and isolated in the sentence. */
@@ -107,5 +118,7 @@ export function pageNotes({
       editor && waiting && model.found && model.view === 'published'
         ? words.pageView.changedHere
         : null,
+    publishWaits: editor && publishWaiting ? words.pagePublish.publishWaits : null,
+    publishFailed: editor && publishFailed ? publishFailedText(words, publishFailed) : null,
   };
 }
