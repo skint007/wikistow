@@ -25,6 +25,14 @@ import {
   withoutLinkTable,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import {
+  extensionsOver,
+  goOnOutside,
+  heldExtensions,
+  mergeByBlock,
+  type GoingOn,
+  type Settled,
+} from '@wikistow/client';
 import type {
   CaughtUp,
   LiveParticipant,
@@ -64,27 +72,8 @@ function withEntries(
   return { ...payload, extensions: { ...payload.extensions, [LINKS_NAMESPACE]: table } };
 }
 
-/** `extensions` without those the document never holds, as edits made outside a session keep them. */
-const held = (extensions: PagePayload['extensions']): PagePayload['extensions'] =>
-  Object.fromEntries(Object.entries(extensions).filter(([namespace]) => !UNHELD.has(namespace)));
-
-/**
- * `extensions`, the document's, as changes to `base`'s: each namespace
- * `base` has that they don't, but those the document never holds, is
- * deleted (`undefined`), as a change made outside a session deletes one.
- */
-function over(
-  base: PagePayload['extensions'],
-  extensions: PagePayload['extensions'],
-): PagePayload['extensions'] {
-  const changes: Record<string, unknown> = { ...extensions };
-  for (const namespace of Object.keys(base)) {
-    if (!UNHELD.has(namespace) && !Object.hasOwn(extensions, namespace)) {
-      changes[namespace] = undefined;
-    }
-  }
-  return changes as PagePayload['extensions'];
-}
+const held = heldExtensions;
+const over = extensionsOver;
 
 /** Why `error` refused a draft, in the language shown. */
 const tooLargeText =
@@ -2227,8 +2216,10 @@ export class DraftSession {
   // or the page's live lock was held for the next join.
   #headHeard: { head: RevisionId | null } | null = null;
 
-  // Go on from what the session held, as a writer outside it. Whether the
-  // draft went back to what it opened, holding nothing of the person's.
+  // Go on from what the session held, as a writer outside it, as the
+  // client library decides it (`goOnOutside`), which the phone's editor
+  // decides by too. Whether the draft went back to what it opened, holding
+  // nothing of the person's.
   async #goOn(participant: LiveParticipant, state: ParticipantState): Promise<boolean> {
     // At once: the document's text, so typing meanwhile builds on it.
     try {
@@ -2244,147 +2235,47 @@ export class DraftSession {
     let release = () => {};
     this.#settling = new Promise((resolve) => (release = resolve));
     try {
-      // At an end, its own document is saved on the head unless that holds it.
-      const settled = await participant.settle({ save: state.kind !== 'stopped' });
-      let typedMeanwhile = this.#content !== captured;
-      const before = this.#beforeLive;
-      this.#beforeLive = null;
-      const saveOver = state.kind === 'stopped' ? state.saveOver : null;
-      const head = settled.atHead ? settled.base : null;
-      if (!settled.mine && !typedMeanwhile && !saveOver && (head || before)) {
-        // Nothing of the person's is in it: the latest session draft its
-        // document holds, or else the draft as it opened. Others' typing
-        // not saved yet is theirs to save.
-        const back = head
-          ? {
-              base: head.revisionId,
-              payload: head.payload,
-              content: {
-                title: head.payload.title,
-                markdown: head.payload.markdown,
-                attachments: head.payload.attachments,
-              },
-              extensions: {},
-            }
-          : before;
+      // Taken in as it's decided, in the turn of the editor's last read (`wentOn`).
+      let went: Promise<boolean> = Promise.resolve(false);
+      await goOnOutside<QueuedPage>(participant, state, {
+        typedSince: () => this.#typedSince(captured),
+        // Settled: what the editor said, not read again yet, as before.
+        changedSince: () => this.#content !== captured,
+        typed: () => ({ content: this.#content, extensions: this.#extensions }),
+        before: () => {
+          const before = this.#beforeLive;
+          this.#beforeLive = null;
+          return before;
+        },
         // Nothing of the person's typed in this join: a change kept or put in
         // that the head holds goes. One it doesn't is still theirs, waiting
         // here: the view shows it as it waits, and the next join puts it in.
-        this.#withdrawKept();
-        const kept = this.#kept;
-        const waiting = kept ? await this.#ports.entryNow?.().catch(() => null) : null;
-        // Typed while that was read: the person's text goes on as below.
-        typedMeanwhile = this.#typedSince(captured);
-        if (!typedMeanwhile && kept && waiting?.version === kept.version) {
-          this.#base = waiting.basedOn ?? this.#base;
-          this.#known.add(this.#base);
-          this.#keptLive = waiting.live ?? null;
-          // The version the view revises is the change as it waits, so once
-          // it lands the view holds just what landed.
-          this.#payload = waiting.payload;
-          this.#region = null;
-          if (this.#rejoinHold) this.#rejoinKept = true;
-          const { title, markdown, attachments } = waiting.payload;
-          this.#content = { title, markdown, attachments };
-          this.#extensions = {};
-          if (this.#live) this.#surface.current?.replace(markdown);
-          this.#set({ ...this.#content, links: this.#table(), status: 'saved' });
-          return false;
-        }
-        if (back && !typedMeanwhile) {
-          this.#base = back.base;
-          this.#known.add(back.base);
-          this.#payload = back.payload;
-          this.#content = back.content;
-          this.#extensions = back.extensions;
-          this.#region = null;
-          if (this.#live) this.#surface.current?.replace(this.#content.markdown);
-          this.#set({ ...this.#content, links: this.#table(), status: 'saved' });
-          return true;
-        }
-      }
-      // Drafts of the session are this draft's own: none is someone else's save.
-      for (const draft of participant.sessionDrafts()) this.#known.add(draft);
-      // What putting the person's typing back takes: kept beside it from
-      // here on, and in memory for joining the same session again.
-      const putBack = participant.putBack();
-      // Saved over a draft that differed, it joins afresh: nothing in memory to put back.
-      this.#putBack = saveOver ? null : putBack;
-      this.#keptLive =
-        putBack.outside && putBack.ours && !saveOver
-          ? liveKept(putBack, putBack.ours, putBack.outside)
-          : null;
-      if (
-        state.kind === 'stopped' &&
-        state.rejoin &&
-        !saveOver &&
-        settled.mine &&
-        !settled.provisional
-      ) {
-        // Its join went, as offline: what the session didn't take waits on
-        // this device, held back, and goes in when it joins again (ADR 0015
-        // decision 10), never as a save from outside the session meanwhile.
-        if (await this.#keepForRejoin(participant, settled, captured)) return false;
-      }
-      if (!saveOver && !(settled.atHead && !settled.provisional)) {
-        // Its document doesn't hold the head, or may hold text nobody typed:
-        // never saved over a draft. Only the person's own typing goes back,
-        // merged by block onto the head (section 5.10, **Putting typing back**).
-        // From a base that may count another's text as the person's (#1100),
-        // never merged on its own: Merge… instead.
-        const uncertain = putBack.uncertain && !saveOver;
-        if (await this.#putBackOnto(participant, captured, settled.payload, uncertain)) {
-          return false;
-        }
-      }
-      if (settled.provisional && before) {
-        // The head couldn't be read: a document that may hold text nobody
-        // typed is never saved over a draft unasked. The person chooses, with
-        // Merge…, from the base kept beside it.
-        this.#base = before.base;
-        this.#payload = before.payload;
-        this.#extensions = over(before.payload.extensions, this.#extensions);
-        this.#region = null;
-        this.#theirs = settled.base?.revisionId ?? participant.status().head;
-        this.#set({ ...this.#content, links: this.#table() });
-        if (this.#theirs) {
-          this.#autosave.hold(() => this.#current());
-          // Kept on this device too, stopped for Merge…, so a tab closed
-          // meanwhile loses none of it (#1202).
-          await this.#keepHeld(participant);
-        }
-        return false;
-      }
-      const base = saveOver
-        ? { revisionId: saveOver, payload: settled.base?.payload ?? this.#payload }
-        : settled.base;
-      if (base) {
-        this.#base = base.revisionId;
-        this.#known.add(base.revisionId);
-        this.#payload = base.payload;
-        this.#region = null;
-        // A change waiting here, kept or put in, goes on top of it too.
-        this.#ports.onTopOf?.(base.revisionId);
-      }
-      // Read again: the keep or the head read above may have waited on the device or the server.
-      typedMeanwhile = this.#typedSince(captured);
-      if (settled.payload && !typedMeanwhile) {
-        const { title, markdown, attachments } = settled.payload;
-        this.#content = { title, markdown, attachments };
-        this.#extensions = held(settled.payload.extensions);
-      }
-      // What the document deleted, the next save deletes too.
-      this.#extensions = over(this.#payload.extensions, this.#extensions);
-      this.#set({ ...this.#content, links: this.#table() });
-      if (!settled.saved || saveOver || typedMeanwhile) this.#schedule();
-      else {
-        this.#set({ status: 'saved' });
-        // Its text is the head's: no session base goes with it now.
-        this.#keptLive = null;
-        // The head holds what was kept or put in: it goes.
-        this.#withdrawKept();
-      }
-      return false;
+        waiting: () => {
+          this.#withdrawKept();
+          const kept = this.#kept;
+          const reading = kept ? this.#ports.entryNow?.() : undefined;
+          if (!kept || !reading) return null;
+          return reading
+            .catch(() => null)
+            .then((waiting) => (waiting?.version === kept.version ? waiting : null));
+        },
+        leftWith: ({ drafts, putBack }) => {
+          // Drafts of the session are this draft's own: none is someone else's save.
+          for (const draft of drafts) this.#known.add(draft);
+          // Kept beside it from here on, and in memory for joining the same session again.
+          this.#putBack = putBack;
+          this.#keptLive =
+            putBack?.outside && putBack.ours
+              ? liveKept(putBack, putBack.ours, putBack.outside)
+              : null;
+        },
+        putBackBase: () => this.#keptLive?.base ?? null,
+        keepForRejoin: (settled) => this.#keepForRejoin(participant, settled, captured),
+        wentOn: (going) => {
+          went = this.#wentOn(participant, going);
+        },
+      });
+      return await went;
     } finally {
       this.#settling = null;
       release();
@@ -2394,70 +2285,127 @@ export class DraftSession {
     }
   }
 
-  /**
-   * Put the person's typing in a session left back onto the draft head, as
-   * a writer outside the session: merged by block from the base kept beside
-   * it, which holds what others typed that this app took in, so theirs
-   * isn't counted as the person's (section 5.10, **Putting typing back**).
-   * Saved on the head where nothing overlaps; where it does, or the base
-   * may count another's text as the person's (`uncertain`, #1100),
-   * **Merge…** from that base. False, changing nothing, when the head can't be read.
-   */
-  async #putBackOnto(
-    participant: LiveParticipant,
-    captured: Content,
-    document: PagePayload | null,
-    uncertain: boolean,
-  ): Promise<boolean> {
-    const base = this.#keptLive?.base;
-    if (!base || !document) return false;
-    const head = await participant.headDraft();
-    if (!head) return false;
-    // The person's: the document, and what they typed in the editor since it
-    // left, read again now, as they may have typed while the head was read.
-    const ours = this.#typedSince(captured)
-      ? revisePayload(
-          { kind: 'current', payload: document },
-          { ...this.#content, extensions: over(document.extensions, this.#extensions) },
-        )
-      : document;
-    this.#known.add(head.revisionId);
-    const merged = uncertain ? null : mergeByBlock(base, ours, head.payload, { addsOverlap: true });
-    this.#payload = head.payload;
-    this.#region = null;
-    if (!merged) {
-      // Where it overlaps the head: Merge… from the kept base, the person's text as it is.
-      this.#base = participant.status().checked;
-      this.#theirs = head.revisionId;
-      this.#content = { title: ours.title, markdown: ours.markdown, attachments: ours.attachments };
-      this.#extensions = over(this.#payload.extensions, held(ours.extensions));
-      if (this.#live) this.#surface.current?.replace(this.#content.markdown);
-      this.#set({ ...this.#content, links: this.#table() });
-      this.#autosave.hold(() => this.#current());
-      return true;
+  // What going on outside a session said (`goOnOutside`), taken in.
+  async #wentOn(participant: LiveParticipant, going: GoingOn<QueuedPage>): Promise<boolean> {
+    switch (going.kind) {
+      case 'waiting': {
+        const { waiting } = going;
+        this.#base = waiting.basedOn ?? this.#base;
+        this.#known.add(this.#base);
+        this.#keptLive = waiting.live ?? null;
+        // The version the view revises is the change as it waits, so once
+        // it lands the view holds just what landed.
+        this.#payload = waiting.payload;
+        this.#region = null;
+        if (this.#rejoinHold) this.#rejoinKept = true;
+        const { title, markdown, attachments } = waiting.payload;
+        this.#content = { title, markdown, attachments };
+        this.#extensions = {};
+        if (this.#live) this.#surface.current?.replace(markdown);
+        this.#set({ ...this.#content, links: this.#table(), status: 'saved' });
+        return false;
+      }
+      case 'back':
+        this.#base = going.base;
+        this.#known.add(going.base);
+        this.#payload = going.payload;
+        this.#content = going.content;
+        this.#extensions = going.extensions;
+        this.#region = null;
+        if (this.#live) this.#surface.current?.replace(this.#content.markdown);
+        this.#set({ ...this.#content, links: this.#table(), status: 'saved' });
+        return true;
+      case 'kept':
+        return false;
+      case 'overlap': {
+        // Where it overlaps the head: Merge… from the kept base, the person's text as it is.
+        const { head, ours } = going;
+        this.#known.add(head.revisionId);
+        this.#payload = head.payload;
+        this.#region = null;
+        this.#base = going.base;
+        this.#theirs = head.revisionId;
+        this.#content = {
+          title: ours.title,
+          markdown: ours.markdown,
+          attachments: ours.attachments,
+        };
+        this.#extensions = over(this.#payload.extensions, held(ours.extensions));
+        if (this.#live) this.#surface.current?.replace(this.#content.markdown);
+        this.#set({ ...this.#content, links: this.#table() });
+        this.#autosave.hold(() => this.#current());
+        return false;
+      }
+      case 'putBack': {
+        const { head, merged, same } = going;
+        this.#known.add(head.revisionId);
+        this.#payload = head.payload;
+        this.#region = null;
+        this.#base = head.revisionId;
+        // Its text grows from the head now, as does a change waiting here.
+        this.#keptLive = null;
+        this.#putBack = null;
+        this.#ports.onTopOf?.(head.revisionId);
+        const { title, markdown, attachments } = merged;
+        this.#content = { title, markdown, attachments };
+        this.#extensions = over(head.payload.extensions, held(merged.extensions));
+        if (this.#live) this.#surface.current?.replace(markdown);
+        this.#set({ ...this.#content, links: this.#table() });
+        if (same) {
+          this.#keptLive = null;
+          this.#set({ status: 'saved' });
+          this.#withdrawKept({ force: true });
+        } else this.#schedule();
+        return false;
+      }
+      case 'review': {
+        // The head couldn't be read: a document that may hold text nobody
+        // typed is never saved over a draft unasked. The person chooses, with
+        // Merge…, from the base kept beside it.
+        const { before } = going;
+        this.#base = before.base;
+        this.#payload = before.payload;
+        this.#extensions = over(before.payload.extensions, this.#extensions);
+        this.#region = null;
+        this.#theirs = going.theirs;
+        this.#set({ ...this.#content, links: this.#table() });
+        if (this.#theirs) {
+          this.#autosave.hold(() => this.#current());
+          // Kept on this device too, stopped for Merge…, so a tab closed
+          // meanwhile loses none of it (#1202).
+          await this.#keepHeld(participant);
+        }
+        return false;
+      }
+      case 'onward': {
+        const { base, document, save } = going;
+        if (base) {
+          this.#base = base.revisionId;
+          this.#known.add(base.revisionId);
+          this.#payload = base.payload ?? this.#payload;
+          this.#region = null;
+          // A change waiting here, kept or put in, goes on top of it too.
+          this.#ports.onTopOf?.(base.revisionId);
+        }
+        if (document) {
+          const { title, markdown, attachments } = document;
+          this.#content = { title, markdown, attachments };
+          this.#extensions = held(document.extensions);
+        }
+        // What the document deleted, the next save deletes too.
+        this.#extensions = over(this.#payload.extensions, this.#extensions);
+        this.#set({ ...this.#content, links: this.#table() });
+        if (save) this.#schedule();
+        else {
+          this.#set({ status: 'saved' });
+          // Its text is the head's: no session base goes with it now.
+          this.#keptLive = null;
+          // The head holds what was kept or put in: it goes.
+          this.#withdrawKept();
+        }
+        return false;
+      }
     }
-    this.#base = head.revisionId;
-    // Its text grows from the head now, as does a change waiting here.
-    this.#keptLive = null;
-    this.#putBack = null;
-    this.#ports.onTopOf?.(head.revisionId);
-    const { title, markdown, attachments } = merged;
-    this.#content = { title, markdown, attachments };
-    this.#extensions = over(head.payload.extensions, held(merged.extensions));
-    if (this.#live) this.#surface.current?.replace(markdown);
-    this.#set({ ...this.#content, links: this.#table() });
-    // Nothing of the person's that the head lacks: nothing to save.
-    const same =
-      title === head.payload.title &&
-      markdown === head.payload.markdown &&
-      JSON.stringify(attachments) === JSON.stringify(head.payload.attachments) &&
-      JSON.stringify(held(merged.extensions)) === JSON.stringify(held(head.payload.extensions));
-    if (same) {
-      this.#keptLive = null;
-      this.#set({ status: 'saved' });
-      this.#withdrawKept({ force: true });
-    } else this.#schedule();
-    return true;
   }
 
   // The page's live lock, held from a join that went until the next join
@@ -2519,7 +2467,7 @@ export class DraftSession {
    */
   async #keepForRejoin(
     participant: LiveParticipant,
-    settled: Awaited<ReturnType<LiveParticipant['settle']>>,
+    settled: Settled,
     captured: Content,
   ): Promise<boolean> {
     if (!this.#rejoinHold || !this.#ports.keep || !settled.payload || !this.#keptLive) {
@@ -2674,36 +2622,6 @@ function liveKept(putBack: PutBack, typed: PagePayload, base: PagePayload): Kept
   };
   inDoubt.set(live, putBack.uncertain);
   return live;
-}
-
-/**
- * `yours`, an edit of `base`, merged by block onto `current` (ADR 0013's
- * merge), the extensions a live document never holds aside; null where
- * they overlap, or the merge takes longer than a second.
- */
-function mergeByBlock(
-  base: PagePayload,
-  yours: PagePayload,
-  current: PagePayload,
-  {
-    addsOverlap = false,
-  }: {
-    /** Both sides adding at one place overlaps, as when putting typing back: never both kept. */
-    addsOverlap?: boolean;
-  } = {},
-): PagePayload | null {
-  const strip = (payload: PagePayload) => ({ ...payload, extensions: held(payload.extensions) });
-  try {
-    const resolved = pageMerge.withinTime(1_000, () => {
-      const run = () => pageMerge.mergePayloads(strip(base), strip(yours), strip(current));
-      const merge = addsOverlap ? pageMerge.addsOverlap(run) : run();
-      if (merge.overlaps.length > 0) return { ok: false, merge } as const;
-      return pageMerge.resolve(merge, {}, { review: false });
-    });
-    return resolved.ok ? resolved.payload : null;
-  } catch {
-    return null;
-  }
 }
 
 /** A link to an attachment, as an image when it is one. */

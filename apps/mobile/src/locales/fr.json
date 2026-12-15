@@ -820,5 +820,26 @@
     "madeIn": "C’est créé. Quittez la page que vous modifiez pour l’ouvrir.",
     "mayBeMade": "Il a peut-être été créé, avec ce qui a pu en être enregistré. Regardez dans {{place}} avant de réessayer.",
     "placeChanged": "L’emplacement a changé depuis que vous l’avez choisi. Choisissez de nouveau où le placer."
+  },
+  "live": {
+    "with": "Modifie aussi : {{names}}",
+    "alone": "Modification en direct",
+    "over": "La modification en direct s’est arrêtée. Vos modifications s’enregistrent comme avant.",
+    "you": "Vous",
+    "unnamed": "Contact sans nom {{fingerprint}}…",
+    "unknown": "Quelqu’un que cette app ne connaît pas",
+    "updateApp": "Mettez l’application à jour pour modifier avec d’autres personnes. Vos modifications s’enregistrent comme avant.",
+    "caughtUpSaved": "Ce qu’une session en direct terminée avait laissé non enregistré a été enregistré.",
+    "caughtUpOverlappedOne": "Ce qu’une session en direct terminée avait laissé non enregistré a été enregistré. Une partie chevauchait des modifications plus récentes, qui ont été gardées.",
+    "caughtUpOverlapped": "Ce qu’une session en direct terminée avait laissé non enregistré a été enregistré. {{count}} parties chevauchaient des modifications plus récentes, qui ont été gardées.",
+    "caughtUpCant": "Une session en direct terminée a laissé des modifications non enregistrées, et elles n’ont pas pu être intégrées : {{why}}.",
+    "caughtUpLost": "Une session en direct terminée a laissé des modifications non enregistrées, et elles ne peuvent pas être récupérées.",
+    "failingMineMe": "Vos enregistrements échouent ; cette application enregistre.",
+    "failingMineOther": "Vos enregistrements échouent ; l’application de {{saver}} enregistre.",
+    "failingMineNone": "Vos enregistrements échouent ; personne d’autre ne peut encore enregistrer.",
+    "failingTheirsMe": "Les enregistrements de {{name}} échouent ; cette application enregistre.",
+    "failingTheirsOther": "Les enregistrements de {{name}} échouent ; l’application de {{saver}} enregistre.",
+    "failingTheirsNone": "Les enregistrements de {{name}} échouent ; personne d’autre ne peut encore enregistrer.",
+    "fileLinkLost": "Le fichier a été ajouté, mais l’édition en direct s’est arrêtée avant que son lien soit inséré."
   }
 }

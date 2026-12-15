@@ -396,6 +396,7 @@ export function AccountScreen({
                 words,
                 server: session.server,
                 accountName: account.name,
+                streamFetch: open.fetch,
                 openInBrowser: vault.openInBrowser,
                 signedOut: serverLeave,
                 connection,

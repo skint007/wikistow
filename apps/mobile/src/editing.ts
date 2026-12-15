@@ -59,6 +59,13 @@ export type SaveDraft = (input: {
 /** A save sent and not yet answered. */
 type Attempt = Parameters<SaveDraft>[0];
 
+/** Whether two payloads say the same: title, text, files and data. */
+const samePage = (a: PagePayload, b: PagePayload) =>
+  a.title === b.title &&
+  a.markdown === b.markdown &&
+  JSON.stringify(a.attachments) === JSON.stringify(b.attachments) &&
+  JSON.stringify(a.extensions) === JSON.stringify(b.extensions);
+
 /** The version saved under `revisionId`, read back, as after an answer that was lost. */
 export type Reopen = (revisionId: RevisionId) => Promise<EditBase>;
 
@@ -122,6 +129,13 @@ export class EditSession {
   #merged: PagePayload | null = null;
   /** The merge the save in `#attempt` was made from, if it was: in the draft once that lands. */
   #attemptMerged: PagePayload | null = null;
+  /**
+   * The base **Merge…** reads, when it isn't the base draft's own payload:
+   * the one typing from a live session is put back from, holding what
+   * others typed that this phone took in, so only the person's typing
+   * counts as theirs (`goOn`). Until a save lands or a merge is saved.
+   */
+  #mergeBase: PagePayload | null = null;
   readonly #save: SaveDraft;
   readonly #reopen: Reopen;
   readonly #library: EditLibrary;
@@ -189,6 +203,8 @@ export class EditSession {
       );
     }
     this.#attempt = null;
+    // On a draft that landed: a base kept from a session is no longer the merge's.
+    if (!queued) this.#mergeBase = null;
     // A merge it was made from is in the draft now, sent again or not: what
     // follows builds on what landed, never on the merge again.
     if (this.#merged !== null && this.#merged === this.#attemptMerged) this.#merged = null;
@@ -264,10 +280,56 @@ export class EditSession {
     return new Map([...this.#library.linkTableOf(this.#merged ?? this.#base.payload), ...holding]);
   }
   /** The files the next save lists: the draft's, and those added since. */
-  #files(): AttachmentRef[] {
+  files(): AttachmentRef[] {
     const from = this.#merged ?? this.#base.payload;
     const listed = new Set(from.attachments.map((ref) => ref.id));
     return [...from.attachments, ...this.#added.filter((ref) => !listed.has(ref.id))];
+  }
+
+  /**
+   * Go on outside a live session the phone was in, once it is over for it,
+   * as the client library says (`goOnOutside`): from `base`, with `payload`
+   * the person's text whole (title, files and data included) where it
+   * differs from the base's, sent with the next saves until one lands.
+   * Then saved (`save`), left until the next edit (`idle`), or held for
+   * **Merge…** as a conflict (`hold`), never saved over a draft unasked.
+   */
+  goOn({
+    base,
+    payload,
+    then,
+    mergeBase = null,
+    force = false,
+  }: {
+    base: EditBase;
+    payload: PagePayload | null;
+    then: 'save' | 'idle' | 'hold';
+    /** The base **Merge…** takes, where the session kept one beside the person's typing. */
+    mergeBase?: PagePayload | null;
+    /**
+     * Saved on top of `base` even if it says the same, as over a session
+     * draft that differed from what the phone showed (`saveOver`).
+     */
+    force?: boolean;
+  }): void {
+    if (this.#closed) return;
+    this.#base = base;
+    this.#tableRegion = base.region;
+    this.#attempt = null;
+    this.#attemptMerged = null;
+    this.#mergeBase = mergeBase;
+    this.#merged =
+      force || (payload && !samePage(payload, base.payload)) ? (payload ?? base.payload) : null;
+    const markdown = (payload ?? base.payload).markdown;
+    this.#latest = markdown;
+    if (then === 'hold') return this.#autosave.hold(markdown);
+    this.#autosave.resume();
+    if (then === 'save') this.#autosave.schedule(markdown);
+  }
+
+  /** The draft the next save builds on. */
+  get current(): EditBase {
+    return this.#base;
   }
 
   /**
@@ -275,15 +337,15 @@ export class EditSession {
    * session gives it: the draft this text is based on, and the person's
    * own, as typed and not saved, with the files added since.
    */
-  mergeVersions(): { base: EditBase; yours: PagePayload } {
+  mergeVersions(): { base: EditBase; basePayload?: PagePayload; yours: PagePayload } {
     const from = this.#merged ?? this.#base.payload;
     const markdown = this.#latest ?? from.markdown;
-    const files = this.#files();
+    const files = this.files();
     const yours = this.#library.revisePayload(
       { kind: 'current', payload: from },
       files.length > from.attachments.length ? { markdown, attachments: files } : { markdown },
     );
-    return { base: this.#base, yours };
+    return { base: this.#base, ...(this.#mergeBase && { basePayload: this.#mergeBase }), yours };
   }
 
   /**
@@ -299,6 +361,7 @@ export class EditSession {
     this.#base = over;
     this.#tableRegion = over.region;
     this.#merged = merged;
+    this.#mergeBase = null;
     // The merge lists the files it keeps; a save of the old base's, lost, is
     // in the merge's text, so it isn't sent again over theirs.
     this.#added = [];
@@ -314,7 +377,7 @@ export class EditSession {
   /** Whether another file may be listed: under the count, and the draft still small enough to save. */
   canAttach(ref?: AttachmentRef): boolean {
     if (this.#closed) return false;
-    const files = this.#files();
+    const files = this.files();
     if (files.length + 1 > this.#library.maxAttachments) return false;
     if (!ref) return true;
     // With its link, and those of files added before it that the text
@@ -397,6 +460,8 @@ export class EditSession {
   landed(revisionId: RevisionId) {
     if (this.#closed || this.#base.revisionId === revisionId) return;
     this.#base = { revisionId, region: null, payload: this.#base.payload };
+    // Its change is in the draft now: a base kept from a session is no longer the merge's.
+    this.#mergeBase = null;
     this.#onDevice = false;
   }
 

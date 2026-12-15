@@ -820,5 +820,26 @@
     "madeIn": "It was made. Leave the page you’re editing to open it.",
     "mayBeMade": "It may have been made, with what of it could be saved. Look in {{place}} before you try again.",
     "placeChanged": "Where it goes changed since you chose it. Choose where it goes again."
+  },
+  "live": {
+    "with": "Also editing: {{names}}",
+    "alone": "Editing live",
+    "over": "Live editing stopped. Your changes save as they did before.",
+    "you": "You",
+    "unnamed": "Unnamed contact {{fingerprint}}…",
+    "unknown": "Someone this app doesn’t know",
+    "updateApp": "Update the app to edit with others. Your changes save as they did before.",
+    "caughtUpSaved": "Saved what a live session that ended had left unsaved.",
+    "caughtUpOverlappedOne": "Saved what a live session that ended had left unsaved. One part of it overlapped later changes, which were kept.",
+    "caughtUpOverlapped": "Saved what a live session that ended had left unsaved. {{count}} parts of it overlapped later changes, which were kept.",
+    "caughtUpCant": "A live session that ended left changes unsaved, and they couldn’t be put in: {{why}}.",
+    "caughtUpLost": "A live session that ended left changes unsaved, and they can’t be recovered.",
+    "failingMineMe": "Your saves are failing; this app is saving.",
+    "failingMineOther": "Your saves are failing; {{saver}}’s app is saving.",
+    "failingMineNone": "Your saves are failing; nobody else can save yet.",
+    "failingTheirsMe": "{{name}}’s saves are failing; this app is saving.",
+    "failingTheirsOther": "{{name}}’s saves are failing; {{saver}}’s app is saving.",
+    "failingTheirsNone": "{{name}}’s saves are failing; nobody else can save yet.",
+    "fileLinkLost": "The file was added, but live editing stopped before its link went in."
   }
 }

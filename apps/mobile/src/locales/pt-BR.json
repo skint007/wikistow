@@ -820,5 +820,26 @@
     "madeIn": "Foi criado. Saia da página que você está editando para abri-lo.",
     "mayBeMade": "Talvez já tenha sido criado, com o que foi possível salvar. Veja em {{place}} antes de tentar de novo.",
     "placeChanged": "O local mudou desde que você o escolheu. Escolha de novo onde colocar."
+  },
+  "live": {
+    "with": "Também editando: {{names}}",
+    "alone": "Editando ao vivo",
+    "over": "A edição ao vivo parou. Suas alterações são salvas como antes.",
+    "you": "Você",
+    "unnamed": "Contato sem nome {{fingerprint}}…",
+    "unknown": "Alguém que este app não conhece",
+    "updateApp": "Atualize o aplicativo para editar com outras pessoas. Suas alterações são salvas como antes.",
+    "caughtUpSaved": "Foi salvo o que uma sessão ao vivo encerrada tinha deixado sem salvar.",
+    "caughtUpOverlappedOne": "Foi salvo o que uma sessão ao vivo encerrada tinha deixado sem salvar. Uma parte se sobrepôs a alterações posteriores, que foram mantidas.",
+    "caughtUpOverlapped": "Foi salvo o que uma sessão ao vivo encerrada tinha deixado sem salvar. {{count}} partes se sobrepuseram a alterações posteriores, que foram mantidas.",
+    "caughtUpCant": "Uma sessão ao vivo encerrada deixou alterações sem salvar, e não foi possível incluí-las: {{why}}.",
+    "caughtUpLost": "Uma sessão ao vivo encerrada deixou alterações sem salvar, e elas não podem ser recuperadas.",
+    "failingMineMe": "Seus salvamentos estão falhando; este aplicativo está salvando.",
+    "failingMineOther": "Seus salvamentos estão falhando; o aplicativo de {{saver}} está salvando.",
+    "failingMineNone": "Seus salvamentos estão falhando; ninguém mais pode salvar ainda.",
+    "failingTheirsMe": "Os salvamentos de {{name}} estão falhando; este aplicativo está salvando.",
+    "failingTheirsOther": "Os salvamentos de {{name}} estão falhando; o aplicativo de {{saver}} está salvando.",
+    "failingTheirsNone": "Os salvamentos de {{name}} estão falhando; ninguém mais pode salvar ainda.",
+    "fileLinkLost": "O arquivo foi adicionado, mas a edição ao vivo parou antes de o link dele entrar."
   }
 }

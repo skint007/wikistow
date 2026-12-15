@@ -820,5 +820,26 @@
     "madeIn": "Den er laget. Gå ut av siden du redigerer for å åpne den.",
     "mayBeMade": "Den kan allerede være laget, med det som kunne lagres. Se i {{place}} før du prøver igjen.",
     "placeChanged": "Stedet er endret siden du valgte det. Velg hvor det skal ligge på nytt."
+  },
+  "live": {
+    "with": "Redigerer også: {{names}}",
+    "alone": "Redigerer direkte",
+    "over": "Direkteredigeringen stoppet. Endringene dine lagres som før.",
+    "you": "Du",
+    "unnamed": "Kontakt uten navn {{fingerprint}}…",
+    "unknown": "Noen denne appen ikke kjenner",
+    "updateApp": "Oppdater appen for å redigere sammen med andre. Endringene dine lagres som før.",
+    "caughtUpSaved": "Lagret det en avsluttet direkteøkt hadde latt være ulagret.",
+    "caughtUpOverlappedOne": "Lagret det en avsluttet direkteøkt hadde latt være ulagret. Én del av det overlappet senere endringer, som ble beholdt.",
+    "caughtUpOverlapped": "Lagret det en avsluttet direkteøkt hadde latt være ulagret. {{count}} deler av det overlappet senere endringer, som ble beholdt.",
+    "caughtUpCant": "En avsluttet direkteøkt lot endringer være ulagret, og de kunne ikke settes inn: {{why}}.",
+    "caughtUpLost": "En avsluttet direkteøkt lot endringer være ulagret, og de kan ikke gjenopprettes.",
+    "failingMineMe": "Lagringene dine mislykkes; denne appen lagrer.",
+    "failingMineOther": "Lagringene dine mislykkes; appen til {{saver}} lagrer.",
+    "failingMineNone": "Lagringene dine mislykkes; ingen andre kan lagre ennå.",
+    "failingTheirsMe": "Lagringene til {{name}} mislykkes; denne appen lagrer.",
+    "failingTheirsOther": "Lagringene til {{name}} mislykkes; appen til {{saver}} lagrer.",
+    "failingTheirsNone": "Lagringene til {{name}} mislykkes; ingen andre kan lagre ennå.",
+    "fileLinkLost": "Filen ble lagt til, men direkteredigeringen stoppet før lenken til den kom inn."
   }
 }

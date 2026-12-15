@@ -820,5 +820,26 @@
     "madeIn": "已创建。请先退出正在编辑的页面再打开它。",
     "mayBeMade": "它可能已经创建，并带有能保存的内容。再试之前，请先查看 {{place}}。",
     "placeChanged": "你选择后位置已更改。请重新选择位置。"
+  },
+  "live": {
+    "with": "同时在编辑：{{names}}",
+    "alone": "实时编辑中",
+    "over": "实时编辑已停止。你的更改会像之前一样保存。",
+    "you": "你",
+    "unnamed": "未命名联系人 {{fingerprint}}…",
+    "unknown": "此应用不认识的人",
+    "updateApp": "更新应用后才能与他人一起编辑。你的更改会像以前一样保存。",
+    "caughtUpSaved": "已保存一个已结束的实时会话留下的未保存内容。",
+    "caughtUpOverlappedOne": "已保存一个已结束的实时会话留下的未保存内容。其中 1 部分与之后的更改重叠，已保留之后的更改。",
+    "caughtUpOverlapped": "已保存一个已结束的实时会话留下的未保存内容。其中 {{count}} 部分与之后的更改重叠，已保留之后的更改。",
+    "caughtUpCant": "一个已结束的实时会话留下了未保存的更改，而且无法放入：{{why}}。",
+    "caughtUpLost": "一个已结束的实时会话留下了未保存的更改，而且无法恢复。",
+    "failingMineMe": "你的保存一直失败；由此应用负责保存。",
+    "failingMineOther": "你的保存一直失败；由 {{saver}} 的应用负责保存。",
+    "failingMineNone": "你的保存一直失败；暂时没有其他人能保存。",
+    "failingTheirsMe": "{{name}} 的保存一直失败；由此应用负责保存。",
+    "failingTheirsOther": "{{name}} 的保存一直失败；由 {{saver}} 的应用负责保存。",
+    "failingTheirsNone": "{{name}} 的保存一直失败；暂时没有其他人能保存。",
+    "fileLinkLost": "文件已添加，但实时编辑在插入其链接前就停止了。"
   }
 }

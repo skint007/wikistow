@@ -820,5 +820,26 @@
     "madeIn": "Es wurde erstellt. Verlasse die Seite, die du bearbeitest, um es zu öffnen.",
     "mayBeMade": "Es wurde vielleicht schon erstellt, mit dem, was davon gespeichert werden konnte. Sieh in {{place}} nach, bevor du es noch einmal versuchst.",
     "placeChanged": "Der Ort hat sich geändert, seit du ihn gewählt hast. Wähle erneut, wohin es kommt."
+  },
+  "live": {
+    "with": "Bearbeitet auch: {{names}}",
+    "alone": "Live-Bearbeitung",
+    "over": "Die Live-Bearbeitung wurde beendet. Deine Änderungen werden wie zuvor gespeichert.",
+    "you": "Du",
+    "unnamed": "Unbenannter Kontakt {{fingerprint}}…",
+    "unknown": "Jemand, den diese App nicht kennt",
+    "updateApp": "Aktualisiere die App, um mit anderen zu bearbeiten. Deine Änderungen werden wie zuvor gespeichert.",
+    "caughtUpSaved": "Gespeichert, was eine beendete Live-Sitzung ungespeichert gelassen hatte.",
+    "caughtUpOverlappedOne": "Gespeichert, was eine beendete Live-Sitzung ungespeichert gelassen hatte. Ein Teil davon überschnitt sich mit späteren Änderungen, die behalten wurden.",
+    "caughtUpOverlapped": "Gespeichert, was eine beendete Live-Sitzung ungespeichert gelassen hatte. {{count}} Teile davon überschnitten sich mit späteren Änderungen, die behalten wurden.",
+    "caughtUpCant": "Eine beendete Live-Sitzung hat Änderungen ungespeichert gelassen, und sie konnten nicht übernommen werden: {{why}}.",
+    "caughtUpLost": "Eine beendete Live-Sitzung hat Änderungen ungespeichert gelassen, und sie lassen sich nicht wiederherstellen.",
+    "failingMineMe": "Deine Speichervorgänge schlagen fehl; diese App speichert.",
+    "failingMineOther": "Deine Speichervorgänge schlagen fehl; die App von {{saver}} speichert.",
+    "failingMineNone": "Deine Speichervorgänge schlagen fehl; noch kann niemand sonst speichern.",
+    "failingTheirsMe": "Die Speichervorgänge von {{name}} schlagen fehl; diese App speichert.",
+    "failingTheirsOther": "Die Speichervorgänge von {{name}} schlagen fehl; die App von {{saver}} speichert.",
+    "failingTheirsNone": "Die Speichervorgänge von {{name}} schlagen fehl; noch kann niemand sonst speichern.",
+    "fileLinkLost": "Die Datei wurde hinzugefügt, aber die Live-Bearbeitung endete, bevor ihr Link eingefügt wurde."
   }
 }
