@@ -207,11 +207,12 @@ export async function step(
  */
 export async function sortByName(
   here: Here,
-  acting: Acting,
+  acting: { spaceId: SpaceId; name: string },
+  /** The folder, or null for the top of the space (#1300). */
+  folderId: FolderId | null,
   inside: readonly Shown[],
 ): Promise<void> {
   const { tools } = here;
-  const folderId = acting.id as FolderId;
   const back = inside.flatMap(({ id, position }) =>
     position === null ? [] : [{ nodeId: id, position } as PositionWrite],
   );

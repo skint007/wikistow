@@ -1,11 +1,4 @@
-import {
-  pageOperations,
-  revisePayload,
-  RevisionId,
-  type ClientContext,
-  type PagePayload,
-  type Region,
-} from '@wikistow/client';
+import { type ClientContext, type pageOperations } from '@wikistow/client';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -32,10 +25,14 @@ import { readWikilinks } from '../page/page-reader';
 import {
   draftOnly,
   editorRename,
+  NoDraftToRename,
+  RenameNeedsQueue,
   renamedNote,
   renameNote,
+  renameOnDevice as renameOnDeviceHere,
+  renameOperations,
   renamePage,
-  titledSo,
+  RenameSendsFirst,
   titleOf,
   type RenameHeads,
   type Renamed,
@@ -170,7 +167,9 @@ function RenameForm({
 const renameMessage = (caught: unknown) =>
   caught instanceof ApiError && caught.code === 'stale-head'
     ? shellText('pageRename.stale')
-    : errorMessage(caught);
+    : caught instanceof NoDraftToRename
+      ? shellText('pageRename.noDraft')
+      : errorMessage(caught);
 
 /**
  * Rename `page` to `title`: in the editor of its draft view, if this tab
@@ -222,91 +221,36 @@ function onlineOperations(
   page: PageRef,
   wrote: () => void,
 ): RenameOperations {
-  // The drafts opened, by revision, for saving on top of one.
-  const opened = new Map<string, { payload: PagePayload; region: Region }>();
-  return {
-    // With whether a discard left the draft so, for the rename to say why it stays there.
-    heads: async () => (await pageOperations.loadPage(ctx, page.pageId, { restored: true })).heads,
-    openDraft: async (revisionId) => {
-      const draft = await pageOperations.openRevisionOf(
-        ctx,
-        page,
-        'draft',
-        RevisionId.parse(revisionId),
-        { fresh: true },
-      );
-      const payload = revisePayload(draft.opened, {});
-      opened.set(revisionId, { payload, region: draft.region });
-      return payload.title;
-    },
-    saveDraft: async (basedOn, title) => {
-      const draft = opened.get(basedOn);
-      if (!draft) throw new Error('That draft wasn’t opened here');
-      wrote();
-      const written = await pageOperations.saveDraft(ctx, {
-        page,
-        basedOn: RevisionId.parse(basedOn),
-        basedOnRegion: draft.region,
-        payload: { ...draft.payload, title },
-        read: readWikilinks,
-        // Only the title changes: links to pages renamed since are written as they are.
-        renames: false,
-      });
-      return written.revisionId;
-    },
-    publish: async ({ draftHead, publishedHead }) => {
-      wrote();
-      await pageOperations.publishPage(ctx, page, {
-        expected: {
-          draftHead: RevisionId.parse(draftHead),
-          publishedHead: publishedHead === null ? null : RevisionId.parse(publishedHead),
-        },
-        read: readWikilinks,
-      });
-    },
+  return renameOperations(ctx, page, {
+    wrote,
     publicLink: () => hasPublicLink(queryClient, ctx, page),
-  };
+    read: readWikilinks,
+  });
 }
 
 /**
- * Rename `page` on this device, offline (ADR 0009, decision 7): the draft
- * this device keeps, its title changed, saved as the page's change waiting
- * here, with its publish queued at once where the rename publishes
- * (`OfflineQueue.saveTicked`), only over the publication it was renamed
- * on. Sent with the rest once back online, someone's edit meanwhile comes
- * back as the usual conflict. Only while nothing else of the page waits
- * here, as its menu allows (`rename-page`).
+ * Rename `page` on this device, offline (ADR 0009, decision 7), as the
+ * client library does it (`renameOnDevice`): the draft this device keeps,
+ * its title changed, saved as the page's change waiting here, its publish
+ * queued with it where the rename publishes. Only while nothing else of
+ * the page waits here, as its menu allows (`rename-page`).
  */
 async function renameOnDevice(
   ctx: ClientContext,
   queryClient: QueryClient,
   page: PageRef,
   title: string,
-  { heads, linked }: { heads: RenameHeads; linked: boolean | null },
+  known: { heads: RenameHeads; linked: boolean | null },
 ): Promise<Renamed> {
-  const queue = ctx.keptContent?.queue;
-  if (!queue) throw new Error(shellText('pageRename.noQueue'));
-  if ((await queue.waiting(page.pageId)).length > 0) throw new Error(sendsFirst());
-  if (!heads.draftHead) throw new Error(shellText('pageRename.noDraft'));
-  const head = RevisionId.parse(heads.draftHead);
-  const draft = await pageOperations.openRevisionOf(ctx, page, 'draft', head);
-  const based = revisePayload(draft.opened, {});
-  if (based.title === title) return titledSo(heads);
-  const why = draftOnly(heads, linked);
-  const { publishedHead } = heads;
-  await queue.saveTicked(
-    {
-      page,
-      basedOn: head,
-      region: draft.region,
-      payload: { ...based, title },
-      seen: null,
-      asBased: true,
-    },
-    why === null && publishedHead
-      ? { page, title, draftHead: head, publishedOn: RevisionId.parse(publishedHead) }
-      : null,
-  );
-  await queryClient.refetchQueries({ queryKey: queueQuery(ctx).queryKey });
-  return { outcome: 'waiting', why };
+  try {
+    const renamed = await renameOnDeviceHere(ctx, page, title, known);
+    if (renamed.outcome === 'waiting') {
+      await queryClient.refetchQueries({ queryKey: queueQuery(ctx).queryKey });
+    }
+    return renamed;
+  } catch (error) {
+    if (error instanceof RenameNeedsQueue) throw new Error(shellText('pageRename.noQueue'));
+    if (error instanceof RenameSendsFirst) throw new Error(sendsFirst());
+    throw error;
+  }
 }
