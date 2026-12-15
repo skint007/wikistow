@@ -23,6 +23,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -208,7 +209,12 @@ export function useFileSheet(
     Sharing.shareAsync(given.written.uri, {
       ...(Platform.OS !== 'ios' && { mimeType: given.file.mediaType }),
       dialogTitle: given.file.name,
-    }).catch(() => Alert.alert(filled(words.files.failed, { name: given.file.name })));
+    }).catch(() => {
+      // Never handed out: nothing of it stays.
+      if (handedOut !== null && same(handedOut, given.written.folder)) handedOut = null;
+      given.written.remove();
+      Alert.alert(filled(words.files.failed, { name: given.file.name }));
+    });
   }, [words]);
   const open = state !== null;
   // The share sheet comes once this one has gone: on iOS when it is
@@ -238,12 +244,12 @@ export function useFileSheet(
     state?.state === 'decrypting' ? (
       <View style={styles.status}>
         <ActivityIndicator color={colors.primary} />
-        <Text style={styles.said} accessibilityLiveRegion="polite">
+        <Text style={styles.saying} accessibilityLiveRegion="polite">
           {filled(words.files.decrypting, { name })}
         </Text>
       </View>
     ) : state?.state === 'notKept' || state?.state === 'failed' ? (
-      <Text style={styles.said} accessibilityRole="alert" testID="file-sheet-problem">
+      <Text style={styles.saying} accessibilityRole="alert" testID="file-sheet-problem">
         {filled(state.state === 'notKept' ? words.files.notKept : words.files.failed, { name })}
       </Text>
     ) : null;
@@ -259,10 +265,13 @@ export function useFileSheet(
       >
         <Pressable style={styles.backdrop} accessible={false} onPress={() => sheet.close()} />
         <View style={styles.sheet} testID="file-sheet">
-          <Text style={styles.name} accessibilityRole="header" numberOfLines={3}>
-            {name}
-          </Text>
-          {body}
+          {/* What it says scrolls, however long the name and large the text: Close stays on screen. */}
+          <ScrollView style={styles.said} contentContainerStyle={styles.saidInside}>
+            <Text style={styles.name} accessibilityRole="header">
+              {name}
+            </Text>
+            {body}
+          </ScrollView>
           <View style={styles.buttons}>
             {state?.state === 'ready' && (
               <Button testID="file-sheet-share" label={words.files.share} onPress={share} />
@@ -283,6 +292,7 @@ export function useFileSheet(
 const styles = StyleSheet.create({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)' },
   sheet: {
+    maxHeight: '85%',
     backgroundColor: colors.card,
     borderTopLeftRadius: 16,
     borderTopRightRadius: 16,
@@ -293,6 +303,8 @@ const styles = StyleSheet.create({
   },
   name: { fontSize: 17, fontWeight: '600', color: colors.foreground },
   status: { flexDirection: 'row', alignItems: 'center', gap: space.small },
-  said: { fontSize: 15, color: colors.muted, flexShrink: 1 },
+  said: { flexShrink: 1 },
+  saidInside: { gap: space.medium },
+  saying: { fontSize: 15, color: colors.muted, flexShrink: 1 },
   buttons: { gap: space.small },
 });
