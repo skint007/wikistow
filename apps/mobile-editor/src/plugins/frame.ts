@@ -299,7 +299,7 @@ function followSize(root: HTMLElement) {
 
 /** How long a view frame waits for its view to be registered. */
 const LATE_MS = 10_000;
-/** The drawn view, drawn again at each registration: as registered now. */
+/** The view waiting for its registration, tried again at each. */
 let late: (() => void) | null = null;
 
 /** The view `drawing` draws, as the plugin registered it here, if it has. */
@@ -325,10 +325,8 @@ const unlessDrawing =
 
 /**
  * Draw the view `start.draw` names into the frame, with props whose setters
- * ask the page, and keep it as the plugin registers it here: drawn afresh,
- * its cleanup run first, when the plugin registers it again in its place,
- * as a loading view's replacement or a clock's next tick; drawn once it is
- * registered, if it isn't yet, or failed after a while.
+ * ask the page: once it is registered, if it isn't yet, or failed after a
+ * while if it never is.
  */
 function draw(start: FrameStart) {
   const drawing = start.draw;
@@ -374,32 +372,24 @@ function draw(start: FrameStart) {
       props = { page: handleOf(drawing.props.page) } satisfies PageViewProps;
       break;
   }
-  let shown: View<never> | undefined;
-  let cleanup: (() => void) | void;
-  let sized = false;
+  let shown = false;
+  // Drawn once, from the first registration this frame has of it: one the
+  // plugin registers again in its place isn't drawn afresh on the phone yet.
   const show = () => {
     const view = viewOf(drawing);
-    if (!view || view === shown) return;
-    try {
-      cleanup?.();
-    } catch {
-      // Its own cleanup; the view is drawn afresh regardless.
-    }
-    root.replaceChildren();
-    shown = view;
+    if (!view || shown) return;
+    shown = true;
+    late = null;
     drawingNow = true;
     try {
-      cleanup = view(root, props as never);
+      view(root, props as never);
     } catch (error) {
       post({ type: 'failed', message: failed(error) });
       return;
     } finally {
       drawingNow = false;
     }
-    if (!sized) {
-      sized = true;
-      followSize(root);
-    }
+    followSize(root);
   };
   late = show;
   show();
