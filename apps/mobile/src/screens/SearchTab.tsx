@@ -1,5 +1,5 @@
 import type { NavigationProp, ParamListBase } from '@react-navigation/native';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -54,12 +54,21 @@ function MarkedText({ marked, style }: { marked: Found['title']; style: object }
 export function SearchTab({
   tools,
   navigation,
+  asked,
 }: {
   tools: PagesTools;
   navigation: NavigationProp<ParamListBase>;
+  /** A search asked for elsewhere, as a tag's (`reader-links.ts`), each by when. */
+  asked?: { query: string; asked: number } | undefined;
 }) {
   const { words } = tools;
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState(asked?.query ?? '');
+  // Each one asked for afresh, the same tag again too.
+  const askedAt = asked?.asked;
+  const askedQuery = asked?.query;
+  useEffect(() => {
+    if (askedQuery !== undefined) setQuery(askedQuery);
+  }, [askedQuery, askedAt]);
   // The session's index, built while the tab is shown and kept current (`PhoneIndex`).
   const { indexing, keptRuns } = usePhoneIndex(tools.index);
   // What the server took away isn't found (`PhoneIndex.allowed`), found

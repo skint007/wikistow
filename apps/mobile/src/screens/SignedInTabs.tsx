@@ -46,6 +46,7 @@ import { Diagrams } from '../diagrams';
 import { DiagramFrameView } from './DiagramFrameView';
 import { WaitingChanges } from './WaitingChanges';
 import { KeepForOffline } from './KeepForOffline';
+import { ShowPropertiesCard } from './ShowPropertiesCard';
 import { ShareSheet } from './ShareSheet';
 import { onShared } from '../../modules/wikistow-share';
 import { heldShare, letGo, nextShare, type HeldShare } from '../shares-in';
@@ -525,7 +526,13 @@ export function SignedInTabs({
               ),
             }}
           >
-            {({ navigation }) => <SearchTab tools={pages} navigation={navigation} />}
+            {({ navigation, route }) => (
+              <SearchTab
+                tools={pages}
+                navigation={navigation}
+                asked={route.params as { query: string; asked: number } | undefined}
+              />
+            )}
           </Tab.Screen>
           <Tab.Screen
             name="You"
@@ -544,6 +551,7 @@ export function SignedInTabs({
             {() => (
               <YouScreen>
                 <WaitingChanges tools={pages} />
+                <ShowPropertiesCard words={pages.words} />
                 <KeepForOffline
                   tools={pages}
                   every={every}

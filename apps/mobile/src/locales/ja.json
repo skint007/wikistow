@@ -249,7 +249,15 @@
     "queryNone": "一致するページはありません。",
     "queryTotal": "一覧のページ：{{count}}",
     "queryFirst": "{{count}} ページ中 {{shown}} ページを表示。",
-    "referenceHint": "{{key}} · プロパティ"
+    "referenceHint": "{{key}} · プロパティ",
+    "propertiesCount": "プロパティ · {{count}}",
+    "propertiesAsText": "プロパティ（テキスト）",
+    "propertiesWhy": "テキストとして表示しています: {{reason}}",
+    "showMore": "さらに {{count}} 件表示",
+    "copyCode": "コードをコピー",
+    "copied": "コピーしました",
+    "showProperties": "プロパティを表示",
+    "showPropertiesState": "ページのプロパティを 1 行にたたまず開いて表示します"
   },
   "manage": {
     "rename": "名前を変更…",

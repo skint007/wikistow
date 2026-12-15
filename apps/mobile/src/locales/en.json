@@ -249,7 +249,15 @@
     "queryNone": "No pages match.",
     "queryTotal": "Pages listed: {{count}}",
     "queryFirst": "Showing {{shown}} of {{count}} pages.",
-    "referenceHint": "{{key}} · property"
+    "referenceHint": "{{key}} · property",
+    "propertiesCount": "Properties · {{count}}",
+    "propertiesAsText": "Properties (as text)",
+    "propertiesWhy": "Shown as text: {{reason}}",
+    "showMore": "Show {{count}} more",
+    "copyCode": "Copy code",
+    "copied": "Copied",
+    "showProperties": "Show properties",
+    "showPropertiesState": "Starts a page’s properties open, not collapsed to one line"
   },
   "manage": {
     "rename": "Rename…",

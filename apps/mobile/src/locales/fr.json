@@ -249,7 +249,15 @@
     "queryNone": "Aucune page ne correspond.",
     "queryTotal": "Pages listées : {{count}}",
     "queryFirst": "{{shown}} pages affichées sur {{count}}.",
-    "referenceHint": "{{key}} · propriété"
+    "referenceHint": "{{key}} · propriété",
+    "propertiesCount": "Propriétés · {{count}}",
+    "propertiesAsText": "Propriétés (comme texte)",
+    "propertiesWhy": "Affichées comme texte : {{reason}}",
+    "showMore": "Afficher {{count}} de plus",
+    "copyCode": "Copier le code",
+    "copied": "Copié",
+    "showProperties": "Afficher les propriétés",
+    "showPropertiesState": "Affiche les propriétés d’une page ouvertes, et non réduites à une ligne"
   },
   "manage": {
     "rename": "Renommer…",

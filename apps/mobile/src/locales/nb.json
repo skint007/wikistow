@@ -249,7 +249,15 @@
     "queryNone": "Ingen sider passer.",
     "queryTotal": "Sider i listen: {{count}}",
     "queryFirst": "Viser {{shown}} av {{count}} sider.",
-    "referenceHint": "{{key}} · egenskap"
+    "referenceHint": "{{key}} · egenskap",
+    "propertiesCount": "Egenskaper · {{count}}",
+    "propertiesAsText": "Egenskaper (som tekst)",
+    "propertiesWhy": "Vises som tekst: {{reason}}",
+    "showMore": "Vis {{count}} til",
+    "copyCode": "Kopier kode",
+    "copied": "Kopiert",
+    "showProperties": "Vis egenskaper",
+    "showPropertiesState": "Viser egenskapene til en side åpne, ikke slått sammen til én linje"
   },
   "manage": {
     "rename": "Gi nytt navn…",

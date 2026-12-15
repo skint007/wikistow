@@ -8,7 +8,13 @@
 // script once the screen has it (`Part`). Kept apart from the screen, so
 // it runs in Node's tests.
 
-import type { OtherPage, PropertyData, Wikilink } from '@wikistow/client';
+import type {
+  OtherPage,
+  PropertyData,
+  PropertyScalar,
+  PropertyValue,
+  Wikilink,
+} from '@wikistow/client';
 import type { QueryLibrary, QueryShown } from './page-query';
 import { valueHtml, type ValueScope } from './reader-values';
 
@@ -42,6 +48,10 @@ export interface ReaderLibrary extends QueryLibrary {
   /** The code blocks the reader draws, by their language: a query table, a diagram. */
   QUERY_LANGUAGE: typeof import('@wikistow/client').QUERY_LANGUAGE;
   DIAGRAM_LANGUAGE: typeof import('@wikistow/client').DIAGRAM_LANGUAGE;
+  /** A page's Properties box (`readProperties`), its tags (`tagProperties`), and a tag's search (`searchFilter`). */
+  readProperties: typeof import('@wikistow/client').readProperties;
+  tagProperties: typeof import('@wikistow/client').tagProperties;
+  searchFilter: typeof import('@wikistow/client').searchFilter;
   /** The mark a placeholder span carries, which sanitizing keeps (`data-syntax`). */
   SYNTAX: typeof import('@wikistow/client/reader').SYNTAX;
   /** Other pages' values, as the index holds them (`otherPages`), and whether a body names any. */
@@ -73,9 +83,71 @@ export const PAGE_SCHEME = 'wikistow-page:';
  */
 export const OUT_SCHEME = 'wikistow-out:';
 
+/** The scheme a tag's search goes out as: `wikistow-search:<query>`, the query URI-encoded. */
+export const SEARCH_SCHEME = 'wikistow-search:';
+
+/** The scheme a code block's Copy goes out as: `wikistow-copy:<n>`, the n-th of the document's `codes`. */
+export const COPY_SCHEME = 'wikistow-copy:';
+
 /** Whether `url` is one of the reader's own links, which only the app opens. */
 export const ownLink = (url: string): boolean =>
-  url.startsWith(PAGE_SCHEME) || url.startsWith(OUT_SCHEME);
+  [PAGE_SCHEME, OUT_SCHEME, SEARCH_SCHEME, COPY_SCHEME].some((scheme) => url.startsWith(scheme));
+
+/** The search a tag's link in the document opens, if it is one. */
+export function searchLink(url: string): string | null {
+  if (!url.startsWith(SEARCH_SCHEME)) return null;
+  try {
+    const query = decodeURIComponent(url.slice(SEARCH_SCHEME.length));
+    return query === '' ? null : query;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether `text` is whole text: no lone surrogate, which `encodeURIComponent` refuses. */
+export function wellFormed(text: string): boolean {
+  for (let at = 0; at < text.length; at += 1) {
+    const unit = text.charCodeAt(at);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = text.charCodeAt(at + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      at += 1;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** `text` with each lone surrogate a replacement character, as text is written out. */
+export function whole(text: string): string {
+  if (wellFormed(text)) return text;
+  let out = '';
+  for (let at = 0; at < text.length; at += 1) {
+    const unit = text.charCodeAt(at);
+    const next = text.charCodeAt(at + 1);
+    if (unit >= 0xd800 && unit <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+      out += text.slice(at, at + 2);
+      at += 1;
+    } else if (unit >= 0xd800 && unit <= 0xdfff) {
+      out += '�';
+    } else {
+      out += text.charAt(at);
+    }
+  }
+  return out;
+}
+
+/** The code a Copy link in the document copies, by its place in `codes`, if it is one. */
+export function copyLink(
+  url: string,
+  codes: readonly string[],
+): { at: number; code: string } | null {
+  if (!url.startsWith(COPY_SCHEME)) return null;
+  const at = url.slice(COPY_SCHEME.length);
+  const code = /^\d+$/.test(at) ? codes[Number(at)] : undefined;
+  return code === undefined ? null : { at: Number(at), code };
+}
 
 /** Image types a WebView shows from a `data:` address. */
 export const SHOWN_IMAGES = new Set([
@@ -92,9 +164,15 @@ export const SHOWN_IMAGES = new Set([
 /** A page's body read once, before what it shows is fetched. */
 export type ReadPage = {
   tree: HastRoot;
-  /** The properties its frontmatter holds, as text, in order. */
-  properties: { key: string; value: string }[];
-  /** The same, as values, which its references show (`` `=key` ``). */
+  /**
+   * Its frontmatter as the Properties box shows it: its properties, or its
+   * text and why it doesn't read as them; null for no block, or one with none.
+   */
+  box:
+    | { kind: 'rows'; properties: PropertyData[] }
+    | { kind: 'text'; text: string; reason: string }
+    | null;
+  /** Its properties, which its references show (`` `=key` ``); none for a block that doesn't read. */
   data: PropertyData[];
   /**
    * Its references to values (`` `=key` ``, `` `=[[Page]].key` ``): the body
@@ -117,6 +195,9 @@ export type ReadPage = {
   mark: string;
 };
 
+/** How many rows the Properties box shows before **Show N more**, as the web's (`SHOWN_ROWS`). */
+const SHOWN_ROWS = 6;
+
 /** A mark no page can hold: random, for one read. */
 function newMark(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(12));
@@ -130,11 +211,15 @@ const element = (
   children: ElementContent[],
 ): Element => ({ type: 'element', tagName, properties, children });
 
-/** A property's value as one line of text. */
-function valueText(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  if (Array.isArray(value)) return value.map(valueText).join(', ');
-  return typeof value === 'object' ? JSON.stringify(value) : String(value as string);
+/**
+ * What a Properties box shows of a frontmatter block: the text between its
+ * delimiters, as the web's (`propertiesText`, `packages/ui/src/page/properties.ts`).
+ */
+function propertiesText(block: string): string {
+  const open = /^---\r?\n/.exec(block)?.[0] ?? '';
+  const rest = block.slice(open.length);
+  const lastLine = rest.replace(/\n$/, '').lastIndexOf('\n') + 1;
+  return rest.slice(0, lastLine).replace(/\r?\n$/, '');
 }
 
 /**
@@ -150,7 +235,15 @@ export function readPage(
 ): ReadPage {
   const { frontmatter, body } = lib.splitFrontmatter(markdown);
   const data = lib.propertyData(frontmatter);
-  const properties = data.map(({ key, value }) => ({ key, value: valueText(value) }));
+  const block = frontmatter === null ? null : lib.readProperties(frontmatter);
+  const box: ReadPage['box'] =
+    frontmatter === null || !block
+      ? null
+      : block.ok
+        ? data.length === 0
+          ? null
+          : { kind: 'rows', properties: data }
+        : { kind: 'text', text: propertiesText(frontmatter), reason: block.reason };
   const mark = newMark();
   const wikilinks: ReadPage['wikilinks'] = [];
   const wikilink = (link: WikilinkNode): ElementContent | undefined => {
@@ -199,7 +292,7 @@ export function readPage(
     }
     if (each.children) stack.push(...[...each.children].reverse());
   }
-  return { tree, properties, data, references, images, wikilinks, mark };
+  return { tree, box, data, references, images, wikilinks, mark };
 }
 
 /**
@@ -301,6 +394,8 @@ export type DocumentInput = {
   pages: Parameters<ReaderLibrary['resolveLinked']>[1]['pages'] | null;
   /** The page's link table (`linkTableOf`), which its own values' page links read first. */
   table: ReadonlyMap<string, string>;
+  /** Whether the Properties box starts open (**Show properties**), rather than one line. */
+  showProperties: boolean;
   /** The words it says, in the language shown. */
   words: {
     imageNotLoaded: string;
@@ -319,6 +414,14 @@ export type PartWords = {
   empty: string;
   /** What a reference to this page's value says it is: `{{key}}`, a property. */
   referenceHint: string;
+  /** The Properties box's line: `{{count}}` properties. */
+  propertiesCount: string;
+  propertiesAsText: string;
+  /** Why the block shows as text: `{{reason}}`. */
+  propertiesWhy: string;
+  /** The rows past the first six: `{{count}}` more. */
+  showMore: string;
+  copyCode: string;
   diagramAlt: string;
   diagramDrawing: string;
   /** Why a diagram didn't draw: `{{reason}}`. */
@@ -344,8 +447,9 @@ export type PartWords = {
  * the web's reader says meanwhile.
  */
 export type Part =
-  | { id: string; kind: 'diagram'; source: string; pre: Element }
-  | { id: string; kind: 'query'; source: string; pre: Element }
+  /** `copy` is its code's place in the document's `codes`, which its Copy copies. */
+  | { id: string; kind: 'diagram'; source: string; pre: Element; copy: number }
+  | { id: string; kind: 'query'; source: string; pre: Element; copy: number }
   | {
       id: string;
       kind: 'reference';
@@ -377,6 +481,8 @@ export type PartState =
 export type PageDocument = {
   html: string;
   outside: string[];
+  /** Each code block's text, as written, which its Copy copies (`copyLink`). */
+  codes: string[];
   parts: Part[];
   partHtml: (part: Part, state: PartState) => string;
 };
@@ -414,6 +520,24 @@ export function pageDocument(
   const { words } = input;
   const parts: Part[] = [];
   const partId = () => `${read.mark}-part-${parts.length}`;
+  const codes: string[] = [];
+
+  /**
+   * A code block under its language, `text` for none, and a Copy that
+   * copies it as written, as the web's reader shows one (`WrittenCode`).
+   * Its Copy has its own ID, which the page's script marks once copied.
+   */
+  const labelOf = (language: string, copy: number): Element =>
+    element('div', { className: ['code-language'] }, [
+      element('span', {}, [text(language)]),
+      element(
+        'a',
+        { href: `${COPY_SCHEME}${copy}`, id: `${read.mark}-copy-${copy}`, className: ['copy'] },
+        [text(words.parts.copyCode)],
+      ),
+    ]);
+  const codeBlock = (pre: Element, language: string | null, copy: number): Element =>
+    element('div', { className: ['code-block'] }, [labelOf(language ?? 'text', copy), pre]);
 
   // Where a value's links go: a page link resolved as a body's is, by the
   // table given (the page's own, or the row's), then by title among the
@@ -480,6 +604,14 @@ export function pageDocument(
     );
   };
   const ownScope = valueScope(input.pageId, input.table);
+  // A tag's search, as `tag:` reads it (the web's `tagQuery`): none for an
+  // item that isn't one, as nothing, a list, or no more than a `#`.
+  const tagSearch = (item: PropertyValue): string | null => {
+    if (item === null || Array.isArray(item)) return null;
+    const query = lib.searchFilter('tag', String(item as PropertyScalar));
+    // A tag that isn't whole text (a lone surrogate) is a pill, not a link.
+    return query && wellFormed(query) ? `${SEARCH_SCHEME}${encodeURIComponent(query)}` : null;
+  };
   // Another page's value: that page's link resolves by title, as its table isn't this one's.
   const otherScope = valueScope(input.pageId, new Map());
 
@@ -601,17 +733,26 @@ export function pageDocument(
         const source = textOf(node);
         const pre: Element = { ...node, children: walk(node.children, inLink) };
         const kind = language === lib.QUERY_LANGUAGE ? 'query' : 'diagram';
-        const part: Part = { id, kind, source, pre };
+        const copy = codes.push(source) - 1;
+        const part: Part = { id, kind, source, pre, copy };
         parts.push(part);
         // As the web's reader shows each while the app works it out.
         return element('div', { id, className: ['part'] }, [
           kind === 'query'
             ? element('p', { className: ['status'] }, [text(words.parts.queryBuilding)])
             : element('div', { className: ['code-block'] }, [
-                element('div', { className: ['code-language'] }, [text('mermaid')]),
+                labelOf('mermaid', copy),
                 element('p', { className: ['status'] }, [text(words.parts.diagramDrawing)]),
               ]),
         ]);
+      }
+      // A code block, not the page's own `<pre>` with no code in it, as the web's reader reads them.
+      const hasCode = node.children.some(
+        (child) => child.type === 'element' && child.tagName === 'code',
+      );
+      if (node.tagName === 'pre' && hasCode) {
+        const copy = codes.push(textOf(node)) - 1;
+        return codeBlock({ ...node, children: walk(node.children, inLink) }, language, copy);
       }
       const children = walk(node.children, inLink);
       const alert = alertType(node);
@@ -629,12 +770,6 @@ export function pageDocument(
 
   const body = read.tree.children.filter((node): node is ElementContent => node.type !== 'doctype');
   const html = lib.toHtml({ type: 'root', children: walk(body, false) });
-  const properties =
-    read.properties.length === 0
-      ? ''
-      : `<dl class="properties" aria-label="${escape(input.words.properties)}">${read.properties
-          .map((p) => `<dt>${escape(p.key)}</dt><dd>${escape(p.value)}</dd>`)
-          .join('')}</dl>`;
   // The page's other files, which its body neither shows nor links to.
   const others = input.attachments.filter((a) => !named.has(a.id));
   const files =
@@ -644,6 +779,59 @@ export function pageDocument(
           .map((a) => `<li class="file">${escape(a.name)}</li>`)
           .join('')}</ul></section>`;
   const heading = `<h1 class="title">${input.emoji ? `<span class="emoji">${escape(input.emoji)}</span> ` : ''}${escape(input.title)}</h1>`;
+  /**
+   * The Properties box, as the web's reader shows it (`PropertiesBox`):
+   * one line, `Properties · N`, opening to a row for each, the first six
+   * and then **Show N more**; open from the start where **Show properties**
+   * is on. Each value as its type shows it, each tag opening its search. A
+   * block that doesn't read as properties shows as its text, and why.
+   */
+  const propertiesBox = (box: NonNullable<ReadPage['box']>): Element => {
+    const open = input.showProperties ? { open: true } : {};
+    if (box.kind === 'text') {
+      return element('details', { className: ['properties'], ...open }, [
+        element('summary', {}, [text(words.parts.propertiesAsText)]),
+        element('pre', {}, [text(box.text)]),
+        element('p', { className: ['note'] }, [
+          text(filledIn(words.parts.propertiesWhy, { reason: box.reason })),
+        ]),
+      ]);
+    }
+    const { properties } = box;
+    const tags = new Set(lib.tagProperties(properties));
+    const row = (property: PropertyData): Element =>
+      element('div', { className: ['row'] }, [
+        element('dt', {}, [text(lib.propertyLabel(property.key))]),
+        element(
+          'dd',
+          {},
+          valueHtml(
+            property,
+            { ...ownScope, tag: tags.has(property) ? tagSearch : undefined },
+            lib,
+          ) as ElementContent[],
+        ),
+      ]);
+    const first = properties.slice(0, SHOWN_ROWS);
+    const rest = properties.slice(SHOWN_ROWS);
+    return element('details', { className: ['properties'], ariaLabel: words.properties, ...open }, [
+      element('summary', {}, [
+        text(filledIn(words.parts.propertiesCount, { count: String(properties.length) })),
+      ]),
+      element('dl', {}, first.map(row)),
+      ...(rest.length === 0
+        ? []
+        : [
+            element('details', { className: ['more'] }, [
+              element('summary', {}, [
+                text(filledIn(words.parts.showMore, { count: String(rest.length) })),
+              ]),
+              element('dl', {}, rest.map(row)),
+            ]),
+          ]),
+    ]);
+  };
+
   /** A part as it is now: its HTML, for the page to put in its element. */
   const partHtml = (part: Part, state: PartState): string => {
     let shown: ElementContent[];
@@ -669,7 +857,7 @@ export function pageDocument(
 
   /** A diagram, as the web's `DiagramBlock` shows it: drawn, with its source a tap away; or its source, and why not. */
   const diagramShown = (part: Part & { kind: 'diagram' }, state: DiagramState): Element => {
-    const label = element('div', { className: ['code-language'] }, [text('mermaid')]);
+    const label = labelOf('mermaid', part.copy);
     const { pre } = part;
     if (state.kind === 'drawing') {
       return element('div', { className: ['code-block'] }, [
@@ -697,7 +885,7 @@ export function pageDocument(
         element(
           'img',
           {
-            src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(state.svg)}`,
+            src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(whole(state.svg))}`,
             alt: words.parts.diagramAlt,
           },
           [],
@@ -712,7 +900,10 @@ export function pageDocument(
     const status = (said: string) => [element('p', { className: ['status'] }, [text(said)])];
     switch (shown.kind) {
       case 'failed':
-        return [part.pre, element('p', { className: ['note'] }, [text(shown.error)])];
+        return [
+          codeBlock(part.pre, lib.QUERY_LANGUAGE, part.copy),
+          element('p', { className: ['note'] }, [text(shown.error)]),
+        ];
       case 'building':
         return status(words.parts.queryBuilding);
       case 'noIndex':
@@ -763,9 +954,11 @@ export function pageDocument(
     ];
   };
 
+  const properties = read.box ? lib.toHtml(propertiesBox(read.box)) : '';
   return {
     parts,
     partHtml,
+    codes,
     html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; frame-src 'none'"><style>${STYLE}</style></head><body>${heading}${properties}<article>${html}</article>${files}</body></html>`,
     outside,
   };
@@ -860,8 +1053,17 @@ ul.contains-task-list { list-style: none; padding-inline-start: 1em; }
 .markdown-alert-title { font-weight: 700; margin: 0.25em 0; }
 .markdown-alert-warning, .markdown-alert-caution { border-left-color: #c92a2a; background: #fff1f1; }
 .markdown-alert-tip { border-left-color: #3f6212; background: #f4fbe8; }
-dl.properties { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; padding: 12px; background: #fff; border: 1px solid #d9d1c4; border-radius: 12px; font-size: 15px; }
-dl.properties dt { color: #71695f; font-weight: 600; } dl.properties dd { margin: 0; }
+details.properties { padding: 8px 12px; background: #ece6dc; border-radius: 12px; font-size: 15px; margin: 0 0 1em; }
+details.properties > summary { font-weight: 700; color: #71695f; padding: 2px 0; }
+details.properties dl { display: grid; gap: 4px; margin: 6px 0 0; }
+details.properties .row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 12px; align-items: start; }
+details.properties dt { color: #5c544b; font-weight: 600; font-size: 13px; overflow-wrap: anywhere; } details.properties dd { margin: 0; min-width: 0; }
+details.properties pre { margin: 6px 0; white-space: pre-wrap; }
+details.more > summary { color: #c8461a; font-size: 14px; padding: 6px 0 2px; }
+a.pill.tag { text-decoration: underline; text-underline-offset: 2px; }
+.code-language { display: flex; align-items: center; gap: 8px; }
+.code-language span { flex: 1; min-width: 0; }
+a.copy { font: 13px -apple-system, system-ui, sans-serif; color: #c8461a; text-decoration: none; padding: 2px 4px; }
 section.attachments { border-top: 1px solid #d9d1c4; margin-top: 2em; }
 math { font-size: 1.05em; }
 .text { white-space: pre-wrap; }
@@ -873,7 +1075,7 @@ code.reference-none, .empty, .status, .note { color: #71695f; }
 .chip { border-radius: 6px; background: #fbe3d6; padding: 1px 6px; font-weight: 700; color: #a8390b; text-decoration: none; }
 .chip.unresolved { background: none; padding: 0; font-weight: inherit; color: #71695f; }
 .code-block { background: #ece6dc; border-radius: 8px; margin: 0 0 1em; }
-.code-block .code-language { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #71695f; padding: 8px 12px 0; }
+.code-block .code-language { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #71695f; padding: 6px 8px 0 12px; }
 .code-block pre { margin: 0; }
 .code-block .status, .code-block .note { margin: 0; padding: 4px 12px 12px; }
 .diagram { overflow-x: auto; padding: 4px 12px 12px; }

@@ -75,6 +75,14 @@ export const sessionSecret = secretText('wikistow.session');
 export const keepChoice = secretText('wikistow.keep.every');
 
 /**
+ * **Show properties**, as chosen on this phone (`show-properties.ts`): `'1'`
+ * while a page's properties start open, anything else (none chosen) for
+ * collapsed to one line, as the web's default. Not a secret; kept with the
+ * other choices.
+ */
+export const showPropertiesChoice = secretText('wikistow.showProperties');
+
+/**
  * The phone's check that guards a remembered vault key (`unlock.ts`), as
  * the words name it: Face ID or Touch ID on iOS, a fingerprint or a face on
  * Android. Null when it has none set up that the secure store takes: on
@@ -311,6 +319,9 @@ async function readerLibrary(): Promise<ReaderLibrary> {
     QUERY_LANGUAGE: client.QUERY_LANGUAGE,
     DIAGRAM_LANGUAGE: client.DIAGRAM_LANGUAGE,
     SYNTAX: reader.SYNTAX,
+    readProperties: client.readProperties,
+    tagProperties: client.tagProperties,
+    searchFilter: client.searchFilter,
     parsePageQuery: client.parsePageQuery,
     runPageQuery: client.runPageQuery,
     nameOf: client.searchOperations.nameOf,
