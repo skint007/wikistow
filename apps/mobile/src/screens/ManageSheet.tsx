@@ -136,9 +136,16 @@ export function ManageSheet({
   moveTo,
   share,
   done,
+  filtered = false,
 }: {
   tools: PagesTools;
   target: Target;
+  /**
+   * Opened from a row while **Filter pages** hides the rows around it
+   * (#1245): Move up and Move down aren't offered, as on the web, since
+   * they would step past rows not shown.
+   */
+  filtered?: boolean;
   close: () => void;
   /** Move to…, or Copy to… for `copy`, opens its screen for the node, as the tree lists it now. */
   moveTo: (acting: act.Acting, copy: boolean) => void;
@@ -233,7 +240,13 @@ export function ManageSheet({
       }
       folderName={folderName}
       currentName={acting.name}
-      offered={offersFor(target)}
+      offered={
+        filtered
+          ? offersFor(target).filter(
+              (each) => each.action !== 'moveUp' && each.action !== 'moveDown',
+            )
+          : offersFor(target)
+      }
       run={run}
       moveTo={(copy) => {
         close();

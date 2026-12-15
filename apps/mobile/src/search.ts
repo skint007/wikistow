@@ -115,6 +115,7 @@ export type HintsLibrary = {
   searchTerms: typeof import('@wikistow/client').searchTerms;
   tagProperties: typeof import('@wikistow/client').tagProperties;
   searchFilter: typeof import('@wikistow/client').searchFilter;
+  foldTerm: typeof import('@wikistow/client').foldTerm;
 };
 
 /**
@@ -135,7 +136,7 @@ export const MOST_TAGS = 12;
 
 /**
  * The tags on the pages of `index` that are this person's to see now
- * (`allowed`), most used first, then by name, each once whatever its case,
+ * (`allowed`), most used first, then by name, each once whatever its accents and case,
  * as first written: what the Search tab offers before anything is typed,
  * each opening its search (`tag:soup`), as a tag on a page does. A tag is
  * an item of the page's tags (`tagProperties`), text or a number, as the
@@ -144,7 +145,7 @@ export const MOST_TAGS = 12;
  */
 export function tagShortcuts(
   index: PageIndex,
-  lib: Pick<HintsLibrary, 'tagProperties' | 'searchFilter'>,
+  lib: Pick<HintsLibrary, 'tagProperties' | 'searchFilter' | 'foldTerm'>,
   allowed: Allowed = () => true,
 ): TagShortcut[] {
   const tags = new Map<string, TagShortcut & { uses: number }>();
@@ -158,7 +159,8 @@ export function tagShortcuts(
         const tag = String(item).trim();
         const query = lib.searchFilter('tag', tag);
         if (query === null || shown(tag) !== tag) continue;
-        const key = tag.replace(/^#/, '').toLocaleLowerCase();
+        // As search compares tags (`hasTag`): whatever their accents and case, without a `#`.
+        const key = lib.foldTerm(tag.replace(/^#/, ''));
         if (here.has(key)) continue;
         here.add(key);
         const known = tags.get(key);

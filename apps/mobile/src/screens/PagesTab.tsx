@@ -63,6 +63,7 @@ import {
 } from '../pages';
 import { colors, space } from '../theme';
 import { treeRows, type TreeRow } from '../tree-rows';
+import { noteActivity } from '../activity';
 import { catalogFor, filled, type Words } from '../words';
 import { phoneLanguage } from '../device';
 import { Button, Problem } from './parts';
@@ -825,7 +826,10 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             testID="tree-filter"
             style={styles.filter}
             value={filter}
-            onChangeText={setFilter}
+            onChangeText={(text) => {
+              noteActivity();
+              setFilter(text);
+            }}
             placeholder={words.treeExtras.filter}
             placeholderTextColor={colors.muted}
             accessibilityLabel={words.treeExtras.filter}
@@ -885,6 +889,8 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       tools={tools}
       target={target}
       close={closeSheet}
+      // A row's sheet while the filter hides the rows around it; not the header's.
+      filtered={filter.trim() !== '' && target.kind === 'node' && target.acting.id !== folderId}
       moveTo={(acting, copy) => navigation.push('Move', { ...acting, ...(copy && { copy }) })}
       share={(acting) =>
         navigation.push('Share', {
@@ -2129,7 +2135,10 @@ function NodeItem({
       style={({ pressed }) => [
         styles.node,
         // Under a folder shown open around a match, as the web's tree indents it.
-        row.level > 0 && { paddingStart: space.medium + row.level * INDENT },
+        // Only so far, so a page deep down still has room for its name.
+        row.level > 0 && {
+          paddingStart: space.medium + Math.min(row.level, MOST_INDENTS) * INDENT,
+        },
         !last && styles.divided,
         pressed && styles.pressed,
       ]}
@@ -2161,6 +2170,8 @@ function NodeItem({
 
 /** How far each level under a folder shown open is indented, as the web's tree indents. */
 const INDENT = 20;
+/** The most levels indented: deeper ones line up with the last. */
+const MOST_INDENTS = 4;
 
 const styles = StyleSheet.create({
   headerButtons: { flexDirection: 'row', alignItems: 'center', gap: space.medium },

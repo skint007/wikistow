@@ -1,4 +1,5 @@
 import {
+  foldTerm,
   parseSearch,
   propertyData,
   searchFilter,
@@ -88,7 +89,7 @@ describe('what the Search tab finds', () => {
   });
 });
 
-const HINTS = { parseSearch, searchTerms, tagProperties, searchFilter };
+const HINTS = { parseSearch, searchTerms, tagProperties, searchFilter, foldTerm };
 
 describe('the Search tab’s hints', () => {
   it('waits for something to look for, as with a filter half typed', () => {
@@ -145,6 +146,21 @@ describe('the Search tab’s hints', () => {
     expect(offered).toHaveLength(MOST_TAGS);
     expect(offered.map((each) => each.tag)).not.toContain('secret');
     expect(offered[0]).toEqual({ tag: 't00', query: 'tag:t00' });
+  });
+
+  it('counts a tag as search finds it, whatever its accents', () => {
+    const index = indexOf(
+      tagged('a', 'tags: [Cafe]'),
+      tagged('b', 'tags: [cafe]'),
+      tagged('c', 'tags: [Café]'),
+      tagged('d', 'tags: [café]'),
+      tagged('e', 'tags: [brunch]'),
+      tagged('f', 'tags: [brunch]'),
+      tagged('g', 'tags: [brunch]'),
+    );
+    const offered = tagShortcuts(index, HINTS);
+    expect(offered.map((each) => each.tag)).toEqual(['Cafe', 'brunch']);
+    expect(found(index, offered[0]!.query, WORDS)).toHaveLength(4);
   });
 
   it('leaves out a tag that shows otherwise, whose pill would hide what it says', () => {

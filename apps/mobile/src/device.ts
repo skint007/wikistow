@@ -282,6 +282,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       searchTerms: client.searchTerms,
       tagProperties: client.tagProperties,
       searchFilter: client.searchFilter,
+      foldTerm: client.foldTerm,
     },
     loadPage: client.pageOperations.loadPage,
     agentLabelName: client.agentLabelName,
