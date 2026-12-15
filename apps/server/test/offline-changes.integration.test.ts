@@ -37,6 +37,7 @@ import {
   JoinId,
   LiveSessionId,
   pageRoutes,
+  publicLinkRoutes,
   sharingRoutes,
   structureRoutes,
 } from '@wikistow/contracts';
@@ -4458,6 +4459,103 @@ describe('moves and publishes made offline', () => {
       message: expect.stringContaining('public link'),
     });
     expect((await published(ctx, page))?.count).toBe(1);
+  });
+
+  it('leave a publish pressed again while the one it replaced is refused as it is, to publish next (#1156, #1195)', async () => {
+    const { ctx, person, queue, page, based } = await device();
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    // While its publish request goes, someone saves over the page, and the
+    // person, seeing that, presses Publish again: the server then refuses
+    // the first, published on what was there before.
+    const path = pageRoutes.publish.path.replace(':pageId', page.pageId);
+    let again = false;
+    const pressing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app').pathname;
+          if (init?.method === 'POST' && at === path && !again) {
+            again = true;
+            await pages.editDraft(ctx, page, { markdown: 'theirs' });
+            const head = (await pages.loadPage(ctx, page.pageId)).heads.draftHead;
+            if (!head) throw new Error('No draft');
+            await queue.publish({ page, title: 'Plan', draftHead: head });
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(pressing)).toBe('sent');
+    expect(again).toBe(true);
+    // The publish pressed again isn't stopped for the one it took the place of: it publishes.
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toMatchObject({ markdown: 'theirs', count: 1 });
+  });
+
+  it('leave a publish pressed again while the one it replaced is checked for a public link as it is (#1195)', async () => {
+    const { ctx, person, queue, page } = await device();
+    await pages.publishPage(ctx, page);
+    await links.turnOn(ctx, page.pageId);
+    const head = (await pages.loadPage(ctx, page.pageId)).heads.draftHead;
+    if (!head) throw new Error('No draft');
+    await queue.publish({ page, title: 'Plan', draftHead: head });
+    // As its public links are listed, the person turns the page's link off
+    // and presses Publish again: the listing read still has the link.
+    const listing = publicLinkRoutes.list.path.replace(':spaceId', page.spaceId);
+    let again = false;
+    const pressing: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          const at = new URL(url, 'http://app').pathname;
+          const answer = await person.browser.fetch(url, init);
+          if (at === listing && !again) {
+            again = true;
+            await links.turnOff(ctx, page.pageId);
+            await queue.publish({ page, title: 'Plan', draftHead: head });
+          }
+          return answer;
+        },
+      }),
+    };
+    expect(await queue.send(pressing)).toBe('sent');
+    expect(again).toBe(true);
+    expect(await queue.entries()).toEqual([]);
+    expect((await published(ctx, page))?.count).toBe(2);
+  });
+
+  it('leave a publish pressed again as its stale one is picked, its draft gone without it, as it is (#1195)', async () => {
+    const { ctx, store, queue, page, based, payload } = await device();
+    const listed = new Set((await store.queue.list()).map((item) => item.name));
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    const change = (await store.queue.list())
+      .map((item) => item.name)
+      .filter((name) => !listed.has(name));
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    // An older app sends the change without its publish, then, as the
+    // publish is picked to send, the person presses Publish again, on what landed.
+    await pages.saveDraft(ctx, { page, basedOn: based, payload: payload('ready') });
+    await store.queue.remove(change);
+    let again = false;
+    const held = async () => {
+      if (!again) {
+        again = true;
+        const head = (await pages.loadPage(ctx, page.pageId)).heads.draftHead;
+        if (!head) throw new Error('No draft');
+        await queue.publish({ page, title: 'Plan', draftHead: head });
+      }
+      return false;
+    };
+    expect(await queue.send(ctx, { held })).toBe('sent');
+    expect(again).toBe(true);
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toMatchObject({ markdown: 'ready' });
   });
 
   it('publish what was ticked only over the publication it was ticked on, and only as saved (#695)', async () => {
