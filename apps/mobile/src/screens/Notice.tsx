@@ -43,6 +43,37 @@ export const showNotice = (notice: Notice) => {
   if (open.has(notice.ctx)) show(notice);
 };
 
+/**
+ * What the screen in front shows at the bottom, which the notice sits
+ * above: a page's bar (`PageBar`), so the notice never covers its actions.
+ * The tallest asked for, while any is.
+ */
+const lifts = new Map<symbol, number>();
+let lift = 0;
+const lifted = new Set<() => void>();
+const setLift = () => {
+  lift = Math.max(0, ...lifts.values());
+  for (const listener of lifted) listener();
+};
+const onLift = (listener: () => void) => {
+  lifted.add(listener);
+  return () => void lifted.delete(listener);
+};
+
+/** While `active`, the notice sits `height` higher, above what the screen shows at its bottom. */
+export function useNoticeLift(height: number, active: boolean): void {
+  useEffect(() => {
+    if (!active || height <= 0) return;
+    const key = Symbol('lift');
+    lifts.set(key, height);
+    setLift();
+    return () => {
+      lifts.delete(key);
+      setLift();
+    };
+  }, [height, active]);
+}
+
 // How long a notice stays, as on the web.
 const SHOWN_MS = 10_000;
 
@@ -54,6 +85,7 @@ const SHOWN_MS = 10_000;
  */
 export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) {
   const notice = useSyncExternalStore(subscribe, () => shown);
+  const above = useSyncExternalStore(onLift, () => lift);
   // An Undo's progress and failure belong to its own notice, not a later one.
   const [undoing, setUndoing] = useState<{
     of: Notice;
@@ -103,7 +135,7 @@ export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) 
   return (
     <View
       testID="notice"
-      style={styles.bar}
+      style={[styles.bar, { bottom: space.medium + above }]}
       accessibilityRole={failed ? 'alert' : 'summary'}
       accessibilityLiveRegion="polite"
     >

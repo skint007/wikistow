@@ -152,6 +152,18 @@ export interface PagesLibrary {
     fillTemplate: typeof import('@wikistow/client').fillTemplate;
     createFromTemplate: typeof pageOperations.createFromTemplate;
   };
+  /** A page's Rename… (#1241), as the web's menu renames one (`page-rename.ts`). */
+  rename: {
+    renamePage: typeof import('@wikistow/client').renamePage;
+    operations: typeof import('@wikistow/client').renameOperations;
+    onDevice: typeof import('@wikistow/client').renameOnDevice;
+    draftOnly: typeof import('@wikistow/client').draftOnly;
+    renamedReason: typeof import('@wikistow/client').renamedReason;
+    titleOf: typeof import('@wikistow/client').titleOf;
+    NoDraftToRename: typeof import('@wikistow/client').NoDraftToRename;
+    RenameSendsFirst: typeof import('@wikistow/client').RenameSendsFirst;
+    RenameNeedsQueue: typeof import('@wikistow/client').RenameNeedsQueue;
+  };
   /** What a page or folder's sheet in the tree does (#1241), as the web's menus do it. */
   manage: {
     /** A move within one space, worked out: whether it crosses a share's edge, and what it changes. */

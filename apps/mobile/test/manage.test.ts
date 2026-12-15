@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  canMove,
   canStep,
   nodeName,
   deleteKind,
@@ -142,6 +143,12 @@ describe('moveDestinations', () => {
     expect(
       moveDestinations(under, at('p', 'page', null), owner).map((each) => each.parentId),
     ).toEqual([]);
+  });
+
+  it('says whether it can move anywhere as the list would, without listing it all', () => {
+    expect(canMove(plain, at('a', 'folder'), owner)).toBe(true);
+    const under = tree({ folders: [folder('x', null), folder('y', 'Inside', 'x')] });
+    expect(canMove(under, at('p', 'page', null), owner)).toBe(false);
   });
 
   it('stays where the same people read it: no move across a shared folder’s edge', () => {
