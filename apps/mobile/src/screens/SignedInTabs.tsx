@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { forgetReading } from '../reading-ticks';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useHeaderHeight } from '@react-navigation/elements';
 import {
@@ -400,6 +401,15 @@ export function SignedInTabs({
   // The session's diagram frame, which goes with the tabs, and what it drew.
   const diagrams = useMemo(() => new Diagrams(), []);
   useEffect(() => () => diagrams.end(), [diagrams]);
+  // The page texts kept for ticks go as the session ends, once its flushes
+  // have settled, and as the next starts (#1251).
+  const reading = given.library.reading;
+  useEffect(() => {
+    forgetReading(reading);
+    return () => {
+      void (reading.flushesUnderway() ?? Promise.resolve()).finally(() => forgetReading(reading));
+    };
+  }, [reading]);
   const pages = useMemo<PagesTools>(
     () => ({
       ...given,

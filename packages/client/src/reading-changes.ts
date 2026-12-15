@@ -32,7 +32,7 @@ import type { PageRef } from './operations/pages.ts';
 import { paced, type Pace, type Paced } from './paced.ts';
 
 // What the phone's reader reads a tick by, beside the rest.
-export { taskAt, taskIndex } from './markdown/tasks.ts';
+export { forgetTaskItems, taskAt, taskIndex } from './markdown/tasks.ts';
 import type { PageHeads, View, Viewer } from './page-view.ts';
 import { revisePayload, type OpenedPayload, type PagePayload } from './payload.ts';
 import type { Region } from './regions.ts';

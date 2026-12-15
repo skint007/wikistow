@@ -31,6 +31,7 @@ import {
   type Tapped,
 } from '../reading-ticks';
 import { settleBeforeLeaving } from '../unsaved';
+import { queueShown, shownByTicks } from '../reading-ticks';
 import type { PageState, PagesTools } from './PagesTab';
 
 /** The page shown, as ticks need it: its version, who is looking, its text and the read it was drawn from. */
@@ -42,6 +43,8 @@ export type TickedPage = PageState & {
   mark: string;
   /** What was ticked offline, waiting as its draft, shown here (`ticksWaiting`). */
   ticked: { version: number } | null;
+  /** Anything of the page's waits in the phone's queue: a move, a rename, a change. */
+  waitingAny: boolean;
 };
 
 /**
@@ -71,7 +74,12 @@ export function useReadingTicks({
   /** Whether the page has a public link, null until known. */
   publicLink: boolean | null;
   view: RefObject<ComponentRef<typeof WebView> | null>;
-}): { tap: (tap: Tapped) => void; ready: () => void; notices: string[] } {
+}): {
+  tap: (tap: Tapped) => void;
+  ready: () => void;
+  notices: string[];
+  stop: () => Promise<void>;
+} {
   const { ctx, library, words } = tools;
   const { reading } = library;
   const queries = useQueryClient();
@@ -130,23 +138,35 @@ export function useReadingTicks({
   // Saved at once as the person leaves the page, or the app; and before a
   // lock or sign-out, which wait for it.
   useEffect(() => {
-    const leave = () => void reading.holding(queue.flush());
-    const blur = navigation.addListener('blur', leave);
+    const leave = () => reading.holding(queue.flush());
+    const blur = navigation.addListener('blur', () => void leave());
     const app = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') leave();
+      if (state !== 'active') void leave();
     });
-    const settles = settleBeforeLeaving(() => queue.flush());
+    // Lock and sign-out wait for it, and ask where it couldn't be saved,
+    // until its last flush has settled, the page left meanwhile included.
+    const settles = settleBeforeLeaving({
+      settle: () => queue.flush(),
+      unsaved: () => queue.busy(),
+    });
+    // The editor saves what waits here first (`readingSettled`).
+    const shownHere = queueShown(pageId, queue);
     return () => {
       blur();
       app.remove();
-      settles();
-      leave();
+      shownHere();
+      void leave().finally(settles);
     };
-  }, [reading, queue, navigation]);
+  }, [reading, queue, navigation, pageId]);
 
   const state = useSyncExternalStore(queue.subscribe, queue.get);
-  // Only on the publication, as the web makes them (`readingRights`).
+  // Only on the publication, as the web makes them (`readingRights`);
+  // turning to the draft saves what waits at once, as the web's does.
   const latest = shown?.audience === 'published';
+  const onPage = shown !== null;
+  useEffect(() => {
+    if (onPage && !latest) void reading.holding(queue.flush());
+  }, [onPage, latest, reading, queue]);
   const made = useMemo(
     () => (latest ? state.changes.map(({ change }) => change) : []),
     [latest, state.changes],
@@ -157,6 +177,11 @@ export function useReadingTicks({
       markdown === null ? null : reading.applyChanges(markdown, made, readingWords(words)).markdown,
     [markdown, made, reading, words],
   );
+  // What this phone's own ticks showed: a version of the page that is it
+  // keeps the page as drawn (`readAgain`).
+  useEffect(() => {
+    if (made.length > 0 && shownText !== null) shownByTicks(pageId, shownText);
+  }, [made, shownText, pageId]);
   const online = tools.connection.get().online && !ctx.unconfirmed;
   const rights: ReadingRights = useMemo(
     () =>
@@ -171,7 +196,12 @@ export function useReadingTicks({
             publicLink,
             offline: !online,
             // Only what was ticked waits, which more ticks go into (`ticksOnly`).
-            available: tickAvailable(shown.ticked === null && (shown.waiting || waiting), words),
+            // Anything of the page's waiting here holds a tick, but what was
+            // ticked alone, which more go into (`ticksOnly`).
+            available: tickAvailable(
+              shown.ticked === null && (shown.waitingAny || shown.waiting || waiting),
+              words,
+            ),
             hint: rightsHint(words),
           })
         : { allowed: false, hint: null },
@@ -218,5 +248,19 @@ export function useReadingTicks({
   };
 
   const notices = readingNotices(state, !online, words, (error) => publishMessage(words, error));
-  return { tap, ready, notices };
+  /**
+   * What waits here dropped, and a flush under way settled, as before a
+   * Publish its ticks queued is cancelled: a tick saved after would queue
+   * its publish again (#695).
+   */
+  const stop = useCallback(async () => {
+    queue.discard();
+    for (let flushing = reading.pageFlushing(pageId); flushing;) {
+      await flushing;
+      const next = reading.pageFlushing(pageId);
+      flushing = next === flushing ? undefined : next;
+    }
+    queue.discard();
+  }, [queue, reading, pageId]);
+  return { tap, ready, notices, stop };
 }

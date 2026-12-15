@@ -22,20 +22,27 @@ let open: readonly OpenEditor[] = [];
 
 /**
  * Work that saves before lock and sign-out take the session away, as a
- * reader's ticks waiting to be saved (#1251): each resolves once done,
- * saved or not.
+ * reader's ticks waiting to be saved (#1251): `settle` resolves once done,
+ * saved or not, and `unsaved` says whether some still isn't, as after a
+ * save that failed, which lock and sign-out then ask about as an editor's.
  */
-let settling: readonly (() => Promise<unknown>)[] = [];
+export type Settling = { settle: () => Promise<unknown>; unsaved: () => boolean };
+let settling: readonly Settling[] = [];
 
-/** `settle` runs, and is waited for, before lock and sign-out. Returns its end. */
-export function settleBeforeLeaving(settle: () => Promise<unknown>): () => void {
-  settling = [...settling, settle];
+/** `work` is settled, and waited for, before lock and sign-out. Returns its end. */
+export function settleBeforeLeaving(work: Settling): () => void {
+  settling = [...settling, work];
   return () => {
-    settling = settling.filter((each) => each !== settle);
+    settling = settling.filter((each) => each !== work);
   };
 }
 
-const settleWork = () => Promise.allSettled(settling.map((settle) => settle()));
+/** Each work settled; whether some is still unsaved. */
+async function settleWork(): Promise<boolean> {
+  const all = settling;
+  await Promise.allSettled(all.map((work) => work.settle()));
+  return all.some((work) => work.unsaved());
+}
 
 /** Whether an editor is open now, as Search asks before opening another page. */
 export const editorOpen = (): boolean => open.length > 0;
@@ -63,15 +70,15 @@ export async function settleEdits(
    */
   andThen: () => Promise<boolean> = async () => true,
 ): Promise<boolean> {
-  await settleWork();
+  const workUnsaved = await settleWork();
   const editors = open;
-  if (editors.length === 0) return andThen();
+  if (editors.length === 0) return (workUnsaved ? await ask() : true) && andThen();
   await Promise.all(editors.map((editor) => editor.settle()));
   // Ended meanwhile, or its text already being kept: the server's sign-out decides.
   const taken = () => editors.some((editor) => editor.expired() || rescues.has(editor));
   if (taken()) return false;
   const unsaved = editors.filter((editor) => editor.unsaved());
-  const drop = unsaved.length > 0 ? await ask() : true;
+  const drop = unsaved.length > 0 || workUnsaved ? await ask() : true;
   // Taken over while asking: the server's sign-out decides, as above.
   if (taken()) return false;
   const go = drop && (await andThen());
