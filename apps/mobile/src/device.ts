@@ -15,6 +15,7 @@ import { sessionTag, type PlainNote, type SecretText } from './session';
 import type { SignInTools } from './sign-in';
 import { js, ready, sodium } from './sodium';
 import type { PagesLibrary } from './pages';
+import type { PersonName } from './publish-elsewhere';
 import type { ReaderLibrary } from './reader';
 import type { GuardedText, KeyStores, VaultLibrary } from './unlock';
 
@@ -174,7 +175,7 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
 export async function pagesLibrary(): Promise<PagesLibrary> {
   await ready;
   const client = await import('@wikistow/client');
-  const { PageId, RevisionId, pageRoutes } = await import('@wikistow/contracts');
+  const { PageId, RevisionId, pageRoutes, systemRoutes } = await import('@wikistow/contracts');
   const { trashOperations, sharingOperations, endingOperations, groupOperations } = client;
   const { keptOperations } = client;
   // The trees the keeper lists, marked with when, so an answer of the
@@ -261,6 +262,44 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     unpublishPage: client.pageOperations.unpublishPage,
     detachPublication: client.publicationOperations.detachPublication,
     publicLinks: client.publicLinkOperations.list,
+    links: {
+      list: client.publicLinkOperations.list,
+      turnOn: client.publicLinkOperations.turnOn,
+      turnOff: client.publicLinkOperations.turnOff,
+      shareCopy: client.publicLinkOperations.shareCopy,
+      openPublished: client.publicLinkOperations.openPublished,
+      fromOtherPages: client.publicLinkOperations.fromOtherPages,
+      origin: async (ctx) => (await ctx.api.call(systemRoutes.installation)).origin ?? null,
+      CryptoError: client.CryptoError,
+    },
+    publication: {
+      previewPublication: client.publicationOperations.previewPublication,
+      publishToSpace: client.publicationOperations.publishToSpace,
+      endPublication: client.publicationOperations.endPublication,
+      publishedCopies: client.publicationOperations.publishedCopies,
+      PublishedElsewhere: client.publicationOperations.PublishedElsewhere,
+      PageTooLarge: client.PageTooLarge,
+      CryptoError: client.CryptoError,
+      people: async (ctx, ids) => {
+        const unique = [...new Set(ids)];
+        // Names are a help, not the list: a lookup that fails leaves pins and "Someone".
+        const found = await client.lookupPeople(ctx, unique).catch(() => []);
+        // A directory name only as the web shows it: a usable label (`describePerson`).
+        const usable = found.filter((entry) =>
+          client.isUsableLabel({ name: entry.name, email: client.normalizeEmail(entry.email) }),
+        );
+        const listed = new Map(usable.map((entry) => [entry.identity.id as string, entry.name]));
+        const { shared, private: own } = ctx.contacts.book.payloads;
+        return new Map<string, PersonName>(
+          unique.map((id): [string, PersonName] => {
+            if (id === ctx.identity.public.id) return [id, { self: true }];
+            const pin = shared.contacts.find((contact) => contact.identity.id === id);
+            const label = pin ? client.pinLabel(pin, own.labels)?.name : null;
+            return [id, { self: false, name: label || (pin ? null : listed.get(id)) || null }];
+          }),
+        );
+      },
+    },
     keptPageInfo: keptOperations.keptPageInfo,
     openRevisionOf: client.pageOperations.openRevisionOf,
     readAttachment: client.pageOperations.readAttachment,

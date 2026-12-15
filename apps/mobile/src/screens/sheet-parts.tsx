@@ -2,7 +2,14 @@
 // and what each is given.
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { PageId, SpaceId } from '@wikistow/contracts';
-import { useEffect, useRef, type ReactNode } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  type ReactNode,
+} from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, space } from '../theme';
 import type { PageState, PagesParams, PagesTools } from './PagesTab';
@@ -14,6 +21,8 @@ export type SheetProps = {
   page: { spaceId: SpaceId; pageId: PageId };
   /** The page as it opened, its version shown or not; null while it opens again. */
   opened: PageState | null;
+  /** The page's title as the screen shows it, or '' where it shows none. */
+  title: string;
   /** Online, and the session confirmed: what reads and writes the server go by. */
   live: () => boolean;
   /** When something was, as the phone writes a day and time. */
@@ -35,10 +44,31 @@ export function useMounted() {
   return mounted;
 }
 
+/** How a sheet inside a `SheetHost` closes, as the host's backdrop and the system's back ask. */
+const HostLeave = createContext<{ current: () => void } | null>(null);
+
+/**
+ * One native sheet that stays shown while what is drawn in it changes, as
+ * a flow of steps' (`PublishElsewhereSheet`). Each step's `Sheet` draws in
+ * it rather than opening a modal of its own: iOS can refuse a modal shown
+ * while another is going, which would leave the person without the next
+ * step, as `PageBar` waits for its menu to go for.
+ */
+export function SheetHost({ children }: { children: ReactNode }) {
+  const leave = useRef(() => {});
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={() => leave.current()}>
+      <Pressable style={styles.backdrop} accessible={false} onPress={() => leave.current()} />
+      <HostLeave.Provider value={leave}>{children}</HostLeave.Provider>
+    </Modal>
+  );
+}
+
 /**
  * A sheet from the bottom over the page, with its title and Close, as the
  * page's menu is drawn (`PageBar`). While `held`, as while it restores,
- * neither Close nor the system's back closes it.
+ * neither Close nor the system's back closes it. Inside a `SheetHost`, it
+ * draws in the host's.
  */
 export function Sheet({
   title,
@@ -62,31 +92,47 @@ export function Sheet({
   const leave = () => {
     if (!held) onClose();
   };
+  const host = useContext(HostLeave);
+  // The host's backdrop and back go by the step drawn now, as it is held now.
+  useLayoutEffect(() => {
+    if (host) host.current = leave;
+  });
+  const frame = (
+    <View style={styles.sheet} testID={testID} accessibilityViewIsModal>
+      <View style={styles.header}>
+        {/* A long page name, at a large text size, mustn't push the choices
+            off the sheet: three lines, and all of it read out. */}
+        <Text
+          style={styles.title}
+          accessibilityRole="header"
+          accessibilityLabel={title}
+          numberOfLines={3}
+        >
+          {title}
+        </Text>
+        {close && (
+          <Pressable
+            testID={`${testID}-close`}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: held }}
+            disabled={held}
+            onPress={leave}
+            style={({ pressed }) => [styles.close, (pressed || held) && styles.dimmed]}
+          >
+            <Text style={styles.closeLabel}>{close}</Text>
+          </Pressable>
+        )}
+      </View>
+      <ScrollView contentContainerStyle={styles.body}>{children}</ScrollView>
+      {footer && <View style={styles.footer}>{footer}</View>}
+    </View>
+  );
+  if (host) return frame;
   return (
     <Modal visible transparent animationType="slide" onRequestClose={leave}>
       {/* Close, below, is what a screen reader offers: the backdrop isn't read twice. */}
       <Pressable style={styles.backdrop} accessible={false} onPress={leave} />
-      <View style={styles.sheet} testID={testID} accessibilityViewIsModal>
-        <View style={styles.header}>
-          <Text style={styles.title} accessibilityRole="header">
-            {title}
-          </Text>
-          {close && (
-            <Pressable
-              testID={`${testID}-close`}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: held }}
-              disabled={held}
-              onPress={leave}
-              style={({ pressed }) => [styles.close, (pressed || held) && styles.dimmed]}
-            >
-              <Text style={styles.closeLabel}>{close}</Text>
-            </Pressable>
-          )}
-        </View>
-        <ScrollView contentContainerStyle={styles.body}>{children}</ScrollView>
-        {footer && <View style={styles.footer}>{footer}</View>}
-      </View>
+      {frame}
     </Modal>
   );
 }

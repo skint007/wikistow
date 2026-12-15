@@ -1,11 +1,46 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { CopiesSheet } from './CopiesSheet';
 import { DiscardSheet } from './DiscardSheet';
 import { HistorySheet } from './HistorySheet';
+import { linksKey, PublicLinkSheet } from './PublicLinkSheet';
+import { copiesKey, PublishElsewhereSheet } from './PublishElsewhereSheet';
+import { PublishLinkedSheet } from './PublishLinkedSheet';
 import type { SheetProps } from './sheet-parts';
+import { UnpublishSheet } from './UnpublishSheet';
 
-/** The page's sheets: History on its bar, Discard changes in its menu. */
-export type SheetName = 'history' | 'discard';
+/**
+ * The page's sheets: History on its bar; Discard changes, Publish to
+ * another space…, its copies there, Share public link… and Unpublish… in
+ * its menu; and Publish on a page with a public link, which asks first.
+ */
+export type SheetName =
+  | 'history'
+  | 'discard'
+  | 'publishElsewhere'
+  | 'copies'
+  | 'publicLink'
+  | 'publishLinked'
+  | 'unpublish';
+
+/** Sheets only someone who can publish the page has: they close once that changes. */
+const PUBLISHERS: ReadonlySet<SheetName> = new Set([
+  'publishElsewhere',
+  'copies',
+  'publicLink',
+  'publishLinked',
+  'unpublish',
+]);
+
+const SHEETS: Record<SheetName, (props: SheetProps) => ReactNode> = {
+  history: HistorySheet,
+  discard: DiscardSheet,
+  publishElsewhere: PublishElsewhereSheet,
+  copies: CopiesSheet,
+  publicLink: PublicLinkSheet,
+  publishLinked: PublishLinkedSheet,
+  unpublish: UnpublishSheet,
+};
 
 /** Which sheet is open, if any, bound to the page as it opened (`usePageSheet`). */
 export type PageSheet = {
@@ -46,12 +81,23 @@ export function PageSheets({
     void queries.invalidateQueries({ queryKey: ['page', spaceId] });
     void queries.invalidateQueries({ queryKey: ['tree', spaceId] });
     void queries.invalidateQueries({ queryKey: ['history', spaceId, pageId] });
+    void queries.invalidateQueries({ queryKey: linksKey(spaceId) });
+    void queries.invalidateQueries({ queryKey: copiesKey({ spaceId, pageId }) });
   }, [queries, spaceId, pageId]);
-  if (sheet.shown === null) return null;
-  const given = { ...props, onClose: sheet.close, reload };
-  return sheet.shown === 'history' ? (
-    <HistorySheet key={sheet.scope} {...given} />
-  ) : (
-    <DiscardSheet key={sheet.scope} {...given} />
-  );
+  // Publish rights taken away while one is open, as an owner can while
+  // leaving the person an editor: the page loads again with them gone, and
+  // nothing the sheet loaded for a publisher stays on screen.
+  const { opened } = props;
+  const lost =
+    sheet.shown !== null &&
+    PUBLISHERS.has(sheet.shown) &&
+    !!opened &&
+    (opened.viewer.role === 'reader' || !opened.viewer.canPublish);
+  const { close } = sheet;
+  useEffect(() => {
+    if (lost) close();
+  }, [lost, close]);
+  if (sheet.shown === null || lost) return null;
+  const Shown = SHEETS[sheet.shown];
+  return <Shown key={sheet.scope} {...props} onClose={sheet.close} reload={reload} />;
 }
