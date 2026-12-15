@@ -7,7 +7,7 @@ import {
   type QueryClient,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import type { ClientContext } from '@wikistow/client';
+import type { ClientContext, queueOperations } from '@wikistow/client';
 import {
   isUnpublishedCopy,
   pageView,
@@ -31,6 +31,7 @@ import {
 } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Platform,
   Pressable,
   RefreshControl,
@@ -68,6 +69,8 @@ import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
 import { PageBar } from './PageBar';
 import { PageNotices } from './PageNotices';
+import { useConfirm } from './WaitingChanges';
+import { useQueuedPublish } from './queued-publish';
 import { pageNotes } from '../page-notes';
 import { usePageActions } from './PageActions';
 import { TrashScreen } from './TrashScreen';
@@ -1270,6 +1273,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   });
   // A draft the server took away isn't drawn while the publication opens.
   useSyncExternalStore(onWithdrawn, withdrawnCount);
+  // Drawn again as the connection comes and goes: what needs the server says so.
+  useSyncExternalStore(tools.connection.subscribe, () => live(tools));
+  // Asked in the screen itself, which goes with it, as Unpublish asks.
+  const [asking, askHere, cancelAsking] = useConfirm(words);
+  const queries = useQueryClient();
   // Withdrawn, unless the keeper since kept the page from a tree the server listed after.
   // What the server took away since the page shown was asked for isn't
   // drawn, the cached copy included, until a newer one has opened.
@@ -1280,6 +1288,16 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // As the reader shows it (`shownData`): not a load the phone can no longer show, as offline before it was kept.
   const opened = gone ? undefined : shownData(query);
   const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;
+  // A Publish of this phone's for the page, followed from the queue itself,
+  // apart from the page's load, which may be a read from before it changed.
+  const openedState = stateOf(opened);
+  const publishes = useQueuedPublish(
+    tools.ctx,
+    pageId,
+    openedState !== null && openedState.viewer.role !== 'reader',
+    // Read again with each load of the page, as well as on the queue's events.
+    query.dataUpdatedAt,
+  );
   // Opened here: kept, where the phone keeps only the pages opened on it.
   const shownPage = opened?.kind === 'page';
   useEffect(() => {
@@ -1415,14 +1433,33 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     // Not the name of a draft, or a page, the server took away.
     navigation.setOptions({ title: gone || refusedHere ? '' : shown(shownTitle) });
   }, [navigation, gone, refusedHere, shownTitle]);
+  // A question open when the screen turns to another page (from Search),
+  // or the server takes this one away, goes unanswered.
+  const pageOnScreen = useRef(pageId);
+  pageOnScreen.current = pageId;
+  useEffect(() => cancelAsking(), [pageId, taken?.at, cancelAsking]);
   const actions = usePageActions({
     tools,
     navigation,
     page: { spaceId: pageSpace, pageId },
     opened: stateOf(opened),
+    // Not the name of a draft, or a page, the server took away.
+    title: gone || refusedHere ? '' : shownTitle,
     inBrowser,
+    live: () => live(tools),
+    ask: askHere,
+    onScreen: () => pageOnScreen.current,
   });
 
+  /** Let go of a Publish waiting here, or one that stopped, as the person chose. */
+  const letGo = (entry: queueOperations.QueuedPublish | null) => {
+    if (!entry) return;
+    void (async () => {
+      await tools.ctx.keptContent?.queue.discard(entry);
+    })()
+      .catch(() => Alert.alert(words.pagePublish.generic))
+      .finally(() => void queries.invalidateQueries({ queryKey: ['page', pageSpace] }));
+  };
   // The page as it opened, its version shown or not: the switch, notes and
   // actions stay when the version asked for is a newer app's (`newer`), to go back.
   const notesOf = stateOf(opened);
@@ -1439,13 +1476,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             lastPublished: notesOf.lastPublished,
             agentEdit: notesOf.info.agentEdit,
             waiting: notesOf.waiting,
+            publishWaiting: publishes.waiting !== null,
+            publishFailed: publishes.stopped?.failure ?? null,
             moved: moved
               ? { space: (tree.data?.space && openedName(tree.data.space.metadata)) || null }
               : null,
             name: (text) => isolated(shown(text)),
           })
         : null,
-    [notesOf, tools.ctx, library, words, moved, tree.data],
+    [notesOf, publishes, tools.ctx, library, words, moved, tree.data],
   );
 
   // Drawn afresh after a link loaded itself (`onError`).
@@ -1502,6 +1541,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               notes={notes}
               when={(iso) => whenOf(new Date(iso))}
               onSwitch={(next) => navigation.setParams({ view: next })}
+              cancel={words.pagePublish.cancel}
+              onCancelPublish={publishes.waiting ? () => letGo(publishes.waiting) : null}
             />
           )}
           <Loaded query={query} hidden={gone}>
@@ -1564,7 +1605,19 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         </>
       )}
       {/* Under every state of the page, failed too: Open in browser always works. */}
-      <PageBar actions={actions} words={words} />
+      <PageBar
+        actions={actions}
+        words={words}
+        // The page, its access, the publication shown and who could read it:
+        // a menu choice made on one of these is dropped if it changes.
+        scope={[
+          pageId,
+          taken?.at ?? 0,
+          openedState?.heads.publishedHead ?? '',
+          openedState?.info.permissionVersion ?? '',
+        ].join(':')}
+      />
+      {asking}
     </View>
   );
 }

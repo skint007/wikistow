@@ -1156,6 +1156,20 @@ export class OfflineQueue {
     return read.filter((entry) => entry !== null).sort((a, b) => a.at - b.at);
   }
 
+  /**
+   * Every entry waiting for a page or folder, as `waiting` gives them, for
+   * a decision that writes on what it finds, as whether a Publish goes to
+   * the server or into the queue: one that can't be read for now fails the
+   * lot (`QueueReadFailed`), never counting as none.
+   */
+  async waitingNow(id: PageId | FolderId): Promise<QueueEntry[]> {
+    const read = await Promise.all([
+      this.#entry(id),
+      ...CHANGE_KINDS.map((kind) => this.#keyed({ kind, id })),
+    ]);
+    return read.filter((entry) => entry !== null).sort((a, b) => a.at - b.at);
+  }
+
   // The entry under `key`, or null.
   async #keyed(key: QueueKey): Promise<QueueEntry | null> {
     const entry = await this.#read(this.#entryName(key));

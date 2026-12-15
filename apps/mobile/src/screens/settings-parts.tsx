@@ -3,6 +3,7 @@
 // rows that say how a setting stands and open to change it, in place.
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
+import { noteActivity } from '../activity';
 import { colors, space } from '../theme';
 
 /** A group of settings under its title, as the web's Settings sections. */
@@ -93,6 +94,7 @@ export function LabelledField({
   problem,
   ...input
 }: { label: string; problem?: string | null } & TextInputProps) {
+  const { onChangeText } = input;
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
@@ -103,6 +105,11 @@ export function LabelledField({
         autoCapitalize="none"
         autoCorrect={false}
         {...input}
+        // Typing is someone using the app, for locking when idle.
+        onChangeText={(text) => {
+          noteActivity();
+          onChangeText?.(text);
+        }}
       />
       {problem ? (
         <Text style={styles.problem} accessibilityRole="alert">

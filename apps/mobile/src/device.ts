@@ -74,6 +74,9 @@ export const sessionSecret = secretText('wikistow.session');
  */
 export const keepChoice = secretText('wikistow.keep.every');
 
+/** How the vault locks by itself, when idle and on leaving the app (`vault-keys.ts`). */
+export const autoLockChoice = secretText('wikistow.vault.autoLock');
+
 /**
  * **Show properties**, as chosen on this phone (`show-properties.ts`): `'1'`
  * while a page's properties start open, anything else (none chosen) for
@@ -159,6 +162,11 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
       confirmSession: client.confirmSession,
       CryptoError: client.CryptoError,
     },
+    keys: {
+      changeVaultPassphrase: client.changeVaultPassphrase,
+      confirmNewPassphrase: client.confirmNewPassphrase,
+      minPassphrase: client.MIN_PASSPHRASE,
+    },
   };
 }
 
@@ -227,6 +235,9 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     reader: await readerLibrary(),
     loadPage: client.pageOperations.loadPage,
     agentLabelName: client.agentLabelName,
+    publishPage: client.pageOperations.publishPage,
+    unpublishPage: client.pageOperations.unpublishPage,
+    publicLinks: client.publicLinkOperations.list,
     keptPageInfo: keptOperations.keptPageInfo,
     openRevisionOf: client.pageOperations.openRevisionOf,
     readAttachment: client.pageOperations.readAttachment,

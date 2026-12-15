@@ -27,8 +27,10 @@ import { askToDrop } from './ask-to-drop';
 import { rescueEdits, settleEdits } from '../unsaved';
 import { Button, Centered, Problem, Wordmark } from './parts';
 import { SignedInTabs } from './SignedInTabs';
-import { SignInSettings } from './SignInSettings';
+import { SignInSettings, type SecurityTools } from './SignInSettings';
+import { VaultSettings } from './VaultSettings';
 import { VaultPanel, type VaultTools } from './VaultPanel';
+import { OpenKeyChanges } from '../vault-keys';
 
 /**
  * Who the session is: the server's answer, or with none, the account the
@@ -125,6 +127,9 @@ export function AccountScreen({
     [session, keepSwapped],
   );
   const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
+  // The open vault's key changes: Sign out never cuts one short (`OpenKeyChanges`).
+  const [openChanges] = useState(() => new OpenKeyChanges());
+  const keyChanging = useSyncExternalStore(openChanges.subscribe, openChanges.busy);
   // The sign-in settings' changes, one at a time, for as long as this screen is.
   const turns = useMemo(() => securityTurns(), []);
 
@@ -225,6 +230,20 @@ export function AccountScreen({
   askAgain.current = () => void ask(true);
 
   const recheck = useCallback(() => void ask(true), [ask]);
+  // What the sign-in and vault settings ask the server with.
+  const security = useMemo<SecurityTools>(
+    () => ({
+      words,
+      session,
+      send,
+      swaps,
+      turns,
+      openInBrowser: vault.openInBrowser,
+      online,
+      recheck,
+    }),
+    [words, session, send, swaps, turns, vault.openInBrowser, online, recheck],
+  );
 
   useEffect(() => {
     void ask(false);
@@ -271,9 +290,13 @@ export function AccountScreen({
     <Button
       testID="sign-out"
       quiet
-      busy={leaving}
+      // A passphrase being changed goes first, and says what came of it.
+      busy={leaving || keyChanging}
       label={leaving ? words.account.signingOut : words.account.signOut}
-      onPress={() =>
+      onPress={() => {
+        // Held from the press, so no change starts while the person is asked.
+        const release = openChanges.holdForLeaving();
+        if (!release) return;
         void settleEdits(
           () => askToDrop(words, words.edit.leaveUnsaved),
           // Changes waiting on this phone go with what's kept: asked first,
@@ -284,17 +307,21 @@ export function AccountScreen({
               waiting === 0 || askToDrop(words, words.account.notSentWarning, words.account.signOut)
             );
           },
-        ).then((go) => {
-          if (go) signOut();
-        })
-      }
+        ).then(
+          (go) => (go ? signOut() : release()),
+          () => release(),
+        );
+      }}
     />
   );
   /** The screen before the vault is open, with `vaultCard` in it once there is an account. */
   const lockedScreen = (vaultCard: ReactNode) => (
     <KeyboardAvoidingView
       style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      // Android 15 draws edge to edge, and the window no longer shrinks for
+      // the keyboard: without its height here, the recovery forms' buttons
+      // sit under it, out of reach of the scroll.
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <Centered>
         <Wordmark />
@@ -356,6 +383,8 @@ export function AccountScreen({
       connection={connection}
       // What's kept is this account's: `keptFor` made it so, or `keptMe` read it as theirs.
       kept={kept.forSession}
+      security={security}
+      openChanges={openChanges}
       frame={{
         locked: lockedScreen,
         open: (open, vaultCard) =>
@@ -376,6 +405,12 @@ export function AccountScreen({
                 <>
                   {accountCard}
                   {vaultCard}
+                  <VaultSettings
+                    words={words}
+                    keys={open.keys}
+                    online={online}
+                    server={session.server}
+                  />
                   <SignInSettings
                     tools={{
                       words,

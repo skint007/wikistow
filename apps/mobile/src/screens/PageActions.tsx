@@ -1,7 +1,21 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQueryClient } from '@tanstack/react-query';
 import type { PageId, SpaceId } from '@wikistow/contracts';
+import { useSyncExternalStore } from 'react';
+import { Alert } from 'react-native';
 import { ORDER, type PageAction } from '../page-actions';
+import { doneOn, onRunning, runningChanges, runningOn, startOn } from '../page-running';
+import { isolated, shown as shownName } from '../pages';
+import {
+  NeedsConnection,
+  PublishFirst,
+  publishDraft,
+  publishMessage,
+  unpublishMessage,
+} from '../publishing';
+import { filled } from '../words';
 import type { PageState, PagesParams, PagesTools } from './PagesTab';
+import type { Ask } from './WaitingChanges';
 
 /**
  * The page as its actions see it: the screen's tools, where it is, and
@@ -13,8 +27,16 @@ export type PageShown = {
   page: { spaceId: SpaceId; pageId: PageId };
   /** The page as it opened, its version shown or not; null while it opens, or when nothing of it shows. */
   opened: PageState | null;
+  /** The page's title as the screen shows it: the version's, or the tree's while it opens. */
+  title: string;
   /** Open the page in the web app. */
   inBrowser: () => void;
+  /** Online, and the session confirmed (`live`): what reads and writes the server go by. */
+  live: () => boolean;
+  /** Ask in the screen itself (`useConfirm`), which goes with it. */
+  ask: Ask;
+  /** The page the screen shows now: the Page route is reused for another from Search. */
+  onScreen: () => PageId;
 };
 
 /**
@@ -25,7 +47,163 @@ export type PageShown = {
  * offered, as the web leaves its button out.
  */
 export function usePageActions(shown: PageShown): (PageAction | null)[] {
-  return [useEdit(shown), useInBrowser(shown)];
+  return [useEdit(shown), usePublish(shown), useUnpublish(shown), useInBrowser(shown)];
+}
+
+/**
+ * One action at a time on the page's version, across its screens
+ * (`page-running.ts`): this one shown working while it runs, the others
+ * dimmed. What it changed loads again once it is done, failed or not, and a
+ * failure is said, in `message`'s words.
+ */
+function useRunning(
+  { tools, page }: PageShown,
+  action: string,
+  message: (error: unknown) => string,
+) {
+  const queries = useQueryClient();
+  const { ctx } = tools;
+  useSyncExternalStore(onRunning, runningChanges);
+  const now = runningOn(ctx, page.pageId);
+  const run = (label: string, work: () => Promise<void>) => {
+    if (!startOn(ctx, page.pageId, action)) return;
+    void work()
+      .catch((error: unknown) => Alert.alert(label, message(error)))
+      .finally(() => {
+        doneOn(ctx, page.pageId);
+        void queries.invalidateQueries({ queryKey: ['page', page.spaceId] });
+        void queries.invalidateQueries({ queryKey: ['tree', page.spaceId] });
+      });
+  };
+  return {
+    busy: now === action,
+    disabled: now !== null && now !== action,
+    run,
+    words: tools.words,
+  };
+}
+
+/**
+ * Publish, on the bar beside Edit, where the web's toolbar has it: in the
+ * draft, for someone who can publish the page (`pageView`'s `publish`).
+ * Offline, or after a change of the page waiting on this phone, it waits
+ * here and goes once that is sent (#331); online it publishes at once,
+ * and the page turns to the publication, as the web's does.
+ */
+function usePublish(shown: PageShown): PageAction | null {
+  const { tools, navigation, page, opened, live, title, onScreen } = shown;
+  const { busy, disabled, run, words } = useRunning(shown, 'publish', (error) =>
+    publishMessage(tools.words, error),
+  );
+  const draftHead = opened?.info.heads.draftHead ?? null;
+  if (
+    !opened ||
+    opened.audience !== 'draft' ||
+    opened.viewer.role === 'reader' ||
+    !opened.viewer.canPublish ||
+    draftHead === null
+  )
+    return null;
+  const { ctx, library } = tools;
+  const label = words.pagePublish.publish;
+  return {
+    id: 'publish',
+    label,
+    icon: 'checkmark',
+    place: 'bar',
+    order: ORDER.publish,
+    primary: true,
+    busy,
+    disabled,
+    run: () =>
+      run(label, async () => {
+        // Left meanwhile, as to Edit and back: the page stays as the person turned it.
+        let left = false;
+        const stopListening = navigation.addListener('blur', () => {
+          left = true;
+        });
+        let done;
+        try {
+          done = await publishDraft({
+            live,
+            // Read strictly: one that can't be read for now stops it, never
+            // letting the server's older draft go out over a change waiting.
+            waiting: async () =>
+              ((await ctx.keptContent?.queue.waitingNow(page.pageId)) ?? []).length > 0,
+            linked: async () =>
+              (await library.publicLinks(ctx, page.spaceId)).some(
+                (link) => link.pageId === page.pageId,
+              ),
+            publish: async () => {
+              await library.publishPage(ctx, page);
+            },
+            queue: () => library.pageWriter(ctx, live).publish({ page, title, draftHead }),
+          });
+        } finally {
+          stopListening();
+        }
+        // Turned to the publication only if the screen still shows this page.
+        if (done === 'published' && !left && onScreen() === page.pageId && navigation.isFocused())
+          navigation.setParams({ view: 'published' });
+      }),
+  };
+}
+
+/**
+ * Unpublish…, in the menu, for someone who can publish the page, once it
+ * is published: asked first, with what the web's dialog says, then the
+ * publication shown is unpublished, refused if someone published or
+ * unpublished since, or who can read it changed (section 11). It needs
+ * the server.
+ */
+function useUnpublish(shown: PageShown): PageAction | null {
+  const { tools, page, opened, live, title, ask } = shown;
+  const { busy, disabled, run, words } = useRunning(shown, 'unpublish', (error) =>
+    unpublishMessage(tools.words, error),
+  );
+  const publishedHead = opened?.heads.publishedHead ?? null;
+  if (!opened || opened.viewer.role === 'reader' || !opened.viewer.canPublish || !publishedHead)
+    return null;
+  const said = words.pagePublish;
+  const { ctx, library } = tools;
+  // A copy of another page has no draft here (section 13).
+  const copy = opened.info.heads.draftHead === null;
+  // What was seen as the page opened: anything newer is refused.
+  const seen = { publishedHead, permissionVersion: opened.info.permissionVersion };
+  return {
+    id: 'unpublish',
+    label: said.unpublish,
+    icon: 'eye-off-outline',
+    place: 'menu',
+    order: ORDER.unpublish,
+    busy,
+    disabled,
+    // A Publish of this phone's still to go would publish the page again
+    // after it: once confirmed, the queue, read strictly, says so (below).
+    waits: live() ? null : said.needsConnection,
+    run: () =>
+      run(said.unpublish, async () => {
+        // Asked first, before anything is awaited: the question covers the
+        // screen, so it is about the page in front of the person.
+        const go = await ask(
+          filled(said.unpublishTitle, { name: isolated(shownName(title || words.pages.untitled)) }),
+          [
+            said.unpublishDescription,
+            said.unpublishNoRecall,
+            copy ? said.unpublishKeepCopy : said.unpublishKeepPage,
+          ].join('\n\n'),
+          said.unpublishButton,
+        );
+        if (!go) return;
+        // The connection may have gone while the person decided, or a
+        // Publish gone into the queue meanwhile.
+        if (!live()) throw new NeedsConnection();
+        const queued = (await ctx.keptContent?.queue.waitingNow(page.pageId)) ?? [];
+        if (queued.some((entry) => entry.kind === 'publish' && entry.failure === null))
+          throw new PublishFirst();
+        await library.unpublishPage(ctx, page, seen as Parameters<typeof library.unpublishPage>[2]);
+      }),
+  };
 }
 
 /** Edit: the draft in the web's editors (`EditScreen`), for someone who can edit it. */

@@ -73,9 +73,11 @@ export function wordsFor(language: string): Words {
     trash: { ...en.trash, ...catalog.trash },
     pageView: { ...en.pageView, ...catalog.pageView },
     manage: { ...en.manage, ...catalog.manage },
+    pagePublish: { ...en.pagePublish, ...catalog.pagePublish },
     security: { ...en.security, ...catalog.security },
     authErrors: { ...en.authErrors, ...catalog.authErrors },
     merge: { ...en.merge, ...catalog.merge },
+    vaultKeys: { ...en.vaultKeys, ...catalog.vaultKeys },
   };
 }
 

@@ -26,6 +26,10 @@ export type PageAction = {
    * waiting on this phone): shown dimmed, and a press says why.
    */
   waits?: string | null;
+  /** Running now: shown working, and not pressed again until it is done. */
+  busy?: boolean;
+  /** Not to be pressed now, as while another action runs on the page: shown dimmed. */
+  disabled?: boolean;
   /** The bar's main action, drawn filled, as the web's Publish is. */
   primary?: boolean;
   /** Drawn in the problem colour in the menu, as the web's Delete is. */
