@@ -1,7 +1,7 @@
 import { systemRoutes } from '@wikistow/contracts';
 import type { Restore } from '@wikistow/client/restore';
 import { useEffect, useRef, useState } from 'react';
-import { Modal, StyleSheet, Text, View } from 'react-native';
+import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { restoreText, restoreToTell, type SeenRestore } from '../restore-notice';
 import { colors, space } from '../theme';
 import { Button } from './parts';
@@ -66,14 +66,17 @@ export function RestoreNotice({
           <Text style={styles.title} accessibilityRole="header">
             {words.pageView.restoreTitle}
           </Text>
-          <Text style={styles.body}>
-            {unseen &&
-              restoreText(
-                unseen.restore,
-                { taken: words.pageView.restoreTaken, older: words.pageView.restoreOlder },
-                dayTime,
-              )}
-          </Text>
+          {/* However large the text: OK stays in reach. */}
+          <ScrollView style={styles.text}>
+            <Text style={styles.body}>
+              {unseen &&
+                restoreText(
+                  unseen.restore,
+                  { taken: words.pageView.restoreTaken, older: words.pageView.restoreOlder },
+                  dayTime,
+                )}
+            </Text>
+          </ScrollView>
           <Button testID="restore-ok" label={words.pageView.restoreOk} onPress={ok} />
         </View>
       </View>
@@ -88,7 +91,14 @@ const styles = StyleSheet.create({
     padding: space.edge,
     backgroundColor: 'rgba(0,0,0,0.3)',
   },
-  card: { backgroundColor: colors.card, borderRadius: 16, padding: space.large, gap: space.medium },
+  card: {
+    maxHeight: '90%',
+    backgroundColor: colors.card,
+    borderRadius: 16,
+    padding: space.large,
+    gap: space.medium,
+  },
+  text: { flexGrow: 0 },
   title: { fontSize: 20, fontWeight: '700', color: colors.foreground },
   body: { fontSize: 16, lineHeight: 22, color: colors.foreground },
 });

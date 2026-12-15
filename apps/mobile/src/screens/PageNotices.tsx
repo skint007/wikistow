@@ -31,7 +31,7 @@ export function PageNotices({
                 <Pressable
                   key={pill.kind}
                   testID="page-pill-not-published"
-                  accessibilityRole="text"
+                  accessibilityRole="button"
                   accessibilityLabel={pill.label}
                   accessibilityHint={pill.hint}
                   onPress={() => Alert.alert(pill.label, pill.hint)}

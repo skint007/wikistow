@@ -299,7 +299,14 @@ export function SearchTab({
     }
     navigation.navigate('Pages', {
       screen: 'Page',
-      params: { spaceId: hit.spaceId, pageId: hit.pageId, title: hit.title.text, emoji: null },
+      params: {
+        spaceId: hit.spaceId,
+        pageId: hit.pageId,
+        title: hit.title.text,
+        emoji: null,
+        // Found in a draft readers don't see: opened on it, as the web's search does.
+        ...(hit.draft && { view: 'draft' as const }),
+      },
       initial: false,
     });
   };

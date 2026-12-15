@@ -693,7 +693,8 @@ async function pageInfo(
       online,
       async () => {
         try {
-          const answer = await library.loadPage(ctx, pageId);
+          // With whether a discard left the draft as the publication, as the web asks (#945).
+          const answer = await library.loadPage(ctx, pageId, { restored: true });
           served = true;
           return answer;
         } catch (error) {
@@ -865,9 +866,13 @@ async function openPage(
   // for its editors; else the publication. A page held to what the server
   // last gave this person to read opens as a reader's.
   const viewer = { role: reading ? ('reader' as const) : info.role, canPublish: info.canPublish };
+  // A change of this person's waiting here is the draft's change, as the
+  // web's info for a page with one says, whatever the heads kept say.
   const shownHeads = reading
     ? { ...heads, draftHead: null, publishedHead: reading.publishedHead, draftChanges: false }
-    : heads;
+    : waiting
+      ? { ...heads, draftChanges: true, draftRestored: false }
+      : heads;
   const lastPublished =
     online && isUnpublishedCopy(viewer, shownHeads)
       ? ((await library.loadHistory(ctx, ref))[0]?.revisionId ?? null)
@@ -990,7 +995,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     data.kind !== 'moved' &&
     taken !== undefined &&
     taken.at > data.asked &&
-    (taken.refused || (data.kind === 'page' && data.audience === 'draft'));
+    // A refusal hides the page; a move to reader its draft, and an editor's
+    // view of the publication too, with the switch, notes and actions
+    // only an editor has, until what the server allows a reader opens.
+    (taken.refused ||
+      (data.kind === 'page' && (data.audience === 'draft' || data.viewer.role !== 'reader')));
   const refusedHere = taken?.refused === true && query.data?.kind !== 'page';
   // As the reader shows it (`shownData`): not a load the phone can no longer show, as offline before it was kept.
   const opened = gone ? undefined : shownData(query);
@@ -1110,26 +1119,35 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     inBrowser,
   });
 
+  // The page as last shown here: when the other version fails to open, as
+  // one saved by a newer app, its switch stays, to go back. Never one the
+  // server took away since (`gone`).
+  const [lastShown, setLastShown] = useState<OpenedPage | null>(null);
+  if (opened?.kind === 'page' && lastShown !== opened) setLastShown(opened);
+  const failedSwitch =
+    !gone && !refusedHere && (opened?.kind === 'newer' || (query.isError && opened === undefined));
+  const notesOf = opened?.kind === 'page' ? opened : failedSwitch ? lastShown : null;
   const notes = useMemo(
     () =>
-      opened?.kind === 'page'
+      notesOf
         ? pageNotes({
             ctx: tools.ctx,
             agentLabelName: library.agentLabelName,
             words,
-            viewer: opened.viewer,
-            heads: opened.heads,
-            view: opened.audience,
-            lastPublished: opened.lastPublished,
-            agentEdit: opened.info.agentEdit,
-            waiting: opened.waiting,
+            viewer: notesOf.viewer,
+            heads: notesOf.heads,
+            // What was asked for, which failed to open, as the current pill.
+            view: notesOf === opened ? notesOf.audience : (view ?? notesOf.audience),
+            lastPublished: notesOf.lastPublished,
+            agentEdit: notesOf.info.agentEdit,
+            waiting: notesOf.waiting,
             moved: moved
               ? { space: (tree.data?.space && openedName(tree.data.space.metadata)) || null }
               : null,
             name: (text) => isolated(shown(text)),
           })
         : null,
-    [opened, tools.ctx, library, words, moved, tree.data],
+    [notesOf, opened, view, tools.ctx, library, words, moved, tree.data],
   );
 
   // Drawn afresh after a link loaded itself (`onError`).
@@ -1166,65 +1184,67 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       {reopening ? (
         <Loading />
       ) : (
-        <Loaded query={query} hidden={gone}>
-          {(page) => (
-            <View style={styles.grow}>
-              <OfflineNote />
-              {notes && (
-                <PageNotices
-                  notes={notes}
-                  when={(iso) => whenOf(new Date(iso))}
-                  onSwitch={(next) => navigation.setParams({ view: next })}
-                />
-              )}
-              {page.kind === 'page' && page.onDevice && (
-                <Text testID="page-on-device" style={styles.onDevice}>
-                  {words.edit.notSentYet}
-                </Text>
-              )}
-              {page.kind === 'page' && document !== null ? (
-                <WebView
-                  key={drawn}
-                  testID="page-body"
-                  style={styles.reader}
-                  source={{ html: document.html }}
-                  // Every address goes through `follow`: the WebView opens one
-                  // outside this list itself, before asking.
-                  originWhitelist={['*']}
-                  javaScriptEnabled={false}
-                  onShouldStartLoadWithRequest={follow}
-                  // Android lets a link load itself when the app is slow to say
-                  // where it goes (250 ms): it fails, for want of a scheme the
-                  // WebView knows, and the page is drawn again, `follow` still
-                  // opening what it named.
-                  onError={({ nativeEvent }) => {
-                    if (ownLink(nativeEvent.url)) setDrawn((count) => count + 1);
-                  }}
-                  setSupportMultipleWindows={false}
-                  // iOS's own: Android's renderer refuses props it doesn't have.
-                  {...(Platform.OS === 'ios' && {
-                    allowsLinkPreview: false,
-                    dataDetectorTypes: 'none' as const,
-                  })}
-                />
-              ) : (
-                <ScrollView contentContainerStyle={styles.page}>
-                  <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
-                    {shownEmoji ? `${shownEmoji} ${shownTitle}` : shownTitle}
-                  </Text>
-                  <Text style={styles.hint}>
-                    {page.kind === 'newer' ? words.pages.newerFormat : words.pages.notPublished}
-                  </Text>
-                  <Button
-                    testID="page-open-browser"
-                    label={words.unlock.openBrowser}
-                    onPress={inBrowser}
-                  />
-                </ScrollView>
-              )}
-            </View>
+        <>
+          {notes && (
+            <PageNotices
+              notes={notes}
+              when={(iso) => whenOf(new Date(iso))}
+              onSwitch={(next) => navigation.setParams({ view: next })}
+            />
           )}
-        </Loaded>
+          <Loaded query={query} hidden={gone}>
+            {(page) => (
+              <View style={styles.grow}>
+                <OfflineNote />
+                {page.kind === 'page' && page.onDevice && (
+                  <Text testID="page-on-device" style={styles.onDevice}>
+                    {words.edit.notSentYet}
+                  </Text>
+                )}
+                {page.kind === 'page' && document !== null ? (
+                  <WebView
+                    key={drawn}
+                    testID="page-body"
+                    style={styles.reader}
+                    source={{ html: document.html }}
+                    // Every address goes through `follow`: the WebView opens one
+                    // outside this list itself, before asking.
+                    originWhitelist={['*']}
+                    javaScriptEnabled={false}
+                    onShouldStartLoadWithRequest={follow}
+                    // Android lets a link load itself when the app is slow to say
+                    // where it goes (250 ms): it fails, for want of a scheme the
+                    // WebView knows, and the page is drawn again, `follow` still
+                    // opening what it named.
+                    onError={({ nativeEvent }) => {
+                      if (ownLink(nativeEvent.url)) setDrawn((count) => count + 1);
+                    }}
+                    setSupportMultipleWindows={false}
+                    // iOS's own: Android's renderer refuses props it doesn't have.
+                    {...(Platform.OS === 'ios' && {
+                      allowsLinkPreview: false,
+                      dataDetectorTypes: 'none' as const,
+                    })}
+                  />
+                ) : (
+                  <ScrollView contentContainerStyle={styles.page}>
+                    <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
+                      {shownEmoji ? `${shownEmoji} ${shownTitle}` : shownTitle}
+                    </Text>
+                    <Text style={styles.hint}>
+                      {page.kind === 'newer' ? words.pages.newerFormat : words.pages.notPublished}
+                    </Text>
+                    <Button
+                      testID="page-open-browser"
+                      label={words.unlock.openBrowser}
+                      onPress={inBrowser}
+                    />
+                  </ScrollView>
+                )}
+              </View>
+            )}
+          </Loaded>
+        </>
       )}
       {/* Under every state of the page, failed too: Open in browser always works. */}
       <PageBar actions={actions} words={words} />
