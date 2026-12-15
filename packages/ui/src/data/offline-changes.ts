@@ -3,6 +3,7 @@ import {
   FolderId,
   PageId,
   RevisionId,
+  sendLaterDeadline,
   serverWrites,
   SpaceId,
   type ClientContext,
@@ -205,7 +206,7 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
     // Past the server's limit, nothing is sent from here before then (#1111).
     // The queue keeps the deadline for every tab and window, answering each
     // send before it with how long is left, so a tab told so sends then (#1134).
-    let notBefore = 0;
+    const deadline = sendLaterDeadline();
     // Ended: a send that ends after schedules nothing more.
     let ended = false;
     const send = async () => {
@@ -217,6 +218,8 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
       try {
         do {
           again = false;
+          // The queue answers a send before its deadline itself (#1134).
+          deadline.clear();
           // `'offline'` waits for the connection, which this effect follows.
           const sent = await queue
             .send(ctx, { read: readWikilinks, held: livePageHeld })
@@ -227,7 +230,7 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
           // Past the server's limit: what is left goes once it has passed,
           // whatever was saved meanwhile.
           if (typeof sent === 'object' && sent !== null) {
-            notBefore = Date.now() + sent.later;
+            deadline.set(sent.later);
             later(sent.later);
             break;
           }
@@ -238,13 +241,10 @@ export function useOfflineChanges(ctx: ClientContext | null, confirmed: boolean)
     };
     const later = (wait = SEND_AFTER_MS) => {
       clearTimeout(timer);
-      timer = setTimeout(
-        () => {
-          timer = undefined;
-          void send();
-        },
-        Math.max(wait, notBefore - Date.now()),
-      );
+      timer = setTimeout(() => {
+        timer = undefined;
+        void send();
+      }, deadline.wait(wait));
     };
     void send();
     const stop = queue.subscribe((event) => {

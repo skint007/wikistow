@@ -95,6 +95,7 @@ export {
   type QueuedPage,
   type SendOutcome,
 } from './operations/queue.ts';
+export { sendLaterDeadline } from './send-later.ts';
 export * as exportOperations from './operations/export.ts';
 export * as importOperations from './operations/import.ts';
 export { lookupPeople, spaceKeys, type SpaceKeys } from './operations/keys.ts';

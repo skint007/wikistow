@@ -21,6 +21,8 @@ import { Alert, AppState, ScrollView, StyleSheet } from 'react-native';
 import { changeResolved } from '../access';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { colors, space } from '../theme';
+// Not the client library's root, which loads only once libsodium is ready (`src/sodium.ts`).
+import { sendLaterDeadline } from '@wikistow/client/send-later';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import { checkOpenPage, PagesTab, type PagesParams, type PagesTools } from './PagesTab';
 import { SearchTab } from './SearchTab';
@@ -200,8 +202,9 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
     let running = false;
     let again = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Past the server's limit, nothing is sent before then (#1111).
-    let notBefore = 0;
+    // Past the server's limit, nothing is sent before then (#1111), nor
+    // later than it asked, whatever the clock does meanwhile (#1163).
+    const deadline = sendLaterDeadline();
     // Ended: a send that ends after schedules nothing more.
     let ended = false;
     const send = async () => {
@@ -213,6 +216,8 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
       try {
         do {
           again = false;
+          // The queue answers a send before its deadline itself (#1134).
+          deadline.clear();
           // `'offline'` waits for the connection, which this effect follows.
           const sent = await queue.send(ctx).catch(() => null);
           if (ended) return;
@@ -220,7 +225,7 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
           // Past the server's limit: what is left goes once it has passed,
           // whatever was saved meanwhile.
           if (typeof sent === 'object' && sent !== null) {
-            notBefore = Date.now() + sent.later;
+            deadline.set(sent.later);
             later(sent.later);
             break;
           }
@@ -231,7 +236,7 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
     };
     const later = (wait = SEND_AFTER_MS) => {
       clearTimeout(timer);
-      timer = setTimeout(() => void send(), Math.max(wait, notBefore - Date.now()));
+      timer = setTimeout(() => void send(), deadline.wait(wait));
     };
     void send();
     const stop = queue.subscribe((event) => {
