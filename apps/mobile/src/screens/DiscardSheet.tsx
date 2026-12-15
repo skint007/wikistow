@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState, useSyncExternalStore } from 'react';
-import { Text } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { doneOn, onRunning, runningChanges, runningOn, startOn } from '../page-running';
 import { isolated, shown as shownName } from '../pages';
 import { byOthers, discardChanges, discardMessage } from '../restoring';
@@ -99,6 +99,12 @@ export function DiscardSheet({ tools, page, opened, live, onClose, reload }: She
       testID="discard-sheet"
       footer={
         <>
+          {/* Above the choices, so a failure shows however long the sheet's text. */}
+          {error && (
+            <View style={styles.outcome}>
+              <Problem>{error}</Problem>
+            </View>
+          )}
           <Button
             testID="discard-cancel"
             label={said.cancel}
@@ -134,7 +140,8 @@ export function DiscardSheet({ tools, page, opened, live, onClose, reload }: She
           {said.noWayBack}
         </Text>
       )}
-      {error && <Problem>{error}</Problem>}
     </Sheet>
   );
 }
+
+const styles = StyleSheet.create({ outcome: { width: '100%' } });

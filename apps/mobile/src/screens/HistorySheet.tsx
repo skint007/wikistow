@@ -14,8 +14,8 @@ import { Sheet, sheetStyles, SmallButton, useMounted, type SheetProps } from './
 /**
  * History, as the web's sheet (`history-sheet.tsx`, ADR 0008): the page's
  * published versions, newest first, the newest `LISTED` until more are
- * asked for, each to view; an editor can restore one as the draft, which
- * then shows. A version made by changes while reading says what changed,
+ * asked for; an editor can restore one as the draft, which then shows.
+ * Viewing one on the page is still the browser's (#1336). A version made by changes while reading says what changed,
  * and a run of them by one publisher folds into its newest.
  */
 export function HistorySheet({
@@ -57,8 +57,6 @@ export function HistorySheet({
   const lines = historyLines({
     shown,
     changeOf,
-    // The page's address shows the latest: no older version is viewed here (#1258).
-    showing: null,
     readersFrom: opened?.info.readerHistoryFrom ?? null,
     unfolded,
   });

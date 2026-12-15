@@ -87,8 +87,6 @@ export type HistoryLine =
       index: number;
       /** What it changed while reading, or null for an ordinary publish. */
       change: ChangeSummary | null;
-      /** It is the one the page shows (`showing`). */
-      current: boolean;
       /** The newest of a run, with the earlier ones it folds (0 for none), and whether they show. */
       fold: { earlier: number; open: boolean } | null;
     }
@@ -97,26 +95,21 @@ export type HistoryLine =
 /**
  * The lines History draws for `shown`, the versions listed. A run of
  * versions made by changes while reading, by one publisher, folds into its
- * newest, unless `unfolded` names it or the version viewed is in it; the
- * version readers' history starts at is in none, so its line stays in
- * place. `showing` is the version the page shows, or null for the latest.
+ * newest, unless `unfolded` names it; the version readers' history starts
+ * at is in none, so its line stays in place.
  */
 export function historyLines({
   shown,
   changeOf,
-  showing,
   readersFrom,
   unfolded,
 }: {
   shown: readonly Version[];
   changeOf: (version: Version) => ChangeSummary | null;
-  showing: RevisionId | null;
   /** Where readers' history starts (`readerHistoryFrom`), which editors are told; null for readers. */
   readersFrom: number | null;
   unfolded: ReadonlySet<RevisionId>;
 }): HistoryLine[] {
-  const isCurrent = (version: Version) =>
-    showing === version.revisionId || (showing === null && version === shown[0]);
   // Readers lost the versions below this one when the page was unpublished.
   const readersStart = (version: Version) =>
     readersFrom !== null && readersFrom > 1 && version.publishedSeq === readersFrom;
@@ -139,9 +132,7 @@ export function historyLines({
   for (const run of runs) {
     const [newest] = run;
     if (!newest) continue;
-    // The version viewed is never folded away.
-    const whole = run.slice(1).some(isCurrent);
-    const open = whole || unfolded.has(newest.revisionId);
+    const open = unfolded.has(newest.revisionId);
     const earlier = run.length - 1;
     for (const version of open ? run : [newest]) {
       lines.push({
@@ -149,8 +140,7 @@ export function historyLines({
         version,
         index: shown.indexOf(version),
         change: changeOf(version),
-        current: isCurrent(version),
-        fold: version === newest && earlier > 0 && !whole ? { earlier, open } : null,
+        fold: version === newest && earlier > 0 ? { earlier, open } : null,
       });
       if (readersStart(version)) lines.push({ kind: 'readersStart', after: version.revisionId });
     }

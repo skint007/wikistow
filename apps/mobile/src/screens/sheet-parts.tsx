@@ -96,7 +96,6 @@ export function SmallButton({
   label,
   onPress,
   disabled = false,
-  current = false,
   link = false,
   testID,
   accessibilityLabel,
@@ -105,8 +104,6 @@ export function SmallButton({
   label: string;
   onPress: () => void;
   disabled?: boolean;
-  /** Showing what it would open, as History's Showing. */
-  current?: boolean;
   /** Drawn as a link, as History's Show earlier. */
   link?: boolean;
   testID?: string;
@@ -123,8 +120,7 @@ export function SmallButton({
       onPress={onPress}
       style={({ pressed }) => [
         link ? styles.link : styles.small,
-        current && styles.current,
-        (pressed || (disabled && !current)) && styles.dimmed,
+        (pressed || disabled) && styles.dimmed,
       ]}
     >
       <Text style={[styles.smallLabel, link && styles.linkLabel]}>{label}</Text>
@@ -185,7 +181,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     backgroundColor: colors.card,
   },
-  current: { backgroundColor: colors.background },
   link: { minHeight: 40, justifyContent: 'center' },
   smallLabel: { fontSize: 15, fontWeight: '600', color: colors.foreground },
   linkLabel: { color: colors.primary },

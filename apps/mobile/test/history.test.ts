@@ -96,42 +96,28 @@ describe('the lines History draws', () => {
     const lines = historyLines({
       shown,
       changeOf,
-      showing: null,
       readersFrom: null,
       unfolded: new Set(),
     });
     expect(seqs(lines)).toEqual([5, 2, 1]);
-    expect(lines[0]).toMatchObject({ current: true, fold: { earlier: 2, open: false } });
+    expect(lines[0]).toMatchObject({ fold: { earlier: 2, open: false } });
   });
 
-  it('shows a run whole once asked, or while one of its earlier versions shows', () => {
+  it('shows a run whole once asked', () => {
     const asked = historyLines({
       shown,
       changeOf,
-      showing: null,
       readersFrom: null,
       unfolded: new Set(['v5' as never]),
     });
     expect(seqs(asked)).toEqual([5, 4, 3, 2, 1]);
     expect(asked[0]).toMatchObject({ fold: { earlier: 2, open: true } });
-    const viewing = historyLines({
-      shown,
-      changeOf,
-      showing: 'v4' as never,
-      readersFrom: null,
-      unfolded: new Set(),
-    });
-    expect(seqs(viewing)).toEqual([5, 4, 3, 2, 1]);
-    // Never folded away, so no Hide.
-    expect(viewing[0]).toMatchObject({ current: false, fold: null });
-    expect(viewing[1]).toMatchObject({ current: true });
   });
 
   it('marks where readers’ history starts, out of any run', () => {
     const lines = historyLines({
       shown,
       changeOf,
-      showing: null,
       readersFrom: 4,
       unfolded: new Set(),
     });
