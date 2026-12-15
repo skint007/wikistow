@@ -782,7 +782,10 @@ export function pageDocument(
       if (!file) return element('span', { className: ['file'] }, children);
       return element('a', { href: `${FILE_SCHEME}${file.id}`, className: ['file'] }, [
         ...children,
-        ...(said !== file.name ? [text(` (${file.name})`)] : []),
+        // Not the page's own text: a comment's passage doesn't take it, as the web's has none.
+        ...(said !== file.name
+          ? [element('span', { dataQuoteSkip: '' }, [text(` (${file.name})`)])]
+          : []),
       ]);
     }
     if (href.startsWith('#')) return { ...node, children };
@@ -810,7 +813,20 @@ export function pageDocument(
   };
 
   const walk = (nodes: readonly ElementContent[], inLink: boolean): ElementContent[] =>
-    nodes.flatMap((node): ElementContent | ElementContent[] => {
+    nodes.flatMap((node, at): ElementContent | ElementContent[] => {
+      // The line break the reader writes after a hard break (`<br>`), which
+      // the web's reader holds as a text of its own and so reads as nothing:
+      // drawn here into the next line's text, it would read as a space.
+      const before = nodes[at - 1];
+      if (
+        node.type === 'text' &&
+        node.value.startsWith('\n') &&
+        before?.type === 'element' &&
+        before.tagName === 'br'
+      ) {
+        const rest = node.value.slice(1);
+        return rest === '' ? [] : { ...node, value: rest };
+      }
       if (node.type !== 'element') return node;
       if (node.tagName === 'a') return link(node, inLink);
       if (node.tagName === 'img') return image(node);
@@ -1170,7 +1186,7 @@ export function pageDocument(
     partHtml,
     codes,
     headings,
-    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; frame-src 'none'"><style>${STYLE}</style></head><body>${heading}${properties}<article data-quote-root>${html}</article><div id="${linkedFrom.id}" class="part"></div>${files}</body></html>`,
+    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${read.mark}"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; frame-src 'none'"><style>${STYLE}</style></head><body>${heading}${properties}<article data-quote-root>${html}</article><div id="${linkedFrom.id}" class="part"></div>${files}</body></html>`,
     outside,
   };
 }

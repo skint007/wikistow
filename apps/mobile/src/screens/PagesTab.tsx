@@ -1610,6 +1610,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const comments = useReaderComments({
     tools,
     page: gone || refusedHere ? null : commentsPage,
+    read: opened?.kind === 'page' ? opened.read.mark : null,
     live: () => live(tools),
     owner: opened?.kind === 'page' && opened.viewer.role === 'owner',
     commentable:

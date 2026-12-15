@@ -17,6 +17,7 @@
 // { type: 'found', count, current } as Find finds, { type: 'selection',
 // quote } as what's selected changes, { type: 'passages', at } where each
 // passage is, and { type: 'passage', key } for a tap on one underlined.
+// Each names the read the document was made from (`read`).
 //
 // Passages are read from the page's own text by the web's rules
 // (`comments/own-text.ts`, ADR 0014 decision 5), so a quote made here is
@@ -41,7 +42,11 @@ type Reader = {
 type Passage = { key: string; quote: QuoteText; underline: boolean };
 
 const reader = window as unknown as Reader;
-const post = (message: object) => reader.ReactNativeWebView?.postMessage(JSON.stringify(message));
+// The read this document was made from (`<meta name="wikistow-read">`), with
+// every message: the app takes none from a document it no longer shows.
+const read = document.querySelector('meta[name="wikistow-read"]')?.getAttribute('content') ?? '';
+const post = (message: object) =>
+  reader.ReactNativeWebView?.postMessage(JSON.stringify({ ...message, read }));
 
 reader.wikistowParts = (parts) => {
   for (const [id, html] of Object.entries(parts)) {
@@ -142,7 +147,7 @@ const tellSelection = () => {
   const message = JSON.stringify({ type: 'selection', quote });
   if (message === told) return;
   told = message;
-  reader.ReactNativeWebView?.postMessage(message);
+  post({ type: 'selection', quote });
 };
 document.addEventListener('selectionchange', () => {
   reading ??= setTimeout(tellSelection, 120);

@@ -126,6 +126,11 @@ export type CommentsSheetProps = {
    * where it isn't there now; undefined while that can't be told.
    */
   passagesAt?: ReadonlyMap<string, number | null> | undefined;
+  /**
+   * The page finds threads' passages (`passagesAt`), which order the
+   * threads: a thread to show waits for that order before it is scrolled to.
+   */
+  findsPassages?: boolean;
   /** Select the thread's passage in the page, the sheet gone; none where the page can't. */
   onShow?: ((thread: string) => void) | null;
   /** New comments, across the person's pages. */
@@ -157,7 +162,8 @@ export function CommentsSheet(props: CommentsSheetProps) {
         ]}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        {open && <Threads {...props} />}
+        {/* Afresh for another page or view, as the web keys its panel: no box keeps another's text. */}
+        {open && <Threads key={`${props.page.pageId} ${props.page.view}`} {...props} />}
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -204,6 +210,7 @@ function Threads({
   dropQuote,
   showing,
   passagesAt,
+  findsPassages = false,
   onShow,
   onNewComments,
 }: CommentsSheetProps) {
@@ -275,12 +282,23 @@ function Threads({
     if (!toShow || !threads) return;
     if (resolved.some((t) => t.thread === toShow)) setUnfolded(true);
   }, [toShow, threads, resolved]);
-  const placed = (thread: string, y: number) => {
-    places.current.set(thread, y);
-    if (thread !== toShow) return;
+  // Threads on passages are ordered once the page has found them: the one
+  // to show is scrolled to only in that order, where it stays.
+  const ordering =
+    findsPassages && passagesAt === undefined && (threads ?? []).some((t) => rules.quoteOf(t));
+  const scrollTo = (y: number) => {
     list.current?.scrollTo({ y: Math.max(0, y - space.small), animated: false });
     setToShow(null);
   };
+  const placed = (thread: string, y: number) => {
+    places.current.set(thread, y);
+    if (thread === toShow && !ordering) scrollTo(y);
+  };
+  useEffect(() => {
+    const y = toShow ? places.current.get(toShow) : undefined;
+    if (!ordering && y !== undefined) scrollTo(y);
+    // Once ordered; a thread laid out since says where it is (`placed`).
+  }, [ordering]);
   const changed = () => {
     void queries.invalidateQueries({ queryKey: ['comments', page.pageId] });
     void queries.invalidateQueries({ queryKey: NEW_COMMENTS });
@@ -296,6 +314,8 @@ function Threads({
     live: isLive,
     onChanged: changed,
   };
+  // While the new comment is sent, its passage stays with it.
+  const [sending, setSending] = useState(false);
   const quoteShown = quote && (
     <View style={styles.row}>
       <QuoteShown quote={quote} />
@@ -303,9 +323,11 @@ function Threads({
         testID="comments-drop-quote"
         accessibilityRole="button"
         accessibilityLabel={said.onPageInstead}
+        accessibilityState={{ disabled: sending }}
+        disabled={sending}
         onPress={dropQuote}
         hitSlop={8}
-        style={({ pressed }) => [styles.icon, pressed && styles.dimmed]}
+        style={({ pressed }) => [styles.icon, (pressed || sending) && styles.dimmed]}
       >
         <Ionicons name="close" size={18} color={colors.muted} />
       </Pressable>
@@ -330,12 +352,17 @@ function Threads({
           <>
             {rules.canComment(viewer) && (
               <CommentBox
-                key={`${newKey} ${quote ? quote.exact : ''}`}
+                key={newKey}
                 tools={tools}
                 unsent={newKey}
                 label={boxLabel(words, rules.audienceOfView(page.view), 'comment')}
                 action={said.comment}
                 autoFocus={quote !== null}
+                // A passage chosen takes the focus to the box, as on the web.
+                focusOn={
+                  quote && `${quote.revisionId} ${quote.prefix}${quote.exact}${quote.suffix}`
+                }
+                onBusy={setSending}
                 quote={quoteShown}
                 testID="comments-new"
                 send={async (text) => {
@@ -439,11 +466,18 @@ type Shared = {
   onChanged: () => void;
 };
 
+/** A comment's text, its line breaks and tabs as written, anything unsafe shown by its code point. */
+const shownText = (text: string) =>
+  text
+    .split('\n')
+    .map((line) => line.split('\t').map(shown).join('\t'))
+    .join('\n');
+
 /** A passage's text, dimmed, as a comment's quote shows it. */
 function QuoteShown({ quote }: { quote: QuoteText }) {
   return (
     <Text style={styles.quote} numberOfLines={3}>
-      “{quote.exact}”
+      “{shownText(quote.exact)}”
     </Text>
   );
 }
@@ -699,7 +733,7 @@ function CommentItem({
           />
         ) : (
           <Text selectable style={styles.text}>
-            {shown(state.payload.text)}
+            {shownText(state.payload.text)}
           </Text>
         ))}
       {state.kind === 'newer-format' && <Text style={styles.note}>{said.newerFormat}</Text>}
@@ -721,6 +755,8 @@ function CommentBox({
   label,
   action,
   autoFocus = false,
+  focusOn = null,
+  onBusy,
   quote,
   onCancel,
   send,
@@ -732,6 +768,10 @@ function CommentBox({
   label: string;
   action: string;
   autoFocus?: boolean;
+  /** Changes whenever the box should take the focus, as after a passage is chosen. */
+  focusOn?: string | null;
+  /** Told as it starts and ends sending. */
+  onBusy?: (busy: boolean) => void;
   quote?: ReactNode;
   onCancel?: () => void;
   send: (text: string) => Promise<void>;
@@ -739,8 +779,19 @@ function CommentBox({
 }) {
   const { ctx, words, library } = tools;
   const [text, setText] = useState(() => unsent.get(ctx, box) || initial);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyHere] = useState(false);
+  const setBusy = (now: boolean) => {
+    setBusyHere(now);
+    onBusy?.(now);
+  };
   const [error, setError] = useState<string | null>(null);
+  const input = useRef<ComponentRef<typeof TextInput>>(null);
+  const focused = useRef(focusOn);
+  useEffect(() => {
+    if (focusOn === focused.current) return;
+    focused.current = focusOn;
+    if (focusOn) input.current?.focus();
+  }, [focusOn]);
   const change = (next: string) => {
     setText(next);
     unsent.set(ctx, box, next === initial ? '' : next);
@@ -767,6 +818,7 @@ function CommentBox({
     <View style={styles.box}>
       {quote}
       <TextInput
+        ref={input}
         testID={testID}
         accessibilityLabel={label}
         placeholder={label}

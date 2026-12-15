@@ -241,7 +241,7 @@ describe('the reader', () => {
     expect(html).toContain('src="data:image/png;base64,AAAA"');
     expect(html).not.toContain('https://example.com/x.png');
     expect(html).toContain(
-      `<a href="wikistow-file:${NOTES.id}" class="file">the notes (notes.pdf)</a>`,
+      `<a href="wikistow-file:${NOTES.id}" class="file">the notes<span data-quote-skip=""> (notes.pdf)</span></a>`,
     );
     const unfetched = pageDocument(page, input(page, { images: new Map() }), lib);
     expect(unfetched.html).toContain('Image not loaded: bed');
@@ -780,6 +780,22 @@ describe('finding your way around a page', () => {
     ]);
     // Plain code reads as its text.
     expect(body).toContain('plain <code>code</code>');
+  });
+
+  it('reads a hard break as the web’s reader does, with no space after it', () => {
+    const body = article(render('One  \nTwo').html);
+    expect(body).toContain('One<br>Two');
+  });
+
+  it('leaves a linked file’s name, which only the phone shows, out of the page’s own text', () => {
+    const body = article(render(`[the notes](attachment:${NOTES.id})`).html);
+    expect(body).toContain('the notes<span data-quote-skip=""> (notes.pdf)</span>');
+  });
+
+  it('names the read it was made from, which the script says with each message', () => {
+    const page = read('Body.');
+    const { html } = pageDocument(page, input(page), lib);
+    expect(html).toContain(`<meta name="wikistow-read" content="${page.mark}">`);
   });
 
   it('lists the pages linking here below the page, once the index has them', () => {

@@ -33,6 +33,15 @@ import type { AttachmentRef, QuoteText } from '@wikistow/client';
 
 // Each Comment the toolbar sends, told apart by its number (`commented`).
 let nextComment = 0;
+// Whether the app offers Comment (`commentable`), heard from the start: the
+// app may say so before the editor has mounted, as while its words load.
+let commentableNow = false;
+const commentableHeard = new Set<(on: boolean) => void>();
+listen((message) => {
+  if (message.type !== 'commentable') return;
+  commentableNow = message.on;
+  for (const heard of commentableHeard) heard(message.on);
+});
 import { followKeyboard } from './keyboard';
 import { LinkChooser } from '@/page/editor/link-chooser';
 import { FindBar, PageFind, PageFindContext } from '@/page/find/find-bar';
@@ -394,19 +403,21 @@ function Editor({
   );
   // Comment on a passage, in the toolbar, while the app offers it (#1259):
   // it saves the draft first, then opens the page's comments with the quote.
-  const [commentable, setCommentable] = useState(false);
+  const [commentable, setCommentable] = useState(commentableNow);
   const comments = useRef(new Map<number, () => void>());
-  useEffect(
-    () =>
-      listen((message) => {
-        if (message.type === 'commentable') setCommentable(message.on);
-        else if (message.type === 'commented') {
-          comments.current.get(message.id)?.();
-          comments.current.delete(message.id);
-        }
-      }),
-    [],
-  );
+  useEffect(() => {
+    setCommentable(commentableNow);
+    commentableHeard.add(setCommentable);
+    const stop = listen((message) => {
+      if (message.type !== 'commented') return;
+      comments.current.get(message.id)?.();
+      comments.current.delete(message.id);
+    });
+    return () => {
+      commentableHeard.delete(setCommentable);
+      stop();
+    };
+  }, []);
   const onComment = useCallback(
     (quote: QuoteText) =>
       new Promise<void>((resolve) => {

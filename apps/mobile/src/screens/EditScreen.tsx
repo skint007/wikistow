@@ -5,7 +5,6 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import type {
   AttachmentRef,
-  CommentQuote,
   DraftWriter,
   LinkablePage,
   queueOperations,
@@ -48,7 +47,7 @@ import { catalogFor, filled } from '../words';
 import { Button, Problem } from './parts';
 import { failureText, oneRecovery, saveAsNew, useConfirm } from './WaitingChanges';
 import { useEditorParts } from './editor-parts';
-import { quoteIn, selectionOf, type CommentsPage } from '../comments';
+import { quoteIn, selectionOf, unsentKey, unsentQuotes, type CommentsPage } from '../comments';
 import { CommentsSheet } from './CommentsSheet';
 import {
   live,
@@ -1322,27 +1321,33 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   useEffect(() => {
     if (openedIn === drawn) post({ type: 'commentable', on: commentable });
   }, [commentable, openedIn, drawn, post]);
-  const [commenting, setCommenting] = useState<{
-    page: CommentsPage;
-    quote: CommentQuote | null;
-  } | null>(null);
+  const [commenting, setCommenting] = useState<{ page: CommentsPage; quote: boolean } | null>(null);
   /**
    * The draft is saved first, so the version the quote names holds its
    * text, as the web's `commentOn`; then the page's comments open with it.
    */
-  const commentOn = ({ id, quote }: { id: number; quote: QuoteText }) =>
+  const commentOn = ({ id, quote }: { id: number; quote: QuoteText }) => {
+    const asking = renderer.current;
     void (async () => {
       const said = current.current.words.comments;
       if (!live(current.current) || prepared?.kind !== 'draft') {
         Alert.alert(said.comment, said.needsConnection);
         return;
       }
+      // The editor and the renderer that asked: one gone or drawn afresh
+      // meanwhile is no longer what the quote was chosen in.
+      const editing = session.current;
+      let spoke = false;
       try {
-        await settle();
+        spoke = await settle();
       } finally {
         resume();
       }
-      const saved = session.current?.savedVersion() ?? null;
+      if (!editing || editing.closed || session.current !== editing) return;
+      if (renderer.current !== asking) return;
+      // Only once the editor said its text, and all of it is saved: else the
+      // version named may not hold the passage.
+      const saved = spoke ? editing.savedVersion() : null;
       if (!saved) {
         Alert.alert(said.comment, said.errorGeneric);
         return;
@@ -1351,18 +1356,22 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         saved.region ??
         linking.current.tree?.pages.find((page) => page.id === pageId)?.region ??
         null;
-      setCommenting({
-        page: {
-          spaceId: prepared.ref.spaceId,
-          pageId,
-          view: 'draft',
-          region,
-          version: { revisionId: saved.revisionId, audience: 'draft' },
-          editor: true,
-          published: prepared.published,
-        },
-        quote: quoteIn(saved.revisionId, quote),
-      });
+      const page: CommentsPage = {
+        spaceId: prepared.ref.spaceId,
+        pageId,
+        view: 'draft',
+        region,
+        version: { revisionId: saved.revisionId, audience: 'draft' },
+        editor: true,
+        published: prepared.published,
+      };
+      // Kept with the box's unsent text, for the page's draft view (`unsentQuotes`).
+      unsentQuotes.set(
+        current.current.ctx,
+        unsentKey(page, 'new'),
+        quoteIn(saved.revisionId, quote),
+      );
+      setCommenting({ page, quote: true });
     })()
       .catch(() =>
         Alert.alert(
@@ -1370,7 +1379,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           current.current.words.comments.errorGeneric,
         ),
       )
-      .finally(() => post({ type: 'commented', id }));
+      .finally(() => {
+        // To the renderer that asked: one drawn afresh since asked nothing.
+        if (renderer.current === asking) post({ type: 'commented', id });
+      });
+  };
 
   const inBrowser = () =>
     void current.current
@@ -1628,8 +1641,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           owner={prepared?.kind === 'draft' && prepared.owner}
           open
           close={() => setCommenting(null)}
-          quote={commenting.quote}
-          dropQuote={() => setCommenting((now) => now && { ...now, quote: null })}
+          quote={
+            commenting.quote
+              ? unsentQuotes.get(current.current.ctx, unsentKey(commenting.page, 'new'))
+              : null
+          }
+          dropQuote={() => {
+            unsentQuotes.set(current.current.ctx, unsentKey(commenting.page, 'new'), null);
+            setCommenting((now) => now && { ...now, quote: false });
+          }}
           showing={null}
           onNewComments={() => {
             setCommenting(null);

@@ -18,9 +18,11 @@ export const QUOTE_BLOCK = 'data-quote-block';
 export const QUOTE_ROOT = 'data-quote-root';
 
 // What a page as read shows that isn't its words: controls, what only a
-// screen reader hears, and the labels the app draws over code and alerts.
+// screen reader hears, and the labels the app draws over code and alerts;
+// and what another reader marks as not the page's own (`data-quote-skip`),
+// as the phone's names a linked file beside its link's text.
 const SKIPPED =
-  'button, script, style, textarea, input, select, [aria-hidden="true"], .sr-only, .code-language, .markdown-alert-title';
+  'button, script, style, textarea, input, select, [aria-hidden="true"], .sr-only, .code-language, .markdown-alert-title, [data-quote-skip]';
 
 const inline = (display: string) => display.startsWith('inline') || display === 'contents';
 

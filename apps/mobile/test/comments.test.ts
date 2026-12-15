@@ -25,6 +25,7 @@ import {
   textProblem,
   unsent,
   unsentKey,
+  unsentQuotes,
 } from '../src/comments.ts';
 import { wordsFor } from '../src/words.ts';
 
@@ -168,6 +169,21 @@ describe('unsent text', () => {
     expect(unsent.get(other, key)).toBe('');
     unsent.set(session, key, '');
     expect(unsent.get(session, key)).toBe('');
+  });
+});
+
+describe('unsent passages', () => {
+  it('keeps the passage chosen for one page and view, beside its text, per session', () => {
+    const session = {};
+    const page = { pageId: 'p2' as never, view: 'published' as const };
+    const key = unsentKey(page, 'new');
+    const quote = quoteIn('r1' as never, { exact: 'beds', prefix: '', suffix: '' });
+    unsentQuotes.set(session, key, quote);
+    expect(unsentQuotes.get(session, key)).toEqual(quote);
+    expect(unsentQuotes.get(session, unsentKey({ ...page, view: 'draft' }, 'new'))).toBeNull();
+    expect(unsentQuotes.get({}, key)).toBeNull();
+    unsentQuotes.set(session, key, null);
+    expect(unsentQuotes.get(session, key)).toBeNull();
   });
 });
 

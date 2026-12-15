@@ -272,6 +272,26 @@ export const unsent = {
   },
 };
 
+/**
+ * The passages unsent comments are on, kept as their text is (decision
+ * 13): by session, page and view (`unsentKey(page, 'new')`), chosen in
+ * that view of that page and shown in no other box.
+ */
+const quotesBySession = new WeakMap<object, Map<string, CommentQuote>>();
+const quotesIn = (session: object) => {
+  let found = quotesBySession.get(session);
+  if (!found) quotesBySession.set(session, (found = new Map()));
+  return found;
+};
+
+export const unsentQuotes = {
+  get: (session: ClientContext | object, key: string) => quotesIn(session).get(key) ?? null,
+  set(session: ClientContext | object, key: string, quote: CommentQuote | null) {
+    if (quote) quotesIn(session).set(key, quote);
+    else quotesIn(session).delete(key);
+  },
+};
+
 /** Threads with comments from someone else since seen, and how many open, for the bar (decision 8). */
 export function badgeOf(
   data: { threads: readonly Thread[]; seenAt: string | null } | undefined,

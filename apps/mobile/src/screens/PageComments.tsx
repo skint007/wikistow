@@ -17,6 +17,7 @@ import {
   quoteIn,
   selectionOf,
   unsentKey,
+  unsentQuotes,
   type Chosen,
   type CommentsPage,
 } from '../comments';
@@ -42,6 +43,7 @@ export type PageComments = {
 export function useReaderComments({
   tools,
   page,
+  read,
   live,
   owner,
   commentable,
@@ -51,6 +53,12 @@ export function useReaderComments({
   tools: PagesTools;
   /** Null while no version of the page shows. */
   page: CommentsPage | null;
+  /**
+   * The read the page's document was made from (`ReadPage.mark`), which its
+   * script names with each message: one from a document drawn before is
+   * about another version, and is let go.
+   */
+  read: string | null;
   live: () => boolean;
   owner: boolean;
   /**
@@ -91,13 +99,25 @@ export function useReaderComments({
     open: false,
     showing: null,
   });
-  // The passage chosen for the new comment, in the page and view it was chosen in.
+  // The passage chosen for the new comment, kept with its unsent text for the
+  // page and view it was chosen in (`unsentQuotes`).
   const newKey = page ? unsentKey(page, 'new') : null;
-  const [chosen, setChosen] = useState<{ key: string; quote: CommentQuote } | null>(null);
-  const quote = chosen && chosen.key === newKey ? chosen.quote : null;
-  // What's selected in the page now, as its script said.
-  const [selected, setSelected] = useState<Chosen | null>(null);
+  const [, setQuotes] = useState(0);
+  const quote = newKey ? unsentQuotes.get(ctx, newKey) : null;
+  const choose = (key: string, chosen: CommentQuote | null) => {
+    unsentQuotes.set(ctx, key, chosen);
+    setQuotes((count) => count + 1);
+  };
+  // What's selected in the page now, as its script said, with the version
+  // and view it was selected in, as the page showed when it was said.
+  const [selected, setSelected] = useState<{
+    chosen: Chosen;
+    key: string;
+    revisionId: CommentsPage['version']['revisionId'];
+  } | null>(null);
   const [at, setAt] = useState<ReadonlyMap<string, number | null> | undefined>(undefined);
+  const now = useRef({ page, read });
+  now.current = { page, read };
   // A page drawn afresh, or another one, has none of what was said of the last.
   const pageKey = page ? `${page.pageId} ${page.view} ${page.version.revisionId}` : null;
   useEffect(() => {
@@ -134,8 +154,19 @@ export function useReaderComments({
   }, []);
   const said = useCallback(
     (message: { type: string } & Record<string, unknown>) => {
-      if (message.type === 'selection') setSelected(selectionOf(message['quote']));
-      else if (message.type === 'passages') setAt(passagesAt(message['at']));
+      // Only from the document shown now, of the version shown now.
+      const { page: shownPage, read: shownRead } = now.current;
+      if (!shownPage || shownRead === null || message['read'] !== shownRead) return;
+      if (message.type === 'selection') {
+        const chosen = selectionOf(message['quote']);
+        setSelected(
+          chosen && {
+            chosen,
+            key: unsentKey(shownPage, 'new'),
+            revisionId: shownPage.version.revisionId,
+          },
+        );
+      } else if (message.type === 'passages') setAt(passagesAt(message['at']));
       else if (message.type === 'passage' && typeof message['key'] === 'string')
         openSheet(message['key']);
     },
@@ -147,9 +178,14 @@ export function useReaderComments({
     badge: badgeOf(page ? query.data : undefined, ctx.identity.public.id as IdentityId, rules),
     open: () => openSheet(),
   };
+  // Said of the version and view on screen: one said of another is gone.
+  const selection =
+    page && selected && selected.key === newKey && selected.revisionId === page.version.revisionId
+      ? selected.chosen
+      : null;
   const onSelection = () => {
-    if (!page || !selected) return;
-    if (selected === 'too-long') {
+    if (!page || !selection || !newKey) return;
+    if (selection === 'too-long') {
       Alert.alert(words.comments.comment, filled(words.comments.tooLong, { count: '500' }));
       return;
     }
@@ -157,16 +193,16 @@ export function useReaderComments({
       Alert.alert(words.comments.comment, words.comments.needsConnection);
       return;
     }
-    setChosen({ key: unsentKey(page, 'new'), quote: quoteIn(page.version.revisionId, selected) });
+    choose(newKey, quoteIn(page.version.revisionId, selection));
     openSheet();
   };
   const shown = page && (
     <>
-      {commentable && selected !== null && !sheet.open && (
+      {commentable && selection !== null && !sheet.open && (
         <CommentOnSelection
           label={words.comments.comment}
           accessibilityLabel={words.comments.onSelection}
-          dimmed={selected === 'too-long' || !online}
+          dimmed={selection === 'too-long' || !online}
           onPress={onSelection}
         />
       )}
@@ -178,9 +214,10 @@ export function useReaderComments({
         open={sheet.open}
         close={() => setSheet({ open: false, showing: null })}
         quote={quote}
-        dropQuote={() => setChosen(null)}
+        dropQuote={() => newKey && choose(newKey, null)}
         showing={sheet.showing}
         passagesAt={at}
+        findsPassages
         onShow={(thread) => {
           toShow.current = thread;
           setSheet({ open: false, showing: null });
