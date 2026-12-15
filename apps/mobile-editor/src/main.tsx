@@ -151,23 +151,22 @@ function Editor({
   const editedSinceRead = useRef(false);
   // The editor's text said to the app; once the session's copy is closed,
   // marked so (`ended`): newer than anything the copy held.
-  const say = (markdown: string) =>
+  // Anything said counts as an edit since the settled read: a file's link
+  // put in at the end too, which a hand-over's text then never puts over.
+  const say = (markdown: string) => {
+    editedSinceRead.current = true;
     send({ type: 'changed', markdown, ...(live?.copy.closed && { ended: true }) });
+  };
   // The live session the app joined, while the editor takes part in it.
   const [live] = useState(() => (opening.live ? new EditorLive(opening.live) : null));
   const [inSession, setInSession] = useState(live !== null);
   // The page's files, with those added here since it opened, and in a
   // session those anyone added, as its document lists them.
   const [files, setFiles] = useState<AttachmentRef[]>(opening.attachments);
-  // The files the draft lists outside the session, with any added here since and not yet in it.
+  // The files the draft lists outside the session, exactly, as the app says
+  // them once a session is over: a file added here since comes after, as it lands.
   const withFiles = (listed: readonly AttachmentRef[]) =>
-    setFiles((now) => {
-      const merged = [
-        ...listed,
-        ...now.filter((ref) => !listed.some((held) => held.id === ref.id)),
-      ];
-      return sameFiles(now, merged) ? now : merged;
-    });
+    setFiles((now) => (sameFiles(now, listed) ? now : [...listed]));
   // A change in the session's document that the editors may not show at
   // once (someone else's, a file's link put at the end): the parts they
   // don't bind to (the frontmatter, as Properties holds it), and the body
@@ -499,7 +498,6 @@ function Editor({
           initial={opening.markdown}
           onWork={(work) => checking.add(work)}
           onChange={(markdown) => {
-            editedSinceRead.current = true;
             // In the session, into its document first, as the web's session puts it.
             if (live && inSession) live.edited(markdown, surface.current?.parts?.());
             say(markdown);

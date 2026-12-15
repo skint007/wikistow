@@ -61,6 +61,8 @@ export type HandOver = {
    * a field, though the read itself never came back.
    */
   saidAfter: string | null;
+  /** The editor's text as it said it after it was read, as a file's link put in: taken in after. */
+  late: string | null;
   /** Over at a clash: the document lacks the edit that clashed. */
   clash: boolean;
 };
@@ -85,6 +87,7 @@ export function handOverOf(phone: PhoneLive, why: LiveOver): HandOver {
     text: null,
     reading: null,
     saidAfter: null,
+    late: null,
     clash: why.kind === 'clash',
   };
 }
@@ -133,7 +136,9 @@ export async function goOnFrom(over: HandOver, ports: HandOverPorts): Promise<vo
     const editing = ports.editing();
     if (!editing || editing.closed) return;
     over.reading = ports.read();
-    over.text = handedText({ ...over, text: await over.reading }, ports.said());
+    // Read first: what the editor said meanwhile (`saidAfter`) counts.
+    const read = await over.reading;
+    over.text = handedText({ ...over, text: read }, ports.said());
     if (editing.closed) return;
     try {
       await goOnFromSession(

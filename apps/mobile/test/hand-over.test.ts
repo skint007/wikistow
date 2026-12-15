@@ -220,6 +220,21 @@ describe('going on from a hand-over', () => {
     expect(calls).toEqual(['close']);
   });
 
+  it('goes on with what the editor said as the read blurred a field, though the read never answered', async () => {
+    const { phone } = phoneOf({ document: page('Pat'), copy: 'Pat' });
+    const { editing, sent } = editingOf();
+    const over = handOverOf(phone, stopped);
+    const { ports: given } = ports(editing, async () => {
+      // Said with its copy closed, while the read was under way.
+      over.saidAfter = 'Sam';
+      return null;
+    });
+    await goOnFrom(over, given);
+    await editing.flush();
+    expect(over.text).toBe('Sam');
+    expect(sent.at(-1)?.payload.markdown).toBe('Sam');
+  });
+
   it('goes on with the copy’s typing the session never took when the editor can’t say', async () => {
     const { phone } = phoneOf({ document: page('Start'), copy: 'Start and untaken' });
     const { editing, sent } = editingOf();

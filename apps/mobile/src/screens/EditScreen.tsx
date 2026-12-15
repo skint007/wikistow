@@ -623,7 +623,17 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         // A session ended and caught up: the editor opens on the draft it saved.
         const draft =
           asRead.kind === 'draft' && joined?.kind === 'caught-up'
-            ? { ...asRead, base: joined.base }
+            ? {
+                ...asRead,
+                base: joined.base,
+                attachments: joined.base.payload.attachments,
+                title: joined.base.payload.title,
+                table: [
+                  ...current.current.library.reader.linkTableOf({
+                    extensions: joined.base.payload.extensions as never,
+                  }),
+                ],
+              }
             : asRead;
         if (mine !== loads.current) {
           giveUp();
@@ -1030,11 +1040,12 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         if (!editing || editing.closed) return;
         // Files anyone added in the session, which the next saves list: the
         // editor drawn afresh, or its pictures, find them here.
+        // The files the draft gone on from lists, exactly: one taken out in
+        // the session stays out, and one added since joins it as it lands.
         const listed = editing.files();
-        files.current = [
-          ...files.current,
-          ...listed.filter((ref) => !files.current.some((held) => held.id === ref.id)),
-        ];
+        files.current = listed;
+        // What the editor said after its text was read, never put over.
+        if (over.late !== null && over.late !== over.text) editing.edit(over.late);
         // The files and table the draft it goes on from holds, the session's gone.
         post({ type: 'files', attachments: listed });
         if (readied.current) sendLinksNow.current();
@@ -1127,9 +1138,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         await editing.flush();
         return !stalled && (said !== null || !readied.current);
       }
-      await goingOut.current;
-      // Held while it saves, so nothing typed meanwhile is left out; `resume` lets go.
+      // Held while it saves, so nothing typed meanwhile is left out; `resume`
+      // lets go. Before waiting for a hand-over, so the editor stays held.
       holds.by(LEAVING);
+      await goingOut.current;
       const text = await readText();
       if (text !== null) editing.edit(text);
       await editing.flush();
@@ -1696,10 +1708,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // Typing in the editor makes no touch: it is someone using the app all the same.
       noteActivity();
       // In the session, its document has it: kept, for going on outside it.
-      if (liveNow.current || goingOut.current) liveText.current = message.markdown;
-      // Said once its copy was closed: all the copy held, and what's typed since.
-      if (message.ended && handingOver.current) handingOver.current.saidAfter = message.markdown;
-      else session.current?.edit(message.markdown);
+      if (liveNow.current || goingOut.current) {
+        liveText.current = message.markdown;
+        const over = handingOver.current;
+        // Said once its copy was closed: all the copy held, and what's typed since.
+        if (over && message.ended) over.saidAfter = message.markdown;
+        // Said after the hand-over read it, as a file's link put in: taken in
+        // once the editing session has gone on (`late`).
+        if (over && over.text !== null) over.late = message.markdown;
+      } else session.current?.edit(message.markdown);
       parts.text(message.markdown);
     } else if (message.type === 'diagram') {
       parts.draw(message);
