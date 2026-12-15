@@ -113,6 +113,9 @@ export function detachMessage(words: Words, error: unknown): string {
       return said.forbidden;
     case 'not-found':
       return said.gone;
+    // Its files are sealed again for the draft, which may not fit.
+    case 'storage-full':
+      return words.pagePublish.storageFull;
     default:
       return words.pagePublish.generic;
   }

@@ -1125,27 +1125,42 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     await reloadLinks();
   };
 
-  // Another page's text, for its headings in a link (`[[Page#`), as the
-  // web's link help opens it: its draft where this person sees drafts, else
-  // its publication, from the tree links are worked out from. None for a
-  // page the server refused since, and only the publication of one whose
-  // draft it took away (`takenAway`).
+  // Which version of another page a link's headings (`[[Page#`) come from,
+  // as the web's link help opens it: its draft where this person sees
+  // drafts, else its publication, from the tree links are worked out from.
+  // As the page's screen reads it: none for a page the server refused since,
+  // and for one it gave this person to read only (its draft taken away, or
+  // offline as last answered, `accessOfPage`), only the publication it named.
+  const headingSource = (target: string) => {
+    const { ctx } = current.current;
+    const entry = linking.current.tree?.pages.find((page) => page.id === target);
+    const taken = takenAway(ctx, target);
+    const held = accessOfPage(ctx, target as PageId);
+    if (!entry || taken?.refused || held?.refused) return null;
+    const reading = taken !== undefined || held !== undefined;
+    const draftHead = reading ? null : entry.draftHead;
+    const head = draftHead ?? (held ? held.publishedHead : entry.publishedHead);
+    return head
+      ? { audience: draftHead ? ('draft' as const) : ('published' as const), head }
+      : null;
+  };
+  // That version's text, for the editor to read its headings from; none
+  // where the page may not be read so now, checked again once it is read,
+  // as access may have changed meanwhile.
   const pageText = async (target: string): Promise<string | null> => {
     if (prepared?.kind !== 'draft') return null;
     const { library, ctx } = current.current;
-    const entry = linking.current.tree?.pages.find((page) => page.id === target);
-    const taken = takenAway(ctx, target);
-    if (!entry || taken?.refused) return null;
-    const draftHead = taken ? null : entry.draftHead;
-    const head = draftHead ?? entry.publishedHead;
-    if (!head) return null;
+    const source = headingSource(target);
+    if (!source) return null;
     try {
       const { opened } = await library.openRevisionOf(
         ctx,
-        { spaceId: prepared.ref.spaceId, pageId: entry.id },
-        draftHead ? 'draft' : 'published',
-        head,
+        { spaceId: prepared.ref.spaceId, pageId: target as PageId },
+        source.audience,
+        source.head as RevisionId,
       );
+      const now = headingSource(target);
+      if (now?.audience !== source.audience || now.head !== source.head) return null;
       return opened.kind === 'current' ? opened.payload.markdown : null;
     } catch (error) {
       if (error instanceof ApiError && error.code === 'unauthenticated') {

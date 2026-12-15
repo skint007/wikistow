@@ -186,13 +186,19 @@ function Editor({
   // The draft's title, as typed: said to the app with each change, which
   // saves it with the text, as the web's title field does.
   const [title, setTitle] = useState(opening.title);
+  const titleNow = useRef(title);
+  titleNow.current = title;
   const typeTitle = (typed: string) => {
     if (merged.current) return;
     setTitle(typed);
+    titleNow.current = typed;
     send({ type: 'title', title: typed });
   };
   // The page's files, with those added here since it opened, less those removed.
   const [files, setFiles] = useState<AttachmentRef[]>(opening.attachments);
+  // As they are now, which a merge reads as it opens, as it reads the text.
+  const filesNow = useRef(files);
+  filesNow.current = files;
   // Those the cover shows, which the Attachments panel leaves out.
   const [cover, setCover] = useState(() =>
     coverFiles({
@@ -210,6 +216,7 @@ function Editor({
   const removeFile = (id: string) => {
     if (merged.current) return;
     setFiles((now) => now.filter((ref) => ref.id !== id));
+    filesNow.current = filesNow.current.filter((ref) => ref.id !== id);
     send({ type: 'remove', id });
   };
   // Whether files are being added, as the panel's Attach says.
@@ -250,6 +257,7 @@ function Editor({
     }
     if (added.length === 0) return;
     setFiles((now) => [...now, ...added]);
+    filesNow.current = [...filesNow.current, ...added];
     const links = added.map(attachmentLink);
     // One line each where the editor puts them, as the web's: a blank line
     // would split the table or list they go in.
@@ -329,10 +337,15 @@ function Editor({
         blur();
         await turn();
       }
-      // The person's own as the editor holds it now: typing went on
-      // while the app read the versions.
+      // The person's own as the editor holds it now, title and files too:
+      // typing, a Remove, went on while the app read the versions.
       const markdown = surface.current?.read();
-      const yours = markdown === undefined ? message.yours : { ...message.yours, markdown };
+      const yours = {
+        ...message.yours,
+        ...(markdown !== undefined && { markdown }),
+        title: titleNow.current,
+        attachments: filesNow.current,
+      };
       let merge: pageMerge.Merge;
       try {
         merge = pageMerge.mergePayloads(base, yours, theirs);
