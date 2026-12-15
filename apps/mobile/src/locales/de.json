@@ -186,6 +186,7 @@
     "nothing": "Gerade gibt es nichts zum Zusammenführen.",
     "newer": "Die andere Version wurde von einer neueren Version von WikiStow geschrieben. Aktualisiere, um sie zusammenzuführen.",
     "failed": "Die andere Version konnte gerade nicht gelesen werden. Versuche es erneut.",
-    "changed": "Der Text hat sich während des Zusammenführens geändert. Führe ihn erneut zusammen."
+    "changed": "Der Text hat sich während des Zusammenführens geändert. Führe ihn erneut zusammen.",
+    "tooMany": "Zusammen haben beide Versionen mehr Dateien, als eine Seite aufnehmen kann, daher kann diese Zusammenführung hier nicht gespeichert werden. Öffne die Seite im Browser, um einige zu entfernen."
   }
 }

@@ -186,6 +186,7 @@
     "nothing": "Não há nada para mesclar agora.",
     "newer": "A outra versão foi escrita por uma versão mais recente do WikiStow. Atualize para mesclá-la.",
     "failed": "Não foi possível ler a outra versão agora. Tente novamente.",
-    "changed": "O texto mudou enquanto você mesclava. Mescle novamente."
+    "changed": "O texto mudou enquanto você mesclava. Mescle novamente.",
+    "tooMany": "Juntas, as duas versões têm mais arquivos do que uma página comporta, então esta mesclagem não pode ser salva aqui. Abra a página no navegador para remover alguns."
   }
 }

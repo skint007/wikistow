@@ -44,7 +44,15 @@ export type ToEditor =
    * the editor until saved (`merged`) or cancelled (`mergeCancelled`).
    * `who` saved theirs.
    */
-  | { type: 'merge'; base: PagePayload; yours: PagePayload; theirs: PagePayload; who: Theirs };
+  | {
+      type: 'merge';
+      base: PagePayload;
+      yours: PagePayload;
+      theirs: PagePayload;
+      who: Theirs;
+      /** The most files a version may list (`MAX_ATTACHMENTS`), more than which a merge can't be saved. */
+      maxFiles: number;
+    };
 
 /** To the app. */
 export type FromEditor =
@@ -68,9 +76,10 @@ export type FromEditor =
   /**
    * The merge was cancelled, couldn't be worked out (`failed`), or the
    * editor's text changed beneath it, as a paste checked late went in
-   * (`changed`): the editor is back as it was.
+   * (`changed`), or it keeps more files than a version may list
+   * (`tooMany`): the editor is back as it was.
    */
-  | { type: 'mergeCancelled'; why: 'failed' | 'changed' | null };
+  | { type: 'mergeCancelled'; why: 'failed' | 'changed' | 'tooMany' | null };
 
 declare global {
   interface Window {

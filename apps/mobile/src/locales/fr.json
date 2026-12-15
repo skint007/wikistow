@@ -186,6 +186,7 @@
     "nothing": "Il n’y a rien à fusionner pour l’instant.",
     "newer": "L’autre version a été écrite par une version plus récente de WikiStow. Mettez à jour pour la fusionner.",
     "failed": "L’autre version n’a pas pu être lue pour l’instant. Réessayez.",
-    "changed": "Le texte a changé pendant la fusion. Fusionnez à nouveau."
+    "changed": "Le texte a changé pendant la fusion. Fusionnez à nouveau.",
+    "tooMany": "Ensemble, les deux versions ont plus de fichiers qu’une page ne peut en contenir : cette fusion ne peut donc pas être enregistrée ici. Ouvrez la page dans le navigateur pour en retirer."
   }
 }

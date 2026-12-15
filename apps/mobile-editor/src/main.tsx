@@ -157,12 +157,13 @@ function Editor({
     attachments: AttachmentRef[];
     /** The text it was made from, which it saves over only as it is. */
     from: string | undefined;
+    maxFiles: number;
   } | null>(null);
   useEffect(
     () =>
       listen((message) => {
         if (message.type !== 'merge') return;
-        const { base, theirs, who } = message;
+        const { base, theirs, who, maxFiles } = message;
         // Files still going in would land beneath the merge, which would save over them.
         if (adding.current > 0) {
           send({ type: 'mergeCancelled', why: 'changed' });
@@ -193,6 +194,7 @@ function Editor({
             who,
             attachments: [...yours.attachments, ...theirs.attachments],
             from: markdown,
+            maxFiles,
           });
         }, 0);
       }),
@@ -233,6 +235,12 @@ function Editor({
               // checked late: saved over, it would be lost.
               if (surface.current?.read() !== merging.from) {
                 send({ type: 'mergeCancelled', why: 'changed' });
+                return;
+              }
+              // Both versions' files together may be more than one may list,
+              // and the phone can't take a file out: it can't be saved here.
+              if (payload.attachments.length > merging.maxFiles) {
+                send({ type: 'mergeCancelled', why: 'tooMany' });
                 return;
               }
               // Shown at once, as the web's: the app saves it on top of theirs.

@@ -186,6 +186,7 @@
     "nothing": "There’s nothing to merge with now.",
     "newer": "The other version was written by a newer version of WikiStow. Update to merge it.",
     "failed": "The other version couldn’t be read just now. Try again.",
-    "changed": "The text changed while you were merging. Merge again."
+    "changed": "The text changed while you were merging. Merge again.",
+    "tooMany": "Together, both versions have more files than a page can hold, so this merge can’t be saved here. Open the page in the browser to remove some."
   }
 }

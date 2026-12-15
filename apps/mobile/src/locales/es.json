@@ -186,6 +186,7 @@
     "nothing": "Ahora mismo no hay nada que combinar.",
     "newer": "La otra versión la escribió una versión más reciente de WikiStow. Actualiza para combinarla.",
     "failed": "No se ha podido leer la otra versión. Inténtalo de nuevo.",
-    "changed": "El texto cambió mientras combinabas. Vuelve a combinar."
+    "changed": "El texto cambió mientras combinabas. Vuelve a combinar.",
+    "tooMany": "Juntas, ambas versiones tienen más archivos de los que admite una página, así que esta combinación no se puede guardar aquí. Abre la página en el navegador para quitar algunos."
   }
 }

@@ -233,7 +233,7 @@ type Message =
   | { type: 'create'; title: string }
   | { type: 'adding'; on: boolean }
   | { type: 'merged'; payload: unknown }
-  | { type: 'mergeCancelled'; why: 'failed' | 'changed' | null };
+  | { type: 'mergeCancelled'; why: 'failed' | 'changed' | 'tooMany' | null };
 
 /** What the editor page said, if it is one of its messages. */
 function messageOf(data: string): Message | null {
@@ -288,7 +288,10 @@ function messageOf(data: string): Message | null {
         : null;
     case 'mergeCancelled': {
       const why = message['why'];
-      return { type: 'mergeCancelled', why: why === 'failed' || why === 'changed' ? why : null };
+      return {
+        type: 'mergeCancelled',
+        why: why === 'failed' || why === 'changed' || why === 'tooMany' ? why : null,
+      };
     }
     default:
       return null;
@@ -1330,7 +1333,14 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       mergeFiles.current = over.payload.attachments;
       mergeFilesGiven.current = filesGiven.current;
       setMerging('open');
-      post({ type: 'merge', base: basePayload, yours: now.yours, theirs: over.payload, who });
+      post({
+        type: 'merge',
+        base: basePayload,
+        yours: now.yours,
+        theirs: over.payload,
+        who,
+        maxFiles: library.editing.maxAttachments,
+      });
     })();
 
   // The merge the person reviewed in the editor's page: saved whole on top
@@ -1355,9 +1365,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     }
     let payload;
     try {
-      const opened = current.current.library.editing.parsePayload(json);
+      const { editing: library } = current.current.library;
+      const opened = library.parsePayload(json);
       if (opened.kind !== 'current') throw new Error('Not a payload this app writes');
       payload = opened.payload;
+      // As the editor's page refuses it: more files than a version may list.
+      if (payload.attachments.length > library.maxAttachments) {
+        setMergeProblem(words.merge.tooMany);
+        return;
+      }
     } catch {
       // Never from this app's own editor: the text it shows stays to save.
       setMergeProblem(words.merge.failed);
