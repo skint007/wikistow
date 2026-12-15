@@ -25,6 +25,7 @@ import {
   type Template,
 } from '../new-page';
 import { tick } from '../access';
+import { noteActivity } from '../activity';
 import { isolated, shown } from '../pages';
 import type { SharePlace } from '../share';
 import { colors, space } from '../theme';
@@ -198,11 +199,19 @@ function MakeForm({
       queries.getQueryCache().subscribe((event) => {
         const [kind] = event.query.queryKey as unknown[];
         if (event.type !== 'updated' || event.action.type !== 'success') return;
-        if (kind === 'tree' || kind === 'spaces' || kind === 'shared') setChanges((n) => n + 1);
+        if (kind === 'tree' || kind === 'spaces' || kind === 'shared') reloadPlaces();
       }),
     [queries],
   );
   const loads = useRef(0);
+  // One load at a time for changes, as following loads trees: changes while
+  // one runs make one more once it is done, so a load always ends.
+  const running = useRef(false);
+  const again = useRef(false);
+  const reloadPlaces = () => {
+    if (running.current) again.current = true;
+    else setChanges((n) => n + 1);
+  };
   const defaulted = useRef(false);
   // The place chosen, by what the form showed it as: one that is listed
   // under another path since, moved or renamed, is let go, never taken for
@@ -216,36 +225,46 @@ function MakeForm({
     loads.current += 1;
     const mine = loads.current;
     const current = () => !gone.current && mine === loads.current;
-    void loadPlaces(toolsNow.current).then(
-      ({ places: found, home }) => {
-        if (!current()) return;
-        setPlaces(found);
-        const first =
-          found.find((each) => each.spaceId === home && each.folderId === null) ?? found[0];
-        // The home space's top is chosen first, once. A place chosen that
-        // is gone since, or listed under another path, is let go, for the
-        // person to choose again, never another chosen for them, which
-        // might be read by others.
-        if (!defaulted.current) {
-          if (first) defaulted.current = true;
-          if (chosenPath.current === null) {
-            choose(first ?? null);
-            return;
+    running.current = true;
+    void loadPlaces(toolsNow.current)
+      .finally(() => {
+        if (mine !== loads.current || gone.current) return;
+        running.current = false;
+        if (again.current) {
+          again.current = false;
+          setChanges((n) => n + 1);
+        }
+      })
+      .then(
+        ({ places: found, home }) => {
+          if (!current()) return;
+          setPlaces(found);
+          const first =
+            found.find((each) => each.spaceId === home && each.folderId === null) ?? found[0];
+          // The home space's top is chosen first, once. A place chosen that
+          // is gone since, or listed under another path, is let go, for the
+          // person to choose again, never another chosen for them, which
+          // might be read by others.
+          if (!defaulted.current) {
+            if (first) defaulted.current = true;
+            if (chosenPath.current === null) {
+              choose(first ?? null);
+              return;
+            }
           }
-        }
-        if (chosenPath.current === null) return;
-        const still = found.find((each) => placeKey(each) === chosenNow.current);
-        if (!still || pathText(still, words) !== chosenPath.current) {
-          choose(null);
-          setPlaceNote(words.newTab.placeChanged);
-        }
-      },
-      (error: unknown) => {
-        if (!current()) return;
-        if (failureText(error, toolsNow.current) === null) toolsNow.current.signedOut();
-        else setPlaces([]);
-      },
-    );
+          if (chosenPath.current === null) return;
+          const still = found.find((each) => placeKey(each) === chosenNow.current);
+          if (!still || pathText(still, words) !== chosenPath.current) {
+            choose(null);
+            setPlaceNote(words.newTab.placeChanged);
+          }
+        },
+        (error: unknown) => {
+          if (!current()) return;
+          if (failureText(error, toolsNow.current) === null) toolsNow.current.signedOut();
+          else setPlaces([]);
+        },
+      );
   }, [online, changes]);
   const chosenNow = useRef(chosen);
   chosenNow.current = chosen;
@@ -391,7 +410,10 @@ function MakeForm({
               testID="new-name"
               style={styles.input}
               value={name}
-              onChangeText={setName}
+              onChangeText={(text) => {
+                noteActivity();
+                setName(text);
+              }}
               maxLength={NAME_LIMIT}
               editable={!busy}
               autoFocus
@@ -690,7 +712,10 @@ function FillTemplate({
         style={styles.input}
         value={shownTitle}
         placeholder={shown(payload.title)}
-        onChangeText={setTitle}
+        onChangeText={(text) => {
+          noteActivity();
+          setTitle(text);
+        }}
         maxLength={NAME_LIMIT}
         editable={!busy}
         accessibilityLabel={words.newTab.title}
@@ -703,7 +728,10 @@ function FillTemplate({
             style={styles.input}
             value={Object.hasOwn(asked, field.key) ? (asked[field.key] as string) : ''}
             editable={!busy}
-            onChangeText={(text) => setTyped((current) => ({ ...current, [field.key]: text }))}
+            onChangeText={(text) => {
+              noteActivity();
+              setTyped((current) => ({ ...current, [field.key]: text }));
+            }}
             accessibilityLabel={shown(field.label)}
           />
         </View>
