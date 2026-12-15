@@ -107,11 +107,16 @@ export function PageBar({
                 color={action.primary ? colors.onPrimary : colors.primary}
               />
               {action.fresh && <View style={styles.dot} testID={`page-${action.id}-new`} />}
+              {/* Beside the icon, not in the label, which a long word cuts short. */}
+              {action.count !== undefined && (
+                <Text style={styles.count} testID={`page-${action.id}-count`}>
+                  {action.count}
+                </Text>
+              )}
             </View>
           )}
           <Text numberOfLines={1} style={[styles.label, action.primary && styles.primaryLabel]}>
             {action.label}
-            {action.count !== undefined && <Text style={styles.count}> {action.count}</Text>}
           </Text>
         </Pressable>
       ))}
@@ -206,12 +211,19 @@ const styles = StyleSheet.create({
   dimmed: { opacity: 0.55 },
   label: { fontSize: 12, fontWeight: '600', color: colors.primary },
   primaryLabel: { color: colors.onPrimary },
-  count: { color: colors.muted },
+  count: {
+    position: 'absolute',
+    top: -4,
+    left: 24,
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.muted,
+  },
   // The web's update dot (`bg-update-dot`).
   dot: {
     position: 'absolute',
     top: -1,
-    right: -4,
+    left: -8,
     width: 8,
     height: 8,
     borderRadius: 4,

@@ -1367,6 +1367,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       const { library: lib, ctx: client } = current.current;
       const info = await lib.loadPage(client, pageId);
       const published = info.heads.publishedHead !== null;
+      // A reader now, as the server just said: this person's editor goes,
+      // as it does when that reaches the screen; no comments open from it.
+      if (info.role === 'reader') return;
       // Left, or drawn afresh, while that was asked: nothing of it is kept.
       if (renderer.current !== asking || client !== current.current.ctx) return;
       if (editing.closed || session.current !== editing) return;

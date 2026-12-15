@@ -218,6 +218,10 @@ export function useReaderComments({
           }}
           onPressOut={() => {
             pressing.current = false;
+            // A press let go elsewhere: after the press, if there was one, what was held goes.
+            setTimeout(() => {
+              if (!pressing.current) setHeld(null);
+            }, 0);
           }}
           onPress={() => {
             onSelection();

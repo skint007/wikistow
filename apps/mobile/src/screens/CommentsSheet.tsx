@@ -506,6 +506,8 @@ function Threads({
             <Pressable
               testID="comments-new-comments"
               accessibilityRole="link"
+              accessibilityState={{ disabled: anySending }}
+              disabled={anySending}
               onPress={onNewComments}
               style={({ pressed }) => [styles.link, pressed && styles.dimmed]}
             >
@@ -612,6 +614,8 @@ function ThreadCard({
             <Pressable
               testID={`comments-show-${thread.thread}`}
               accessibilityRole="button"
+              accessibilityState={{ disabled: shared.sending }}
+              disabled={shared.sending}
               onPress={() => onShow(thread.thread)}
               style={({ pressed }) => [styles.textButton, pressed && styles.dimmed]}
             >
@@ -683,6 +687,8 @@ function ThreadCard({
           <Pressable
             testID={`comments-reply-${thread.thread}`}
             accessibilityRole="button"
+            accessibilityState={{ disabled: shared.sending }}
+            disabled={shared.sending}
             onPress={() => setReplying(true)}
             style={({ pressed }) => [styles.textButton, pressed && styles.dimmed]}
           >
@@ -753,10 +759,14 @@ function CommentItem({
             testID={`comment-resolve-${comment.commentId}`}
             accessibilityRole="button"
             accessibilityLabel={resolve.resolved ? said.openAgain : said.resolve}
-            accessibilityState={{ busy: resolve.busy }}
+            accessibilityState={{ busy: resolve.busy, disabled: sending }}
+            disabled={sending}
             onPress={() => resolve.onResolve(!resolve.resolved)}
             hitSlop={6}
-            style={({ pressed }) => [styles.icon, (pressed || resolve.busy) && styles.dimmed]}
+            style={({ pressed }) => [
+              styles.icon,
+              (pressed || resolve.busy || sending) && styles.dimmed,
+            ]}
           >
             <Ionicons
               name={resolve.resolved ? 'refresh' : 'checkmark'}
@@ -770,9 +780,11 @@ function CommentItem({
             testID={`comment-actions-${comment.commentId}`}
             accessibilityRole="button"
             accessibilityLabel={said.actions}
+            accessibilityState={{ disabled: sending }}
+            disabled={sending}
             onPress={actions}
             hitSlop={6}
-            style={({ pressed }) => [styles.icon, pressed && styles.dimmed]}
+            style={({ pressed }) => [styles.icon, (pressed || sending) && styles.dimmed]}
           >
             <Ionicons name="ellipsis-horizontal" size={18} color={colors.foreground} />
           </Pressable>
@@ -859,13 +871,16 @@ function CommentBox({
     setBusyHere(now);
     onBusy?.(now);
   };
-  // Once nothing in the sheet is on its way, what's kept unsent is what the
-  // box holds: a box come back during a send shows what that send left.
-  const waited = useRef(anySending);
+  // Every box waits while any comment of the sheet is on its way, its own
+  // or another's, whatever reaches it: touch, keyboard or a screen reader.
+  const held = busy || anySending;
+  // A box come back while a send ran (as its thread moved) shows what that
+  // send left once it is done; one opened before keeps what is typed in it.
+  const cameDuring = useRef(anySending);
   useEffect(() => {
-    const was = waited.current;
-    waited.current = anySending;
-    if (was && !anySending) setText(unsent.get(ctx, box) || initial);
+    if (anySending || !cameDuring.current) return;
+    cameDuring.current = false;
+    setText(unsent.get(ctx, box) || initial);
   }, [anySending]);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
@@ -883,7 +898,7 @@ function CommentBox({
   };
   const empty = text.trim() === '';
   const submit = () => {
-    if (empty || busy) return;
+    if (empty || held) return;
     const problem = textProblem(words, text, library.comments);
     if (problem) {
       setError(problem);
@@ -912,7 +927,7 @@ function CommentBox({
         onChangeText={change}
         multiline
         autoFocus={autoFocus}
-        editable={!busy}
+        editable={!held}
         maxLength={20_000}
         style={styles.input}
       />
@@ -923,10 +938,10 @@ function CommentBox({
             testID={`${testID}-cancel`}
             accessibilityRole="button"
             // Not while sending: the box would go, and come back as if nothing were on its way.
-            accessibilityState={{ disabled: busy }}
-            disabled={busy}
+            accessibilityState={{ disabled: held }}
+            disabled={held}
             onPress={onCancel}
-            style={({ pressed }) => [styles.quietButton, (pressed || busy) && styles.dimmed]}
+            style={({ pressed }) => [styles.quietButton, (pressed || held) && styles.dimmed]}
           >
             <Text style={styles.quietLabel}>{words.edit.cancel}</Text>
           </Pressable>
@@ -934,10 +949,10 @@ function CommentBox({
         <Pressable
           testID={`${testID}-send`}
           accessibilityRole="button"
-          accessibilityState={{ disabled: empty || busy, busy }}
-          disabled={empty || busy}
+          accessibilityState={{ disabled: empty || held, busy }}
+          disabled={empty || held}
           onPress={submit}
-          style={({ pressed }) => [styles.sendButton, (pressed || empty || busy) && styles.dimmed]}
+          style={({ pressed }) => [styles.sendButton, (pressed || empty || held) && styles.dimmed]}
         >
           {busy ? (
             <ActivityIndicator color={colors.onPrimary} />
