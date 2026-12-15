@@ -229,7 +229,10 @@ describe('a Cancel of the Publish ticks queued', () => {
     await letGo.started;
     // Made while the first is saving: Cancel can't drop it from the queue.
     ticks.queue.add(water, made());
-    const cancelled = ticks.stop(async () => 'cancelled', async () => {});
+    const cancelled = ticks.stop(
+      async () => 'cancelled',
+      async () => {},
+    );
     letGo();
     await first;
     expect(await cancelled).toBe('cancelled');
@@ -291,7 +294,10 @@ describe('round 1 cases', () => {
       told += 1;
       if (!ticks.held()) free();
     });
-    const cancelled = ticks.stop(async () => 'gone', () => reloading);
+    const cancelled = ticks.stop(
+      async () => 'gone',
+      () => reloading,
+    );
     expect(ticks.held()).toBe(true);
     expect(await cancelled).toBe('gone');
     // Cancelled, but the page not loaded again yet.
