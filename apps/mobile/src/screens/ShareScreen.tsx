@@ -47,6 +47,8 @@ import {
 } from '../sharing';
 import { colors } from '../theme';
 import { filled, type Words } from '../words';
+import { GiveTo } from './GiveAccess';
+import { ConfirmFirst } from './OwnerConfirm';
 import { Button, Problem } from './parts';
 import { OfflineNote, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
 import {
@@ -122,8 +124,6 @@ export function ShareScreen({ route, navigation, tools }: Props) {
   const online = useLive(tools);
   const standing = useOwnerStanding(tools, spaceId, tree.data);
   const owner = standing === 'owner';
-  // The owner check's own read, whose failure says why owner actions wait.
-  const ownerCheck = useSpaceKeys(tools, spaceId, tree.data?.space?.role === 'owner');
   const shares = useShares(tools, spaceId, owner);
   const keys = useSpaceKeys(tools, spaceId, owner);
   // The folder shown: a folder inside a share switches to that share.
@@ -153,10 +153,12 @@ export function ShareScreen({ route, navigation, tools }: Props) {
 
   const body = () => {
     if (standing === null && tree.data) return <Line muted>{w.ownersOnly}</Line>;
-    // A check that failed is said as it failed, not as an adder to confirm.
-    if (standing === 'unconfirmed' && ownerCheck.error)
-      return <Problem>{sharingMessage(w, ownerCheck.error, tools.library.sharing)}</Problem>;
-    if (standing === 'unconfirmed') return <Note>{w.confirmFirst}</Note>;
+    // The question itself, or a check that failed said as it failed (#1262).
+    if (standing === 'unconfirmed') {
+      return (
+        <ConfirmFirst tools={tools} spaceId={spaceId} tree={tree.data} note={w.confirmFirst} />
+      );
+    }
     // Still being checked, as with no answer from the server: nothing to change yet.
     if (!owner) return online ? <Working label={w.loading} /> : null;
     if (failed && owner) {
@@ -483,6 +485,8 @@ function ConfirmShare({
 /** A change that needs the owner's confirmation before anything is sealed or rotated. */
 type Pending =
   | { kind: 'stop' }
+  /** Give someone waiting their keys, or a rotation for someone who replaced theirs (#1262). */
+  | { kind: 'give-access'; person: Person; replaced: boolean }
   | { kind: 'add'; found: Found }
   | { kind: 'promote'; identityId: IdentityId; person: Person; access: Access }
   | {
@@ -759,11 +763,42 @@ function AccessPanel({
       await finish(message);
     });
 
+  // Someone listed above the key version of their row here replaced their keys.
+  const replacedKeys = (who: Person) => {
+    const row = share.members.find((m) => m.identityId === who.id);
+    return !!row && !!who.entry && who.entry.identity.keyVersion > row.keyVersion;
+  };
+
+  // Give access to someone waiting: every share in the space they lack keys for.
+  const giveAccess = (who: Person) => {
+    if (!who.entry) return;
+    ask({ kind: 'give-access', person: who, replaced: replacedKeys(who) });
+  };
+
   const reviewKey = async (who: Person) => {
     const outcome = await review(who);
     await refreshAccess(queries, tools, spaceId);
     return outcome;
   };
+
+  if (pending?.kind === 'give-access') {
+    return (
+      <GiveTo
+        tools={tools}
+        spaceId={spaceId}
+        tree={tree}
+        person={pending.person}
+        replaced={pending.replaced}
+        review={reviewKey}
+        onBusy={onBusy}
+        onCancel={() => setPending(null)}
+        onDone={(message) => {
+          setPending(null);
+          setDone(message);
+        }}
+      />
+    );
+  }
 
   if (pending?.kind === 'stop') {
     return (
@@ -781,7 +816,6 @@ function AccessPanel({
     return (
       <RotationConfirm
         tools={tools}
-        spaceId={spaceId}
         title={pending.title}
         confirmLabel={pending.confirmLabel}
         none={pending.none}
@@ -805,7 +839,6 @@ function AccessPanel({
     return (
       <RotationConfirm
         tools={tools}
-        spaceId={spaceId}
         title={pending.title}
         confirmLabel={pending.confirmLabel}
         none={pending.none}
@@ -997,6 +1030,14 @@ function AccessPanel({
                     warn
                     label={w.keyChanged}
                     onPress={() => void reviewKey(who)}
+                  />
+                )}
+                {p.waiting && !keyChanged && (
+                  <SmallButton
+                    testID={`access-give-${p.identityId}`}
+                    label={replacedKeys(who) ? words.ownerWork.rotateAndGive : words.ownerWork.give}
+                    disabled={busy}
+                    onPress={() => giveAccess(who)}
                   />
                 )}
                 {direct ? (

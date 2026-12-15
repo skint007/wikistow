@@ -1,11 +1,7 @@
 import {
   agentOperations,
   followOperations,
-  groupOperations,
-  ownerOperations,
-  rotatedShareOperations,
-  sharingOperations,
-  spaceKeys,
+  ownerWorkOperations,
   type ClientContext,
   type DirectoryEntry,
   type IdentityId,
@@ -31,7 +27,8 @@ import { useSessionConfirmed } from '../vault/confirm';
 import { PLAIN, useClient } from '../vault/store';
 import { AddAgainDialog } from './add-again-dialog';
 import { finishingQuery, FinishRotationDialog, leftToFinish } from './finish-rotation';
-import { followKey, followsQuery } from './follow-notice';
+import { followsQuery } from './follow-notice';
+import { followsNow } from '@wikistow/client/sharing-model';
 import { GiveAccessDialog } from './give-access-dialog';
 import { OwnerDialog } from './owner-dialog';
 import { nameOf } from './names';
@@ -39,23 +36,14 @@ import { askAgain } from './owner-standing';
 import { peopleQuery } from './people';
 import { Named } from './text';
 
-type Work =
-  | 'confirm-owner'
-  | 'finish-removal'
-  | 'renew-keys'
-  | 'rotate-for-agents'
-  | 'give-access'
-  | 'add-again';
-
 // Each kind of work is `pending.work.<kind>` in the catalog.
 
 /**
  * What each owned space still waits on from this person (protocol sections
- * 6.5, 7.6 and 7.9), worked out once per unlock: a co-owner to confirm, an
- * owner removal that didn't go through, a transfer's key renewal, or people
- * waiting for keys, with who they are. Also how many spaces couldn't be
- * checked. It keeps the follows it was worked out under, and so does its
- * failure, to be worked out again once they change (`useWorkAfterFollows`).
+ * 6.5, 7.6 and 7.9), worked out once per unlock (`pendingOwnerWork`), with
+ * each space's name, and how many spaces couldn't be checked. It keeps the
+ * follows it was worked out under, and so does its failure, to be worked
+ * out again once they change (`useWorkAfterFollows`).
  */
 export const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClient) =>
   queryOptions({
@@ -69,50 +57,13 @@ export const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClie
         if (typeof error === 'object' && error !== null) failedUnder.set(error, followed);
         throw error;
       });
-      // The server's list of who waits, for every space this person owns.
-      const waiting = await groupOperations.loadWaiting(ctx).catch(() => null);
-      const found = await Promise.all(
-        spaces
-          .filter((space) => space.role === 'owner')
-          .map(async (space) => {
-            // One space that can't be worked out mustn't hide the others.
-            try {
-              // Works the space out afresh, so `spaceKeys` below reuses it.
-              const adder = await ownerOperations.ownerToConfirm(ctx, space.id);
-              const keys = await spaceKeys(ctx, space.id);
-              const work: Work[] = [];
-              if (adder) work.push('confirm-owner');
-              if (ownerOperations.removalPending(ctx, keys).length > 0) {
-                work.push('finish-removal');
-              }
-              if (ownerOperations.transferPending(ctx, keys)) work.push('renew-keys');
-              // An agent revoked, or its pick removed, still holds the keys (section 9.7).
-              const shares = await sharingOperations.listShares(ctx, space.id);
-              if (shares.some((share) => share.formerAgents.length > 0)) {
-                work.push('rotate-for-agents');
-              }
-              const waits = waiting?.filter((w) => w.spaceId === space.id) ?? [];
-              if (waits.length > 0) work.push('give-access');
-              // A co-owner who replaced their keys is an owner again once added again.
-              const addAgain = adder ? [] : rotatedShareOperations.ownersToAddAgain(ctx, keys);
-              if (addAgain.length > 0) work.push('add-again');
-              return {
-                spaceId: space.id,
-                name: nameOf(space.metadata),
-                work,
-                waiting: waits,
-                addAgain,
-              };
-            } catch {
-              return null;
-            }
-          }),
-      );
+      const found = await ownerWorkOperations.pendingOwnerWork(ctx, spaces);
       return {
-        spaces: found.filter(
-          (space): space is NonNullable<typeof space> => space !== null && space.work.length > 0,
-        ),
-        unchecked: found.filter((space) => space === null).length + (waiting ? 0 : 1),
+        spaces: found.spaces.map((space) => ({
+          ...space,
+          name: nameOf(spaces.find((s) => s.id === space.spaceId)?.metadata),
+        })),
+        unchecked: found.unchecked,
         followed,
       };
     },
@@ -120,8 +71,7 @@ export const pendingOwnerWorkQuery = (ctx: ClientContext, queryClient: QueryClie
   });
 
 // The follows the person's record holds now, seen or not, as one string.
-const followedNow = (ctx: ClientContext) =>
-  followOperations.followsOf(ctx).map(followKey).sort().join('\n');
+const followedNow = (ctx: ClientContext) => followsNow(followOperations.followsOf(ctx));
 
 // The follows each failure of the owner work was worked out under. Its error
 // is the space list's own, kept as it is: a lost session still reads as one.

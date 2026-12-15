@@ -17,7 +17,7 @@ import {
   type Viewer,
 } from '@wikistow/client/page-view';
 import { ApiError, noAnswer } from '@wikistow/client/api';
-import type { FolderId, GroupId, PageId, SpaceId } from '@wikistow/contracts';
+import type { FolderId, GroupId, IdentityId, PageId, SpaceId } from '@wikistow/contracts';
 import {
   createContext,
   use,
@@ -93,6 +93,10 @@ import {
 import { ShareScreen, ShareTreeButton, shareTitle } from './ShareScreen';
 import { MembersScreen } from './MembersScreen';
 import { GroupScreen, GroupsScreen } from './GroupsScreen';
+import { GiveAccessScreen } from './GiveAccess';
+import { FinishRotationScreen } from './FinishRotation';
+import { OwnerConfirm } from './OwnerConfirm';
+import { PendingOwnerWork } from './PendingOwnerWork';
 import { useOwnerStanding } from './sharing-parts';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import { accessNow, onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
@@ -178,12 +182,19 @@ export type PagesParams = {
   Move: act.Acting;
   /** Share… for a folder, or the whole space for a null root, for its owners (#1260). */
   Share: { spaceId: SpaceId; rootId: FolderId | null; title: string };
-  /** Members and owners of a space, for its owners (#1261). */
-  Members: { spaceId: SpaceId };
+  /**
+   * Members and owners of a space, for its owners (#1261); `start` opens it
+   * at one owner task, as the owner work card does (#1262).
+   */
+  Members: { spaceId: SpaceId; start?: { kind: 'add-again'; ownerId: IdentityId } | undefined };
   /** A space's groups, for its owners (#1261). */
   Groups: { spaceId: SpaceId };
   /** One of a space's groups, for its owners (#1261). */
   Group: { spaceId: SpaceId; groupId: GroupId };
+  /** Give access to who waits in a space, or to one person there (#1262). */
+  GiveAccess: { spaceId: SpaceId; personId?: string };
+  /** Finish replacing your keys: new keys for every share left (#1262). */
+  FinishRotation: undefined;
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
@@ -236,6 +247,12 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         </Stack.Screen>
         <Stack.Screen name="Group" options={{ title: tools.words.sharing.groupTitle }}>
           {(props) => <GroupScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="GiveAccess" options={{ title: tools.words.ownerWork.give }}>
+          {(props) => <GiveAccessScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="FinishRotation" options={{ title: tools.words.ownerWork.finishTitle }}>
+          {(props) => <FinishRotationScreen {...props} tools={tools} />}
         </Stack.Screen>
       </Stack.Navigator>
       <NoticeBar ctx={tools.ctx} words={tools.words} />
@@ -516,6 +533,8 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
     >
       <OfflineNote />
       {problem && <Failed failure={problem} retry={both} />}
+      {/* What the spaces this person owns wait on from them (#1262). */}
+      <PendingOwnerWork tools={tools} navigation={navigation} />
       <Text style={[styles.section, !problem && styles.first]} accessibilityRole="header">
         {words.pages.spaces}
       </Text>
@@ -742,6 +761,10 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           }
         >
           <OfflineNote />
+          {/* Who added you as an owner, asked at the space's top (#1262). */}
+          {folderId === null && (
+            <OwnerConfirm tools={tools} spaceId={spaceId} tree={shownData(query)} atTop />
+          )}
           {rows.length === 0 && (
             <Text style={styles.empty}>
               {folderId === null ? words.pages.noPages : words.pages.emptyFolder}

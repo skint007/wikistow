@@ -1,0 +1,212 @@
+// "Waiting for you" on the phone (#1262), as the web's `PendingOwnerWork`
+// (`packages/ui/src/sharing/pending-owner-work.tsx`): after unlocking, at
+// the top of the spaces, each space this person owns whose ownership work
+// isn't finished, with Give access where people wait for keys and Add again
+// where a co-owner replaced their keys, and the folders left to finish after
+// replacing one's own keys. It is worked out by the client's
+// `pendingOwnerWork`, once per unlock, and again when the person comes back
+// to the spaces after changing access, or once a follow lands.
+import { useFocusEffect } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import type { IdentityId } from '@wikistow/client';
+import { followsNow, leftToFinish } from '@wikistow/client/sharing-model';
+import { useCallback, useEffect, useState } from 'react';
+import { Text, View } from 'react-native';
+import { workList } from '../owner-work';
+import { named, nameOf } from '../sharing';
+import { colors } from '../theme';
+import { filled } from '../words';
+import type { PagesParams, PagesTools } from './PagesTab';
+import { askAgain } from './OwnerConfirm';
+import { SmallButton, styles, useLive, usePeople, useSignedOutOn } from './sharing-parts';
+
+/** The owner work's queries: apart from `sharing`, so changing access doesn't work it all out again at once. */
+const WORK = ['owner-work'];
+
+// The follows each failure of the owner work was worked out under, as the
+// web keeps them (#854): it is worked out again once they change.
+const failedUnder = new WeakMap<object, string>();
+
+/**
+ * Mark the owner work out of date after access changed, without working it
+ * out now: it is worked out again when the spaces show again.
+ */
+export const ownerWorkChanged = (queries: QueryClient) =>
+  queries.invalidateQueries({ queryKey: WORK, refetchType: 'none' });
+
+export function PendingOwnerWork({
+  tools,
+  navigation,
+}: {
+  tools: PagesTools;
+  navigation: NativeStackNavigationProp<PagesParams, 'Places'>;
+}) {
+  const { words, ctx, library } = tools;
+  const w = words.ownerWork;
+  // A vault opened offline waits for the server, rather than finding every space unchecked.
+  const online = useLive(tools);
+  const work = useQuery({
+    queryKey: [...WORK, 'spaces'],
+    queryFn: async () => {
+      // Read first: a follow landing meanwhile, the work's own lookups'
+      // included, makes it out of date.
+      const followed = followsNow(library.owner.followsOf(ctx));
+      try {
+        const spaces = await library.loadSpaces(ctx);
+        const found = await library.owner.pendingOwnerWork(ctx, spaces);
+        return {
+          spaces: found.spaces.map((space) => ({
+            ...space,
+            name: nameOf(spaces.find((s) => s.id === space.spaceId)?.metadata),
+          })),
+          unchecked: found.unchecked,
+          followed,
+        };
+      } catch (error) {
+        if (typeof error === 'object' && error !== null) failedUnder.set(error, followed);
+        throw error;
+      }
+    },
+    enabled: online,
+    staleTime: Infinity,
+    retry: false,
+  });
+  useSignedOutOn(tools, work.error);
+  // What lookups follow lands in the session's record as it goes: read again
+  // every few seconds, as the web reads it, to hear of a change.
+  const follows = useQuery({
+    queryKey: [...WORK, 'follows'],
+    queryFn: () => followsNow(library.owner.followsOf(ctx)),
+    refetchInterval: 3_000,
+    enabled: online,
+  });
+  const queries = useQueryClient();
+  const workedOut =
+    work.data?.followed ??
+    (typeof work.error === 'object' && work.error !== null
+      ? failedUnder.get(work.error)
+      : undefined);
+  useEffect(() => {
+    if (follows.data === undefined || workedOut === undefined || follows.data === workedOut) return;
+    void queries.invalidateQueries({ queryKey: [...WORK, 'spaces'] });
+  }, [follows.data, workedOut, queries]);
+  // Back on the spaces after access changed: worked out again.
+  const { refetch, isStale } = work;
+  useFocusEffect(
+    useCallback(() => {
+      if (online && isStale) void refetch();
+    }, [online, isStale, refetch]),
+  );
+  // Shares still at keys the person's old key opens, after they replaced theirs.
+  const keyVersion = ctx.identity.public.keyVersion;
+  const finishing = useQuery({
+    queryKey: [...WORK, 'finishing', keyVersion],
+    queryFn: () => library.owner.planFinishing(ctx),
+    enabled: online && work.data !== undefined && keyVersion > 1,
+    staleTime: Infinity,
+    retry: false,
+  });
+  const toFinish = leftToFinish(finishing.data) ?? 0;
+  const [dismissed, setDismissed] = useState(false);
+  const spaces = work.data?.spaces ?? [];
+  const unchecked = work.data?.unchecked ?? 0;
+  const person = usePeople(
+    tools,
+    spaces.flatMap((s) => s.addAgain.map((o) => o.identity.id)),
+  );
+  if (dismissed || (spaces.length === 0 && unchecked === 0 && toFinish === 0)) return null;
+  return (
+    <View
+      style={[styles.note, { marginBottom: 12 }]}
+      testID="owner-work"
+      accessibilityLiveRegion="polite"
+    >
+      <View style={styles.stack}>
+        <View style={styles.row}>
+          <View style={styles.rowText}>
+            <Text style={styles.heading} accessibilityRole="header">
+              {w.waitingTitle}
+            </Text>
+          </View>
+          <SmallButton
+            testID="owner-work-dismiss"
+            label="×"
+            accessibilityLabel={w.dismiss}
+            onPress={() => setDismissed(true)}
+          />
+        </View>
+        {toFinish > 0 && (
+          <View style={styles.buttons}>
+            <Text style={[styles.line, { flex: 1 }]}>
+              {filled(w.toFinish, { count: String(toFinish) })}
+            </Text>
+            <SmallButton
+              testID="owner-work-finish"
+              label={w.finish}
+              onPress={() => navigation.push('FinishRotation')}
+            />
+          </View>
+        )}
+        {spaces.map(({ spaceId, name, work: kinds, addAgain }) => {
+          const title = name ?? w.aSpace;
+          const confirming = kinds.includes('confirm-owner');
+          return (
+            <View key={spaceId} style={styles.stack} testID={`owner-work-${spaceId}`}>
+              <Text style={styles.line}>
+                <Text
+                  style={[styles.bold, { color: colors.primary }]}
+                  accessibilityRole="link"
+                  onPress={() => {
+                    if (confirming) {
+                      // Asks again, even if the person put the question off.
+                      askAgain(ctx, spaceId);
+                      navigation.push('Tree', { spaceId, folderId: null, title });
+                    } else navigation.push('Members', { spaceId });
+                  }}
+                >
+                  {named(title)}
+                </Text>
+                {workList(w, kinds)}
+              </Text>
+              {(addAgain.length > 0 || kinds.includes('give-access')) && (
+                <View style={styles.buttons}>
+                  {addAgain.map((owner) => {
+                    const who = person(owner.identity.id);
+                    return (
+                      <SmallButton
+                        key={owner.identity.id}
+                        testID={`owner-work-add-again-${owner.identity.id}`}
+                        label={filled(w.addAgainNamed, {
+                          name: named(who.entry ? who.name : owner.name),
+                        })}
+                        onPress={() =>
+                          navigation.push('Members', {
+                            spaceId,
+                            start: { kind: 'add-again', ownerId: owner.identity.id as IdentityId },
+                          })
+                        }
+                      />
+                    );
+                  })}
+                  {kinds.includes('give-access') && (
+                    <SmallButton
+                      testID={`owner-work-give-${spaceId}`}
+                      label={w.give}
+                      onPress={() => navigation.push('GiveAccess', { spaceId })}
+                    />
+                  )}
+                </View>
+              )}
+            </View>
+          );
+        })}
+        {unchecked > 0 && (
+          <Text style={styles.muted}>
+            {unchecked === 1 ? w.uncheckedOne : filled(w.unchecked, { count: String(unchecked) })}
+          </Text>
+        )}
+      </View>
+    </View>
+  );
+}

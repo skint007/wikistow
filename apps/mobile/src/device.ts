@@ -336,6 +336,23 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       UnreadableComment: sharingOperations.UnreadableComment,
       UnreadableInShare: endingOperations.UnreadableInShare,
     },
+    // Owner work (#1262), as the web's sharing commands send it.
+    owner: {
+      pendingOwnerWork: client.ownerWorkOperations.pendingOwnerWork,
+      loadWaiting: groupOperations.loadWaiting,
+      planGiveAccess: groupOperations.planGiveAccess,
+      replacedKeys: client.rotatedShareOperations.replacedKeys,
+      planRekey: client.rotatedShareOperations.planRekey,
+      applyRekey: client.rotatedShareOperations.applyRekey,
+      planFinishing: client.rotatedShareOperations.planFinishing,
+      applyWithTicks: client.rotatedShareOperations.applyWithTicks,
+      removalPending: client.ownerOperations.removalPending,
+      transferPending: client.ownerOperations.transferPending,
+      planTransferRenewal: client.ownerOperations.planTransferRenewal,
+      finishTransfer: client.ownerOperations.finishTransfer,
+      confirmOwner: client.ownerOperations.confirmOwner,
+      followsOf: client.followOperations.followsOf,
+    },
     trash: {
       load: trashOperations.loadTrash,
       restore: trashOperations.restoreTrash,

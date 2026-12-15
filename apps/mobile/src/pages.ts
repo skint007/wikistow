@@ -18,6 +18,7 @@ import type {
 } from '@wikistow/client';
 import type { ReaderLibrary } from './reader';
 import type { EditLibrary } from './editing';
+import type { OwnerLibrary } from './owner-work';
 import type { SharingLibrary } from './sharing';
 import { noWord } from './connection';
 import { UNSAFE_TEXT, type FolderId, type PageId, type SpaceId } from '@wikistow/contracts';
@@ -120,6 +121,8 @@ export interface PagesLibrary {
   writableInLink: typeof import('@wikistow/client').writableInLink;
   /** Sharing a space or folder, and who has access, for its owners (`sharing.ts`). */
   sharing: SharingLibrary;
+  /** Owner work: Give access, Add again, renewing and finishing rotations (#1262). */
+  owner: OwnerLibrary;
   /** The trash of the spaces this person owns (protocol section 10), as the web's Trash reads and empties it. */
   trash: {
     load: typeof trashOperations.loadTrash;

@@ -97,7 +97,7 @@ export const personNames = (words: SharingWords): PersonNames => ({
 });
 
 /** A space's or folder's decrypted name, or null when this app couldn't open it. */
-const nameOf = (
+export const nameOf = (
   metadata: { opened: { kind: string; metadata?: { name: string } } } | null | undefined,
 ): string | null =>
   metadata?.opened.kind === 'current' ? (metadata.opened.metadata?.name ?? null) : null;
