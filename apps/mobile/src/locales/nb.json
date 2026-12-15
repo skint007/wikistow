@@ -509,7 +509,7 @@
     "reportSkip": "{{path}}: {{reason}}",
     "reportEncrypted": "Eksporten har fortsatt krypterte elementer. Dekrypter dem i Joplin, eksporter igjen og importer igjen her: det som allerede er importert, blir som det er.",
     "exportAbout": "Del sidene du kan lese her som Markdown-filer i en zip, med vedleggene. Lenker mellom dem fortsetter å virke i Obsidian. Hver side eksporteres slik du ser den: utkastet hvis du redigerer den, ellers den publiserte versjonen.",
-    "exportPageAbout": "Del denne siden som en Markdown-fil i en zip, med vedleggene, slik du ser den: utkastet hvis du redigerer den, ellers den publiserte versjonen. Lenker til andre sider blir stående slik de er skrevet.",
+    "exportPageAbout": "Del denne siden som en Markdown-fil i en zip, med vedleggene. Kan du redigere den, er det utkastet, også mens du ser på den publiserte versjonen; ellers den publiserte versjonen. Lenker til andre sider blir stående slik de er skrevet.",
     "exportReady": "Zip-filen er klar.",
     "exportPagesLeft": "Sider utelatt fordi de ikke kunne åpnes: {{count}}.",
     "exportAttachmentsLeft": "Vedlegg utelatt fordi de ikke kunne lastes ned: {{count}}.",

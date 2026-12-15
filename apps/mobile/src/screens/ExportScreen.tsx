@@ -45,6 +45,11 @@ export function ExportScreen({ route, navigation, tools }: Props) {
   // What waits on this phone in the space: not in the zip, which says so.
   const queue = useQuery(queueQuery(tools));
   const waiting = spaceWaitsIn(queue.data ?? [], spaceId);
+  // A change seen waiting here while the screen is open: the name shown
+  // may be that change's, even once it is sent or discarded, so the zip
+  // isn't named by it.
+  const unsure = useRef(false);
+  if (waiting) unsure.current = true;
   // Off by default: wikilinks, which Obsidian reads.
   const [markdownLinks, setMarkdownLinks] = useState(false);
   const [progress, setProgress] = useState<exportOperations.ExportProgress | null>(null);
@@ -128,9 +133,10 @@ export function ExportScreen({ route, navigation, tools }: Props) {
     handed.current = false;
     setProgress({ phase: 'pages', done: 0, total: 0 });
     const scope = pageId ? { spaceId, pageId } : folderId ? { spaceId, folderId } : { spaceId };
-    // Named as shown, unless a change waits here, which may be the name
-    // itself: the zip doesn't hold it, so it isn't named by it either.
-    const named = waiting ? words.transfer.fileName : name;
+    // Named as shown, unless a change waited here (`unsure`), which may be
+    // the name itself, or what waits isn't known yet: the zip doesn't hold
+    // it, so it isn't named by it.
+    const named = unsure.current || queue.data === undefined ? words.transfer.fileName : name;
     const file = `${library.transfer.safeName(named, { fallback: words.transfer.fileName }).stem}.zip`;
     try {
       const { sink, summary } = await exportToFile(

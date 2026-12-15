@@ -8,6 +8,7 @@ import {
   ImportFlow,
   MAX_IMPORT_BYTES,
   readInChunks,
+  ReadStopped,
   ReadTooLarge,
   type ImportOperations,
   type Picked,
@@ -411,6 +412,13 @@ describe('reading a picked file a piece at a time', () => {
     await expect(
       readInChunks(handle(MAX_IMPORT_BYTES + 1).read, 10, MAX_IMPORT_BYTES),
     ).rejects.toThrow(ReadTooLarge);
+    // Given up partway: no more is read.
+    const stopping = handle(9 * 1024 ** 2);
+    let reads = 0;
+    await expect(
+      readInChunks(stopping.read, 0, MAX_IMPORT_BYTES, () => ++reads < 2),
+    ).rejects.toThrow(ReadStopped);
+    expect(stopping.asked.length).toBe(1);
     // Nothing read so, as from a provider that streams it: read whole by the caller.
     expect(await readInChunks(handle(0).read, 10, MAX_IMPORT_BYTES)).toBeNull();
   });

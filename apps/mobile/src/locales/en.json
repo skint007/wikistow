@@ -509,7 +509,7 @@
     "reportSkip": "{{path}}: {{reason}}",
     "reportEncrypted": "The export still has encrypted items. Decrypt them in Joplin, export again, and import again here: what is already imported stays as it is.",
     "exportAbout": "Share the pages you can read here as Markdown files in a zip, with their attachments. Links between them keep working in Obsidian. Each page is exported as you see it: its draft if you edit it, else the published version.",
-    "exportPageAbout": "Share this page as a Markdown file in a zip, with its attachments, as you see it: its draft if you edit it, else the published version. Links to other pages stay as written.",
+    "exportPageAbout": "Share this page as a Markdown file in a zip, with its attachments. If you can edit it, that is its draft, even while you view the published version; otherwise the published version. Links to other pages stay as written.",
     "exportReady": "The zip is ready.",
     "exportPagesLeft": "Pages left out, as they couldn’t be opened: {{count}}.",
     "exportAttachmentsLeft": "Attachments left out, as they couldn’t be downloaded: {{count}}.",

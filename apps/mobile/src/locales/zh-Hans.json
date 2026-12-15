@@ -509,7 +509,7 @@
     "reportSkip": "{{path}}：{{reason}}",
     "reportEncrypted": "导出中仍有加密的项目。请在 Joplin 中解密，重新导出，再在这里重新导入：已导入的内容保持不变。",
     "exportAbout": "将你在这里能阅读的页面作为 Markdown 文件打包成 zip 分享，附件一并包含。它们之间的链接在 Obsidian 中仍然有效。每个页面按你看到的样子导出：你能编辑的导出草稿，否则导出已发布的版本。",
-    "exportPageAbout": "将此页面作为 Markdown 文件打包成 zip 分享，附件一并包含，按你看到的样子：你能编辑的导出草稿，否则导出已发布的版本。指向其他页面的链接保持原样。",
+    "exportPageAbout": "将此页面作为 Markdown 文件打包成 zip 分享，附件一并包含。如果你能编辑它，分享的是草稿，即使你正在查看已发布的版本；否则是已发布的版本。指向其他页面的链接保持原样。",
     "exportReady": "zip 已准备好。",
     "exportPagesLeft": "因无法打开而略过的页面：{{count}}。",
     "exportAttachmentsLeft": "因无法下载而略过的附件：{{count}}。",

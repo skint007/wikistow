@@ -509,7 +509,7 @@
     "reportSkip": "{{path}}: {{reason}}",
     "reportEncrypted": "L’esportazione contiene ancora elementi cifrati. Decifrali in Joplin, esporta di nuovo e importa di nuovo qui: ciò che è già stato importato resta com’è.",
     "exportAbout": "Condividi le pagine che puoi leggere qui come file Markdown in uno zip, con i loro allegati. I link tra di esse continuano a funzionare in Obsidian. Ogni pagina viene esportata come la vedi: la sua bozza se la modifichi, altrimenti la versione pubblicata.",
-    "exportPageAbout": "Condividi questa pagina come file Markdown in uno zip, con i suoi allegati, come la vedi: la sua bozza se la modifichi, altrimenti la versione pubblicata. I link ad altre pagine restano come sono scritti.",
+    "exportPageAbout": "Condividi questa pagina come file Markdown in uno zip, con i suoi allegati. Se puoi modificarla, è la sua bozza, anche mentre guardi la versione pubblicata; altrimenti la versione pubblicata. I link ad altre pagine restano come sono scritti.",
     "exportReady": "Lo zip è pronto.",
     "exportPagesLeft": "Pagine escluse perché non è stato possibile aprirle: {{count}}.",
     "exportAttachmentsLeft": "Allegati esclusi perché non è stato possibile scaricarli: {{count}}.",

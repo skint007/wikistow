@@ -509,7 +509,7 @@
     "reportSkip": "{{path}}: {{reason}}",
     "reportEncrypted": "Der Export enthält noch verschlüsselte Elemente. Entschlüssele sie in Joplin, exportiere noch einmal und importiere hier noch einmal: Was schon importiert ist, bleibt, wie es ist.",
     "exportAbout": "Teile die Seiten, die du hier lesen kannst, als Markdown-Dateien in einer ZIP-Datei, mit ihren Anhängen. Links zwischen ihnen funktionieren in Obsidian weiter. Jede Seite wird so exportiert, wie du sie siehst: ihr Entwurf, wenn du sie bearbeitest, sonst die veröffentlichte Version.",
-    "exportPageAbout": "Teile diese Seite als Markdown-Datei in einer ZIP-Datei, mit ihren Anhängen, so wie du sie siehst: ihren Entwurf, wenn du sie bearbeitest, sonst die veröffentlichte Version. Links auf andere Seiten bleiben, wie sie geschrieben sind.",
+    "exportPageAbout": "Teile diese Seite als Markdown-Datei in einer ZIP-Datei, mit ihren Anhängen. Wenn du sie bearbeiten kannst, ist das ihr Entwurf, auch während du die veröffentlichte Version ansiehst; sonst die veröffentlichte Version. Links auf andere Seiten bleiben, wie sie geschrieben sind.",
     "exportReady": "Die ZIP-Datei ist fertig.",
     "exportPagesLeft": "Ausgelassene Seiten, weil sie sich nicht öffnen ließen: {{count}}.",
     "exportAttachmentsLeft": "Ausgelassene Anhänge, weil sie sich nicht herunterladen ließen: {{count}}.",

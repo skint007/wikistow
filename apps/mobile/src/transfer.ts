@@ -210,13 +210,17 @@ export type ImportState = { stage: ImportStage; error: string | null };
 export type Picked = {
   /** Its size as the picker says it: 0 where the provider doesn't know it. */
   size: number;
-  bytes: () => Promise<Uint8Array>;
+  /** Its bytes, read while `wanted` holds: gone, the read stops and throws. */
+  bytes: (wanted: () => boolean) => Promise<Uint8Array>;
   /** Done with it: a copy the picker made for the app (iOS's) is deleted. */
   release: () => void;
 };
 
 /** A file read that turned out larger than the phone takes. */
 export class ReadTooLarge extends Error {}
+
+/** A read given up, as the import was closed. */
+export class ReadStopped extends Error {}
 
 /** Bytes read at a time, so the system holds a piece of the file, never all of it. */
 const READ_CHUNK = 4 * 1024 ** 2;
@@ -227,17 +231,21 @@ const READ_CHUNK = 4 * 1024 ** 2;
  * twice over in its heap. How much there is goes by what the reads give,
  * not by `size`, the picker's word for it, which only sizes the buffer at
  * first. Past `max` it throws `ReadTooLarge`, having read no more than
- * that and a piece. Null where nothing could be read so, as from a
- * provider that streams it; the caller reads it whole then.
+ * that and a piece, and once `wanted` no longer holds, `ReadStopped`.
+ * Null where nothing could be read so, as from a provider that streams
+ * it; the caller reads it whole then.
  */
 export async function readInChunks(
   read: (length: number) => Promise<Uint8Array>,
   size: number,
   max: number,
+  wanted: () => boolean = () => true,
 ): Promise<Uint8Array | null> {
   let bytes = new Uint8Array(Math.min(Math.max(size, READ_CHUNK), max + 1));
   let at = 0;
   for (;;) {
+    // Given up, as the screen went: no more is read.
+    if (!wanted()) throw new ReadStopped();
     const piece = await read(READ_CHUNK);
     if (piece.length === 0) break;
     if (at + piece.length > max) throw new ReadTooLarge();
@@ -353,7 +361,7 @@ export class ImportFlow {
         return;
       }
       await this.#read(turn, async () => {
-        const bytes = await file.bytes();
+        const bytes = await file.bytes(() => turn === this.#turn);
         // Gone meanwhile: nothing is unpacked.
         if (turn !== this.#turn) throw new Error('Import closed');
         // Its size as read, where the picker didn't know it.

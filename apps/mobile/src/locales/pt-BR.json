@@ -509,7 +509,7 @@
     "reportSkip": "{{path}}: {{reason}}",
     "reportEncrypted": "A exportação ainda tem itens criptografados. Descriptografe-os no Joplin, exporte de novo e importe de novo aqui: o que já foi importado continua como está.",
     "exportAbout": "Compartilhe as páginas que você pode ler aqui como arquivos Markdown em um zip, com os anexos. Os links entre elas continuam funcionando no Obsidian. Cada página é exportada como você a vê: o rascunho, se você a edita; senão, a versão publicada.",
-    "exportPageAbout": "Compartilhe esta página como um arquivo Markdown em um zip, com os anexos, como você a vê: o rascunho, se você a edita; senão, a versão publicada. Os links para outras páginas ficam como foram escritos.",
+    "exportPageAbout": "Compartilhe esta página como um arquivo Markdown em um zip, com os anexos. Se você pode editá-la, é o rascunho, mesmo enquanto vê a versão publicada; senão, a versão publicada. Os links para outras páginas ficam como foram escritos.",
     "exportReady": "O zip está pronto.",
     "exportPagesLeft": "Páginas deixadas de fora porque não puderam ser abertas: {{count}}.",
     "exportAttachmentsLeft": "Anexos deixados de fora porque não puderam ser baixados: {{count}}.",

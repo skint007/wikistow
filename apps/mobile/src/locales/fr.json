@@ -509,7 +509,7 @@
     "reportSkip": "{{path}} : {{reason}}",
     "reportEncrypted": "L’export contient encore des éléments chiffrés. Déchiffrez-les dans Joplin, exportez à nouveau, puis importez à nouveau ici : ce qui est déjà importé reste tel quel.",
     "exportAbout": "Partagez les pages que vous pouvez lire ici sous forme de fichiers Markdown dans un zip, avec leurs pièces jointes. Les liens entre elles continuent de fonctionner dans Obsidian. Chaque page est exportée telle que vous la voyez : son brouillon si vous la modifiez, sinon la version publiée.",
-    "exportPageAbout": "Partagez cette page sous forme de fichier Markdown dans un zip, avec ses pièces jointes, telle que vous la voyez : son brouillon si vous la modifiez, sinon la version publiée. Les liens vers d’autres pages restent tels qu’ils sont écrits.",
+    "exportPageAbout": "Partagez cette page sous forme de fichier Markdown dans un zip, avec ses pièces jointes. Si vous pouvez la modifier, c’est son brouillon, même si vous regardez la version publiée ; sinon, la version publiée. Les liens vers d’autres pages restent tels qu’ils sont écrits.",
     "exportReady": "Le zip est prêt.",
     "exportPagesLeft": "Pages laissées de côté, car elles n’ont pas pu être ouvertes : {{count}}.",
     "exportAttachmentsLeft": "Pièces jointes laissées de côté, car elles n’ont pas pu être téléchargées : {{count}}.",

@@ -20,6 +20,7 @@ import {
   importStatus,
   MAX_IMPORT_BYTES,
   readInChunks,
+  ReadStopped,
   ReadTooLarge,
   skipReason,
   type ImportStage,
@@ -59,7 +60,7 @@ export function ImportScreen({ route, navigation, tools }: Props) {
             const file = picked.result;
             return {
               size: file.size,
-              bytes: async () => {
+              bytes: async (wanted) => {
                 // A piece at a time, where the file opens so: Android's
                 // whole read holds it twice in its heap.
                 let handle: FileHandle | null = null;
@@ -70,10 +71,11 @@ export function ImportScreen({ route, navigation, tools }: Props) {
                     (length) => open.readBytes(length),
                     file.size,
                     MAX_IMPORT_BYTES,
+                    wanted,
                   );
                   if (read) return read;
                 } catch (error) {
-                  if (error instanceof ReadTooLarge) throw error;
+                  if (error instanceof ReadTooLarge || error instanceof ReadStopped) throw error;
                   // Not one that opens so: read whole, as below.
                 } finally {
                   try {
@@ -82,6 +84,7 @@ export function ImportScreen({ route, navigation, tools }: Props) {
                     // Closed already.
                   }
                 }
+                if (!wanted()) throw new ReadStopped();
                 return file.bytes();
               },
               // iOS gives the app a copy of its own, decrypted vault and all:
