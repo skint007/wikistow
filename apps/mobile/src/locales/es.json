@@ -344,5 +344,14 @@
     "INVALID_PASSWORD": "Esa contraseña no es correcta.",
     "PASSWORD_TOO_SHORT": "Usa al menos 12 caracteres",
     "PASSWORD_TOO_LONG": "Usa como máximo 256 caracteres"
+  },
+  "merge": {
+    "merge": "Combinar…",
+    "merging": "Combinando…",
+    "nothing": "Ahora mismo no hay nada que combinar.",
+    "newer": "La otra versión la escribió una versión más reciente de WikiStow. Actualiza para combinarla.",
+    "failed": "No se ha podido leer la otra versión. Inténtalo de nuevo.",
+    "changed": "El texto cambió mientras combinabas. Vuelve a combinar.",
+    "tooMany": "Juntas, ambas versiones tienen más archivos de los que admite una página, así que esta combinación no se puede guardar aquí. Abre la página en el navegador para quitar algunos."
   }
 }

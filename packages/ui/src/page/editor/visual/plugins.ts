@@ -963,13 +963,15 @@ export type Insert = (markdown: string) => void;
  * unmarked, as its HTML. A footnote pasted under a label the page has
  * already is given a free one (`freshFootnotes`). A plugin's Markdown goes
  * in at the cursor by the `Insert` given to `inserts`, as pasted Markdown
- * does, but with its blocks whole.
+ * does, but with its blocks whole. Each check under way goes to `working`,
+ * as it starts, to settle once what it checked has gone in or not.
  */
 export const pasting = (
   onFiles: () => EditorSurfaceProps['onFiles'],
   writer: () => Writer | null,
   uploads?: (upload: Upload | null) => void,
   inserts?: (insert: Insert, live: boolean) => void,
+  working?: () => EditorSurfaceProps['onWork'],
 ) =>
   $prose((ctx) => {
     // Where text dropped being checked goes (`checkedDrop`), where files
@@ -1131,7 +1133,7 @@ export const pasting = (
           : { bookmark: selection.getBookmark() };
       const held = new WeakMap([[view.state.doc, pending]]);
       selections.add(held);
-      void keptChecked(text).then((kept) => {
+      const checking = keptChecked(text).then((kept) => {
         selections.delete(held);
         const { doc, tr } = view.state;
         const pending = held.get(doc);
@@ -1142,6 +1144,7 @@ export const pasting = (
         else if (html) view.pasteHTML(html);
         else view.pasteText(text);
       });
+      working?.()?.(checking);
     };
 
     // Markdown another tab dragged that may be slow to read, dropped at
@@ -1150,7 +1153,7 @@ export const pasting = (
     const checkedDrop = (view: EditorView, text: string, at: number, slice: Slice) => {
       const spot = new WeakMap([[view.state.doc, at]]);
       spots.add(spot);
-      void keptChecked(text).then((kept) => {
+      const checking = keptChecked(text).then((kept) => {
         spots.delete(spot);
         const { doc, tr } = view.state;
         const where = spot.get(doc);
@@ -1159,6 +1162,7 @@ export const pasting = (
         view.focus();
         view.dispatch(dropped.scrollIntoView());
       });
+      working?.()?.(checking);
     };
 
     return new Plugin({
