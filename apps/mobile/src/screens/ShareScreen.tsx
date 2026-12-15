@@ -913,9 +913,11 @@ function AccessPanel({
   }
 
   const listedPeople = access?.people ?? [];
-  const agentName = (agent: { agentId: string; name: string }) =>
-    library.agentLabelName(agent.agentId, ctx.contacts.book.payloads.shared.agents) ??
-    filled(w.agentQuoted, { name: shownName(agent.name) });
+  // This person's own name for their agent, or the server's in quotes, each shown safely.
+  const agentName = (agent: { agentId: string; name: string }) => {
+    const own = library.agentLabelName(agent.agentId, ctx.contacts.book.payloads.shared.agents);
+    return own !== null ? shownName(own) : filled(w.agentQuoted, { name: shownName(agent.name) });
+  };
   return (
     <View style={styles.stack} testID="access-panel">
       <Heading>{w.peopleWithAccess}</Heading>
@@ -1139,7 +1141,7 @@ export function StopSharing({
     const page = tree?.pages.find((p) => p.id === nodeId);
     if (page)
       return filled(w.stopUnreadablePage, {
-        title: named(page.title?.trim() ? page.title : words.pages.untitled),
+        title: named(titled(page.title, words.pages.untitled)),
       });
     const folderNode = tree?.folders.find((f) => f.id === nodeId);
     return folderNode
@@ -1170,7 +1172,7 @@ export function StopSharing({
   const space = rootId === null;
   const title = (pageId: string) =>
     // Untitled, as the tree says a title of only spaces.
-    tree?.pages.find((p) => p.id === pageId)?.title?.trim() || words.pages.untitled;
+    titled(tree?.pages.find((p) => p.id === pageId)?.title, words.pages.untitled);
 
   const stop = (shown: endingOperations.EndingPreview) =>
     run(async () => {
@@ -1250,6 +1252,10 @@ export function StopSharing({
     </View>
   );
 }
+
+/** A page's title as written, or Untitled for none or only spaces, as the tree names it. */
+const titled = (title: string | null | undefined, untitled: string) =>
+  title?.trim() ? title : untitled;
 
 /** The words a sharing screen's title is said in, for the Tree and page screens. */
 export const shareTitle = (words: Words, name: string) =>

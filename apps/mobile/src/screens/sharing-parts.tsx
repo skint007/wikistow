@@ -292,7 +292,7 @@ export const ToTop = createContext<(() => void) | null>(null);
  * A notice that replaced what was being looked over: brought into view,
  * with screen-reader focus, as the web's dialog shows it at its top.
  */
-function Noticed({ notice }: { notice: string | null }) {
+function Noticed({ notice }: { notice: Notice | null }) {
   const toTop = use(ToTop);
   const line = useRef<ComponentRef<typeof Text>>(null);
   useEffect(() => {
@@ -300,6 +300,7 @@ function Noticed({ notice }: { notice: string | null }) {
     toTop?.();
     const node = line.current && findNodeHandle(line.current);
     if (node) AccessibilityInfo.setAccessibilityFocus(node);
+    // Each notice afresh, though its words are the same as the last one's.
   }, [notice, toTop]);
   if (!notice) return null;
   return (
@@ -309,9 +310,19 @@ function Noticed({ notice }: { notice: string | null }) {
       accessibilityRole="alert"
       accessibilityLiveRegion="polite"
     >
-      {notice}
+      {notice.text}
     </Text>
   );
+}
+
+/** A notice as shown, one object for each time it is given, so the same words count again. */
+type Notice = { text: string };
+
+/** The step's notice, set anew each time it is given (`Noticed`). */
+function useNotice() {
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const say = useCallback((text: string | null) => setNotice(text === null ? null : { text }), []);
+  return [notice, say] as const;
 }
 
 /** A choice in a sheet: its label, and what it does once the sheet has gone. */
@@ -1119,7 +1130,7 @@ export function RotationConfirm<T>({
 }) {
   const w = tools.words.sharing;
   const [made, setMade] = useState<{ value: T } | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useNotice();
   const [sending, setSending] = useState(false);
   const { busy, error, run } = useAction(tools);
   useHolding(onBusy, busy);
@@ -1222,7 +1233,7 @@ export function GrantConfirm({
 }) {
   const w = tools.words.sharing;
   const [change, setChange] = useState<groupOperations.GroupChange | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useNotice();
   const [sending, setSending] = useState(false);
   const { busy, error, run } = useAction(tools);
   useHolding(onBusy, busy);
