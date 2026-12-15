@@ -1,3 +1,4 @@
+import { idsUp } from '@wikistow/client/sharing-model';
 import { formatLocale } from '../i18n/format';
 import { shellText } from './shell-text';
 
@@ -13,26 +14,11 @@ import { shellText } from './shell-text';
 /** What a folder whose name this app couldn't open is called in a path, in the language shown. */
 export const unreadableFolder = () => shellText('sidebar.unreadableFolder');
 
+/** The IDs above a node, nearest first (`idsUp`), as the client walks them for sharing too. */
+export { idsUp };
+
 type Link = { id: string; parentId: string | null };
 type Named = Link & { name: string | null };
-
-/**
- * `id`, then each ID above it, nearest first, by `parentOf`, which gives
- * undefined for an ID it doesn't know: the walk ends after that ID. It
- * ends at the top (a null parent), and before an ID it has already passed.
- */
-export function idsUp(
-  parentOf: (id: string) => string | null | undefined,
-  id: string | null,
-): string[] {
-  const chain: string[] = [];
-  const seen = new Set<string>();
-  for (let at = id; at !== null && !seen.has(at); at = parentOf(at) ?? null) {
-    seen.add(at);
-    chain.push(at);
-  }
-  return chain;
-}
 
 /** `folders` by ID, for the walks below. */
 export const foldersById = <F extends Link>(folders: Iterable<F>): Map<string, F> =>

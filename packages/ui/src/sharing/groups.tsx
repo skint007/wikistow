@@ -1,4 +1,5 @@
-import { groupOperations, isAgentId, type ShareId, type SpaceId } from '@wikistow/client';
+import { groupOperations, type ShareId, type SpaceId } from '@wikistow/client';
+import { peopleIn } from '@wikistow/client/sharing-model';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Trans } from 'react-i18next';
@@ -24,8 +25,7 @@ export const groupName = (group: groupOperations.Group): string =>
   nameOf(group.name) ?? sharingT()('groups.unreadable');
 
 /** A group's people. Its agents are left to their person (section 9.4). */
-export const peopleIn = (group: groupOperations.Group) =>
-  group.members.filter((m) => !isAgentId(m.identity.id));
+export { peopleIn };
 
 /**
  * Where someone's access in a share comes from, as the access list says

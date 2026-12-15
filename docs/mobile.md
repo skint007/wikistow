@@ -1,6 +1,6 @@
 # WikiStow phone app
 
-The app for Android and iOS is being built (#1013). It isn't released. What is in `apps/mobile` today signs in to a server, unlocks the vault, lists the spaces and their folders and pages, reads, edits and searches them, and keeps them on the phone so they show offline, with **Keep for offline** under You, and on Android saves what other apps share to it as a draft. It also carries a set of checks that the shared client library runs on a phone. This page says how to run both, and what the checks found.
+The app for Android and iOS is being built (#1013). It isn't released. What is in `apps/mobile` today signs in to a server, unlocks the vault, lists the spaces and their folders and pages, reads, edits and searches them, shares folders and spaces, and keeps them on the phone so they show offline, with **Keep for offline** under You, and on Android saves what other apps share to it as a draft. It also carries a set of checks that the shared client library runs on a phone. This page says how to run both, and what the checks found.
 
 - [What it is](#what-it-is)
 - [What you need](#what-you-need)
@@ -17,6 +17,8 @@ The app for Android and iOS is being built (#1013). It isn't released. What is i
 - [The switch and the notes](#the-switch-and-the-notes)
 - [The page's bar](#the-pages-bar)
 - [Publishing](#publishing)
+- [History](#history)
+- [Sharing a folder or space](#sharing-a-folder-or-space)
 - [Editing a page](#editing-a-page)
 - [Searching](#searching)
 - [Offline](#offline)
@@ -211,7 +213,7 @@ Below them, as on the web:
 
 ## The page's bar
 
-A page's actions are in a bar at the bottom of its screen, as Scott chose on #1013 (Navigation B): History, Comment, Share and Edit, with Publish beside Edit, where the web's toolbar has it, and **…** at the end, a sheet of the rest, as the web page's own **…** menu (`src/screens/PageBar.tsx`). The bar shows only the actions that work on the phone now, and only those the web would offer this person here: History, Edit for someone who can edit the page, Publish in its draft for someone who can publish it, and in the menu **Discard changes**, **Unpublish…** and **Open in browser**. An action that can't go now, as offline, shows dimmed, and a press on it says why. Each action is one entry in `src/screens/PageActions.tsx`, placed by `ORDER` in `src/page-actions.ts`, which gives the bar's and the menu's order, the web's, with room for those still to come.
+A page's actions are in a bar at the bottom of its screen, as Scott chose on #1013 (Navigation B): History, Comment, Share and Edit, with Publish beside Edit, where the web's toolbar has it, and **…** at the end, a sheet of the rest, as the web page's own **…** menu (`src/screens/PageBar.tsx`). The bar shows only the actions that work on the phone now, and only those the web would offer this person here: History, Share for an owner of the space, Edit for someone who can edit the page, Publish in its draft for someone who can publish it, and in the menu **Discard changes**, **Unpublish…** and **Open in browser**. An action that can't go now, as offline, shows dimmed, and a press on it says why. Each action is one entry in `src/screens/PageActions.tsx`, placed by `ORDER` in `src/page-actions.ts`, which gives the bar's and the menu's order, the web's, with room for those still to come.
 
 ## Publishing
 
@@ -230,6 +232,17 @@ Publish, Unpublish, Discard changes and History's restore go one at a time on a 
 **Restore as draft**, for an editor of a page with a draft, makes an older version the draft, on top of the draft as it is now, and the page turns to it, as the web's does. Like Discard changes, it needs the server, waits for a change of the page on this phone to be sent, and goes from outside any live session: someone in the page's session gets it folded in (ADR 0015).
 
 Both sheets are bound to the page and its access as they open (`src/screens/PageSheets.tsx`): when the screen turns to another page, as from Search, or the server takes this one away, the sheet closes, and a restore it started sends nothing more. A restore whose answer is lost is settled as on the web (`settledRestore`, #971): found saved, it is done; not found, the same save is sent again under its own ID; otherwise the sheet says it can't tell whether it went, in the web's words. Both apps take this logic from the client library (`draft-restore.ts`, `draft-writers.ts`, `draft-discard.ts`); the phone's side is `src/restoring.ts` and `src/history.ts`.
+
+## Sharing a folder or space
+
+**Share** is on a page's bar, **Share…** in a folder's sheet in the tree, and a share button at the top of a folder's or space's tree, for an owner of the space whose standing the web's check confirms: an owner who hasn't yet confirmed who added them sees neither, as on the web (`useOwnerStanding`, after `standingFrom`). The page's opens the share it is in, or its own folder, as the web's Share button does; the sheet's opens that folder, as the web's folder menu does, and the tree's its own folder, or the whole space at its top, as the web's space menu has **Share space…** (#1260). Both open the Share screen (`src/screens/ShareScreen.tsx`), which is the web's Share dialog drawn natively, in its words (`sharing.*`), deciding as it decides: the rules are the client's (`@wikistow/client/sharing-model`, `describePerson`), which the web uses too, and every change is worked out by the client's sharing operations and sent only once the owner confirms.
+
+- **Not shared yet:** a person finder, as the web's (`PersonFinder` in `src/screens/sharing-parts.tsx`): the server's people by name or email, the space's groups beside them, someone found by their whole email, and the access to give, Reader, Editor or Editor + publish. Pinned people show by their label, anyone new by the directory's name, marked **new**. Then the preview of what will be shared, every folder and page, which refuses while this app can't read one of them, and **Share**.
+- **Inside a share, or holding one:** it says so, and **Open its sharing** goes to that share, as shares don't nest.
+- **Shared:** who has access, as the web's access list: the owners; the groups, with their access and **Remove from this folder**; each person with where their access comes from and **Waiting for keys** where it applies, their direct access to change, and **Remove** here or from every folder in the space; the agents, read-only. Raising someone to editor seals them every draft key; lowering an editor to reader, removing someone and lowering or removing a group are key rotations, each shown first with who keeps the folder and who doesn't, and worked out again if someone else changed access meanwhile. **Add someone** gives a person or a group access, and **Stop sharing** ends the share, saying first who loses access and which public links end.
+- **A changed key:** picking or keeping someone whose key differs from the one this app pinned shows the web's warning in place of the screen, with both fingerprints: **Confirm new key**, **Decline new key** or **Not now** (protocol section 8.4). Nothing is sealed to the new key until it is confirmed.
+
+Sharing needs the server: offline the screen says so, and nothing is sent. While a share, a rotation or an ending is being sent, the screen stays open until it is done, as the web's dialog does. What #1262 brings is left to the browser for now: **Give access** to someone waiting for keys, adding a rotated owner again, rotating keys after an agent left, and confirming who added you as an owner.
 
 ## Editing a page
 
