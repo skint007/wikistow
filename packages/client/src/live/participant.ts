@@ -642,6 +642,9 @@ async function newcomerFrom(
           provisional,
           backlog,
           verified: [...started],
+          // Each kept `update` or `saved` it starts from is one the snapshot covers;
+          // served in part, any join's may be among the rest.
+          covered: served.complete ? [...started] : 'all',
           grants: served.grants,
           listed: served.joins,
         }),
@@ -747,6 +750,11 @@ type Opening = {
   backlog: liveRoutes.StoredMessage[];
   /** Joins whose kept messages a newcomer started from, which verified. */
   verified?: readonly string[];
+  /**
+   * Joins some of whose `update` or `saved` messages a later snapshot
+   * covers; 'all' when the session was served in part, so any join's may be.
+   */
+  covered?: readonly string[] | 'all';
   /** The fold grants served with the session (section 5.10, **Saving**). */
   grants?: readonly liveRoutes.Grant[];
   /** The joins served with the session, so its backlog is read knowing which are further joins. */
@@ -916,8 +924,10 @@ export class LiveParticipant {
   readonly #startUpdate: Uint8Array;
   #othersLog: Uint8Array[] = [];
   readonly #ownLog: { seq: number; update: Uint8Array }[] = [];
-  // Each join's highest stored message this document placed itself, by `senderId joinId`.
+  // Each join's highest stored message this document placed itself, by
+  // `senderId joinId`, and the joins some of whose messages its snapshot covers.
   readonly #placedSeq = new Map<string, number>();
+  readonly #covered: ReadonlySet<string> | 'all';
   // Whether the stream is open now, and since when it hasn't been.
   #connected = false;
   // Since when the stream has been open this time.
@@ -950,6 +960,7 @@ export class LiveParticipant {
     this.#joined = key(this.#me) === key(opening.opened.starter);
     this.#verified.add(key(this.#me));
     for (const join of opening.verified ?? []) this.#verified.add(join);
+    this.#covered = opening.covered === 'all' ? 'all' : new Set(opening.covered);
     this.#present.set(key(this.#me), true);
     this.#startClock = Y.getState(opening.document.doc.store, opening.document.clientId);
     this.#position = opening.position;
@@ -2590,10 +2601,15 @@ export class LiveParticipant {
    * The highest `seq` of `joinId`'s, a join of this person's, whose message
    * this document placed itself, from what the session served (section
    * 5.10, **Putting typing back**); 0 for none. A message the session lists
-   * but this document never placed, as one a snapshot claims to cover, doesn't count.
+   * but this document never placed, as one a snapshot claims to cover, doesn't
+   * count; null when such a snapshot covers some of the join's messages, or
+   * may (the session served in part), and this document placed none of them
+   * itself, as it can't say which it holds (#1205).
    */
-  placedThrough(joinId: JoinId): number {
-    return this.#placedSeq.get(key({ senderId: this.#me.senderId, joinId })) ?? 0;
+  placedThrough(joinId: JoinId): number | null {
+    const join = key({ senderId: this.#me.senderId, joinId });
+    const covered = this.#covered === 'all' || this.#covered.has(join);
+    return this.#placedSeq.get(join) ?? (covered ? null : 0);
   }
 
   /** This app's join. */
@@ -3885,6 +3901,13 @@ export class LiveParticipant {
         if (error instanceof CryptoError && error.code === 'unsupported-format') this.#updateApp();
         return null;
       }
+      // Counted or filed while it read, as a fold's notice is: as it stands now (#1208).
+      const now = this.#outsiders.has(at) ? undefined : this.#drafts.get(at);
+      if (now) return now;
+      if (this.#outsiders.has(at)) {
+        at = this.#basedOn.get(at) ?? this.#outsiderDrafts.get(at)?.basedOn ?? opened.basedOn;
+        continue;
+      }
       this.#basedOn.set(at, opened.basedOn);
       if (ofAnotherSession(opened, this.sessionId)) return 'other-session';
       // A newer app's draft of the session: never walked past as from outside.
@@ -4246,17 +4269,51 @@ export class LiveParticipant {
     if (!placed) return void this.#foldNotices.set(id, { revision, join, state, at });
     this.#foldNotices.delete(id);
     if (placed.join !== join || this.#drafts.get(revision)?.foldedBy) return;
-    const counting = { since: Date.now() };
+    const counting: { since: number; done: Promise<void> } = {
+      since: Date.now(),
+      done: Promise.resolve(),
+    };
     this.#counting.set(revision, counting);
-    void this.#countFold(revision, grant, placed.decoded, state).finally(() => {
+    const run = this.#countFold(revision, grant, placed.decoded, state).finally(() => {
       if (this.#counting.get(revision) === counting) this.#counting.delete(revision);
       this.#compare();
     });
+    counting.done = run.then(
+      () => {},
+      () => {},
+    );
+    void run;
   }
 
-  // Folds whose Saved notice is being counted now, and since when: the
-  // latest count of each.
-  readonly #counting = new Map<RevisionId, { since: number }>();
+  // Folds whose Saved notice is being counted now, since when, and once
+  // that count settles: the latest count of each.
+  readonly #counting = new Map<RevisionId, { since: number; done: Promise<void> }>();
+
+  // Whether `draft`'s chain, down to `base`, holds a session draft now that
+  // `#foldBase` walked past, as one counted while it read (#1208).
+  #walkedPastSessionDraft(draft: OpenedDraft, base: RevisionId | null): boolean {
+    let at = draft.basedOn;
+    for (let steps = 0; at && at !== base && steps < 256; steps++) {
+      if (!this.#outsiders.has(at) && this.#drafts.has(at)) return true;
+      at = this.#basedOn.get(at) ?? this.#outsiderDrafts.get(at)?.basedOn ?? null;
+    }
+    return false;
+  }
+
+  // A count settling of a fold `draft` descends from, down to `base` (the
+  // draft its fold merged from, as found now), which may yet change what
+  // `draft`'s fold merged from: once it counts, the base is that fold's.
+  #countingBeneath(draft: OpenedDraft, base: RevisionId | null): Promise<void> | null {
+    let at = draft.basedOn;
+    for (let steps = 0; at && steps < 256; steps++) {
+      // However long it has run: the wait is bounded by the waiting count's own deadline.
+      const counting = this.#counting.get(at);
+      if (counting) return counting.done;
+      if (at === base) return null;
+      at = this.#basedOn.get(at) ?? this.#outsiderDrafts.get(at)?.basedOn ?? null;
+    }
+    return null;
+  }
 
   // Whether a notice of `revision`'s fold is being counted, for at most 30 s:
   // one whose drafts never open holds nothing back for good.
@@ -4282,7 +4339,32 @@ export class LiveParticipant {
       this.#basedOn.set(revision, draft.basedOn);
     }
     if (!sameKeys(draft, this.#opened)) return;
-    const base = await this.#foldBase(draft);
+    let base = await this.#foldBase(draft);
+    // A fold beneath it whose notice is being counted still, as on a
+    // reconnect, may change the base: this counts once that settles, within
+    // its own 30 s (#1208), so its notice isn't dropped meanwhile.
+    // One that settled while the walk read past it counts too: the base is found again.
+    for (let tries = 0; tries < 8; tries++) {
+      const counted = base && typeof base !== 'string' ? base.revisionId : null;
+      const beneath = this.#countingBeneath(draft, counted);
+      const own = this.#counting.get(revision);
+      const left = own ? HOLD_MS - (Date.now() - own.since) : 0;
+      if (this.#abort.signal.aborted) return;
+      // Past its deadline: as on main at first; once it waited, nothing more is counted.
+      if (left <= 0) {
+        if (tries === 0) break;
+        return;
+      }
+      if (beneath) {
+        await Promise.race([beneath, sleep(left, this.#abort.signal)]);
+        if (this.#abort.signal.aborted) return;
+        const after = this.#counting.get(revision);
+        if (!after || Date.now() - after.since >= HOLD_MS) return;
+      } else if (!this.#walkedPastSessionDraft(draft, counted)) {
+        break;
+      }
+      base = await this.#foldBase(draft);
+    }
     // One filed as a session draft before its join went counts now as the fold says.
     const existing = this.#drafts.get(revision);
     // Only one it filed as a session draft claiming what it lacks: never an honest one it holds.
@@ -5368,6 +5450,9 @@ export class LiveParticipant {
     this.#lastSentAt = Date.now();
     for (let tries = 0; ; tries++) {
       if (this.#stopSending || this.#abort.signal.aborted) return ask?.answer(null);
+      // Each try again too, as `#sendAgain` does (#1194): what is sealed but
+      // not stored is kept by recovery once this stops.
+      if (tries > 0 && !this.#accessHolds()) return ask?.answer(null);
       try {
         const { positions, grant } = await this.#transport.send({
           joinId: this.#me.joinId,

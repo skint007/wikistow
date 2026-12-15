@@ -860,6 +860,7 @@
       "title": "Where should “{{title}}” go?",
       "description": "The folder it was clipped to is gone, or you can’t add pages to it any more.",
       "pageGone": "Its page, made before the screenshot went in, is in the trash or no longer yours to change. Its folder may have been shared since, so choose where to make it again.",
+      "refused": "WikiStow couldn’t add the page to the folder you chose. It may be gone, or you may not be able to add pages to it any more. Choose another.",
       "find": "Find a folder",
       "folders": "Folders",
       "noMatch": "No folder you can add pages to matches.",

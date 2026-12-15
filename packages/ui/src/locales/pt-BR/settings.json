@@ -877,6 +877,7 @@
       "title": "Para onde vai “{{title}}”?",
       "description": "A pasta em que ele foi recortado não existe mais, ou você não pode mais adicionar páginas a ela.",
       "pageGone": "A página dele, criada antes de a captura de tela ser adicionada, está na lixeira ou você não pode mais alterá-la. A pasta pode ter sido compartilhada desde então, então escolha onde criá-la de novo.",
+      "refused": "O WikiStow não conseguiu adicionar a página à pasta que você escolheu. Ela pode não existir mais, ou talvez você não possa mais adicionar páginas a ela. Escolha outra.",
       "find": "Encontrar uma pasta",
       "folders": "Pastas",
       "noMatch": "Nenhuma pasta em que você pode adicionar páginas corresponde.",
