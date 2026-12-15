@@ -1384,6 +1384,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       setMergeProblem(words.merge.failed);
       return;
     }
+    setMergeProblem(null);
     files.current = payload.attachments;
     drafts.current?.onTopOf(over.revisionId);
     void editing.saveMerged(over, payload);
@@ -1460,7 +1461,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         )}
         {(status === 'conflict' || refusal) && (
           <>
-            <Button label={words.edit.copyText} quiet onPress={copyText} />
+            {/* Not while a merge shows: it copies the editor's text beneath, not the merge's. */}
+            {merging !== 'open' && <Button label={words.edit.copyText} quiet onPress={copyText} />}
             <Button label={words.unlock.openBrowser} quiet onPress={inBrowser} />
           </>
         )}
@@ -1486,7 +1488,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
               onPress={startMerge}
             />
           )}
-          <Button label={words.edit.copyText} quiet onPress={copyText} />
+          {merging !== 'open' && <Button label={words.edit.copyText} quiet onPress={copyText} />}
           <Button label={words.edit.discard} quiet onPress={discardWaiting} />
         </View>
       )}
