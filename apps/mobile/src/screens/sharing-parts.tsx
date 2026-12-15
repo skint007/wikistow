@@ -1,0 +1,1362 @@
+// The parts the phone's sharing screens are drawn with (#1260, #1261), as
+// the web's sharing dialogs have them (`packages/ui/src/sharing`): the
+// person finder, the key-change warning, a key rotation's or a grant's
+// confirmation, and the access choice. Each works its change out with the
+// client's own operations, and sends nothing until the owner confirms.
+import { Ionicons } from '@expo/vector-icons';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import type {
+  DirectoryEntry,
+  groupOperations,
+  Lookup,
+  Person,
+  RotationPlan,
+  ShareId,
+  SpaceId,
+} from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
+import {
+  ACCESSES,
+  accessOf,
+  isStale,
+  needsKeyReview as needsReview,
+  standingFrom,
+  type Access,
+  type OwnerStanding,
+} from '@wikistow/client/sharing-model';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
+import {
+  ActivityIndicator,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import type { Tree } from '../pages';
+import {
+  accessLabel,
+  changeLine,
+  finder,
+  groupName,
+  named,
+  personNames,
+  refusalOf,
+  sharingMessage,
+  shareNameById,
+  submitted,
+  type GroupChoice,
+} from '../sharing';
+import { colors, space } from '../theme';
+import { filled, type Words } from '../words';
+import { Button, Problem } from './parts';
+import { live, type PagesParams, type PagesTools } from './PagesTab';
+import { LabelledField } from './settings-parts';
+
+type SharingWords = Words['sharing'];
+
+/** Whether the phone is online and its session confirmed, as it changes. */
+export function useLive(tools: PagesTools): boolean {
+  const { connection } = tools;
+  const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
+  return online && !tools.ctx.unconfirmed;
+}
+
+/**
+ * A space's tree, as the Pages tab loads it (`treeOptions`): the name of
+ * each share and folder, and whether the space's own name opened.
+ */
+export const treeKey = (spaceId: SpaceId) => ['tree', spaceId];
+
+/** The space's keys as this app sees them, for its owners: who they are, and who added this one. */
+export function useSpaceKeys(tools: PagesTools, spaceId: SpaceId, enabled: boolean) {
+  const online = useLive(tools);
+  const { ctx, library } = tools;
+  return useQuery({
+    queryKey: ['sharing', 'keys', spaceId],
+    queryFn: () => library.sharing.spaceKeys(ctx, spaceId, { refresh: true }),
+    enabled: enabled && online,
+  });
+}
+
+/**
+ * Where this person stands as an owner of the space, as the web's
+ * `useOwnerStanding`: from the tree's role, then the check for an owner
+ * who added them that they haven't confirmed (`standingFrom`). Owner
+ * controls show for `owner` only.
+ */
+export function useOwnerStanding(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  tree: Tree | undefined,
+): OwnerStanding {
+  const owner = tree?.space?.role === 'owner';
+  const keys = useSpaceKeys(tools, spaceId, owner);
+  if (!owner) return null;
+  const { status, error, data } = keys;
+  return standingFrom({
+    status,
+    error,
+    data: data ? tools.library.sharing.adderToConfirm(tools.ctx, data) : undefined,
+  });
+}
+
+/** A space's shares and their members, for its owners. */
+export function useShares(tools: PagesTools, spaceId: SpaceId, enabled: boolean) {
+  const online = useLive(tools);
+  return useQuery({
+    queryKey: ['sharing', 'shares', spaceId],
+    queryFn: () => tools.library.sharing.listShares(tools.ctx, spaceId),
+    enabled: enabled && online,
+  });
+}
+
+/** A space's groups, shares and direct grants, for its owners: for showing only. */
+export function useGroups(tools: PagesTools, spaceId: SpaceId, enabled: boolean) {
+  const online = useLive(tools);
+  return useQuery({
+    queryKey: ['sharing', 'groups', spaceId],
+    queryFn: () => tools.library.sharing.loadGroups(tools.ctx, spaceId),
+    enabled: enabled && online,
+  });
+}
+
+/** How `describePerson` names someone, in the phone's words. */
+export function describer(tools: PagesTools) {
+  const names = personNames(tools.words.sharing);
+  return (id: string, entry: DirectoryEntry | Lookup | null) =>
+    tools.library.sharing.describePerson(
+      tools.ctx,
+      id,
+      entry,
+      entry && 'foundBy' in entry ? entry.foundBy : null,
+      names,
+    );
+}
+
+/** The people with these identity IDs, by ID, as `describePerson` names them. */
+export function usePeople(tools: PagesTools, ids: readonly string[]) {
+  const unique = [...new Set(ids)].sort();
+  const online = useLive(tools);
+  const describe = describer(tools);
+  const query = useQuery({
+    queryKey: ['sharing', 'people', ...unique],
+    queryFn: async () => {
+      const entries = await tools.library.sharing.lookupPeople(tools.ctx, unique);
+      return new Map<string, DirectoryEntry>(entries.map((e) => [e.identity.id, e]));
+    },
+    enabled: online && unique.length > 0,
+  });
+  // Named afresh each time, as pins change when a key is confirmed.
+  return (id: string): Person => describe(id, query.data?.get(id) ?? null);
+}
+
+/**
+ * Everything that shows who has access loads again after a change, as the
+ * web's `refreshAccess`, and what the phone keeps follows: a page whose
+ * access went is let go of, one shared is kept.
+ */
+export async function refreshAccess(queries: QueryClient, tools: PagesTools, spaceId: SpaceId) {
+  tools.ctx.revisions.clear();
+  tools.keepSpace(spaceId);
+  await Promise.all(
+    [['sharing'], ['tree'], ['spaces'], ['shared'], ['page']].map((queryKey) =>
+      queries.invalidateQueries({ queryKey }),
+    ),
+  );
+}
+
+/**
+ * Work that changes access, one at a time, as the web's `useAction`: busy
+ * while it runs, then what failed, in the phone's words. It needs the
+ * server; offline, it says so and sends nothing. The server having ended
+ * the session signs the phone out.
+ */
+export function useAction(tools: PagesTools, message?: (error: unknown) => string) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const running = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const say =
+    message ?? ((e: unknown) => sharingMessage(tools.words.sharing, e, tools.library.sharing));
+  const run = async (work: () => Promise<void>) => {
+    if (running.current) return;
+    if (!live(tools)) {
+      setError(tools.words.pagePublish.needsConnection);
+      return;
+    }
+    running.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await work();
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.code === 'unauthenticated') {
+        tools.signedOut();
+        return;
+      }
+      if (mounted.current) setError(say(caught));
+    } finally {
+      running.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  };
+  return { busy, error, setError, run };
+}
+
+/**
+ * The screen stays while work runs that the owner was told to keep open,
+ * as the web's dialog holds open: going back waits until it is done.
+ */
+export function useHoldOpen<R extends keyof PagesParams>(
+  navigation: NativeStackNavigationProp<PagesParams, R>,
+  busy: boolean,
+) {
+  const holding = useRef(busy);
+  holding.current = busy;
+  useEffect(
+    () =>
+      navigation.addListener('beforeRemove', (event) => {
+        if (holding.current) event.preventDefault();
+      }),
+    [navigation],
+  );
+}
+
+/** A choice in a sheet: its label, and what it does once the sheet has gone. */
+export type Choice = { id: string; label: string; destructive?: boolean; run: () => void };
+
+/**
+ * A sheet of choices from the bottom, as the page's "…" menu
+ * (`PageBar`): what is chosen runs once the sheet has gone, as iOS shows
+ * nothing else while a sheet is closing.
+ */
+export function useSheet(words: Words): [ReactNode, (title: string, choices: Choice[]) => void] {
+  const [open, setOpen] = useState<{ title: string; choices: Choice[] } | null>(null);
+  const [visible, setVisible] = useState(false);
+  const chosen = useRef<Choice | null>(null);
+  const runChosen = useCallback(() => {
+    const picked = chosen.current;
+    chosen.current = null;
+    setOpen(null);
+    picked?.run();
+  }, []);
+  useEffect(() => {
+    if (!visible && Platform.OS !== 'ios' && open) runChosen();
+  }, [visible, open, runChosen]);
+  const show = useCallback((title: string, choices: Choice[]) => {
+    chosen.current = null;
+    setOpen({ title, choices });
+    setVisible(true);
+  }, []);
+  const element = (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={() => setVisible(false)}
+      onDismiss={runChosen}
+    >
+      <Pressable style={styles.backdrop} accessible={false} onPress={() => setVisible(false)} />
+      <View style={styles.sheet} accessibilityRole="menu" testID="sharing-sheet">
+        <ScrollView>
+          {open?.title ? <Text style={styles.sheetTitle}>{open.title}</Text> : null}
+          {open?.choices.map((choice) => (
+            <Pressable
+              key={choice.id}
+              testID={`sharing-choice-${choice.id}`}
+              accessibilityRole="menuitem"
+              onPress={() => {
+                chosen.current = choice;
+                setVisible(false);
+              }}
+              style={({ pressed }) => [styles.sheetRow, pressed && styles.pressedRow]}
+            >
+              <Text style={[styles.sheetLabel, choice.destructive && styles.destructive]}>
+                {choice.label}
+              </Text>
+            </Pressable>
+          ))}
+          <Pressable
+            testID="sharing-sheet-cancel"
+            accessibilityRole="button"
+            onPress={() => setVisible(false)}
+            style={({ pressed }) => [styles.sheetRow, styles.cancel, pressed && styles.pressedRow]}
+          >
+            <Text style={styles.cancelLabel}>{words.edit.cancel}</Text>
+          </Pressable>
+        </ScrollView>
+      </View>
+    </Modal>
+  );
+  return [element, show];
+}
+
+/** The access choice, as the web's `AccessSelect`: its value, and a sheet to change it. */
+export function AccessChoice({
+  words,
+  value,
+  onChange,
+  disabled = false,
+  label,
+  testID,
+  sheet,
+}: {
+  words: Words;
+  value: Access;
+  onChange: (access: Access) => void;
+  disabled?: boolean;
+  /** What a screen reader says it is for, as "Access for Fern". */
+  label: string;
+  testID: string;
+  sheet: (title: string, choices: Choice[]) => void;
+}) {
+  const w = words.sharing;
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      accessibilityLabel={`${label}: ${accessLabel(w, value)}`}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={() =>
+        sheet(
+          label,
+          ACCESSES.map((access) => ({
+            id: `${testID}-${access}`,
+            label: access === value ? `✓ ${accessLabel(w, access)}` : accessLabel(w, access),
+            run: () => onChange(access),
+          })),
+        )
+      }
+      style={({ pressed }) => [styles.access, (pressed || disabled) && styles.dimmed]}
+    >
+      <Text style={styles.accessLabel}>{accessLabel(w, value)}</Text>
+      <Ionicons name="chevron-down" size={14} color={colors.primary} />
+    </Pressable>
+  );
+}
+
+/** A heading inside a sharing screen. */
+export function Heading({ children }: { children: ReactNode }) {
+  return (
+    <Text style={styles.heading} accessibilityRole="header">
+      {children}
+    </Text>
+  );
+}
+
+/** A plain line of text in a sharing screen, `muted` for the quieter ones. */
+export function Line({
+  children,
+  muted = false,
+  bold = false,
+  testID,
+}: {
+  children: ReactNode;
+  muted?: boolean;
+  bold?: boolean;
+  testID?: string;
+}) {
+  return (
+    <Text testID={testID} style={[styles.line, muted && styles.muted, bold && styles.bold]}>
+      {children}
+    </Text>
+  );
+}
+
+/** Something that is done, or going on, said to a screen reader as it appears. */
+export function Status({ children, testID }: { children: ReactNode; testID?: string }) {
+  return (
+    <Text
+      testID={testID}
+      style={[styles.line, styles.bold]}
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+    >
+      {children}
+    </Text>
+  );
+}
+
+/** A boxed note, as the web's muted panels: what someone gets, or what a change does. */
+export function Note({ children }: { children: ReactNode }) {
+  return (
+    <View style={styles.note}>
+      <Text style={styles.line}>{children}</Text>
+    </View>
+  );
+}
+
+/** "New", beside someone this app hasn't pinned yet, as the web's `NewMark`. */
+export function NewMark({ words }: { words: Words }) {
+  return <Text style={styles.newMark}>{words.sharing.newMark}</Text>;
+}
+
+/**
+ * One person in an access list: their label and email, `detail` under
+ * them, then their controls, as the web's `PersonRow`.
+ */
+export function PersonRow({
+  words,
+  person,
+  detail,
+  children,
+  testID,
+}: {
+  words: Words;
+  person: Person;
+  detail?: ReactNode;
+  children?: ReactNode;
+  testID?: string;
+}) {
+  return (
+    <View style={styles.row} testID={testID}>
+      <View style={styles.rowText}>
+        <View style={styles.nameLine}>
+          <Text style={styles.name} numberOfLines={1}>
+            {named(person.name)}
+          </Text>
+          {person.status === 'new' && <NewMark words={words} />}
+        </View>
+        {person.email ? (
+          <Text style={styles.muted} numberOfLines={1}>
+            {named(person.email)}
+          </Text>
+        ) : null}
+        {detail ? <Text style={styles.small}>{detail}</Text> : null}
+      </View>
+      {children ? <View style={styles.controls}>{children}</View> : null}
+    </View>
+  );
+}
+
+/** A small button in a row, as the web's outline `xs` buttons. */
+export function SmallButton({
+  label,
+  onPress,
+  disabled = false,
+  warn = false,
+  testID,
+  accessibilityLabel,
+}: {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+  warn?: boolean;
+  testID?: string;
+  accessibilityLabel?: string;
+}) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="button"
+      {...(accessibilityLabel && { accessibilityLabel })}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={6}
+      style={({ pressed }) => [styles.small_, (pressed || disabled) && styles.dimmed]}
+    >
+      <Text style={[styles.smallLabel, warn && styles.destructive]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** What the owner decided about a changed key: only `confirmed` lets anything be sealed to it. */
+export type KeyOutcome = 'confirmed' | 'declined' | 'cancelled';
+
+/** Whether sharing with `person` waits on the key-change warning (section 8.4). */
+export const needsKeyReview = needsReview;
+
+/**
+ * The key-change warning (protocol section 8.4), shown in place of the
+ * screen's content, as the web's `useKeyReview`: `review(person)` shows it,
+ * and resolves with what the owner decided. Nothing seals to them until
+ * the owner confirms their new key; declining keeps it out for good, and
+ * "Not now" decides nothing. Leaving the screen decides nothing either.
+ */
+export function useKeyReview(tools: PagesTools, spaceId: SpaceId) {
+  const [pending, setPending] = useState<{
+    person: Person;
+    resolve: (outcome: KeyOutcome) => void;
+  } | null>(null);
+  const open = useRef<((outcome: KeyOutcome) => void) | null>(null);
+  useEffect(
+    () => () => {
+      open.current?.('cancelled');
+      open.current = null;
+    },
+    [],
+  );
+  const review = useCallback(
+    (person: Person) =>
+      new Promise<KeyOutcome>((resolve) => {
+        open.current?.('cancelled');
+        open.current = resolve;
+        setPending({ person, resolve });
+      }),
+    [],
+  );
+  const close = (outcome: KeyOutcome) => {
+    pending?.resolve(outcome);
+    open.current = null;
+    setPending(null);
+  };
+  const panel = pending && (
+    <KeyChangePanel tools={tools} spaceId={spaceId} person={pending.person} onClose={close} />
+  );
+  return { panel, review };
+}
+
+function KeyChangePanel({
+  tools,
+  spaceId,
+  person,
+  onClose,
+}: {
+  tools: PagesTools;
+  spaceId: SpaceId;
+  person: Person;
+  onClose: (outcome: KeyOutcome) => void;
+}) {
+  const { words, library, ctx } = tools;
+  const w = words.sharing;
+  const queries = useQueryClient();
+  const { busy, error, run } = useAction(tools);
+  const { entry } = person;
+  const declined = person.status === 'declined';
+  const decide = (outcome: 'confirmed' | 'declined') =>
+    run(async () => {
+      if (!entry) return;
+      if (outcome === 'confirmed') await library.sharing.confirmKey(ctx, entry);
+      else await library.sharing.declineKey(ctx, entry.identity);
+      await refreshAccess(queries, tools, spaceId);
+      onClose(outcome);
+    });
+  return (
+    <View style={styles.stack} testID="key-change">
+      <Heading>
+        {filled(declined ? w.keyDeclinedTitle : w.keyChangedTitle, { name: named(person.name) })}
+      </Heading>
+      <Line muted>
+        {`${declined ? w.keyDeclinedAbout : w.keyChangedAbout} ${filled(w.keyWhy, {
+          name: named(person.name),
+        })}`}
+      </Line>
+      <View style={styles.note}>
+        {person.email ? (
+          <>
+            <Text style={styles.bold}>{w.email}</Text>
+            <Text style={styles.line}>{named(person.email)}</Text>
+          </>
+        ) : null}
+        {person.pinnedKey && !declined ? (
+          <>
+            <Text style={styles.bold}>{w.keyYouHad}</Text>
+            <Text style={styles.mono} selectable>
+              {library.sharing.fingerprint(person.pinnedKey)}
+            </Text>
+          </>
+        ) : null}
+        {entry ? (
+          <>
+            <Text style={styles.bold}>{w.newKey}</Text>
+            <Text style={styles.mono} selectable testID="new-fingerprint">
+              {library.sharing.fingerprint(entry.identity)}
+            </Text>
+          </>
+        ) : null}
+      </View>
+      <Line muted>{w.untilConfirm}</Line>
+      {error && <Problem>{error}</Problem>}
+      <View style={styles.buttons}>
+        <Button
+          testID="key-confirm"
+          label={w.confirmKey}
+          busy={busy}
+          onPress={() => void decide('confirmed')}
+        />
+        {!declined && (
+          <Button
+            testID="key-decline"
+            quiet
+            disabled={busy}
+            label={w.declineKey}
+            onPress={() => void decide('declined')}
+          />
+        )}
+        <Button
+          testID="key-not-now"
+          quiet
+          disabled={busy}
+          label={w.notNow}
+          onPress={() => onClose('cancelled')}
+        />
+      </View>
+    </View>
+  );
+}
+
+// Everyone on the server who could be shared with. A minute old is fresh
+// enough: someone missing can still be found by their whole email.
+function useServerPeople(tools: PagesTools) {
+  const online = useLive(tools);
+  return useQuery({
+    queryKey: ['sharing', 'server-people'],
+    queryFn: () => tools.library.sharing.listPeople(tools.ctx),
+    staleTime: 60_000,
+    enabled: online,
+  });
+}
+
+/** A person picked from the list or found by exact email, whose key may be sealed to. */
+export type Found = { person: Person & { entry: Lookup }; access: Access };
+
+/**
+ * Pick someone from the people on the server, or find them by the exact
+ * email of their account (protocol section 7.3), as the web's
+ * `PersonFinder`: the field filters the list by name or email. Pinned
+ * people show by their label, with Key changed where it applies; anyone
+ * else by the directory's name and email, marked new. A key that differs
+ * from the pin, or from the label of the email they were found by, is a
+ * key change, which `review` must clear first. With `withAccess`, the
+ * owner also picks their access; with `groups`, the space's groups whose
+ * names hold what is typed are offered beside it.
+ */
+export function PersonFinder({
+  tools,
+  withAccess = true,
+  exclude,
+  submitLabel,
+  review,
+  onFound,
+  groups = [],
+  onGroup,
+  sheet,
+}: {
+  tools: PagesTools;
+  withAccess?: boolean;
+  exclude?: (person: Person) => string | null;
+  submitLabel: string;
+  review: (person: Person) => Promise<KeyOutcome>;
+  onFound: (found: Found) => void;
+  groups?: readonly GroupChoice[];
+  onGroup?: (groupId: GroupChoice['groupId'], access: Access) => void;
+  sheet: (title: string, choices: Choice[]) => void;
+}) {
+  const { words, library } = tools;
+  const w = words.sharing;
+  const listing = useServerPeople(tools);
+  const describe = describer(tools);
+  const [access, setAccess] = useState<Access>('reader');
+  const [query, setQuery] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  // One pick at a time, even for a second press before `busy` draws.
+  const looking = useRef(false);
+  const excluded = (person: Person) => exclude?.(person) ?? null;
+  const found = finder(
+    w,
+    listing.data,
+    query,
+    (lookup) => describe(lookup.identity.id, lookup),
+    excluded,
+    onGroup ? groups : [],
+  );
+
+  // `lookup`, once its person may be picked and any key change is confirmed.
+  async function choose(lookup: Lookup) {
+    const seen = () => describe(lookup.identity.id, lookup);
+    let person = seen();
+    const refusal = refusalOf(w, person, excluded);
+    if (refusal) {
+      setError(refusal);
+      return;
+    }
+    if (needsKeyReview(person)) {
+      if ((await review(person)) !== 'confirmed') {
+        setError(filled(w.finderNotShared, { name: named(person.name) }));
+        return;
+      }
+      person = seen();
+    }
+    const { entry } = person;
+    if (entry) onFound({ person: { ...person, entry }, access });
+  }
+
+  async function pick(find: () => Promise<Lookup | null>) {
+    if (looking.current) return;
+    if (!live(tools)) {
+      setError(words.pagePublish.needsConnection);
+      return;
+    }
+    looking.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const lookup = await find();
+      if (lookup) await choose(lookup);
+    } catch (caught) {
+      if (caught instanceof ApiError && caught.code === 'unauthenticated') {
+        tools.signedOut();
+        return;
+      }
+      setError(sharingMessage(w, caught, library.sharing));
+    } finally {
+      looking.current = false;
+      setBusy(false);
+    }
+  }
+
+  const submit = () => {
+    const outcome = submitted(w, query, found, listing.data, library.sharing.normalizeEmail);
+    switch (outcome.kind) {
+      case 'none':
+        return;
+      case 'group':
+        onGroup?.(outcome.group.groupId, access);
+        return;
+      case 'say':
+        setError(outcome.message);
+        return;
+      case 'pick':
+        void pick(async () => outcome.lookup);
+        return;
+      case 'lookup':
+        void pick(async () => {
+          const lookup = await library.sharing.findPerson(tools.ctx, outcome.email);
+          if (!lookup) setError(w.finderNoEmail);
+          return lookup;
+        });
+    }
+  };
+
+  return (
+    <View style={styles.stack}>
+      <LabelledField
+        testID="finder-query"
+        label={onGroup && groups.length > 0 ? w.finderLabelGroups : w.finderLabel}
+        placeholder={w.finderPlaceholder}
+        value={query}
+        onChangeText={setQuery}
+        keyboardType="email-address"
+        returnKeyType="next"
+        onSubmitEditing={submit}
+      />
+      <View style={styles.buttons}>
+        {withAccess && (
+          <AccessChoice
+            testID="finder-access"
+            words={words}
+            value={access}
+            onChange={setAccess}
+            label={w.access}
+            sheet={sheet}
+          />
+        )}
+        <Button
+          testID="finder-next"
+          label={busy ? w.looking : submitLabel}
+          busy={busy}
+          onPress={submit}
+        />
+      </View>
+      {error && <Problem>{error}</Problem>}
+      {found.groups.length > 0 && (
+        <View style={styles.chips} accessibilityLabel={w.groups}>
+          {found.groups.map((group) => (
+            <Pressable
+              key={group.groupId}
+              testID={`finder-group-${group.groupId}`}
+              accessibilityRole="button"
+              disabled={busy}
+              onPress={() => onGroup?.(group.groupId, access)}
+              style={({ pressed }) => [styles.chip, (pressed || busy) && styles.dimmed]}
+            >
+              <Ionicons name="people-outline" size={16} color={colors.primary} />
+              <Text style={styles.chipLabel}>{named(group.name)}</Text>
+              <Text style={styles.muted}>
+                {filled(w.peopleCount, { count: String(group.people) })}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
+      {listing.isError ? (
+        <Line muted>{w.finderListFailed}</Line>
+      ) : (
+        <View accessibilityLabel={w.peopleList}>
+          {found.people.map((person) => {
+            const entry = person.entry;
+            const off = busy || person.refusal !== null;
+            return (
+              <Pressable
+                key={person.id}
+                testID={`finder-person-${person.id}`}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: off }}
+                disabled={off}
+                onPress={entry ? () => void pick(async () => entry) : undefined}
+                style={({ pressed }) => [styles.pick, pressed && styles.pressedRow]}
+              >
+                <View style={styles.nameLine}>
+                  <Text style={person.refusal ? styles.muted : styles.name} numberOfLines={1}>
+                    {named(person.name)}
+                  </Text>
+                  {needsKeyReview(person) ? (
+                    <Text style={[styles.small, styles.destructive]}>{w.keyChanged}</Text>
+                  ) : person.status === 'new' ? (
+                    <NewMark words={words} />
+                  ) : null}
+                </View>
+                {person.email ? (
+                  <Text style={styles.small} numberOfLines={1}>
+                    {named(person.email)}
+                  </Text>
+                ) : null}
+                {person.refusal ? <Text style={styles.small}>{person.refusal}</Text> : null}
+              </Pressable>
+            );
+          })}
+          {found.withoutVault.map((account) => (
+            <View key={account.email} style={styles.pick}>
+              <Text style={styles.muted} numberOfLines={1}>
+                {named(account.name)}
+              </Text>
+              <Text style={styles.small} numberOfLines={1}>
+                {named(account.email)}
+              </Text>
+              <Text style={styles.small}>{w.finderNoVaultYet}</Text>
+            </View>
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** One share's rotation, with the name the owner knows the share by. */
+export type LabelledPlan = { label: string; plan: RotationPlan };
+
+/**
+ * Who keeps each share after a key rotation, and who doesn't, by name
+ * (protocol section 7.5), for the owner to confirm, as the web's
+ * `RotationReview`. The people kept come from keys this app verified,
+ * never from the server's list alone.
+ */
+function RotationReview({
+  tools,
+  spaceId,
+  plans,
+  ownerIds,
+  busy,
+  onReviewKey,
+  plain,
+}: {
+  tools: PagesTools;
+  spaceId: SpaceId;
+  plans: readonly LabelledPlan[];
+  ownerIds: ReadonlySet<string>;
+  busy: boolean;
+  onReviewKey: (person: Person) => void;
+  plain: boolean;
+}) {
+  const { words } = tools;
+  const w = words.sharing;
+  const person = usePeople(
+    tools,
+    plans.flatMap(({ plan }) => [
+      ...plan.remaining.map((r) => r.identity.id),
+      ...plan.leftOut.map((l) => l.identityId),
+    ]),
+  );
+  const [first] = plans;
+  // Publish rights don't change in a rotation; the share's list says who has them.
+  const shares = useShares(tools, spaceId, true);
+  const canPublish = (shareId: ShareId, id: string) =>
+    !!shares.data?.find((s) => s.shareId === shareId)?.members.find((m) => m.identityId === id)
+      ?.canPublish;
+  const leftOut: Record<RotationPlan['leftOut'][number]['reason'], string> = {
+    'left-out': w.leftOutLeftOut,
+    'key-changed': w.leftOutKeyChanged,
+    'no-envelope': w.leftOutNoEnvelope,
+    'unknown-key': w.leftOutUnknownKey,
+    'old-key': w.leftOutOldKey,
+    'replaced-keys': w.leftOutReplacedKeys,
+  };
+  return (
+    <View style={styles.stack}>
+      {plans.map(({ label, plan }) => (
+        <View key={plan.shareId} style={styles.stack} testID={`rotation-${plan.shareId}`}>
+          {(plain || plans.length > 1) && <Heading>{named(label)}</Heading>}
+          <Line bold muted>
+            {filled(w.keeps, { n: String(plan.remaining.length) })}
+          </Line>
+          {plan.remaining.map(({ identity, role }) => {
+            const kept = person(identity.id);
+            return (
+              <PersonRow key={identity.id} words={words} person={kept}>
+                <Text style={styles.muted}>
+                  {ownerIds.has(identity.id)
+                    ? w.owner
+                    : role === 'reader'
+                      ? plan.demoted.includes(identity.id)
+                        ? w.becomesReader
+                        : w.reader
+                      : accessLabel(
+                          w,
+                          accessOf({ role, canPublish: canPublish(plan.shareId, identity.id) }),
+                        )}
+                </Text>
+              </PersonRow>
+            );
+          })}
+          {plan.leftOut.map(({ identityId, reason }) => {
+            const left = person(identityId);
+            return (
+              <PersonRow
+                key={identityId}
+                words={words}
+                person={left}
+                detail={<Text style={styles.destructive}>{leftOut[reason]}</Text>}
+              >
+                {reason === 'key-changed' && left.entry && (
+                  <SmallButton
+                    testID={`review-key-${identityId}`}
+                    label={w.reviewKey}
+                    disabled={busy}
+                    onPress={() => onReviewKey(left)}
+                  />
+                )}
+              </PersonRow>
+            );
+          })}
+        </View>
+      ))}
+      {!plain && (
+        <Line muted>
+          {`${
+            plans.length > 1
+              ? w.eachGetsNew
+              : filled(w.oneGetsNew, { name: named(first?.label ?? '') })
+          } ${w.losing}`}
+        </Line>
+      )}
+    </View>
+  );
+}
+
+/**
+ * Confirm a key rotation, or several (protocol section 7.5), as the web's
+ * `RotationConfirm`: `make` works them out, the owner looks over who keeps
+ * each share, and `apply` sends them. If someone else changed access
+ * first, they are worked out again and shown again, never sent unseen.
+ * Confirming a changed key from here works them out again too. With
+ * nothing to rotate, `none` says why, and the owner can confirm only if
+ * `confirmNone`. `summary` shows more of what was worked out.
+ */
+export function RotationConfirm<T>({
+  tools,
+  spaceId,
+  title,
+  intro,
+  confirmLabel,
+  none,
+  confirmNone = false,
+  make,
+  plansOf,
+  summary,
+  apply,
+  ownerIds,
+  review,
+  onCancel,
+  onDone,
+  plain = false,
+  onBusy,
+}: {
+  tools: PagesTools;
+  spaceId: SpaceId;
+  title?: string;
+  intro?: string;
+  confirmLabel: string;
+  none: string;
+  confirmNone?: boolean;
+  make: () => Promise<T>;
+  plansOf: (made: T) => LabelledPlan[];
+  summary?: (made: T) => ReactNode;
+  apply: (made: T) => Promise<void>;
+  ownerIds: ReadonlySet<string>;
+  review: (person: Person) => Promise<KeyOutcome>;
+  onCancel: () => void;
+  onDone: () => Promise<void> | void;
+  plain?: boolean;
+  /** Hears while it works, for holding the screen open. */
+  onBusy?: (busy: boolean) => void;
+}) {
+  const w = tools.words.sharing;
+  const [made, setMade] = useState<{ value: T } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const { busy, error, run } = useAction(tools);
+  useEffect(() => onBusy?.(busy), [busy, onBusy]);
+  const remake = (next: string | null) =>
+    run(async () => {
+      setMade({ value: await make() });
+      setNotice(next);
+    });
+  // Worked out once when shown; later only on request.
+  useEffect(() => {
+    void remake(null);
+  }, []);
+  const confirm = (current: T) =>
+    run(async () => {
+      setSending(true);
+      try {
+        await apply(current);
+      } catch (caught) {
+        if (!isStale(caught)) throw caught;
+        setMade({ value: await make() });
+        setNotice(w.rotationChanged);
+        return;
+      } finally {
+        setSending(false);
+      }
+      await onDone();
+    });
+  const plans = made ? plansOf(made.value) : [];
+  return (
+    <View style={styles.stack} testID="rotation-confirm">
+      {title ? <Heading>{title}</Heading> : null}
+      {intro ? <Line>{intro}</Line> : null}
+      {notice && <Status>{notice}</Status>}
+      {!made && !error && <Working label={w.rotationWorking} />}
+      {made && summary?.(made.value)}
+      {made && plans.length === 0 && <Line muted>{none}</Line>}
+      {plans.length > 0 && (
+        <RotationReview
+          tools={tools}
+          spaceId={spaceId}
+          plans={plans}
+          ownerIds={ownerIds}
+          busy={busy}
+          plain={plain}
+          onReviewKey={(person) =>
+            void review(person).then((outcome) => {
+              if (outcome === 'confirmed') void remake(w.rotationKeyConfirmed);
+            })
+          }
+        />
+      )}
+      {sending && <Status>{w.rotationChanging}</Status>}
+      {error && <Problem>{error}</Problem>}
+      <View style={styles.buttons}>
+        <Button
+          testID="rotation-go"
+          label={confirmLabel}
+          busy={busy && made !== null}
+          disabled={busy || !made || (plans.length === 0 && !confirmNone)}
+          onPress={() => made && void confirm(made.value)}
+        />
+        <Button
+          testID="rotation-cancel"
+          quiet
+          disabled={busy}
+          label={w.cancel}
+          onPress={onCancel}
+        />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Confirm a change that gives access (protocol section 7.8), as the web's
+ * `GrantConfirm`: `make` works it out when shown, and again if access
+ * changed meanwhile; `review` shows what it gives, and nothing is sealed
+ * until the owner confirms.
+ */
+export function GrantConfirm({
+  tools,
+  title,
+  confirmLabel,
+  make,
+  review,
+  apply,
+  onCancel,
+  onDone,
+  onBusy,
+}: {
+  tools: PagesTools;
+  title: string;
+  confirmLabel: string;
+  make: () => Promise<groupOperations.GroupChange>;
+  review: (change: groupOperations.GroupChange) => ReactNode;
+  apply: (change: groupOperations.GroupChange) => Promise<void>;
+  onCancel: () => void;
+  onDone: () => Promise<void> | void;
+  onBusy?: (busy: boolean) => void;
+}) {
+  const w = tools.words.sharing;
+  const [change, setChange] = useState<groupOperations.GroupChange | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const { busy, error, run } = useAction(tools);
+  useEffect(() => onBusy?.(busy), [busy, onBusy]);
+  useEffect(() => {
+    void run(async () => setChange(await make()));
+  }, []);
+  const confirm = (current: groupOperations.GroupChange) =>
+    run(async () => {
+      setSending(true);
+      try {
+        await apply(current);
+      } catch (caught) {
+        if (!isStale(caught)) throw caught;
+        setChange(await make());
+        setNotice(w.grantChanged);
+        return;
+      } finally {
+        setSending(false);
+      }
+      await onDone();
+    });
+  return (
+    <View style={styles.stack} testID="grant-confirm">
+      <Heading>{title}</Heading>
+      {notice && <Status>{notice}</Status>}
+      {!change && !error && <Working label={w.grantWorking} />}
+      {change && review(change)}
+      {change && change.seals.length > 0 && <Note>{w.groupsHistory}</Note>}
+      {sending && <Status>{w.sealing}</Status>}
+      {error && <Problem>{error}</Problem>}
+      <View style={styles.buttons}>
+        <Button
+          testID="grant-go"
+          label={confirmLabel}
+          busy={busy && change !== null}
+          disabled={busy || !change}
+          onPress={() => change && void confirm(change)}
+        />
+        <Button testID="grant-cancel" quiet disabled={busy} label={w.cancel} onPress={onCancel} />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * What a change leaves each of `personIds` with in each of `shareIds`, by
+ * folder, as the web's `ChangeReview`: their access and where it comes
+ * from, whether keys are sealed to them now, whether they wait, or that
+ * they have no access left.
+ */
+export function ChangeReview({
+  tools,
+  tree,
+  change,
+  shareIds,
+  personIds,
+}: {
+  tools: PagesTools;
+  tree: Tree | undefined;
+  change: groupOperations.GroupChange;
+  shareIds: readonly ShareId[];
+  personIds: readonly string[];
+}) {
+  const { words, library } = tools;
+  const w = words.sharing;
+  const person = usePeople(tools, personIds);
+  const { after } = change;
+  const listedShares = shareIds.filter((id) => after.shares.some((s) => s.shareId === id));
+  if (listedShares.length === 0 || personIds.length === 0) return null;
+  return (
+    <View style={styles.stack} testID="change-review">
+      {listedShares.map((shareId) => {
+        const access = library.sharing.shareAccess(after, shareId);
+        return (
+          <View key={shareId} style={styles.stack}>
+            <Line bold muted>
+              {named(shareNameById(w, tree, shareId))}
+            </Line>
+            {personIds.map((id) => {
+              const line = changeLine(
+                w,
+                change,
+                shareId,
+                id,
+                access.people.find((p) => p.identityId === id),
+              );
+              return (
+                <PersonRow
+                  key={id}
+                  words={words}
+                  person={person(id)}
+                  detail={
+                    <Text style={line.warn ? styles.destructive : undefined}>{line.text}</Text>
+                  }
+                />
+              );
+            })}
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Being worked out, with what is being done. */
+export function Working({ label }: { label: string }) {
+  return (
+    <View style={styles.working} accessibilityRole="progressbar" accessibilityLabel={label}>
+      <ActivityIndicator color={colors.primary} />
+      <Text style={styles.muted}>{label}</Text>
+    </View>
+  );
+}
+
+/** A group as the finder offers it: by name, with how many people are in it. */
+export const groupChoice = (
+  words: SharingWords,
+  group: groupOperations.Group,
+  people: number,
+): GroupChoice => ({ groupId: group.groupId, name: groupName(words, group), people });
+
+/** The refusal of a change whose person the directory no longer lists. */
+export const notListed = () => new ApiError(404, 'not-found', 'The directory no longer lists them');
+
+export const styles = StyleSheet.create({
+  screen: { padding: space.medium, gap: space.medium, paddingBottom: space.large * 2 },
+  stack: { gap: space.small },
+  heading: { fontSize: 18, fontWeight: '800', color: colors.foreground },
+  line: { fontSize: 15, lineHeight: 21, color: colors.foreground },
+  muted: { fontSize: 15, color: colors.muted },
+  small: { fontSize: 13, color: colors.muted },
+  bold: { fontWeight: '700' },
+  mono: {
+    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontSize: 13,
+    color: colors.foreground,
+  },
+  note: {
+    gap: 4,
+    padding: space.medium,
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small, alignItems: 'center' },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.small,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  rowText: { flex: 1, gap: 2 },
+  nameLine: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
+  name: { fontSize: 16, fontWeight: '600', color: colors.foreground, flexShrink: 1 },
+  controls: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.small,
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    maxWidth: '55%',
+  },
+  newMark: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: 8,
+    paddingHorizontal: 5,
+  },
+  destructive: { color: colors.problem },
+  dimmed: { opacity: 0.55 },
+  access: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+  },
+  accessLabel: { fontSize: 14, fontWeight: '700', color: colors.primary },
+  small_: {
+    minHeight: 32,
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+  },
+  smallLabel: { fontSize: 13, fontWeight: '600', color: colors.primary },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 36,
+    paddingHorizontal: 10,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+  },
+  chipLabel: { fontSize: 14, fontWeight: '600', color: colors.foreground },
+  pick: {
+    paddingVertical: 10,
+    gap: 2,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: colors.border,
+  },
+  pressedRow: { backgroundColor: colors.card },
+  working: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.small,
+    paddingVertical: space.small,
+  },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)' },
+  sheet: {
+    maxHeight: '70%',
+    backgroundColor: colors.card,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingTop: space.small,
+    paddingBottom: space.large,
+  },
+  sheetTitle: {
+    fontSize: 13,
+    color: colors.muted,
+    paddingHorizontal: space.edge,
+    paddingVertical: space.small,
+  },
+  sheetRow: { minHeight: 52, justifyContent: 'center', paddingHorizontal: space.edge },
+  sheetLabel: { fontSize: 17, color: colors.foreground },
+  cancel: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  cancelLabel: { fontSize: 17, fontWeight: '600', color: colors.primary },
+});

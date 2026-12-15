@@ -18,6 +18,7 @@ import { filled } from '../words';
 import type { PageState, PagesParams, PagesTools } from './PagesTab';
 import type { SheetName } from './PageSheets';
 import type { Ask } from './WaitingChanges';
+import { useShareRoot } from './ShareScreen';
 
 /**
  * The page as its actions see it: the screen's tools, where it is, and
@@ -53,6 +54,7 @@ export type PageShown = {
 export function usePageActions(shown: PageShown): (PageAction | null)[] {
   return [
     useHistory(shown),
+    useShare(shown),
     useEdit(shown),
     usePublish(shown),
     useDiscard(shown),
@@ -115,6 +117,25 @@ function useDiscard({ tools, page, opened, live, openSheet }: PageShown): PageAc
         ? words.pagePublish.sendsFirst
         : null,
     run: () => openSheet('discard'),
+  };
+}
+
+/**
+ * Share, on the bar, where the web's toolbar has it (#1260): the share the
+ * page is in, or its folder, for an owner of the space whose standing the
+ * check confirmed (`useShareRoot`). It needs the server.
+ */
+function useShare({ tools, navigation, page, opened, live }: PageShown): PageAction | null {
+  const root = useShareRoot(tools, page.spaceId, opened?.info.parentId ?? null, { covering: true });
+  if (!opened || !root) return null;
+  return {
+    id: 'share',
+    label: tools.words.sharing.shareButton,
+    icon: 'share-outline',
+    place: 'bar',
+    order: ORDER.share,
+    waits: live() ? null : tools.words.pagePublish.needsConnection,
+    run: () => navigation.push('Share', { spaceId: page.spaceId, ...root }),
   };
 }
 

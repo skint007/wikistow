@@ -111,7 +111,3 @@ export function describePerson(
     pinned: pin && { at: pin.verifiedAt, checked: pin.method === 'confirmed' },
   };
 }
-
-/** Whether sharing with `person` waits on the key-change warning (section 8.4). */
-export const needsKeyReview = (person: Pick<Person, 'status'>) =>
-  person.status === 'changed' || person.status === 'declined';

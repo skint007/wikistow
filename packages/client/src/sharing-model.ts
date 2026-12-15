@@ -139,6 +139,13 @@ export const isStale = (error: unknown): boolean =>
     error.code === 'key-version' ||
     error.code === 'permission-version');
 
+/**
+ * Whether sharing with someone waits on the key-change warning (section
+ * 8.4): their key differs from the one this app pinned, or is one declined.
+ */
+export const needsKeyReview = (person: { status: string }) =>
+  person.status === 'changed' || person.status === 'declined';
+
 /** A group's people. Its agents are left to their person (section 9.4). */
 export const peopleIn = (group: Pick<Group, 'members'>): Group['members'] =>
   group.members.filter((m) => !AGENT_ID.test(m.identity.id));
