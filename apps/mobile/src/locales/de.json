@@ -518,7 +518,6 @@
     "failed": "Das konnte nicht erstellt werden. Versuche es noch einmal.",
     "madeIn": "Es wurde erstellt. Verlasse die Seite, die du bearbeitest, um es zu öffnen.",
     "mayBeMade": "Es wurde vielleicht schon erstellt, mit dem, was davon gespeichert werden konnte. Sieh in {{place}} nach, bevor du es noch einmal versuchst.",
-    "templateChanged": "Die Vorlage hat sich geändert, seit du sie geöffnet hast, daher wurde nichts erstellt. Sieh sie dir an und erstelle die Seite dann noch einmal.",
     "placeChanged": "Der Ort hat sich geändert, seit du ihn gewählt hast, daher wurde nichts erstellt. Wähle erneut, wohin es kommt."
   }
 }

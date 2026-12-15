@@ -71,14 +71,8 @@ class MayBeMade extends Error {
   }
 }
 
-/** Where it goes was moved, renamed or taken away since it was chosen: nothing was made. */
-class PlaceChanged extends Error {}
-
 /** Asked for while the server can't be reached: nothing was sent. */
 class NeedsServer extends Error {}
-
-/** The template changed since it was shown, or this person now reads it only: nothing was made. */
-class TemplateChanged extends Error {}
 
 /** Names are as long as the web lets them be. */
 const NAME_LIMIT = 200;
@@ -91,8 +85,6 @@ function failureText(error: unknown, tools: PagesTools, where = ''): string | nu
       : filled(tools.words.newTab.mayBeMade, { place: where });
   }
   if (error instanceof NeedsServer) return tools.words.newTab.needsConnection;
-  if (error instanceof PlaceChanged) return tools.words.newTab.placeChanged;
-  if (error instanceof TemplateChanged) return tools.words.newTab.templateChanged;
   if (error instanceof ApiError && error.code === 'unauthenticated') return null;
   if (noAnswer(error)) return filled(tools.words.pages.unreachable, { server: tools.server });
   return tools.words.newTab.failed;
@@ -258,7 +250,7 @@ function MakeForm({
   const place = places?.find((each) => placeKey(each) === chosen) ?? null;
 
   /** Make it, once: what the editor shows first, then what was made opens. */
-  const make = async (work: (placeStill: () => Promise<void>) => Promise<Made>) => {
+  const make = async (work: () => Promise<Made>) => {
     if (busy) return;
     // One editor at a time: the open one shows, to be left first.
     if (editorOpen()) {
@@ -268,26 +260,8 @@ function MakeForm({
     setBusy(true);
     setProblem(null);
     const where = place ? isolated(pathText(place, words)) : '';
-    /**
-     * Where it goes, as listed now, right before it is written: made only
-     * where it is still what the form shows and still chosen, not in a
-     * folder moved or renamed since, nor once the person's choice was let go.
-     */
-    const placeStill = async () => {
-      const { places: now } = await loadPlaces(tools);
-      const still = place && now.find((each) => placeKey(each) === placeKey(place));
-      if (
-        !place ||
-        !still ||
-        pathText(still, words) !== pathText(place, words) ||
-        chosenNow.current !== placeKey(place) ||
-        gone.current
-      ) {
-        throw new PlaceChanged();
-      }
-    };
     try {
-      const made = await work(placeStill);
+      const made = await work();
       if (gone.current) return;
       await treeChanged(queries, made.spaceId);
       tools.keepSpace(made.spaceId);
@@ -298,7 +272,6 @@ function MakeForm({
       // What may have been made, as a template's page, is listed.
       if (place) void treeChanged(queries, place.spaceId);
       if (gone.current) return;
-      if (error instanceof PlaceChanged) choose(null);
       const text = failureText(error, tools, where);
       if (text === null) tools.signedOut();
       else setProblem(text);
@@ -312,8 +285,9 @@ function MakeForm({
     if (!place || typed === null) return;
     const spaceId = place.spaceId as SpaceId;
     const writer = library.pageWriter(ctx, () => live(toolsNow.current));
-    void make(async (placeStill) => {
-      await placeStill();
+    // Sent at once, as the web's dialog sends it: nothing is awaited between
+    // the press and the write, so what it goes to is what the form showed.
+    void make(async () => {
       if (making === 'folder') {
         const folderId = await writer.newFolder({
           spaceId,
@@ -455,7 +429,7 @@ function ChooseTemplate({
   tools: PagesTools;
   place: SharePlace;
   busy: boolean;
-  make: (work: (placeStill: () => Promise<void>) => Promise<Made>) => Promise<void>;
+  make: (work: () => Promise<Made>) => Promise<void>;
 }) {
   const { words, library } = tools;
   const tree = useQuery(treeOptions(tools, place.spaceId as SpaceId));
@@ -604,7 +578,7 @@ function FillTemplate({
   place: SharePlace;
   template: Template;
   busy: boolean;
-  make: (work: (placeStill: () => Promise<void>) => Promise<Made>) => Promise<void>;
+  make: (work: () => Promise<Made>) => Promise<void>;
 }) {
   const { words, library, ctx } = tools;
   const spaceId = place.spaceId as SpaceId;
@@ -666,33 +640,17 @@ function FillTemplate({
   );
   const values = { me: tools.accountName, asked, now };
   const shownTitle = title ?? suggestedTitle(library.templates, payload.title, values);
-  const { head, audience, revision } = current;
+  const { revision } = current;
   const create = () => {
     const name = nameOf(shownTitle);
     if (name === null) return;
-    void make(async (placeStill) => {
+    // Copied at once from the version the form shows, as the web's dialog
+    // copies it: nothing is awaited between the press and the copy, so no
+    // withdrawal can be noted between what was shown and what is sent.
+    if (takenSince(takenAway(ctx, template.pageId), current)) return;
+    void make(async () => {
       // It copies on the server: offline, nothing is sent.
       if (!live(tools)) throw new NeedsServer();
-      // The version shown is copied only if it is still the one this person
-      // sees, read afresh now as the reader reads it: a save since, or
-      // access changed to reader, means looking at it again.
-      const again = await readTemplate(tools, spaceId, template.pageId).catch((error: unknown) => {
-        void read.refetch();
-        throw error;
-      });
-      // What the server took away since this read began stands too, as the
-      // reader judges it (`takenSince`): a refusal, or a draft withdrawn.
-      if (
-        again.kind !== 'version' ||
-        again.head !== head ||
-        again.audience !== audience ||
-        takenSince(takenAway(ctx, template.pageId), again)
-      ) {
-        void read.refetch();
-        throw new TemplateChanged();
-      }
-      // Where it goes, checked again right before it is made.
-      await placeStill();
       const filledIn = { ...values, title: name };
       let pageId: PageId;
       try {
