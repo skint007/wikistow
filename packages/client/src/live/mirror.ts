@@ -17,6 +17,7 @@
 // What crosses is base64url (`encodeBytes`, `decodeBytes`), worked out
 // here, not by libsodium, which the editor's page doesn't load.
 import type { IdentityId } from '@wikistow/contracts';
+import type { PagePayload } from '../payload.ts';
 import * as Y from 'yjs';
 import { LiveDocument } from './document.ts';
 import type { DocumentChange, LiveParticipant } from './participant.ts';
@@ -66,13 +67,20 @@ export type ToMirror =
   | { type: 'liveOpen'; state: string; clientId: number }
   /** A change to put in, made by `sender`, or none of this app's typing (null: the person elsewhere, or the app). */
   | { type: 'liveUpdate'; update: string; sender: IdentityId | null }
-  /** A change of the person's own to make in the copy, as `MirrorHost.change` was asked. */
-  | { type: 'liveChange'; change: DocumentChange };
+  /**
+   * A change of the person's own to make in the copy, as `MirrorHost.change`
+   * was asked: the copy names `id` among the `applied` of the edit it makes.
+   */
+  | { type: 'liveChange'; id: number; change: DocumentChange };
 
 /** From the editor's copy to the app. */
 export type FromMirror =
-  /** An edit of the person's own, as the copy made it. */
-  { type: 'liveEdit'; update: string };
+  /**
+   * An edit of the person's own, as the copy made it, with the app's
+   * changes (`liveChange`) it made, by their IDs: an edit with an empty
+   * update (`''`) only says those changes were made and changed nothing.
+   */
+  { type: 'liveEdit'; update: string; applied?: number[] };
 
 /** The origin of changes the app hands the copy, which the editor takes as not its own typing. */
 export const MIRROR_REMOTE = Symbol('live-mirror-remote');
@@ -104,8 +112,11 @@ function applyAsOwn(doc: Y.Doc, update: Uint8Array): void {
 /** What the app's side uses of the participant. */
 export type MirroredParticipant = Pick<
   LiveParticipant,
-  'document' | 'localOrigin' | 'edit' | 'status' | 'onBeforeRemote'
+  'document' | 'localOrigin' | 'edit' | 'status' | 'onBeforeRemote' | 'headPayload'
 >;
+
+/** A change the app handed the copy, and what to call once the copy's edit making it is in. */
+export type Handed = { change: DocumentChange; taken?: () => void };
 
 /**
  * The app's side: `participant`'s document, every change to it that
@@ -124,6 +135,12 @@ export class MirrorHost {
   // Set while the copy's edit goes in, which isn't said back.
   #taking = false;
   #closed = false;
+  // Changes handed to the copy that no edit of its own has brought in yet, by ID.
+  readonly #handed = new Map<number, Handed>();
+  #nextId = 1;
+  // The copy's edits that couldn't go in as the participant was no longer in
+  // the session: the copy holds them, and they build its text here (`copyPayload`).
+  readonly #untaken: Uint8Array[] = [];
 
   constructor(participant: MirroredParticipant, send: (message: ToMirror) => void) {
     this.#participant = participant;
@@ -175,28 +192,74 @@ export class MirrorHost {
   /**
    * Put the copy's edit in as the person's own (`participant.edit`): only
    * when it starts where the person's own items stand here, so nothing the
-   * participant made under the same ID meanwhile is taken for it.
+   * participant made under the same ID meanwhile is taken for it. Once in,
+   * the changes it says it made (`applied`) are the document's: each one's
+   * `taken` is called. One that can't go in as the participant left the
+   * session, or this was closed, is kept for the copy's text (`copyPayload`).
    */
-  take(update: string): Taken {
-    if (this.#closed) return 'not-live';
+  take(message: FromMirror): Taken {
+    const bytes = message.update === '' ? null : decodeBytes(message.update);
     const participant = this.#participant;
-    if (participant.status().state.kind !== 'live') return 'not-live';
-    const bytes = decodeBytes(update);
-    const doc = participant.document.doc;
-    const from = Y.parseUpdateMeta(bytes).from.get(doc.clientID);
-    if (from !== undefined && from !== Y.getState(doc.store, doc.clientID)) return 'clash';
-    this.#taking = true;
-    try {
-      participant.edit(() => applyAsOwn(doc, bytes));
-    } finally {
-      this.#taking = false;
+    if (this.#closed || participant.status().state.kind !== 'live') {
+      if (bytes) this.#untaken.push(bytes);
+      return 'not-live';
     }
-    return participant.status().state.kind === 'live' ? 'taken' : 'not-live';
+    const doc = participant.document.doc;
+    if (bytes) {
+      const from = Y.parseUpdateMeta(bytes).from.get(doc.clientID);
+      if (from !== undefined && from !== Y.getState(doc.store, doc.clientID)) return 'clash';
+      this.#taking = true;
+      try {
+        participant.edit(() => applyAsOwn(doc, bytes));
+      } finally {
+        this.#taking = false;
+      }
+      if (participant.status().state.kind !== 'live') return 'not-live';
+    }
+    for (const id of message.applied ?? []) {
+      const handed = this.#handed.get(id);
+      this.#handed.delete(id);
+      try {
+        handed?.taken?.();
+      } catch {
+        // The caller's own failure stays its own.
+      }
+    }
+    return 'taken';
   }
 
-  /** A change of the person's own the app would make (`participant.change`), made in the copy instead. */
-  change(change: DocumentChange): void {
-    if (!this.#closed) this.#send({ type: 'liveChange', change });
+  /**
+   * A change of the person's own the app would make (`participant.change`),
+   * made in the copy instead: `taken` once the copy's edit making it is in
+   * the document here, never if the copy goes first (`handed`).
+   */
+  change(change: DocumentChange, taken?: () => void): void {
+    if (this.#closed) return;
+    const id = this.#nextId++;
+    this.#handed.set(id, { change, ...(taken && { taken }) });
+    this.#send({ type: 'liveChange', id, change });
+  }
+
+  /** The changes handed to the copy that it hasn't brought in yet, in order: a new copy is handed them again. */
+  handed(): Handed[] {
+    return [...this.#handed.values()];
+  }
+
+  /**
+   * The copy's page as this side can tell it, once the copy can't say: the
+   * document, with the copy's edits that came after the participant left
+   * the session (`take`). Null if it can't be built.
+   */
+  copyPayload(): PagePayload | null {
+    const participant = this.#participant;
+    try {
+      const copy = new LiveDocument(participant.document.doc.clientID);
+      copy.apply(Y.encodeStateAsUpdate(participant.document.doc), MIRROR_REMOTE);
+      for (const update of this.#untaken) copy.apply(update, MIRROR_REMOTE);
+      return copy.payload(participant.headPayload);
+    } catch {
+      return null;
+    }
   }
 
   /** Nothing more is said to the copy. */
@@ -218,21 +281,35 @@ export class MirrorCopy {
   readonly localOrigin: unknown = MIRROR_LOCAL;
   readonly #beforeRemote = new Set<(senderId: IdentityId | null) => void>();
   #closed = false;
+  // The app's change being made now, named in the edit it makes.
+  #applying: number | null = null;
+  readonly #send: (message: FromMirror) => void;
 
   constructor(
     opening: Extract<ToMirror, { type: 'liveOpen' }>,
     send: (message: FromMirror) => void,
   ) {
     this.document = new LiveDocument(opening.clientId);
+    this.#send = send;
     this.#putIn(decodeBytes(opening.state));
     this.document.doc.on('update', (update: Uint8Array, origin: unknown) => {
       if (this.#closed || origin !== MIRROR_LOCAL) return;
-      try {
-        send({ type: 'liveEdit', update: encodeBytes(update) });
-      } catch {
-        // Said to no one: the app is gone.
-      }
+      const applying = this.#applying;
+      this.#applying = null;
+      this.#say({
+        type: 'liveEdit',
+        update: encodeBytes(update),
+        ...(applying !== null && { applied: [applying] }),
+      });
     });
+  }
+
+  #say(message: FromMirror): void {
+    try {
+      this.#send(message);
+    } catch {
+      // Said to no one: the app is gone.
+    }
   }
 
   // Within a transaction of the copy's own: Yjs gives a document a new client
@@ -254,7 +331,16 @@ export class MirrorCopy {
       }
       this.#putIn(decodeBytes(message.update));
     } else if (message.type === 'liveChange') {
-      this.edit((document) => applyChange(document, message.change));
+      // Named in the edit it makes, or, changing nothing, said made all the same.
+      this.#applying = message.id;
+      try {
+        this.edit((document) => applyChange(document, message.change));
+      } finally {
+        if (this.#applying === message.id) {
+          this.#applying = null;
+          this.#say({ type: 'liveEdit', update: '', applied: [message.id] });
+        }
+      }
     }
   }
 

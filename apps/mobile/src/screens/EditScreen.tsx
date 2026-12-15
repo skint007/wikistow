@@ -41,7 +41,7 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { accessOfPage, tick } from '../access';
 import { phoneLanguage } from '../device';
 import { EditSession, type EditBase } from '../editing';
-import { goOnFromSession } from '../going-on';
+import { EditorHolds, goOnFrom, handedText, handOverOf, type HandOver } from '../hand-over';
 import { namesOf, PhoneLive, type LiveLibrary, type LiveOver } from '../live';
 import type { CaughtUp, LiveParticipant, ParticipantStatus } from '@wikistow/client/live';
 import { isolated, pageAddress, type Tree } from '../pages';
@@ -94,6 +94,15 @@ const IMAGES_AT_ONCE = 4;
 
 /** How long the editor may take to say its text before leaving goes on without it. */
 const READ_MS = 2_000;
+/**
+ * How long going on outside a live session waits for the editor's text,
+ * a long paste still being checked in first, before it goes on with what
+ * the app can tell (`handedText`). The editor is held meanwhile.
+ */
+const HAND_OVER_READ_MS = 15_000;
+
+/** Leaving, Lock and Sign out holding the editor while they save (`resume` lets go). */
+const LEAVING = Symbol('leaving');
 
 let editorHtml: Promise<string> | null = null;
 function loadEditor(): Promise<string> {
@@ -360,7 +369,7 @@ type Message =
   | { type: 'adding'; on: boolean }
   | { type: 'diagram'; id: number; source: string; look: unknown }
   | { type: 'merged'; payload: unknown }
-  | { type: 'liveEdit'; update: string }
+  | { type: 'liveEdit'; update: string; applied?: number[] }
   | {
       type: 'liveCursor';
       editor: 'source' | 'visual';
@@ -419,10 +428,14 @@ function messageOf(data: string): Message | null {
       return typeof message['id'] === 'number' && typeof message['source'] === 'string'
         ? { type: 'diagram', id: message['id'], source: message['source'], look: message['look'] }
         : null;
-    case 'liveEdit':
-      return typeof message['update'] === 'string'
-        ? { type: 'liveEdit', update: message['update'] }
+    case 'liveEdit': {
+      const { update, applied } = message as { update: unknown; applied: unknown };
+      if (typeof update !== 'string') return null;
+      if (applied === undefined) return { type: 'liveEdit', update };
+      return Array.isArray(applied) && applied.every((id) => typeof id === 'number')
+        ? { type: 'liveEdit', update, applied: applied as number[] }
         : null;
+    }
     case 'liveCursor': {
       const { editor, cursor } = message as { editor: unknown; cursor: unknown };
       if (editor !== 'source' && editor !== 'visual') return null;
@@ -833,6 +846,12 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     renderer.current += 1;
     readied.current = false;
     setReady(false);
+    // Reads it was asked go unanswered: said so now, so what waits on them
+    // (a hand-over out of a session) goes on with what the app can tell.
+    for (const [id, resolve] of [...reads.current]) {
+      reads.current.delete(id);
+      resolve(null);
+    }
     loaded.current = false;
     // The images the renderer that ended was given went with it.
     const before = images.current;
@@ -862,9 +881,12 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   });
   const partsNow = useRef(parts);
   partsNow.current = parts;
-  // Whether leaving, Lock or Sign out holds the editor (`hold`), which going
-  // on outside a session then leaves held.
-  const heldForLeaving = useRef(false);
+  // Who holds the editor now (`hold`): leaving, Lock and Sign out
+  // (`LEAVING`), and each hand-over out of a live session. Held while any
+  // does, an editor drawn afresh too; let go once none does.
+  const [holds] = useState(() => new EditorHolds((on) => post({ type: 'hold', on })));
+  // The hand-over out of a live session under way, if one is (`handOver`).
+  const handingOver = useRef<HandOver | null>(null);
 
   // What follows the session while the phone is in it.
   const liveStops = useRef<(() => void)[]>([]);
@@ -880,7 +902,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     liveLibrary.current = library;
     const phone: PhoneLive = new PhoneLive(library, participant, {
       post: (message) => post(message),
-      over: (why) => goOutside(phone, why),
+      over: (why) => handOver(phone, why),
       status: (status) => {
         setLiveStatus(status);
         // A new head, or its payload once opened, may hold another table with
@@ -951,8 +973,14 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
    * nothing of the person's is in it, the person's typing put back by block
    * onto the head, held for **Merge…**, or on from the draft the session
    * saved, saved there unless the head holds it.
+   *
+   * One snapshot decides it (`HandOver`): the document as the session was
+   * over for the phone, which stays so (`PhoneLive` closes the participant
+   * at a clash), and the editor's text read once, held. Everything after it
+   * reads the snapshot: going on, a recovery meanwhile, an editor drawn
+   * afresh. The editor stays held until the editing session has gone on.
    */
-  const goOutside = (phone: PhoneLive, why: LiveOver) => {
+  const handOver = (phone: PhoneLive, why: LiveOver) => {
     if (liveNow.current !== phone) return;
     liveNow.current = null;
     for (const stop of liveStops.current.splice(0)) stop();
@@ -967,48 +995,35 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     ) {
       setLiveNotice(words.live.updateApp);
     }
-    // Held while it goes on: nothing is typed in an editor whose text is
-    // about to be decided, so nothing typed then can be lost or put over.
-    const holding = !heldForLeaving.current;
-    if (holding) post({ type: 'hold', on: true });
-    // The document's text as the session is over, newer than any the editor
-    // said (others' changes in it say nothing): an editor drawn afresh while
-    // going on opens on it, never on an older text.
-    try {
-      liveText.current = phone.participant.currentPayload().markdown;
-    } catch {
-      // A value the document refused: as the editor last said it.
-    }
-    const work: Promise<void> = (async () => {
-      const { participant } = phone;
-      // A clash leaves the participant in the session: it leaves, saving
-      // what the document holds, with what the copy sent before.
-      if (why.kind === 'clash') await participant.leave().catch(() => false);
-      const state = why.kind === 'state' ? why.state : ({ kind: 'left' } as const);
-      const editing = session.current;
-      if (!editing || editing.closed) return participant.close();
-      const { editing: library, goingOn } = current.current.library;
-      const going = {
+    const holder = Symbol('hand-over');
+    holds.by(holder);
+    const over = handOverOf(phone, why);
+    handingOver.current = over;
+    const { editing: library, goingOn } = current.current.library;
+    const work: Promise<void> = goOnFrom(over, {
+      editing: () => session.current,
+      read: () => readText({ settle: true }),
+      said: () => liveText.current,
+      going: {
         library: {
           ...goingOn,
           revisePayload: (...args: Parameters<typeof library.revisePayload>) =>
             library.revisePayload(...args),
         },
-        editing,
         before: liveBefore.current,
-        // Read afresh: one that doesn't answer, as when the editor was drawn
-        // again, goes on as the document has it.
-        read: readText,
         replace: (markdown: string, attachments: readonly AttachmentRef[]) => {
-          // With the files it lists, as from a head someone else saved, so their pictures load.
-          post({ type: 'replace', markdown, attachments });
+          // With the files it lists, as from a head someone else saved, so
+          // their pictures load; only over the text it was decided on.
+          post({ type: 'replace', markdown, attachments, from: over.text ?? undefined });
           partsNow.current.text(markdown);
         },
         picks: (base: PagePayload | null) =>
           phone.unsavedChoices(base ? library.linkTableOf(base) : new Map<string, string>()),
-      };
-      try {
-        await goOnFromSession(participant, state, going);
+      },
+    })
+      .then(() => {
+        const editing = session.current;
+        if (!editing || editing.closed) return;
         // Files anyone added in the session, which the next saves list: the
         // editor drawn afresh, or its pictures, find them here.
         const listed = editing.files();
@@ -1018,43 +1033,32 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         ];
         // The table the draft it goes on from holds, the session's choices gone.
         if (readied.current) sendLinksNow.current();
-      } catch {
-        // The session couldn't say where to go on from: from the draft it
-        // joined from, with the editor's text, where a save meets the
-        // conflict if anyone saved since, with Merge….
-        const text = await readText();
-        const before = liveBefore.current;
-        if (before && !editing.closed) {
-          editing.goOn({
-            base: before,
-            payload: text === null ? null : { ...before.payload, markdown: text },
-            then: 'save',
-          });
-        }
-      } finally {
-        // Its key wiped, whatever stopped it.
-        participant.close();
+      })
+      .finally(() => {
+        if (handingOver.current === over) handingOver.current = null;
         liveText.current = null;
-        if (holding && !heldForLeaving.current) post({ type: 'hold', on: false });
-      }
-    })().finally(() => {
-      if (goingOut.current === work) goingOut.current = null;
-    });
+        if (goingOut.current === work) goingOut.current = null;
+        holds.release(holder);
+      });
     goingOut.current = work;
   };
 
   // The editor's text as it is now: the visual editor says an edit only once checked.
   const reads = useRef(new Map<number, (markdown: string | null) => void>());
   const readText = useCallback(
-    () =>
+    ({ settle = false }: { settle?: boolean } = {}) =>
       new Promise<string | null>((resolve) => {
         if (!readied.current) return resolve(null);
         const id = reads.current.size + Date.now();
         reads.current.set(id, resolve);
-        post({ type: 'read', id });
-        setTimeout(() => {
-          if (reads.current.delete(id)) resolve(null);
-        }, READ_MS);
+        // Settled: a long paste being checked goes in first.
+        post({ type: 'read', id, ...(settle && { settle }) });
+        setTimeout(
+          () => {
+            if (reads.current.delete(id)) resolve(null);
+          },
+          settle ? HAND_OVER_READ_MS : READ_MS,
+        );
       }),
     [post],
   );
@@ -1109,8 +1113,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         // Leaving the session, as the web's draft view leaves on going: what
         // the editor holds goes in first (its edits come before its text),
         // then the participant saves unless the head holds it all.
-        heldForLeaving.current = true;
-        post({ type: 'hold', on: true });
+        holds.by(LEAVING);
         const said = await readText();
         if (said !== null) liveText.current = said;
         await phone.leave();
@@ -1121,8 +1124,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       }
       await goingOut.current;
       // Held while it saves, so nothing typed meanwhile is left out; `resume` lets go.
-      heldForLeaving.current = true;
-      post({ type: 'hold', on: true });
+      holds.by(LEAVING);
       const text = await readText();
       if (text !== null) editing.edit(text);
       await editing.flush();
@@ -1130,10 +1132,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     },
     [readText, post, filesIn],
   );
-  const resume = useCallback(() => {
-    heldForLeaving.current = false;
-    post({ type: 'hold', on: false });
-  }, [post]);
+  const resume = useCallback(() => holds.release(LEAVING), [holds]);
 
   // Whether the editor said its text when last asked.
   const answered = useRef(true);
@@ -1148,8 +1147,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             answered.current = await settle(true);
           },
           // A merge open is the person's choices, not saved anywhere yet.
+          // In a live session, until it saved; going on outside one, until it has.
           unsaved: () =>
-            !answered.current || !(session.current?.done ?? true) || mergePhase.current === 'open',
+            !answered.current ||
+            !(session.current?.done ?? true) ||
+            mergePhase.current === 'open' ||
+            handingOver.current !== null ||
+            (liveNow.current !== null && !liveNow.current.participant.status().saved),
           close: () => {
             liveNow.current?.close();
             session.current?.close();
@@ -1157,16 +1161,22 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           resume,
           expired: () => expiredNow.current,
           capture: async () => {
-            heldForLeaving.current = true;
-            post({ type: 'hold', on: true });
+            holds.by(LEAVING);
             const phone = liveNow.current;
-            if (phone) {
+            const over = handingOver.current;
+            if (phone || over) {
               // What the editor holds first, any edit it hadn't said yet
-              // included, then whether the session saved just that.
-              const text = (await readText()) ?? liveText.current;
-              const settled = phone.participant.settled();
+              // included, then whether the session saved just that. Going on
+              // outside it, as the hand-over has it if the editor can't say.
+              const text =
+                (await readText()) ??
+                (over ? handedText(over, liveText.current) : null) ??
+                liveText.current;
+              const { participant } = phone ?? over!.phone;
+              const settled = participant.settled();
               session.current?.close();
-              phone.close();
+              phone?.close();
+              participant.close();
               const unsaved =
                 !settled.saved || (text !== null && text !== settled.payload?.markdown);
               return unsaved ? text : null;
@@ -1303,17 +1313,25 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           // Saved by it, or not added, nothing on this phone waits to send
           // it: kept since it went up (#1048), it is let go of, as the web's.
           .finally(() => void current.current.ctx.keptContent?.queue.sent([ref]).catch(() => {}));
-        // Landed with the session stopped before it was sent: the draft holds
-        // the file, which this editor, outside the session now, may not show,
-        // and its link isn't in. Said so, as the web's: not to add it again.
-        if (committed === 'landed') {
-          files.current = [...files.current, ref];
+        if (committed === false) throw new Error('Not taken');
+        files.current = [...files.current, ref];
+        // The session over meanwhile: its link goes in once the editor has
+        // gone on outside it, never while that is decided, and the file is
+        // listed on the draft it goes on from.
+        if (liveNow.current !== phone) {
+          await goingOut.current;
+          const now = session.current;
+          if (now && !now.closed && !now.files().some((held) => held.id === ref.id)) {
+            if (now.canAttach(ref)) now.attach(ref);
+          }
+        }
+        // Landed with the session stopped before it was sent, or committed for
+        // an editor that is gone: the draft holds the file, and its link isn't
+        // in. Said so, as the web's: not to add it again.
+        if (committed === 'landed' || asking !== renderer.current) {
           Alert.alert(words.live.fileLinkLost);
           return null;
         }
-        // Not listed, or the editor that asked is gone.
-        if (committed !== true || asking !== renderer.current) throw new Error('Not taken');
-        files.current = [...files.current, ref];
         return ref;
       }
       // Going on outside the session: listed on the draft it goes on from, once it does.
@@ -1642,33 +1660,31 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // In the session, both editors bind to a copy of its document, as it is now.
       const phone = liveNow.current;
       const liveOpening = phone?.attach() ?? null;
+      // Going on outside a session: the text the hand-over has, or can tell.
+      const over = handingOver.current;
+      const handed = over ? handedText(over, liveText.current) : null;
+      const markdown = liveOpening
+        ? phone!.participant.currentPayload().markdown
+        : (handed ??
+          session.current?.unsaved() ??
+          session.current?.saved ??
+          prepared.base.payload.markdown);
       post({
         type: 'open',
         opening: {
           page: prepared.ref,
           // As last said, saved or not: drawn afresh, it carries on. In the
           // session, the document's, which the copy holds.
-          markdown: liveOpening
-            ? phone!.participant.currentPayload().markdown
-            : (liveText.current ??
-              session.current?.unsaved() ??
-              session.current?.saved ??
-              prepared.base.payload.markdown),
+          markdown,
           ...(liveOpening && { live: liveOpening }),
           attachments: files.current,
           ...links,
           language: catalogFor(phoneLanguage()),
         },
       });
-      // Drawn again while going on outside a session: held as the one before was.
-      if (goingOut.current && !heldForLeaving.current) post({ type: 'hold', on: true });
-      parts.text(
-        liveOpening
-          ? phone!.participant.currentPayload().markdown
-          : (session.current?.unsaved() ??
-              session.current?.saved ??
-              prepared.base.payload.markdown),
-      );
+      // Drawn again while anything holds the editor: held as the one before was.
+      if (holds.held) post({ type: 'hold', on: true });
+      parts.text(markdown);
       setOpenedIn(drawn);
     } else if (message.type === 'changed') {
       // Typing in the editor makes no touch: it is someone using the app all the same.
@@ -1680,7 +1696,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     } else if (message.type === 'diagram') {
       parts.draw(message);
     } else if (message.type === 'liveEdit') {
-      liveNow.current?.take(message);
+      // Once the session is over, kept for the editor's text as the app can tell it.
+      (liveNow.current ?? handingOver.current?.phone)?.take(message);
     } else if (message.type === 'liveCursor') {
       liveNow.current?.cursor(message.editor, message.cursor);
     } else if (message.type === 'attachment') {

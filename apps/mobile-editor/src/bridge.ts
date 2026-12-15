@@ -62,7 +62,8 @@ export type ToEditor =
   /** An image the editor asked for, as a `data:` address, or null if it can't be shown. */
   | { type: 'attachment'; id: string; url: string | null }
   /** Say the text as it is now (`text`), as before leaving: an edit may not have been said yet. */
-  | { type: 'read'; id: number }
+  /** Say the editor's text (`text`); settled, once a long paste being checked is in. */
+  | { type: 'read'; id: number; settle?: boolean }
   /** Take no edits while `on`, as while leaving saves what was said. */
   | { type: 'hold'; on: boolean }
   /** A file the editor gave (`upload`), added to the page, or null if it couldn't be. */
@@ -109,8 +110,13 @@ export type ToEditor =
   | { type: 'livePeople'; people: LivePerson[] }
   /** The app left the live session, or it stopped: the editor goes on with its text outside it. */
   | { type: 'liveEnd' }
-  /** Show this text instead, as the draft to go on from once a session is over (`replace`, not said back). */
-  | { type: 'replace'; markdown: string; attachments?: AttachmentRef[] };
+  /**
+   * Show this text instead, as the draft to go on from once a session is
+   * over (`replace`, not said back): only over `from`, the text it was
+   * decided on, if the editor said an edit since; else the editor's own is
+   * said back as an edit (`changed`).
+   */
+  | { type: 'replace'; markdown: string; attachments?: AttachmentRef[]; from?: string };
 
 /** To the app. */
 export type FromEditor =

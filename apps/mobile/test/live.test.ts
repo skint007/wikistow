@@ -7,6 +7,7 @@ import {
   MirrorHost,
   PUT_BACK_ORIGIN,
   REMOTE_ORIGIN,
+  type FromMirror,
   type LiveParticipant,
   type ParticipantStatus,
 } from '@wikistow/client/live';
@@ -50,13 +51,18 @@ function participant(text = 'Beds') {
       return () => void listeners.delete(listener);
     },
     onBeforeRemote: () => () => {},
+    headPayload: null,
     setCursor: (cursor: unknown) => calls.push(cursor ? 'cursor' : 'no cursor'),
     presenceChanged: () => calls.push('presence'),
     leave: async () => {
       calls.push('leave');
       return true;
     },
-    close: () => calls.push('close'),
+    close: () => {
+      calls.push('close');
+      status = { ...status, state: { kind: 'left' } };
+      for (const listener of listeners) listener(status);
+    },
   };
   return {
     participant: fake as unknown as LiveParticipant,
@@ -81,7 +87,21 @@ function phone(text?: string) {
     over: (why) => over.push(why),
     status: (status) => statuses.push(status),
   });
-  return { app, live, posted, over, statuses };
+  /** The editor's copy, opened as the page is drawn, with what it says held until delivered. */
+  const draw = () => {
+    const said: FromMirror[] = [];
+    const copy = new MirrorCopy(live.attach()!, (message) => said.push(message));
+    let heard = posted.length;
+    const deliver = () => {
+      for (const message of posted.slice(heard)) {
+        if (message.type === 'liveUpdate' || message.type === 'liveChange') copy.take(message);
+      }
+      heard = posted.length;
+      for (const message of said.splice(0)) live.take(message);
+    };
+    return { copy, said, deliver };
+  };
+  return { app, live, posted, over, statuses, draw };
 }
 
 describe('the phone in a page’s live session', () => {
@@ -89,16 +109,18 @@ describe('the phone in a page’s live session', () => {
     const { app, live, posted } = phone('Beds');
     const opening = live.attach();
     expect(opening?.clientId).toBe(JOIN_CLIENT);
-    const sent: string[] = [];
-    const copy = new MirrorCopy(opening!, (message) => sent.push(message.update));
+    const sent: FromMirror[] = [];
+    const copy = new MirrorCopy(opening!, (message) => sent.push(message));
     copy.edit((document) => document.text('body').insert(4, '!'));
-    for (const update of sent) live.take({ type: 'liveEdit', update });
+    for (const message of sent) live.take(message);
     expect(app.document.text('body').toJSON()).toBe('Beds!');
     expect(posted.filter((message) => message.type === 'liveEnd')).toHaveLength(0);
   });
 
-  it('carries only the person’s own picks outside the session, one still on its way included', () => {
-    const { app, live } = phone('Beds');
+  it('carries only the person’s own picks outside the session, one still on its way included', async () => {
+    const { app, live, draw } = phone('Beds');
+    const { deliver } = draw();
+    await Promise.resolve();
     const choose = (key: string, pageId: string) =>
       app.document.edit(
         () => app.document.map('links').set(key, JSON.stringify(pageId)),
@@ -107,14 +129,60 @@ describe('the phone in a page’s live session', () => {
     // Someone else's choice, not saved yet: theirs to save.
     choose('Plan', 'plan-theirs');
     expect(live.unsavedChoices(new Map())).toEqual([]);
-    // The person's own, before the copy's change came back.
+    // The person's own, before the copy's edit making it came back.
     live.pick('Notes', 'notes-mine');
+    expect(live.unsavedChoices(new Map())).toEqual([['Notes', 'notes-mine']]);
+    // In the document, the person's while it holds it.
+    deliver();
+    expect(app.document.map('links').get('Notes')).toBe('"notes-mine"');
     expect(live.unsavedChoices(new Map())).toEqual([['Notes', 'notes-mine']]);
     // One a saved table holds already isn't carried.
     expect(live.unsavedChoices(new Map([['Notes', 'notes-mine']]))).toEqual([]);
     // Someone else chose over it since: theirs stands.
     choose('Notes', 'notes-third');
     expect(live.unsavedChoices(new Map())).toEqual([]);
+  });
+
+  it('lets a collaborator’s choice of the earlier page stand over the person’s pick once it is in', async () => {
+    const { app, live, draw } = phone('Beds');
+    const { deliver } = draw();
+    await Promise.resolve();
+    const choose = (pageId: string) =>
+      app.document.edit(
+        () => app.document.map('links').set('Plan', JSON.stringify(pageId)),
+        REMOTE_ORIGIN,
+      );
+    choose('plan-1');
+    live.pick('Plan', 'plan-2');
+    deliver();
+    // Someone else chooses the first page back: their choice, not the person's still on its way.
+    choose('plan-1');
+    expect(live.unsavedChoices(new Map())).toEqual([]);
+  });
+
+  it('makes a pick the editor drawn before never made in the copy drawn after it', async () => {
+    const { app, live, draw } = phone('Beds');
+    draw();
+    await Promise.resolve();
+    live.pick('Plan', 'plan-2');
+    // Drawn again before the first copy took the pick in.
+    const { deliver } = draw();
+    await Promise.resolve();
+    deliver();
+    expect(app.document.map('links').get('Plan')).toBe('"plan-2"');
+    // In, and still the document's: the person's to save.
+    expect(live.unsavedChoices(new Map([['Plan', 'plan-1']]))).toEqual([['Plan', 'plan-2']]);
+  });
+
+  it('tells the copy’s text once over, its typing the session never took included', async () => {
+    const { app, live, draw } = phone('Beds');
+    const { copy, deliver } = draw();
+    await Promise.resolve();
+    app.tell({ state: { kind: 'stopped', why: 'offline', saveOver: null, rejoin: true } });
+    copy.edit((document) => document.text('body').insert(4, ' and peas'));
+    deliver();
+    expect(app.document.text('body').toJSON()).toBe('Beds');
+    expect(live.copyPayload()?.markdown).toBe('Beds and peas');
   });
 
   it('is over once the participant stops, saying so to the editor once', () => {
@@ -129,17 +197,20 @@ describe('the phone in a page’s live session', () => {
     expect(live.live).toBe(false);
   });
 
-  it('is over at a clash, the copy’s edit left out', () => {
+  it('is over at a clash, the copy’s edit left out, the participant closed at once', () => {
     const { app, live, over } = phone('Beds');
     const opening = live.attach();
-    const sent: string[] = [];
-    const copy = new MirrorCopy(opening!, (message) => sent.push(message.update));
+    const sent: FromMirror[] = [];
+    const copy = new MirrorCopy(opening!, (message) => sent.push(message));
     copy.edit((document) => document.text('body').insert(0, 'typed '));
     // The participant puts something back under the person's own ID meanwhile.
     app.document.edit(() => app.document.text('body').insert(0, 'x'), PUT_BACK_ORIGIN);
-    live.take({ type: 'liveEdit', update: sent[0]! });
+    live.take(sent[0]!);
     expect(over).toEqual([{ kind: 'clash' }]);
     expect(app.document.text('body').toJSON()).toBe('xBeds');
+    // Closed before anything else: nothing anyone sends later goes in, and
+    // it never leaves saving, as its document lacks the edit that clashed.
+    expect(app.calls).toEqual(['close']);
   });
 
   it('tells the editor who else is editing, by the names the app found', async () => {

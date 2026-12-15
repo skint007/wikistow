@@ -21,6 +21,7 @@ import type {
 import type {
   DocumentChange,
   FromMirror,
+  Handed,
   LiveParticipant,
   MirrorHost,
   NotJoined,
@@ -115,6 +116,7 @@ export class PhoneLive {
   readonly #library: LiveLibrary;
   readonly #post: (message: ToEditorLive) => void;
   readonly #over: (why: LiveOver) => void;
+  // The copy's host, kept once the session is over for what the copy said after (`copyPayload`).
   #host: MirrorHost | null = null;
   #editor: 'source' | 'visual' = 'source';
   #ended = false;
@@ -172,43 +174,65 @@ export class PhoneLive {
    */
   attach(): Extract<ToMirror, { type: 'liveOpen' }> | null {
     if (this.#ended) return null;
-    this.#host?.close();
+    const old = this.#host;
+    old?.close();
     const host = new this.#library.MirrorHost(this.participant, (message) => this.#post(message));
     this.#host = host;
     const opening = host.opening();
-    // Who's editing, once the copy is open.
     queueMicrotask(() => {
-      if (this.#host === host) this.#tellPeople(this.participant.status());
+      if (this.#host !== host || this.#ended) return;
+      // What the copy before never made, as it was drawn again first: made in this one.
+      const carried = [...(old?.handed() ?? []), ...this.#unhanded.splice(0)];
+      for (const { change, taken } of carried) host.change(change, taken);
+      // Who's editing, once the copy is open.
+      this.#tellPeople(this.participant.status());
     });
     return opening;
   }
 
-  /** A message of the copy's: the person's own edit, put in as theirs. */
+  /**
+   * A message of the copy's: the person's own edit, put in as theirs. Once
+   * the session is over for the phone, kept for the copy's text (`copyPayload`).
+   */
   take(message: FromMirror): void {
     const host = this.#host;
-    if (this.#ended || !host) return;
-    const taken = host.take(message.update);
+    if (!host) return;
+    const taken = host.take(message);
+    if (this.#ended) return;
     if (taken === 'clash') this.#end({ kind: 'clash' });
     else if (taken === 'not-live') {
       this.#end({ kind: 'state', state: this.participant.status().state });
     }
   }
 
-  /** A change of the person's own the phone makes, as a link picked: made in the copy. */
-  change(change: DocumentChange): void {
-    if (!this.#ended) this.#host?.change(change);
+  /**
+   * The editor's page as this side can tell it, once the session is over
+   * and the page can't say: the document, with what the copy said after.
+   */
+  copyPayload(): PagePayload | null {
+    return this.#host?.copyPayload() ?? null;
   }
 
-  // The pages the person picked for links in the session, by key, with the
-  // choice the document held as they picked, which a later one of someone
-  // else's replaces.
-  readonly #picked = new Map<string, { pageId: string; over: string | undefined }>();
+  // The pages the person picked for links in the session, by key: each the
+  // person's until the copy's edit making it is in the document (`taken`),
+  // then while the document still holds it.
+  readonly #picked = new Map<string, { pageId: string; taken: boolean }>();
+  readonly #unhanded: Handed[] = [];
 
   /** The person picked `pageId` for links written `key`: made in the copy, and remembered as theirs. */
   pick(key: string, pageId: string): void {
     if (this.#ended) return;
-    this.#picked.set(key, { pageId, over: this.#choice(key) });
-    this.change({ entries: [{ root: 'links', key, value: JSON.stringify(pageId) }] });
+    const picked = { pageId, taken: false };
+    this.#picked.set(key, picked);
+    const change: DocumentChange = {
+      entries: [{ root: 'links', key, value: JSON.stringify(pageId) }],
+    };
+    const taken = () => {
+      picked.taken = true;
+    };
+    // With no copy yet, the first one made takes it.
+    if (this.#host) this.#host.change(change, taken);
+    else this.#unhanded.push({ change, taken });
   }
 
   #choice(key: string): string | undefined {
@@ -258,12 +282,12 @@ export class PhoneLive {
    */
   unsavedChoices(table: ReadonlyMap<string, string>): [string, string][] {
     // The person's own only: someone else's are theirs to save. One still on
-    // its way to the document, as the session ended while the copy made it,
-    // goes too; one someone else chose over since stands.
+    // its way to the document, as the session ended before the copy's edit
+    // making it came in, goes too; once in, one someone else chose over since
+    // stands, whatever they chose.
     const found: [string, string][] = [];
-    for (const [key, { pageId, over }] of this.#picked) {
-      const now = this.#choice(key);
-      if (now !== pageId && now !== over) continue;
+    for (const [key, { pageId, taken }] of this.#picked) {
+      if (taken && this.#choice(key) !== pageId) continue;
       if (table.get(key) !== pageId) found.push([key, pageId]);
     }
     return found;
@@ -312,13 +336,15 @@ export class PhoneLive {
     this.#post({ type: 'livePeople', people });
   }
 
-  // Over for the phone: nothing more goes to or from the copy, and the
-  // editor's page goes on with its text outside the session.
+  // Over for the phone: nothing more goes to the copy, and the editor's page
+  // goes on with its text outside the session. At a clash the participant
+  // is in the session still: closed at once, so its document stays as it is
+  // now, and nothing anyone sends later reads as the person's typing undone.
   #end(why: LiveOver): void {
     if (this.#ended) return;
     this.#ended = true;
+    if (why.kind === 'clash') this.participant.close();
     this.#host?.close();
-    this.#host = null;
     for (const stop of this.#stops.splice(0)) stop();
     this.#post({ type: 'liveEnd' });
     this.#over(why);

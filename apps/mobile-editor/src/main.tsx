@@ -39,6 +39,7 @@ import type { Theirs } from '@/page/merge/merge-model';
 import { pageMerge } from '@wikistow/client';
 import { applyChange } from '@wikistow/client/live';
 import { EditorLive } from './live';
+import { PendingWork } from '@/page/editor/pending-work';
 
 /** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
 function attachmentLink(ref: AttachmentRef) {
@@ -138,33 +139,41 @@ function Editor({
     [index, failed, folders, spaceId, linking.pages],
   );
   const surface = useRef<EditorSurfaceHandle | null>(null);
+  // Long pastes and drops the visual editor is still checking, which change
+  // the text only once done: a settled read waits for them (`read`).
+  const [checking] = useState(() => new PendingWork());
+  // Whether the editor said an edit since its text was last read settled,
+  // as going on outside a session reads it.
+  const editedSinceRead = useRef(false);
   // The live session the app joined, while the editor takes part in it.
   const [live] = useState(() => (opening.live ? new EditorLive(opening.live) : null));
   const [inSession, setInSession] = useState(live !== null);
   // The page's files, with those added here since it opened, and in a
   // session those anyone added, as its document lists them.
   const [files, setFiles] = useState<AttachmentRef[]>(opening.attachments);
-  useEffect(() => {
-    // Someone else's change in the session: the parts the editors don't
-    // bind to (the frontmatter, as Properties holds it) shown as the
-    // document has them, as the web's session shows them (`#fromDocument`).
-    // Heard before what came while it opened is taken in, and once after.
-    const fromDocument = () => {
-      if (!live) return;
-      const handle = surface.current;
-      const shown = handle?.parts?.();
-      const parts = live.parts();
-      if (handle?.replaceParts && shown) {
-        if (shown.frontmatter !== parts.frontmatter || shown.body !== parts.body) {
-          handle.replaceParts(parts);
-        }
+  // A change in the session's document that the editors may not show at
+  // once (someone else's, a file's link put at the end): the parts they
+  // don't bind to (the frontmatter, as Properties holds it), and the body
+  // where it differs, shown as the document has them, as the web's session
+  // shows them (`#fromDocument`).
+  const fromDocument = useCallback(() => {
+    if (!live || live.copy.closed) return;
+    const handle = surface.current;
+    const shown = handle?.parts?.();
+    const parts = live.parts();
+    if (handle?.replaceParts && shown) {
+      if (shown.frontmatter !== parts.frontmatter || shown.body !== parts.body) {
+        handle.replaceParts(parts);
       }
-      const listed = live.attachments();
-      setFiles((now) => {
-        const added = listed.filter((ref) => !now.some((held) => held.id === ref.id));
-        return added.length > 0 ? [...now, ...added] : now;
-      });
-    };
+    }
+    const listed = live.attachments();
+    setFiles((now) => {
+      const added = listed.filter((ref) => !now.some((held) => held.id === ref.id));
+      return added.length > 0 ? [...now, ...added] : now;
+    });
+  }, [live]);
+  useEffect(() => {
+    // Heard before what came while it opened is taken in, and once after.
     const unheard = live?.onRemote(fromDocument);
     const take = (message: ToEditor) => {
       if (message.type === 'replace') {
@@ -177,7 +186,16 @@ function Editor({
             return added.length > 0 ? [...now, ...added] : now;
           });
         }
-        surface.current?.replace(message.markdown);
+        const handle = surface.current;
+        if (!handle) return;
+        // Only over the text it was decided on: anything else the editor
+        // holds now is the person's, said as an edit and kept, never put over.
+        const now = handle.read();
+        if (message.from !== undefined && editedSinceRead.current && now !== message.from) {
+          send({ type: 'changed', markdown: now });
+          return;
+        }
+        handle.replace(message.markdown);
         return;
       }
       if (!live) return;
@@ -193,13 +211,13 @@ function Editor({
     for (const message of waitingLive.splice(0)) take(message);
     liveHeard = true;
     // The document as it is now, whatever of it came before this heard it.
-    if (live && !live.copy.closed) fromDocument();
+    fromDocument();
     return () => {
       liveHeard = false;
       unheard?.();
       stop();
     };
-  }, [live]);
+  }, [live, fromDocument]);
   const attachments = useMemo<AttachmentAssist>(
     () => ({ list: files, url: (ref) => imageUrl(ref.id) }),
     [files],
@@ -251,6 +269,9 @@ function Editor({
           .filter(Boolean)
           .join(lineBreakOf(parts.frontmatter ?? parts.body).repeat(2));
         live.copy.edit((document) => applyChange(document, { texts: { body } }));
+        // Shown at once, as the web's `#append`: an editor that shows it only
+        // at its next check would undo it with the person's next keystroke.
+        fromDocument();
         return;
       }
       // At the end instead, said as an edit: `replace` doesn't say it.
@@ -365,19 +386,23 @@ function Editor({
     });
   }, [startMerge]);
   // Read afresh: the visual editor says an edit only once it is checked,
-  // and a property's field once it loses focus, so it does first.
+  // and a property's field once it loses focus, so it does first. Settled
+  // (`settle`), a long paste still being checked goes in first too.
   useEffect(
     () =>
       listen((message) => {
         if (message.type !== 'read') return;
         const focused = document.activeElement;
         if (focused instanceof HTMLElement) focused.blur();
-        setTimeout(() => {
-          const markdown = surface.current?.read() ?? opening.markdown;
-          send({ type: 'text', id: message.id, markdown });
-        }, 0);
+        void (message.settle ? checking.settled() : Promise.resolve()).then(() =>
+          setTimeout(() => {
+            const markdown = surface.current?.read() ?? opening.markdown;
+            if (message.settle) editedSinceRead.current = false;
+            send({ type: 'text', id: message.id, markdown });
+          }, 0),
+        );
       }),
-    [opening],
+    [opening, checking],
   );
   // Find on page, with replace, over the editor, as the web's page has it:
   // the editor shown is what it searches (`useFindTarget`), and the app's
@@ -460,7 +485,9 @@ function Editor({
         <PageEditor
           ref={surface}
           initial={opening.markdown}
+          onWork={(work) => checking.add(work)}
           onChange={(markdown) => {
+            editedSinceRead.current = true;
             // In the session, into its document first, as the web's session puts it.
             if (live && inSession) live.edited(markdown, surface.current?.parts?.());
             send({ type: 'changed', markdown });
@@ -537,6 +564,9 @@ function Root() {
   useEffect(
     () =>
       listen((message) => {
+        // Over: nothing typed until the app has gone on outside the
+        // session and lets go (`hold`), as it holds the editor then.
+        if (message.type === 'liveEnd') document.body.inert = true;
         if (LIVE_TYPES.has(message.type)) {
           if (!liveHeard) waitingLive.push(message);
           return;

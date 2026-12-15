@@ -128,6 +128,25 @@ function phone(
 
 const left: ParticipantState = { kind: 'left' };
 
+/**
+ * Go on as the editor's screen does: from one snapshot taken as the session
+ * was over, the document then and the editor's text read once (`read`).
+ */
+async function goOn(
+  live: LiveParticipant,
+  state: ParticipantState,
+  going: ReturnType<typeof phone>['going'],
+) {
+  let document: PagePayload | null;
+  try {
+    document = live.currentPayload();
+  } catch {
+    document = null;
+  }
+  const text = await going.read();
+  return goOnFromSession(live, state, { document, text }, going);
+}
+
 describe('going on outside a live session on the phone', () => {
   it('holds a document that may hold text nobody typed for Merge…, never saving it over the draft', async () => {
     const before = at('opened', page('Start'));
@@ -137,7 +156,7 @@ describe('going on outside a live session on the phone', () => {
       settled: { provisional: true, mine: true, base: null },
       status: { head: 'theirs' },
     });
-    await goOnFromSession(live, left, going);
+    await goOn(live, left, going);
     await editing.flush();
     expect(sent).toEqual([]);
     expect(editing.status).toBe('conflict');
@@ -152,7 +171,7 @@ describe('going on outside a live session on the phone', () => {
       document: page('Same text', 'New'),
       settled: { base: { revisionId: id('session-2'), payload: page('Same text', 'Old') } },
     });
-    await goOnFromSession(
+    await goOn(
       live,
       { kind: 'stopped', why: 'x', saveOver: id('session-2'), rejoin: false },
       going,
@@ -163,7 +182,7 @@ describe('going on outside a live session on the phone', () => {
     expect(sent[0]?.payload.title).toBe('New');
   });
 
-  it('goes on with the document’s text when the editor can’t be read, never an older one', async () => {
+  it('goes on with the document’s text when nothing can tell the editor’s, never an older one', async () => {
     const before = at('opened', page('Old'));
     const { editing, sent, going } = phone(before, async () => null);
     editing.edit('Old and stale');
@@ -175,7 +194,7 @@ describe('going on outside a live session on the phone', () => {
         base: { revisionId: id('session-3'), payload: page('Saved') },
       },
     });
-    await goOnFromSession(live, left, going);
+    await goOn(live, left, going);
     await editing.flush();
     expect(sent.at(-1)?.payload.markdown).toBe('Newest');
     expect(sent.at(-1)?.basedOn).toBe('session-3');
@@ -189,7 +208,7 @@ describe('going on outside a live session on the phone', () => {
       document: page('Start'),
       settled: { mine: false, atHead: true, saved: true, base: head },
     });
-    await goOnFromSession(live, left, going);
+    await goOn(live, left, going);
     await editing.flush();
     expect(sent).toEqual([]);
     expect(editing.base).toBe('session-4');
@@ -209,7 +228,7 @@ describe('going on outside a live session on the phone', () => {
       head,
       putBack: { outside: page('One\n\nTwo\n') },
     });
-    await goOnFromSession(live, left, going);
+    await goOn(live, left, going);
     await editing.flush();
     expect(sent.at(-1)?.basedOn).toBe('outsider');
     expect(sent.at(-1)?.payload.markdown).toBe('One mine\n\nTwo theirs\n');
@@ -227,7 +246,7 @@ describe('going on outside a live session on the phone', () => {
       head: { revisionId: id('outsider'), payload: headPayload },
       putBack: { outside: page('One\n\nTwo [[Plan]]\n') },
     });
-    await goOnFromSession(live, left, going);
+    await goOn(live, left, going);
     await editing.flush();
     expect(sent.at(-1)?.payload.markdown).toBe('One mine\n\nTwo [[Plan]] theirs\n');
     expect(sent.at(-1)?.payload.extensions['wikistow.links']).toEqual(table['wikistow.links']);
@@ -240,11 +259,7 @@ describe('going on outside a live session on the phone', () => {
       document: page('Same'),
       settled: { saved: true, base: { revisionId: id('checked'), payload: page('Same') } },
     });
-    await goOnFromSession(
-      live,
-      { kind: 'stopped', why: 'x', saveOver: id('outsider'), rejoin: false },
-      going,
-    );
+    await goOn(live, { kind: 'stopped', why: 'x', saveOver: id('outsider'), rejoin: false }, going);
     await editing.flush();
     expect(sent).toHaveLength(1);
     expect(sent[0]?.basedOn).toBe('outsider');
@@ -260,7 +275,7 @@ describe('going on outside a live session on the phone', () => {
       document: page('Start [[Plan]]'),
       settled: { mine: false, atHead: true, saved: true, base: head },
     });
-    await goOnFromSession(live, left, going);
+    await goOn(live, left, going);
     await editing.flush();
     expect(sent).toHaveLength(1);
     expect(sent[0]?.basedOn).toBe('session-5');
@@ -277,7 +292,7 @@ describe('going on outside a live session on the phone', () => {
       head: { revisionId: id('outsider'), payload: page('One theirs\n') },
       putBack: { outside: page('One\n') },
     });
-    await goOnFromSession(live, left, going);
+    await goOn(live, left, going);
     expect(editing.mergeVersions().basePayload?.markdown).toBe('One\n');
   });
 
@@ -293,7 +308,7 @@ describe('going on outside a live session on the phone', () => {
       },
       putBack: { outside: page('One\n\nSam’s\n') },
     });
-    await goOnFromSession(live, left, going);
+    await goOn(live, left, going);
     expect(editing.mergeVersions().basePayload?.markdown).toBe('One\n\nSam’s\n');
   });
 
@@ -309,7 +324,7 @@ describe('going on outside a live session on the phone', () => {
       },
       putBack: { outside: page('One\n') },
     });
-    await goOnFromSession(live, left, going);
+    await goOn(live, left, going);
     expect(editing.mergeVersions().basePayload).toBeDefined();
     editing.landed(id('queued-landed'));
     expect(editing.mergeVersions().basePayload).toBeUndefined();
@@ -326,7 +341,7 @@ describe('going on outside a live session on the phone', () => {
       putBack: { outside: page('One\n') },
       status: { checked: 'checked' },
     });
-    await goOnFromSession(live, left, going);
+    await goOn(live, left, going);
     await editing.flush();
     expect(sent).toEqual([]);
     expect(editing.status).toBe('conflict');

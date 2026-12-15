@@ -41,6 +41,7 @@ function participant(text = 'Beds') {
       document.edit(() => change(document), LOCAL_ORIGIN);
     },
     status: () => ({ state: { kind: live ? 'live' : 'left' } }) as ParticipantStatus,
+    headPayload: null,
     onBeforeRemote(listener) {
       before.add(listener);
       return () => void before.delete(listener);
@@ -72,7 +73,7 @@ function pair(text?: string) {
   const deliver = () => {
     const results: string[] = [];
     for (const message of toCopy.splice(0)) copy.take(message);
-    for (const message of toApp.splice(0)) results.push(host.take(message.update));
+    for (const message of toApp.splice(0)) results.push(host.take(message));
     return results;
   };
   return { app, host, copy, toCopy, toApp, deliver };
@@ -166,7 +167,7 @@ describe('a participant’s document mirrored in an editor’s copy', () => {
     // Before the copy's edit reaches it, the participant puts something back.
     app.document.edit(() => app.document.text('body').insert(0, 'x'), PUT_BACK_ORIGIN);
     const before = app.document.text('body').toJSON();
-    expect(host.take(toApp[0]!.update)).toBe('clash');
+    expect(host.take(toApp[0]!)).toBe('clash');
     expect(app.document.text('body').toJSON()).toBe(before);
   });
 
@@ -184,6 +185,56 @@ describe('a participant’s document mirrored in an editor’s copy', () => {
     copy.edit((document) => document.text('body').insert(0, 'Late '));
     expect(deliver()).toEqual(['not-live']);
     expect(app.document.text('body').toJSON()).toBe('Beds');
+  });
+
+  it('says a change it handed the copy is the document’s only once the copy’s edit making it is in', () => {
+    const { app, host, copy, toCopy, toApp } = pair('Beds');
+    const taken: string[] = [];
+    host.change({ entries: [{ root: 'links', key: 'Plan', value: '"plan-1"' }] }, () =>
+      taken.push('plan'),
+    );
+    expect(host.handed()).toHaveLength(1);
+    for (const message of toCopy.splice(0)) copy.take(message);
+    expect(taken).toEqual([]);
+    expect(toApp).toEqual([expect.objectContaining({ type: 'liveEdit', applied: [1] })]);
+    expect(host.take(toApp.shift()!)).toBe('taken');
+    expect(taken).toEqual(['plan']);
+    expect(app.document.map('links').get('Plan')).toBe('"plan-1"');
+    expect(host.handed()).toEqual([]);
+  });
+
+  it('says a handed change that changed nothing in the copy is made all the same', () => {
+    const { host, copy, toCopy, toApp } = pair('Beds');
+    const taken: number[] = [];
+    // The body as it is: nothing to change.
+    host.change({ texts: { body: 'Beds' } }, () => taken.push(1));
+    for (const message of toCopy.splice(0)) copy.take(message);
+    expect(toApp).toEqual([{ type: 'liveEdit', update: '', applied: [1] }]);
+    expect(host.take(toApp.shift()!)).toBe('taken');
+    expect(taken).toEqual([1]);
+  });
+
+  it('never says a handed change made once the participant is out of the session', () => {
+    const { app, host, copy, toCopy, toApp } = pair('Beds');
+    const taken: number[] = [];
+    host.change({ entries: [{ root: 'links', key: 'Plan', value: '"plan-1"' }] }, () =>
+      taken.push(1),
+    );
+    for (const message of toCopy.splice(0)) copy.take(message);
+    app.stop();
+    expect(host.take(toApp.shift()!)).toBe('not-live');
+    expect(taken).toEqual([]);
+    expect(host.handed()).toHaveLength(1);
+  });
+
+  it('tells the copy’s text with its edits that came once the participant was out of the session', () => {
+    const { app, host, copy, toApp } = pair('Beds');
+    copy.edit((document) => document.text('body').insert(4, ' and peas'));
+    app.stop();
+    host.close();
+    expect(host.take(toApp.shift()!)).toBe('not-live');
+    expect(app.document.text('body').toJSON()).toBe('Beds');
+    expect(host.copyPayload()?.markdown).toBe('Beds and peas');
   });
 
   it('says nothing and takes nothing once closed', () => {

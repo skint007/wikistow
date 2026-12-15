@@ -2255,9 +2255,12 @@ export class DraftSession {
           const kept = this.#kept;
           const reading = kept ? this.#ports.entryNow?.() : undefined;
           if (!kept || !reading) return null;
-          return reading
-            .catch(() => null)
-            .then((waiting) => (waiting?.version === kept.version ? waiting : null));
+          // Taken in one turn after the read, as `#goOn` always took it: one
+          // more lets what the editor says meanwhile be put over.
+          return reading.then(
+            (waiting) => (waiting?.version === kept.version ? waiting : null),
+            () => null,
+          );
         },
         leftWith: ({ drafts, putBack }) => {
           // Drafts of the session are this draft's own: none is someone else's save.

@@ -22,11 +22,6 @@ export type GoingOnPhone = {
   editing: EditSession;
   /** The draft the session was joined from. */
   before: EditBase | null;
-  /**
-   * The editor's text now, any edit it hadn't said yet included; null if
-   * it can't say, as when it doesn't answer in time.
-   */
-  read(): Promise<string | null>;
   /** Show this text in the editor instead of what it holds, with the files it lists. */
   replace(markdown: string, attachments: readonly AttachmentRef[]): void;
   /** Picks for links the session never saved, against the table of the draft it goes on from. */
@@ -34,36 +29,39 @@ export type GoingOnPhone = {
 };
 
 /**
+ * What the session left the editor with, taken once as it was over for the
+ * phone, held: nothing read later decides anything.
+ */
+export type HandedOver = {
+  /** The document as the session was over, which stays so; null if it held a value it refused. */
+  document: PagePayload | null;
+  /** The editor's text then, its last edit said; null if neither it nor the app can tell. */
+  text: string | null;
+};
+
+/**
  * Go on outside `participant`'s session, over for the phone as `state`
- * says: from the draft the client library says, with its text, saved there
- * unless the head holds it all, or held for **Merge…** where the person's
- * typing overlaps the head or the document may hold text nobody typed.
+ * says, from what it left the editor with (`handed`): from the draft the
+ * client library says, with its text, saved there unless the head holds it
+ * all, or held for **Merge…** where the person's typing overlaps the head
+ * or the document may hold text nobody typed.
  */
 export async function goOnFromSession(
   participant: LiveParticipant,
   state: ParticipantState,
+  handed: HandedOver,
   phone: GoingOnPhone,
 ): Promise<void> {
   const { library, editing } = phone;
   // The document as the session was over: what the editor shows, and its
   // title, files and data, which the editor doesn't hold apart.
-  let document: PagePayload | null;
-  try {
-    document = participant.currentPayload();
-  } catch {
-    // A value the document refused: the editor's text is all there is.
-    document = null;
-  }
+  const { document } = handed;
   const from = document ?? phone.before?.payload ?? null;
   const taken = document?.markdown ?? null;
-  // The editor's text as last read. One that can't be read now keeps the
-  // last it said, never an older text: the document is newer than that.
-  let text = taken;
-  const typedSince = async () => {
-    const read = await phone.read();
-    if (read !== null) text = read;
-    return text !== taken;
-  };
+  // The editor's text as it was handed over, else the document's.
+  const text = handed.text ?? taken;
+  // Typed since the document had it: the editor is held, so this stays.
+  const typedSince = () => text !== taken;
   const going = await library.goOnOutside(participant, state, {
     typedSince,
     typed: () => ({
