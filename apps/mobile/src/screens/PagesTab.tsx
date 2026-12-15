@@ -774,6 +774,34 @@ function withPicks(
 }
 const LINKS = 'wikistow.links';
 
+/**
+ * The pages read in this session, by ID, as last read: the same text read
+ * again keeps its read, and with it its mark (`ReadPage.mark`), so the
+ * document drawn from it is the same and the page isn't drawn again, its
+ * place lost, when it loads again unchanged, as after another page's save.
+ */
+const lastReads = new WeakMap<
+  ClientContext,
+  Map<string, { markdown: string; files: string; read: ReadPage }>
+>();
+
+function readAgain(
+  ctx: ClientContext,
+  pageId: string,
+  markdown: string,
+  attachments: Listed[],
+  library: PagesLibrary,
+): ReadPage {
+  let reads = lastReads.get(ctx);
+  if (!reads) lastReads.set(ctx, (reads = new Map()));
+  const files = JSON.stringify(attachments);
+  const last = reads.get(pageId);
+  if (last?.markdown === markdown && last.files === files) return last.read;
+  const read = readPage(markdown, attachments, library.reader);
+  reads.set(pageId, { markdown, files, read });
+  return read;
+}
+
 async function openPage(
   tools: PagesTools,
   spaceId: SpaceId,
@@ -837,7 +865,7 @@ async function openPage(
     name,
     mediaType,
   }));
-  const read = readPage(payload.markdown, attachments, library.reader);
+  const read = readAgain(ctx, pageId, payload.markdown, attachments, library);
   // A waiting change's own files wait in the queue with it, read from there.
   // Which it holds is told by their names, nothing read (`held`).
   const queued = new Set<string>();
@@ -1058,7 +1086,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
   const body = useRef<ComponentRef<typeof WebView>>(null);
-  const { onMessage } = usePartsIn(body, parts, document, drawn);
+  const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn);
   /** Where a tap in the page goes: only the page itself loads in the WebView. */
   const follow = (
     request: Parameters<NonNullable<WebViewProps['onShouldStartLoadWithRequest']>>[0],

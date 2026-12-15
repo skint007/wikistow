@@ -21,7 +21,8 @@ export type IndexOpening = {
     links: IndexedLink[];
     updated: string | null;
   }[];
-  folders: { id: string; parentId: string | null; name: string | null }[];
+  /** The space's folders, or null while the app hasn't its tree. */
+  folders: { id: string; parentId: string | null; name: string | null }[] | null;
 };
 
 /** What the app opens the editor on. */
@@ -64,7 +65,7 @@ export type ToEditor =
   | { type: 'diagram'; id: number; svg: string }
   | { type: 'diagram'; id: number; error: string }
   /** The pages of the space as the phone's index holds them, for queries and references (`IndexOpening`). */
-  | { type: 'index'; index: IndexOpening | null };
+  | { type: 'index'; index: IndexOpening | null; failed?: boolean };
 
 /** To the app. */
 export type FromEditor =

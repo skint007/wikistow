@@ -139,7 +139,8 @@ export class Diagrams {
     if (this.#frame === 0 || !isFrameMessage(data)) return;
     if (data.type === 'ready') {
       this.#ready = true;
-      this.#flush();
+      // Sent once the view is there too (`attach`), if it isn't yet.
+      if (this.#view) this.#flush();
     } else {
       const waiting = this.#waiting.get(data.id);
       this.#waiting.delete(data.id);

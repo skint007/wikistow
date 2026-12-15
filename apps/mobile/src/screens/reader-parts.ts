@@ -177,8 +177,12 @@ export function useReaderParts(
 export function usePartsIn(
   view: RefObject<ComponentRef<typeof WebView> | null>,
   html: Record<string, string>,
-  /** The page drawn, and how many times the WebView was drawn afresh. */
-  page: unknown,
+  /**
+   * The page's HTML as drawn, and how many times the WebView was drawn
+   * afresh: the page loads again only when either changes, and takes the
+   * parts again once its script says it's there.
+   */
+  page: string | null,
   drawn: number,
 ): { onMessage: (event: WebViewMessageEvent) => void } {
   const sent = useRef<Record<string, string> | null>(null);

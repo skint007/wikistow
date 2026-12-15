@@ -29,7 +29,8 @@ type IndexOpening = {
     links: { key: string; pageId: string | null }[];
     updated: string | null;
   }[];
-  folders: { id: string; parentId: string | null; name: string | null }[];
+  /** The space's folders, or null while its tree isn't loaded. */
+  folders: { id: string; parentId: string | null; name: string | null }[] | null;
 };
 
 /**
@@ -58,6 +59,8 @@ export function useEditorParts(
 ): {
   draw: (message: { id: number; source: string; look: unknown }) => void;
   text: (markdown: string) => void;
+  /** The space's tree was loaded again: its folders go to the editor. */
+  treeChanged: () => void;
 } {
   const lib = tools.library.reader;
   const [once, setOnce] = useState(false);
@@ -75,12 +78,15 @@ export function useEditorParts(
   const withdrawals = useSyncExternalStore(onWithdrawn, withdrawnCount);
   const treeNow = useRef(tree);
   treeNow.current = tree;
+  const [trees, setTrees] = useState(0);
+  const treeChanged = useCallback(() => setTrees((count) => count + 1), []);
 
   useEffect(() => {
     if (!ready || !once || !spaceId) return;
     if (indexing?.state !== 'ready') {
-      // The editor shows its tables as still being built until it has the pages.
-      if (indexing?.state === 'failed') post({ type: 'index', index: null });
+      // The editor shows its tables as still being built until it has the
+      // pages, and says so when the index couldn't be built.
+      if (indexing?.state === 'failed') post({ type: 'index', index: null, failed: true });
       return;
     }
     const allowed = tools.index.allowed(indexing);
@@ -101,16 +107,19 @@ export function useEditorParts(
         links: [...entry.links],
         updated: entry.updated,
       }));
-    const folders = (treeNow.current()?.folders ?? []).map((folder) => ({
-      id: folder.id,
-      parentId: folder.parentId,
-      name: lib.nameOf(folder.metadata),
-    }));
+    // None while the tree isn't loaded, so a query's folder isn't said to be missing.
+    const folders =
+      treeNow.current()?.folders.map((folder) => ({
+        id: folder.id,
+        parentId: folder.parentId,
+        name: lib.nameOf(folder.metadata),
+      })) ?? null;
     const index: IndexOpening = { pages, folders };
     post({ type: 'index', index });
     // `withdrawals` and `keptRuns`: sent again when something is taken away,
-    // or the keeper kept what changed; `drawn`: a page drawn afresh has none.
-  }, [ready, once, spaceId, indexing, tools.index, lib, post, withdrawals, keptRuns, drawn]);
+    // or the keeper kept what changed; `drawn`: a page drawn afresh has none;
+    // `trees`: the space's tree loaded again.
+  }, [ready, once, spaceId, indexing, tools.index, lib, post, withdrawals, keptRuns, drawn, trees]);
 
   // Each answered to the editor page that asked: one drawn afresh asks again.
   const drawnNow = useRef(drawn);
@@ -137,5 +146,5 @@ export function useEditorParts(
     },
     [tools.diagrams, post],
   );
-  return { draw, text };
+  return { draw, text, treeChanged };
 }

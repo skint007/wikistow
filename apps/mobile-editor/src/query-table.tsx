@@ -50,12 +50,15 @@ export const editorOtherPages = (
 export function EditorQueryTable({
   source,
   index,
+  failed,
   folders,
   scope,
 }: {
   source: string;
   index: searchOperations.PageIndex | null;
-  folders: IndexOpening['folders'] | null;
+  /** The index couldn't be built, and none was sent before. */
+  failed: boolean;
+  folders: IndexOpening['folders'];
   scope: Omit<LinkScope, 'selfId' | 'links'>;
 }) {
   const { t } = useT('page');
@@ -77,7 +80,7 @@ export function EditorQueryTable({
   if (!result) {
     return (
       <p role="status" className="query-table-status text-xs text-muted-foreground">
-        {t('query.building')}
+        {failed && !index ? t('query.noIndex') : t('query.building')}
       </p>
     );
   }

@@ -43,8 +43,8 @@ function Editor({
   opening: Opening;
   /** Shows a change to what links may name before the app says it, as a pick. */
   onLinks: (change: (now: Linking) => Linking) => void;
-  /** The space's pages as the phone's index holds them, or null until the app sends them. */
-  indexed: IndexOpening | null;
+  /** The space's pages as the phone's index holds them, null until the app sends them, or why not. */
+  indexed: IndexOpening | 'failed' | null;
 }) {
   // As opened, then as the app says after a page is made, a link picked or a save.
   const linking = opening;
@@ -92,22 +92,25 @@ function Editor({
   );
   // Query tables and references to other pages, from the index the app sent.
   const { spaceId, pageId } = opening.page;
-  const index = useMemo(() => (indexed ? indexOf(spaceId, indexed) : null), [spaceId, indexed]);
+  const opened = indexed === 'failed' ? null : indexed;
+  const index = useMemo(() => (opened ? indexOf(spaceId, opened) : null), [spaceId, opened]);
   const others = useMemo(
     () => editorOtherPages(index, { spaceId, selfId: pageId, pages: linking.pages, links: table }),
     [index, spaceId, pageId, linking.pages, table],
   );
-  const folders = indexed?.folders ?? null;
+  const folders = opened?.folders ?? null;
+  const failed = indexed === 'failed';
   const queryTable = useCallback(
     (source: string) => (
       <EditorQueryTable
         source={source}
         index={index}
+        failed={failed}
         folders={folders}
         scope={{ spaceId, pages: linking.pages, editor: true }}
       />
     ),
-    [index, folders, spaceId, linking.pages],
+    [index, failed, folders, spaceId, linking.pages],
   );
   const surface = useRef<EditorSurfaceHandle | null>(null);
   // The page's files, with those added here since it opened.
@@ -214,7 +217,7 @@ function Editor({
 
 function Root() {
   const [opening, setOpening] = useState<Opening | null>(null);
-  const [indexed, setIndexed] = useState<IndexOpening | null>(null);
+  const [indexed, setIndexed] = useState<IndexOpening | 'failed' | null>(null);
   // What the app said of links before the editor opened, as it does when a
   // page made meanwhile lands while the words load: taken in when it opens.
   const early = useRef<Linking | null>(null);
@@ -233,7 +236,12 @@ function Root() {
           return;
         }
         if (message.type === 'index') {
-          setIndexed(message.index);
+          // A build that failed keeps what was sent before, as the web shows
+          // its last index while a newer one fails.
+          const { index, failed } = message;
+          setIndexed(
+            (now) => index ?? (failed ? (now !== null && now !== 'failed' ? now : 'failed') : null),
+          );
           return;
         }
         if (message.type === 'hold') {

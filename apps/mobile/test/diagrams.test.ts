@@ -103,6 +103,16 @@ describe('the diagram frame', () => {
     expect(diagrams.shown()).toBe(0);
   });
 
+  it('keeps what waits when the frame is ready before its view is there', async () => {
+    const diagrams = new Diagrams();
+    const drawn = diagrams.draw('A', null);
+    diagrams.heard(JSON.stringify({ type: 'ready' }));
+    const frame = framed(diagrams);
+    expect(frame.said).toEqual([{ type: 'render', id: 0, source: 'A', look: null }]);
+    frame.rendered(0, '<svg/>');
+    await expect(drawn).resolves.toBe('<svg/>');
+  });
+
   it('takes only the frame’s own messages', () => {
     const diagrams = new Diagrams();
     void diagrams.draw('A', null);

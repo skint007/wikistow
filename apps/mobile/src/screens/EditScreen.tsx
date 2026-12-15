@@ -925,6 +925,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         pages: library.reader.linkablePages(fresh),
         targets: library.draftLinkTargets(fresh, { id: prepared.ref.pageId }, prepared.title),
       };
+      // A query's folders as this tree names them, folders renamed since included.
+      parts.treeChanged();
       for (const [key, made] of making.current) {
         if (!fresh.pages.some((page) => page.id === made.pageId)) continue;
         making.current.delete(key);
