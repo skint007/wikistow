@@ -233,7 +233,8 @@ type Message =
   | { type: 'create'; title: string }
   | { type: 'adding'; on: boolean }
   | { type: 'merged'; payload: unknown }
-  | { type: 'mergeCancelled'; why: 'failed' | 'changed' | 'tooMany' | null };
+  | { type: 'mergeCancelled'; why: 'failed' | 'changed' | null }
+  | { type: 'mergeRefused'; why: 'changed' | 'tooMany' };
 
 /** What the editor page said, if it is one of its messages. */
 function messageOf(data: string): Message | null {
@@ -288,10 +289,11 @@ function messageOf(data: string): Message | null {
         : null;
     case 'mergeCancelled': {
       const why = message['why'];
-      return {
-        type: 'mergeCancelled',
-        why: why === 'failed' || why === 'changed' || why === 'tooMany' ? why : null,
-      };
+      return { type: 'mergeCancelled', why: why === 'failed' || why === 'changed' ? why : null };
+    }
+    case 'mergeRefused': {
+      const why = message['why'];
+      return why === 'changed' || why === 'tooMany' ? { type: 'mergeRefused', why } : null;
     }
     default:
       return null;
@@ -1181,6 +1183,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       mergeOver.current = null;
       setMerging(null);
       if (message.why) setMergeProblem(words.merge[message.why]);
+    } else if (message.type === 'mergeRefused') {
+      // Still open, to copy from or cancel: why it can't be saved shows above it.
+      if (mergeOver.current) setMergeProblem(words.merge[message.why]);
     } else {
       const resolve = reads.current.get(message.id);
       if (reads.current.delete(message.id)) resolve?.(message.markdown);

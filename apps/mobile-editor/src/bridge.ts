@@ -74,12 +74,16 @@ export type FromEditor =
   /** The merge the person reviewed, to save on top of theirs: the editor holds its text now. */
   | { type: 'merged'; payload: PagePayload }
   /**
-   * The merge was cancelled, couldn't be worked out (`failed`), or the
-   * editor's text changed beneath it, as a paste checked late went in
-   * (`changed`), or it keeps more files than a version may list
-   * (`tooMany`): the editor is back as it was.
+   * The merge was cancelled, couldn't be worked out (`failed`), or files
+   * were still going into the editor (`changed`): the editor is back as it was.
    */
-  | { type: 'mergeCancelled'; why: 'failed' | 'changed' | 'tooMany' | null };
+  | { type: 'mergeCancelled'; why: 'failed' | 'changed' | null }
+  /**
+   * **Save merged draft** saved nothing: the editor's text changed beneath
+   * the merge (`changed`), or it keeps more files than a version may list
+   * (`tooMany`). The merge stays as it is, to copy from or cancel.
+   */
+  | { type: 'mergeRefused'; why: 'changed' | 'tooMany' };
 
 declare global {
   interface Window {

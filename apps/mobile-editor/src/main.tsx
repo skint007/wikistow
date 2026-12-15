@@ -229,20 +229,22 @@ function Editor({
               send({ type: 'mergeCancelled', why: null });
             }}
             onSave={(payload) => {
-              merged.current = false;
-              setMerging(null);
-              // Something went into the editor beneath it since, as a paste
-              // checked late: saved over, it would be lost.
+              // Refused, the merge stays as the person left it, what they
+              // typed at a place included, to copy before they cancel: the
+              // app says why. Something went into the editor beneath it
+              // since, as a paste checked late, which saving would lose.
               if (surface.current?.read() !== merging.from) {
-                send({ type: 'mergeCancelled', why: 'changed' });
+                send({ type: 'mergeRefused', why: 'changed' });
                 return;
               }
               // Both versions' files together may be more than one may list,
               // and the phone can't take a file out: it can't be saved here.
               if (payload.attachments.length > merging.maxFiles) {
-                send({ type: 'mergeCancelled', why: 'tooMany' });
+                send({ type: 'mergeRefused', why: 'tooMany' });
                 return;
               }
+              merged.current = false;
+              setMerging(null);
               // Shown at once, as the web's: the app saves it on top of theirs.
               setFiles(payload.attachments);
               surface.current?.replace(payload.markdown);
