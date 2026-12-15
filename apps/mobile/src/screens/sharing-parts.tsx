@@ -11,6 +11,7 @@ import type {
   groupOperations,
   Lookup,
   Person,
+  RotationOffer,
   RotationPlan,
   ShareId,
   SpaceId,
@@ -21,6 +22,8 @@ import {
   accessOf,
   isStale,
   needsKeyReview as needsReview,
+  raisable,
+  tickedRole,
   standingFrom,
   type Access,
   type OwnerStanding,
@@ -49,7 +52,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import type { Tree } from '../pages';
+import { shown, type Tree } from '../pages';
 import {
   accessLabel,
   changeLine,
@@ -267,10 +270,37 @@ export function useAction(tools: PagesTools, message?: (error: unknown) => strin
  * (`useHolding`), counted, so a part gone while busy lets go with it.
  */
 export function useHoldOpen() {
+  return useHoldScreen().hold;
+}
+
+/**
+ * `useHoldOpen`, with `whenFree`: what to do once nothing holds the screen
+ * any more, such as leaving it after the work that held it, which a hold
+ * still counted would refuse.
+ */
+export function useHoldScreen() {
   const [holds, setHolds] = useState(0);
   usePreventRemove(holds > 0, () => {});
   const hold = useCallback((on: boolean) => setHolds((n) => Math.max(0, n + (on ? 1 : -1))), []);
-  return hold;
+  const [after, setAfter] = useState<{ run: () => void } | null>(null);
+  useEffect(() => {
+    if (holds > 0 || !after) return;
+    setAfter(null);
+    after.run();
+  }, [holds, after]);
+  const whenFree = useCallback((run: () => void) => setAfter({ run }), []);
+  return { hold, whenFree };
+}
+
+/** An agent as the access lists name it: this person's own name for it, or the server's in quotes, shown safely. */
+export function agentLabelOf(tools: PagesTools, agent: { agentId: string; name: string }) {
+  const own = tools.library.agentLabelName(
+    agent.agentId,
+    tools.ctx.contacts.book.payloads.shared.agents,
+  );
+  return own !== null
+    ? shown(own)
+    : filled(tools.words.sharing.agentQuoted, { name: shown(agent.name) });
 }
 
 /** Hold the screen open while `busy` (`useHoldOpen`), letting go when done or gone. */
@@ -789,6 +819,13 @@ export function PersonFinder({
   const [busy, setBusy] = useState(false);
   // One pick at a time, even for a second press before `busy` draws.
   const looking = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const excluded = (person: Person) => exclude?.(person) ?? null;
   const found = finder(
     w,
@@ -830,7 +867,8 @@ export function PersonFinder({
     setError(null);
     try {
       const lookup = await find();
-      if (lookup) await choose(lookup);
+      // Left meanwhile, as by Cancel: nothing is picked, and no key review opens.
+      if (lookup && mounted.current) await choose(lookup);
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === 'unauthenticated') {
         tools.signedOut();
@@ -987,6 +1025,8 @@ function RotationReview({
   busy,
   onReviewKey,
   plain,
+  ticks,
+  onTick,
 }: {
   tools: PagesTools;
   spaceId: SpaceId;
@@ -995,6 +1035,9 @@ function RotationReview({
   busy: boolean;
   onReviewKey: (person: Person) => void;
   plain: boolean;
+  /** The offers ticked, with `onTick`: without it, offers are only listed as waiting. */
+  ticks?: Ticks | undefined;
+  onTick?: OnTick | undefined;
 }) {
   const { words } = tools;
   const w = words.sharing;
@@ -1048,6 +1091,56 @@ function RotationReview({
           })}
           {plan.leftOut.map(({ identityId, reason }) => {
             const left = person(identityId);
+            const offer = plan.offers.find((o) => o.identityId === identityId);
+            if (offer && onTick) {
+              const raises = raisable(plan, offer);
+              const tickedAs = tickedRole(plan, offer, ticks?.get(plan.shareId)?.get(identityId));
+              // Ticked as the offer's role where an owner this app accepts
+              // vouched for them, and as a reader where only an earlier key did.
+              const ticksAs = offer.vouched && raises ? 'editor' : 'reader';
+              return (
+                <View key={identityId} style={styles.stack}>
+                  <PersonRow
+                    words={words}
+                    person={left}
+                    detail={
+                      <Text style={tickedAs ? undefined : styles.destructive}>
+                        {tickedAs
+                          ? tickedAs === 'editor'
+                            ? w.keepsEditor
+                            : w.keepsReader
+                          : leftOut[reason]}
+                      </Text>
+                    }
+                  />
+                  <Tickbox
+                    testID={`tick-${plan.shareId}-${identityId}`}
+                    label={offer.reason === 'old-key' ? w.tickOldKey : w.tickReplacedKeys}
+                    a11y={filled(
+                      offer.reason === 'old-key' ? w.tickForOldKey : w.tickForReplacedKeys,
+                      {
+                        name: named(left.name),
+                      },
+                    )}
+                    checked={tickedAs !== null}
+                    disabled={busy}
+                    onChange={(on) => onTick(plan.shareId, offer, on ? ticksAs : null)}
+                  />
+                  {tickedAs && raises && (
+                    <View style={styles.indent}>
+                      <Tickbox
+                        testID={`tick-editor-${plan.shareId}-${identityId}`}
+                        label={w.asEditor}
+                        a11y={filled(w.asEditorFor, { name: named(left.name) })}
+                        checked={tickedAs === 'editor'}
+                        disabled={busy}
+                        onChange={(on) => onTick(plan.shareId, offer, on ? 'editor' : 'reader')}
+                      />
+                    </View>
+                  )}
+                </View>
+              );
+            }
             return (
               <PersonRow
                 key={identityId}
@@ -1108,6 +1201,9 @@ export function RotationConfirm<T>({
   onDone,
   plain = false,
   onBusy,
+  ticks,
+  onTick,
+  cancelLabel,
 }: {
   tools: PagesTools;
   spaceId: SpaceId;
@@ -1127,6 +1223,11 @@ export function RotationConfirm<T>({
   plain?: boolean;
   /** Hears while it works, for holding the screen open. */
   onBusy?: (busy: boolean) => void;
+  /** Offers the owner ticked, and how a tick changes: without `onTick`, offers wait (section 4.6). */
+  ticks?: Ticks;
+  onTick?: OnTick;
+  /** What it says while sending, instead of changing keys. */
+  cancelLabel?: string;
 }) {
   const w = tools.words.sharing;
   const [made, setMade] = useState<{ value: T } | null>(null);
@@ -1175,6 +1276,8 @@ export function RotationConfirm<T>({
           ownerIds={ownerIds}
           busy={busy}
           plain={plain}
+          ticks={ticks}
+          onTick={onTick}
           onReviewKey={(person) =>
             void review(person).then((outcome) => {
               if (outcome === 'confirmed') void remake(w.rotationKeyConfirmed);
@@ -1196,7 +1299,7 @@ export function RotationConfirm<T>({
           testID="rotation-cancel"
           quiet
           disabled={busy}
-          label={w.cancel}
+          label={cancelLabel ?? w.cancel}
           onPress={onCancel}
         />
       </View>
@@ -1338,6 +1441,65 @@ export function ChangeReview({
   );
 }
 
+/** The offers ticked in a review, by share and then person, with the role to give. */
+export type Ticks = ReadonlyMap<string, ReadonlyMap<string, 'reader' | 'editor'>>;
+
+/** How a tick changes: the offer's share, the offer, and the role, or null to untick. */
+export type OnTick = (
+  shareId: string,
+  offer: RotationOffer,
+  role: 'reader' | 'editor' | null,
+) => void;
+
+/** The ticks of one review, as the web's `useTicks`; `chosen` is what the plans still make. */
+export function useTicks(tools: PagesTools) {
+  const [ticks, setTicks] = useState<Ticks>(new Map());
+  const onTick: OnTick = (shareId, offer, role) =>
+    setTicks((current) => {
+      const next = new Map(current);
+      const share = new Map(next.get(shareId));
+      if (role) share.set(offer.identityId, role);
+      else share.delete(offer.identityId);
+      next.set(shareId, share);
+      return next;
+    });
+  const chosen = (plans: Parameters<typeof tools.library.sharing.chosenTicks>[1]) =>
+    tools.library.sharing.chosenTicks(ticks, plans);
+  return { ticks, onTick, chosen };
+}
+
+/** A tick for an offer in a review, as the web's checkbox. */
+function Tickbox({
+  label,
+  a11y,
+  checked,
+  disabled,
+  onChange,
+  testID,
+}: {
+  label: string;
+  a11y: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (on: boolean) => void;
+  testID: string;
+}) {
+  return (
+    <Pressable
+      testID={testID}
+      accessibilityRole="checkbox"
+      accessibilityLabel={a11y}
+      accessibilityState={{ checked, disabled }}
+      disabled={disabled}
+      onPress={() => onChange(!checked)}
+      style={({ pressed }) => [styles.tick, (pressed || disabled) && styles.dimmed]}
+    >
+      <Ionicons name={checked ? 'checkbox' : 'square-outline'} size={22} color={colors.primary} />
+      <Text style={styles.line}>{label}</Text>
+    </Pressable>
+  );
+}
+
 /** Being worked out, with what is being done. */
 export function Working({ label }: { label: string }) {
   return (
@@ -1453,6 +1615,8 @@ export const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   pressedRow: { backgroundColor: colors.card },
+  tick: { flexDirection: 'row', alignItems: 'center', gap: space.small, minHeight: 40 },
+  indent: { paddingLeft: space.large },
   working: {
     flexDirection: 'row',
     alignItems: 'center',
