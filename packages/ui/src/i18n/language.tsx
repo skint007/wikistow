@@ -1,3 +1,10 @@
+import {
+  afterAccountRead,
+  answerIsNewer,
+  nextChosenAt,
+  unclaimed,
+  type KeptLanguage,
+} from '@wikistow/client/language-choice';
 import { accountRoutes } from '@wikistow/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -30,16 +37,11 @@ export type Choice = LanguageChoice | typeof PSEUDO;
 const isChoice = (value: unknown): value is Choice =>
   value === PSEUDO || accountRoutes.LANGUAGES.some((language) => language === value);
 
-/**
- * A choice, when it was made (an ISO time), and the account it was made
- * for: both null for one no account here made, such as before sign-in.
- */
-type Kept = { choice: Choice; chosenAt: string | null; accountId: string | null };
+/** A choice, when it was made, and the account it was made for (`KeptLanguage`). */
+type Kept = KeptLanguage<Choice>;
 
 const CHOSEN_AT_KEY = 'wikistow.languageChosenAt';
 const ACCOUNT_KEY = 'wikistow.languageAccount';
-
-const unclaimed = (choice: Choice): Kept => ({ choice, chosenAt: null, accountId: null });
 
 /** The choice this browser last showed, for the first paint and the screens before sign-in. */
 function stored(): Kept {
@@ -191,7 +193,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
             queryClient.setQueryData(meQuery.queryKey, (old) =>
               old &&
               old.account.id === by &&
-              (old.account.languageChosenAt ?? '') <= (kept.chosenAt ?? '')
+              answerIsNewer(old.account.languageChosenAt, kept.chosenAt)
                 ? {
                     ...old,
                     account: {
@@ -223,29 +225,18 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   mine.current = local;
   useEffect(() => {
     if (!accountLanguage || accountId === null) return;
-    const here = mine.current;
-    if (here.accountId !== accountId) {
-      // Made for another account, or before any signed in: this account's
-      // own choice shows, System for one that never made any.
-      setLocal(
-        accountChosenAt === null
-          ? unclaimed(accountLanguage)
-          : { choice: accountLanguage, chosenAt: accountChosenAt, accountId },
-      );
-      setUnsaved(null);
+    const step = afterAccountRead(
+      mine.current,
+      { id: accountId, language: accountLanguage, languageChosenAt: accountChosenAt },
+      (choice) => choice === PSEUDO,
+    );
+    if (step.kind === 'stay') return;
+    if (step.kind === 'send') {
+      // The pseudo-language stays on this device (`stays`), so never comes here.
+      if (step.language !== PSEUDO) send(step.language, step.chosenAt, step.accountId);
       return;
     }
-    if (here.chosenAt === null || here.choice === PSEUDO) return;
-    if (here.chosenAt === accountChosenAt && here.choice === accountLanguage) {
-      // The account took this device's choice, though its answer never came.
-      setUnsaved(null);
-      return;
-    }
-    if (accountChosenAt === null || here.chosenAt > accountChosenAt) {
-      send(here.choice, here.chosenAt, accountId);
-      return;
-    }
-    setLocal({ choice: accountLanguage, chosenAt: accountChosenAt, accountId });
+    if (step.kind === 'adopt') setLocal(step.kept);
     setUnsaved(null);
   }, [accountId, accountLanguage, accountChosenAt, send]);
 
@@ -260,8 +251,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
   const setLanguage = useCallback(
     (next: Choice) => {
       // Later than this device's last choice, even within one millisecond.
-      const last = latest.current === null ? 0 : Date.parse(latest.current);
-      const at = new Date(Math.max(Date.now(), last + 1)).toISOString();
+      const at = nextChosenAt(latest.current, Date.now());
       latest.current = at;
       const by = signedInAs.current;
       setLocal(by === null ? unclaimed(next) : { choice: next, chosenAt: at, accountId: by });

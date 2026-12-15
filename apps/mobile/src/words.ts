@@ -1,7 +1,9 @@
-// The phone app's own text, in the phone's language where the app has it and
-// in English where it doesn't. One catalog a language, as the desktop app's
+// The phone app's own text, in the language the account chose (`look.ts`),
+// or the phone's for System, where the app has it, and in English where it
+// doesn't. One catalog a language, as the desktop app's
 // menus have (docs/translating.md). `scripts/locales.ts check` holds each to
 // English's keys and placeholders.
+import { createContext, use } from 'react';
 import de from './locales/de.json';
 import en from './locales/en.json';
 import es from './locales/es.json';
@@ -54,6 +56,14 @@ export function catalogFor(language: string): string {
   return regional ?? 'en';
 }
 
+/**
+ * The catalog the app shows, as `catalogFor` names it: the account's
+ * language, or the phone's for System (`look.ts`). The app's root gives it,
+ * for what draws the web's words itself, such as the editor's page.
+ */
+export const ShownLanguage = createContext('en');
+export const useShownLanguage = (): string => use(ShownLanguage);
+
 /** The app's text in `language`, with English for anything it lacks. */
 export function wordsFor(language: string): Words {
   const catalog = CATALOGS[catalogFor(language)] ?? {};
@@ -92,6 +102,8 @@ export function wordsFor(language: string): Words {
     replacedKeys: { ...en.replacedKeys, ...catalog.replacedKeys },
     files: { ...en.files, ...catalog.files },
     comments: { ...en.comments, ...catalog.comments },
+    you: { ...en.you, ...catalog.you },
+    look: { ...en.look, ...catalog.look },
   };
 }
 

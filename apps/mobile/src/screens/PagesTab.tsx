@@ -62,9 +62,8 @@ import {
   type Unnamed,
   readImages,
 } from '../pages';
-import { colors, space } from '../theme';
-import { catalogFor, filled, type Words } from '../words';
-import { phoneLanguage } from '../device';
+import { space, themed, tokensCss, useColors } from '../theme';
+import { filled, useShownLanguage, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
@@ -96,6 +95,7 @@ import {
   pageDocument,
   pageLink,
   readPage,
+  TOKENS_ID,
   type Listed,
   type ReadPage,
 } from '../reader';
@@ -204,6 +204,7 @@ const newComments = (tools: PagesTools, queries: QueryClient) => ({
 
 /** The Pages tab: the spaces and what's shared, then a space's or folder's tree, then a page. */
 export function PagesTab({ tools }: { tools: PagesTools }) {
+  const colors = useColors();
   const queries = useQueryClient();
   return (
     <Tools value={tools}>
@@ -347,6 +348,7 @@ export function shownData<T>(query: UseQueryResult<T>): T | undefined {
 
 /** What went wrong, with Try again. */
 function Failed({ failure, retry }: { failure: Failure; retry: () => void }) {
+  const styles = useStyles();
   const { words, server } = useTools();
   return (
     <View style={styles.failed}>
@@ -376,6 +378,7 @@ function whenOf(at: Date): string {
  * last answered, or the phone last kept it, and Try again.
  */
 export function OfflineNote({ retry = true }: { retry?: boolean }) {
+  const styles = useStyles();
   const { ctx, words, connection, confirmed } = useTools();
   const state = useSyncExternalStore(connection.subscribe, connection.get);
   if (state.online && confirmed) return null;
@@ -401,6 +404,8 @@ export function OfflineNote({ retry = true }: { retry?: boolean }) {
 
 /** A list being loaded. */
 function Loading() {
+  const colors = useColors();
+  const styles = useStyles();
   const { words } = useTools();
   return (
     <View
@@ -428,6 +433,7 @@ export function Loaded<T>({
   /** What it loaded is no longer to be shown, as a draft the server took away. */
   hidden?: boolean;
 }) {
+  const styles = useStyles();
   const failure = useSignedOutBy(query);
   const { connection } = useTools();
   const retry = () => void askingFirst(connection, () => void query.refetch());
@@ -456,6 +462,7 @@ const unnamedIn = (words: Words): Unnamed => ({
 });
 
 function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Places'>) {
+  const styles = useStyles();
   const tools = useTools();
   const { words } = tools;
   const queries = useQueryClient();
@@ -692,6 +699,8 @@ export function useOwnerActs(tools: PagesTools, spaceId: SpaceId, owner: boolean
 }
 
 function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Tree'>) {
+  const colors = useColors();
+  const styles = useStyles();
   const tools = useTools();
   const { library, words } = tools;
   const { spaceId, folderId } = route.params;
@@ -1416,6 +1425,13 @@ const NO_TABLE: ReadonlyMap<string, string> = new Map();
  * browser, and the WebView loads nothing else.
  */
 function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Page'>) {
+  const styles = useStyles();
+  // The reader's page is drawn in the app's palette (#1263). A palette
+  // chosen while it shows restyles it in place (below), so the page isn't
+  // drawn afresh: where it was read and what was opened in it stay.
+  const { palette } = useColors();
+  const paletteNow = useRef(palette);
+  paletteNow.current = palette;
   const tools = useTools();
   const { library, words, server, openInBrowser } = tools;
   const { spaceId, pageId, title, emoji, view, moved, thread } = route.params;
@@ -1524,6 +1540,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // As the tree lists it now; the row's, until it has.
   const listed = tree.data?.pages.find((page) => page.id === pageId);
   const shownEmoji = listed ? listed.emoji : emoji;
+  // The palette a version of the page is drawn in: the one shown when it
+  // first was. The same version loaded again, as on coming back to the app,
+  // then draws the same page, which the WebView doesn't load afresh; a
+  // palette chosen since is put in place (`restyle`).
+  const drawnMark = opened?.kind === 'page' ? opened.read.mark : null;
+  const drawnPalette = useMemo(() => paletteNow.current, [drawnMark]);
   const document = useMemo(
     () =>
       opened?.kind === 'page'
@@ -1541,6 +1563,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               pages,
               table,
               showProperties,
+              palette: drawnPalette,
               words: {
                 imageNotLoaded: words.pages.imageNotLoaded,
                 properties: words.pages.properties,
@@ -1737,6 +1760,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // document loaded says so once, and is counted: what was given one is
   // never taken as given the next, whatever it holds.
   const [loads, setLoads] = useState(0);
+  // Plugins are told the language the app shows (#1263).
+  const shownLanguage = useShownLanguage();
   const readerShown = useMemo<ReaderShown | null>(
     () =>
       opened?.kind === 'page' && document
@@ -1747,10 +1772,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             // None, not an empty set, for a block that doesn't read, as the SDK says.
             properties: opened.read.box?.kind === 'text' ? null : opened.read.data,
             parts: document.plugins,
-            language: catalogFor(phoneLanguage()),
+            language: shownLanguage,
           }
         : null,
-    [opened, document, pageSpace, pageId],
+    [opened, document, pageSpace, pageId, shownLanguage],
   );
   const { heard: pluginHeard, given: pluginsIn } = useReaderPlugins(tools.plugins, {
     view: body,
@@ -1765,10 +1790,20 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         ...(page.version && { view: page.version }),
       }),
   });
+  const restyle = () =>
+    body.current?.injectJavaScript(
+      `(function(s){if(s)s.textContent=${JSON.stringify(tokensCss(paletteNow.current))};})(document.getElementById(${JSON.stringify(TOKENS_ID)})); true;`,
+    );
+  useEffect(() => {
+    restyle();
+    // Only when the palette changes: a page drawn afresh takes it as it is drawn.
+  }, [palette]);
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
     read: opened?.kind === 'page' ? opened.read.mark : null,
     ready: () => {
       setLoads((count) => count + 1);
+      // One chosen while the page loaded.
+      restyle();
       // A page drawn afresh has no highlights: what the find bar holds is found again.
       setFound(null);
       if (findTextNow.current) findIn(findTextNow.current);
@@ -1935,6 +1970,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     // page's policy lets nothing in it run.
                     javaScriptEnabled
                     injectedJavaScript={script}
+                    // The palette as it is now, as when the reader's own script
+                    // couldn't load and the page never says it is ready.
+                    onLoadEnd={restyle}
                     onMessage={onMessage}
                     onShouldStartLoadWithRequest={follow}
                     // Android lets a link load itself when the app is slow to say
@@ -2023,6 +2061,7 @@ export function Refresh({
   RefreshControlProps,
   'refreshing' | 'onRefresh'
 >) {
+  const colors = useColors();
   return (
     <RefreshControl
       {...given}
@@ -2035,6 +2074,8 @@ export function Refresh({
 }
 
 function PlaceItem({ row, onPress }: { row: PlaceRow; onPress: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Pressable
       testID={`place-${row.key}`}
@@ -2077,6 +2118,8 @@ function NodeItem({
   onLongPress: () => void;
   actionsLabel: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Pressable
       testID={`${row.kind}-${row.id}`}
@@ -2111,7 +2154,7 @@ function NodeItem({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   headerButtons: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
   failed: { gap: space.small, padding: space.medium },
   offline: {
@@ -2190,4 +2233,4 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.muted,
   },
-});
+}));

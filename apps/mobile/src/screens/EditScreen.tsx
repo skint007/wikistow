@@ -37,13 +37,12 @@ import {
 } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { accessOfPage, tick } from '../access';
-import { phoneLanguage } from '../device';
 import { EditSession, type EditBase } from '../editing';
 import { isolated, pageAddress, type Tree } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { editorOpened, rescueEdits, type OpenEditor } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
-import { catalogFor, filled } from '../words';
+import { filled, useShownLanguage } from '../words';
 import { Button, Problem } from './parts';
 import { failureText, oneRecovery, saveAsNew, useConfirm } from './WaitingChanges';
 import { useEditorParts } from './editor-parts';
@@ -374,6 +373,12 @@ type Props = NativeStackScreenProps<PagesParams, 'Edit'> & {
  * keep the draft and what saving it has done.
  */
 export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
+  const colors = useColors();
+  const styles = useStyles();
+  // The editor's page opens in the app's language and palette (#1263).
+  const language = useShownLanguage();
+  const look = useRef({ language, palette: colors.palette });
+  look.current = { language, palette: colors.palette };
   const { spaceId, pageId } = route.params;
   const { words } = tools;
   const current = useRef(tools);
@@ -735,6 +740,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         }),
     },
   });
+  // A palette chosen while the editor is open: its page follows.
+  const pageOpen = openedIn === drawn;
+  useEffect(() => {
+    if (pageOpen) post({ type: 'look', palette: colors.palette });
+  }, [pageOpen, colors.palette, post]);
   const parts = useEditorParts(tools, {
     post,
     spaceId: prepared?.kind === 'draft' ? prepared.ref.spaceId : null,
@@ -907,7 +917,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           </Pressable>
         ),
     });
-  }, [navigation, words, post, openedIn, drawn]);
+  }, [navigation, words, post, openedIn, drawn, colors.primary]);
 
   // A file the person chose in the editor: sealed and uploaded for the
   // draft, then listed in its next save (`EditSession.attach`).
@@ -1255,7 +1265,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             (session.current?.extensions ?? prepared.base.payload.extensions)['wikistow.cover'] ??
             null,
           ...links,
-          language: catalogFor(phoneLanguage()),
+          language: look.current.language,
+          palette: look.current.palette,
           // The draft opened, which plugins are told is shown (#1270).
           revision: session.current?.base ?? prepared.base.revisionId,
         },
@@ -1823,7 +1834,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   grow: { flex: 1, backgroundColor: colors.background },
   middle: {
     flexGrow: 1,
@@ -1845,4 +1856,4 @@ const styles = StyleSheet.create({
   statusText: { flex: 1, minWidth: 160, color: colors.muted, fontSize: 13 },
   stoppedText: { color: colors.foreground },
   cover: { backgroundColor: colors.background },
-});
+}));

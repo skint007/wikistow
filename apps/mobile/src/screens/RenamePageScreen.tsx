@@ -9,7 +9,6 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
 } from 'react-native';
@@ -18,7 +17,7 @@ import { isolated, shown } from '../pages';
 import { noteActivity } from '../activity';
 import { renameHere, RenameUncertain } from '../rename-page';
 import { showNotice } from './Notice';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
@@ -75,6 +74,8 @@ function afterText(words: Words, reason: string | null): string | null {
  * page (`page-running.ts`), Publish and Unpublish with it.
  */
 export function RenamePageScreen({ route, navigation, tools, pageInfo }: Props) {
+  const colors = useColors();
+  const styles = useStyles();
   const { words, ctx, library } = tools;
   const { spaceId, pageId, title } = route.params;
   const page = { spaceId, pageId };
@@ -338,7 +339,7 @@ export function RenamePageScreen({ route, navigation, tools, pageInfo }: Props) 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   grow: { flex: 1 },
   list: { padding: space.medium, gap: space.small },
   heading: { fontSize: 22, fontWeight: '800', color: colors.foreground },
@@ -354,4 +355,4 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: colors.foreground,
   },
-});
+}));

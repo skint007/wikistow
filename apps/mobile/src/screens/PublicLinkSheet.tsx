@@ -3,7 +3,7 @@ import type { RevisionId } from '@wikistow/contracts';
 import * as Clipboard from 'expo-clipboard';
 import { useId, useState, useSyncExternalStore } from 'react';
 import { doneOn, onRunning, runningChanges, runningOn, startOn } from '../page-running';
-import { Platform, Share, StyleSheet, Text, View } from 'react-native';
+import { Platform, Share, Text, View } from 'react-native';
 import { isolated, shown as shownName } from '../pages';
 import {
   fromOthers,
@@ -15,10 +15,10 @@ import {
   type Step,
 } from '../public-links';
 import { PublishFirst } from '../publishing';
-import { colors, space } from '../theme';
+import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
-import { Sheet, sheetStyles, SmallButton, useMounted, type SheetProps } from './sheet-parts';
+import { Sheet, useSheetStyles, SmallButton, useMounted, type SheetProps } from './sheet-parts';
 
 /** The space's public links, as the server lists them now: what the page's link sheet and Publish read. */
 export const linksKey = (spaceId: string) => ['public-links', spaceId] as const;
@@ -43,6 +43,8 @@ export const stepText = (words: Words, step: Step): string =>
  * who can publish the page; it needs the server.
  */
 export function PublicLinkSheet({ tools, page, opened, live, onClose, title }: SheetProps) {
+  const sheetStyles = useSheetStyles();
+  const styles = useStyles();
   const { ctx, library, words } = tools;
   const said = words.pageLinks;
   const queries = useQueryClient();
@@ -335,7 +337,7 @@ export function PublicLinkSheet({ tools, page, opened, live, onClose, title }: S
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   link: {
     gap: space.small,
     padding: space.small + 4,
@@ -350,4 +352,4 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: colors.background,
   },
-});
+}));

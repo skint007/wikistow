@@ -16,20 +16,11 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import {
-  ActivityIndicator,
-  AppState,
-  Platform,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, AppState, Platform, Switch, Text, TextInput, View } from 'react-native';
 import { securityApi } from '../account-security';
 import { PROBE_MS, type Connection } from '../connection';
 import type { SecretText, Session } from '../session';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import {
   checkKept,
   forget,
@@ -69,7 +60,7 @@ import {
 } from '../vault-keys';
 import { securityMessage, useReauth, type Reauth, type SecurityTools } from './SignInSettings';
 import {
-  formStyles,
+  useFormStyles,
   passphraseText,
   PassphraseForm,
   RecoveryKeyForm,
@@ -304,6 +295,9 @@ export function VaultPanel({
    */
   kept?: () => KeptForUnlock;
 }) {
+  const colors = useColors();
+  const formStyles = useFormStyles();
+  const styles = useStyles();
   const [state, setState] = useState<State>({ kind: 'checking' });
   const [passphrase, setPassphrase] = useState('');
   // What was typed is for the locked screen it was typed on: any move to
@@ -1682,6 +1676,8 @@ function Remember({
   onChange: (on: boolean) => void;
   testID: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.remember}>
       <Text style={styles.rememberLabel}>{label}</Text>
@@ -1699,7 +1695,7 @@ function Remember({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   card: {
     backgroundColor: colors.card,
     borderRadius: 12,
@@ -1723,4 +1719,4 @@ const styles = StyleSheet.create({
   remember: { flexDirection: 'row', alignItems: 'center', gap: space.small },
   fill: { flex: 1 },
   rememberLabel: { flex: 1, fontSize: 15, color: colors.foreground },
-});
+}));

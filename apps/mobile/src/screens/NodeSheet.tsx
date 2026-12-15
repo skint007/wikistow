@@ -5,7 +5,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -13,7 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { nameOf, type Action, type Held, type Offered } from '../manage';
 import { isolated, shown } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { failureText, type Acting } from './node-actions';
 import { Button, Problem } from './parts';
@@ -89,6 +88,7 @@ export function NodeSheet({
   share: () => void;
   close: () => void;
 }) {
+  const styles = useStyles();
   const { words } = tools;
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState<Step>('actions');
@@ -286,7 +286,7 @@ export function NodeSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
   grow: { flex: 1 },
   sheet: {
@@ -317,4 +317,4 @@ const styles = StyleSheet.create({
     color: colors.foreground,
   },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space.small },
-});
+}));

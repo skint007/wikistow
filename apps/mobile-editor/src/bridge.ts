@@ -64,11 +64,15 @@ export type Opening = {
   language: string;
   /** The draft revision opened, which plugins are told is shown (#1270). */
   revision?: string | undefined;
+  /** The palette the app shows (`data-theme`), as the web names it (#1263). */
+  palette: string;
 };
 
 /** From the app. */
 export type ToEditor =
   | { type: 'open'; opening: Opening }
+  /** The app's palette changed while the editor is open. */
+  | { type: 'look'; palette: string }
   /** An image the editor asked for, as a `data:` address, or null if it can't be shown. */
   | { type: 'attachment'; id: string; url: string | null }
   /** Say the text as it is now (`text`), as before leaving: an edit may not have been said yet. */

@@ -1,18 +1,9 @@
 import type { NavigationProp, ParamListBase } from '@react-navigation/native';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import {
-  ActivityIndicator,
-  Alert,
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Alert, FlatList, Pressable, Text, TextInput, View } from 'react-native';
 import { isolated } from '../pages';
 import { found, runs, type Found } from '../search';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import type { PagesTools } from './PagesTab';
@@ -23,12 +14,14 @@ import { noteActivity } from '../activity';
 
 /** The words around a result's match, worked out as it is drawn. */
 function Snippet({ hit }: { hit: Found }) {
+  const styles = useStyles();
   const marked = useMemo(() => hit.snippet(), [hit]);
   return marked.text === '' ? null : <MarkedText marked={marked} style={styles.snippet} />;
 }
 
 /** A result's text, bold where it matched. */
 function MarkedText({ marked, style }: { marked: Found['title']; style: object }) {
+  const styles = useStyles();
   return (
     <Text style={style} numberOfLines={3}>
       {runs(marked).map((run, at) => (
@@ -62,6 +55,8 @@ export function SearchTab({
   /** A search asked for elsewhere, as a tag's (`reader-links.ts`), each by when. */
   asked?: { query: string; asked: number } | undefined;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { words } = tools;
   const [query, setQuery] = useState(asked?.query ?? '');
   // Each one asked for afresh, the same tag again too.
@@ -167,7 +162,7 @@ export function SearchTab({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   screen: { flex: 1, backgroundColor: colors.background },
   field: {
     margin: space.medium,
@@ -196,5 +191,5 @@ const styles = StyleSheet.create({
   place: { fontSize: 13, color: colors.muted },
   status: { fontSize: 12, fontWeight: '600', color: colors.muted },
   snippet: { fontSize: 14, lineHeight: 20, color: colors.foreground },
-  match: { fontWeight: '800', backgroundColor: '#fde68a' },
-});
+  match: { fontWeight: '800', backgroundColor: colors.highlight },
+}));

@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { PageDocument } from '../reader';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 
 /** What Find on page found in the page, as the reader's script says (`wikistowFind`). */
@@ -26,6 +26,7 @@ export function ContentsSheet({
   go: (id: string) => void;
   words: Words;
 }) {
+  const styles = useStyles();
   // The heading chosen goes once the sheet has closed, as the page's menu
   // runs what it chose: `onDismiss` is iOS's only, so on its closing too.
   const chosen = useRef<string | null>(null);
@@ -101,6 +102,8 @@ export function FindBar({
   close: () => void;
   words: Words;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const none = !found || found.count === 0;
   const said =
     text === '' || !found
@@ -168,7 +171,7 @@ export function FindBar({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)' },
   sheet: {
     maxHeight: '70%',
@@ -216,4 +219,4 @@ const styles = StyleSheet.create({
     color: colors.foreground,
   },
   count: { fontSize: 13, color: colors.muted, minWidth: 48, textAlign: 'right' },
-});
+}));
