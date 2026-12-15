@@ -287,6 +287,7 @@ describe('the reader', () => {
       spaceId: 'space-1',
       pageId: 'page-9',
       heading: 'heading-peas',
+      draft: false,
     });
     expect(pageLink('wikistow-page:space-1/page-9')).toMatchObject({ heading: null });
     expect(pageLink('wikistow-page:../x')).toBeNull();
@@ -648,6 +649,29 @@ describe('finding your way around a page', () => {
     for (const { id } of doc.headings) expect(doc.html).toContain(`id="${id}"`);
   });
 
+  it('lists a heading with code in it by all its text', () => {
+    const doc = render('## Install `git` on Linux\n\n## Upgrade `git` on Windows');
+    expect(doc.headings.map(({ text }) => text)).toEqual([
+      'Install git on Linux',
+      'Upgrade git on Windows',
+    ]);
+  });
+
+  it('opens a draft that links here as the draft, and reads back the view a link asks for', () => {
+    expect(pageLink('wikistow-page:space-1/page-plan?view=draft#x')).toEqual({
+      spaceId: 'space-1',
+      pageId: 'page-plan',
+      heading: 'x',
+      draft: true,
+    });
+    expect(pageLink('wikistow-page:space-1/page-plan?view=other')).toBeNull();
+  });
+
+  it('leaves Copy code out of Find on page', () => {
+    const { html } = render('```js\nx\n```');
+    expect(html).toMatch(/<a href="wikistow-copy:0"[^>]*data-find="skip"/);
+  });
+
   it('lists the pages linking here below the page, once the index has them', () => {
     const doc = render('Body.');
     const part = doc.parts.find((each) => each.kind === 'linkedFrom');
@@ -670,7 +694,7 @@ describe('finding your way around a page', () => {
     });
     expect(listed).toContain('<h2>Linked from</h2>');
     expect(listed).toContain(
-      '<li><a href="wikistow-page:space-1/page-plan" class="page">Plan</a> <span class="status-pill">Draft</span> <span class="folders">Trips / Unreadable folder</span></li>',
+      '<li><a href="wikistow-page:space-1/page-plan?view=draft" class="page">Plan</a> <span class="status-pill">Draft</span> <span class="folders">Trips / Unreadable folder</span></li>',
     );
     expect(listed).toContain(
       'class="page">Untitled</a> <span class="status-pill">Unpublished</span></li>',

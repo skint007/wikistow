@@ -1216,6 +1216,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         title,
         emoji,
         ...(view && { view }),
+        ...(route.params.heading && { heading: route.params.heading }),
         // Where it is says it moved, as the web's page does (`useArrivedMoved`).
         moved: true,
       });
@@ -1276,17 +1277,22 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const [finding, setFinding] = useState(false);
   const [found, setFound] = useState<Found | null>(null);
   const [contents, setContents] = useState(false);
-  const findIn = (text: string | null) =>
+  // What the find bar holds, which a page drawn afresh finds again.
+  const findText = useRef<string | null>(null);
+  const findIn = (text: string | null) => {
+    findText.current = text;
     body.current?.injectJavaScript(
       `window.wikistowFind && window.wikistowFind(${JSON.stringify(text)}); true;`,
     );
+  };
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
     ready: () => {
       const heading = headingFirst.current;
       headingFirst.current = null;
       if (heading) scrollTo(heading);
-      // A page drawn afresh finds nothing until it is asked again.
+      // A page drawn afresh has no highlights: what the find bar holds is found again.
       setFound(null);
+      if (findText.current) findIn(findText.current);
     },
     found: setFound,
   });
@@ -1349,6 +1355,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         title: '',
         emoji: null,
         ...(heading && { heading }),
+        ...(link.draft && { view: 'draft' as const }),
       });
       return false;
     }

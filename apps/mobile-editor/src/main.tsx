@@ -256,9 +256,9 @@ function Root() {
           return;
         }
         if (message.type === 'hold') {
-          // Nothing typed meanwhile, which saving what was said would leave out.
-          const page = document.getElementById('root');
-          if (page) page.inert = message.on;
+          // Nothing typed meanwhile, which saving what was said would leave out:
+          // the whole page, the find bar's Replace too, which isn't in `#root`.
+          document.body.inert = message.on;
           return;
         }
         if (message.type !== 'open') return;

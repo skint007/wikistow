@@ -350,19 +350,19 @@ export function linkedPages(
 const PAGE_PATH = /^\/s\/([A-Za-z0-9_-]{1,64})\/p\/([A-Za-z0-9_-]{1,64})\/?$/;
 
 /** A page link's address in the document (`PAGE_SCHEME`). */
-export const pageHref = (spaceId: string, pageId: string, hash = '') =>
-  `${PAGE_SCHEME}${spaceId}/${pageId}${hash}`;
+export const pageHref = (spaceId: string, pageId: string, hash = '', draft = false) =>
+  `${PAGE_SCHEME}${spaceId}/${pageId}${draft ? '?view=draft' : ''}${hash}`;
 
 /** The page a link in the document names, if it names one: its space, page and heading. */
 export function pageLink(
   url: string,
-): { spaceId: string; pageId: string; heading: string | null } | null {
+): { spaceId: string; pageId: string; heading: string | null; draft: boolean } | null {
   if (!url.startsWith(PAGE_SCHEME)) return null;
-  const found = /^([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64})(?:#(.*))?$/.exec(
+  const found = /^([A-Za-z0-9_-]{1,64})\/([A-Za-z0-9_-]{1,64})(\?view=draft)?(?:#(.*))?$/.exec(
     url.slice(PAGE_SCHEME.length),
   );
   if (!found?.[1] || !found[2]) return null;
-  return { spaceId: found[1], pageId: found[2], heading: found[3] ?? null };
+  return { spaceId: found[1], pageId: found[2], heading: found[4] ?? null, draft: !!found[3] };
 }
 
 /** The address a `wikistow-out:` link in the document stands for, if it stands for one. */
@@ -554,7 +554,13 @@ export function pageDocument(
       element('span', {}, [text(language)]),
       element(
         'a',
-        { href: `${COPY_SCHEME}${copy}`, id: `${read.mark}-copy-${copy}`, className: ['copy'] },
+        // Not the page's text: Find on page leaves it out, as the web's button.
+        {
+          href: `${COPY_SCHEME}${copy}`,
+          id: `${read.mark}-copy-${copy}`,
+          className: ['copy'],
+          dataFind: 'skip',
+        },
         [text(words.parts.copyCode)],
       ),
     ]);
@@ -777,7 +783,7 @@ export function pageDocument(
         typeof headingId === 'string' &&
         !(Array.isArray(names) && names.map(String).includes('sr-only'))
       ) {
-        headings.push({ id: headingId, text: textOf(node).trim(), level: Number(level) });
+        headings.push({ id: headingId, text: allText(node).trim(), level: Number(level) });
       }
       // A code block, not the page's own `<pre>` with no code in it, as the web's reader reads them.
       const hasCode = node.children.some(
@@ -944,9 +950,12 @@ export function pageDocument(
     if (pages.length === 0) return [];
     const item = (page: LinkingPage): Element =>
       element('li', {}, [
-        element('a', { href: pageHref(input.spaceId, page.pageId), className: ['page'] }, [
-          text(page.title.trim() ? page.title : words.untitled),
-        ]),
+        // A draft that links here opens as that draft, as the web's `LinkedFrom` does.
+        element(
+          'a',
+          { href: pageHref(input.spaceId, page.pageId, '', page.draft), className: ['page'] },
+          [text(page.title.trim() ? page.title : words.untitled)],
+        ),
         ...(page.draft || page.unpublished
           ? [
               text(' '),
@@ -1052,6 +1061,17 @@ function codeLanguage(pre: Element): string | null {
     ? names.map(String).find((name) => name.startsWith('language-'))
     : undefined;
   return found ? found.slice('language-'.length) : null;
+}
+
+/** All the text in `node`, its inline code included, as a heading reads. Without recursion. */
+function allText(node: Element): string {
+  let said = '';
+  const stack: ElementContent[] = [...node.children].reverse();
+  for (let each = stack.pop(); each; each = stack.pop()) {
+    if (each.type === 'text') said += each.value;
+    else if (each.type === 'element') stack.push(...[...each.children].reverse());
+  }
+  return said;
 }
 
 /**
