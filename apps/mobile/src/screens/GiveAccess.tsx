@@ -30,7 +30,7 @@ import {
   RotationConfirm,
   SmallButton,
   Status,
-  styles,
+  useStyles,
   ToTop,
   useHoldScreen,
   useKeyReview,
@@ -64,6 +64,7 @@ export function useWaiting(tools: PagesTools, enabled: boolean) {
  * when the screen shows and after each change.
  */
 export function GiveAccessScreen({ route, navigation, tools }: Props) {
+  const styles = useStyles();
   const { words } = tools;
   const w = words.ownerWork;
   const { spaceId, personId } = route.params;
@@ -251,6 +252,7 @@ export function GiveTo({
   /** Sent: what to say. */
   onDone: (message: string) => void;
 }) {
+  const styles = useStyles();
   const { words, ctx, library } = tools;
   const w = words.ownerWork;
   const queries = useQueryClient();

@@ -15,11 +15,11 @@ import { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { workList } from '../owner-work';
 import { named, nameOf } from '../sharing';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 import { filled } from '../words';
 import type { PagesParams, PagesTools } from './PagesTab';
 import { askAgain } from './OwnerConfirm';
-import { SmallButton, styles, useLive, usePeople, useSignedOutOn } from './sharing-parts';
+import { SmallButton, useStyles, useLive, usePeople, useSignedOutOn } from './sharing-parts';
 
 /** The owner work's queries: apart from `sharing`, so changing access doesn't work it all out again at once. */
 const WORK = ['owner-work'];
@@ -46,6 +46,8 @@ export function PendingOwnerWork({
   tools: PagesTools;
   navigation: NativeStackNavigationProp<PagesParams, 'Places'>;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { words, ctx, library } = tools;
   const w = words.ownerWork;
   // A vault opened offline waits for the server, rather than finding every space unchecked.

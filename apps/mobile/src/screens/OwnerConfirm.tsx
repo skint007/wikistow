@@ -23,7 +23,7 @@ import {
   Note,
   refreshAccess,
   SmallButton,
-  styles,
+  useStyles,
   useAction,
   usePeople,
   useSpaceKeys,
@@ -75,6 +75,7 @@ export function OwnerConfirm({
    */
   atTop?: boolean;
 }) {
+  const styles = useStyles();
   const { words, ctx, library } = tools;
   const w = words.ownerWork;
   const queries = useQueryClient();
@@ -204,6 +205,7 @@ export function ConfirmFirst({
   /** What the screen waits on, as "Confirm who made you an owner … before managing its groups". */
   note: string;
 }) {
+  const styles = useStyles();
   const later = usePutOff(tools.ctx, spaceId);
   if (!later) return <OwnerConfirm tools={tools} spaceId={spaceId} tree={tree} />;
   return (

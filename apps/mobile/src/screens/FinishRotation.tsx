@@ -18,7 +18,7 @@ import {
   Line,
   refreshAccess,
   RotationConfirm,
-  styles,
+  useStyles,
   ToTop,
   useHoldScreen,
   useKeyReview,
@@ -32,6 +32,7 @@ type Props = NativeStackScreenProps<PagesParams, 'FinishRotation'> & { tools: Pa
 type Made = { finishing: FinishingPlans; plans: LabelledPlan[]; failed: string[] };
 
 export function FinishRotationScreen({ navigation, tools }: Props) {
+  const styles = useStyles();
   const { words, ctx, library } = tools;
   const w = words.ownerWork;
   const queries = useQueryClient();

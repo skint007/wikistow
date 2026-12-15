@@ -27,7 +27,7 @@ import {
   refreshAccess,
   RotationConfirm,
   Status,
-  styles,
+  useStyles,
   useAction,
   useHolding,
   usePeople,
@@ -51,6 +51,7 @@ export function OwnerTasks({
   onRetryRemoval: (ownerId: IdentityId) => void;
   onRenew: (previousOwner: IdentityId) => void;
 }) {
+  const styles = useStyles();
   const { words, ctx, library } = tools;
   const w = words.ownerWork;
   const removing = library.owner.removalPending(ctx, keys);
@@ -128,6 +129,7 @@ export function RenewKeys({
   ownerIds: ReadonlySet<string>;
   onClose: (message: string | null) => void;
 }) {
+  const styles = useStyles();
   const { tools, spaceId, tree, review, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.ownerWork;
@@ -179,6 +181,7 @@ export function RotateKeys({
   ownerIds: ReadonlySet<string>;
   onClose: (message: string | null) => void;
 }) {
+  const styles = useStyles();
   const { tools, spaceId, tree, review, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.ownerWork;
@@ -231,6 +234,7 @@ export function AddAgain({
   onRemove: () => void;
   onClose: (message: string | null) => void;
 }) {
+  const styles = useStyles();
   const { tools, spaceId, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.ownerWork;

@@ -14,10 +14,10 @@ import { nextFollow, shortName } from '../owner-work';
 import { followKey } from '@wikistow/client/sharing-model';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button } from './parts';
 import { FollowDetails, followsQuery, OwedDeclineNotice, personName } from './ReplacedKeys';
@@ -52,6 +52,8 @@ export function FollowNotice({
   openInBrowser: (url: string) => Promise<void>;
   server: string;
 }) {
+  const styles = useBannerStyles();
+  const colors = useColors();
   const { ctx, client } = rotation;
   const insets = useSafeAreaInsets();
   const { data: follows } = useQuery(followsQuery(rotation));
@@ -165,7 +167,7 @@ export function KeyNotices({
   );
 }
 
-const styles = StyleSheet.create({
+const useBannerStyles = themed((colors) => ({
   bar: {
     position: 'absolute',
     left: space.medium,
@@ -185,4 +187,4 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
   },
   text: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.foreground },
-});
+}));
