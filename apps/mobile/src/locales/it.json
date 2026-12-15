@@ -210,5 +210,25 @@
     "failed": "Non è stato possibile. Riprova.",
     "notFound": "Qualcosa qui è stato rimosso, oppure non puoi più vederlo.",
     "forbidden": "Non hai il permesso di farlo qui."
+  },
+  "pageView": {
+    "published": "Pubblicata",
+    "publishedV": "Pubblicata v{{n}}",
+    "draft": "Bozza",
+    "draftChanges": "La bozza ha modifiche",
+    "unpublished": "Non pubblicata",
+    "notYet": "Non ancora pubblicata",
+    "unpublishedHint": "I lettori non possono vedere questa pagina. Pubblicala per mostrargliela di nuovo.",
+    "notYetHint": "I lettori non possono vedere questa pagina finché non viene pubblicata.",
+    "unpublishedCopyHint": "I lettori non possono vedere questa copia. Torna visibile quando la sua origine viene ripubblicata lì, finché è ancora la copia di quella pagina, o quando viene scollegata e pubblicata.",
+    "movedTo": "Questa pagina è stata spostata in {{name}}.",
+    "movedToOther": "Questa pagina è stata spostata in un altro spazio.",
+    "changedHere": "Modificata su questo dispositivo, non ancora salvata.",
+    "draftEditedBy": "Bozza modificata da {{agent}}",
+    "anAgent": "un agente",
+    "restoreTitle": "Ripristinato da un backup",
+    "restoreTaken": "Questo server è stato ripristinato da un backup del {{date}}. Le modifiche fatte dopo sono andate perse.",
+    "restoreOlder": "Questo server è stato ripristinato il {{date}} da un backup più vecchio. Le modifiche fatte dopo quel backup sono andate perse.",
+    "restoreOk": "OK"
   }
 }

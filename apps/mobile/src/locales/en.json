@@ -210,5 +210,25 @@
     "failed": "That didn’t work. Try again.",
     "notFound": "Something here was removed, or you can no longer see it.",
     "forbidden": "You don’t have permission to do that here."
+  },
+  "pageView": {
+    "published": "Published",
+    "publishedV": "Published v{{n}}",
+    "draft": "Draft",
+    "draftChanges": "Draft has changes",
+    "unpublished": "Unpublished",
+    "notYet": "Not published yet",
+    "unpublishedHint": "Readers can’t see this page. Publish it to show it to them again.",
+    "notYetHint": "Readers can’t see this page until it’s published.",
+    "unpublishedCopyHint": "Readers can’t see this copy. Publishing to it again from its source, while it is still that page’s copy, or detaching it and publishing, brings it back.",
+    "movedTo": "This page moved to {{name}}.",
+    "movedToOther": "This page moved to another space.",
+    "changedHere": "Changed on this device, not saved yet.",
+    "draftEditedBy": "Draft edited by {{agent}}",
+    "anAgent": "an agent",
+    "restoreTitle": "Restored from a backup",
+    "restoreTaken": "This server was restored from a backup taken on {{date}}. Changes made after that are gone.",
+    "restoreOlder": "This server was restored from an older backup on {{date}}. Changes made after that backup was taken are gone.",
+    "restoreOk": "OK"
   }
 }

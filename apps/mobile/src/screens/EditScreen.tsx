@@ -715,10 +715,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       ]);
     });
   });
-  // What was saved shows on the page once it is back.
+  // What was saved shows on the page once it is back. A page load still
+  // running from before is given up first: one asked as Edit turned the
+  // page to its draft has no data yet, which an invalidation alone would
+  // reuse, and it may hold the draft from before these saves.
   useEffect(
     () => () => {
-      void queries.invalidateQueries({ queryKey: ['page'] });
+      void queries
+        .cancelQueries({ queryKey: ['page'] })
+        .then(() => queries.invalidateQueries({ queryKey: ['page'] }));
     },
     [queries],
   );

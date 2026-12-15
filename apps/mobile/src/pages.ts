@@ -60,6 +60,8 @@ export interface PagesLibrary {
   /** What a page's screen reads it with (`reader.ts`). */
   reader: ReaderLibrary;
   loadPage: typeof pageOperations.loadPage;
+  /** This person's own name for one of their agents, from their contacts record (`agentLabelName`). */
+  agentLabelName: typeof import('@wikistow/client').agentLabelName;
   /** A page's info as worked out from what's kept; throws `NotKept` with none. */
   keptPageInfo: typeof keptOperations.keptPageInfo;
   /** A version, from what's kept first, else the server (`openRevisionOf`). */
