@@ -49,6 +49,8 @@ import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
+import { PageBar } from './PageBar';
+import { usePageActions } from './PageActions';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import { onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
@@ -514,6 +516,9 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
 }
 
 /** What opening a page came to: the page read, or why there is nothing to read. */
+/** A page as the screen shows it, to its actions too (`PageActions`). */
+export type OpenedPage = Extract<Opened, { kind: 'page' }>;
+
 type Opened =
   | {
       kind: 'page';
@@ -1000,35 +1005,16 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [openInBrowser, server, pageSpace, pageId],
   );
   useEffect(() => {
-    navigation.setOptions({
-      // Not the name of a draft, or a page, the server took away.
-      title: gone || refusedHere ? '' : shown(shownTitle),
-      headerRight: () => (
-        <View style={{ flexDirection: 'row', gap: 20 }}>
-          {opened?.kind === 'page' && opened.editable && (
-            <Pressable
-              testID="page-edit"
-              accessibilityRole="button"
-              accessibilityLabel={words.edit.edit}
-              onPress={() => navigation.push('Edit', { spaceId: pageSpace, pageId })}
-              hitSlop={12}
-            >
-              <Ionicons name="create-outline" size={22} color={colors.primary} />
-            </Pressable>
-          )}
-          <Pressable
-            testID="page-in-browser"
-            accessibilityRole="button"
-            accessibilityLabel={words.unlock.openBrowser}
-            onPress={inBrowser}
-            hitSlop={12}
-          >
-            <Ionicons name="open-outline" size={22} color={colors.primary} />
-          </Pressable>
-        </View>
-      ),
-    });
-  }, [navigation, gone, refusedHere, shownTitle, words, inBrowser, opened, pageSpace, pageId]);
+    // Not the name of a draft, or a page, the server took away.
+    navigation.setOptions({ title: gone || refusedHere ? '' : shown(shownTitle) });
+  }, [navigation, gone, refusedHere, shownTitle]);
+  const actions = usePageActions({
+    tools,
+    navigation,
+    page: { spaceId: pageSpace, pageId },
+    opened: opened?.kind === 'page' ? opened : null,
+    inBrowser,
+  });
 
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
@@ -1057,60 +1043,69 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
 
   // While what the server allows opens; then its failure, if it fails, with
   // Try again. Moved, while the page where it is takes this one's place.
-  if ((gone && query.isFetching) || query.data?.kind === 'moved') return <Loading />;
+  // While what the server allows opens, the bar stays, Open in browser with it.
+  const reopening = (gone && query.isFetching) || query.data?.kind === 'moved';
   return (
-    <Loaded query={query} hidden={gone}>
-      {(page) => (
-        <View style={styles.grow}>
-          <OfflineNote />
-          {page.kind === 'page' && page.onDevice && (
-            <Text testID="page-on-device" style={styles.onDevice}>
-              {words.edit.notSentYet}
-            </Text>
+    <View style={styles.grow}>
+      {reopening ? (
+        <Loading />
+      ) : (
+        <Loaded query={query} hidden={gone}>
+          {(page) => (
+            <View style={styles.grow}>
+              <OfflineNote />
+              {page.kind === 'page' && page.onDevice && (
+                <Text testID="page-on-device" style={styles.onDevice}>
+                  {words.edit.notSentYet}
+                </Text>
+              )}
+              {page.kind === 'page' && document !== null ? (
+                <WebView
+                  key={drawn}
+                  testID="page-body"
+                  style={styles.reader}
+                  source={{ html: document.html }}
+                  // Every address goes through `follow`: the WebView opens one
+                  // outside this list itself, before asking.
+                  originWhitelist={['*']}
+                  javaScriptEnabled={false}
+                  onShouldStartLoadWithRequest={follow}
+                  // Android lets a link load itself when the app is slow to say
+                  // where it goes (250 ms): it fails, for want of a scheme the
+                  // WebView knows, and the page is drawn again, `follow` still
+                  // opening what it named.
+                  onError={({ nativeEvent }) => {
+                    if (ownLink(nativeEvent.url)) setDrawn((count) => count + 1);
+                  }}
+                  setSupportMultipleWindows={false}
+                  // iOS's own: Android's renderer refuses props it doesn't have.
+                  {...(Platform.OS === 'ios' && {
+                    allowsLinkPreview: false,
+                    dataDetectorTypes: 'none' as const,
+                  })}
+                />
+              ) : (
+                <ScrollView contentContainerStyle={styles.page}>
+                  <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
+                    {shownEmoji ? `${shownEmoji} ${shownTitle}` : shownTitle}
+                  </Text>
+                  <Text style={styles.hint}>
+                    {page.kind === 'newer' ? words.pages.newerFormat : words.pages.notPublished}
+                  </Text>
+                  <Button
+                    testID="page-open-browser"
+                    label={words.unlock.openBrowser}
+                    onPress={inBrowser}
+                  />
+                </ScrollView>
+              )}
+            </View>
           )}
-          {page.kind === 'page' && document !== null ? (
-            <WebView
-              key={drawn}
-              testID="page-body"
-              style={styles.reader}
-              source={{ html: document.html }}
-              // Every address goes through `follow`: the WebView opens one
-              // outside this list itself, before asking.
-              originWhitelist={['*']}
-              javaScriptEnabled={false}
-              onShouldStartLoadWithRequest={follow}
-              // Android lets a link load itself when the app is slow to say
-              // where it goes (250 ms): it fails, for want of a scheme the
-              // WebView knows, and the page is drawn again, `follow` still
-              // opening what it named.
-              onError={({ nativeEvent }) => {
-                if (ownLink(nativeEvent.url)) setDrawn((count) => count + 1);
-              }}
-              setSupportMultipleWindows={false}
-              // iOS's own: Android's renderer refuses props it doesn't have.
-              {...(Platform.OS === 'ios' && {
-                allowsLinkPreview: false,
-                dataDetectorTypes: 'none' as const,
-              })}
-            />
-          ) : (
-            <ScrollView contentContainerStyle={styles.page}>
-              <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
-                {shownEmoji ? `${shownEmoji} ${shownTitle}` : shownTitle}
-              </Text>
-              <Text style={styles.hint}>
-                {page.kind === 'newer' ? words.pages.newerFormat : words.pages.notPublished}
-              </Text>
-              <Button
-                testID="page-open-browser"
-                label={words.unlock.openBrowser}
-                onPress={inBrowser}
-              />
-            </ScrollView>
-          )}
-        </View>
+        </Loaded>
       )}
-    </Loaded>
+      {/* Under every state of the page, failed too: Open in browser always works. */}
+      <PageBar actions={actions} words={words} />
+    </View>
   );
 }
 

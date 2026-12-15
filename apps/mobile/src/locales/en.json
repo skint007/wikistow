@@ -179,5 +179,8 @@
     "nowhere": "There’s nowhere you can add pages.",
     "tooLong": "This is too long for one page.",
     "stays": "“{{title}}” may already be in {{path}}, with what was saved of it. Delete it there if you don’t want it."
+  },
+  "pageActions": {
+    "menu": "Page actions"
   }
 }
