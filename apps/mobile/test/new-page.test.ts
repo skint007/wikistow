@@ -1,6 +1,6 @@
 import { fillTemplate, templatesIn } from '@wikistow/client';
 import { describe, expect, it } from 'vite-plus/test';
-import { madeRoutes, nameOf, suggestedTitle, templatesOf } from '../src/new-page.ts';
+import { madeRoutes, nameOf, suggestedTitle, takenSince, templatesOf } from '../src/new-page.ts';
 import type { Tree } from '../src/pages.ts';
 
 const library = { templatesIn, fillTemplate };
@@ -133,5 +133,23 @@ describe('madeRoutes', () => {
       { name: 'Places' },
       { name: 'Tree', params: { spaceId: 's1', folderId: 'f1', title: 'Notes' } },
     ]);
+  });
+});
+
+describe('takenSince', () => {
+  const reader = { kind: 'version', asked: 5, audience: 'published', role: 'reader' } as const;
+  const editor = { kind: 'version', asked: 5, audience: 'draft', role: 'editor' } as const;
+  it('hides nothing taken before it was read', () => {
+    expect(takenSince(undefined, editor)).toBe(false);
+    expect(takenSince({ at: 4, refused: true }, editor)).toBe(false);
+  });
+  it('hides what was read once the server refused it since', () => {
+    expect(takenSince({ at: 6, refused: true }, reader)).toBe(true);
+  });
+  it('hides a draft once the person reads only the publication', () => {
+    expect(takenSince({ at: 6, refused: false }, editor)).toBe(true);
+  });
+  it("keeps a reader's publication when the server only says again that they read it", () => {
+    expect(takenSince({ at: 6, refused: false }, reader)).toBe(false);
   });
 });

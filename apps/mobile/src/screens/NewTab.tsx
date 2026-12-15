@@ -19,6 +19,7 @@ import {
   madeRoutes,
   nameOf,
   suggestedTitle,
+  takenSince,
   templatesOf,
   type Made,
   type Template,
@@ -257,7 +258,7 @@ function MakeForm({
   const place = places?.find((each) => placeKey(each) === chosen) ?? null;
 
   /** Make it, once: what the editor shows first, then what was made opens. */
-  const make = async (work: () => Promise<Made>) => {
+  const make = async (work: (placeStill: () => Promise<void>) => Promise<Made>) => {
     if (busy) return;
     // One editor at a time: the open one shows, to be left first.
     if (editorOpen()) {
@@ -267,15 +268,26 @@ function MakeForm({
     setBusy(true);
     setProblem(null);
     const where = place ? isolated(pathText(place, words)) : '';
-    try {
-      // Where it goes, as listed now: made only where it is still what the
-      // form shows, not in a folder moved or renamed since.
+    /**
+     * Where it goes, as listed now, right before it is written: made only
+     * where it is still what the form shows and still chosen, not in a
+     * folder moved or renamed since, nor once the person's choice was let go.
+     */
+    const placeStill = async () => {
       const { places: now } = await loadPlaces(tools);
       const still = place && now.find((each) => placeKey(each) === placeKey(place));
-      if (!place || !still || pathText(still, words) !== pathText(place, words)) {
+      if (
+        !place ||
+        !still ||
+        pathText(still, words) !== pathText(place, words) ||
+        chosenNow.current !== placeKey(place) ||
+        gone.current
+      ) {
         throw new PlaceChanged();
       }
-      const made = await work();
+    };
+    try {
+      const made = await work(placeStill);
       if (gone.current) return;
       await treeChanged(queries, made.spaceId);
       tools.keepSpace(made.spaceId);
@@ -300,7 +312,8 @@ function MakeForm({
     if (!place || typed === null) return;
     const spaceId = place.spaceId as SpaceId;
     const writer = library.pageWriter(ctx, () => live(toolsNow.current));
-    void make(async () => {
+    void make(async (placeStill) => {
+      await placeStill();
       if (making === 'folder') {
         const folderId = await writer.newFolder({
           spaceId,
@@ -442,7 +455,7 @@ function ChooseTemplate({
   tools: PagesTools;
   place: SharePlace;
   busy: boolean;
-  make: (work: () => Promise<Made>) => Promise<void>;
+  make: (work: (placeStill: () => Promise<void>) => Promise<Made>) => Promise<void>;
 }) {
   const { words, library } = tools;
   const tree = useQuery(treeOptions(tools, place.spaceId as SpaceId));
@@ -551,6 +564,9 @@ async function readTemplate(
   if (found.kind === 'moved' || found.info.spaceId !== spaceId)
     return { kind: 'none', asked: tick() };
   const { info, asked } = found;
+  // What the server says now, never what's kept standing in for it, as
+  // when it doesn't answer: a template is copied from the server's word.
+  if (!found.served) throw new NeedsServer();
   const { draftHead, publishedHead } = info.heads;
   const head = (
     info.role === 'reader' ? publishedHead : (draftHead ?? publishedHead)
@@ -588,7 +604,7 @@ function FillTemplate({
   place: SharePlace;
   template: Template;
   busy: boolean;
-  make: (work: () => Promise<Made>) => Promise<void>;
+  make: (work: (placeStill: () => Promise<void>) => Promise<Made>) => Promise<void>;
 }) {
   const { words, library, ctx } = tools;
   const spaceId = place.spaceId as SpaceId;
@@ -605,18 +621,13 @@ function FillTemplate({
   useSyncExternalStore(onWithdrawn, withdrawnCount);
   const taken = takenAway(ctx, template.pageId);
   const data = read.data;
-  const gone =
-    data !== undefined &&
-    taken !== undefined &&
-    taken.at > data.asked &&
-    (taken.refused ||
-      (data.kind === 'version' && (data.audience === 'draft' || data.role !== 'reader')));
+  const gone = data !== undefined && takenSince(taken, data);
   // A load that failed, a refusal above all, shows nothing it loaded before.
   const current = gone || read.isError || !read.isFetchedAfterMount ? undefined : data;
-  // What was typed holds for the version it was typed over: once what this
-  // person sees changes, as a move to reader, or the server takes anything
-  // away, it goes, as it may hold text of the draft they no longer see.
-  const typedFor = `${current?.kind === 'version' ? current.audience : ''}:${taken?.at ?? 0}`;
+  // What was typed holds for what this person sees of the template: once
+  // that changes, as a move to reader, it goes, as it may hold text of the
+  // draft they no longer see.
+  const typedFor = current?.kind === 'version' ? `${current.audience}:${current.role}` : '';
   const [form, setForm] = useState<{
     for: string;
     typed: Record<string, string>;
@@ -659,7 +670,7 @@ function FillTemplate({
   const create = () => {
     const name = nameOf(shownTitle);
     if (name === null) return;
-    void make(async () => {
+    void make(async (placeStill) => {
       // It copies on the server: offline, nothing is sent.
       if (!live(tools)) throw new NeedsServer();
       // The version shown is copied only if it is still the one this person
@@ -669,17 +680,19 @@ function FillTemplate({
         void read.refetch();
         throw error;
       });
-      // Anything the server took away since this read began stands too.
-      const since = takenAway(ctx, template.pageId);
+      // What the server took away since this read began stands too, as the
+      // reader judges it (`takenSince`): a refusal, or a draft withdrawn.
       if (
         again.kind !== 'version' ||
         again.head !== head ||
         again.audience !== audience ||
-        (since !== undefined && since.at > again.asked)
+        takenSince(takenAway(ctx, template.pageId), again)
       ) {
         void read.refetch();
         throw new TemplateChanged();
       }
+      // Where it goes, checked again right before it is made.
+      await placeStill();
       const filledIn = { ...values, title: name };
       let pageId: PageId;
       try {

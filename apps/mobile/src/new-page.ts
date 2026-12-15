@@ -93,3 +93,22 @@ export function madeRoutes(
     { name: 'Edit', params: page },
   ];
 }
+
+/**
+ * Whether what the server took away of a page (`taken`, `takenAway`) hides
+ * what was read of it at `asked`, as the reader judges it (`goneSince`): a
+ * refusal hides it; a move to reader its draft, and anything an editor was
+ * shown. A reader's answers are each noted as taken away, so one that only
+ * says again that they read the publication hides nothing they read.
+ */
+export function takenSince(
+  taken: { at: number; refused: boolean } | undefined,
+  read: { asked: number } & (
+    | { kind: 'version'; audience: string; role: string }
+    | { kind: 'none' }
+  ),
+): boolean {
+  if (taken === undefined || taken.at <= read.asked) return false;
+  if (taken.refused) return true;
+  return read.kind === 'version' && (read.audience === 'draft' || read.role !== 'reader');
+}
