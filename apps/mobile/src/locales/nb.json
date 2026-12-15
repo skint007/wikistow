@@ -821,6 +821,13 @@
     "mayBeMade": "Den kan allerede være laget, med det som kunne lagres. Se i {{place}} før du prøver igjen.",
     "placeChanged": "Stedet er endret siden du valgte det. Velg hvor det skal ligge på nytt."
   },
+  "files": {
+    "decrypting": "Dekrypterer {{name}} …",
+    "share": "Del…",
+    "close": "Lukk",
+    "notKept": "«{{name}}» er ikke lagret på denne telefonen. Åpne den når du er på nett.",
+    "failed": "Kunne ikke åpne «{{name}}»."
+  },
   "replaceKeys": {
     "name": "Bytt ut nøklene mine",
     "explanation": "Hvis nøklene dine kan ha lekket, lag nye. Du velger en ny passordfrase og får en ny gjenopprettingsnøkkel.",

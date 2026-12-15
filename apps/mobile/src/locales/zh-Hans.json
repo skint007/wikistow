@@ -821,6 +821,13 @@
     "mayBeMade": "它可能已经创建，并带有能保存的内容。再试之前，请先查看 {{place}}。",
     "placeChanged": "你选择后位置已更改。请重新选择位置。"
   },
+  "files": {
+    "decrypting": "正在解密 {{name}}…",
+    "share": "共享…",
+    "close": "关闭",
+    "notKept": "“{{name}}”没有保存在这部手机上。请在联网时打开。",
+    "failed": "无法打开“{{name}}”。"
+  },
   "replaceKeys": {
     "name": "更换我的密钥",
     "explanation": "如果你的密钥可能已泄露，就生成新的密钥。你会设置新的密码短语，并获得新的恢复密钥。",

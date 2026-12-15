@@ -84,6 +84,7 @@ export function wordsFor(language: string): Words {
     vaultKeys: { ...en.vaultKeys, ...catalog.vaultKeys },
     replaceKeys: { ...en.replaceKeys, ...catalog.replaceKeys },
     replacedKeys: { ...en.replacedKeys, ...catalog.replacedKeys },
+    files: { ...en.files, ...catalog.files },
   };
 }
 

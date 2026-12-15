@@ -821,6 +821,13 @@
     "mayBeMade": "Puede que ya se haya creado, con lo que se pudo guardar. Mira en {{place}} antes de volver a intentarlo.",
     "placeChanged": "El lugar cambió desde que lo elegiste. Vuelve a elegir dónde va."
   },
+  "files": {
+    "decrypting": "Descifrando {{name}}…",
+    "share": "Compartir…",
+    "close": "Cerrar",
+    "notKept": "«{{name}}» no está guardado en este teléfono. Ábrelo cuando tengas conexión.",
+    "failed": "No se pudo abrir «{{name}}»."
+  },
   "replaceKeys": {
     "name": "Reemplazar mis claves",
     "explanation": "Si tus claves pueden haberse filtrado, crea otras nuevas. Eliges una nueva frase de contraseña y recibes una nueva clave de recuperación.",

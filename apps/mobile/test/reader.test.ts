@@ -43,6 +43,8 @@ import {
   ownLink,
   pageHref,
   copyLink,
+  fileLink,
+  fileName,
   searchLink,
   outsideLink,
   pageDocument,
@@ -232,7 +234,9 @@ describe('the reader', () => {
     const { html } = pageDocument(page, input(page), lib);
     expect(html).toContain('src="data:image/png;base64,AAAA"');
     expect(html).not.toContain('https://example.com/x.png');
-    expect(html).toContain('<span class="file">the notes (notes.pdf)</span>');
+    expect(html).toContain(
+      `<a href="wikistow-file:${NOTES.id}" class="file">the notes (notes.pdf)</a>`,
+    );
     const unfetched = pageDocument(page, input(page, { images: new Map() }), lib);
     expect(unfetched.html).toContain('Image not loaded: bed');
   });
@@ -242,9 +246,11 @@ describe('the reader', () => {
       attachments: [PHOTO, NOTES, MAP],
     });
     expect(html).toContain('<h2>Attachments</h2>');
-    expect(html).toContain('<li class="file">notes.pdf</li>');
-    expect(html).toContain('<li class="file">map.pdf</li>');
-    expect(html).not.toContain('<li class="file">bed.png</li>');
+    expect(html).toContain(
+      `<li><a class="file" href="wikistow-file:${NOTES.id}">notes.pdf</a></li>`,
+    );
+    expect(html).toContain(`<li><a class="file" href="wikistow-file:${MAP.id}">map.pdf</a></li>`);
+    expect(html).not.toContain('bed.png</a></li>');
   });
 
   it('shows the properties its frontmatter holds above the body, and not as text in it', () => {
@@ -402,6 +408,28 @@ describe('the reader', () => {
     expect(ownLink(`${OUT_SCHEME}0`)).toBe(true);
     expect(ownLink('https://wiki.example.com/s/a/p/b')).toBe(false);
     expect(ownLink('about:blank')).toBe(false);
+  });
+
+  it('opens a file’s link in the app, and only a file the page lists', () => {
+    expect(fileLink(`wikistow-file:${NOTES.id}`)).toBe(NOTES.id);
+    expect(fileLink('wikistow-file:../x')).toBeNull();
+    expect(fileLink('wikistow-file:')).toBeNull();
+    expect(ownLink('wikistow-file:a')).toBe(true);
+    const { html } = render('[gone](attachment:att-none)');
+    expect(html).toContain('<span class="file">gone</span>');
+  });
+
+  it('writes a file under a name the phone can keep, its end kept', () => {
+    expect(fileName('notes.pdf')).toBe('notes.pdf');
+    expect(fileName('../a/b:c.txt')).toBe('__a_b_c.txt');
+    expect(fileName('.hidden')).toBe('_hidden');
+    expect(fileName('  ')).toBe('file');
+    // 120 bytes at most as UTF-8, the extension kept, no character cut in two.
+    const long = `${'é'.repeat(100)}.pdf`;
+    const kept = fileName(long);
+    expect(new TextEncoder().encode(kept).length).toBeLessThanOrEqual(120);
+    expect(kept.endsWith('é.pdf')).toBe(true);
+    expect(kept).toBe(`${'é'.repeat(58)}.pdf`);
   });
 });
 
