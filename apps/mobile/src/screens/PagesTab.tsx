@@ -562,43 +562,60 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
 /** A page as the screen shows it, to its actions too (`PageActions`). */
 export type OpenedPage = Extract<Opened, { kind: 'page' }>;
 
+/** The page's state as it opened (`PageState`), whether its version opened or not; null for none. */
+function stateOf(opened: Opened | undefined): PageState | null {
+  if (opened?.kind === 'page') return opened;
+  if (opened?.kind === 'newer' || opened?.kind === 'unopened') return opened.state;
+  return null;
+}
+
+/**
+ * The page as it opened for this person, whatever its version then does:
+ * which version, who is looking, its heads and what waits here, for its
+ * switch, notes and actions (`pageNotes`, `PageActions`).
+ */
+export type PageState = {
+  spaceId: SpaceId;
+  /** Which version it is: the draft, or the publication. */
+  audience: 'draft' | 'published';
+  /** Whether this person may edit it, as the server said just now, or offline as what's kept says. */
+  editable: boolean;
+  /** A change of this person's waits on this phone, shown or not, as the publication says. */
+  waiting: boolean;
+  /** The page's info as it opened (`loadPage`, or offline what's kept). */
+  info: PageInfo;
+  /** Whether the server gave the info, rather than what's kept standing in. */
+  served: boolean;
+  /**
+   * Who is looking, and the heads, as the page opened for them: a page
+   * held to what the server last gave this person to read, as a reader's.
+   */
+  viewer: Viewer;
+  heads: PageHeads;
+  /** For an unpublished copy (`isUnpublishedCopy`), the newest version in its history. */
+  lastPublished: string | null;
+};
+
 type Opened =
-  | {
+  | (PageState & {
       kind: 'page';
       /** When it was asked for (`tick`): shown only if after what the server took away since. */
       asked: number;
-      spaceId: SpaceId;
       title: string;
       read: ReadPage;
       images: Map<string, string>;
       attachments: Listed[];
-      /** Which version it is: the draft, or the publication. */
-      audience: 'draft' | 'published';
       /** The version's extensions, whose link table resolves its wikilinks. */
       extensions: Record<string, unknown>;
-      /** Whether this person may edit it, as the server said just now, or offline as what's kept says. */
-      editable: boolean;
       /** Shown from this person's change waiting on this phone, not yet sent. */
       onDevice: boolean;
-      /** A change of this person's waits on this phone, shown or not, as the publication says. */
-      waiting: boolean;
-      /** The page's info as it opened (`loadPage`, or offline what's kept), for its switch and notices. */
-      info: PageInfo;
-      /** Whether the server gave the info, rather than what's kept standing in. */
-      served: boolean;
-      /**
-       * Who is looking, and the heads, as the page opened for them: a page
-       * held to what the server last gave this person to read, as a reader's.
-       */
-      viewer: Viewer;
-      heads: PageHeads;
-      /** For an unpublished copy (`isUnpublishedCopy`), the newest version in its history. */
-      lastPublished: string | null;
-    }
+    })
   /** Nothing published yet, for someone who reads only the publication. */
   | { kind: 'empty'; asked: number }
-  /** Saved by a newer version of WikiStow. */
-  | { kind: 'newer'; asked: number }
+  /** The version asked for was saved by a newer version of WikiStow; its switch stays. */
+  | { kind: 'newer'; asked: number; state: PageState }
+  /** The version asked for failed to open, as offline when the phone didn't keep it; its switch stays. */
+  | { kind: 'unopened'; asked: number; state: PageState; failure: Failure }
   /** Moved to another space, where this person can open it. */
   | { kind: 'moved'; spaceId: SpaceId; pageId: PageId };
 
@@ -886,6 +903,19 @@ async function openPage(
   });
   if (!model.found) return { kind: 'empty', asked };
   const audience = model.view;
+  const state: PageState = {
+    spaceId: info.spaceId,
+    audience,
+    // As the server said just now, or, offline, as what's kept says: the
+    // draft is edited from what's kept, and saved into the queue.
+    editable: (served || !online) && info.role !== 'reader' && draft !== null,
+    waiting: waiting !== null,
+    info,
+    served,
+    viewer,
+    heads: shownHeads,
+    lastPublished,
+  };
   // The draft here is the change waiting, if one does (ADR 0009, decision 7).
   const onDevice = audience === 'draft' && waiting !== null;
   let payload;
@@ -902,10 +932,14 @@ async function openPage(
       );
     } catch (error) {
       // Offline, a version the phone didn't keep is not kept, rather than unreachable.
-      if (!online && noWord(error)) throw new library.NotKept();
-      throw error;
+      const failed = !online && noWord(error) ? new library.NotKept() : error;
+      // Signed out, refused, or given up: as any failure to open the page.
+      const failure = failureOf(failed);
+      if (failure === 'signedOut' || refusal(failed) || signal?.aborted) throw failed;
+      // Else the page is still as it opened, with its switch to the other version.
+      return { kind: 'unopened', asked, state, failure };
     }
-    if (revision.opened.kind !== 'current') return { kind: 'newer', asked };
+    if (revision.opened.kind !== 'current') return { kind: 'newer', asked, state };
     payload = revision.opened.payload;
   }
   const attachments = payload.attachments.map(({ id, name, mediaType }) => ({
@@ -940,14 +974,13 @@ async function openPage(
     if (bytes) images.set(id, `data:${attachment.mediaType};base64,${base64(bytes)}`);
   }
   return {
+    ...state,
     kind: 'page',
     asked,
-    spaceId: info.spaceId,
     title: payload.title,
     read,
     images,
     attachments,
-    audience,
     // A waiting change's links mean the pages picked for them, as its editor shows them.
     extensions: onDevice
       ? withPicks(
@@ -956,16 +989,7 @@ async function openPage(
           library.reader.linkTableOf({ extensions: payload.extensions as never }),
         )
       : payload.extensions,
-    // As the server said just now, or, offline, as what's kept says: the
-    // draft is edited from what's kept, and saved into the queue.
-    editable: (served || !online) && info.role !== 'reader' && draft !== null,
     onDevice,
-    waiting: waiting !== null,
-    info,
-    served,
-    viewer,
-    heads: shownHeads,
-    lastPublished,
   };
 }
 
@@ -999,7 +1023,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     // view of the publication too, with the switch, notes and actions
     // only an editor has, until what the server allows a reader opens.
     (taken.refused ||
-      (data.kind === 'page' && (data.audience === 'draft' || data.viewer.role !== 'reader')));
+      (stateOf(data)?.audience ?? 'published') === 'draft' ||
+      (stateOf(data)?.viewer.role ?? 'reader') !== 'reader');
   const refusedHere = taken?.refused === true && query.data?.kind !== 'page';
   // As the reader shows it (`shownData`): not a load the phone can no longer show, as offline before it was kept.
   const opened = gone ? undefined : shownData(query);
@@ -1115,18 +1140,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     tools,
     navigation,
     page: { spaceId: pageSpace, pageId },
-    opened: opened?.kind === 'page' ? opened : null,
+    opened: stateOf(opened),
     inBrowser,
   });
 
-  // The page as last shown here: when the other version fails to open, as
-  // one saved by a newer app, its switch stays, to go back. Never one the
-  // server took away since (`gone`).
-  const [lastShown, setLastShown] = useState<OpenedPage | null>(null);
-  if (opened?.kind === 'page' && lastShown !== opened) setLastShown(opened);
-  const failedSwitch =
-    !gone && !refusedHere && (opened?.kind === 'newer' || (query.isError && opened === undefined));
-  const notesOf = opened?.kind === 'page' ? opened : failedSwitch ? lastShown : null;
+  // The page as it opened, its version shown or not: the switch, notes and
+  // actions stay when the version asked for fails to open (`newer`,
+  // `unopened`), as the web's do, to go back.
+  const notesOf = stateOf(opened);
   const notes = useMemo(
     () =>
       notesOf
@@ -1136,8 +1157,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             words,
             viewer: notesOf.viewer,
             heads: notesOf.heads,
-            // What was asked for, which failed to open, as the current pill.
-            view: notesOf === opened ? notesOf.audience : (view ?? notesOf.audience),
+            view: notesOf.audience,
             lastPublished: notesOf.lastPublished,
             agentEdit: notesOf.info.agentEdit,
             waiting: notesOf.waiting,
@@ -1147,7 +1167,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             name: (text) => isolated(shown(text)),
           })
         : null,
-    [notesOf, opened, view, tools.ctx, library, words, moved, tree.data],
+    [notesOf, tools.ctx, library, words, moved, tree.data],
   );
 
   // Drawn afresh after a link loaded itself (`onError`).
@@ -1226,6 +1246,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                       dataDetectorTypes: 'none' as const,
                     })}
                   />
+                ) : page.kind === 'unopened' ? (
+                  // The version asked for failed to open; the switch above goes back.
+                  <ScrollView contentContainerStyle={styles.middle}>
+                    <Failed
+                      failure={page.failure}
+                      retry={() => void askingFirst(tools.connection, () => void query.refetch())}
+                    />
+                  </ScrollView>
                 ) : (
                   <ScrollView contentContainerStyle={styles.page}>
                     <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
