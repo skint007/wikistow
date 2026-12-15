@@ -362,27 +362,57 @@ describe('a key change and the locks', () => {
     await expect(changes.send(async () => 'later')).rejects.toBeInstanceOf(LockedMeanwhile);
   });
 
-  it('has signing out wait for a write in flight, and stay when one ended meanwhile', async () => {
+  it('says nothing of a waited-for write once a later write ended, which the person sees', async () => {
+    const changes = new KeyChanges<string>();
+    const first = change(changes);
+    first.read.answer();
+    await Promise.resolve();
+    await Promise.resolve();
+    const held = changes.hold();
+    first.write.answer('unknown');
+    expect(await held.settled).toBe('unknown');
+    held.release();
+    expect(changes.waited()).toBe('unknown');
+    // Tried again, it landed, with no lock waiting: the form says so, not a lock.
+    const again = change(changes);
+    again.read.answer();
+    again.write.answer('changed');
+    await again.sent;
+    expect(changes.waited()).toBeNull();
+    // A try that never wrote leaves what was kept as it was.
+    const third = change(changes);
+    const lock = changes.hold();
+    third.read.answer();
+    await expect(third.sent).rejects.toBeInstanceOf(LockedMeanwhile);
+    lock.release();
+    expect(changes.waited()).toBeNull();
+  });
+
+  it('keeps signing out from meeting a change: busy while one runs, holding them once pressed', async () => {
     const open = new OpenKeyChanges();
-    expect(await open.beforeLeaving()).toMatchObject({ ended: false });
+    // No vault open: nothing to hold.
+    open.holdForLeaving()?.();
     const changes = new KeyChanges<string>();
     open.use(changes as KeyChanges<unknown>);
     const run = change(changes);
+    // Under way from its first read: Sign out waits.
+    expect(open.busy()).toBe(true);
+    expect(open.holdForLeaving()).toBeNull();
     run.read.answer();
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(open.writing()).toBe(true);
-    const leaving = open.beforeLeaving();
     run.write.answer('changed');
-    const { ended, release } = await leaving;
-    expect(ended).toBe(true);
-    // Held until released: nothing more is written meanwhile.
+    await run.sent;
+    expect(open.busy()).toBe(false);
+    const release = open.holdForLeaving();
+    expect(release).not.toBeNull();
+    // While the person is asked about unsaved work, no change starts.
     await expect(changes.send(async (writing) => (writing(), 'x'))).rejects.toBeInstanceOf(
       LockedMeanwhile,
     );
-    release();
+    // They stayed: changes go again.
+    release?.();
+    expect(await changes.send(async (writing) => (writing(), 'x'))).toBe('x');
     open.use(null);
-    expect(open.writing()).toBe(false);
+    expect(open.busy()).toBe(false);
   });
 });
 

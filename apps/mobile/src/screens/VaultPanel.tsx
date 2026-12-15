@@ -512,6 +512,20 @@ export function VaultPanel({
    * Lock: the open app goes at once. With `forgetting`, the remembered key
    * goes too, as when the passphrase changed elsewhere; `notice` says why.
    */
+  /**
+   * The keys go, at once, with all that watches them: a recent sign-in
+   * still being asked for (which answers no), the key changes, and the locks.
+   */
+  const dropKeys = useCallback(() => {
+    cancelReauth();
+    changes.current?.close();
+    changes.current = null;
+    openChangesNow.current?.use(null);
+    setKeysOpen(null);
+    if (unlocked.current && library.current) lock(unlocked.current, library.current);
+    unlocked.current = null;
+  }, [cancelReauth]);
+
   const lockNow = useCallback(
     async ({
       notice,
@@ -524,14 +538,7 @@ export function VaultPanel({
       first?: () => Promise<unknown>;
     } = {}) => {
       const mine = ++step.current;
-      // A recent sign-in still being asked for goes with the keys, and answers no.
-      cancelReauth();
-      changes.current?.close();
-      changes.current = null;
-      openChangesNow.current?.use(null);
-      setKeysOpen(null);
-      if (unlocked.current && library.current) lock(unlocked.current, library.current);
-      unlocked.current = null;
+      dropKeys();
       setPassphrase('');
       // The open app goes at once, while the phone is asked what it can check.
       setState({ kind: 'checking' });
@@ -555,7 +562,7 @@ export function VaultPanel({
       const said = news === 'substituted' ? 'keysRollback' : notice;
       setState({ kind: 'locked', remembered: marker, busy: false, ...(said && { notice: said }) });
     },
-    [tools, session, accountId, cancelReauth],
+    [tools, session, accountId, dropKeys],
   );
 
   // Once the server answers, run what an offline unlock skipped
@@ -587,8 +594,7 @@ export function VaultPanel({
         else if (outcome === 'update-app') {
           await keepEditsBeforeLock();
           if (!current()) return;
-          lock(opened, vaultLib);
-          unlocked.current = null;
+          dropKeys();
           step.current += 1;
           setState({ kind: 'stopped', problem: 'newerFormat' });
         } else {
@@ -629,7 +635,7 @@ export function VaultPanel({
       clearTimeout(retry);
     };
     // `keeping` reads a ref, and so isn't listed.
-  }, [opened, online, confirmations, session, send, lockNow]);
+  }, [opened, online, confirmations, session, send, lockNow, dropKeys]);
 
   /** The switch under an open vault: remember its key now, or forget it. */
   const setRemembered = async (on: boolean) => {
@@ -696,13 +702,17 @@ export function VaultPanel({
 
   /** Forget the key remembered behind the face or finger: it names the old passphrase's vault version. */
   const forgetRemembered = async (): Promise<boolean> => {
-    if (!(await rememberedFor(tools.stores, session, accountId))) return false;
+    const had = (await rememberedFor(tools.stores, session, accountId)) !== null;
+    // Even with none kept: a key still being written behind the finger (the
+    // switch under the open vault) names the old version, and forgetting
+    // counts at once, so that write keeps nothing.
     try {
       await forget(tools.stores);
     } catch {
       // Left, it names the old version, and the next open forgets it.
       return false;
     }
+    if (!had) return false;
     // The locked screen's switch says the same, so the next unlock keeps nothing unasked.
     setRememberNext(false);
     return true;

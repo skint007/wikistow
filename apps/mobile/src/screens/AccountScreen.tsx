@@ -127,9 +127,9 @@ export function AccountScreen({
     [session, keepSwapped],
   );
   const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
-  // The open vault's key changes: Sign out waits for a write in flight, never cutting it short.
+  // The open vault's key changes: Sign out never cuts one short (`OpenKeyChanges`).
   const [openChanges] = useState(() => new OpenKeyChanges());
-  const keyWriting = useSyncExternalStore(openChanges.subscribe, openChanges.writing);
+  const keyChanging = useSyncExternalStore(openChanges.subscribe, openChanges.busy);
   // The sign-in settings' changes, one at a time, for as long as this screen is.
   const turns = useMemo(() => securityTurns(), []);
 
@@ -290,11 +290,13 @@ export function AccountScreen({
     <Button
       testID="sign-out"
       quiet
-      // A passphrase being written goes first, and says what came of it.
-      busy={leaving || keyWriting}
+      // A passphrase being changed goes first, and says what came of it.
+      busy={leaving || keyChanging}
       label={leaving ? words.account.signingOut : words.account.signOut}
-      onPress={() =>
-        !keyWriting &&
+      onPress={() => {
+        // Held from the press, so no change starts while the person is asked.
+        const release = openChanges.holdForLeaving();
+        if (!release) return;
         void settleEdits(
           () => askToDrop(words, words.edit.leaveUnsaved),
           // Changes waiting on this phone go with what's kept: asked first,
@@ -305,15 +307,11 @@ export function AccountScreen({
               waiting === 0 || askToDrop(words, words.account.notSentWarning, words.account.signOut)
             );
           },
-        ).then(async (go) => {
-          if (!go) return;
-          // A write that began while the person was asked is waited for. If
-          // one ended meanwhile, its outcome is shown, and Sign out pressed again.
-          const { ended, release } = await openChanges.beforeLeaving();
-          if (ended) return release();
-          signOut();
-        })
-      }
+        ).then(
+          (go) => (go ? signOut() : release()),
+          () => release(),
+        );
+      }}
     />
   );
   /** The screen before the vault is open, with `vaultCard` in it once there is an account. */

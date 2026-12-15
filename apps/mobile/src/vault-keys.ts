@@ -226,7 +226,10 @@ export class KeyChanges<Outcome> {
   #written = false;
   #holds = 0;
   #closed = false;
-  /** What a write a hold waited for came to, kept until the vault locks. */
+  /**
+   * What the last write came to, if a hold waited for it: kept for the next
+   * lock until a later write ends, whose outcome the person sees instead.
+   */
   #waited: Outcome | null = null;
   #listeners = new Set<() => void>();
 
@@ -258,11 +261,18 @@ export class KeyChanges<Outcome> {
       settle.reject(error);
       throw error;
     } finally {
+      // A later write's outcome is the person's to see: an earlier one a
+      // lock waited for is no longer the lock's to say. A hold waiting on
+      // this one sets it again, after this.
+      if (this.#written) this.#waited = null;
       this.#running = null;
       this.#written = false;
       this.#tell();
     }
   }
+
+  /** Whether a change is under way, from its first read until what it came to is kept. */
+  running = (): boolean => this.#running !== null;
 
   /** Whether a change's write is in flight. */
   writing = (): boolean => this.#running !== null && this.#written;
@@ -318,7 +328,9 @@ export class KeyChanges<Outcome> {
 
 /**
  * The open vault's key changes, as signing out sees them: whichever
- * `KeyChanges` the vault open now has, or none.
+ * `KeyChanges` the vault open now has, or none. Sign out never meets a
+ * change under way: it is busy while one runs, and once pressed it holds
+ * the changes, so none starts while the person is asked about unsaved work.
  */
 export class OpenKeyChanges {
   #changes: KeyChanges<unknown> | null = null;
@@ -333,8 +345,8 @@ export class OpenKeyChanges {
     this.#tell();
   }
 
-  /** Whether a change's write is in flight. */
-  writing = (): boolean => this.#changes?.writing() ?? false;
+  /** Whether a change is under way: Sign out waits, busy. */
+  busy = (): boolean => this.#changes?.running() ?? false;
 
   subscribe = (listener: () => void): (() => void) => {
     this.#listeners.add(listener);
@@ -344,16 +356,12 @@ export class OpenKeyChanges {
   };
 
   /**
-   * Before signing out: wait for a write in flight, and refuse any after,
-   * until `go` or `stay`. `ended` is true when a write ended meanwhile, whose
-   * outcome the person should see before leaving.
+   * Sign out was pressed: hold the changes until it goes, or `release` if
+   * the person stays. Null while a change is under way, which it waits for.
    */
-  async beforeLeaving(): Promise<{ ended: boolean; release: () => void }> {
-    const changes = this.#changes;
-    if (!changes) return { ended: false, release: () => {} };
-    const held = changes.hold();
-    const outcome = await held.settled;
-    return { ended: outcome !== null, release: held.release };
+  holdForLeaving(): (() => void) | null {
+    if (this.busy()) return null;
+    return this.#changes?.hold().release ?? (() => {});
   }
 
   #tell() {
