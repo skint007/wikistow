@@ -525,7 +525,8 @@
     "stopped": "Importen ble stoppet. Sider som fortsatt er tomme utkast: {{count}}. Importer på nytt for å fullføre dem: det som allerede er importert, forblir som det er.",
     "done": "Importert. Sider: {{pages}}. Mapper: {{folders}}. Vedlegg: {{attachments}}.",
     "doneExisting": "Sider som allerede var importert, og ble latt være: {{count}}.",
-    "unreadableFile": "Dette er ikke en JEX- eller zip-fil, eller den kan ikke leses."
+    "unreadableFile": "Dette er ikke en JEX- eller zip-fil, eller den kan ikke leses.",
+    "waitingNote": "Endringer gjort på denne telefonen som ikke er sendt ennå, er ikke med i eksporten: den har det serveren har."
   },
   "whatsNew": {
     "title": "Hva er nytt",

@@ -7,6 +7,8 @@ import {
   foundStatus,
   ImportFlow,
   MAX_IMPORT_BYTES,
+  readInChunks,
+  ReadTooLarge,
   type ImportOperations,
   type Picked,
 } from '../src/transfer.ts';
@@ -370,5 +372,41 @@ describe('the export’s zip', () => {
     ).toBe(
       'The zip is ready. Pages left out, as they couldn’t be opened: 1. Attachments left out, as they couldn’t be downloaded: 1. Links that stay wikilinks, such as page embeds and links to pages that aren’t exported: 2.',
     );
+  });
+});
+
+describe('reading a picked file a piece at a time', () => {
+  /** A file of `size` bytes read as a handle reads it: at most what is left. */
+  const handle = (size: number, stopAt = size) => {
+    const asked: number[] = [];
+    let at = 0;
+    const read = async (length: number) => {
+      asked.push(length);
+      const end = Math.min(at + length, stopAt);
+      const piece = Uint8Array.from({ length: Math.max(0, end - at) }, (_, i) => (at + i) % 251);
+      at = end;
+      return piece;
+    };
+    return { read, asked };
+  };
+
+  it('reads it whole, never more than a piece at a time', async () => {
+    const size = 9 * 1024 ** 2 + 5;
+    const { read, asked } = handle(size);
+    const bytes = await readInChunks(read, size, MAX_IMPORT_BYTES);
+    expect(bytes?.length).toBe(size);
+    expect(bytes?.[size - 1]).toBe((size - 1) % 251);
+    expect(Math.max(...asked)).toBe(4 * 1024 ** 2);
+  });
+
+  it('refuses one past the limit before reading, and leaves one it can’t read so to the caller', async () => {
+    const big = handle(10);
+    await expect(readInChunks(big.read, MAX_IMPORT_BYTES + 1, MAX_IMPORT_BYTES)).rejects.toThrow(
+      ReadTooLarge,
+    );
+    expect(big.asked).toEqual([]);
+    // Its size unknown, or its reads ending early: read whole by the caller.
+    expect(await readInChunks(handle(10).read, 0, MAX_IMPORT_BYTES)).toBeNull();
+    expect(await readInChunks(handle(10, 4).read, 10, MAX_IMPORT_BYTES)).toBeNull();
   });
 });

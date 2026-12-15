@@ -525,7 +525,8 @@
     "stopped": "Import angehalten. Seiten, die noch leere Entwürfe sind: {{count}}. Importiere noch einmal, um sie fertigzustellen: Was schon importiert ist, bleibt, wie es ist.",
     "done": "Importiert. Seiten: {{pages}}. Ordner: {{folders}}. Anhänge: {{attachments}}.",
     "doneExisting": "Bereits importierte Seiten, die unverändert blieben: {{count}}.",
-    "unreadableFile": "Das ist keine JEX- oder ZIP-Datei, oder sie lässt sich nicht lesen."
+    "unreadableFile": "Das ist keine JEX- oder ZIP-Datei, oder sie lässt sich nicht lesen.",
+    "waitingNote": "Änderungen auf diesem Telefon, die noch nicht gesendet wurden, sind nicht im Export: Er enthält, was der Server hat."
   },
   "whatsNew": {
     "title": "Neuigkeiten",

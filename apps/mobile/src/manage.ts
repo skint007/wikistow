@@ -97,20 +97,21 @@ export const importsAt = (tree: Tree, parentId: string | null): boolean => {
 /**
  * The top of a space's Export… and Import…, as the web's space menu has
  * them: Export for anyone who reads it, Import for one who may import at
- * its top, whose name opened. Both need the server. Export also waits
- * while a change in the space waits on this phone (`spaceWaits`): it
- * writes what the server has, which the tree shown doesn't match yet.
+ * its top, whose name opened. Both need the server.
  */
-export function topTransfers(tree: Tree, offline: boolean, spaceWaits = false): Offered[] {
+export function topTransfers(tree: Tree, offline: boolean): Offered[] {
   const held: Held | null = offline ? 'needsConnection' : null;
   const named = tree.space !== null && tree.space.metadata?.opened.kind === 'current';
   return [
-    { action: 'export', held: held ?? (spaceWaits ? 'sendsFirst' : null) },
+    { action: 'export', held },
     ...(named && importsAt(tree, null) ? [{ action: 'import' as const, held }] : []),
   ];
 }
 
-/** Whether a change in `spaceId` waits on this phone, as an export waits for it to be sent. */
+/**
+ * Whether a change in `spaceId` waits on this phone: an export, which
+ * writes what the server has, says it isn't in the zip.
+ */
 export const spaceWaitsIn = (entries: readonly Entry[], spaceId: string): boolean =>
   entries.some((entry) => (entry as { spaceId?: string }).spaceId === spaceId);
 
@@ -346,7 +347,6 @@ export function offeredFor(
     deleter,
     named,
     sharer = false,
-    spaceWaits = false,
   }: {
     /** The children of the folder the row is in, in the order shown. */
     children: readonly Shown[];
@@ -359,8 +359,6 @@ export function offeredFor(
     named: boolean;
     /** An owner whose standing the check confirmed, who may share (`useOwnerStanding`). */
     sharer?: boolean;
-    /** A change in the space waits on this phone (`spaceWaitsIn`), which Export waits for. */
-    spaceWaits?: boolean;
   },
 ): Offered[] {
   const out: Offered[] = [];
@@ -393,8 +391,7 @@ export function offeredFor(
   // publish too. Both need the server, and a folder made here waits for it.
   if (folder) {
     const held = offline ? 'needsConnection' : self === 'made' ? 'sendsFirst' : null;
-    // What it writes is the server's: a change waiting here goes first.
-    add('export', held ?? (spaceWaits ? 'sendsFirst' : null));
+    add('export', held);
     if (named && importsAt(tree, node.id)) add('import', held);
   }
   if (edits && deleter) add('delete');

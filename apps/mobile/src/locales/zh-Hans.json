@@ -525,7 +525,8 @@
     "stopped": "导入已停止。仍是空草稿的页面：{{count}}。再次导入即可完成它们：已导入的内容保持不变。",
     "done": "已导入。页面：{{pages}}。文件夹：{{folders}}。附件：{{attachments}}。",
     "doneExisting": "已导入过、保持原样的页面：{{count}}。",
-    "unreadableFile": "这不是 JEX 或 zip 文件，或者无法读取。"
+    "unreadableFile": "这不是 JEX 或 zip 文件，或者无法读取。",
+    "waitingNote": "在这部手机上做的、尚未发送的更改不在导出中：导出的是服务器上的内容。"
   },
   "whatsNew": {
     "title": "新功能",

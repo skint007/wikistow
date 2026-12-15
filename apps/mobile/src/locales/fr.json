@@ -525,7 +525,8 @@
     "stopped": "Import arrêté. Pages encore à l’état de brouillon vide : {{count}}. Importez à nouveau pour les terminer : ce qui est déjà importé reste tel quel.",
     "done": "Import terminé. Pages : {{pages}}. Dossiers : {{folders}}. Pièces jointes : {{attachments}}.",
     "doneExisting": "Pages déjà importées, laissées telles quelles : {{count}}.",
-    "unreadableFile": "Ce n’est pas un fichier JEX ou zip, ou il ne peut pas être lu."
+    "unreadableFile": "Ce n’est pas un fichier JEX ou zip, ou il ne peut pas être lu.",
+    "waitingNote": "Les modifications faites sur ce téléphone et pas encore envoyées ne sont pas dans l’export : il contient ce que le serveur a."
   },
   "whatsNew": {
     "title": "Nouveautés",

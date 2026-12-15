@@ -17,6 +17,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { version } from '../../package.json';
+import { noteActivity } from '../activity';
 import { changelogReleases } from '../changelog';
 import { colors, space } from '../theme';
 import { categoryText, listedFor, releaseDay, type Listed } from '../whats-new';
@@ -146,6 +147,8 @@ function WhatsNew({
                 style={styles.input}
                 value={query}
                 onChangeText={(text) => {
+                  // Typing is using the app, for the idle lock, as Search's field.
+                  noteActivity();
                   setQuery(text);
                   // Each search opens what it finds afresh.
                   setShut({ query: text, versions: new Set() });

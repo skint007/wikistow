@@ -8,7 +8,7 @@ import { usePreventRemove } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import type { importOperations } from '@wikistow/client';
-import { File } from 'expo-file-system';
+import { File, FileMode, type FileHandle } from 'expo-file-system';
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { isolated, shown } from '../pages';
@@ -18,6 +18,9 @@ import {
   foundStatus,
   ImportFlow,
   importStatus,
+  MAX_IMPORT_BYTES,
+  readInChunks,
+  ReadTooLarge,
   skipReason,
   type ImportStage,
 } from '../transfer';
@@ -56,7 +59,31 @@ export function ImportScreen({ route, navigation, tools }: Props) {
             const file = picked.result;
             return {
               size: file.size,
-              bytes: () => file.bytes(),
+              bytes: async () => {
+                // A piece at a time, where the file opens so: Android's
+                // whole read holds it twice in its heap.
+                let handle: FileHandle | null = null;
+                try {
+                  handle = file.open(FileMode.ReadOnly);
+                  const open = handle;
+                  const read = await readInChunks(
+                    (length) => open.readBytes(length),
+                    file.size,
+                    MAX_IMPORT_BYTES,
+                  );
+                  if (read) return read;
+                } catch (error) {
+                  if (error instanceof ReadTooLarge) throw error;
+                  // Not one that opens so: read whole, as below.
+                } finally {
+                  try {
+                    handle?.close();
+                  } catch {
+                    // Closed already.
+                  }
+                }
+                return file.bytes();
+              },
               // iOS gives the app a copy of its own, decrypted vault and all:
               // deleted once read. Android's is the person's own document.
               release: () => {

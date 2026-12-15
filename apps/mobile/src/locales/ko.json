@@ -525,7 +525,8 @@
     "stopped": "가져오기를 멈췄습니다. 아직 빈 초안인 페이지: {{count}}. 다시 가져오면 마저 끝납니다. 이미 가져온 것은 그대로 남습니다.",
     "done": "가져왔습니다. 페이지: {{pages}}. 폴더: {{folders}}. 첨부 파일: {{attachments}}.",
     "doneExisting": "이미 가져와서 그대로 둔 페이지: {{count}}.",
-    "unreadableFile": "JEX나 zip 파일이 아니거나 읽을 수 없습니다."
+    "unreadableFile": "JEX나 zip 파일이 아니거나 읽을 수 없습니다.",
+    "waitingNote": "이 휴대폰에서 만들고 아직 보내지 않은 변경 사항은 내보내기에 들어가지 않습니다. 서버에 있는 내용을 내보냅니다."
   },
   "whatsNew": {
     "title": "새로운 기능",

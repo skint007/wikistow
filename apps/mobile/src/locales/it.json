@@ -525,7 +525,8 @@
     "stopped": "Importazione interrotta. Pagine ancora bozze vuote: {{count}}. Importa di nuovo per completarle: ciò che è già importato resta com’è.",
     "done": "Importazione completata. Pagine: {{pages}}. Cartelle: {{folders}}. Allegati: {{attachments}}.",
     "doneExisting": "Pagine già importate, lasciate com’erano: {{count}}.",
-    "unreadableFile": "Non è un file JEX o zip, oppure non si può leggere."
+    "unreadableFile": "Non è un file JEX o zip, oppure non si può leggere.",
+    "waitingNote": "Le modifiche fatte su questo telefono e non ancora inviate non sono nell’esportazione: contiene ciò che ha il server."
   },
   "whatsNew": {
     "title": "Novità",

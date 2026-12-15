@@ -6,9 +6,11 @@
 // the session's decrypted files (`openForSharing`), and goes as they do.
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useQuery } from '@tanstack/react-query';
 import type { exportOperations } from '@wikistow/client';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AppState, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { spaceWaitsIn } from '../manage';
 import { isolated, shown } from '../pages';
 import { colors, space } from '../theme';
 import { exportStatus, exportSummary, exportToFile } from '../transfer';
@@ -16,7 +18,7 @@ import { filled } from '../words';
 import type { Written } from '../file-sheet';
 import { openForSharing, shareWritten } from './FileSheet';
 import { failureText } from './node-actions';
-import { live, type PagesParams, type PagesTools } from './PagesTab';
+import { live, queueQuery, type PagesParams, type PagesTools } from './PagesTab';
 import { Button, Problem } from './parts';
 
 type Props = NativeStackScreenProps<PagesParams, 'Export'> & { tools: PagesTools };
@@ -40,6 +42,9 @@ export function ExportScreen({ route, navigation, tools }: Props) {
   const { words, library, ctx } = tools;
   const { spaceId, folderId, pageId, name } = route.params;
   const online = useSyncExternalStore(tools.connection.subscribe, () => live(tools));
+  // What waits on this phone in the space: not in the zip, which says so.
+  const queue = useQuery(queueQuery(tools));
+  const waiting = spaceWaitsIn(queue.data ?? [], spaceId);
   // Off by default: wikilinks, which Obsidian reads.
   const [markdownLinks, setMarkdownLinks] = useState(false);
   const [progress, setProgress] = useState<exportOperations.ExportProgress | null>(null);
@@ -193,6 +198,11 @@ export function ExportScreen({ route, navigation, tools }: Props) {
         />
       </View>
       <Text style={styles.note}>{words.transfer.unencrypted}</Text>
+      {waiting && (
+        <Text style={styles.note} testID="export-waiting">
+          {words.transfer.waitingNote}
+        </Text>
+      )}
       {progress !== null && (
         <View style={styles.progress}>
           <Text style={styles.strong} accessibilityLiveRegion="polite" testID="export-status">

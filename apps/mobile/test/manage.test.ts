@@ -352,7 +352,7 @@ describe('offeredFor', () => {
   });
 
   it('offers Export to anyone, and Import only where they may edit and publish, both online', () => {
-    const transfers = (on: Tree, options: Partial<typeof base> & { spaceWaits?: boolean } = {}) =>
+    const transfers = (on: Tree, options: Partial<typeof base> = {}) =>
       offeredFor(on, at('a', 'folder'), { ...base, ...options })
         .filter((each) => each.action === 'export' || each.action === 'import')
         .map((each) => [each.action, each.held]);
@@ -372,11 +372,6 @@ describe('offeredFor', () => {
     expect(transfers(noPublish)).toEqual([['export', null]]);
     // Nor into a folder whose name didn't open: what it makes would sit under no name.
     expect(transfers(home, { named: false })).toEqual([['export', null]]);
-    // Export writes what the server has: a change in the space waiting here goes first.
-    expect(transfers(home, { spaceWaits: true })).toEqual([
-      ['export', 'sendsFirst'],
-      ['import', null],
-    ]);
   });
 
   it('offers a page Move up, Move to, Copy to and Delete; nothing to a reader', () => {
@@ -404,9 +399,6 @@ describe('topTransfers', () => {
       ['import', 'needsConnection'],
     ]);
     expect(actions(tree({ role: 'reader' }))).toEqual([['export', null]]);
-    expect(topTransfers(tree({ role: 'reader' }), false, true)).toEqual([
-      { action: 'export', held: 'sendsFirst' },
-    ]);
     expect(spaceWaitsIn([{ kind: 'page', id: 'p', spaceId: 's1' } as never], 's1')).toBe(true);
     expect(spaceWaitsIn([{ kind: 'page', id: 'p', spaceId: 's2' } as never], 's1')).toBe(false);
     expect(actions(tree({ spaceName: null }))).toEqual([['export', null]]);

@@ -216,7 +216,36 @@ export type Picked = {
 };
 
 /** A file read that turned out larger than the phone takes. */
-class ReadTooLarge extends Error {}
+export class ReadTooLarge extends Error {}
+
+/** Bytes read at a time, so the system holds a piece of the file, never all of it. */
+const READ_CHUNK = 4 * 1024 ** 2;
+
+/**
+ * A file of `size` bytes, read `READ_CHUNK` at a time with `read` into one
+ * buffer, as Android's own read (`bytes()`) would hold it twice over in
+ * its heap. Past `max` it throws `ReadTooLarge`, having read no more than
+ * that. Null where it can't be read so: its size unknown (0), or the
+ * reads ending before it does, as a provider that streams it may; the
+ * caller reads it whole then.
+ */
+export async function readInChunks(
+  read: (length: number) => Promise<Uint8Array>,
+  size: number,
+  max: number,
+): Promise<Uint8Array | null> {
+  if (size <= 0) return null;
+  if (size > max) throw new ReadTooLarge();
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  while (at < size) {
+    const piece = await read(Math.min(READ_CHUNK, size - at));
+    if (piece.length === 0) return null;
+    bytes.set(piece.subarray(0, size - at), at);
+    at += piece.length;
+  }
+  return bytes;
+}
 
 /** What the import does, so it can be tried without a phone. */
 export type ImportOperations = {
