@@ -64,6 +64,15 @@ export function ContentsSheet({
               </Text>
             </Pressable>
           ))}
+          {/* What a screen reader offers to leave: the backdrop isn't read. */}
+          <Pressable
+            testID="page-contents-cancel"
+            accessibilityRole="button"
+            onPress={close}
+            style={({ pressed }) => [styles.row, styles.cancel, pressed && styles.pressed]}
+          >
+            <Text style={styles.cancelLabel}>{words.edit.cancel}</Text>
+          </Pressable>
         </ScrollView>
       </View>
     </Modal>
@@ -180,6 +189,12 @@ const styles = StyleSheet.create({
   pressed: { backgroundColor: colors.background },
   heading: { fontSize: 16, color: colors.foreground },
   topHeading: { fontWeight: '600' },
+  cancel: {
+    paddingStart: space.edge,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+  },
+  cancelLabel: { fontSize: 17, fontWeight: '600', color: colors.primary },
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
