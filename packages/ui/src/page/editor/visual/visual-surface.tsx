@@ -58,6 +58,7 @@ import {
   pasting,
   reportEdits,
   type Insert,
+  undoesOver,
   unshownFootnotes,
 } from './plugins';
 import { FormatToolbar, FormatWatch } from './toolbar';
@@ -151,7 +152,9 @@ function putIn(view: EditorView, write: Writer, markdown: string, doc: Node, tak
     let at = 0;
     for (let i = 0; i < taken.first; i++) at += doc.child(i).nodeSize;
     view.dispatch(
-      replaceIn(view.state.tr, change, at).setMeta(EXTERNAL, true).setMeta('addToHistory', false),
+      replaceIn(view.state.tr, change, at, undoesOver(view.state))
+        .setMeta(EXTERNAL, true)
+        .setMeta('addToHistory', false),
     );
   }
   const now = view.state.doc;
@@ -498,7 +501,9 @@ function Surface({
         if (!next) return;
         if (change)
           view.dispatch(
-            replaceIn(view.state.tr, change).setMeta(EXTERNAL, true).setMeta('addToHistory', false),
+            replaceIn(view.state.tr, change, 0, undoesOver(view.state))
+              .setMeta(EXTERNAL, true)
+              .setMeta('addToHistory', false),
           );
         origin.current = { markdown, doc: view.state.doc };
         if (writer.current) sourceAs(writer.current, view.state.doc, markdown, next, doc);
