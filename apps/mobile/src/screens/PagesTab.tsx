@@ -1994,6 +1994,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         opened={openedState}
         live={() => live(tools)}
         when={(iso) => whenOf(new Date(iso))}
+        // Not the name of a draft, or a page, the server took away.
+        title={gone || refusedHere ? '' : shownTitle}
       />
       {asking}
       {fileSheet.sheet}

@@ -239,7 +239,7 @@ export class KeyChanges<Outcome> {
    * while the changes are held. Refused at once while held, or with
    * another under way. What it answers is the change's outcome.
    */
-  async send(request: (writing: () => void) => Promise<Outcome>): Promise<Outcome> {
+  async send<Own extends Outcome>(request: (writing: () => void) => Promise<Own>): Promise<Own> {
     if (this.#closed || this.#holds > 0 || this.#running) throw new LockedMeanwhile();
     let settle!: { resolve: (outcome: Outcome) => void; reject: (error: unknown) => void };
     const running = new Promise<Outcome>((resolve, reject) => {

@@ -80,6 +80,10 @@ export interface PagesLibrary {
   detachPublication: typeof import('@wikistow/client').publicationOperations.detachPublication;
   /** A space's public links, by page (`publicLinkOperations.list`). */
   publicLinks: typeof import('@wikistow/client').publicLinkOperations.list;
+  /** Turning a public link on and off, and uploading its public page (`public-links.ts`). */
+  links: import('./public-links').LinkLibrary;
+  /** Publishing to another space, and the page's copies there (`publish-elsewhere.ts`). */
+  publication: import('./publish-elsewhere').PublicationLibrary;
   /** A page's info as worked out from what's kept; throws `NotKept` with none. */
   keptPageInfo: typeof keptOperations.keptPageInfo;
   /** A version, from what's kept first, else the server (`openRevisionOf`). */

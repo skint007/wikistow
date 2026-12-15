@@ -23,7 +23,9 @@ export type PublishSteps = {
 
 /**
  * A page with a public link publishes online only, updating the public
- * page with it (ADR 0005, #331), which the phone can't yet: the browser does.
+ * page with it (ADR 0005, #331), asked first in its own sheet
+ * (`PublishLinkedSheet`). Thrown when the link was found only as Publish
+ * went, so nothing was published unasked: Publish again asks.
  */
 export class LinkedPage extends Error {
   constructor() {
@@ -78,7 +80,7 @@ const codeOf = (error: unknown) => (error instanceof ApiError ? error.code : nul
 /** Why Publish failed, in the phone's words, as the web says it (`errorMessage`). */
 export function publishMessage(words: Words, error: unknown): string {
   const said = words.pagePublish;
-  if (error instanceof LinkedPage) return said.linkedInBrowser;
+  if (error instanceof LinkedPage) return words.pageLinks.linkedNow;
   if (error instanceof NeedsConnection) return said.needsConnection;
   switch (codeOf(error)) {
     case 'stale-head':
