@@ -518,7 +518,7 @@
     "exportTooLarge": "大きすぎるため、スマートフォンではエクスポートできません。上限はファイルとフォルダ 65,535 個、または 1 GB です。代わりにコマンドラインで wikistow export を使ってください。",
     "shareFailed": "zip を共有できませんでした。もう一度お試しください。",
     "importHow": "Obsidian からは、保管庫のフォルダの zip を選んでください。Joplin からは「ファイル」→「すべてをエクスポート」で JEX を選ぶか、Markdown + Front Matter を選んでそのフォルダを zip にしてください。JEX ならノートブック名がそのまま残ります。暗号化されたノートは、エクスポート前に Joplin で復号してください。",
-    "tooLarge": "このファイルは 256 MB を超えていて、スマートフォンでは読み込めません。ブラウザでインポートするか、コマンドラインで wikistow import を使ってください。",
+    "tooLarge": "このファイルは 100 MB を超えていて、スマートフォンでは読み込めません。ブラウザでインポートするか、コマンドラインで wikistow import を使ってください。",
     "foundObsidian": "Obsidian の保管庫が見つかりました。ノート：{{notes}}。フォルダ：{{folders}}。ほかのファイル：{{files}}。",
     "foundJoplin": "Joplin のエクスポートが見つかりました。ノート：{{notes}}。ノートブック：{{notebooks}}。添付ファイル：{{attachments}}。",
     "foundEncrypted": "まだ暗号化されていてインポートできない項目：{{count}}。",

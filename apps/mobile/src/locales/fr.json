@@ -518,7 +518,7 @@
     "exportTooLarge": "C’est trop volumineux pour être exporté sur un téléphone : la limite est de 65 535 fichiers et dossiers, ou 1 Go. Utilisez plutôt wikistow export en ligne de commande.",
     "shareFailed": "Le zip n’a pas pu être partagé. Réessayez.",
     "importHow": "Depuis Obsidian, choisissez un zip du dossier du coffre. Depuis Joplin, choisissez Fichier, Tout exporter, puis JEX, ou Markdown + Front Matter et un zip de son dossier. JEX conserve exactement les noms des carnets. Les notes chiffrées doivent être déchiffrées dans Joplin avant d’être exportées.",
-    "tooLarge": "Ce fichier dépasse 256 Mo, trop volumineux pour être lu sur un téléphone. Importez-le dans le navigateur, ou utilisez wikistow import en ligne de commande.",
+    "tooLarge": "Ce fichier dépasse 100 Mo, trop volumineux pour être lu sur un téléphone. Importez-le dans le navigateur, ou utilisez wikistow import en ligne de commande.",
     "foundObsidian": "Coffre Obsidian trouvé. Notes : {{notes}}. Dossiers : {{folders}}. Autres fichiers : {{files}}.",
     "foundJoplin": "Export Joplin trouvé. Notes : {{notes}}. Carnets : {{notebooks}}. Pièces jointes : {{attachments}}.",
     "foundEncrypted": "Éléments encore chiffrés, qui ne peuvent pas être importés : {{count}}.",

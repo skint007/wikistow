@@ -145,7 +145,11 @@ function WhatsNew({
                 testID="whats-new-find"
                 style={styles.input}
                 value={query}
-                onChangeText={setQuery}
+                onChangeText={(text) => {
+                  setQuery(text);
+                  // Each search opens what it finds afresh.
+                  setShut({ query: text, versions: new Set() });
+                }}
                 placeholder={words.whatsNew.placeholder}
                 placeholderTextColor={colors.muted}
                 accessibilityLabel={words.whatsNew.find}

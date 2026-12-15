@@ -518,7 +518,7 @@
     "exportTooLarge": "Dette er for stort til å eksporteres på en telefon: grensen er 65 535 filer og mapper, eller 1 GB. Bruk wikistow export på kommandolinjen i stedet.",
     "shareFailed": "Zip-filen kunne ikke deles. Prøv igjen.",
     "importHow": "Fra Obsidian velger du en zip av hvelvets mappe. Fra Joplin velger du Fil, Eksporter alt og så JEX, eller Markdown + Front Matter og en zip av mappen. JEX beholder notatboknavnene nøyaktig. Krypterte notater må dekrypteres i Joplin før du eksporterer dem.",
-    "tooLarge": "Denne filen er over 256 MB, for stor til å leses på en telefon. Importer den i nettleseren, eller bruk wikistow import på kommandolinjen.",
+    "tooLarge": "Denne filen er over 100 MB, for stor til å leses på en telefon. Importer den i nettleseren, eller bruk wikistow import på kommandolinjen.",
     "foundObsidian": "Fant et Obsidian-hvelv. Notater: {{notes}}. Mapper: {{folders}}. Andre filer: {{files}}.",
     "foundJoplin": "Fant en Joplin-eksport. Notater: {{notes}}. Notatbøker: {{notebooks}}. Vedlegg: {{attachments}}.",
     "foundEncrypted": "Elementer som fortsatt er kryptert og ikke kan importeres: {{count}}.",

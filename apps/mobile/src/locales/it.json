@@ -518,7 +518,7 @@
     "exportTooLarge": "È troppo grande per essere esportato su un telefono: il limite è di 65.535 file e cartelle, o 1 GB. Usa invece wikistow export dalla riga di comando.",
     "shareFailed": "Non è stato possibile condividere lo zip. Riprova.",
     "importHow": "Da Obsidian, scegli uno zip della cartella del vault. Da Joplin, scegli File, Esporta tutto, poi JEX, oppure Markdown + Front Matter e uno zip della sua cartella. JEX mantiene esattamente i nomi dei taccuini. Le note cifrate vanno decifrate in Joplin prima di esportarle.",
-    "tooLarge": "Questo file supera i 256 MB, troppo grande per essere letto su un telefono. Importalo nel browser, oppure usa wikistow import dalla riga di comando.",
+    "tooLarge": "Questo file supera i 100 MB, troppo grande per essere letto su un telefono. Importalo nel browser, oppure usa wikistow import dalla riga di comando.",
     "foundObsidian": "Trovato un vault di Obsidian. Note: {{notes}}. Cartelle: {{folders}}. Altri file: {{files}}.",
     "foundJoplin": "Trovata un’esportazione di Joplin. Note: {{notes}}. Taccuini: {{notebooks}}. Allegati: {{attachments}}.",
     "foundEncrypted": "Elementi ancora cifrati, che non si possono importare: {{count}}.",

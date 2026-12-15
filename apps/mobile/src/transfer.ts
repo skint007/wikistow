@@ -17,9 +17,11 @@ import { filled, type Words } from './words';
 /**
  * The largest file the phone reads to import: it holds the whole file, and
  * a zip's files unpacked too, which a phone has less room for than a
- * browser's 1 GB (`import-dialog.tsx`).
+ * browser's 1 GB (`import-dialog.tsx`). Android reads it into its own heap
+ * first, twice over as it copies (expo-file-system's `bytes()`), and a
+ * phone's heap can be as small as 256 MB.
  */
-export const MAX_IMPORT_BYTES = 256 * 1024 ** 2;
+export const MAX_IMPORT_BYTES = 100 * 1024 ** 2;
 
 const count = (n: number) => n.toLocaleString();
 

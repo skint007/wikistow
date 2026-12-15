@@ -518,7 +518,7 @@
     "exportTooLarge": "Isto é grande demais para exportar em um celular: o limite é de 65.535 arquivos e pastas, ou 1 GB. Use wikistow export na linha de comando.",
     "shareFailed": "Não foi possível compartilhar o zip. Tente de novo.",
     "importHow": "No Obsidian, escolha um zip da pasta do cofre. No Joplin, escolha Arquivo, Exportar tudo e depois JEX, ou Markdown + Front Matter e um zip da pasta. O JEX mantém exatamente os nomes dos cadernos. Notas criptografadas precisam ser descriptografadas no Joplin antes de exportar.",
-    "tooLarge": "Este arquivo passa de 256 MB, grande demais para ler em um celular. Importe-o no navegador ou use wikistow import na linha de comando.",
+    "tooLarge": "Este arquivo passa de 100 MB, grande demais para ler em um celular. Importe-o no navegador ou use wikistow import na linha de comando.",
     "foundObsidian": "Cofre do Obsidian encontrado. Notas: {{notes}}. Pastas: {{folders}}. Outros arquivos: {{files}}.",
     "foundJoplin": "Exportação do Joplin encontrada. Notas: {{notes}}. Cadernos: {{notebooks}}. Anexos: {{attachments}}.",
     "foundEncrypted": "Itens ainda criptografados, que não podem ser importados: {{count}}.",

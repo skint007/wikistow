@@ -7,6 +7,7 @@ import {
   nodeName,
   offeredFor,
   ordersAt,
+  spaceWaitsIn,
   topTransfers,
   waitingFor,
   type Action,
@@ -80,7 +81,7 @@ export function useManage(tools: PagesTools, spaceId: SpaceId) {
       // top has an order of its own; it needs the server.
       const top = shownChildren(tree, null, tools.library, unnamed);
       // Export… and Import… first, as the web's space menu lists them (#1273).
-      const transfers = topTransfers(tree, offline);
+      const transfers = topTransfers(tree, offline, spaceWaitsIn(entries, spaceId));
       return ordersAt(tree, null) && hasOwnOrder(top)
         ? [
             ...transfers,
@@ -122,6 +123,7 @@ export function useManage(tools: PagesTools, spaceId: SpaceId) {
         deleter: owner && queue.data !== undefined,
         named,
         sharer,
+        spaceWaits: spaceWaitsIn(entries, spaceId),
       },
     );
   };

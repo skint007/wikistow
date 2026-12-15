@@ -8,7 +8,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { exportOperations } from '@wikistow/client';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { AppState, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { isolated, shown } from '../pages';
 import { colors, space } from '../theme';
 import { exportStatus, exportSummary, exportToFile } from '../transfer';
@@ -20,6 +20,18 @@ import { live, type PagesParams, type PagesTools } from './PagesTab';
 import { Button, Problem } from './parts';
 
 type Props = NativeStackScreenProps<PagesParams, 'Export'> & { tools: PagesTools };
+
+/** Resolves once the app is in front, at once if it is. */
+function appInFront(): Promise<void> {
+  if (AppState.currentState === 'active') return Promise.resolve();
+  return new Promise((resolve) => {
+    const listening = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      listening.remove();
+      resolve();
+    });
+  });
+}
 
 /** An export past what a zip, or the phone, can hold. */
 class TooLarge extends Error {}
@@ -65,16 +77,18 @@ export function ExportScreen({ route, navigation, tools }: Props) {
         // Ready for Export again on coming back, while the old one ends behind.
         running.current = null;
         setProgress(null);
-        if (madeNow.current && !handed.current) {
-          madeNow.current.written.remove();
-          setMade(null);
-        }
+        if (madeNow.current && !handed.current) madeNow.current.written.remove();
+        // One handed out may go meanwhile, as the reader opens another
+        // file: Share… isn't offered for it again.
+        setMade(null);
       },
       [],
     ),
   );
 
   const share = async (written: Written, leave: boolean) => {
+    // Not while the person is in another app: once they are back.
+    await appInFront();
     // Only from the screen in front.
     if (gone.current || !navigation.isFocused()) {
       if (!handed.current) written.remove();

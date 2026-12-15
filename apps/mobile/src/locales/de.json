@@ -518,7 +518,7 @@
     "exportTooLarge": "Das ist zu groß, um es auf einem Telefon zu exportieren: Die Grenze liegt bei 65.535 Dateien und Ordnern oder 1 GB. Nutze stattdessen wikistow export auf der Kommandozeile.",
     "shareFailed": "Die ZIP-Datei konnte nicht geteilt werden. Versuche es noch einmal.",
     "importHow": "Aus Obsidian wähle eine ZIP-Datei des Vault-Ordners. In Joplin wähle Datei, Alles exportieren, dann JEX, oder Markdown + Front Matter und eine ZIP-Datei des Ordners. JEX behält die Namen der Notizbücher genau bei. Verschlüsselte Notizen musst du in Joplin entschlüsseln, bevor du sie exportierst.",
-    "tooLarge": "Diese Datei ist größer als 256 MB und zu groß, um sie auf einem Telefon zu lesen. Importiere sie im Browser oder nutze wikistow import auf der Kommandozeile.",
+    "tooLarge": "Diese Datei ist größer als 100 MB und zu groß, um sie auf einem Telefon zu lesen. Importiere sie im Browser oder nutze wikistow import auf der Kommandozeile.",
     "foundObsidian": "Obsidian-Vault gefunden. Notizen: {{notes}}. Ordner: {{folders}}. Weitere Dateien: {{files}}.",
     "foundJoplin": "Joplin-Export gefunden. Notizen: {{notes}}. Notizbücher: {{notebooks}}. Anhänge: {{attachments}}.",
     "foundEncrypted": "Noch verschlüsselte Elemente, die nicht importiert werden können: {{count}}.",

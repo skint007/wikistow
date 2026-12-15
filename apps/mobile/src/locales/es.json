@@ -518,7 +518,7 @@
     "exportTooLarge": "Es demasiado grande para exportarlo en un teléfono: el límite es de 65.535 archivos y carpetas, o 1 GB. Usa wikistow export en la línea de comandos.",
     "shareFailed": "No se pudo compartir el zip. Inténtalo de nuevo.",
     "importHow": "Desde Obsidian, elige un zip de la carpeta de la bóveda. Desde Joplin, elige Archivo, Exportar todo y luego JEX, o Markdown + Front Matter y un zip de su carpeta. JEX conserva exactamente los nombres de las libretas. Las notas cifradas deben descifrarse en Joplin antes de exportarlas.",
-    "tooLarge": "Este archivo supera los 256 MB, demasiado para leerlo en un teléfono. Impórtalo en el navegador o usa wikistow import en la línea de comandos.",
+    "tooLarge": "Este archivo supera los 100 MB, demasiado para leerlo en un teléfono. Impórtalo en el navegador o usa wikistow import en la línea de comandos.",
     "foundObsidian": "Se encontró una bóveda de Obsidian. Notas: {{notes}}. Carpetas: {{folders}}. Otros archivos: {{files}}.",
     "foundJoplin": "Se encontró una exportación de Joplin. Notas: {{notes}}. Libretas: {{notebooks}}. Adjuntos: {{attachments}}.",
     "foundEncrypted": "Elementos aún cifrados, que no se pueden importar: {{count}}.",

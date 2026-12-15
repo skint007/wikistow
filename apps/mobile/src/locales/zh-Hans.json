@@ -518,7 +518,7 @@
     "exportTooLarge": "内容太大，无法在手机上导出：上限为 65,535 个文件和文件夹，或 1 GB。请改用命令行的 wikistow export。",
     "shareFailed": "无法分享 zip。请重试。",
     "importHow": "从 Obsidian 导入时，请选择保管库文件夹的 zip。从 Joplin 导入时，请选择“文件”→“全部导出”，然后选 JEX，或选 Markdown + Front Matter 并将其文件夹打包成 zip。JEX 会完整保留笔记本名称。加密的笔记必须先在 Joplin 中解密再导出。",
-    "tooLarge": "此文件超过 256 MB，太大，无法在手机上读取。请在浏览器中导入，或使用命令行的 wikistow import。",
+    "tooLarge": "此文件超过 100 MB，太大，无法在手机上读取。请在浏览器中导入，或使用命令行的 wikistow import。",
     "foundObsidian": "找到一个 Obsidian 保管库。笔记：{{notes}}。文件夹：{{folders}}。其他文件：{{files}}。",
     "foundJoplin": "找到一个 Joplin 导出。笔记：{{notes}}。笔记本：{{notebooks}}。附件：{{attachments}}。",
     "foundEncrypted": "仍处于加密状态、无法导入的项目：{{count}}。",
