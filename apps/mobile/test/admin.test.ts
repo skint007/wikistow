@@ -83,7 +83,7 @@ describe('accountActions', () => {
       '/api/admin/accounts/:id/resend-verification',
     ]);
     expect(calls[0]?.input).toMatchObject({ body: { role: 'user' } });
-    expect(actions[3]?.done).toBe('Sent a new link to fern@example.com.');
+    expect(actions[3]?.done).toBe('Sent a new link to \u2068fern@example.com\u2069.');
   });
 
   it('gives the administrator nothing to do to their own account', () => {
@@ -92,7 +92,7 @@ describe('accountActions', () => {
 
   it('names an account not set up by its address, shown safely', () => {
     const [role] = accountActions(w, account({ name: '', email: 'a‮b@example.com' }), null);
-    expect(role?.done).toBe('a[U+202E]b@example.com is now an administrator.');
+    expect(role?.done).toBe('\u2068a[U+202E]b@example.com\u2069 is now an administrator.');
   });
 });
 

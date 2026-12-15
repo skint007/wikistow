@@ -6,7 +6,7 @@
 import { createApiClient, ApiError } from '@wikistow/client/api';
 import { accountRoutes, adminRoutes, type aiRoutes } from '@wikistow/contracts';
 import type { z } from 'zod';
-import { shown } from './pages';
+import { isolated, shown } from './pages';
 import { sessionFetch, type Session } from './session';
 import { filled, type Words } from './words';
 
@@ -84,8 +84,9 @@ export function accountActions(
 ): AccountAction[] {
   if (account.id === ownId) return [];
   const params = { id: account.id };
-  // Shown safely: the name and address are the account owner's own text.
-  const name = shown(called(account));
+  // Shown safely, and kept apart from the sentence around it: the name and
+  // address are the account owner's own text, in any direction.
+  const name = isolated(shown(called(account)));
   const actions: AccountAction[] = [
     account.role === 'admin'
       ? {
@@ -126,7 +127,7 @@ export function accountActions(
       id: 'resend',
       label: w.resend,
       run: (api) => api.call(adminRoutes.resendVerification, { params }),
-      done: filled(w.resent, { email: shown(account.email) }),
+      done: filled(w.resent, { email: isolated(shown(account.email)) }),
     });
   }
   return actions;

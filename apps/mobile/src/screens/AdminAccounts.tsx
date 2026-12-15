@@ -45,7 +45,7 @@ function Accounts({ tools }: { tools: YouTools }) {
   const runner = useAdminRunner(tools);
   const { busy, run, message } = useAdminAction(tools, runner);
   const [sheet, choose] = useSheet(words);
-  const { ask, panel } = useAskInPlace(tools);
+  const { ask, panel } = useAskInPlace(tools, runner);
 
   const act = (action: AccountAction) =>
     void run(

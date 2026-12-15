@@ -7,7 +7,7 @@ import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { invitationEmail, type Invitation } from '../admin';
-import { shown } from '../pages';
+import { isolated, shown } from '../pages';
 import { colors, space } from '../theme';
 import { filled } from '../words';
 import {
@@ -46,7 +46,7 @@ function Invitations({ tools }: { tools: YouTools }) {
   const queries = useQueryClient();
   const query = useAdminQuery(tools, ['invitations'], () => api.call(adminRoutes.listInvitations));
   const runner = useAdminRunner(tools);
-  const { ask, panel } = useAskInPlace(tools);
+  const { ask, panel } = useAskInPlace(tools, runner);
   const { alive } = runner;
   const { busy, working, run, message, setMessage } = useAdminAction(tools, runner);
   const [email, setEmail] = useState('');
@@ -70,7 +70,7 @@ function Invitations({ tools }: { tools: YouTools }) {
         setEmail('');
         setRole('user');
         setTried(false);
-        return typed ? filled(w.sent, { email: shown(typed) }) : w.created;
+        return typed ? filled(w.sent, { email: isolated(shown(typed)) }) : w.created;
       },
       refresh,
       'create',
@@ -112,7 +112,7 @@ function Invitations({ tools }: { tools: YouTools }) {
     ask(invitation.id, {
       title: w.replaceTitle,
       body: invitation.email
-        ? filled(w.replaceFor, { email: shown(invitation.email) })
+        ? filled(w.replaceFor, { email: isolated(shown(invitation.email)) })
         : w.replaceAnyone,
       go: w.copyNew,
       run: () => copyNew(invitation),

@@ -249,9 +249,10 @@ type Question = { title: string; body: string; go: string; run: () => void };
  * Questions asked in place, as a panel in the screen beside what they are
  * about, rather than as a dialog: the sign-in a change may ask for next is
  * then the only one, which iOS shows only once any other has gone. `about`
- * names what is asked about; the panel shows only there.
+ * names what is asked about; the panel shows only there. Its answer waits
+ * while another change runs (`runner`), so it is never dropped.
  */
-export function useAskInPlace(tools: YouTools) {
+export function useAskInPlace(tools: YouTools, runner: AdminRunner) {
   const [asking, setAsking] = useState<(Question & { about: string }) | null>(null);
   const ask = useCallback(
     (about: string, question: Question) => setAsking({ ...question, about }),
@@ -268,7 +269,10 @@ export function useAskInPlace(tools: YouTools) {
           <Button
             testID="admin-question-go"
             label={asking.go}
+            // Waits for a change under way, rather than being skipped by it.
+            disabled={runner.busy}
             onPress={() => {
+              if (runner.busy) return;
               setAsking(null);
               asking.run();
             }}
