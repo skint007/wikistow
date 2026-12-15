@@ -49,6 +49,8 @@ import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
+import { PageBar } from './PageBar';
+import { usePageActions } from './PageActions';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import { onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
@@ -514,6 +516,9 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
 }
 
 /** What opening a page came to: the page read, or why there is nothing to read. */
+/** A page as the screen shows it, to its actions too (`PageActions`). */
+export type OpenedPage = Extract<Opened, { kind: 'page' }>;
+
 type Opened =
   | {
       kind: 'page';
@@ -1000,35 +1005,16 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [openInBrowser, server, pageSpace, pageId],
   );
   useEffect(() => {
-    navigation.setOptions({
-      // Not the name of a draft, or a page, the server took away.
-      title: gone || refusedHere ? '' : shown(shownTitle),
-      headerRight: () => (
-        <View style={{ flexDirection: 'row', gap: 20 }}>
-          {opened?.kind === 'page' && opened.editable && (
-            <Pressable
-              testID="page-edit"
-              accessibilityRole="button"
-              accessibilityLabel={words.edit.edit}
-              onPress={() => navigation.push('Edit', { spaceId: pageSpace, pageId })}
-              hitSlop={12}
-            >
-              <Ionicons name="create-outline" size={22} color={colors.primary} />
-            </Pressable>
-          )}
-          <Pressable
-            testID="page-in-browser"
-            accessibilityRole="button"
-            accessibilityLabel={words.unlock.openBrowser}
-            onPress={inBrowser}
-            hitSlop={12}
-          >
-            <Ionicons name="open-outline" size={22} color={colors.primary} />
-          </Pressable>
-        </View>
-      ),
-    });
-  }, [navigation, gone, refusedHere, shownTitle, words, inBrowser, opened, pageSpace, pageId]);
+    // Not the name of a draft, or a page, the server took away.
+    navigation.setOptions({ title: gone || refusedHere ? '' : shown(shownTitle) });
+  }, [navigation, gone, refusedHere, shownTitle]);
+  const actions = usePageActions({
+    tools,
+    navigation,
+    page: { spaceId: pageSpace, pageId },
+    opened: opened?.kind === 'page' ? opened : null,
+    inBrowser,
+  });
 
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
@@ -1108,6 +1094,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               />
             </ScrollView>
           )}
+          {page.kind === 'page' && <PageBar actions={actions} words={words} />}
         </View>
       )}
     </Loaded>

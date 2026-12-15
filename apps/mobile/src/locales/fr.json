@@ -179,5 +179,8 @@
     "nowhere": "Vous ne pouvez ajouter de pages nulle part.",
     "tooLong": "C’est trop long pour une seule page.",
     "stays": "« {{title}} » est peut-être déjà dans {{path}}, avec ce qui en a été enregistré. Supprimez-la là-bas si vous n’en voulez pas."
+  },
+  "pageActions": {
+    "menu": "Actions de la page"
   }
 }
