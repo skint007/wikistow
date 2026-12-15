@@ -233,6 +233,9 @@ export type DesktopClip = {
  * reads it, and says so if it can't. `folderId`, while `making`: the
  * folder the person chose for it, as for a clip that waited, which a page
  * that loads again makes it in, never the one it was sent to (#1137).
+ * `refused`, while `making`: the place it was to go refused the page, and
+ * the person is being asked again, so a page that loads again asks again,
+ * never making it under these IDs or there (#1166).
  */
 export type ClipMade = {
   spaceId: SpaceId;
@@ -244,6 +247,7 @@ export type ClipMade = {
   region?: ClipRegion | undefined;
   unsure?: boolean | undefined;
   folderId?: FolderId | null | undefined;
+  refused?: boolean | undefined;
 };
 
 /** A region of a space (protocol section 6.8): its owners', or one share's. */

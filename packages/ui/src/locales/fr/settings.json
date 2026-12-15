@@ -877,6 +877,7 @@
       "title": "Où mettre « {{title}} » ?",
       "description": "Le dossier dans lequel il a été extrait n’existe plus, ou vous ne pouvez plus y ajouter de pages.",
       "pageGone": "Sa page, créée avant l’ajout de la capture d’écran, est dans la corbeille ou vous ne pouvez plus la modifier. Son dossier a peut-être été partagé depuis : choisissez où la recréer.",
+      "refused": "WikiStow n’a pas pu ajouter la page au dossier choisi. Il n’existe peut-être plus, ou vous ne pouvez peut-être plus y ajouter de pages. Choisissez-en un autre.",
       "find": "Trouver un dossier",
       "folders": "Dossiers",
       "noMatch": "Aucun dossier où vous pouvez ajouter des pages ne correspond.",

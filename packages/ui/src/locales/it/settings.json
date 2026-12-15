@@ -877,6 +877,7 @@
       "title": "Dove va «{{title}}»?",
       "description": "La cartella in cui è stato ritagliato non c’è più, o non puoi più aggiungervi pagine.",
       "pageGone": "La sua pagina, creata prima che lo screenshot fosse aggiunto, è nel cestino o non puoi più modificarla. La sua cartella potrebbe essere stata condivisa nel frattempo, quindi scegli dove ricrearla.",
+      "refused": "WikiStow non è riuscito ad aggiungere la pagina alla cartella che hai scelto. Forse non c’è più, o non puoi più aggiungervi pagine. Scegline un’altra.",
       "find": "Trova una cartella",
       "folders": "Cartelle",
       "noMatch": "Nessuna cartella a cui puoi aggiungere pagine corrisponde.",

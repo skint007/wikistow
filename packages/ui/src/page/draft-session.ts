@@ -1678,31 +1678,34 @@ export class DraftSession {
         ? this.#putBack
         : null;
     // Of a join's own messages, those up to the highest `seq` this newcomer's
-    // document placed are in the session (section 5.10, **Putting typing back**).
+    // document placed are in the session (section 5.10, **Putting typing
+    // back**): null when a snapshot covers some it never placed, as it can't
+    // say which it holds, and the change overlaps, for Merge… (#1205).
     const placed = (joinId: Parameters<LiveParticipant['placedThrough']>[0]) =>
       participant.placedThrough(joinId);
     let base: PagePayload | null;
     if (kept?.putIn) {
       // Put in already, unchanged since: the session holds it, and only what came after is new.
       const { putIn } = kept;
-      base =
-        putIn.sessionId === participant.sessionId && placed(putIn.joinId) >= putIn.seq
-          ? entry.payload
-          : null;
+      const through = putIn.sessionId === participant.sessionId ? placed(putIn.joinId) : null;
+      base = through !== null && through >= putIn.seq ? entry.payload : null;
       if (!base) return 'overlap';
     } else if (memory) {
       // None when it may count another's text as the person's (#1100): Merge….
-      base = memory.inSession(placed(memory.joinId));
+      const through = placed(memory.joinId);
+      base = through === null ? null : memory.inSession(through);
       if (!base) return 'overlap';
     } else if (kept && kept.sessionId === participant.sessionId) {
       // The whole of its join's typing, or exactly what the base holds of it: else Merge….
       const through = placed(kept.joinId);
       base =
-        kept.seq !== null && through >= kept.seq
-          ? kept.typed
-          : through === kept.baseSeq && !doubt
-            ? kept.base
-            : null;
+        through === null
+          ? null
+          : kept.seq !== null && through >= kept.seq
+            ? kept.typed
+            : through === kept.baseSeq && !doubt
+              ? kept.base
+              : null;
       if (!base) return 'overlap';
     } else {
       if (kept && doubt) return 'overlap';
