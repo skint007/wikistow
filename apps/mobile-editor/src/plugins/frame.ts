@@ -105,31 +105,30 @@ function registered() {
       replaced: [...replaced.values()].map(({ region, id }) => ({ region, id })),
       commands: [...commands.values()].map(({ id, title }) => ({ id, title })),
       events: listened(),
-      gens: Object.fromEntries([
-        ...[...blocks].map(([type, view]) => [`block:${type}`, gens.get(view) ?? 0]),
-        ...[...inline].map(([type, view]) => [`inline:${type}`, gens.get(view) ?? 0]),
-        ...[...regions.values()].map((each) => [
-          `region:${each.region}:${each.id}`,
-          gens.get(each) ?? 0,
-        ]),
-        ...[...commands.values()].map((each) => [`command:${each.id}`, gens.get(each) ?? 0]),
-      ]),
+      counts: Object.fromEntries(counts),
     });
   });
 }
 
-/** Each registration's number: one registered again in another's place has another. */
-const gens = new Map<unknown, number>();
-let nextGen = 0;
+/** How many times each was registered, by its key (`Registered.counts`). */
+const counts = new Map<string, number>();
+/** Each key's registration now, which only its own disposer removes. */
+const current = new Map<string, object>();
 
-/** Keep `value` under `key` in `map` until the returned disposer runs, and say so. */
-function keep<V>(map: Map<string, V>, key: string, value: V): Disposer {
-  gens.set(value, (nextGen += 1));
+/**
+ * Keep `value` under `key` in `map`, counted as `counted` (`block:<type>`
+ * and the like), until the returned disposer runs, and say so.
+ */
+function keep<V>(map: Map<string, V>, key: string, value: V, counted: string): Disposer {
+  const token = {};
+  current.set(counted, token);
+  counts.set(counted, (counts.get(counted) ?? 0) + 1);
   map.set(key, value);
   registered();
   late?.();
   return () => {
-    if (map.get(key) !== value) return;
+    if (current.get(counted) !== token) return;
+    current.delete(counted);
     map.delete(key);
     registered();
   };
@@ -205,11 +204,16 @@ function hostFor(start: FrameStart): AppHost {
     commands: {
       register(command) {
         unloaded();
-        return keep(commands, command.id, {
-          id: command.id,
-          title: command.title,
-          run: (context) => command.run(context),
-        });
+        return keep(
+          commands,
+          command.id,
+          {
+            id: command.id,
+            title: command.title,
+            run: (context) => command.run(context),
+          },
+          `command:${command.id}`,
+        );
       },
     },
     events: {
@@ -236,7 +240,7 @@ function hostFor(start: FrameStart): AppHost {
         unloaded();
         if (!manifest.blocks.includes(type))
           throw new PluginError('invalid', `Its manifest claims no block ${type}`);
-        return keep(blocks, type, view);
+        return keep(blocks, type, view, `block:${type}`);
       },
     },
     inline: {
@@ -244,7 +248,7 @@ function hostFor(start: FrameStart): AppHost {
         unloaded();
         if (!manifest.inline?.includes(type))
           throw new PluginError('invalid', `Its manifest claims no inline code ${type}`);
-        return keep(inline, type, view);
+        return keep(inline, type, view, `inline:${type}`);
       },
     },
     ui: {
@@ -254,12 +258,17 @@ function hostFor(start: FrameStart): AppHost {
         if (!isRegion(region)) throw new PluginError('unsupported', `No region ${String(region)}`);
         const { id, view } = contribution as { id: string; view: View<never> };
         const title = 'title' in contribution ? String(contribution.title) : undefined;
-        return keep(regions, `${region}:${id}`, {
-          region,
-          id,
-          view,
-          ...(title === undefined ? {} : { title }),
-        });
+        return keep(
+          regions,
+          `${region}:${id}`,
+          {
+            region,
+            id,
+            view,
+            ...(title === undefined ? {} : { title }),
+          },
+          `region:${region}:${id}`,
+        );
       },
       replace(region, replacement) {
         unloaded();
@@ -268,7 +277,7 @@ function hostFor(start: FrameStart): AppHost {
         if (!manifest.replaces?.includes(region))
           throw new PluginError('invalid', `Its manifest replaces no ${region}`);
         const { id, view } = replacement as { id: string; view: View<never> };
-        return keep(replaced, region, { region, id, view });
+        return keep(replaced, region, { region, id, view }, `replace:${region}`);
       },
     },
   };
@@ -297,8 +306,30 @@ const LATE_MS = 10_000;
 /** A drawing waiting for its view's registration, tried again at each. */
 let late: (() => void) | null = null;
 
-/** The view `drawing` draws, as registered now. */
+/** `drawing`'s key in `counts`. */
+function countedAs(drawing: NonNullable<FrameStart['draw']>) {
+  switch (drawing.kind) {
+    case 'block':
+      return `block:${drawing.type}`;
+    case 'inline':
+      return `inline:${drawing.type}`;
+    case 'region':
+      return `region:${drawing.region}:${drawing.id}`;
+  }
+}
+
+/**
+ * The view `drawing` draws, as registered now, once it is the registration
+ * the page asks for (`Drawing.count`): one the plugin registered in its
+ * place later, as a loading view's, is waited for.
+ */
 function viewOf(drawing: NonNullable<FrameStart['draw']>): View<never> | undefined {
+  if ((counts.get(countedAs(drawing)) ?? 0) < drawing.count) return undefined;
+  return registeredView(drawing);
+}
+
+/** The view `drawing` draws, as registered now, whichever registration it is. */
+function registeredView(drawing: NonNullable<FrameStart['draw']>): View<never> | undefined {
   switch (drawing.kind) {
     case 'block':
       return blocks.get(drawing.type) as View<never> | undefined;
@@ -358,11 +389,13 @@ function draw(start: FrameStart) {
   if (!view) {
     // Not registered yet, as one a plugin registers once a call of its
     // `activate` answers: drawn once it is, or failed after a while.
+    // Its time up: what is registered then, if anything is, else failed.
     const timer = setTimeout(() => {
-      if (late === waiting) {
-        late = null;
-        post({ type: 'failed', message: 'It no longer draws this' });
-      }
+      if (late !== waiting) return;
+      late = null;
+      const now = registeredView(drawing);
+      if (now) show(now);
+      else post({ type: 'failed', message: 'It no longer draws this' });
     }, LATE_MS);
     const waiting = () => {
       const now = viewOf(drawing);

@@ -65,16 +65,22 @@ export function usePagePlugins(
   useEffect(() => {
     if (!plugins || !ready) return;
     let gone = false;
-    const give = () =>
+    // Each listing asked is numbered: only the latest asked is given, so an
+    // older one that answers last never puts back what a newer one left out.
+    let asked = 0;
+    const give = () => {
+      const mine = (asked += 1);
+      const latest = () => !gone && mine === asked;
       void plugins.set().then(
         (set) => {
-          if (!gone) post({ type: 'plugins', set });
+          if (latest()) post({ type: 'plugins', set });
         },
         // None this time: the page shows what plugins claim as their source.
         () => {
-          if (!gone) post({ type: 'plugins', set: null });
+          if (latest()) post({ type: 'plugins', set: null });
         },
       );
+    };
     give();
     const stop = plugins.subscribe(give);
     return () => {

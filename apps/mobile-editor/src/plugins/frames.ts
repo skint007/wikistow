@@ -183,7 +183,9 @@ export function openFrame(parent: HTMLElement, options: FrameOptions): Frame {
  */
 export function lookOf(element: Element): string {
   const style = getComputedStyle(element);
-  const root = getComputedStyle(document.documentElement);
+  // The element's own: in a shadow root holding the app's tokens (the
+  // reader's), they are set there, not on the document's root.
+  const root = style;
   const tokens: string[] = [];
   for (let at = 0; at < root.length; at += 1) {
     const name = root.item(at);

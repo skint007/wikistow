@@ -351,17 +351,20 @@ export function createPhoneRuntime({
             if (!mirrored.has(key)) adding.push([key, register]);
           };
           for (const type of now.blocks) {
-            const key = `block:${type}#${now.gens[`block:${type}`] ?? 0}`;
+            const count = now.counts[`block:${type}`] ?? 0;
+            const key = `block:${type}#${count}`;
             wanted.add(key);
-            mirror(key, () => host.blocks.register({ type, view: blockView(type) }));
+            mirror(key, () => host.blocks.register({ type, view: blockView(type, count) }));
           }
           for (const type of now.inline) {
-            const key = `inline:${type}#${now.gens[`inline:${type}`] ?? 0}`;
+            const count = now.counts[`inline:${type}`] ?? 0;
+            const key = `inline:${type}#${count}`;
             wanted.add(key);
-            mirror(key, () => host.inline.register({ type, view: inlineView(type) }));
+            mirror(key, () => host.inline.register({ type, view: inlineView(type, count) }));
           }
           for (const { region, id, title } of now.regions) {
-            const key = `region:${region}:${id}#${now.gens[`region:${region}:${id}`] ?? 0}`;
+            const count = now.counts[`region:${region}:${id}`] ?? 0;
+            const key = `region:${region}:${id}#${count}`;
             wanted.add(key);
             mirror(key, () =>
               host.ui.register(
@@ -369,13 +372,13 @@ export function createPhoneRuntime({
                 {
                   id,
                   ...(title === undefined ? {} : { title }),
-                  view: regionView(region, id),
+                  view: regionView(region, id, count),
                 } as never,
               ),
             );
           }
           for (const { id, title } of now.commands) {
-            const key = `command:${id}:${title}#${now.gens[`command:${id}`] ?? 0}`;
+            const key = `command:${id}:${title}#${now.counts[`command:${id}`] ?? 0}`;
             wanted.add(key);
             mirror(key, () =>
               host.commands.register({
@@ -494,12 +497,13 @@ export function createPhoneRuntime({
         };
 
         const blockView =
-          (type: string): View<BlockProps> =>
+          (type: string, count: number): View<BlockProps> =>
           (element, props) =>
             viewIn(
               element,
               {
                 kind: 'block',
+                count,
                 type,
                 props: {
                   source: props.source,
@@ -513,12 +517,13 @@ export function createPhoneRuntime({
               new Map(),
             );
         const inlineView =
-          (type: string): View<InlineProps> =>
+          (type: string, count: number): View<InlineProps> =>
           (element, props) =>
             viewIn(
               element,
               {
                 kind: 'inline',
+                count,
                 type,
                 props: {
                   text: props.text,
@@ -533,7 +538,7 @@ export function createPhoneRuntime({
               true,
             );
         const regionView =
-          (region: string, id: string): View<PageViewProps> =>
+          (region: string, id: string, count: number): View<PageViewProps> =>
           (element, props) => {
             const handles = new Map<number, PageHandle>();
             // A toolbar's view is a button or two in a row: sized to them both ways.
@@ -542,6 +547,7 @@ export function createPhoneRuntime({
               element,
               {
                 kind: 'region',
+                count,
                 region,
                 id,
                 props: { page: handleData(handles, props.page) },
