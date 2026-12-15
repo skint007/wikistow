@@ -14,6 +14,7 @@ The app for Android and iOS is being built (#1013). It isn't released. What is i
 - [Reading a page](#reading-a-page)
 - [The switch and the notes](#the-switch-and-the-notes)
 - [The page's bar](#the-pages-bar)
+- [Publishing](#publishing)
 - [Editing a page](#editing-a-page)
 - [Searching](#searching)
 - [Offline](#offline)
@@ -190,7 +191,15 @@ Below them, as on the web:
 
 ## The page's bar
 
-A page's actions are in a bar at the bottom of its screen, as Scott chose on #1013 (Navigation B): History, Comment, Share and Edit, with Publish beside Edit, where the web's toolbar has it, and **…** at the end, a sheet of the rest, as the web page's own **…** menu (`src/screens/PageBar.tsx`). The bar shows only the actions that work on the phone now, and only those the web would offer this person here: Edit for someone who can edit the page, and **Open in browser** in the menu. An action that can't go now, as offline, shows dimmed, and a press on it says why. Each action is one entry in `src/screens/PageActions.tsx`, placed by `ORDER` in `src/page-actions.ts`, which gives the bar's and the menu's order, the web's, with room for those still to come.
+A page's actions are in a bar at the bottom of its screen, as Scott chose on #1013 (Navigation B): History, Comment, Share and Edit, with Publish beside Edit, where the web's toolbar has it, and **…** at the end, a sheet of the rest, as the web page's own **…** menu (`src/screens/PageBar.tsx`). The bar shows only the actions that work on the phone now, and only those the web would offer this person here: Edit for someone who can edit the page, Publish in its draft for someone who can publish it, and in the menu **Unpublish…** and **Open in browser**. An action that can't go now, as offline, shows dimmed, and a press on it says why. Each action is one entry in `src/screens/PageActions.tsx`, placed by `ORDER` in `src/page-actions.ts`, which gives the bar's and the menu's order, the web's, with room for those still to come.
+
+## Publishing
+
+**Publish** is on the bar beside Edit in a page's draft, for someone who can publish the page, as the web's toolbar has it (#1255). Online, with nothing of the page waiting on the phone, it publishes the draft as the server has it (`publishPage`), and the page turns to the publication. Offline, or while a change of the page waits on this phone, it waits there too and goes once that change is sent, as the web's does (#331, `PageWriter.publish`): the page says **Publish waits to be sent**, with **Cancel** until it goes. One that stops, because the page is gone, someone else saved first, or the server refused it, is said on the page with why, in the web's words, until Publish is pressed again, which replaces it. A page with a public link publishes online only, as publishing updates its public page too, which the phone can't yet do: it says to publish it in the browser for now (#1257). Whatever it can't do is said in the web's words (`src/publishing.ts`).
+
+Publish and Unpublish go one at a time on a page, across its screens (`src/page-running.ts`): while one runs, the other is dimmed, so a Publish still on its way can't land after an Unpublish confirmed meanwhile. Unpublish asks before anything is awaited, so its question is about the page in front of the person; one open when the screen turns to another page, or the server takes this one away, goes unanswered, as no. What they decide on in this phone's queue is read strictly (`waitingNow`): an entry that can't be read for now stops them.
+
+**Unpublish…**, in the menu, is there for someone who can publish a published page. It needs the server, and says so offline, and once confirmed, refuses while a Publish of this phone's waits to be sent, which would publish the page again after it. It asks first, in the web's words: readers lose the page and its published history, copies can't be recalled, and editors keep every version. It then unpublishes the publication that was shown, which the server refuses if someone published or unpublished since, or if who can read the page changed (protocol section 11).
 
 ## Editing a page
 

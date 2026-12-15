@@ -655,6 +655,22 @@ describe('the page writer', () => {
     expect(entry?.sending).toBeNull();
   });
 
+  it('reads a page’s waiting entries strictly for a decision, leniently for showing', async () => {
+    const { queue, kept } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+    expect((await queue.waitingNow(page.pageId)).map((entry) => entry.kind)).toEqual(['page']);
+    const read = kept.store.queue.read.bind(kept.store.queue);
+    kept.store.queue.read = async (name) => {
+      if (name.startsWith('e')) throw new Error('Busy for now');
+      return read(name);
+    };
+    // Shown as none, but never decided on as none.
+    expect(await queue.waiting(page.pageId)).toEqual([]);
+    await expect(queue.waitingNow(page.pageId)).rejects.toBeInstanceOf(QueueReadFailed);
+    kept.store.queue.read = read;
+  });
+
   it('keeps a save from writing over a change that fails to read for now', async () => {
     const { queue, kept } = await writerOn('online');
     const { page, basedOn, payload } = pageOnServer();
