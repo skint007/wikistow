@@ -22,6 +22,7 @@ import { OfflineNote, treeOptions, type PagesParams, type PagesTools } from './P
 import { LabelledField } from './settings-parts';
 import { shareTitle } from './ShareScreen';
 import {
+  agentLabelOf,
   ChangeReview,
   describer,
   GrantConfirm,
@@ -197,7 +198,11 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
                   <SmallButton
                     testID={`group-open-${group.groupId}`}
                     label={shownName(groupName(w, group))}
-                    onPress={() => navigation.push('Group', { spaceId, groupId: group.groupId })}
+                    onPress={() => {
+                      // Said for the group made, not for whatever comes back here.
+                      setDone(null);
+                      navigation.push('Group', { spaceId, groupId: group.groupId });
+                    }}
                   />
                   <Line muted>
                     {`${filled(w.peopleCount, { count: String(members.length) })} · ${filled(
@@ -245,7 +250,7 @@ type Doing =
  * and what each person keeps before any keys change.
  */
 export function GroupScreen({ route, navigation, tools }: GroupProps) {
-  const { words, ctx, library } = tools;
+  const { words, library } = tools;
   const w = words.sharing;
   const { spaceId, groupId } = route.params;
   const { tree, owner, gate } = useOwnerGate(tools, spaceId);
@@ -284,9 +289,7 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
         entry.person.identity.id === id && group.shares.some((s) => s.shareId === entry.shareId),
     );
   const ownerIds = new Set(keys.data?.listed.map((o) => o.identity.id) ?? []);
-  const agentLabel = (agent: groupOperations.GroupAgent) =>
-    library.agentLabelName(agent.agentId, ctx.contacts.book.payloads.shared.agents) ??
-    filled(w.agentQuoted, { name: shownName(agent.name) });
+  const agentLabel = (agent: groupOperations.GroupAgent) => agentLabelOf(tools, agent);
   const act = (next: Doing) => {
     setDone(null);
     setDoing(next);
@@ -646,9 +649,7 @@ function AddAgent({
     tools,
     candidates.map((a) => a.personId),
   );
-  const label = (agent: groupOperations.GroupAgent) =>
-    library.agentLabelName(agent.agentId, shared.agents) ??
-    filled(w.agentQuoted, { name: shownName(agent.name) });
+  const label = (agent: groupOperations.GroupAgent) => agentLabelOf(tools, agent);
   const add = (agent: groupOperations.GroupAgent) =>
     run(async () => {
       const change = await library.sharing.planAddAgent(ctx, {

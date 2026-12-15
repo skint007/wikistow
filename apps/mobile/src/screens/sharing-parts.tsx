@@ -52,7 +52,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import type { Tree } from '../pages';
+import { shown, type Tree } from '../pages';
 import {
   accessLabel,
   changeLine,
@@ -270,10 +270,37 @@ export function useAction(tools: PagesTools, message?: (error: unknown) => strin
  * (`useHolding`), counted, so a part gone while busy lets go with it.
  */
 export function useHoldOpen() {
+  return useHoldScreen().hold;
+}
+
+/**
+ * `useHoldOpen`, with `whenFree`: what to do once nothing holds the screen
+ * any more, such as leaving it after the work that held it, which a hold
+ * still counted would refuse.
+ */
+export function useHoldScreen() {
   const [holds, setHolds] = useState(0);
   usePreventRemove(holds > 0, () => {});
   const hold = useCallback((on: boolean) => setHolds((n) => Math.max(0, n + (on ? 1 : -1))), []);
-  return hold;
+  const [after, setAfter] = useState<{ run: () => void } | null>(null);
+  useEffect(() => {
+    if (holds > 0 || !after) return;
+    setAfter(null);
+    after.run();
+  }, [holds, after]);
+  const whenFree = useCallback((run: () => void) => setAfter({ run }), []);
+  return { hold, whenFree };
+}
+
+/** An agent as the access lists name it: this person's own name for it, or the server's in quotes, shown safely. */
+export function agentLabelOf(tools: PagesTools, agent: { agentId: string; name: string }) {
+  const own = tools.library.agentLabelName(
+    agent.agentId,
+    tools.ctx.contacts.book.payloads.shared.agents,
+  );
+  return own !== null
+    ? shown(own)
+    : filled(tools.words.sharing.agentQuoted, { name: shown(agent.name) });
 }
 
 /** Hold the screen open while `busy` (`useHoldOpen`), letting go when done or gone. */

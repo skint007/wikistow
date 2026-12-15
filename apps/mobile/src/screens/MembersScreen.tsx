@@ -5,7 +5,7 @@ import { accessOf, peopleIn, type Access } from '@wikistow/client/sharing-model'
 import type { FolderId, ShareId, SpaceId } from '@wikistow/contracts';
 import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, Text, View } from 'react-native';
-import { isolated, shown as shownName } from '../pages';
+import { isolated } from '../pages';
 import {
   accessLabel,
   groupName,
@@ -19,8 +19,10 @@ import { Button, Problem } from './parts';
 import { OfflineNote, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
 import { shareTitle, StopSharing } from './ShareScreen';
 import {
+  agentLabelOf,
   Heading,
   Line,
+  NewMark,
   Note,
   PersonFinder,
   PersonRow,
@@ -33,7 +35,7 @@ import {
   useAction,
   useGroups,
   useHolding,
-  useHoldOpen,
+  useHoldScreen,
   useKeyReview,
   useLive,
   useOwnerStanding,
@@ -93,7 +95,12 @@ export function MembersScreen({ route, navigation, tools }: Props) {
   const agentPeople =
     shares.data?.flatMap((s) => [...s.agents, ...s.formerAgents].map((a) => a.personId)) ?? [];
   const person = usePeople(tools, [...owners, ...memberIds, ...agentPeople]);
-  const hold = useHoldOpen();
+  const { hold, whenFree } = useHoldScreen();
+  // Left the space: back to the spaces once nothing holds this screen.
+  const leave = () => {
+    setDoing(null);
+    whenFree(() => navigation.popToTop());
+  };
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
   const { panel, review } = useKeyReview(tools, spaceId, hold, toTop);
@@ -134,9 +141,7 @@ export function MembersScreen({ route, navigation, tools }: Props) {
       waiting: false,
     }));
   };
-  const agentName = (agent: { agentId: string; name: string }) =>
-    library.agentLabelName(agent.agentId, ctx.contacts.book.payloads.shared.agents) ??
-    filled(w.agentQuoted, { name: shownName(agent.name) });
+  const agentName = (agent: { agentId: string; name: string }) => agentLabelOf(tools, agent);
 
   const body = () => {
     if (doing?.kind === 'add' || doing?.kind === 'transfer') {
@@ -146,7 +151,7 @@ export function MembersScreen({ route, navigation, tools }: Props) {
           transfer={doing.kind === 'transfer'}
           ownerIds={new Set(owners)}
           onClose={finish}
-          onLeft={() => navigation.popToTop()}
+          onLeft={leave}
         />
       );
     }
@@ -157,7 +162,7 @@ export function MembersScreen({ route, navigation, tools }: Props) {
           ownerId={doing.ownerId}
           owners={owners}
           onClose={finish}
-          onLeft={() => navigation.popToTop()}
+          onLeft={leave}
         />
       );
     }
@@ -494,12 +499,16 @@ function AddOwner({
   return (
     <View style={styles.stack} testID="add-owner-confirm">
       <Heading>{transfer ? w.titleTransfer : w.titleAddOwner}</Heading>
-      <Line>
-        {filled(
-          transfer ? (person.email ? w.handEmail : w.hand) : person.email ? w.makeEmail : w.make,
-          values,
-        )}
-      </Line>
+      <View style={styles.buttons}>
+        <Line>
+          {filled(
+            transfer ? (person.email ? w.handEmail : w.hand) : person.email ? w.makeEmail : w.make,
+            values,
+          )}
+        </Line>
+        {/* Someone this app hasn't seen, as the web's dialog marks them (section 8.3). */}
+        {person.status === 'new' && <NewMark words={words} />}
+      </View>
       <Note>
         {[
           filled(w.everyKey, values),
