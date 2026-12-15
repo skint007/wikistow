@@ -2108,6 +2108,13 @@ describe('the visual surface', () => {
 
         it.each([
           ['no text left', 'Mine\n\n---\n\nYours\n', '---\n', 'y\n\n---\n'],
+          // Only the end of the paragraph it starts in left, no text of it.
+          [
+            'its first paragraph cut short',
+            'Mine\n\n---\n\nYours\n',
+            'Mi\n\n---\n',
+            'Miy\n\n---\n',
+          ],
           [
             'text left before it',
             'Before\n\nMine\n\n---\n\nYours\n',
@@ -2171,9 +2178,25 @@ describe('the visual surface', () => {
             expect(m.handle.read()).toBe('y\n\nTheirs\n');
           });
 
-          it('still selects the whole page once another changed nothing in it', async () => {
+          it('keeps what another put in after its text all went, a long paste waiting', async () => {
+            const { m } = await all('```\nMine\n```\n\nMore\n\n---\n');
+            paste(m, { 'text/plain': long });
+            await take(m, '```\n```\n\n---\n\nTheirs\n');
+            await expect.poll(() => m.handle.read()).toContain(long);
+            expect(m.handle.read()).toMatch(/---\n\nTheirs\n$/);
+          });
+
+          it('leaves a cursor at its start once another put in another copy of its text', async () => {
+            const { m, view } = await all('Mine\n');
+            await take(m, 'Mine and Mine\n');
+            expect(view.state.selection.empty).toBe(true);
+            await type('y');
+            expect(m.handle.read()).toBe('yMine and Mine\n');
+          });
+
+          it('still selects the whole page once another only took out of it', async () => {
             const { m, view } = await all('Mine\n\nMore\n');
-            await take(m, 'Mine\n\nMore\n\n');
+            await take(m, 'Mine\n');
             expect(view.state.selection).toBeInstanceOf(AllSelection);
             await type('y');
             expect(m.handle.read()).toBe('y\n');

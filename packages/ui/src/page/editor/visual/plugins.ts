@@ -99,16 +99,25 @@ function placesOf(tr: Transaction): Places | null {
 const undoable = new PluginKey<readonly HeldRange[]>('wikistow-undoable');
 
 /** Keeps `undoable`, from each change as prosemirror-history records it. */
-export const ownSteps = $prose(
-  () =>
-    new Plugin<readonly HeldRange[]>({
-      key: undoable,
-      state: {
-        init: () => [],
-        apply: (tr, ranges) => (tr.docChanged ? throughOwn(ranges, tr) : ranges),
-      },
-    }),
-);
+export const undoablePlugin = () =>
+  new Plugin<readonly HeldRange[]>({
+    key: undoable,
+    state: {
+      init: () => [],
+      apply: (tr, ranges) => (tr.docChanged ? throughOwn(ranges, tr) : ranges),
+    },
+  });
+
+/** `undoablePlugin`, in the editor. */
+export const ownSteps = $prose(undoablePlugin);
+
+/**
+ * How many ranges `undoable` keeps: past that, those nearest each other are
+ * joined, which only makes it hold more, so a session's many edits, or one
+ * change of many steps, as a list's every item made another kind, cost no
+ * more to map with each change.
+ */
+const UNDOABLE_MAX = 256;
 
 function throughOwn(ranges: readonly HeldRange[], tr: Transaction): readonly HeldRange[] {
   // As the history tells a change of the person's from one it only maps through.
@@ -123,16 +132,36 @@ function throughOwn(ranges: readonly HeldRange[], tr: Transaction): readonly Hel
       map.forEach((_from, _to, start, end) => {
         if (end > start) kept.push({ from: start, to: end });
       });
+    if (kept.length > UNDOABLE_MAX * 2) kept = fewer(joined(kept));
   }
-  kept.sort((a, b) => a.from - b.from);
-  const joined: HeldRange[] = [];
-  for (const range of kept) {
-    const last = joined.at(-1);
+  return fewer(joined(kept));
+}
+
+/** `ranges` in order, those that touch or overlap joined. */
+function joined(ranges: readonly HeldRange[]): HeldRange[] {
+  const sorted = [...ranges].sort((a, b) => a.from - b.from);
+  const out: HeldRange[] = [];
+  for (const range of sorted) {
+    const last = out.at(-1);
     if (last && range.from <= last.to)
-      joined[joined.length - 1] = { ...last, to: Math.max(last.to, range.to) };
-    else joined.push(range);
+      out[out.length - 1] = { ...last, to: Math.max(last.to, range.to) };
+    else out.push(range);
   }
-  return joined;
+  return out;
+}
+
+/** `ranges`, in order and apart, at most `UNDOABLE_MAX`: each two side by side joined while there are more. */
+function fewer(ranges: HeldRange[]): HeldRange[] {
+  let out = ranges;
+  while (out.length > UNDOABLE_MAX) {
+    const pairs: HeldRange[] = [];
+    for (let i = 0; i < out.length; i += 2) {
+      const [a, b] = [out[i], out[i + 1]];
+      if (a) pairs.push(b ? { from: a.from, to: b.to } : a);
+    }
+    out = pairs;
+  }
+  return out;
 }
 
 /**
@@ -447,6 +476,8 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
     if (!maps.slice(step).some(putsIn)) return new AllSelection(tr.doc);
     [from, to] = textSpan(tr.docs[step] ?? tr.doc);
   }
+  // What it covered, as text: the whole page's, its first text to its last.
+  const was = [from, to] as const;
   let wanted: number[] | null = null;
   // Where a copy of it counts (`copyCounts`).
   let ends: readonly [boolean, boolean] = [false, false];
@@ -486,7 +517,7 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
   // Kept whole in a textblock another put more copies of it in: which is
   // the person's can't be told for certain, as `API and ` put in after
   // `Review ` when a selected `API` became `API and API` (#1164).
-  if (!wanted && from < to && copiedIn(selection, tr.docs[step] ?? tr.doc, doc, from, to, known))
+  if (!wanted && from < to && copiedIn(was, tr.docs[step] ?? tr.doc, doc, [from, to], known))
     to = from;
   // And found once after, in the textblock it's in now, just where it is.
   if (wanted && from < to) {
@@ -508,17 +539,30 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
   const [$from, $to] = [doc.resolve(from), doc.resolve(to)];
   // A place: there, or the nearest in text, after it first, never a block such as a rule.
   if (from === to) return placeAt(doc, from);
-  // With no text left in it, as across a rule whose text all went: a place
-  // at its start, never the rule selected (#1223).
-  const first = Selection.findFrom($from, 1, true);
-  if (!first || first.from >= to) return placeAt(doc, from);
+  // With nothing inline left in it, as across a rule whose text all went,
+  // or only the end of a paragraph cut short: a place at its start, never
+  // the rule selected (#1223).
+  if (!inlineIn(doc, from, to)) return placeAt(doc, from);
   const kept =
     selection.anchor < selection.head
       ? TextSelection.between($from, $to)
       : TextSelection.between($to, $from);
-  if (!(kept instanceof TextSelection) || kept.empty || kept.from < from || kept.to > to)
-    return null;
+  const whole = kept instanceof TextSelection && !kept.empty && kept.from >= from && kept.to <= to;
+  // The whole page once another put something in: never all of it again,
+  // which would take what they put in (#1222).
+  if (!whole) return selection instanceof AllSelection ? placeAt(doc, from) : null;
   return kept;
+}
+
+/** Whether `doc` has text, or an inline node, between `from` and `to`. */
+function inlineIn(doc: Node, from: number, to: number): boolean {
+  let found = false;
+  doc.nodesBetween(from, to, (node, pos) => {
+    if (found) return false;
+    if (node.isInline) found = pos < to && pos + node.nodeSize > from;
+    return !found && !node.isInline;
+  });
+  return found;
 }
 
 /** Whether `map` puts anything in, not only takes out. */
@@ -536,28 +580,27 @@ function textSpan(doc: Node): [number, number] {
 }
 
 /**
- * Whether `selection`, in one textblock of `before`, kept whole from `from`
- * to `to` in one of `after`, has more copies there than before, each
- * counted at word ends where its own ends are (`copyCounts`): text another
- * put in held one.
+ * Whether a selection from `start` to `stop`, in one textblock of `before`,
+ * kept whole from `from` to `to` in one of `after`, has more copies there
+ * than before, each counted at word ends where its own ends are
+ * (`copyCounts`): text another put in held one.
  */
 function copiedIn(
-  selection: Selection,
+  [start, stop]: readonly [number, number],
   before: Node,
   after: Node,
-  from: number,
-  to: number,
+  [from, to]: readonly [number, number],
   known: Numbering,
 ): boolean {
-  const [was, $now] = [before.resolve(selection.from), after.resolve(from)];
+  const [was, $now] = [before.resolve(start), after.resolve(from)];
   const [old, block] = [was.parent, $now.parent];
   if (old === block || !old.isTextblock || !block.isTextblock) return false;
-  if (was.end() < selection.to || $now.end() < to) return false;
-  const [at, end] = [selection.from - was.start(), wordEnds(old)];
-  const mine = unitsIn(old, at, selection.to - was.start(), known);
+  if (was.end() < stop || $now.end() < to) return false;
+  const [at, end] = [start - was.start(), wordEnds(old)];
+  const mine = unitsIn(old, at, stop - was.start(), known);
   const kept = unitsIn(block, from - $now.start(), to - $now.start(), known);
   if (kept.length !== mine.length || kept.some((unit, i) => unit !== mine[i])) return false;
-  const ends = [end(at), end(selection.to - was.start())] as const;
+  const ends = [end(at), end(stop - was.start())] as const;
   const had = copiesIn(
     unitsIn(old, 0, old.content.size, known),
     mine,

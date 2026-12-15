@@ -1,14 +1,15 @@
 import { splitFrontmatter } from '@wikistow/client';
 import { undo } from '@milkdown/kit/prose/history';
 import { Fragment, Slice, type Node, type Schema } from '@milkdown/kit/prose/model';
-import { EditorState, TextSelection } from '@milkdown/kit/prose/state';
+import { EditorState, TextSelection, type Transaction } from '@milkdown/kit/prose/state';
 import { act, createRef, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import type { EditorSurfaceHandle, LinkAssist } from '../src/page/editor/surface.ts';
-import { Transform } from '@milkdown/kit/prose/transform';
+import { StepMap, Transform } from '@milkdown/kit/prose/transform';
 import { compared, replaceIn, replacement, unnumbered } from '../src/page/editor/visual/blocks.ts';
 import { transformer, withoutEndBreaks } from '../src/page/editor/visual/config.ts';
+import { undoablePlugin } from '../src/page/editor/visual/plugins.ts';
 import {
   checkFidelity,
   fidelityOf,
@@ -1276,6 +1277,52 @@ describe('the edits that show other text (`replacement`)', () => {
     expect(starts((at) => at > 0 && at < 6)).toEqual([0]);
     // Its edges inside something undo takes out too: where it was.
     expect(starts((at) => at < 7)).toEqual([2]);
+  });
+
+  it('keeps what undo would replace in work that grows as a change’s steps do (#1168)', async () => {
+    const t = await transformer();
+    /** `StepMap.map` calls `ownSteps` makes taking in one change of `count` steps. */
+    const work = (count: number, step: (tr: Transaction, node: Node, pos: number) => void) => {
+      const list = Array.from({ length: count }, (_, i) => `- item ${i}`).join('\n');
+      const state = EditorState.create({ doc: t.parse(`${list}\n`), plugins: [undoablePlugin()] });
+      const { tr } = state;
+      const items: [Node, number][] = [];
+      state.doc.descendants((node, pos) => {
+        if (node.type.name === 'list_item') items.push([node, pos]);
+        return node.type.name !== 'list_item';
+      });
+      for (const [node, pos] of items.toReversed()) step(tr, node, pos);
+      expect(tr.steps).toHaveLength(count);
+      const map = Object.getOwnPropertyDescriptor(StepMap.prototype, 'map');
+      const mapped = map?.value as StepMap['map'];
+      let calls = 0;
+      Object.defineProperty(StepMap.prototype, 'map', {
+        ...map,
+        value(this: StepMap, ...args: Parameters<StepMap['map']>) {
+          calls++;
+          return mapped.apply(this, args);
+        },
+      });
+      try {
+        state.apply(tr);
+      } finally {
+        if (map) Object.defineProperty(StepMap.prototype, 'map', map);
+      }
+      return calls;
+    };
+    // Each item's markup set again, as making a list another kind does.
+    const markup = (tr: Transaction, node: Node, pos: number) =>
+      void tr.setNodeMarkup(pos, undefined, { ...node.attrs });
+    // A word put in each item, every range moved by each step after it.
+    const typed = (tr: Transaction, _node: Node, pos: number) => void tr.insertText('x', pos + 2);
+    for (const [step, sizes] of [
+      [markup, [2_000, 4_000]],
+      [typed, [2_000, 4_000]],
+    ] as const) {
+      const [small, large] = [work(sizes[0], step), work(sizes[1], step)];
+      // Each step's ranges mapped through every step after it, it was the square.
+      expect(large / small).toBeLessThan(3);
+    }
   });
 
   it('finds the run to keep in one pass, however many runs there are (#1056)', async () => {
