@@ -84,7 +84,7 @@ export function PageBar({
           key={action.id}
           testID={`page-${action.id}`}
           accessibilityRole="button"
-          accessibilityLabel={action.label}
+          accessibilityLabel={action.spoken ?? action.label}
           accessibilityHint={action.waits ?? undefined}
           accessibilityState={{
             disabled: !!action.waits || !!action.disabled,
@@ -100,14 +100,18 @@ export function PageBar({
           {action.busy ? (
             <ActivityIndicator color={action.primary ? colors.onPrimary : colors.primary} />
           ) : (
-            <Ionicons
-              name={action.icon as Icon}
-              size={22}
-              color={action.primary ? colors.onPrimary : colors.primary}
-            />
+            <View>
+              <Ionicons
+                name={action.icon as Icon}
+                size={22}
+                color={action.primary ? colors.onPrimary : colors.primary}
+              />
+              {action.fresh && <View style={styles.dot} testID={`page-${action.id}-new`} />}
+            </View>
           )}
           <Text numberOfLines={1} style={[styles.label, action.primary && styles.primaryLabel]}>
             {action.label}
+            {action.count !== undefined && <Text style={styles.count}> {action.count}</Text>}
           </Text>
         </Pressable>
       ))}
@@ -202,6 +206,17 @@ const styles = StyleSheet.create({
   dimmed: { opacity: 0.55 },
   label: { fontSize: 12, fontWeight: '600', color: colors.primary },
   primaryLabel: { color: colors.onPrimary },
+  count: { color: colors.muted },
+  // The web's update dot (`bg-update-dot`).
+  dot: {
+    position: 'absolute',
+    top: -1,
+    right: -4,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#2563eb',
+  },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)' },
   sheet: {
     maxHeight: '70%',

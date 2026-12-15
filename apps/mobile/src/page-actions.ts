@@ -34,6 +34,12 @@ export type PageAction = {
   primary?: boolean;
   /** Drawn in the problem colour in the menu, as the web's Delete is. */
   destructive?: boolean;
+  /** A count beside its label, as the web's Comments shows its open threads. */
+  count?: number;
+  /** Something new since last seen: a dot on its icon. */
+  fresh?: boolean;
+  /** What a screen reader says for it, where its label alone doesn't say it all. */
+  spoken?: string;
 };
 
 /**

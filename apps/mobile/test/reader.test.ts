@@ -8,6 +8,7 @@ import {
   linkTableOf,
   mayReferOtherPages,
   otherPages,
+  ownSource,
   parsePageQuery,
   parsePropertyReference,
   parseWikilink,
@@ -28,6 +29,8 @@ import {
   attachmentOf,
   attachmentsShown,
   bodyHtml,
+  claimedBlock,
+  claimedInline,
   embedHtml,
   headingId,
   highlightCode,
@@ -90,6 +93,9 @@ const lib: ReaderLibrary = {
   nameOf: searchOperations.nameOf,
   otherPages,
   mayReferOtherPages,
+  ownSource,
+  claimedBlock,
+  claimedInline,
 };
 
 const SERVER = 'https://wiki.example.com';
@@ -175,7 +181,7 @@ const input = (
 });
 
 /** The page's body in `html`, without its title, Properties and files. */
-const article = (html: string) => html.slice(html.indexOf('<article>'), html.indexOf('</article>'));
+const article = (html: string) => html.slice(html.indexOf('<article'), html.indexOf('</article>'));
 
 const render = (markdown: string, over: Partial<DocumentInput> = {}) => {
   const page = read(markdown);
@@ -731,11 +737,56 @@ describe('finding your way around a page', () => {
     expect(html).toMatch(/<a href="wikistow-copy:0"[^>]*data-find="skip"/);
   });
 
+  it('marks what reads as its source in the page’s own text, as the web’s reader marks it', () => {
+    const { html } = render(
+      [
+        'See [[Seed list|the seeds]], [[#Dates]] and `=servings` or `=[[Plan]].time`.',
+        '',
+        'Inline $x^2$ and `plugin:dice/roll 2d6` and plain `code`.',
+        '',
+        '$$',
+        'a+b',
+        '$$',
+        '',
+        '```wikistow-query',
+        'from: Trips',
+        '```',
+        '',
+        '```plugin:dice/table',
+        'rows: 3',
+        '```',
+        '',
+        '```js',
+        'const x = 1;',
+        '```',
+      ].join('\n'),
+    );
+    const body = article(html);
+    // Each mark's source, as the WebView reads the attribute back.
+    const marked = [...body.matchAll(/data-quote-source="([^"]*)"( data-quote-block)?/g)].map(
+      ([, source, block]) =>
+        `${(source ?? '').replaceAll('&#x60;', '`')}${block ? ' (block)' : ''}`,
+    );
+    expect(marked).toEqual([
+      '[[Seed list|the seeds]]',
+      '[[#Dates]]',
+      '`=servings`',
+      '`=[[Plan]].time`',
+      '$x^2$',
+      '`plugin:dice/roll 2d6`',
+      '$$\na+b\n$$ (block)',
+      '```wikistow-query\nfrom: Trips\n``` (block)',
+      '```plugin:dice/table\nrows: 3\n``` (block)',
+    ]);
+    // Plain code reads as its text.
+    expect(body).toContain('plain <code>code</code>');
+  });
+
   it('lists the pages linking here below the page, once the index has them', () => {
     const doc = render('Body.');
     const part = doc.parts.find((each) => each.kind === 'linkedFrom');
     if (!part) throw new Error('no Linked from');
-    expect(doc.html).toContain(`<article>`);
+    expect(doc.html).toContain(`<article data-quote-root>`);
     expect(doc.html.indexOf(`id="${part.id}"`)).toBeGreaterThan(doc.html.indexOf('</article>'));
     expect(doc.partHtml(part, { kind: 'linkedFrom', pages: [] })).toBe('');
     const listed = doc.partHtml(part, {

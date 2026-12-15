@@ -54,6 +54,7 @@ import { OWNER_REGION, sameRegion, type Region } from './regions.ts';
 import type { KeyTarget } from './revision.ts';
 import { sodium } from './sodium.ts';
 import type { TrustStore } from './trust.ts';
+import { MAX_QUOTE, MAX_QUOTE_CONTEXT, scalarCount } from './passages.ts';
 
 export { SealedComment };
 
@@ -61,9 +62,6 @@ export const COMMENT_FORMAT = { major: 1, minor: 0 } as const;
 
 /** The longest comment, in characters (Unicode scalar values, section 3.3). */
 export const MAX_COMMENT_TEXT = 10_000;
-/** The longest passage a quote holds, and the context on each side of it. */
-export const MAX_QUOTE = 500;
-export const MAX_QUOTE_CONTEXT = 64;
 
 // Characters as section 3.3 counts them: scalar values, not UTF-16 units.
 const characters = (min: number, max: number) =>
@@ -71,13 +69,6 @@ const characters = (min: number, max: number) =>
     const count = scalarCount(text);
     return count >= min && count <= max;
   }, `Between ${min} and ${max} characters`);
-
-/** How many Unicode scalar values `text` holds, as section 3.3 counts characters. */
-export function scalarCount(text: string): number {
-  let count = 0;
-  for (const _ of text) count += 1;
-  return count;
-}
 
 /**
  * The passage a first comment is on (decision 5), as text: `exact` in the

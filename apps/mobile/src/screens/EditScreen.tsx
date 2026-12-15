@@ -5,9 +5,11 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import type {
   AttachmentRef,
+  CommentQuote,
   DraftWriter,
   LinkablePage,
   queueOperations,
+  QuoteText,
   RevisionId,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
@@ -46,6 +48,8 @@ import { catalogFor, filled } from '../words';
 import { Button, Problem } from './parts';
 import { failureText, oneRecovery, saveAsNew, useConfirm } from './WaitingChanges';
 import { useEditorParts } from './editor-parts';
+import { quoteIn, selectionOf, type CommentsPage } from '../comments';
+import { CommentsSheet } from './CommentsSheet';
 import {
   live,
   spaceTree,
@@ -127,6 +131,9 @@ type Prepared =
       tree: Tree | null;
       /** The draft's title, which what a link may name depends on. */
       title: string;
+      /** Whether the page is published, and this person an owner of its space, for its comments. */
+      published: boolean;
+      owner: boolean;
       /**
        * The page's change waiting on this phone, which it opens on: its
        * version, as the queue counts saves into it, the pages picked for its
@@ -205,6 +212,8 @@ async function prepare(
     table: [...table],
     tree,
     title: payload.title,
+    published: info.heads.publishedHead !== null,
+    owner: info.role === 'owner',
     waiting: waiting && {
       version: waiting.version,
       picks: Object.entries(waiting.picks),
@@ -258,7 +267,8 @@ type Message =
   | { type: 'diagram'; id: number; source: string; look: unknown }
   | { type: 'merged'; payload: unknown }
   | { type: 'mergeCancelled'; why: 'failed' | 'changed' | null }
-  | { type: 'mergeRefused'; why: 'changed' | 'tooMany' };
+  | { type: 'mergeRefused'; why: 'changed' | 'tooMany' }
+  | { type: 'comment'; id: number; quote: QuoteText };
 
 /** What the editor page said, if it is one of its messages. */
 function messageOf(data: string): Message | null {
@@ -330,6 +340,12 @@ function messageOf(data: string): Message | null {
     case 'mergeRefused': {
       const why = message['why'];
       return why === 'changed' || why === 'tooMany' ? { type: 'mergeRefused', why } : null;
+    }
+    case 'comment': {
+      const quote = selectionOf(message['quote']);
+      return typeof message['id'] === 'number' && quote !== null && quote !== 'too-long'
+        ? { type: 'comment', id: message['id'], quote }
+        : null;
     }
     default:
       return null;
@@ -1290,11 +1306,71 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     } else if (message.type === 'mergeRefused') {
       // Still open, to copy from or cancel: why it can't be saved shows above it.
       if (mergeOver.current) setMergeProblem(words.merge[message.why]);
+    } else if (message.type === 'comment') {
+      commentOn(message);
     } else {
       const resolve = reads.current.get(message.id);
       if (reads.current.delete(message.id)) resolve?.(message.markdown);
     }
   };
+
+  // Comment in the editor's toolbar (#1259), as the web's draft view has
+  // it: for an editor online, once no change of the page waits on this
+  // phone, as the draft a quote names must hold its text.
+  const online = useSyncExternalStore(tools.connection.subscribe, () => live(current.current));
+  const commentable = online && !onDevice && prepared?.kind === 'draft';
+  useEffect(() => {
+    if (openedIn === drawn) post({ type: 'commentable', on: commentable });
+  }, [commentable, openedIn, drawn, post]);
+  const [commenting, setCommenting] = useState<{
+    page: CommentsPage;
+    quote: CommentQuote | null;
+  } | null>(null);
+  /**
+   * The draft is saved first, so the version the quote names holds its
+   * text, as the web's `commentOn`; then the page's comments open with it.
+   */
+  const commentOn = ({ id, quote }: { id: number; quote: QuoteText }) =>
+    void (async () => {
+      const said = current.current.words.comments;
+      if (!live(current.current) || prepared?.kind !== 'draft') {
+        Alert.alert(said.comment, said.needsConnection);
+        return;
+      }
+      try {
+        await settle();
+      } finally {
+        resume();
+      }
+      const saved = session.current?.savedVersion() ?? null;
+      if (!saved) {
+        Alert.alert(said.comment, said.errorGeneric);
+        return;
+      }
+      const region =
+        saved.region ??
+        linking.current.tree?.pages.find((page) => page.id === pageId)?.region ??
+        null;
+      setCommenting({
+        page: {
+          spaceId: prepared.ref.spaceId,
+          pageId,
+          view: 'draft',
+          region,
+          version: { revisionId: saved.revisionId, audience: 'draft' },
+          editor: true,
+          published: prepared.published,
+        },
+        quote: quoteIn(saved.revisionId, quote),
+      });
+    })()
+      .catch(() =>
+        Alert.alert(
+          current.current.words.comments.comment,
+          current.current.words.comments.errorGeneric,
+        ),
+      )
+      .finally(() => post({ type: 'commented', id }));
 
   const inBrowser = () =>
     void current.current
@@ -1544,6 +1620,23 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       keyboardVerticalOffset={headerHeight}
     >
       {confirm}
+      {commenting && (
+        <CommentsSheet
+          tools={tools}
+          page={commenting.page}
+          live={() => live(current.current)}
+          owner={prepared?.kind === 'draft' && prepared.owner}
+          open
+          close={() => setCommenting(null)}
+          quote={commenting.quote}
+          dropQuote={() => setCommenting((now) => now && { ...now, quote: null })}
+          showing={null}
+          onNewComments={() => {
+            setCommenting(null);
+            navigation.push('Comments');
+          }}
+        />
+      )}
       <View style={[styles.status, stopped && styles.stopped]} testID="edit-status">
         <Text style={[styles.statusText, stopped && styles.stoppedText]}>{said}</Text>
         {status === 'error' && !refusal && (

@@ -115,3 +115,4 @@ export * from './contacts.ts';
 export * from './comments.ts';
 export * from './passages.ts';
 export * as commentOperations from './operations/comments.ts';
+export * as commentRules from './comment-rules.ts';

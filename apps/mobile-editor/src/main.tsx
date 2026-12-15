@@ -29,7 +29,10 @@ import {
 } from './bridge';
 import { EditorQueryTable, editorOtherPages, indexOf } from './query-table';
 import { ATTACHMENT_SCHEME } from '@/page/attachments';
-import type { AttachmentRef } from '@wikistow/client';
+import type { AttachmentRef, QuoteText } from '@wikistow/client';
+
+// Each Comment the toolbar sends, told apart by its number (`commented`).
+let nextComment = 0;
 import { followKeyboard } from './keyboard';
 import { LinkChooser } from '@/page/editor/link-chooser';
 import { FindBar, PageFind, PageFindContext } from '@/page/find/find-bar';
@@ -389,6 +392,30 @@ function Editor({
       }),
     [opening],
   );
+  // Comment on a passage, in the toolbar, while the app offers it (#1259):
+  // it saves the draft first, then opens the page's comments with the quote.
+  const [commentable, setCommentable] = useState(false);
+  const comments = useRef(new Map<number, () => void>());
+  useEffect(
+    () =>
+      listen((message) => {
+        if (message.type === 'commentable') setCommentable(message.on);
+        else if (message.type === 'commented') {
+          comments.current.get(message.id)?.();
+          comments.current.delete(message.id);
+        }
+      }),
+    [],
+  );
+  const onComment = useCallback(
+    (quote: QuoteText) =>
+      new Promise<void>((resolve) => {
+        const id = (nextComment += 1);
+        comments.current.set(id, resolve);
+        send({ type: 'comment', id, quote });
+      }),
+    [],
+  );
   // Find on page, with replace, over the editor, as the web's page has it:
   // the editor shown is what it searches (`useFindTarget`), and the app's
   // Find button opens it.
@@ -486,6 +513,7 @@ function Editor({
           propertyKeys={propertyKeys}
           otherPages={others}
           queryTable={queryTable}
+          onComment={commentable ? onComment : null}
         />
         <div className="px-3 pb-4">
           <AttachmentsPanel

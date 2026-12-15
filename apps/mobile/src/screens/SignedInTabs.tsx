@@ -147,15 +147,32 @@ function useFollowing(
       again(['spaces']);
       again(['shared']);
     };
+    // The stream refused for want of a session, as when another device
+    // signed this one out: the account check says whether it is so.
+    const checked: typeof fetch = async (url, init) => {
+      const answer = await fetch(url, init);
+      if (answer.status === 401) recheck();
+      return answer;
+    };
+    // Which pages' comments changed, from a stream of its own beside the
+    // tree's, as the web hears them (`useCommentChanges`): those pages'
+    // threads load again, and New comments.
+    void library.comments.watchCommentChanges({
+      baseUrl: server,
+      fetch: checked,
+      signal: stop.signal,
+      onChange: (pageIds) => {
+        again(['new-comments']);
+        for (const pageId of pageIds) again(['comments', pageId]);
+      },
+      onMissed: () => {
+        again(['new-comments']);
+        again(['comments']);
+      },
+    });
     void library.watchTreeChanges({
       baseUrl: server,
-      // The stream refused for want of a session, as when another device
-      // signed this one out: the account check says whether it is so.
-      fetch: async (url, init) => {
-        const answer = await fetch(url, init);
-        if (answer.status === 401) recheck();
-        return answer;
-      },
+      fetch: checked,
       signal: stop.signal,
       onChange: (spaceIds) => {
         for (const spaceId of spaceIds) {

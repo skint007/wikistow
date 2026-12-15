@@ -240,10 +240,15 @@ export function usePartsIn(
    */
   page: string | null,
   drawn: number,
-  /** The page's script is there, for what goes to it once loaded; what Find on page found. */
+  /**
+   * The page's script is there, for what goes to it once loaded; what Find
+   * on page found; and anything else it says, as of comments' passages
+   * (`selection`, `passages`, `passage`).
+   */
   heard: {
     ready?: () => void;
     found?: (found: { count: number; current: number | null }) => void;
+    said?: (message: { type: string } & Record<string, unknown>) => void;
   } = {},
 ): { onMessage: (event: WebViewMessageEvent) => void } {
   const told = useRef(heard);
@@ -283,7 +288,11 @@ export function usePartsIn(
         told.current.found?.({ count: said.count, current });
         return;
       }
-      if (said?.type !== 'ready') return;
+      if (said?.type !== 'ready') {
+        if (typeof said?.type === 'string')
+          told.current.said?.(said as { type: string } & Record<string, unknown>);
+        return;
+      }
       sent.current = {};
       send();
       told.current.ready?.();
