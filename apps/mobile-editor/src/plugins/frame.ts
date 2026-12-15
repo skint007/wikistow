@@ -105,24 +105,20 @@ function registered() {
       replaced: [...replaced.values()].map(({ region, id }) => ({ region, id })),
       commands: [...commands.values()].map(({ id, title }) => ({ id, title })),
       events: listened(),
-      counts: Object.fromEntries(counts),
     });
   });
 }
 
-/** How many times each was registered, by its key (`Registered.counts`). */
-const counts = new Map<string, number>();
 /** Each key's registration now, which only its own disposer removes. */
 const current = new Map<string, object>();
 
 /**
- * Keep `value` under `key` in `map`, counted as `counted` (`block:<type>`
- * and the like), until the returned disposer runs, and say so.
+ * Keep `value` under `key` in `map`, as the registration `counted`
+ * (`block:<type>` and the like), until its own disposer runs, and say so.
  */
 function keep<V>(map: Map<string, V>, key: string, value: V, counted: string): Disposer {
   const token = {};
   current.set(counted, token);
-  counts.set(counted, (counts.get(counted) ?? 0) + 1);
   map.set(key, value);
   registered();
   late?.();
@@ -303,33 +299,11 @@ function followSize(root: HTMLElement) {
 
 /** How long a view frame waits for its view to be registered. */
 const LATE_MS = 10_000;
-/** A drawing waiting for its view's registration, tried again at each. */
+/** The drawn view, drawn again at each registration: as registered now. */
 let late: (() => void) | null = null;
 
-/** `drawing`'s key in `counts`. */
-function countedAs(drawing: NonNullable<FrameStart['draw']>) {
-  switch (drawing.kind) {
-    case 'block':
-      return `block:${drawing.type}`;
-    case 'inline':
-      return `inline:${drawing.type}`;
-    case 'region':
-      return `region:${drawing.region}:${drawing.id}`;
-  }
-}
-
-/**
- * The view `drawing` draws, as registered now, once it is the registration
- * the page asks for (`Drawing.count`): one the plugin registered in its
- * place later, as a loading view's, is waited for.
- */
+/** The view `drawing` draws, as the plugin registered it here, if it has. */
 function viewOf(drawing: NonNullable<FrameStart['draw']>): View<never> | undefined {
-  if ((counts.get(countedAs(drawing)) ?? 0) < drawing.count) return undefined;
-  return registeredView(drawing);
-}
-
-/** The view `drawing` draws, as registered now, whichever registration it is. */
-function registeredView(drawing: NonNullable<FrameStart['draw']>): View<never> | undefined {
   switch (drawing.kind) {
     case 'block':
       return blocks.get(drawing.type) as View<never> | undefined;
@@ -340,7 +314,22 @@ function registeredView(drawing: NonNullable<FrameStart['draw']>): View<never> |
   }
 }
 
-/** Draw the view `start.draw` names into the frame, with props whose setters ask the page. */
+/** Whether the view is being drawn: setters called then do nothing, as on the web (`drawBlock`). */
+let drawingNow = false;
+/** The drawn view's setter, which goes to the page unless called as it is drawn. */
+const unlessDrawing =
+  <A extends unknown[]>(set: (...args: A) => void) =>
+  (...args: A) => {
+    if (!drawingNow) set(...args);
+  };
+
+/**
+ * Draw the view `start.draw` names into the frame, with props whose setters
+ * ask the page, and keep it as the plugin registers it here: drawn afresh,
+ * its cleanup run first, when the plugin registers it again in its place,
+ * as a loading view's replacement or a clock's next tick; drawn once it is
+ * registered, if it isn't yet, or failed after a while.
+ */
 function draw(start: FrameStart) {
   const drawing = start.draw;
   if (!drawing) return;
@@ -349,75 +338,76 @@ function draw(start: FrameStart) {
   if (drawing.kind === 'inline' || (drawing.kind === 'region' && drawing.inline))
     root.className = 'inline';
   document.body.append(root);
-  let view: View<never> | undefined;
   let props: unknown;
   switch (drawing.kind) {
     case 'block': {
-      view = viewOf(drawing);
       const { source, page, properties, setSource, setProperty } = drawing.props;
       props = {
         source,
         page,
         properties,
         setSource: setSource
-          ? (text: string) => void ask('view.setSource', [String(text)]).catch(() => {})
+          ? unlessDrawing(
+              (text: string) => void ask('view.setSource', [String(text)]).catch(() => {}),
+            )
           : null,
-        setProperty: setProperty ? setter : null,
+        setProperty: setProperty ? unlessDrawing(setter) : null,
       } satisfies BlockProps;
       break;
     }
     case 'inline': {
-      view = viewOf(drawing);
       const { text, page, properties, setText, setProperty } = drawing.props;
       props = {
         text,
         page,
         properties,
         setText: setText
-          ? (next: string) => void ask('view.setSource', [String(next)]).catch(() => {})
+          ? unlessDrawing(
+              (next: string) => void ask('view.setSource', [String(next)]).catch(() => {}),
+            )
           : null,
-        setProperty: setProperty ? setter : null,
+        setProperty: setProperty ? unlessDrawing(setter) : null,
       } satisfies InlineProps;
       break;
     }
-    case 'region': {
-      view = viewOf(drawing);
+    case 'region':
       props = { page: handleOf(drawing.props.page) } satisfies PageViewProps;
       break;
-    }
   }
-  if (!view) {
-    // Not registered yet, as one a plugin registers once a call of its
-    // `activate` answers: drawn once it is, or failed after a while.
-    // Its time up: what is registered then, if anything is, else failed.
-    const timer = setTimeout(() => {
-      if (late !== waiting) return;
-      late = null;
-      const now = registeredView(drawing);
-      if (now) show(now);
-      else post({ type: 'failed', message: 'It no longer draws this' });
-    }, LATE_MS);
-    const waiting = () => {
-      const now = viewOf(drawing);
-      if (!now) return;
-      late = null;
-      clearTimeout(timer);
-      show(now);
-    };
-    late = waiting;
-    return;
-  }
-  show(view);
-
-  function show(view: View<never>) {
+  let shown: View<never> | undefined;
+  let cleanup: (() => void) | void;
+  let sized = false;
+  const show = () => {
+    const view = viewOf(drawing);
+    if (!view || view === shown) return;
     try {
-      view(root, props as never);
+      cleanup?.();
+    } catch {
+      // Its own cleanup; the view is drawn afresh regardless.
+    }
+    root.replaceChildren();
+    shown = view;
+    drawingNow = true;
+    try {
+      cleanup = view(root, props as never);
     } catch (error) {
       post({ type: 'failed', message: failed(error) });
       return;
+    } finally {
+      drawingNow = false;
     }
-    followSize(root);
-  }
+    if (!sized) {
+      sized = true;
+      followSize(root);
+    }
+  };
+  late = show;
+  show();
+  // Not registered yet, as one a plugin registers once a call of its
+  // `activate` answers: failed if it still isn't after a while.
+  setTimeout(() => {
+    if (!shown) post({ type: 'failed', message: 'It no longer draws this' });
+  }, LATE_MS);
 }
 
 /**

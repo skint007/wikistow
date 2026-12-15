@@ -182,9 +182,10 @@ export function openFrame(parent: HTMLElement, options: FrameOptions): Frame {
  * web's do (`var(--…)`), read from `element` where the view goes.
  */
 export function lookOf(element: Element): string {
-  const style = getComputedStyle(element);
   // The element's own: in a shadow root holding the app's tokens (the
-  // reader's), they are set there, not on the document's root.
+  // reader's), they are set there, not on the document's root. One not
+  // placed yet has none: the document's, then.
+  const style = getComputedStyle(element.isConnected ? element : document.documentElement);
   const root = style;
   const tokens: string[] = [];
   for (let at = 0; at < root.length; at += 1) {

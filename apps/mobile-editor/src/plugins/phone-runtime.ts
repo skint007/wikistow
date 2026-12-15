@@ -242,7 +242,6 @@ export function createPhoneRuntime({
       title: manifest.name,
       pluginId: manifest.id,
       inline: options.inline ?? false,
-      look: lookOf(parent),
       start: () => ({
         role: draw ? 'view' : 'home',
         manifest: {
@@ -253,7 +252,8 @@ export function createPhoneRuntime({
           replaces: manifest.replaces,
         },
         code,
-        styles: plugin.styles,
+        // The page's look where the view goes, read as it starts, once its element is placed.
+        styles: [lookOf(parent), ...plugin.styles],
         language: language(),
         location: location.get(),
         draw,
@@ -351,20 +351,17 @@ export function createPhoneRuntime({
             if (!mirrored.has(key)) adding.push([key, register]);
           };
           for (const type of now.blocks) {
-            const count = now.counts[`block:${type}`] ?? 0;
-            const key = `block:${type}#${count}`;
+            const key = `block:${type}`;
             wanted.add(key);
-            mirror(key, () => host.blocks.register({ type, view: blockView(type, count) }));
+            mirror(key, () => host.blocks.register({ type, view: blockView(type) }));
           }
           for (const type of now.inline) {
-            const count = now.counts[`inline:${type}`] ?? 0;
-            const key = `inline:${type}#${count}`;
+            const key = `inline:${type}`;
             wanted.add(key);
-            mirror(key, () => host.inline.register({ type, view: inlineView(type, count) }));
+            mirror(key, () => host.inline.register({ type, view: inlineView(type) }));
           }
           for (const { region, id, title } of now.regions) {
-            const count = now.counts[`region:${region}:${id}`] ?? 0;
-            const key = `region:${region}:${id}#${count}`;
+            const key = `region:${region}:${id}`;
             wanted.add(key);
             mirror(key, () =>
               host.ui.register(
@@ -372,13 +369,13 @@ export function createPhoneRuntime({
                 {
                   id,
                   ...(title === undefined ? {} : { title }),
-                  view: regionView(region, id, count),
+                  view: regionView(region, id),
                 } as never,
               ),
             );
           }
           for (const { id, title } of now.commands) {
-            const key = `command:${id}:${title}#${now.counts[`command:${id}`] ?? 0}`;
+            const key = `command:${id}:${title}`;
             wanted.add(key);
             mirror(key, () =>
               host.commands.register({
@@ -497,13 +494,12 @@ export function createPhoneRuntime({
         };
 
         const blockView =
-          (type: string, count: number): View<BlockProps> =>
+          (type: string): View<BlockProps> =>
           (element, props) =>
             viewIn(
               element,
               {
                 kind: 'block',
-                count,
                 type,
                 props: {
                   source: props.source,
@@ -517,13 +513,12 @@ export function createPhoneRuntime({
               new Map(),
             );
         const inlineView =
-          (type: string, count: number): View<InlineProps> =>
+          (type: string): View<InlineProps> =>
           (element, props) =>
             viewIn(
               element,
               {
                 kind: 'inline',
-                count,
                 type,
                 props: {
                   text: props.text,
@@ -538,7 +533,7 @@ export function createPhoneRuntime({
               true,
             );
         const regionView =
-          (region: string, id: string, count: number): View<PageViewProps> =>
+          (region: string, id: string): View<PageViewProps> =>
           (element, props) => {
             const handles = new Map<number, PageHandle>();
             // A toolbar's view is a button or two in a row: sized to them both ways.
@@ -547,7 +542,6 @@ export function createPhoneRuntime({
               element,
               {
                 kind: 'region',
-                count,
                 region,
                 id,
                 props: { page: handleData(handles, props.page) },

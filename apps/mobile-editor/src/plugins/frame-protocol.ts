@@ -16,13 +16,8 @@ export type HandleData = {
 
 type Properties = Readonly<Record<string, PropertyValue>> | null;
 
-/**
- * What a view frame draws, with the props it is drawn for, as data: each
- * setter is whether there is one. `count` is how many times the plugin's
- * home had registered it (`Registered.counts`): the frame draws its own
- * registration of that count, as the plugin's code makes the same ones in each.
- */
-export type Drawing = { count: number } & (
+/** What a view frame draws, with the props it is drawn for, as data: each setter is whether there is one. */
+export type Drawing =
   | {
       kind: 'block';
       type: string;
@@ -52,8 +47,7 @@ export type Drawing = { count: number } & (
       props: { page: HandleData };
       /** Sized to what it draws both ways, as a toolbar's button in a row. */
       inline: boolean;
-    }
-);
+    };
 
 /** What a frame starts with. */
 export type FrameStart = {
@@ -86,12 +80,6 @@ export type Registered = {
   commands: { id: string; title: string }[];
   /** The events its handlers listen for. */
   events: string[];
-  /**
-   * How many times each was registered, by `block:<type>`, `inline:<type>`,
-   * `region:<region>:<id>` and `command:<id>`: one registered again in its
-   * place is drawn afresh, from that registration (`Drawing.count`).
-   */
-  counts: Record<string, number>;
 };
 
 export type ToPage =
