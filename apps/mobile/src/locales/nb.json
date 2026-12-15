@@ -200,6 +200,7 @@
     "queryNoFolders": "Denne tabellen kan ikke vises: Mappene i området kunne ikke lastes inn.",
     "queryNone": "Ingen sider passer.",
     "queryTotal": "Sider i listen: {{count}}",
-    "queryFirst": "Viser {{shown}} av {{count}} sider."
+    "queryFirst": "Viser {{shown}} av {{count}} sider.",
+    "referenceHint": "{{key}} · egenskap"
   }
 }

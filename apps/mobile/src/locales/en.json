@@ -200,6 +200,7 @@
     "queryNoFolders": "This table can’t be shown: the space’s folders couldn’t be loaded.",
     "queryNone": "No pages match.",
     "queryTotal": "Pages listed: {{count}}",
-    "queryFirst": "Showing {{shown}} of {{count}} pages."
+    "queryFirst": "Showing {{shown}} of {{count}} pages.",
+    "referenceHint": "{{key}} · property"
   }
 }

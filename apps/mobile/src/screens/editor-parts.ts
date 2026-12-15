@@ -85,8 +85,8 @@ export function useEditorParts(
     if (!ready || !once || !spaceId) return;
     if (indexing?.state !== 'ready') {
       // The editor shows its tables as still being built until it has the
-      // pages, and says so when the index couldn't be built.
-      if (indexing?.state === 'failed') post({ type: 'index', index: null, failed: true });
+      // pages, a build after a failure too, and says so when it failed.
+      post({ type: 'index', index: null, ...(indexing?.state === 'failed' && { failed: true }) });
       return;
     }
     const allowed = tools.index.allowed(indexing);

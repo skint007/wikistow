@@ -536,6 +536,8 @@ type Opened =
       spaceId: SpaceId;
       title: string;
       read: ReadPage;
+      /** What `read` was read from: the text, and the files as the reader takes them. */
+      source: { markdown: string; files: string };
       images: Map<string, string>;
       attachments: Listed[];
       /** Which version it is: the draft, or the publication. */
@@ -775,31 +777,28 @@ function withPicks(
 const LINKS = 'wikistow.links';
 
 /**
- * The pages read in this session, by ID, as last read: the same text read
- * again keeps its read, and with it its mark (`ReadPage.mark`), so the
- * document drawn from it is the same and the page isn't drawn again, its
- * place lost, when it loads again unchanged, as after another page's save.
+ * `markdown` read for the reader, or the read `before` took, the page as
+ * the screen shows it now, where that was read from the same text and
+ * files: its mark (`ReadPage.mark`) stays with it, so the document drawn
+ * from it is the same, and the page isn't drawn again, its place lost,
+ * when it loads again unchanged, as after another page's save. Kept no
+ * longer than the screen's own copy of the page.
  */
-const lastReads = new WeakMap<
-  ClientContext,
-  Map<string, { markdown: string; files: string; read: ReadPage }>
->();
-
 function readAgain(
-  ctx: ClientContext,
-  pageId: string,
+  before: Opened | undefined,
   markdown: string,
   attachments: Listed[],
   library: PagesLibrary,
-): ReadPage {
-  let reads = lastReads.get(ctx);
-  if (!reads) lastReads.set(ctx, (reads = new Map()));
+): { read: ReadPage; source: { markdown: string; files: string } } {
   const files = JSON.stringify(attachments);
-  const last = reads.get(pageId);
-  if (last?.markdown === markdown && last.files === files) return last.read;
-  const read = readPage(markdown, attachments, library.reader);
-  reads.set(pageId, { markdown, files, read });
-  return read;
+  if (
+    before?.kind === 'page' &&
+    before.source.markdown === markdown &&
+    before.source.files === files
+  ) {
+    return { read: before.read, source: before.source };
+  }
+  return { read: readPage(markdown, attachments, library.reader), source: { markdown, files } };
 }
 
 async function openPage(
@@ -807,6 +806,8 @@ async function openPage(
   spaceId: SpaceId,
   pageId: PageId,
   signal?: AbortSignal,
+  /** The page as the screen shows it now, whose read the same text keeps (`readAgain`). */
+  before?: Opened,
 ): Promise<Opened> {
   const { ctx, library } = tools;
   const online = live(tools);
@@ -865,7 +866,7 @@ async function openPage(
     name,
     mediaType,
   }));
-  const read = readAgain(ctx, pageId, payload.markdown, attachments, library);
+  const { read, source } = readAgain(before, payload.markdown, attachments, library);
   // A waiting change's own files wait in the queue with it, read from there.
   // Which it holds is told by their names, nothing read (`held`).
   const queued = new Set<string>();
@@ -897,6 +898,7 @@ async function openPage(
     spaceId: info.spaceId,
     title: payload.title,
     read,
+    source,
     images,
     attachments,
     audience,
@@ -931,7 +933,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // Under its space, so the space's changes load it again (`useFollowing`).
   const query = useQuery({
     queryKey: ['page', spaceId, pageId],
-    queryFn: ({ signal }) => openPage(tools, spaceId, pageId, signal),
+    queryFn: ({ signal, client }) =>
+      openPage(
+        tools,
+        spaceId,
+        pageId,
+        signal,
+        client.getQueryData<Opened>(['page', spaceId, pageId]),
+      ),
   });
   // A draft the server took away isn't drawn while the publication opens.
   useSyncExternalStore(onWithdrawn, withdrawnCount);

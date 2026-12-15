@@ -200,6 +200,7 @@
     "queryNoFolders": "이 표를 표시할 수 없습니다: 스페이스의 폴더를 불러올 수 없습니다.",
     "queryNone": "일치하는 페이지가 없습니다.",
     "queryTotal": "나열된 페이지: {{count}}",
-    "queryFirst": "페이지 {{count}}개 중 {{shown}}개 표시."
+    "queryFirst": "페이지 {{count}}개 중 {{shown}}개 표시.",
+    "referenceHint": "{{key}} · 속성"
   }
 }

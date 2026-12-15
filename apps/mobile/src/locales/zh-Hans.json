@@ -200,6 +200,7 @@
     "queryNoFolders": "无法显示此表格：无法加载空间中的文件夹。",
     "queryNone": "没有匹配的页面。",
     "queryTotal": "列出的页面：{{count}}",
-    "queryFirst": "显示 {{shown}} 个，共 {{count}} 个页面。"
+    "queryFirst": "显示 {{shown}} 个，共 {{count}} 个页面。",
+    "referenceHint": "{{key}} · 属性"
   }
 }

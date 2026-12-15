@@ -200,6 +200,7 @@
     "queryNoFolders": "Ce tableau ne peut pas être affiché : les dossiers de l’espace n’ont pas pu être chargés.",
     "queryNone": "Aucune page ne correspond.",
     "queryTotal": "Pages listées : {{count}}",
-    "queryFirst": "{{shown}} pages affichées sur {{count}}."
+    "queryFirst": "{{shown}} pages affichées sur {{count}}.",
+    "referenceHint": "{{key}} · propriété"
   }
 }

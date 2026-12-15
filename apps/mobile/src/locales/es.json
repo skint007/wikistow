@@ -200,6 +200,7 @@
     "queryNoFolders": "Esta tabla no se puede mostrar: no se pudieron cargar las carpetas del espacio.",
     "queryNone": "Ninguna página coincide.",
     "queryTotal": "Páginas en la lista: {{count}}",
-    "queryFirst": "Se muestran {{shown}} de {{count}} páginas."
+    "queryFirst": "Se muestran {{shown}} de {{count}} páginas.",
+    "referenceHint": "{{key}} · propiedad"
   }
 }

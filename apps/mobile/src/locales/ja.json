@@ -200,6 +200,7 @@
     "queryNoFolders": "この表は表示できません: スペースのフォルダを読み込めませんでした。",
     "queryNone": "一致するページはありません。",
     "queryTotal": "一覧のページ：{{count}}",
-    "queryFirst": "{{count}} ページ中 {{shown}} ページを表示。"
+    "queryFirst": "{{count}} ページ中 {{shown}} ページを表示。",
+    "referenceHint": "{{key}} · プロパティ"
   }
 }

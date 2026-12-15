@@ -107,6 +107,7 @@ const read = (markdown: string) => readPage(markdown, [PHOTO, NOTES, MAP], lib);
 
 const PART_WORDS: PartWords = {
   empty: 'Empty',
+  referenceHint: '{{key}} · property',
   diagramAlt: 'Diagram',
   diagramDrawing: 'Drawing diagram…',
   diagramFailed: 'This diagram couldn’t be drawn.',
@@ -386,11 +387,15 @@ describe('the parts the page fills in', () => {
     const { html, parts } = render(
       `${props}Serves \`=servings\`, with \`=goes_with\`; \`=notes\` and \`=missing\`, and \`=SUM(A1)\`.`,
     );
-    expect(html).toContain('<span class="reference">4</span>');
     expect(html).toContain(
-      '<span class="reference"><a href="wikistow-page:space-1/page-seeds" class="chip">Seed list</a></span>',
+      '<span class="reference" aria-description="servings · property">4</span>',
     );
-    expect(html).toContain('<span class="reference"><span class="empty">–</span></span>');
+    expect(html).toContain(
+      '<span class="reference" aria-description="goes_with · property"><a href="wikistow-page:space-1/page-seeds" class="chip">Seed list</a></span>',
+    );
+    expect(html).toContain(
+      '<span class="reference" aria-description="notes · property"><span class="empty">–</span></span>',
+    );
     expect(html).toContain('<code class="reference-none">=missing</code>');
     // Not a reference: code.
     expect(html).toContain('<code>=SUM(A1)</code>');
@@ -399,7 +404,9 @@ describe('the parts the page fills in', () => {
 
   it('shows a page link value in a link’s text as its text, as a link holds no other', () => {
     const { html } = render(`${props}[With \`=goes_with\`](https://example.com/)`);
-    expect(html).toContain('<span class="reference">Seed list</span>');
+    expect(html).toContain(
+      '<span class="reference" aria-description="goes_with · property">Seed list</span>',
+    );
     expect(html).not.toContain('class="chip"');
   });
 
@@ -429,7 +436,7 @@ describe('the parts the page fills in', () => {
       properties: [{ key: 'cook_time', type: 'number' as const, value: 20 }],
     };
     expect(doc.partHtml(part, { kind: 'reference', other: page })).toBe(
-      '<span class="reference">20</span>',
+      '<span class="reference" aria-description="cook_time · Seed list">20</span>',
     );
     expect(doc.partHtml(part, { kind: 'reference', other: { kind: 'none' } })).toBe(
       '<code class="reference-none">=[[Seed list]].cook_time</code>',

@@ -200,6 +200,7 @@
     "queryNoFolders": "Diese Tabelle kann nicht angezeigt werden: Die Ordner des Bereichs konnten nicht geladen werden.",
     "queryNone": "Keine Seiten passen.",
     "queryTotal": "Aufgeführte Seiten: {{count}}",
-    "queryFirst": "{{shown}} von {{count}} Seiten werden gezeigt."
+    "queryFirst": "{{shown}} von {{count}} Seiten werden gezeigt.",
+    "referenceHint": "{{key}} · Eigenschaft"
   }
 }

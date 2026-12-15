@@ -200,6 +200,7 @@
     "queryNoFolders": "Questa tabella non può essere mostrata: non è stato possibile caricare le cartelle dello spazio.",
     "queryNone": "Nessuna pagina corrisponde.",
     "queryTotal": "Pagine elencate: {{count}}",
-    "queryFirst": "Mostrate {{shown}} pagine su {{count}}."
+    "queryFirst": "Mostrate {{shown}} pagine su {{count}}.",
+    "referenceHint": "{{key}} · proprietà"
   }
 }

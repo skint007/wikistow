@@ -317,6 +317,8 @@ export type DocumentInput = {
 export type PartWords = {
   /** A property with no value. */
   empty: string;
+  /** What a reference to this page's value says it is: `{{key}}`, a property. */
+  referenceHint: string;
   diagramAlt: string;
   diagramDrawing: string;
   /** Why a diagram didn't draw: `{{reason}}`. */
@@ -456,13 +458,20 @@ export function pageDocument(
     property: Readonly<PropertyData> | undefined,
     scope: ValueScope,
     inLink: boolean,
+    /** The other page it is of, by its title; none for this page's own. */
+    of?: string,
   ): ElementContent => {
     if (!property) return element('code', { className: ['reference-none'] }, [text(source)]);
     const said = lib.propertyText(property);
     const chip = property.type === 'wikilink' && !inLink;
+    // Which property it is, and of which page, as the web's hint says (`referenceHint`).
+    const hint =
+      of === undefined
+        ? filledIn(words.parts.referenceHint, { key: property.key })
+        : `${property.key} · ${of}`;
     return element(
       'span',
-      { className: ['reference'] },
+      { className: ['reference'], 'aria-description': hint },
       chip
         ? (valueHtml(property, scope, lib) as ElementContent[])
         : said === ''
@@ -645,7 +654,8 @@ export function pageDocument(
       } else {
         const property =
           other.kind === 'page' ? lib.findProperty(other.properties, part.name) : undefined;
-        shown = [referenceShown(part.source, property, otherScope, part.inLink)];
+        const of = other.kind === 'page' ? other.title : undefined;
+        shown = [referenceShown(part.source, property, otherScope, part.inLink, of)];
       }
     } else if (part.kind === 'diagram' && state.kind === 'diagram') {
       shown = [diagramShown(part, state.state)];
