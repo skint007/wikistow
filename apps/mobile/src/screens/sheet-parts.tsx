@@ -14,8 +14,6 @@ export type SheetProps = {
   page: { spaceId: SpaceId; pageId: PageId };
   /** The page as it opened, its version shown or not; null while it opens again. */
   opened: PageState | null;
-  /** The older published version shown from History, or null for the latest (or the draft). */
-  showing: string | null;
   /** Online, and the session confirmed: what reads and writes the server go by. */
   live: () => boolean;
   /** When something was, as the phone writes a day and time. */

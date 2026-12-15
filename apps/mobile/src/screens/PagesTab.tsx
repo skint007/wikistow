@@ -17,7 +17,7 @@ import {
   type Viewer,
 } from '@wikistow/client/page-view';
 import { ApiError, noAnswer } from '@wikistow/client/api';
-import type { FolderId, PageId, RevisionId, SpaceId } from '@wikistow/contracts';
+import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
 import {
   createContext,
   use,
@@ -161,11 +161,6 @@ export type PagesParams = {
     emoji: string | null;
     /** The draft or the publication, as the web's `?view=`; as the web opens it when not given (`pageView`). */
     view?: PageViewName;
-    /**
-     * An older published version from History, as the web's `?rev=`;
-     * the latest when not given. The draft view shows the draft whatever it says.
-     */
-    rev?: RevisionId | undefined;
     /** Opened at an address a move took it from, which the page says (`useArrivedMoved`). */
     moved?: boolean;
   };
@@ -808,8 +803,6 @@ export type PageState = {
   heads: PageHeads;
   /** For an unpublished copy (`isUnpublishedCopy`), the newest version in its history. */
   lastPublished: string | null;
-  /** The older published version shown, as History listed it just now; null for the latest. */
-  olderShown: RevisionId | null;
 };
 
 type Opened =
@@ -1089,8 +1082,6 @@ async function openPage(
   pageId: PageId,
   /** The view asked for, as the web's `?view=`. */
   view: PageViewName | undefined,
-  /** The published version asked for, as the web's `?rev=`. */
-  rev: RevisionId | undefined,
   signal?: AbortSignal,
   /** The page as the screen shows it now, whose read the same text keeps (`readAgain`). */
   before?: Opened,
@@ -1135,24 +1126,14 @@ async function openPage(
     : waiting
       ? { ...heads, draftChanges: true, draftRestored: false }
       : heads;
-  // An older version asked for, as History shows it, needs History now:
-  // the server lists what this person may see of it, as after a downgrade
-  // or an unpublish since it was chosen. Otherwise, or offline, the latest.
-  // History that can't be read fails the page, with Try again, as any read
-  // does: never the latest shown under the older one's address.
-  // An unpublished copy's editors read its last publication there, as before.
-  const copy = online && isUnpublishedCopy(viewer, shownHeads);
-  const history = copy
-    ? await library.loadHistory(ctx, ref)
-    : online && served && rev && view !== 'draft'
-      ? await library.loadHistory(ctx, ref)
+  const lastPublished =
+    online && isUnpublishedCopy(viewer, shownHeads)
+      ? ((await library.loadHistory(ctx, ref))[0]?.revisionId ?? null)
       : null;
-  const lastPublished = copy ? (history?.[0]?.revisionId ?? null) : null;
-  const listed = rev && history?.some((version) => version.revisionId === rev) ? rev : undefined;
   const model = pageView({
     viewer,
     heads: shownHeads,
-    requested: { view, ...(listed && { rev: listed }) },
+    requested: { view },
     lastPublished,
     say: () => '',
   });
@@ -1170,7 +1151,6 @@ async function openPage(
     viewer,
     heads: shownHeads,
     lastPublished,
-    olderShown: model.older && listed ? listed : null,
   };
   // The draft here is the change waiting, if one does (ADR 0009, decision 7).
   const onDevice = audience === 'draft' && waiting !== null;
@@ -1283,15 +1263,18 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const tools = useTools();
   const { library, words, server, openInBrowser } = tools;
   const { spaceId, pageId, title, emoji, view, moved } = route.params;
-  // An older version from History, which the draft view never shows. It
-  // shows only while History lists it for this person (`openPage`).
-  const rev = view === 'draft' ? undefined : route.params.rev;
   // Under its space, so the space's changes load it again (`useFollowing`).
-  const key = ['page', spaceId, pageId, view ?? null, rev ?? null];
   const query = useQuery({
-    queryKey: key,
+    queryKey: ['page', spaceId, pageId, view ?? null],
     queryFn: ({ signal, client }) =>
-      openPage(tools, spaceId, pageId, view, rev, signal, client.getQueryData<Opened>(key)),
+      openPage(
+        tools,
+        spaceId,
+        pageId,
+        view,
+        signal,
+        client.getQueryData<Opened>(['page', spaceId, pageId, view ?? null]),
+      ),
   });
   // A draft the server took away isn't drawn while the publication opens.
   useSyncExternalStore(onWithdrawn, withdrawnCount);
@@ -1313,14 +1296,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // A Publish of this phone's for the page, followed from the queue itself,
   // apart from the page's load, which may be a read from before it changed.
   const openedState = stateOf(opened);
-  // The address names only the version the page shows: once loaded showing
-  // another, as offline or when History no longer lists it, the older one
-  // is dropped, so a later load can't turn the page to it unasked.
-  const loadedOlder = stateOf(query.data)?.olderShown ?? null;
-  const loaded = query.isSuccess && stateOf(query.data) !== null;
-  useEffect(() => {
-    if (rev && loaded && loadedOlder !== rev) navigation.setParams({ rev: undefined });
-  }, [rev, loaded, loadedOlder, navigation]);
   const publishes = useQueuedPublish(
     tools.ctx,
     pageId,
@@ -1450,22 +1425,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         title,
         emoji,
         ...(view && { view }),
-        // The same page only: one moved to another space is a new page there,
-        // without its versions here (protocol section 10).
-        ...(rev && opened.pageId === pageId && { rev }),
         // Where it is says it moved, as the web's page does (`useArrivedMoved`).
         moved: true,
       });
     }
-  }, [opened, navigation, title, emoji, view, rev, pageId]);
+  }, [opened, navigation, title, emoji, view]);
   const inBrowser = useCallback(
-    // The older version shown, as the web's `?rev=` names it.
-    () =>
-      void openInBrowser(
-        pageAddress(server, pageSpace, pageId) +
-          (loadedOlder ? `?rev=${encodeURIComponent(loadedOlder)}` : ''),
-      ).catch(() => {}),
-    [openInBrowser, server, pageSpace, pageId, loadedOlder],
+    () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
+    [openInBrowser, server, pageSpace, pageId],
   );
   useEffect(() => {
     // Not the name of a draft, or a page, the server took away.
@@ -1516,7 +1483,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             viewer: notesOf.viewer,
             heads: notesOf.heads,
             view: notesOf.audience,
-            rev: notesOf.olderShown,
             lastPublished: notesOf.lastPublished,
             agentEdit: notesOf.info.agentEdit,
             waiting: notesOf.waiting,
@@ -1528,7 +1494,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             name: (text) => isolated(shown(text)),
           })
         : null,
-    [notesOf, rev, publishes, tools.ctx, library, words, moved, tree.data],
+    [notesOf, publishes, tools.ctx, library, words, moved, tree.data],
   );
 
   // Drawn afresh after a link loaded itself (`onError`).
@@ -1653,8 +1619,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             <PageNotices
               notes={notes}
               when={(iso) => whenOf(new Date(iso))}
-              // The latest version of either, as the web's pills go (`go`).
-              onSwitch={(next) => navigation.setParams({ view: next, rev: undefined })}
+              onSwitch={(next) => navigation.setParams({ view: next })}
               cancel={words.pagePublish.cancel}
               onCancelPublish={publishes.waiting ? () => letGo(publishes.waiting) : null}
               discard={words.edit.discard}
@@ -1759,7 +1724,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         navigation={navigation}
         page={{ spaceId: pageSpace, pageId }}
         opened={openedState}
-        showing={openedState?.olderShown ?? null}
         live={() => live(tools)}
         when={(iso) => whenOf(new Date(iso))}
       />

@@ -28,17 +28,6 @@ const pills = (input: Partial<Parameters<typeof pageNotes>[0]>) =>
   notes(input).pills.map((pill) => [pill.kind, pill.label, 'current' in pill && pill.current]);
 
 describe('the Published / Draft switch', () => {
-  it('turns an older version from History to the latest, as the web’s pill does', () => {
-    expect(pills({ view: 'published', rev: 'p0' })).toEqual([
-      ['published', 'Latest version', false],
-      ['draft', 'Draft has changes', false],
-    ]);
-    expect(pills({ view: 'published', rev: 'p1' })).toEqual([
-      ['published', 'Published v3', true],
-      ['draft', 'Draft has changes', false],
-    ]);
-  });
-
   it('offers an editor the draft from the publication, and back, as the web’s pills do', () => {
     expect(pills({ view: 'published' })).toEqual([
       ['published', 'Published v3', true],

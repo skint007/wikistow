@@ -23,7 +23,6 @@ export function HistorySheet({
   navigation,
   page,
   opened,
-  showing,
   live,
   when,
   onClose,
@@ -58,7 +57,8 @@ export function HistorySheet({
   const lines = historyLines({
     shown,
     changeOf,
-    showing: showing as RevisionId | null,
+    // The page's address shows the latest: no older version is viewed here (#1258).
+    showing: null,
     readersFrom: opened?.info.readerHistoryFrom ?? null,
     unfolded,
   });
@@ -73,9 +73,6 @@ export function HistorySheet({
   const canRestore =
     !!opened && opened.viewer.role !== 'reader' && opened.info.heads.draftHead !== null;
   const unpublished = !!opened && opened.viewer.role !== 'reader' && !opened.heads.publishedHead;
-  // An unpublished page with a draft always shows its draft (`pageView`):
-  // a version can be restored there, not viewed.
-  const viewable = !(unpublished && opened.heads.draftHead !== null);
   // Why restoring can't go now, as the web's hint says (`availability('restore')`).
   const waits = !live()
     ? words.pagePublish.needsConnection
@@ -88,13 +85,6 @@ export function HistorySheet({
   const [restoring, setRestoring] = useState<RevisionId | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const view = (version: Version, index: number) => {
-    // An older version shows only as History lists it now, which needs the server.
-    if (!live()) return setError(words.pagePublish.needsConnection);
-    onClose();
-    // The latest by the bare address, as the web's View of it goes.
-    navigation.setParams({ view: 'published', rev: index === 0 ? undefined : version.revisionId });
-  };
   const restore = (revisionId: RevisionId) => {
     if (waits) return setError(waits);
     // One action at a time on the page, across its screens (`page-running.ts`).
@@ -122,7 +112,7 @@ export function HistorySheet({
         // Still about this page: the draft restored shows, as the web's does.
         if (!mounted.current) return;
         onClose();
-        navigation.setParams({ view: 'draft', rev: undefined });
+        navigation.setParams({ view: 'draft' });
       })
       .catch((caught: unknown) => {
         if (mounted.current) setError(restoreMessage(words, library.restoring, caught));
@@ -179,7 +169,7 @@ export function HistorySheet({
             </View>
           );
         }
-        const { version, index, change, current, fold } = line;
+        const { version, index, change, fold } = line;
         const seq = version.publishedSeq;
         return (
           <View key={version.revisionId} style={styles.version} testID={`history-version-${seq}`}>
@@ -195,16 +185,6 @@ export function HistorySheet({
               })}
             </Text>
             <View style={styles.row}>
-              {viewable && (
-                <SmallButton
-                  testID={`history-view-${seq}`}
-                  label={current ? said.showing : said.view}
-                  current={current}
-                  // Not while a restore runs: the sheet stays to say how it went.
-                  disabled={current || restoring !== null}
-                  onPress={() => view(version, index)}
-                />
-              )}
               {canRestore && index > 0 && (
                 <SmallButton
                   testID={`history-restore-${seq}`}

@@ -211,7 +211,7 @@ function usePublish(shown: PageShown): PageAction | null {
         }
         // Turned to the publication only if the screen still shows this page.
         if (done === 'published' && !left && onScreen() === page.pageId && navigation.isFocused())
-          navigation.setParams({ view: 'published', rev: undefined });
+          navigation.setParams({ view: 'published' });
       }),
   };
 }
@@ -285,7 +285,7 @@ function useEdit({ tools, navigation, page, opened }: PageShown): PageAction | n
     // The draft, as the web's Edit opens its draft view: back from the
     // editor, the page shows what was typed, with Publish beside Edit.
     run: () => {
-      navigation.setParams({ view: 'draft', rev: undefined });
+      navigation.setParams({ view: 'draft' });
       navigation.push('Edit', page);
     },
   };
