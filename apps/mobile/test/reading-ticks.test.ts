@@ -247,3 +247,43 @@ describe('the texts this phone’s ticks showed', () => {
     expect(shownWithTicks('page-s', 'text 7')).toBe(false);
   });
 });
+
+describe('a tick saved on the phone', () => {
+  it('is left out over a draft waiting with no Publish its ticks queued, as after a Cancel', async () => {
+    const sow = { kind: 'task' as const, offset: SOW, line: 'sow peas', checked: true };
+    const draft = { kind: 'page', basedOn: 'd1', version: 2, payload: { markdown: TEXT } };
+    let saved = 0;
+    const flushed = await reading.ticksOnDevice(
+      {
+        page: { spaceId: 'space-1', pageId: 'page-d' } as FlushSteps['page'],
+        title: () => 'Jobs',
+        queue: {
+          waiting: async () => [draft],
+          saveTicked: async () => {
+            saved += 1;
+            return 3;
+          },
+        } as unknown as Parameters<typeof reading.ticksOnDevice>[0]['queue'],
+        online: () => false,
+        heads: () => ({ draftHead: 'd1', publishedHead: 'p1', draftChanges: false }) as never,
+        openDraft: async () => {
+          throw new Error('not opened');
+        },
+        queueChanged: async () => {},
+        words: {
+          ...reading.ENGLISH,
+          elsewhere: () => 'elsewhere',
+          waiting: () => 'waiting',
+          noPublication: () => 'none',
+        },
+      },
+      [sow],
+      [null],
+    );
+    expect(flushed).toEqual({
+      outcome: 'unchanged',
+      dropped: [{ change: sow, reason: 'waiting' }],
+    });
+    expect(saved).toBe(0);
+  });
+});

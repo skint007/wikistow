@@ -7,7 +7,7 @@
 // place. No screen here, so it runs in Node's tests.
 import type { Flushed, MadeOn, ReadingChange } from '@wikistow/client/reading-changes';
 import type { ReadingLibrary } from './reading-ticks';
-import { settleBeforeLeaving } from './unsaved';
+import { settleBeforeLeaving, workAdded } from './unsaved';
 
 // When each change was made, by what it was made on (the object the
 // queue keeps with it): a change made before a page's Publish was
@@ -49,15 +49,14 @@ export class PageTicks<Now> {
   /** Whether the last flush settled with no visit focused: said when one is, as the web's `leftOutcome`. */
   #unseen = false;
   #saving = false;
+  /** How many changes waited when the queue last changed. */
+  #waiting = 0;
   /** Each turn to the draft, so a drop after its flush is that turn's alone. */
   #turn = 0;
   /** The last turn's flush and drop, settled once both are done. */
   #turning: Promise<void> = Promise.resolve();
   /** When the Publish the page's ticks queued was last cancelled (`stop`). */
   #cancelledAt = 0;
-  /** Cancels under way, until the page has loaded again after each: no tick is taken meanwhile. */
-  #holds = 0;
-  readonly #listeners = new Set<() => void>();
   readonly #ends: (() => void)[] = [];
 
   constructor(
@@ -107,9 +106,12 @@ export class PageTicks<Now> {
   }
 
   #changed() {
-    const { saving } = this.queue.get();
+    const { saving, changes } = this.queue.get();
     if (this.#saving && !saving) this.#unseen = this.#focused === null;
     this.#saving = saving;
+    // A tick made: a lock or sign-out waiting now saves it too.
+    if (changes.length > this.#waiting) workAdded();
+    this.#waiting = changes.length;
   }
 
   /**
@@ -119,8 +121,28 @@ export class PageTicks<Now> {
    * every change waiting has failed, so none goes untried.
    */
   #dropFailed() {
-    const { saving, error, changes } = this.queue.get();
-    if (!saving && error !== null && changes.length > 0) this.queue.discard();
+    const { error, changes } = this.queue.get();
+    if (error !== null && changes.length > 0) this.queue.discard();
+  }
+
+  /**
+   * `drop` run, if `still` holds, once no flush is saving: a background or
+   * leave flush that overlaps the one waited for took every change too, so
+   * its failure is the one to go by, not skipped for being under way.
+   */
+  #whenIdle(still: () => boolean, drop: () => void): Promise<void> {
+    return new Promise((resolve) => {
+      const now = () => {
+        if (this.queue.get().saving) return false;
+        if (still()) drop();
+        resolve();
+        return true;
+      };
+      if (now()) return;
+      const ends = this.queue.subscribe(() => {
+        if (now()) ends();
+      });
+    });
   }
 
   /** `visit` shows the page; `audience` is what it shows, null while loading. */
@@ -169,7 +191,10 @@ export class PageTicks<Now> {
     }
     if (this.#views.size > 0) return;
     await this.leave();
-    if (this.#views.size === 0) this.#dropFailed();
+    await this.#whenIdle(
+      () => this.#views.size === 0,
+      () => this.#dropFailed(),
+    );
   }
 
   /** Save what waits at once, held until done, as the app leaves the foreground. */
@@ -188,9 +213,12 @@ export class PageTicks<Now> {
       this.queue.forget();
       // What still fails once this flush has tried it goes, while the
       // person is still on the draft of this same turn.
-      this.#turning = this.leave().then(() => {
-        if (this.#offLatest && this.#turn === turn) this.#dropFailed();
-      });
+      this.#turning = this.leave().then(() =>
+        this.#whenIdle(
+          () => this.#offLatest && this.#turn === turn,
+          () => this.#dropFailed(),
+        ),
+      );
     }
     this.#offLatest = offLatest;
   }
@@ -203,7 +231,10 @@ export class PageTicks<Now> {
   async settled(): Promise<void> {
     await this.#turning;
     await this.queue.flush().catch(() => {});
-    this.#dropFailed();
+    await this.#whenIdle(
+      () => true,
+      () => this.#dropFailed(),
+    );
     await pageSettled(this.#pageId, this.#reading);
   }
 
@@ -212,55 +243,29 @@ export class PageTicks<Now> {
    * before it is never saved after it, one a flush under way kept in the
    * queue included, what waits goes, and the Publish is cancelled in turn
    * with the page's flushes, after one under way, which may queue it again
-   * just before (#695). Ticks are held until `reloaded` settles: once the
-   * page has loaded again, successfully.
+   * just before (#695). A tick made after it, on the page as shown before,
+   * is left out as it is saved, since the draft it left waits with no
+   * Publish (`ticksOnDevice`).
    */
-  stop<T>(cancel: () => Promise<T>, reloaded: () => Promise<unknown>): Promise<T> {
-    this.#cancelledAt = ++clock;
+  stop<T>(cancel: () => Promise<T>): Promise<T> {
+    const at = (this.#cancelledAt = ++clock);
     this.queue.discard();
-    // No tick is taken until the page has loaded again after it, which no
-    // longer shows what was ticked as waiting: one taken meanwhile would go
-    // on top of what's left, and queue the Publish again.
-    // Until then, every change in the queue was made before it: once the
-    // flush under way has settled, those go, and what their failure said.
-    this.#hold(1);
     const cancelled = this.#reading.inTurn(this.#pageId, cancel);
+    // What a flush under way kept, and what its failure said, go once it
+    // has settled, where nothing made since waits with them.
+    const before = () =>
+      this.#cancelledAt === at &&
+      this.queue.get().changes.every(({ on }) => on === null || (madeAt.get(on) ?? 0) <= at);
     void cancelled
       .catch(() => {})
-      .then(() => {
-        this.#dropCancelled();
-        // Released only once the page has loaded again, a failed load not.
-        return reloaded();
-      })
-      .then(
-        () => {
-          this.#dropCancelled();
-          this.#hold(-1);
-        },
-        () => this.#hold(-1),
+      .then(() =>
+        this.#whenIdle(before, () => {
+          this.queue.discard();
+          this.queue.forget();
+        }),
       );
     return cancelled;
   }
-
-  #dropCancelled() {
-    if (this.queue.get().saving) return;
-    this.queue.discard();
-    this.queue.forget();
-  }
-
-  #hold(by: number) {
-    this.#holds += by;
-    for (const listener of this.#listeners) listener();
-  }
-
-  /** Whether a Cancel holds the page's ticks, until the page has loaded again. */
-  held = (): boolean => this.#holds > 0;
-
-  /** Told as `held` changes. */
-  subscribe = (listener: () => void): (() => void) => {
-    this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
-  };
 
   /** Once the last turn to the draft has flushed, and dropped what failed. */
   turned = (): Promise<void> => this.#turning;

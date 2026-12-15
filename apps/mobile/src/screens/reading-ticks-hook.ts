@@ -147,8 +147,6 @@ export function useReadingTicks({
   useEffect(() => ticks.view(visit, audience), [ticks, visit, audience]);
 
   const state = useSyncExternalStore(queue.subscribe, queue.get);
-  // A Cancel of the Publish ticks queued holds them until the page has loaded again.
-  const held = useSyncExternalStore(ticks.subscribe, ticks.held);
   // Only on the publication, as the web makes them (`readingRights`).
   const latest = shown?.audience === 'published';
   const made = useMemo(
@@ -169,29 +167,27 @@ export function useReadingTicks({
   const online = tools.connection.get().online && !ctx.unconfirmed;
   const rights: ReadingRights = useMemo(
     () =>
-      held
-        ? { allowed: false, hint: null }
-        : shown
-          ? reading.readingRights({
-              viewer: shown.viewer,
-              // As the server gave them: a change waiting here shows as the
-              // draft's own, though one of ticks alone takes more (`ticked`).
-              heads: shown.info.heads,
-              view: shown.audience,
-              revision: shown.revision,
-              publicLink,
-              offline: !online,
-              // Only what was ticked waits, which more ticks go into (`ticksOnly`).
-              // Anything of the page's waiting here holds a tick, but what was
-              // ticked alone, which more go into (`ticksOnly`).
-              available: tickAvailable(
-                shown.ticked === null && (shown.waitingAny || shown.waiting || waiting),
-                words,
-              ),
-              hint: rightsHint(words),
-            })
-          : { allowed: false, hint: null },
-    [held, shown, reading, publicLink, online, waiting, words],
+      shown
+        ? reading.readingRights({
+            viewer: shown.viewer,
+            // As the server gave them: a change waiting here shows as the
+            // draft's own, though one of ticks alone takes more (`ticked`).
+            heads: shown.info.heads,
+            view: shown.audience,
+            revision: shown.revision,
+            publicLink,
+            offline: !online,
+            // Only what was ticked waits, which more ticks go into (`ticksOnly`).
+            // Anything of the page's waiting here holds a tick, but what was
+            // ticked alone, which more go into (`ticksOnly`).
+            available: tickAvailable(
+              shown.ticked === null && (shown.waitingAny || shown.waiting || waiting),
+              words,
+            ),
+            hint: rightsHint(words),
+          })
+        : { allowed: false, hint: null },
+    [shown, reading, publicLink, online, waiting, words],
   );
 
   // The boxes as the page shows them now, put in the page by its script.
@@ -215,11 +211,6 @@ export function useReadingTicks({
 
   const tap = (given: Tapped) => {
     if (!shown || markdown === null || shownText === null) return;
-    // Held by a Cancel since the page last drew: left as it shows.
-    if (ticks.held()) {
-      send();
-      return;
-    }
     const result = tapped(
       given,
       { mark: shown.mark, read: markdown, shown: shownText },
@@ -240,11 +231,7 @@ export function useReadingTicks({
 
   const notices = readingNotices(state, !online, words, (error) => publishMessage(words, error));
   /** Cancel `cancel`, the page's Publish its ticks queued (`PageTicks.stop`). */
-  const stop = useCallback(
-    (cancel: () => Promise<unknown>) =>
-      ticks.stop(cancel, () => loadedAgain(queries, spaceId, pageId)),
-    [ticks, queries, spaceId, pageId],
-  );
+  const stop = useCallback((cancel: () => Promise<unknown>) => ticks.stop(cancel), [ticks]);
   // Turning to the draft saves what waits first: the draft, and what can
   // be done to it, wait until that's done, as the web's page waits.
   const [, flushed] = useReducer((n: number) => n + 1, 0);
@@ -296,37 +283,4 @@ function reloadPage(
 ): Promise<unknown> {
   const queryKey = ['page', spaceId, pageId];
   return queries.cancelQueries({ queryKey }).then(() => queries.refetchQueries({ queryKey }));
-}
-
-/**
- * Once the page has loaded again, successfully, after a Cancel: a load
- * still running from before is given up, and the next that succeeds is
- * one asked since. A failed load keeps waiting, for the next that
- * succeeds, as the page is opened or pulled again.
- */
-function loadedAgain(
-  queries: ReturnType<typeof useQueryClient>,
-  spaceId: SpaceId,
-  pageId: PageId,
-): Promise<void> {
-  const queryKey = ['page', spaceId, pageId];
-  return queries.cancelQueries({ queryKey }).then(
-    () =>
-      new Promise<void>((resolve) => {
-        const ends = queries.getQueryCache().subscribe((event) => {
-          const [kind, space, page] = event.query.queryKey as unknown[];
-          if (
-            event.type === 'updated' &&
-            event.action.type === 'success' &&
-            kind === 'page' &&
-            space === spaceId &&
-            page === pageId
-          ) {
-            ends();
-            resolve();
-          }
-        });
-        void queries.refetchQueries({ queryKey });
-      }),
-  );
 }

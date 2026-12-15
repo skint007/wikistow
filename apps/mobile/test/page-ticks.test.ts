@@ -4,6 +4,7 @@ import type { Flushed, MadeOn, ReadingChange } from '@wikistow/client/reading-ch
 import { describe, expect, it } from 'vite-plus/test';
 import {
   forgetPageTicks,
+  leaveAll,
   madeNow,
   pageTicks,
   PageTicks,
@@ -34,6 +35,10 @@ function page(pageId: string) {
   const state = { failing: false };
   // A flush held open until the test lets it go, when `holding` is set.
   let hold: { until: Promise<void>; go: () => void; started: () => void } | null = null;
+  // While `gated`, each flush waits for its own release, handed to `nextRun`'s waiter.
+  let gated = false;
+  const runs: (() => void)[] = [];
+  const runStarted: ((go: () => void) => void)[] = [];
   const ticks = new PageTicks(
     pageId,
     reading,
@@ -41,6 +46,13 @@ function page(pageId: string) {
     async (_now, changes): Promise<Flushed> => {
       const lines = changes.map((change) => (change.kind === 'task' ? change.line : ''));
       tried.push(lines);
+      if (gated) {
+        await new Promise<void>((go) => {
+          const waiter = runStarted.shift();
+          if (waiter) waiter(go);
+          else runs.push(go);
+        });
+      }
       if (hold) {
         hold.started();
         await hold.until;
@@ -67,7 +79,17 @@ function page(pageId: string) {
       { started: begun },
     );
   };
-  return { ticks, saved, tried, state, holdFlushes };
+  /** Every flush waits until the test lets it go; `nextRun` gives the next one's release. */
+  const gate = (on: boolean) => {
+    gated = on;
+  };
+  const nextRun = () =>
+    new Promise<() => void>((resolve) => {
+      const started = runs.shift();
+      if (started) resolve(started);
+      else runStarted.push(resolve);
+    });
+  return { ticks, saved, tried, state, holdFlushes, gate, nextRun };
 }
 
 describe('a page’s ticks, one queue for every visit', () => {
@@ -229,10 +251,7 @@ describe('a Cancel of the Publish ticks queued', () => {
     await letGo.started;
     // Made while the first is saving: Cancel can't drop it from the queue.
     ticks.queue.add(water, made());
-    const cancelled = ticks.stop(
-      async () => 'cancelled',
-      async () => {},
-    );
+    const cancelled = ticks.stop(async () => 'cancelled');
     letGo();
     await first;
     expect(await cancelled).toBe('cancelled');
@@ -283,32 +302,6 @@ describe('round 1 cases', () => {
     ticks.forget();
   });
 
-  it('holds ticks from a Cancel until the page has loaded again', async () => {
-    const { ticks } = page('page-r2');
-    let loaded = () => {};
-    const reloading = new Promise<void>((resolve) => (loaded = resolve));
-    let told = 0;
-    let free = () => {};
-    const freed = new Promise<void>((resolve) => (free = resolve));
-    const ends = ticks.subscribe(() => {
-      told += 1;
-      if (!ticks.held()) free();
-    });
-    const cancelled = ticks.stop(
-      async () => 'gone',
-      () => reloading,
-    );
-    expect(ticks.held()).toBe(true);
-    expect(await cancelled).toBe('gone');
-    // Cancelled, but the page not loaded again yet.
-    expect(ticks.held()).toBe(true);
-    loaded();
-    await freed;
-    expect(told).toBe(2);
-    ends();
-    ticks.forget();
-  });
-
   it('keeps a failure that settled out of sight as the person returns to the draft', async () => {
     const { ticks, state } = pageTicksIn('page-r3');
     const visit: Visit = {};
@@ -340,18 +333,13 @@ describe('round 2 cases', () => {
     const letGo = holdFlushes();
     const first = ticks.queue.flush();
     await letGo.started;
-    let reload = () => {};
-    const reloading = new Promise<void>((resolve) => (reload = resolve));
-    const cancelled = ticks.stop(
-      async () => 'gone',
-      () => reloading,
-    );
+    const cancelled = ticks.stop(async () => 'gone');
     letGo();
     await first;
     await cancelled;
-    reload();
-    await reloading;
-    await ticks.queue.flush();
+    // Gone once the Cancel has settled, before any flush tries them.
+    await Promise.resolve();
+    await Promise.resolve();
     expect(ticks.queue.get().changes).toHaveLength(0);
     expect(ticks.queue.get().error).toBeNull();
     ticks.forget();
@@ -370,5 +358,56 @@ describe('round 2 cases', () => {
     ticks.focus(visit);
     expect(ticks.queue.get().before).toBeNull();
     ticks.forget();
+  });
+});
+
+describe('round 3 cases', () => {
+  it('drops what failed as the editor opens, a background flush under way meanwhile', async () => {
+    const { ticks, state, gate, nextRun } = pageTicksIn('page-t1');
+    const visit: Visit = {};
+    ticks.view(visit, 'published');
+    ticks.focus(visit);
+    state.failing = true;
+    ticks.queue.add(sow, made());
+    gate(true);
+    // Edit opens, and the app goes to the background while the save runs.
+    void ticks.blur(visit);
+    const leaving = await nextRun();
+    let opened = false;
+    const opening = readingSettled('page-t1', reading).then(() => (opened = true));
+    leaveAll();
+    leaving();
+    // The editor's own try, then the background flush's, each failing.
+    (await nextRun())();
+    const background = await nextRun();
+    await Promise.resolve();
+    expect(opened).toBe(false);
+    background();
+    await opening;
+    expect(ticks.queue.get().changes).toHaveLength(0);
+    gate(false);
+    forgetPageTicks();
+  });
+
+  it('lock saves a tick made on a page opened while it waits for another', async () => {
+    const a = page('page-t2a');
+    const visitA: Visit = {};
+    a.ticks.view(visitA, 'published');
+    a.ticks.focus(visitA);
+    a.ticks.queue.add(sow, made());
+    const letGo = a.holdFlushes();
+    const locking = settleEdits(async () => false);
+    await letGo.started;
+    // While the lock waits, the person opens another page and ticks it.
+    const b = page('page-t2b');
+    const visitB: Visit = {};
+    b.ticks.view(visitB, 'published');
+    b.ticks.focus(visitB);
+    b.ticks.queue.add(water, made());
+    letGo();
+    expect(await locking).toBe(true);
+    expect(b.saved).toEqual([['water']]);
+    a.ticks.forget();
+    b.ticks.forget();
   });
 });

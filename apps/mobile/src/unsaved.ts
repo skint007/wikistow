@@ -28,20 +28,33 @@ let open: readonly OpenEditor[] = [];
  */
 export type Settling = { settle: () => Promise<unknown>; unsaved: () => boolean };
 let settling: readonly Settling[] = [];
+/** Counts work begun, or added to, so lock and sign-out settle what came while they waited. */
+let begun = 0;
 
 /** `work` is settled, and waited for, before lock and sign-out. Returns its end. */
 export function settleBeforeLeaving(work: Settling): () => void {
   settling = [...settling, work];
+  begun += 1;
   return () => {
     settling = settling.filter((each) => each !== work);
   };
 }
 
-/** Each work settled; whether some is still unsaved. */
+/** Some work waits that wasn't waiting before, as a tick made: settled too, if lock or sign-out waits now. */
+export function workAdded(): void {
+  begun += 1;
+}
+
+/**
+ * Each work settled, again while more began meanwhile, as a page opened
+ * and ticked while another's save ran; whether some is still unsaved.
+ */
 async function settleWork(): Promise<boolean> {
-  const all = settling;
-  await Promise.allSettled(all.map((work) => work.settle()));
-  return all.some((work) => work.unsaved());
+  for (;;) {
+    const at = begun;
+    await Promise.allSettled(settling.map((work) => work.settle()));
+    if (begun === at) return settling.some((work) => work.unsaved());
+  }
 }
 
 /** Whether an editor is open now, as Search asks before opening another page. */

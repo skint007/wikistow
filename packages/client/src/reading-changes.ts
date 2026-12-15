@@ -780,9 +780,15 @@ export async function ticksOnDevice(
   // draft view, would publish the version before.
   const stalePublish =
     publish && (!publish.publishedOn || publish.draft?.version !== change?.version);
+  // A draft waiting with no publish its ticks queued, as one whose Publish
+  // was cancelled, or one ticked in while the draft had changes: not the
+  // ticks' own, which more go on top of (`ticksOnly`), whatever the page
+  // showed as the tick was made. Checked here, as the change is saved, so a
+  // tick made on a page shown from before can't queue a Publish again.
+  const unpublished = change !== null && publish === null;
   // Left out, not kept to try again: tried once nothing waits, they would
   // go online over whatever the change waiting made of the page (#700).
-  if (others.length > 0 || (publish && !change) || stalePublish || change?.failure) {
+  if (others.length > 0 || (publish && !change) || unpublished || stalePublish || change?.failure) {
     return {
       outcome: 'unchanged',
       dropped: changes.map((made) => leftOut(made, words.waiting)),
