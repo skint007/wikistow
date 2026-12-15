@@ -249,7 +249,15 @@
     "queryNone": "没有匹配的页面。",
     "queryTotal": "列出的页面：{{count}}",
     "queryFirst": "显示 {{shown}} 个，共 {{count}} 个页面。",
-    "referenceHint": "{{key}} · 属性"
+    "referenceHint": "{{key}} · 属性",
+    "propertiesCount": "属性 · {{count}}",
+    "propertiesAsText": "属性（文本）",
+    "propertiesWhy": "以文本显示：{{reason}}",
+    "showMore": "再显示 {{count}} 个",
+    "copyCode": "复制代码",
+    "copied": "已复制",
+    "showProperties": "显示属性",
+    "showPropertiesState": "页面的属性展开显示，而不是折叠成一行"
   },
   "security": {
     "title": "登录",

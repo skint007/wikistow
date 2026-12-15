@@ -249,7 +249,15 @@
     "queryNone": "Подходящих страниц нет.",
     "queryTotal": "Страниц в списке: {{count}}",
     "queryFirst": "Показано страниц: {{shown}} из {{count}}.",
-    "referenceHint": "{{key}} · свойство"
+    "referenceHint": "{{key}} · свойство",
+    "propertiesCount": "Свойства · {{count}}",
+    "propertiesAsText": "Свойства (как текст)",
+    "propertiesWhy": "Показано как текст: {{reason}}",
+    "showMore": "Показать ещё {{count}}",
+    "copyCode": "Копировать код",
+    "copied": "Скопировано",
+    "showProperties": "Показывать свойства",
+    "showPropertiesState": "Свойства страницы открыты, а не свёрнуты в одну строку"
   },
   "security": {
     "title": "Вход",

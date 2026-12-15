@@ -249,7 +249,15 @@
     "queryNone": "Keine Seiten passen.",
     "queryTotal": "Aufgeführte Seiten: {{count}}",
     "queryFirst": "{{shown}} von {{count}} Seiten werden gezeigt.",
-    "referenceHint": "{{key}} · Eigenschaft"
+    "referenceHint": "{{key}} · Eigenschaft",
+    "propertiesCount": "Eigenschaften · {{count}}",
+    "propertiesAsText": "Eigenschaften (als Text)",
+    "propertiesWhy": "Als Text angezeigt: {{reason}}",
+    "showMore": "{{count}} weitere anzeigen",
+    "copyCode": "Code kopieren",
+    "copied": "Kopiert",
+    "showProperties": "Eigenschaften anzeigen",
+    "showPropertiesState": "Zeigt die Eigenschaften einer Seite geöffnet, nicht auf eine Zeile eingeklappt"
   },
   "security": {
     "title": "Anmeldung",
