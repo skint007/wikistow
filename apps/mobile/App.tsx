@@ -3,6 +3,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import {
+  autoLockChoice,
   closeBrowser,
   kept,
   keyStores,
@@ -67,6 +68,7 @@ export default function App() {
       stores: keyStores(words.unlock.prompt),
       check: phoneCheck,
       openInBrowser,
+      autoLock: autoLockChoice,
     }),
     [words],
   );

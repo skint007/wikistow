@@ -51,6 +51,7 @@ export * from './templates.ts';
 export * from './tree.ts';
 export * from './tree-changes.ts';
 export * from './vault.ts';
+export * from './passphrase-check.ts';
 export * as pageOperations from './operations/pages.ts';
 export * as trashOperations from './operations/trash.ts';
 export { patient } from './operations/patience.ts';
