@@ -36,6 +36,8 @@ import { candidatesFor } from '@/page/editor/link-model';
 import { MergeView } from '@/page/merge/merge-view';
 import type { Theirs } from '@/page/merge/merge-model';
 import { pageMerge } from '@wikistow/client';
+import { applyChange } from '@wikistow/client/live';
+import { EditorLive } from './live';
 
 /** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
 function attachmentLink(ref: AttachmentRef) {
@@ -135,8 +137,68 @@ function Editor({
     [index, failed, folders, spaceId, linking.pages],
   );
   const surface = useRef<EditorSurfaceHandle | null>(null);
-  // The page's files, with those added here since it opened.
+  // The live session the app joined, while the editor takes part in it.
+  const [live] = useState(() => (opening.live ? new EditorLive(opening.live) : null));
+  const [inSession, setInSession] = useState(live !== null);
+  // The page's files, with those added here since it opened, and in a
+  // session those anyone added, as its document lists them.
   const [files, setFiles] = useState<AttachmentRef[]>(opening.attachments);
+  useEffect(() => {
+    // Someone else's change in the session: the parts the editors don't
+    // bind to (the frontmatter, as Properties holds it) shown as the
+    // document has them, as the web's session shows them (`#fromDocument`).
+    // Heard before what came while it opened is taken in, and once after.
+    const fromDocument = () => {
+      if (!live) return;
+      const handle = surface.current;
+      const shown = handle?.parts?.();
+      const parts = live.parts();
+      if (handle?.replaceParts && shown) {
+        if (shown.frontmatter !== parts.frontmatter || shown.body !== parts.body) {
+          handle.replaceParts(parts);
+        }
+      }
+      const listed = live.attachments();
+      setFiles((now) => {
+        const added = listed.filter((ref) => !now.some((held) => held.id === ref.id));
+        return added.length > 0 ? [...now, ...added] : now;
+      });
+    };
+    const unheard = live?.onRemote(fromDocument);
+    const take = (message: ToEditor) => {
+      if (message.type === 'replace') {
+        // The draft to go on from, once the session is over: not said back,
+        // with the files it lists, as a head someone else saved may add.
+        const listed = message.attachments ?? [];
+        if (listed.length > 0) {
+          setFiles((now) => {
+            const added = listed.filter((ref) => !now.some((held) => held.id === ref.id));
+            return added.length > 0 ? [...now, ...added] : now;
+          });
+        }
+        surface.current?.replace(message.markdown);
+        return;
+      }
+      if (!live) return;
+      if (message.type === 'liveUpdate' || message.type === 'liveChange') live.take(message);
+      else if (message.type === 'livePeople') live.people(message.people);
+      else if (message.type === 'liveEnd') {
+        live.close();
+        setInSession(false);
+      }
+    };
+    const stop = listen(take);
+    // What came for it while it opened, in order, then all as it comes.
+    for (const message of waitingLive.splice(0)) take(message);
+    liveHeard = true;
+    // The document as it is now, whatever of it came before this heard it.
+    if (live && !live.copy.closed) fromDocument();
+    return () => {
+      liveHeard = false;
+      unheard?.();
+      stop();
+    };
+  }, [live]);
   const attachments = useMemo<AttachmentAssist>(
     () => ({ list: files, url: (ref) => imageUrl(ref.id) }),
     [files],
@@ -179,8 +241,18 @@ function Editor({
     // One line each where the editor puts them, as the web's: a blank line
     // would split the table or list they go in.
     if (!place(links.join('\n'))) {
-      // At the end instead, said as an edit: `replace` doesn't say it.
       const handle = surface.current;
+      const parts = handle?.parts?.();
+      if (live && !live.copy.closed && parts) {
+        // At the end of the body, as the web's session puts them in a live
+        // session (`#append`): into the document, which the editors show.
+        const body = [parts.body.trimEnd(), ...links]
+          .filter(Boolean)
+          .join(lineBreakOf(parts.frontmatter ?? parts.body).repeat(2));
+        live.copy.edit((document) => applyChange(document, { texts: { body } }));
+        return;
+      }
+      // At the end instead, said as an edit: `replace` doesn't say it.
       if (handle) {
         // In the page's own line breaks, as the web's `#append`.
         const text = handle.read();
@@ -260,7 +332,9 @@ function Editor({
       const yours = markdown === undefined ? message.yours : { ...message.yours, markdown };
       let merge: pageMerge.Merge;
       try {
-        merge = pageMerge.mergePayloads(base, yours, theirs);
+        const run = () => pageMerge.mergePayloads(base, yours, theirs);
+        // From a base a live session kept, as the web's merge reads one.
+        merge = message.kept ? pageMerge.addsOverlap(run) : run();
       } catch {
         closeMerge();
         send({ type: 'mergeCancelled', why: 'failed' });
@@ -373,7 +447,12 @@ function Editor({
         <PageEditor
           ref={surface}
           initial={opening.markdown}
-          onChange={(markdown) => send({ type: 'changed', markdown })}
+          onChange={(markdown) => {
+            // In the session, into its document first, as the web's session puts it.
+            if (live && inSession) live.edited(markdown, surface.current?.parts?.());
+            send({ type: 'changed', markdown });
+          }}
+          live={inSession ? live?.source : null}
           page={opening.page as Parameters<typeof PageEditor>[0]['page']}
           status={null}
           links={mergeOpening || merging ? lastLinks.current : links}
@@ -424,6 +503,13 @@ function takeEarlyMerge(): MergeMessage | null {
   return early;
 }
 
+// What the app says for the editor before it is there to hear it, as while
+// its words load: a live session's changes, who's editing, its end, and the
+// text to go on from. The editor takes them in order once it listens.
+const LIVE_TYPES = new Set(['liveUpdate', 'liveChange', 'livePeople', 'liveEnd', 'replace']);
+const waitingLive: ToEditor[] = [];
+let liveHeard = false;
+
 function Root() {
   const [opening, setOpening] = useState<Opening | null>(null);
   const [indexed, setIndexed] = useState<IndexOpening | 'failed' | null>(null);
@@ -438,6 +524,10 @@ function Root() {
   useEffect(
     () =>
       listen((message) => {
+        if (LIVE_TYPES.has(message.type)) {
+          if (!liveHeard) waitingLive.push(message);
+          return;
+        }
         if (message.type === 'links') {
           const { pages, targets, table, canCreate } = message;
           early.current = { pages, targets, table, canCreate };

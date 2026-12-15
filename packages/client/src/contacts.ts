@@ -611,6 +611,45 @@ export const isUsableLabel = ({ name, email }: Pick<Label, 'name' | 'email'>): b
   isUsableName(name) && email === normalizeEmail(email) && email.length <= 254 && EMAIL.test(email);
 
 /**
+ * How someone is named (section 8.2), apart from the words that say it:
+ * themselves (`self`); by their contact label, which the server can't
+ * change, once pinned (`pin`, `label`, null when the pin must be shown by
+ * its fingerprint); someone new by the directory's name, if it could be
+ * their label (`listed`), `foundBy` being the email the person typed to
+ * find them; otherwise by `shownKey`'s fingerprint, or as someone unknown
+ * without one.
+ */
+export function personNaming<
+  Entry extends { identity: PublicIdentity; name: string; email: string },
+>(
+  viewer: {
+    identity: { public: { id: string } };
+    contacts: { book: { payloads: ContactsPayloads } };
+  },
+  id: string,
+  entry: Entry | null,
+  foundBy: string | null = null,
+): {
+  self: boolean;
+  pin: Pin | null;
+  label: Label | null;
+  listed: Entry | null;
+  shownKey: PublicIdentity | null;
+} {
+  const self = id === viewer.identity.public.id;
+  const { shared, private: own } = viewer.contacts.book.payloads;
+  const pin = shared.contacts.find((c) => c.identity.id === id) ?? null;
+  const label = pin ? pinLabel(pin, own.labels) : null;
+  const listed =
+    !pin &&
+    entry &&
+    isUsableLabel({ name: entry.name, email: normalizeEmail(foundBy ?? entry.email) })
+      ? entry
+      : null;
+  return { self, pin, label, listed, shownKey: pin?.identity ?? entry?.identity ?? null };
+}
+
+/**
  * The label that names a pin, or `null` when it must be shown by its
  * fingerprint only: no label for its key, or a label that breaks the rules
  * (section 8.2). A parsed payload never holds two labels for one ID.

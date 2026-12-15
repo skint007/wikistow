@@ -413,5 +413,26 @@
     "lockedChanged": "La passphrase è cambiata. Sblocca con quella nuova.",
     "lockedUnknown": "Il server non ha risposto, quindi WikiStow non sa se la passphrase è cambiata. Prova quella nuova, poi quella vecchia.",
     "notSent": "La cassaforte ha iniziato a bloccarsi, quindi la passphrase non è cambiata. Riprova."
+  },
+  "live": {
+    "with": "Sta modificando anche: {{names}}",
+    "alone": "Modifica dal vivo",
+    "over": "La modifica dal vivo si è interrotta. Le tue modifiche si salvano come prima.",
+    "you": "Tu",
+    "unnamed": "Contatto senza nome {{fingerprint}}…",
+    "unknown": "Qualcuno che questa app non conosce",
+    "updateApp": "Aggiorna l’app per modificare insieme ad altri. Le tue modifiche si salvano come prima.",
+    "caughtUpSaved": "Salvato ciò che una sessione dal vivo terminata aveva lasciato non salvato.",
+    "caughtUpOverlappedOne": "Salvato ciò che una sessione dal vivo terminata aveva lasciato non salvato. Una parte si sovrapponeva a modifiche successive, che sono state mantenute.",
+    "caughtUpOverlapped": "Salvato ciò che una sessione dal vivo terminata aveva lasciato non salvato. {{count}} parti si sovrapponevano a modifiche successive, che sono state mantenute.",
+    "caughtUpCant": "Una sessione dal vivo terminata ha lasciato modifiche non salvate, e non è stato possibile inserirle: {{why}}.",
+    "caughtUpLost": "Una sessione dal vivo terminata ha lasciato modifiche non salvate, e non si possono recuperare.",
+    "failingMineMe": "I tuoi salvataggi non riescono; sta salvando questa app.",
+    "failingMineOther": "I tuoi salvataggi non riescono; sta salvando l’app di {{saver}}.",
+    "failingMineNone": "I tuoi salvataggi non riescono; nessun altro può ancora salvare.",
+    "failingTheirsMe": "I salvataggi di {{name}} non riescono; sta salvando questa app.",
+    "failingTheirsOther": "I salvataggi di {{name}} non riescono; sta salvando l’app di {{saver}}.",
+    "failingTheirsNone": "I salvataggi di {{name}} non riescono; nessun altro può ancora salvare.",
+    "fileLinkLost": "Il file è stato aggiunto, ma la modifica dal vivo si è interrotta prima che ne venisse inserito il link."
   }
 }

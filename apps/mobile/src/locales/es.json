@@ -413,5 +413,26 @@
     "lockedChanged": "Tu frase de contraseña ha cambiado. Desbloquea con la nueva.",
     "lockedUnknown": "El servidor no respondió, así que WikiStow no puede saber si tu frase de contraseña cambió. Prueba la nueva y luego la anterior.",
     "notSent": "Tu bóveda empezó a bloquearse, así que tu frase de contraseña no cambió. Inténtalo de nuevo."
+  },
+  "live": {
+    "with": "También editando: {{names}}",
+    "alone": "Edición en vivo",
+    "over": "La edición en vivo se detuvo. Tus cambios se guardan como antes.",
+    "you": "Tú",
+    "unnamed": "Contacto sin nombre {{fingerprint}}…",
+    "unknown": "Alguien que esta app no conoce",
+    "updateApp": "Actualiza la aplicación para editar con otras personas. Tus cambios se guardan como antes.",
+    "caughtUpSaved": "Se guardó lo que una sesión en directo que terminó había dejado sin guardar.",
+    "caughtUpOverlappedOne": "Se guardó lo que una sesión en directo que terminó había dejado sin guardar. Una parte se solapaba con cambios posteriores, que se conservaron.",
+    "caughtUpOverlapped": "Se guardó lo que una sesión en directo que terminó había dejado sin guardar. {{count}} partes se solapaban con cambios posteriores, que se conservaron.",
+    "caughtUpCant": "Una sesión en directo que terminó dejó cambios sin guardar, y no se pudieron incorporar: {{why}}.",
+    "caughtUpLost": "Una sesión en directo que terminó dejó cambios sin guardar, y no se pueden recuperar.",
+    "failingMineMe": "Tus guardados están fallando; esta aplicación está guardando.",
+    "failingMineOther": "Tus guardados están fallando; la aplicación de {{saver}} está guardando.",
+    "failingMineNone": "Tus guardados están fallando; nadie más puede guardar todavía.",
+    "failingTheirsMe": "Los guardados de {{name}} están fallando; esta aplicación está guardando.",
+    "failingTheirsOther": "Los guardados de {{name}} están fallando; la aplicación de {{saver}} está guardando.",
+    "failingTheirsNone": "Los guardados de {{name}} están fallando; nadie más puede guardar todavía.",
+    "fileLinkLost": "El archivo se añadió, pero la edición en directo se detuvo antes de insertar su enlace."
   }
 }

@@ -252,6 +252,27 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       linkTableOf: client.linkTableOf,
       parsePayload: client.parsePayload,
     },
+    live: async () => {
+      const live = await import('@wikistow/client/live');
+      return {
+        joinLive: live.joinLive,
+        participantPorts: live.participantPorts,
+        pageRegionNow: live.pageRegionNow,
+        MirrorHost: live.MirrorHost,
+        decodeBytes: live.decodeBytes,
+        updateAppWhy: live.UPDATE_APP_WHY,
+      };
+    },
+    goingOn: {
+      goOnOutside: client.goOnOutside,
+      heldExtensions: client.heldExtensions,
+      extensionsOver: client.extensionsOver,
+    },
+    naming: {
+      lookupPeople: client.lookupPeople,
+      personNaming: client.personNaming,
+      fingerprint: client.fingerprint,
+    },
     createPage: client.pageOperations.createPage,
     newPayload: client.newPayload,
     pageWriter: (ctx, isOnline) =>

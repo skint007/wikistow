@@ -5675,7 +5675,8 @@ export type DocumentChange = {
   entries?: readonly { root: MapRoot; key: string; value: string | null }[];
 };
 
-function applyChange(
+/** `spec` made in `document`, as `LiveParticipant.change` makes it (a copy's, `MirrorCopy`). */
+export function applyChange(
   document: LiveDocument,
   { texts = {}, entries = [] }: DocumentChange,
   /** Each run of lines that differs, not one span, as for a change of several far-apart places. */
@@ -5933,6 +5934,6 @@ function newerSaved(content: Uint8Array): boolean {
 
 // Sessions where this app found something of a newer format: it doesn't join them again.
 const newerIn = new Set<string>();
-/** Why an app stopped at something of a newer format, as the page says it. */
-const UPDATE_APP_WHY =
+/** Why an app stopped at something of a newer format, as the page says it (a stop's `why`). */
+export const UPDATE_APP_WHY =
   'this page was saved by a newer version of WikiStow. Update the app to edit with others';

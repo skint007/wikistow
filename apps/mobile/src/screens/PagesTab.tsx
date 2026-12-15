@@ -88,6 +88,8 @@ export type PagesTools = {
   library: PagesLibrary;
   words: Words;
   server: string;
+  /** `fetch` for the server, signed in, for its streams, as a live session's (#1253). */
+  streamFetch?: typeof fetch;
   openInBrowser: (url: string) => Promise<void>;
   /** The server no longer knows the session. */
   signedOut: () => void;

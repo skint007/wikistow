@@ -8,6 +8,7 @@ export * from './document.ts';
 export * from './extension.ts';
 export * from './joins.ts';
 export * from './messages.ts';
+export * from './mirror.ts';
 export * from './session.ts';
 export * from './snapshot.ts';
 export {

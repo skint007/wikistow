@@ -90,6 +90,7 @@ export * as searchOperations from './operations/search.ts';
 export * as keptOperations from './operations/kept.ts';
 export * as queueOperations from './operations/queue.ts';
 export * as pageMerge from './merge/index.ts';
+export * from './going-on.ts';
 export * from './operations/page-writer.ts';
 export {
   QueueClosed,
