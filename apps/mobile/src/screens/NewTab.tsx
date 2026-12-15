@@ -241,8 +241,9 @@ function MakeForm({
         ({ places: found, home }) => {
           if (!current()) return;
           setPlaces(found);
-          const first =
-            found.find((each) => each.spaceId === home && each.folderId === null) ?? found[0];
+          // Only the home space's top, the person's own: never another place,
+          // as a shared folder others would read, without their choosing it.
+          const first = found.find((each) => each.spaceId === home && each.folderId === null);
           // The home space's top is chosen first, once. A place chosen that
           // is gone since, or listed under another path, is let go, for the
           // person to choose again, never another chosen for them, which
