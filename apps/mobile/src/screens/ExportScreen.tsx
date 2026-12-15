@@ -4,9 +4,10 @@
 // links, handed to the phone's share sheet. It shows how far it has got,
 // and stops if the person leaves. The zip is written a chunk at a time to
 // the session's decrypted files (`openForSharing`), and goes as they do.
+import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { exportOperations } from '@wikistow/client';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { isolated, shown } from '../pages';
 import { colors, space } from '../theme';
@@ -54,8 +55,28 @@ export function ExportScreen({ route, navigation, tools }: Props) {
     },
     [],
   );
+  // So does another screen or tab coming over it: nothing goes to the share
+  // sheet from a screen the person has left, which on iOS could meet
+  // another's modal. Back on it, Export starts again.
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        running.current?.abort();
+        if (madeNow.current && !handed.current) {
+          madeNow.current.written.remove();
+          setMade(null);
+        }
+      },
+      [],
+    ),
+  );
 
   const share = async (written: Written, leave: boolean) => {
+    // Only from the screen in front.
+    if (gone.current || !navigation.isFocused()) {
+      if (!handed.current) written.remove();
+      return;
+    }
     setSharing(true);
     setProblem(null);
     handed.current = true;
@@ -89,6 +110,7 @@ export function ExportScreen({ route, navigation, tools }: Props) {
     try {
       const { sink, summary } = await exportToFile(
         () => openForSharing(library.editing.newRevisionId(), file),
+        controller.signal,
         (out) =>
           library.transfer.zipExport(ctx, scope, {
             out,
@@ -101,7 +123,7 @@ export function ExportScreen({ route, navigation, tools }: Props) {
             },
           }),
       );
-      if (gone.current) {
+      if (gone.current || controller.signal.aborted || !navigation.isFocused()) {
         sink.remove();
         return;
       }

@@ -76,25 +76,44 @@ export type ExportSink = {
 /**
  * Export with `zip` (`zipExport`), into the file `open` makes: whole once
  * this returns, or, failed or stopped, gone. Nothing half written stays on
- * the phone, decrypted.
+ * the phone, decrypted: once `signal` aborts, the file is closed and
+ * deleted at once, not when the export next looks, as a download it waits
+ * on may take a while.
  */
 export async function exportToFile<S extends ExportSink>(
   open: () => S,
+  signal: AbortSignal,
   zip: (out: (chunk: Uint8Array) => void) => Promise<exportOperations.ExportSummary>,
 ): Promise<{ sink: S; summary: exportOperations.ExportSummary }> {
+  signal.throwIfAborted();
   const sink = open();
-  try {
-    const summary = await zip(sink.write);
-    sink.close();
-    return { sink, summary };
-  } catch (error) {
+  let ended = false;
+  const end = () => {
+    if (ended) return;
+    ended = true;
     try {
       sink.close();
     } catch {
       // Closed already, or never opened.
     }
     sink.remove();
+  };
+  signal.addEventListener('abort', end, { once: true });
+  try {
+    const summary = await zip((chunk) => {
+      // Gone already: nothing more is written to it.
+      if (ended) throw signal.reason ?? new Error('Export stopped');
+      sink.write(chunk);
+    });
+    signal.throwIfAborted();
+    ended = true;
+    sink.close();
+    return { sink, summary };
+  } catch (error) {
+    end();
     throw error;
+  } finally {
+    signal.removeEventListener('abort', end);
   }
 }
 
@@ -286,7 +305,12 @@ export class ImportFlow {
       return;
     }
     const file = picked;
-    await this.#read(turn, async () => this.#operations.archiveFiles(await file.bytes()));
+    await this.#read(turn, async () => {
+      const bytes = await file.bytes();
+      // Gone meanwhile: nothing is unpacked.
+      if (turn !== this.#turn) throw new Error('Import closed');
+      return this.#operations.archiveFiles(bytes);
+    });
   }
 
   /** The app the person says the files came from, when they didn't say. */
@@ -300,6 +324,7 @@ export class ImportFlow {
     this.#set({ kind: 'reading' });
     try {
       const listed = await files();
+      if (turn !== this.#turn) return;
       const app = from ?? (await this.#operations.importFromOf(listed));
       if (turn !== this.#turn) return;
       if (app === null) {

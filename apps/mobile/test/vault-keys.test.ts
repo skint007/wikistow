@@ -11,6 +11,7 @@ import {
   readAutoLock,
   sendPassphraseChange,
   writeAutoLock,
+  inOwnPicker,
 } from '../src/vault-keys.ts';
 import type { SecretText } from '../src/session.ts';
 
@@ -113,6 +114,23 @@ describe('locking by itself', () => {
     c.auto.appState('inactive');
     await c.settle();
     expect(c.asked).toEqual([]);
+    c.auto.appState('background');
+    await c.settle();
+    expect(c.asked).toEqual([0]);
+  });
+
+  it('doesn’t lock on leaving for a file picker the app opened, but counts the time as idle', async () => {
+    const c = clock();
+    c.auto.choose({ idle: 15, background: true });
+    let back!: () => void;
+    const picking = inOwnPicker(() => new Promise<void>((resolve) => (back = resolve)));
+    c.auto.appState('background');
+    c.auto.appState('active');
+    await c.settle();
+    expect(c.asked).toEqual([]);
+    back();
+    await picking;
+    // Once it has gone, leaving the app locks again.
     c.auto.appState('background');
     await c.settle();
     expect(c.asked).toEqual([0]);

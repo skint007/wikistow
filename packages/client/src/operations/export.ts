@@ -87,6 +87,9 @@ const CHUNK = 100;
 /** Attachments downloaded at once. */
 const IN_FLIGHT = 4;
 
+/** What stands for the title of a page left unopened by a page's export alone: no wikilink holds a NUL. */
+const UNOPENED = '\u0000unopened:';
+
 /** The folder a space without a name it can open goes in: one only shared in part. */
 const SHARED = 'Shared with me';
 
@@ -231,7 +234,13 @@ export async function exportMarkdown(
     }
     const titled = pages.map((page) => {
       const opened = versions.get(page.id)?.opened;
-      return { ...page, title: opened?.kind === 'current' ? opened.payload.title : null };
+      if (opened?.kind === 'current') return { ...page, title: opened.payload.title };
+      // A page alone: the others weren't opened, not unreadable. A link its
+      // table points at one still names that page, so it stays as written,
+      // rather than falling back to a title the exported page may share.
+      // No wikilink can name this title.
+      const unopened = onlyPage !== undefined && page.id !== onlyPage;
+      return { ...page, title: unopened ? `${UNOPENED}${page.id}` : null };
     });
     const linkable = linkablePages({ folders, pages: titled });
     const pageInScope = inScopeNode(folders, 'page');

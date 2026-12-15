@@ -197,6 +197,24 @@ describe('the import’s steps', () => {
     expect(out.signedOut).toEqual(['out']);
   });
 
+  it('unpacks nothing once the screen has gone while the file was read', async () => {
+    const reading = later<Uint8Array>();
+    let unpacked = false;
+    const { flow } = flowWith({
+      pick: async () => ({ size: 10, bytes: () => reading.promise }),
+      archiveFiles: () => {
+        unpacked = true;
+        return [];
+      },
+    });
+    const choosing = flow.choose();
+    await settle();
+    flow.close();
+    reading.resolve(new Uint8Array(10));
+    await choosing;
+    expect(unpacked).toBe(false);
+  });
+
   it('stops, and says nothing more, once the screen has gone', async () => {
     let aborted = false;
     const running = later<importOperations.ImportSummary>();
@@ -247,22 +265,45 @@ describe('the export’s zip', () => {
 
   it('is whole once written, and gone, half written, when the export fails or stops', async () => {
     const ok = sink();
-    const { summary: made } = await exportToFile(ok.open, async (out) => {
-      out(new Uint8Array(3));
-      return exported;
-    });
+    const { summary: made } = await exportToFile(
+      ok.open,
+      new AbortController().signal,
+      async (out) => {
+        out(new Uint8Array(3));
+        return exported;
+      },
+    );
     expect(made).toBe(exported);
     expect(ok.done).toEqual(['write 3', 'close']);
 
     const failed = sink();
     const stop = new Error('Export stopped');
     await expect(
-      exportToFile(failed.open, async (out) => {
+      exportToFile(failed.open, new AbortController().signal, async (out) => {
         out(new Uint8Array(2));
         throw stop;
       }),
     ).rejects.toBe(stop);
     expect(failed.done).toEqual(['write 2', 'close', 'remove']);
+  });
+
+  it('is gone the moment the export is stopped, though a download it waits on hasn’t answered', async () => {
+    const stopped = sink();
+    const controller = new AbortController();
+    const download = later<void>();
+    const exporting = exportToFile(stopped.open, controller.signal, async (out) => {
+      out(new Uint8Array(4));
+      await download.promise;
+      // What comes after the stop isn't written.
+      out(new Uint8Array(5));
+      return exported;
+    });
+    await settle();
+    controller.abort();
+    expect(stopped.done).toEqual(['write 4', 'close', 'remove']);
+    download.resolve();
+    await expect(exporting).rejects.toBeDefined();
+    expect(stopped.done).toEqual(['write 4', 'close', 'remove']);
   });
 
   it('says what it left out, and nothing when it left nothing', () => {

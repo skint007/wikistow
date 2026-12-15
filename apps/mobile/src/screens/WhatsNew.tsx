@@ -82,6 +82,21 @@ function WhatsNew({
     () => listedFor(releases, query, (date) => releaseDay(date)),
     [releases, query],
   );
+  // Releases found by their highlights open to show them; one closed by
+  // hand stays closed until the search changes.
+  const [shut, setShut] = useState<{ query: string; versions: ReadonlySet<string> }>({
+    query: '',
+    versions: new Set(),
+  });
+  const shutNow = shut.query === query ? shut.versions : new Set<string>();
+  const isOpen = (item: Listed) =>
+    item.words.length > 0 ? !shutNow.has(item.release.version) : open.has(item.release.version);
+  const toggleFound = (shown: string) => {
+    const next = new Set(shutNow);
+    if (next.has(shown)) next.delete(shown);
+    else next.add(shown);
+    setShut({ query, versions: next });
+  };
   const toggle = (shown: string) =>
     setOpen((was) => {
       const next = new Set(was);
@@ -155,9 +170,12 @@ function WhatsNew({
             <ReleaseNotes
               item={item}
               words={words}
-              // Found by its highlights, it opens to show them.
-              open={open.has(item.release.version) || item.words.length > 0}
-              toggle={() => toggle(item.release.version)}
+              open={isOpen(item)}
+              toggle={() =>
+                item.words.length > 0
+                  ? toggleFound(item.release.version)
+                  : toggle(item.release.version)
+              }
               openInBrowser={openInBrowser}
             />
           )}

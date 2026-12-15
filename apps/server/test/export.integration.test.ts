@@ -1,7 +1,9 @@
 import {
   exportOperations,
   pageOperations as pages,
+  linkKey,
   linkSpans,
+  LINKS_NAMESPACE,
   newId,
   type LinkSpans,
 } from '@wikistow/client';
@@ -81,6 +83,24 @@ describe('one page exported alone', () => {
     const markdown = await run('markdown');
     expect(markdown.files.get('Plan.md')).toBe('See [[private]] and [Top](#top).');
     expect(markdown.summary.wikilinks).toBe(1);
+    // Its table naming another page of its title keeps the link to that page, as written.
+    const other = await pages.createPage(alice.ctx, {
+      spaceId: lib.spaceId,
+      parentId: lib.above,
+      title: 'Plan',
+    });
+    await pages.editDraft(alice.ctx, lib.page, {
+      markdown: 'See [[Plan]].',
+      extensions: {
+        [LINKS_NAMESPACE]: {
+          format: 1,
+          links: [{ key: linkKey({ target: 'Plan' }), pageId: other }],
+        },
+      },
+    });
+    const tabled = await run('markdown');
+    expect(tabled.files.get('Plan.md')).toBe('See [[Plan]].');
+    expect(tabled.summary.wikilinks).toBe(1);
     // A page not in the space is refused, as a folder is.
     await expect(
       exportOperations.exportMarkdown(alice.ctx, {

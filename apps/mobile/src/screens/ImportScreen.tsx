@@ -21,6 +21,7 @@ import {
   skipReason,
   type ImportStage,
 } from '../transfer';
+import { inOwnPicker } from '../vault-keys';
 import { filled, type Words } from '../words';
 import { Bar } from './ExportScreen';
 import { failureText } from './node-actions';
@@ -45,7 +46,8 @@ export function ImportScreen({ route, navigation, tools }: Props) {
       new ImportFlow(
         {
           pick: async () => {
-            const picked = await File.pickFileAsync();
+            // The app's own picker: not leaving the app, for the background lock.
+            const picked = await inOwnPicker(() => File.pickFileAsync());
             if (picked.canceled) return null;
             const file = picked.result;
             return { size: file.size, bytes: () => file.bytes() };
