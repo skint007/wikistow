@@ -463,14 +463,12 @@ async function follow(
       const moved = { ...now, anchor: check.current, successor: null };
       // What was sent is forgotten only once the anchor holds the new keys:
       // failing that, the next check still knows the statement as its own.
-      const keptMoved = await unlock.keepAnchor(moved).then(
-        () => true,
-        () => false,
-      );
-      if (keptMoved) {
-        await unlock.forgetSentRotation().catch(() => {});
-        return { kept: moved, reached: check.current };
-      }
+      // Not kept: no answer here. The statement stays noted, and the next
+      // check takes it as the phone's own again; it is never noted as
+      // someone else's successor.
+      await unlock.keepAnchor(moved);
+      await unlock.forgetSentRotation().catch(() => {});
+      return { kept: moved, reached: check.current };
     }
   }
   if (check.kind === 'same') return { kept, reached: from };
@@ -558,59 +556,50 @@ export async function keepSentRotation(
 }
 
 /**
- * Start the client library's session on `vault`, the one a rotation of the
- * person's keys made and the server took (#1265), as the web opens it after
- * Replace my keys: the keys are the person's own, so they become the anchor
- * at once; the wrapper the server serves now is kept for unlocking offline
- * if it is the rotation's (`mine`); then the session starts, online only.
- * Throws if it can't, and the caller locks: the old keys open nothing now.
+ * Take the keys a rotation of the person's keys made, which the server
+ * took (#1265), as the phone's own, as the web does after Replace my keys
+ * lands: they become the anchor, and only then is the statement sent
+ * forgotten; the wrapper the server serves now is kept for unlocking
+ * offline if it is the rotation's (`mine`). The phone then locks, and the
+ * new passphrase opens the new vault. Nothing here is needed for that: a
+ * step that fails leaves the next unlock to find the rotation as the
+ * phone's own, from the statement still noted (`follow`).
  */
-export async function openRotated(
+export async function keepRotated(
   session: Session,
   vault: UnlockedVault,
   {
     send,
     library,
     kept,
-    link,
     mine,
     waitMs = UNLOCK_WAIT_MS,
-    sessionWaitMs = SESSION_WAIT_MS,
   }: {
     send: typeof fetch;
     library: VaultLibrary;
     kept?: KeptForUnlock;
-    link?: Link;
     /** Whether a wrapper served is the rotation's own. */
     mine: (wrapper: Wrapper) => boolean;
     waitMs?: number;
-    sessionWaitMs?: number;
   },
-): Promise<Unlocked> {
-  const giveUp = AbortSignal.timeout(waitMs);
-  let limited = true;
-  const ended = new AbortController();
-  const api = apiFor(session, send, () => (limited ? giveUp : null), {
-    sessionWaitMs,
-    ended: ended.signal,
-    ...(link && { link }),
-  });
+): Promise<void> {
   const keeping = keepingWith(library, kept);
-  if (keeping) {
-    await keepAnchor(keeping, vault.identity.public);
+  if (!keeping) return;
+  const anchored = await keepAnchor(keeping, vault.identity.public).then(
+    () => true,
+    () => false,
+  );
+  if (anchored)
     await keeping.lib
       .keptUnlock(keeping.content)
       .forgetSentRotation()
       .catch(() => {});
-  }
-  const served = await api.call(vaultRoutes.getVault);
-  if (!mine(served.wrapper)) throw new Error('The vault served isn’t the one the rotation made');
-  if (keeping) await keeping.lib.keepWrapper(keeping.content, served);
-  const ctx = keeping
-    ? await keeping.lib.openSession(api, vault, keeping)
-    : await library.openSession(api, vault);
-  limited = false;
-  return { vault, ctx, version: served.version, ended, keptAt: null, fetch: api.open };
+  const giveUp = AbortSignal.timeout(waitMs);
+  const served = await apiFor(session, send, () => giveUp)
+    .call(vaultRoutes.getVault)
+    .catch(() => null);
+  if (served && mine(served.wrapper))
+    await keeping.lib.keepWrapper(keeping.content, served).catch(() => {});
 }
 
 /** The keys noted as replacing the anchor's (`checkKept`), which "I did this" approves; null for none. */

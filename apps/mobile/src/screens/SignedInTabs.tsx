@@ -296,13 +296,10 @@ export function SignedInTabs({
   pages: given,
   following,
   you,
-  startOnYou = false,
 }: {
   pages: Omit<PagesTools, 'keepSpace' | 'index' | 'diagrams'>;
   following: Following;
   you: ReactNode;
-  /** Open on You, as after Replace my keys started the tabs afresh there. */
-  startOnYou?: boolean;
 }) {
   const [queries] = useState(
     () =>
@@ -478,7 +475,6 @@ export function SignedInTabs({
     <QueryClientProvider client={queries}>
       <NavigationContainer theme={THEME} ref={navigation}>
         <Tab.Navigator
-          {...(startOnYou && { initialRouteName: 'You' as const })}
           screenOptions={{
             tabBarActiveTintColor: colors.primary,
             tabBarInactiveTintColor: colors.muted,

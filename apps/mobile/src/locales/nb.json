@@ -493,12 +493,13 @@
     "stateReplaced": "Nøklene dine er byttet ut. Fullfør flyttingen av det du deler til de nye i nettleseren.",
     "finishInBrowser": "Til du er ferdig, bruker de du deler med, de tidligere nøklene dine. Denne telefonen kan ikke flytte de delte mappene dine ennå: åpne WikiStow i nettleseren, og gå til Innstillinger og så Hvelv og nøkler.",
     "notSent": "Hvelvet begynte å låses, så ingenting ble sendt. Prøv igjen: de samme nøklene sendes.",
-    "lockedReplaced": "Nøklene dine er byttet ut. Lås opp med den nye passordfrasen.",
+    "lockedReplaced": "Nøklene dine er byttet ut, og de andre enhetene dine er logget av. Lås opp med den nye passordfrasen.",
     "lockedReplaceUnknown": "Det kom ikke noe tydelig svar, så WikiStow vet ikke om nøklene dine ble byttet ut. Prøv den nye passordfrasen, så den gamle.",
     "replacedNotOpened": "Nøklene dine er byttet ut, og den nye gjenopprettingsnøkkelen virker, men denne telefonen kunne ikke åpne det nye hvelvet. Lås det opp med den nye passordfrasen.",
     "stalePrepared": "Du har laget nyere nøkler siden, så ingenting ble sendt. Lukk dette og åpne det igjen.",
     "notKept": "Denne telefonen kunne ikke notere de nye nøklene før de ble sendt, så ingenting ble sendt. Prøv igjen.",
-    "browserNote": "På denne telefonen flytter du de delte mappene dine til de nye nøklene, og kopierer et område bare du eier, i nettleseren etterpå."
+    "browserNote": "På denne telefonen flytter du de delte mappene dine til de nye nøklene, og kopierer et område bare du eier, i nettleseren etterpå.",
+    "replacedPassword": "Nøklene dine er byttet ut, og de andre enhetene dine er logget av. Lås opp med den nye passordfrasen, og endre så passordet du logger på med, under Deg, Pålogging."
   },
   "replacedKeys": {
     "name": "Personer som har byttet ut nøklene sine",

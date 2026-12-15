@@ -27,7 +27,7 @@ import { groupsTyped, pickGroups, type RotationOutcome } from '../replace-keys';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
-import { dayOf, Hint, LabelledField, Notice, SettingRow } from './settings-parts';
+import { dayOf, Hint, LabelledField, SettingRow } from './settings-parts';
 import { securityMessage } from './SignInSettings';
 import type { RotationTools } from './VaultPanel';
 
@@ -55,17 +55,9 @@ export function ReplaceKeysRow({
   const canRotate = installation.data?.identityRotation === true;
   // Past key version 1, the person replaced their keys: shown even with rotation off.
   const retired = rotation.vault.identity.public.keyVersion > 1;
-  // Open again on its end after the tabs started afresh on the new vault.
-  const [shownNow, setShownNow] = useState(() => {
-    const finished = rotation.finished();
-    return finished !== null && !finished.seen;
-  });
-  const close = () => {
-    const finished = rotation.finished();
-    if (finished) finished.seen = true;
-    setShownNow(false);
-  };
-  if (!canRotate && !retired && !shownNow) return null;
+  const [shownNow, setShownNow] = useState(false);
+  const close = () => setShownNow(false);
+  if (!canRotate && !retired) return null;
   return (
     <>
       <SettingRow
@@ -99,11 +91,11 @@ export function ReplaceKeysRow({
   );
 }
 
-type Step = 'choose' | 'save' | 'done';
+// Once a rotation lands the phone locks, and the locked screen says so.
+type Step = 'choose' | 'save';
 
 /** Where the screen starts: after a rotation that landed, on its end; with one held, on saving its key. */
 const stepOf = (rotation: RotationTools): Step => {
-  if (rotation.finished()) return 'done';
   const held = rotation.held();
   return held && held.ended === null ? 'save' : 'choose';
 };
@@ -165,18 +157,10 @@ function ReplaceKeysScreen({
             />
           </View>
           <Hint>{w.description}</Hint>
-          {step === 'done' ? (
-            <Replaced
-              words={words}
-              password={rotation.finished()?.password ?? false}
-              onClose={onClose}
-              onBrowser={() => void openInBrowser(`${server}/settings/vault`).catch(() => {})}
-            />
-          ) : step === 'save' ? (
+          {step === 'save' ? (
             <SaveAndSend
               words={words}
               rotation={rotation}
-              onSent={() => setStep('done')}
               onRestart={() => {
                 rotation.restart();
                 setStep('choose');
@@ -187,7 +171,7 @@ function ReplaceKeysScreen({
           ) : (
             <Hint>{w.off}</Hint>
           )}
-          {retired && step !== 'done' && (
+          {retired && (
             <FinishInBrowser
               words={words}
               onBrowser={() => void openInBrowser(`${server}/settings/vault`).catch(() => {})}
@@ -490,12 +474,10 @@ function outcomeText(words: Words, outcome: RotationOutcome): string {
 function SaveAndSend({
   words,
   rotation,
-  onSent,
   onRestart,
 }: {
   words: Words;
   rotation: RotationTools;
-  onSent: () => void;
   onRestart: () => void;
 }) {
   const w = words.replaceKeys;
@@ -510,15 +492,18 @@ function SaveAndSend({
 
   const show = (outcome: RotationOutcome) => {
     setBusy(false);
-    if (outcome.kind === 'done') return onSent();
+    // Landed: the phone locked, and this screen went with it.
+    if (outcome.kind === 'done') return;
     if (outcome.kind !== 'again') setDropped(true);
     setProblem(outcomeText(words, outcome));
   };
-  // A send this screen didn't start, as before it was closed and opened again.
+  // A send this screen didn't start, as before it was closed and opened
+  // again: the whole of it, a recent sign-in and the try after included.
   useEffect(() => {
-    if (!held?.running) return;
+    const running = rotation.running();
+    if (!running) return;
     setBusy(true);
-    void held.running.then(show, () => setBusy(false));
+    void running.then(show, () => setBusy(false));
     // Once, for the send under way as the screen opens.
   }, []);
 
@@ -574,31 +559,6 @@ function SaveAndSend({
         onPress={() => void submit()}
       />
       {dropped && <Button testID="rotation-again" quiet label={w.again} onPress={onRestart} />}
-    </View>
-  );
-}
-
-function Replaced({
-  words,
-  password,
-  onClose,
-  onBrowser,
-}: {
-  words: Words;
-  password: boolean;
-  onClose: () => void;
-  onBrowser: () => void;
-}) {
-  const w = words.replaceKeys;
-  return (
-    <View style={styles.block} accessibilityLiveRegion="polite">
-      <Notice testID="rotation-done">{w.doneTitle}</Notice>
-      <Text style={styles.body}>{w.doneDevices}</Text>
-      {password && (
-        // Password is under Sign-in, below on You.
-        <Button testID="rotation-password" label={w.donePassword} onPress={onClose} />
-      )}
-      <FinishInBrowser words={words} onBrowser={onBrowser} />
     </View>
   );
 }

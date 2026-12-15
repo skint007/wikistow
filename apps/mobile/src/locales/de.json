@@ -493,12 +493,13 @@
     "stateReplaced": "Deine Schlüssel wurden ersetzt. Stelle das, was du teilst, im Browser auf die neuen um.",
     "finishInBrowser": "Bis du fertig bist, verwenden Personen, mit denen du teilst, deine früheren Schlüssel. Dieses Telefon kann deine geteilten Ordner noch nicht umstellen: Öffne WikiStow im Browser und gehe zu Einstellungen, dann Tresor und Schlüssel.",
     "notSent": "Dein Tresor wurde gerade gesperrt, daher wurde nichts gesendet. Versuche es erneut: Es werden dieselben Schlüssel gesendet.",
-    "lockedReplaced": "Deine Schlüssel sind ersetzt. Entsperre mit deiner neuen Passphrase.",
+    "lockedReplaced": "Deine Schlüssel sind ersetzt, und deine anderen Geräte sind abgemeldet. Entsperre mit deiner neuen Passphrase.",
     "lockedReplaceUnknown": "Es gab keine klare Antwort, daher kann WikiStow nicht sagen, ob deine Schlüssel ersetzt wurden. Versuche deine neue Passphrase, dann die alte.",
     "replacedNotOpened": "Deine Schlüssel sind ersetzt, und dein neuer Wiederherstellungsschlüssel funktioniert, aber dieses Telefon konnte den neuen Tresor nicht öffnen. Entsperre ihn mit deiner neuen Passphrase.",
     "stalePrepared": "Du hast seitdem neuere Schlüssel erstellt, daher wurde nichts gesendet. Schließe dies und öffne es erneut.",
     "notKept": "Dieses Telefon konnte die neuen Schlüssel vor dem Senden nicht vermerken, daher wurde nichts gesendet. Versuche es erneut.",
-    "browserNote": "Auf diesem Telefon stellst du deine geteilten Ordner danach im Browser auf die neuen Schlüssel um, und dort kopierst du auch einen Bereich, der nur dir gehört."
+    "browserNote": "Auf diesem Telefon stellst du deine geteilten Ordner danach im Browser auf die neuen Schlüssel um, und dort kopierst du auch einen Bereich, der nur dir gehört.",
+    "replacedPassword": "Deine Schlüssel sind ersetzt, und deine anderen Geräte sind abgemeldet. Entsperre mit deiner neuen Passphrase und ändere dann dein Anmeldepasswort unter Du, Anmeldung."
   },
   "replacedKeys": {
     "name": "Personen, die ihre Schlüssel ersetzt haben",

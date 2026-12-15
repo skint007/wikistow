@@ -493,12 +493,13 @@
     "stateReplaced": "Vos clés ont été remplacées. Terminez le passage de ce que vous partagez aux nouvelles dans votre navigateur.",
     "finishInBrowser": "Tant que ce n’est pas terminé, les personnes avec qui vous partagez utilisent vos anciennes clés. Ce téléphone ne peut pas encore faire passer vos dossiers partagés : ouvrez WikiStow dans votre navigateur, puis allez dans Paramètres, puis Coffre et clés.",
     "notSent": "Votre coffre a commencé à se verrouiller, rien n’a donc été envoyé. Réessayez : les mêmes clés sont envoyées.",
-    "lockedReplaced": "Vos clés sont remplacées. Déverrouillez avec votre nouvelle phrase secrète.",
+    "lockedReplaced": "Vos clés sont remplacées, et vos autres appareils sont déconnectés. Déverrouillez avec votre nouvelle phrase secrète.",
     "lockedReplaceUnknown": "Aucune réponse claire : WikiStow ne peut pas savoir si vos clés ont été remplacées. Essayez votre nouvelle phrase secrète, puis l’ancienne.",
     "replacedNotOpened": "Vos clés sont remplacées, et votre nouvelle clé de récupération fonctionne, mais ce téléphone n’a pas pu ouvrir le nouveau coffre. Déverrouillez-le avec votre nouvelle phrase secrète.",
     "stalePrepared": "Vous avez créé des clés plus récentes depuis, rien n’a donc été envoyé. Fermez ceci et rouvrez-le.",
     "notKept": "Ce téléphone n’a pas pu noter les nouvelles clés avant de les envoyer, rien n’a donc été envoyé. Réessayez.",
-    "browserNote": "Sur ce téléphone, le passage de vos dossiers partagés aux nouvelles clés, et la copie d’un espace dont vous êtes seul propriétaire, se font ensuite dans votre navigateur."
+    "browserNote": "Sur ce téléphone, le passage de vos dossiers partagés aux nouvelles clés, et la copie d’un espace dont vous êtes seul propriétaire, se font ensuite dans votre navigateur.",
+    "replacedPassword": "Vos clés sont remplacées, et vos autres appareils sont déconnectés. Déverrouillez avec votre nouvelle phrase secrète, puis changez le mot de passe de connexion, dans Vous, Connexion."
   },
   "replacedKeys": {
     "name": "Personnes qui ont remplacé leurs clés",

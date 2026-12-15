@@ -139,17 +139,11 @@ Recovery opens only from the server's own wrapper and session (`open(..., { serv
 3. **Send.** The rotation is held by the vault panel, not the screen: closing the screen, or a lost answer, sends the same one again, never new keys with a recovery key nobody saved. Its hash is kept before it goes (`keepSentRotation`), so an app closed mid-send later takes the statement the server shows as the phone's own, rather than asking who replaced the keys.
    - **The send goes through the open vault's key changes** (`KeyChanges`), as a passphrase change does. A lock or Sign out waits for it, and nothing goes once one began.
    - **A refusal or an unclear answer** asks the server whether it landed (`rotationLanded`) before anything is dropped. Only one of the rotation's own refusals drops the keys.
-   - **Once it landed:**
-     - the key remembered behind the finger is forgotten;
-     - the new keys become the phone's anchor;
-     - the new wrapper is kept for unlocking offline;
-     - the new vault's session opens in the old one's place (`openRotated`), under the same key changes, so a lock waiting for the rotation locks the new vault and says the keys were replaced.
-   - **If the new vault can't open,** the phone locks: the old keys open nothing the server takes now.
-   - **The send is only the rotation the screen shows.** A preparation whose screen closed before it finished is dropped, so its keys are never sent behind a recovery key nobody saw.
-   - **A recent sign-in the server asks for is asked between tries, outside the key changes,** so a lock meanwhile goes ahead and closes the prompt.
-   - **Once it landed, before the new session opens,** what an editor holds is saved, or kept to copy (`keepEditsBeforeLock`), and the open app is hidden, so nothing more is written through the old session while the new one opens and takes what waits on the phone to the new keys. The tabs then start afresh on the new vault, on You, where the screen opens again to say how it went.
-   - **Nothing is sent unless the phone could note the statement first.**
-   - **The recent-sign-in prompt is drawn in the screen** while it is shown: iOS shows no modal beside another. The keys and recovery key it held go once it landed, and Sign out or leaving zeroes a rotation's prepared keys, as it does the open vault's.
+   - **Once it landed,** the phone takes the new keys as its own, as the web does: the key remembered behind the finger is forgotten, the new keys become the phone's anchor and only then is the sent statement forgotten, and the new wrapper is kept for unlocking offline (`keepRotated`). Then it locks through the ordinary lock: what an editor holds is saved, or kept to copy, and the locked screen says the keys were replaced (and, if the person asked, to change their password under Sign-in). The new passphrase opens the new vault, with no question about who replaced the keys. A step that fails there leaves the next unlock to find the rotation as the phone's own, from the statement still noted.
+   - **A lock waiting for the send** says the keys were replaced, or that WikiStow can't tell.
+   - **The send is only the rotation the screen shows.** A preparation whose screen closed before it finished is dropped, so its keys are never sent behind a recovery key nobody saw. The screen opened again follows the whole send, a recent sign-in and the try after included.
+   - **A recent sign-in the server asks for is asked between tries, outside the key changes,** so a lock meanwhile goes ahead and closes the prompt. It is drawn in the screen while the screen is shown: iOS shows no modal beside another.
+   - **Nothing is sent unless the phone could note the statement first.** Sign out or leaving zeroes a rotation's prepared keys, as it does the open vault's.
 
 The phone doesn't yet move the person's shared folders to the new keys, nor copy a space they own alone. It says so before the keys are made, and afterwards opens Settings → Vault and keys in the browser for it.
 
@@ -161,7 +155,7 @@ The phone doesn't yet move the person's shared folders to the new keys, nor copy
 - **OK** marks the follow seen.
 - **Not them?** asks first, then declines the new key (`declineFollow`). It then names each space where an owner accepted that key, who accepted it, and what the person can do. The space's people open in the browser, as the phone has no members screen yet.
 - Close, or Back, closes the details without marking anything.
-- After a decline, closing the details starts the open app afresh, on You, so nothing it loaded under the key declined stays, the search index included.
+- A decline clears the revisions read and loads the tabs' lists again. Search's index can still hold text it built before (#1332).
 - People are named by their label in the person's own record, else by fingerprint.
 
 ## Sign-in settings

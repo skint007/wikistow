@@ -493,12 +493,13 @@
     "stateReplaced": "Le tue chiavi sono state sostituite. Completa il passaggio di ciò che condividi alle nuove nel browser.",
     "finishInBrowser": "Finché non hai finito, le persone con cui condividi usano le tue chiavi precedenti. Questo telefono non può ancora spostare le tue cartelle condivise: apri WikiStow nel browser e vai in Impostazioni, poi Cassaforte e chiavi.",
     "notSent": "La cassaforte ha iniziato a bloccarsi, quindi non è stato inviato nulla. Riprova: vengono inviate le stesse chiavi.",
-    "lockedReplaced": "Le tue chiavi sono state sostituite. Sblocca con la nuova passphrase.",
+    "lockedReplaced": "Le tue chiavi sono state sostituite, e gli altri dispositivi sono stati disconnessi. Sblocca con la nuova passphrase.",
     "lockedReplaceUnknown": "Non c’è stata una risposta chiara, quindi WikiStow non sa se le tue chiavi sono state sostituite. Prova la nuova passphrase, poi quella vecchia.",
     "replacedNotOpened": "Le tue chiavi sono state sostituite, e la nuova chiave di recupero funziona, ma questo telefono non è riuscito ad aprire la nuova cassaforte. Sbloccala con la nuova passphrase.",
     "stalePrepared": "Da allora hai creato chiavi più nuove, quindi non è stato inviato nulla. Chiudi e riapri.",
     "notKept": "Questo telefono non è riuscito ad annotare le nuove chiavi prima di inviarle, quindi non è stato inviato nulla. Riprova.",
-    "browserNote": "Su questo telefono, il passaggio delle cartelle condivise alle nuove chiavi e la copia di uno spazio che possiedi da solo si fanno dopo nel browser."
+    "browserNote": "Su questo telefono, il passaggio delle cartelle condivise alle nuove chiavi e la copia di uno spazio che possiedi da solo si fanno dopo nel browser.",
+    "replacedPassword": "Le tue chiavi sono state sostituite, e gli altri dispositivi sono stati disconnessi. Sblocca con la nuova passphrase, poi cambia la password di accesso in Tu, Accesso."
   },
   "replacedKeys": {
     "name": "Persone che hanno sostituito le chiavi",

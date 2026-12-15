@@ -139,13 +139,7 @@ export function FollowDetails({
   const [warnings, setWarnings] = useState<followOperations.DeclinedOwnerSpace[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // Once declined, closing starts the open app afresh, on You, so nothing
-  // it loaded under the key declined stays, the search index included.
-  const [declined, setDeclined] = useState(false);
-  const done = () => {
-    onDone();
-    if (declined) rotation.trustChanged();
-  };
+  const done = onDone;
   const id = follow.from.identity.id;
   const name = personName(client, ctx, id, words);
   const current = ctx.trust.pinOf(id)?.identity ?? null;
@@ -167,7 +161,6 @@ export function FollowDetails({
     setProblem(null);
     try {
       const spaces = await client.declineFollow(ctx, follow);
-      setDeclined(true);
       setWarnings(spaces);
       // What was opened under the key declined is read again under the
       // changed pins, as the web's `refreshAccess`: the pages, trees,

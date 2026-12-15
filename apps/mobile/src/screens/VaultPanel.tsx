@@ -42,7 +42,7 @@ import {
   remember,
   rememberedFor,
   keepSentRotation,
-  openRotated,
+  keepRotated,
   servedVault,
   zeroVault,
   type KeptForUnlock,
@@ -134,7 +134,9 @@ type Notice =
   /** Locked once Replace my keys ended: the keys were replaced, or may have been. */
   | 'lockedReplaced'
   | 'lockedReplaceUnknown'
-  /** The keys were replaced, but the new vault couldn't open here. */
+  /** Locked once Replace my keys landed, the person having asked to change their password too. */
+  | 'replacedPassword'
+  /** The keys were replaced, but the phone couldn't take them as its own here. */
   | 'replacedNotOpened'
   | 'failed';
 
@@ -166,11 +168,7 @@ type State =
   | { kind: 'recovering'; busy: boolean; problem: string | null }
   /** Opened with the recovery key: a new passphrase before anything else. */
   | { kind: 'newPassphrase' }
-  /**
-   * A rotation landed and its new vault is opening: the open app is hidden,
-   * so nothing writes through the old session while the new one takes over.
-   */
-  | { kind: 'switching' }
+
   /**
    * `said`: what the last passphrase change on this open vault came to, once
    * it landed or may have: said on the vault's own card, which stays in
@@ -206,13 +204,6 @@ export interface OpenVault {
   confirmed: boolean;
   /** What the vault's settings under You change (`VaultSettings`). */
   keys: VaultKeysTools;
-  /**
-   * The open app starts afresh when this changes: new keys, or a change of
-   * whom the phone trusts, so nothing loaded before stays.
-   */
-  restart: string;
-  /** It starts on You, where what changed is said. */
-  startOnYou: boolean;
 }
 
 /** What the vault's settings under You change (#1265). */
@@ -252,12 +243,8 @@ export interface RotationTools {
   }) => Promise<string | null>;
   /** The rotation held, if any: its recovery key, and whether it was sent or ended. */
   held: () => HeldRotation<PreparedRotation> | null;
-  /**
-   * Once a rotation landed and opened here: whether to change the password,
-   * and whether the person closed the screen that says so. The tabs start
-   * afresh on the new vault, so the screen opens again until they do.
-   */
-  finished: () => { password: boolean; seen: boolean } | null;
+  /** The send under way, the whole of it, if any. */
+  running: () => Promise<RotationOutcome> | null;
   /** Send `held`, the rotation the screen shows, or join its send under way. */
   send: (held: HeldRotation<PreparedRotation>) => Promise<RotationOutcome>;
   /** The screen that started a preparation closed: it is kept by nobody. */
@@ -265,8 +252,6 @@ export interface RotationTools {
   /** The recent-sign-in prompt, drawn in the screen while it is shown (`screenShown`). */
   prompt: ReactNode;
   screenShown: (shown: boolean) => void;
-  /** Whom the phone trusts changed (a decline): the open app starts afresh, on You. */
-  trustChanged: () => void;
   /** Drop a rotation held that nothing was sent for, to start again. */
   restart: () => void;
 }
@@ -348,14 +333,6 @@ export function VaultPanel({
   // Replace my keys' screen is shown: the recent-sign-in prompt is drawn in
   // it, as iOS shows no modal beside another.
   const [rotationScreen, setRotationScreen] = useState(false);
-  // Counts the times the open app starts afresh on the same keys, as after
-  // a decline changed whom the phone trusts; and whether it starts on You.
-  const [restarts, setRestarts] = useState(0);
-  const [restartOnYou, setRestartOnYou] = useState(false);
-  const trustChanged = useCallback(() => {
-    setRestartOnYou(true);
-    setRestarts((count) => count + 1);
-  }, []);
   // A preparation whose screen closed is kept by nobody: stable, so a
   // redraw never cuts one short.
   const cancelPreparing = useCallback(() => {
@@ -370,8 +347,6 @@ export function VaultPanel({
   const heldRotation = useRef<HeldRotation<PreparedRotation> | null>(null);
   // Counts preparations, so only the latest is kept.
   const preparing = useRef(0);
-  // A rotation that landed and opened here: only whether to change the password.
-  const finishedRotation = useRef<{ password: boolean; seen: boolean } | null>(null);
   const lockChoiceNow = useRef(lockChoice);
   lockChoiceNow.current = lockChoice;
   // The vault's requests tell the connection whether the server answers.
@@ -637,13 +612,10 @@ export function VaultPanel({
     preparing.current += 1;
     if (heldRotation.current) zeroVault(heldRotation.current.prepared.vault);
     heldRotation.current = null;
-    finishedRotation.current = null;
   };
 
   const dropKeys = useCallback(() => {
     dropRotation();
-    // Unlocked again, the open app starts where it always does.
-    setRestartOnYou(false);
     cancelReauth();
     changes.current?.close();
     changes.current = null;
@@ -1177,27 +1149,25 @@ export function VaultPanel({
   };
 
   /**
-   * The new vault a rotation made, opened in the old one's place under the
-   * same key changes, so a lock waiting for the rotation locks this one.
-   * The old session closes and its keys are zeroed.
-   */
-  const swapVault = (opened: Unlocked) => {
-    const before = unlocked.current;
-    step.current += 1;
-    unlocked.current = opened;
-    if (before && library.current) lock(before, library.current);
-    approved.current = null;
-    setKeysOpen(opened);
-    setState({ kind: 'open', remembered: false, busy: false });
-  };
-
-  /**
    * Send the rotation held, through the open vault's key changes: a lock
    * or Sign out waits for it, and nothing goes once one began. Once it
    * landed, the phone keeps the new keys as its own and opens the new vault;
    * failing that, it locks, as the old keys open nothing the server takes.
    */
-  const sendHeldRotation = async (
+  /**
+   * The whole of a send: its tries, and a recent sign-in between them, so
+   * the screen opened again meanwhile follows it to its end.
+   */
+  const rotationRun = useRef<Promise<RotationOutcome> | null>(null);
+  const sendHeldRotation = (held: HeldRotation<PreparedRotation>): Promise<RotationOutcome> => {
+    if (rotationRun.current) return rotationRun.current;
+    const run = sendHeldRotationOnce(held).finally(() => {
+      if (rotationRun.current === run) rotationRun.current = null;
+    });
+    rotationRun.current = run;
+    return run;
+  };
+  const sendHeldRotationOnce = async (
     held: HeldRotation<PreparedRotation>,
   ): Promise<RotationOutcome> => {
     const open = unlocked.current;
@@ -1237,35 +1207,21 @@ export function VaultPanel({
             // Refused before it went because the vault locked: nothing was stored.
             isLocked: (error) => notSent(error) && unlocked.current !== open,
             landed: () => keys.rotationLanded(open.ctx.api, prepared),
+            // Landed: the phone takes the new keys as its own, as the web
+            // does after it lands, then locks through the ordinary lock, so
+            // the new passphrase opens the new vault afresh. What an editor
+            // holds is saved, or kept to copy, before the old session goes.
             open: async () => {
-              if (gone.current || leaving()) throw new Error('Left before the new vault opened');
               // The old vault key opens nothing served now: a remembered one goes.
               await forgetRemembered();
-              // What an editor holds is saved, or kept to copy, while the old
-              // session is still there; then the open app is hidden, so
-              // nothing more is written through it while the new one opens
-              // and takes what waits on the phone to the new keys.
-              await keepEditsBeforeLock();
-              if (gone.current || changes.current !== owner)
-                throw new Error('Locked before the new vault opened');
-              setState({ kind: 'switching' });
-              const opened = await openRotated(session, prepared.vault, {
+              await keepRotated(session, prepared.vault, {
                 send,
                 library: lib,
                 ...(keptNow.current && { kept: keptNow.current() }),
-                link: connection,
                 mine: (wrapper) => sameKeyring(wrapper, prepared.request.wrapper),
               });
-              if (gone.current || changes.current !== owner) {
-                lock(opened, lib);
-                throw new Error('Locked before the new vault opened');
-              }
-              // Known before the tabs start afresh on the new vault, so they
-              // open on You and its screen says how it went. The keys and
-              // recovery key it held go: only the password choice stays.
-              finishedRotation.current = { password: held.password, seen: false };
-              if (heldRotation.current === held) heldRotation.current = null;
-              swapVault(opened);
+              await keepEditsBeforeLock();
+              await lockNow({ notice: held.password ? 'replacedPassword' : 'lockedReplaced' });
             },
             lock: async () => {
               await keepEditsBeforeLock();
@@ -1366,6 +1322,7 @@ export function VaultPanel({
     if (notice === 'lockedChanged' || notice === 'lockedUnknown') return words.vaultKeys[notice];
     if (
       notice === 'lockedReplaced' ||
+      notice === 'replacedPassword' ||
       notice === 'lockedReplaceUnknown' ||
       notice === 'replacedNotOpened'
     )
@@ -1388,7 +1345,7 @@ export function VaultPanel({
       </View>,
     );
 
-  if (state.kind === 'checking' || state.kind === 'switching') return checking();
+  if (state.kind === 'checking') return checking();
 
   if (state.kind === 'replaced' || state.kind === 'notThem') {
     // Unlocking goes on, with the new passphrase: the remembered key is for
@@ -1521,8 +1478,6 @@ export function VaultPanel({
         ctx: open.ctx,
         fetch: open.fetch,
         confirmed: !open.ctx.unconfirmed,
-        restart: `${open.ctx.identity.public.keyVersion}:${restarts}`,
-        startOnYou: restartOnYou || (!!finishedRotation.current && !finishedRotation.current.seen),
         keys: {
           lockChoice,
           chooseLock,
@@ -1534,12 +1489,11 @@ export function VaultPanel({
             client: library.current.keys,
             prepare: prepareRotation,
             held: () => heldRotation.current,
-            finished: () => finishedRotation.current,
+            running: () => rotationRun.current,
             send: sendHeldRotation,
             cancelPreparing,
             prompt,
             screenShown: setRotationScreen,
-            trustChanged,
             restart: () => {
               const held = heldRotation.current;
               if (!held || held.sent || held.running) return;

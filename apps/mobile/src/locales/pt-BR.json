@@ -493,12 +493,13 @@
     "stateReplaced": "Suas chaves foram substituídas. Termine de passar o que você compartilha para as novas no navegador.",
     "finishInBrowser": "Até você terminar, as pessoas com quem você compartilha usam suas chaves anteriores. Este celular ainda não consegue passar suas pastas compartilhadas: abra o WikiStow no navegador e vá em Configurações e depois Cofre e chaves.",
     "notSent": "Seu cofre começou a ser trancado, então nada foi enviado. Tente de novo: as mesmas chaves são enviadas.",
-    "lockedReplaced": "Suas chaves foram substituídas. Desbloqueie com sua nova frase secreta.",
+    "lockedReplaced": "Suas chaves foram substituídas, e seus outros dispositivos foram desconectados. Desbloqueie com sua nova frase secreta.",
     "lockedReplaceUnknown": "Não houve uma resposta clara, então o WikiStow não sabe se suas chaves foram substituídas. Tente sua nova frase secreta e depois a antiga.",
     "replacedNotOpened": "Suas chaves foram substituídas, e sua nova chave de recuperação funciona, mas este celular não conseguiu abrir o novo cofre. Desbloqueie com sua nova frase secreta.",
     "stalePrepared": "Desde então você fez chaves mais novas, então nada foi enviado. Feche e abra de novo.",
     "notKept": "Este celular não conseguiu anotar as novas chaves antes de enviá-las, então nada foi enviado. Tente de novo.",
-    "browserNote": "Neste celular, passar suas pastas compartilhadas para as novas chaves e copiar um espaço que só você possui são feitos depois no navegador."
+    "browserNote": "Neste celular, passar suas pastas compartilhadas para as novas chaves e copiar um espaço que só você possui são feitos depois no navegador.",
+    "replacedPassword": "Suas chaves foram substituídas, e seus outros dispositivos foram desconectados. Desbloqueie com sua nova frase secreta e depois troque a senha de login, em Você, Login."
   },
   "replacedKeys": {
     "name": "Pessoas que substituíram suas chaves",
