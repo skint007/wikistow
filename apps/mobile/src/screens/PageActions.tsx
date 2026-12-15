@@ -352,7 +352,10 @@ function useDetach(shown: PageShown): PageAction | null {
         if (!left && onScreen() === page.pageId && navigation.isFocused())
           navigation.setParams({ view: 'draft' });
       }),
+  };
+}
 
+/**
  * Comment, on the bar: the page's comments, as the web's Comments button
  * opens them, with how many threads are open and a dot when one has a
  * comment from someone else since they were last opened (decision 8).
@@ -369,7 +372,13 @@ function useComment({ tools, comments, live }: PageShown): PageAction | null {
     place: 'bar',
     order: ORDER.comment,
     run: comments.open,
-    waits: live() ? null : said.needsConnection,
+    // Not before the version shown has a region to write in, as a page made
+    // offline that hasn't been made on the server yet.
+    waits: !live()
+      ? said.needsConnection
+      : comments.page.region === null
+        ? said.stillOpening
+        : null,
     ...(count > 0 && { count }),
     ...(fresh && { fresh: true }),
     spoken: fresh

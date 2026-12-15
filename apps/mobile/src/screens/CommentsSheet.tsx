@@ -359,8 +359,7 @@ function Threads({
     onSending,
     sending: anySending,
   };
-  // While the new comment is sent, its passage stays with it.
-  const [sending, setSending] = useState(false);
+  // While any comment of the sheet is sent, the new one's passage stays with it.
   const quoteShown = quote && (
     <View style={styles.row}>
       <QuoteShown quote={quote} />
@@ -368,11 +367,11 @@ function Threads({
         testID="comments-drop-quote"
         accessibilityRole="button"
         accessibilityLabel={said.onPageInstead}
-        accessibilityState={{ disabled: sending }}
-        disabled={sending}
+        accessibilityState={{ disabled: anySending }}
+        disabled={anySending}
         onPress={() => dropQuote()}
         hitSlop={8}
-        style={({ pressed }) => [styles.icon, (pressed || sending) && styles.dimmed]}
+        style={({ pressed }) => [styles.icon, (pressed || anySending) && styles.dimmed]}
       >
         <Ionicons name="close" size={18} color={colors.muted} />
       </Pressable>
@@ -411,10 +410,7 @@ function Threads({
                   focusOn={
                     quote && `${quote.revisionId} ${quote.prefix}${quote.exact}${quote.suffix}`
                   }
-                  onBusy={(now) => {
-                    setSending(now);
-                    onSending(now);
-                  }}
+                  onBusy={onSending}
                   quote={quoteShown}
                   testID="comments-new"
                   send={async (text) => {
