@@ -516,13 +516,17 @@ export function SignedInTabs({
                     // The page under its editor, as from the tree: it follows
                     // the page's access, and keeps it where the phone keeps the
                     // pages opened on it.
-                    const page = { spaceId: made.spaceId, pageId: made.pageId };
                     navigation.navigate('Pages', {
                       screen: 'Page',
-                      params: { ...page, title: shown(made.name), emoji: null },
+                      params: {
+                        spaceId: made.spaceId,
+                        pageId: made.pageId,
+                        title: shown(made.name),
+                        emoji: null,
+                        edit: true,
+                      },
                       initial: false,
                     });
-                    navigation.navigate('Pages', { screen: 'Edit', params: page });
                     return;
                   }
                   navigation.navigate('Pages', {

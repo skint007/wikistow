@@ -106,7 +106,14 @@ function useTools(): PagesTools {
 export type PagesParams = {
   Places: undefined;
   Tree: { spaceId: SpaceId; folderId: FolderId | null; title: string };
-  Page: { spaceId: SpaceId; pageId: PageId; title: string; emoji: string | null };
+  Page: {
+    spaceId: SpaceId;
+    pageId: PageId;
+    title: string;
+    emoji: string | null;
+    /** Just made (#1240): its editor opens over it, once, as Edit there would open it. */
+    edit?: boolean;
+  };
   Edit: { spaceId: SpaceId; pageId: PageId };
   /** A space's trash, for its owner (#1242); `title` is the space's name. */
   Trash: { spaceId: SpaceId; title: string };
@@ -1110,6 +1117,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       navigation.replace('Page', { spaceId: opened.spaceId, pageId: opened.pageId, title, emoji });
     }
   }, [opened, navigation, title, emoji]);
+  // Just made in the New tab: the editor opens over the page once it shows
+  // editable, as its Edit does, so the page beneath follows what the server
+  // allows. Once only: the flag goes as it opens.
+  const editNow = route.params.edit === true && opened?.kind === 'page' && opened.editable;
+  useEffect(() => {
+    if (!editNow) return;
+    navigation.setParams({ edit: false });
+    navigation.push('Edit', { spaceId: pageSpace, pageId });
+  }, [editNow, navigation, pageSpace, pageId]);
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],

@@ -231,6 +231,7 @@
     "leaveEditor": "Você está editando uma página. Saia do editor primeiro e depois crie o novo item.",
     "failed": "Não foi possível criar. Tente de novo.",
     "madeIn": "Foi criado. Saia da página que você está editando para abri-lo.",
-    "mayBeMade": "Talvez já tenha sido criado, com o que foi possível salvar. Veja em {{place}} antes de tentar de novo."
+    "mayBeMade": "Talvez já tenha sido criado, com o que foi possível salvar. Veja em {{place}} antes de tentar de novo.",
+    "templateChanged": "O modelo mudou desde que você o abriu, então nada foi criado. Confira e crie a página de novo."
   }
 }

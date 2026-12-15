@@ -42,6 +42,9 @@ class MayBeMade extends Error {
 /** Asked for while the server can't be reached: nothing was sent. */
 class NeedsServer extends Error {}
 
+/** The template changed since it was shown, or this person now reads it only: nothing was made. */
+class TemplateChanged extends Error {}
+
 /** Names are as long as the web lets them be. */
 const NAME_LIMIT = 200;
 
@@ -53,6 +56,7 @@ function failureText(error: unknown, tools: PagesTools, where = ''): string | nu
       : filled(tools.words.newTab.mayBeMade, { place: where });
   }
   if (error instanceof NeedsServer) return tools.words.newTab.needsConnection;
+  if (error instanceof TemplateChanged) return tools.words.newTab.templateChanged;
   if (error instanceof ApiError && error.code === 'unauthenticated') return null;
   if (noAnswer(error)) return filled(tools.words.pages.unreachable, { server: tools.server });
   return tools.words.newTab.failed;
@@ -162,8 +166,7 @@ function MakeForm({
     loads.current += 1;
     const mine = loads.current;
     const current = () => !gone.current && mine === loads.current;
-    // From a template copies on the server, which has no folder made here yet.
-    void loadPlaces(toolsNow.current, { made: making !== 'template' }).then(
+    void loadPlaces(toolsNow.current).then(
       ({ places: found, home }) => {
         if (!current()) return;
         setPlaces(found);
@@ -190,7 +193,7 @@ function MakeForm({
         else setPlaces([]);
       },
     );
-  }, [online, making]);
+  }, [online]);
   const place = places?.find((each) => placeKey(each) === chosen) ?? null;
 
   /** Make it, once: what the editor shows first, then what was made opens. */
@@ -316,7 +319,8 @@ function MakeForm({
         {making === 'template' ? (
           place && (
             <ChooseTemplate
-              key={placeKey(place)}
+              // The pick and what was typed stay while only the folder changes.
+              key={place.spaceId}
               tools={tools}
               place={place}
               busy={busy}
@@ -517,6 +521,14 @@ function FillTemplate({
     void make(async () => {
       // It copies on the server: offline, nothing is sent.
       if (!live(tools)) throw new NeedsServer();
+      // The version shown is copied only if it is still the one this person
+      // sees, asked afresh now: a save since, or access changed to reader,
+      // means looking at it again.
+      const now = (await library.loadPage(ctx, template.pageId)).heads;
+      if ((now.draftHead ?? now.publishedHead) !== latest) {
+        void info.refetch();
+        throw new TemplateChanged();
+      }
       const filledIn = { ...values, title: name };
       let pageId: PageId;
       try {

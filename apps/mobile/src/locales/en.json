@@ -231,6 +231,7 @@
     "leaveEditor": "You’re editing a page. Leave the editor first, then make a new one.",
     "failed": "It couldn’t be made. Try again.",
     "madeIn": "It was made. Leave the page you’re editing to open it.",
-    "mayBeMade": "It may have been made, with what of it could be saved. Look in {{place}} before you try again."
+    "mayBeMade": "It may have been made, with what of it could be saved. Look in {{place}} before you try again.",
+    "templateChanged": "The template changed since you opened it, so nothing was made. Look it over, then create the page again."
   }
 }

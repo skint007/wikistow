@@ -231,6 +231,7 @@
     "leaveEditor": "Vous modifiez une page. Quittez d’abord l’éditeur, puis créez le nouvel élément.",
     "failed": "Impossible de le créer. Réessayez.",
     "madeIn": "C’est créé. Quittez la page que vous modifiez pour l’ouvrir.",
-    "mayBeMade": "Il a peut-être été créé, avec ce qui a pu en être enregistré. Regardez dans {{place}} avant de réessayer."
+    "mayBeMade": "Il a peut-être été créé, avec ce qui a pu en être enregistré. Regardez dans {{place}} avant de réessayer.",
+    "templateChanged": "Le modèle a changé depuis que vous l’avez ouvert, rien n’a donc été créé. Vérifiez-le, puis créez à nouveau la page."
   }
 }
