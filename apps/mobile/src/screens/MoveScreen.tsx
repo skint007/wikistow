@@ -26,7 +26,7 @@ import {
   type OfferedSpace,
 } from '../moves';
 import { isolated, openedName, shown } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import {
   copyFailureText,
@@ -98,6 +98,8 @@ const ONCE = {
  * and the notice carries it, with Stop for a copy, then Undo.
  */
 export function MoveScreen({ route, navigation, tools }: Props) {
+  const colors = useColors();
+  const styles = useStyles();
   const { words, connection, library, ctx } = tools;
   const acting = route.params;
   const queries = useQueryClient();
@@ -635,7 +637,7 @@ export function MoveScreen({ route, navigation, tools }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   list: { padding: space.medium, gap: space.small },
   hint: { fontSize: 14, lineHeight: 20, color: colors.muted },
   label: { fontSize: 13, fontWeight: '600', color: colors.muted, marginTop: space.small },
@@ -661,4 +663,4 @@ const styles = StyleSheet.create({
   divided: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   pressed: { backgroundColor: colors.background },
   grow: { flex: 1 },
-});
+}));

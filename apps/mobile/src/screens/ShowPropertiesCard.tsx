@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from 'react';
-import { Alert, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, Switch, Text, View } from 'react-native';
 import { showPropertiesChoice } from '../device';
 import { ShowProperties } from '../show-properties';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import type { Words } from '../words';
 
 let choice: ShowProperties | null = null;
@@ -17,6 +17,8 @@ export function useShowProperties(): boolean {
 
 /** **Show properties** under You, as the web's Settings has it under Pages. */
 export function ShowPropertiesCard({ words }: { words: Words }) {
+  const colors = useColors();
+  const styles = useStyles();
   const shown = shownChoice();
   const on = useSyncExternalStore(shown.subscribe, shown.get);
   return (
@@ -38,7 +40,7 @@ export function ShowPropertiesCard({ words }: { words: Words }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   card: {
     backgroundColor: colors.card,
     borderRadius: 12,
@@ -50,4 +52,4 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
   label: { flex: 1, fontSize: 15, color: colors.foreground },
   hint: { fontSize: 13, lineHeight: 18, color: colors.muted },
-});
+}));

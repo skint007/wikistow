@@ -8,7 +8,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import type WebView from 'react-native-webview';
 import {
   badgeOf,
@@ -21,7 +21,7 @@ import {
   type Chosen,
   type CommentsPage,
 } from '../comments';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { CommentsSheet, usePageComments } from './CommentsSheet';
 import type { PagesTools } from './PagesTab';
@@ -281,6 +281,8 @@ function CommentOnSelection({
   onPressOut: () => void;
   onPress: () => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.float} pointerEvents="box-none">
       <Pressable
@@ -300,7 +302,7 @@ function CommentOnSelection({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   float: {
     position: 'absolute',
     left: 0,
@@ -324,4 +326,4 @@ const styles = StyleSheet.create({
   },
   dimmed: { opacity: 0.55 },
   label: { fontSize: 15, fontWeight: '700', color: colors.onPrimary },
-});
+}));

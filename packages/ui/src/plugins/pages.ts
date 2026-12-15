@@ -1,12 +1,14 @@
 import {
-  ApiError,
-  CryptoError,
   linkablePages,
   linkTableOf,
   moveOperations,
   pageOperations,
-  PageTooLarge,
   patient,
+  pluginAccessIn,
+  pluginFailure,
+  pluginVersionOf,
+  readPluginPage,
+  readShownPage,
   revisePayload,
   searchOperations,
   spaceOperations,
@@ -30,9 +32,7 @@ import {
   type PageVersion,
   type TreeEntry,
 } from '@wikistow/plugin-sdk';
-import { leastAccess } from '@wikistow/plugin-sdk/manifest';
 import { z } from 'zod';
-import { idsUp } from '../lib/folder-paths';
 import { DraftConflict } from '../page/draft-session';
 import { childrenOf, treeLabels } from '../shell/tree-order';
 import { queueOf } from '../data/queries';
@@ -171,85 +171,23 @@ export function session(): ClientContext {
 
 /** A client failure as a plugin is told of it: a code and a short message, no detail. */
 export function pluginError(error: unknown): PluginError {
-  if (error instanceof PluginError) return error;
-  if (error instanceof z.ZodError) return new PluginError('invalid', 'Invalid arguments or ID');
-  if (error instanceof PageTooLarge) return new PluginError('too-large', error.message);
   if (error instanceof DraftConflict) return new PluginError('conflict', error.message);
-  if (error instanceof ApiError || error instanceof CryptoError) {
-    switch (error.code) {
-      case 'stale-head':
-        return new PluginError('conflict', 'Someone saved this page since that revision');
-      case 'not-found':
-        return new PluginError('not-found', 'There is no such page or folder');
-      case 'forbidden':
-      case 'missing-key':
-        return new PluginError('forbidden', 'The person can’t do that there');
-      case 'unsupported-format':
-        return new PluginError('unsupported', error.message);
-    }
-  }
-  return new PluginError('failed', error instanceof Error ? error.message : 'Something went wrong');
-}
-
-const namespace = (caller: Pick<Caller, 'id'>) => `plugin.${caller.id}`;
-
-/** A version as a plugin gets it: plain data, its own namespace only. */
-function versionOf(
-  caller: Pick<Caller, 'id'>,
-  info: { spaceId: string; pageId: string; parentId: string | null },
-  revision: string,
-  version: PageVersion['version'],
-  opened: OpenedPayload,
-): PageVersion {
-  if (opened.kind !== 'current') {
-    throw new PluginError('unsupported', 'A newer WikiStow wrote this page');
-  }
-  const { payload } = opened;
-  return {
-    spaceId: info.spaceId,
-    pageId: info.pageId,
-    folderId: info.parentId,
-    title: payload.title,
-    markdown: payload.markdown,
-    revision,
-    version,
-    data: payload.extensions[namespace(caller)] ?? null,
-  };
+  return pluginFailure(error);
 }
 
 /** The version of a page the person sees: the draft where they edit it, else the publication. */
-export async function readPage(caller: Pick<Caller, 'id'>, ctx: ClientContext, ref: PageRef) {
-  const pageId = PageId.parse(ref.pageId);
-  const info = await pageOperations.loadPage(ctx, pageId);
-  if (info.spaceId !== ref.spaceId) throw new PluginError('not-found', 'There is no such page');
-  const { draftHead, publishedHead } = info.heads;
-  const [version, revision] = draftHead
-    ? (['draft', draftHead] as const)
-    : (['published', publishedHead] as const);
-  if (!revision) throw new PluginError('not-found', 'This page has no version to read');
-  const opened = await pageOperations.openRevisionOf(
-    ctx,
-    { spaceId: info.spaceId, pageId },
-    version,
-    revision,
-  );
-  return { info, opened, version: versionOf(caller, info, revision, version, opened.opened) };
-}
+export const readPage = (caller: Pick<Caller, 'id'>, ctx: ClientContext, ref: PageRef) =>
+  readPluginPage(caller.id, ctx, ref);
 
 /** A version named by the page shown: what a command or panel's page handle reads. */
-export async function readShown(
+export const readShown = (
   caller: Pick<Caller, 'id'>,
   ctx: ClientContext,
   ref: PageRef,
   shown: { version: PageVersion['version']; revision: string },
-): Promise<PageVersion> {
-  const pageId = PageId.parse(ref.pageId);
-  const info = await pageOperations.loadPage(ctx, pageId);
-  const page = { spaceId: info.spaceId, pageId };
-  const revision = RevisionId.parse(shown.revision);
-  const opened = await pageOperations.openRevisionOf(ctx, page, shown.version, revision);
-  return versionOf(caller, info, revision, shown.version, opened.opened);
-}
+): Promise<PageVersion> => readShownPage(caller.id, ctx, ref, shown);
+
+const namespace = (caller: Pick<Caller, 'id'>) => `plugin.${caller.id}`;
 
 /** `change` as the payload changes it makes, its data in the plugin's own namespace. */
 export const payloadChanges = (caller: Pick<Caller, 'id'>, change: PageChange): PayloadChanges => ({
@@ -290,7 +228,7 @@ export async function saveOn(
     payload,
   });
   caller.wrote(page, written.revisionId);
-  return versionOf(caller, info, written.revisionId, 'draft', {
+  return pluginVersionOf(caller.id, info, written.revisionId, 'draft', {
     kind: 'current',
     payload: written.payload,
   });
@@ -331,16 +269,7 @@ export function pagesFor(caller: EditingCaller): HostPages {
     scopes: readonly PluginScope[],
     parents: ReadonlyMap<string, string | null>,
     nodeId: string | null,
-  ): PageAccess => {
-    // The node, then each folder above it.
-    const above = new Set(idsUp((id) => parents.get(id), nodeId));
-    let best: PageAccess = 'none';
-    for (const scope of scopes) {
-      if (scope.folderId !== null && !above.has(scope.folderId)) continue;
-      if (scope.access === 'write' || best === 'none') best = scope.access;
-    }
-    return leastAccess(best, caller.access);
-  };
+  ): PageAccess => pluginAccessIn(scopes, caller.access, parents, nodeId);
 
   /**
    * The access the plugin has at a node: the most any matching setting

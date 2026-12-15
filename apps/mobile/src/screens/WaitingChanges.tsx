@@ -1,9 +1,9 @@
 import type { queueOperations } from '@wikistow/client';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Modal, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { Alert, Modal, ScrollView, Share, Text, View } from 'react-native';
 import { ApiError } from '@wikistow/client/api';
 import { isolated, shown } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed } from '../theme';
 import type { Words } from '../words';
 import { Button } from './parts';
 import { live, type PagesTools } from './PagesTab';
@@ -47,6 +47,7 @@ export type Ask = (title: string, message: string, go: string) => Promise<boolea
  * showing what it names over what comes next. Gone unanswered, it is no.
  */
 export function useConfirm(words: Words): [ReactNode, Ask, () => void] {
+  const styles = useStyles();
   const [asking, setAsking] = useState<{
     title: string;
     message: string;
@@ -186,6 +187,7 @@ export async function saveAsNew(
  * and only here can it be kept or dropped. Shown only while one waits.
  */
 export function WaitingChanges({ tools }: { tools: PagesTools }) {
+  const styles = useStyles();
   const { ctx, words, library } = tools;
   const queue = ctx.keptContent?.queue ?? null;
   const [entries, setEntries] = useState<QueuedPage[]>([]);
@@ -268,7 +270,7 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   card: {
     backgroundColor: colors.card,
     borderRadius: 12,
@@ -299,4 +301,4 @@ const styles = StyleSheet.create({
   sheetTitle: { fontSize: 17, fontWeight: '700', color: colors.foreground },
   sheetText: { flexGrow: 0, flexShrink: 1 },
   sheetLines: { gap: space.medium },
-});
+}));

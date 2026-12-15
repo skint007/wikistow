@@ -66,7 +66,7 @@ import {
   submitted,
   type GroupChoice,
 } from '../sharing';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { live, type PagesTools } from './PagesTab';
@@ -341,6 +341,7 @@ export const ToTop = createContext<(() => void) | null>(null);
  * with screen-reader focus, as the web's dialog shows it at its top.
  */
 function Noticed({ notice }: { notice: Notice | null }) {
+  const styles = useStyles();
   const toTop = use(ToTop);
   const line = useRef<ComponentRef<typeof Text>>(null);
   useEffect(() => {
@@ -382,6 +383,7 @@ export type Choice = { id: string; label: string; destructive?: boolean; run: ()
  * nothing else while a sheet is closing.
  */
 export function useSheet(words: Words): [ReactNode, (title: string, choices: Choice[]) => void] {
+  const styles = useStyles();
   const [open, setOpen] = useState<{ title: string; choices: Choice[] } | null>(null);
   const [visible, setVisible] = useState(false);
   const chosen = useRef<Choice | null>(null);
@@ -461,6 +463,8 @@ export function AccessChoice({
   testID: string;
   sheet: (title: string, choices: Choice[]) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const w = words.sharing;
   return (
     <Pressable
@@ -495,6 +499,7 @@ export function Heading({
   children: ReactNode;
   ref?: Ref<ComponentRef<typeof Text>>;
 }) {
+  const styles = useStyles();
   return (
     <Text ref={ref} style={styles.heading} accessibilityRole="header">
       {children}
@@ -514,6 +519,7 @@ export function Line({
   bold?: boolean;
   testID?: string;
 }) {
+  const styles = useStyles();
   return (
     <Text testID={testID} style={[styles.line, muted && styles.muted, bold && styles.bold]}>
       {children}
@@ -523,6 +529,7 @@ export function Line({
 
 /** Something that is done, or going on, said to a screen reader as it appears. */
 export function Status({ children, testID }: { children: ReactNode; testID?: string }) {
+  const styles = useStyles();
   return (
     <Text
       testID={testID}
@@ -537,6 +544,7 @@ export function Status({ children, testID }: { children: ReactNode; testID?: str
 
 /** A boxed note, as the web's muted panels: what someone gets, or what a change does. */
 export function Note({ children }: { children: ReactNode }) {
+  const styles = useStyles();
   return (
     <View style={styles.note}>
       <Text style={styles.line}>{children}</Text>
@@ -546,6 +554,7 @@ export function Note({ children }: { children: ReactNode }) {
 
 /** "New", beside someone this app hasn't pinned yet, as the web's `NewMark`. */
 export function NewMark({ words }: { words: Words }) {
+  const styles = useStyles();
   return <Text style={styles.newMark}>{words.sharing.newMark}</Text>;
 }
 
@@ -566,6 +575,7 @@ export function PersonRow({
   children?: ReactNode;
   testID?: string;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.row} testID={testID}>
       <View style={styles.rowText}>
@@ -603,6 +613,7 @@ export function SmallButton({
   testID?: string;
   accessibilityLabel?: string;
 }) {
+  const styles = useStyles();
   return (
     <Pressable
       testID={testID}
@@ -694,6 +705,7 @@ function KeyChangePanel({
   hold: ((on: boolean) => void) | undefined;
   toTop: (() => void) | undefined;
 }) {
+  const styles = useStyles();
   const { words, library, ctx } = tools;
   const w = words.sharing;
   const queries = useQueryClient();
@@ -828,6 +840,8 @@ export function PersonFinder({
   onGroup?: (groupId: GroupChoice['groupId'], access: Access) => void;
   sheet: (title: string, choices: Choice[]) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { words, library } = tools;
   const w = words.sharing;
   const listing = useServerPeople(tools);
@@ -1057,6 +1071,7 @@ function RotationReview({
   ticks?: Ticks | undefined;
   onTick?: OnTick | undefined;
 }) {
+  const styles = useStyles();
   const { words } = tools;
   const w = words.sharing;
   const person = usePeople(
@@ -1274,6 +1289,7 @@ export function RotationConfirm<T>({
   /** What it says while sending, instead of changing keys. */
   cancelLabel?: string;
 }) {
+  const styles = useStyles();
   const w = tools.words.sharing;
   const [made, setMade] = useState<{ value: T } | null>(null);
   const [notice, setNotice] = useNotice();
@@ -1378,6 +1394,7 @@ export function GrantConfirm({
   onDone: () => Promise<void> | void;
   onBusy?: (busy: boolean) => void;
 }) {
+  const styles = useStyles();
   const w = tools.words.sharing;
   const [change, setChange] = useState<groupOperations.GroupChange | null>(null);
   const [notice, setNotice] = useNotice();
@@ -1444,6 +1461,7 @@ export function ChangeReview({
   shareIds: readonly ShareId[];
   personIds: readonly string[];
 }) {
+  const styles = useStyles();
   const { words, library } = tools;
   const w = words.sharing;
   const person = usePeople(tools, personIds);
@@ -1528,6 +1546,8 @@ function Tickbox({
   onChange: (on: boolean) => void;
   testID: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Pressable
       testID={testID}
@@ -1546,6 +1566,8 @@ function Tickbox({
 
 /** Being worked out, with what is being done. */
 export function Working({ label }: { label: string }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.working} accessibilityRole="progressbar" accessibilityLabel={label}>
       <ActivityIndicator color={colors.primary} />
@@ -1564,7 +1586,7 @@ export const groupChoice = (
 /** The refusal of a change whose person the directory no longer lists. */
 export const notListed = () => new ApiError(404, 'not-found', 'The directory no longer lists them');
 
-export const styles = StyleSheet.create({
+export const useStyles = themed((colors) => ({
   screen: { padding: space.medium, gap: space.medium, paddingBottom: space.large * 2 },
   stack: { gap: space.small },
   heading: { fontSize: 18, fontWeight: '800', color: colors.foreground },
@@ -1686,4 +1708,4 @@ export const styles = StyleSheet.create({
   sheetLabel: { fontSize: 17, color: colors.foreground },
   cancel: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   cancelLabel: { fontSize: 17, fontWeight: '600', color: colors.primary },
-});
+}));

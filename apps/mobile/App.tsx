@@ -1,12 +1,20 @@
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  ActivityIndicator,
+  Appearance,
+  Platform,
+  StyleSheet,
+  useColorScheme,
+  View,
+} from 'react-native';
 import {
   autoLockChoice,
   closeBrowser,
   kept,
   keyStores,
+  lookChoice,
   onLink,
   onReturn,
   openedBy,
@@ -43,8 +51,9 @@ import { isReturnLink } from './src/sign-in';
 import { type VaultTools } from './src/screens/VaultPanel';
 import { ready } from './src/sodium';
 import { forget } from './src/unlock';
-import { colors } from './src/theme';
-import { wordsFor } from './src/words';
+import { Look } from './src/look';
+import { ColorsContext, PALETTES, paletteFor, themed, useColors } from './src/theme';
+import { catalogFor, ShownLanguage, wordsFor } from './src/words';
 
 /** The link that opens the checks in place of the app (docs/mobile.md). */
 const CHECKS_LINK = 'wikistow://checks';
@@ -61,18 +70,37 @@ type Showing =
 export default function App() {
   const [showing, setShowing] = useState<Showing>({ screen: 'starting' });
   const screens = useRef(0);
-  const words = useMemo(() => wordsFor(phoneLanguage()), []);
+  // The language and palette shown: the account's, kept on the phone for
+  // the next start (#1263). System follows the phone's.
+  const look = useMemo(() => new Look(lookChoice), []);
+  const shown = useSyncExternalStore(look.subscribe, look.get);
+  const phoneScheme = useColorScheme();
+  const colors = PALETTES[paletteFor(shown.theme, phoneScheme === 'dark' ? 'dark' : 'light')];
+  // On iOS the phone's own controls (alerts, the keyboard, pickers) are
+  // drawn to match, and follow the phone again for System. Not on Android:
+  // there it sets AppCompat's night mode, which starts the app's screen
+  // afresh, and with it everything open, the vault included.
+  useEffect(() => {
+    if (Platform.OS !== 'ios') return;
+    Appearance.setColorScheme(shown.theme === 'system' ? 'unspecified' : colors.scheme);
+  }, [shown.theme, colors.scheme]);
+  const phone = phoneLanguage();
+  const language = catalogFor(shown.language === 'system' ? phone : shown.language);
+  const words = useMemo(() => wordsFor(language), [language]);
+  // Read as each Face ID or fingerprint sheet opens, in the language shown then.
+  const wordsNow = useRef(words);
+  wordsNow.current = words;
   const vault = useMemo<VaultTools>(
     () => ({
       send,
       library: vaultLibrary,
-      stores: keyStores(words.unlock.prompt),
+      stores: keyStores(() => wordsNow.current.unlock.prompt),
       check: phoneCheck,
       openInBrowser,
       autoLock: autoLockChoice,
       declined: owedDeclines,
     }),
-    [words],
+    [],
   );
 
   // Says a sign-out was begun, outside the secure store, until it is done.
@@ -107,8 +135,9 @@ export default function App() {
         setShowing({ screen: 'checks', run: 0 });
         return;
       }
-      // libsodium makes the sign-in's random bytes, so it is loaded first.
-      await ready;
+      // libsodium makes the sign-in's random bytes, so it is loaded first;
+      // and what's drawn next is in the language and palette last shown.
+      await Promise.all([ready, look.read]);
       // What startup finds goes on screen only if nothing else did meanwhile, as the checks.
       const show = (next: Showing) => setShowing((now) => (now.screen === 'starting' ? next : now));
       // A sign-out's delete of what was kept that didn't finish, first.
@@ -131,8 +160,8 @@ export default function App() {
         setShowing((now) => ({ screen: 'checks', run: now.screen === 'checks' ? now.run + 1 : 0 }));
       }
     });
-    // Both are made once, so this runs once.
-  }, [note, leaving]);
+    // All three are made once, so this runs once.
+  }, [note, leaving, look]);
 
   const keep = useCallback(
     async (session: Session) => {
@@ -186,51 +215,78 @@ export default function App() {
     [note, leaving, turns],
   );
 
+  // Made once a session: the account screen's work starts again when these
+  // change, and the app draws again whenever the language or palette does.
+  const accountLeaving = useMemo(
+    () =>
+      showing.screen === 'account'
+        ? {
+            signedOut: (byServer: boolean) => void signedOut(showing.session, byServer),
+            noteSignedOut: () => void noteSigningOut(note, showing.session, sha256, true),
+          }
+        : null,
+    [showing, signedOut, note],
+  );
+
   return (
-    <SafeAreaProvider style={styles.app}>
-      {showing.screen === 'starting' && (
-        <View style={styles.starting}>
-          <ActivityIndicator color={colors.primary} />
-        </View>
-      )}
-      {showing.screen === 'checks' && <ChecksScreen key={showing.run} />}
-      {showing.screen === 'sign-in' && (
-        <SignInScreen
-          words={words}
-          tools={signInTools}
-          keep={keep}
-          closeBrowser={closeBrowser}
-          onLink={onLink}
-          openInBrowser={openInBrowser}
-          {...(showing.notice && { notice: { why: showing.notice } })}
-          {...(showing.keptFor && { keptFor: showing.keptFor })}
-          {...(showing.notSent && { notSent: true })}
-        />
-      )}
-      {showing.screen === 'account' && (
-        <AccountScreen
-          // A new session is a new screen: nothing of the last one's carries over.
-          key={showing.id}
-          words={words}
-          session={showing.session}
-          send={send}
-          signedOut={(byServer) => void signedOut(showing.session, byServer)}
-          noteSignedOut={() => void noteSigningOut(note, showing.session, sha256, true)}
-          onReturn={onReturn}
-          vault={vault}
-          pagesLibrary={pagesLibrary}
-          kept={kept}
-          keepSwapped={turns.keep}
-        />
-      )}
-      {/* Over everything: what couldn't be saved, until copied or discarded. */}
-      <RecoveryScreen words={words} />
-      <StatusBar style="dark" />
-    </SafeAreaProvider>
+    <ColorsContext value={colors}>
+      <ShownLanguage value={language}>
+        <SafeAreaProvider style={[styles.app, { backgroundColor: colors.background }]}>
+          {showing.screen === 'starting' && <Starting />}
+          {showing.screen === 'checks' && <ChecksScreen key={showing.run} />}
+          {showing.screen === 'sign-in' && (
+            <SignInScreen
+              words={words}
+              tools={signInTools}
+              keep={keep}
+              closeBrowser={closeBrowser}
+              onLink={onLink}
+              openInBrowser={openInBrowser}
+              {...(showing.notice && { notice: { why: showing.notice } })}
+              {...(showing.keptFor && { keptFor: showing.keptFor })}
+              {...(showing.notSent && { notSent: true })}
+            />
+          )}
+          {showing.screen === 'account' && accountLeaving && (
+            <AccountScreen
+              // A new session is a new screen: nothing of the last one's carries over.
+              key={showing.id}
+              words={words}
+              session={showing.session}
+              send={send}
+              signedOut={accountLeaving.signedOut}
+              noteSignedOut={accountLeaving.noteSignedOut}
+              onReturn={onReturn}
+              vault={vault}
+              pagesLibrary={pagesLibrary}
+              kept={kept}
+              keepSwapped={turns.keep}
+              look={look}
+              phoneLanguage={phone}
+            />
+          )}
+          {/* Over everything: what couldn't be saved, until copied or discarded. */}
+          <RecoveryScreen words={words} />
+          <StatusBar style={colors.scheme === 'dark' ? 'light' : 'dark'} />
+        </SafeAreaProvider>
+      </ShownLanguage>
+    </ColorsContext>
   );
 }
 
-const styles = StyleSheet.create({
-  app: { flex: 1, backgroundColor: colors.background },
-  starting: { flex: 1, justifyContent: 'center' },
-});
+function Starting() {
+  const colors = useColors();
+  const styles = useStyles();
+  return (
+    <View style={styles.starting}>
+      <ActivityIndicator color={colors.primary} />
+    </View>
+  );
+}
+
+// The app's own frame is drawn above the palette's provider: its colour is given in place.
+const styles = StyleSheet.create({ app: { flex: 1 } });
+
+const useStyles = themed((colors) => ({
+  starting: { flex: 1, justifyContent: 'center', backgroundColor: colors.background },
+}));

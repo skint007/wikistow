@@ -59,6 +59,8 @@ import {
   type PagePayload,
 } from '@wikistow/client';
 import { AttachmentsPanel, TitleField } from '@/page/draft-parts';
+import { PluginsContext } from '@/plugins/runtime';
+import { editorPlugins, useEditorToolbar } from './plugins/editor-plugins';
 
 /** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
 function attachmentLink(ref: AttachmentRef) {
@@ -192,6 +194,8 @@ function Editor({
     [index, failed, folders, spaceId, linking.pages],
   );
   const surface = useRef<EditorSurfaceHandle | null>(null);
+  // Plugins' buttons in the format toolbar, for the draft as opened (#1270).
+  const toolbar = useEditorToolbar(opening.page, opening.revision ?? '', surface);
   // The draft's title, as typed: said to the app with each change, which
   // saves it with the text, as the web's title field does.
   const [title, setTitle] = useState(opening.title);
@@ -525,6 +529,7 @@ function Editor({
           otherPages={others}
           queryTable={queryTable}
           onComment={commentable ? onComment : null}
+          toolbar={toolbar}
         />
         <div className="px-3 pb-4">
           <AttachmentsPanel
@@ -576,6 +581,11 @@ function takeEarlyMerge(): MergeMessage | null {
   return early;
 }
 
+/** The app's palette, as the web's theme sets it: the UI's styles read `data-theme`. */
+function showPalette(palette: string) {
+  document.documentElement.dataset['theme'] = palette;
+}
+
 function Root() {
   const [opening, setOpening] = useState<Opening | null>(null);
   const [indexed, setIndexed] = useState<IndexOpening | 'failed' | null>(null);
@@ -609,7 +619,12 @@ function Root() {
           document.body.inert = message.on;
           return;
         }
+        if (message.type === 'look') {
+          showPalette(message.palette);
+          return;
+        }
         if (message.type !== 'open') return;
+        showPalette(message.opening.palette);
         // In the app's language, once its words have loaded.
         void showLanguage(message.opening.language as ShownLanguage).finally(() =>
           setOpening({ ...message.opening, ...early.current }),
@@ -659,7 +674,10 @@ const queries = new QueryClient({
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queries}>
-      <RouterProvider router={router} />
+      {/* The page's plugins, which its blocks, spans and toolbar draw from (#1270). */}
+      <PluginsContext value={editorPlugins.runtime}>
+        <RouterProvider router={router} />
+      </PluginsContext>
     </QueryClientProvider>
   </StrictMode>,
 );

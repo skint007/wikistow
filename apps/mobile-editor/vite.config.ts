@@ -25,14 +25,14 @@ const entities = createRequire(ui('package.json')).resolve('decode-named-charact
  */
 const WORKER =
   /new Worker\(\s*new URL\(\s*'\.\/([\w.-]+)',\s*import\.meta\.url\s*\)(?:,\s*\{[^}]*\})?\s*\)/g;
-const workers = {
+const workersFor = (markdown: boolean) => ({
   name: 'wikistow-editor-workers',
   enforce: 'pre' as const,
   transform(code: string, id: string) {
     if (!id.startsWith(ui('src')) || id.includes('?') || !code.includes('new Worker(')) return null;
     let inlined = false;
     const out = code.replace(WORKER, (_all, file: string) => {
-      if (file !== 'markdown.worker.ts') {
+      if (!markdown || file !== 'markdown.worker.ts') {
         // The vault's, search by meaning's, the workshop's: the app's, not the editor's.
         return `(() => { throw new Error('No ${file} in the phone editor'); })()`;
       }
@@ -44,7 +44,8 @@ const workers = {
       ? `import InlinedMarkdownWorker from './markdown.worker.ts?worker&inline';\n${out}`
       : out;
   },
-};
+});
+const workers = workersFor(true);
 
 /**
  * The client library's libsodium, which the editor never calls: encrypting
@@ -142,7 +143,7 @@ const WHY = { notLoaded: 1, offline: 1, tooLong: 1, failed: 1, locked: 1 } as co
 const i18nModule = ui('src/i18n/i18n.ts');
 const ALL_CATALOGS = "'../locales/*/*.json',";
 let wordsNarrowed = false;
-const editorWords = {
+const wordsFor = (glob: string) => ({
   name: 'wikistow-editor-words',
   enforce: 'pre' as const,
   buildStart() {
@@ -153,11 +154,31 @@ const editorWords = {
     wordsNarrowed = true;
     if (!code.includes(ALL_CATALOGS))
       throw new Error('i18n.ts no longer globs its catalogs as expected');
-    return code.replace(ALL_CATALOGS, "'../locales/*/{editor,page,shell}.json',");
+    return code.replace(ALL_CATALOGS, `'../locales/*/${glob}.json',`);
   },
   // Moved or renamed, the catalogs would all go in again, unseen.
   buildEnd() {
     if (!wordsNarrowed) throw new Error(`${i18nModule} wasn't in the build to narrow its catalogs`);
+  },
+});
+const editorWords = wordsFor('{editor,page,shell,plugins}');
+
+/**
+ * Of the plugins catalogs, only what the plugin runtime and its views say
+ * where a page draws plugins (#1270): their failures, places, script
+ * forms' fields and refusals. The rest (Settings, the library, the
+ * workshop) is the app's, which the editor never shows.
+ */
+const PLUGIN_WORDS = ['views', 'places', 'runtime', 'fields', 'script', 'refusal', 'inline'];
+const pluginCatalogs = /packages\/ui\/src\/locales\/[^/]+\/plugins\.json$/;
+const editorPluginWords = {
+  name: 'wikistow-editor-plugin-words',
+  enforce: 'pre' as const,
+  transform(code: string, id: string) {
+    if (!pluginCatalogs.test(id.replaceAll('\\', '/').split('?')[0] ?? '')) return null;
+    const all = JSON.parse(code) as Record<string, unknown>;
+    for (const key of PLUGIN_WORDS) if (!(key in all)) throw new Error(`${id} has no ${key} words`);
+    return JSON.stringify(Object.fromEntries(PLUGIN_WORDS.map((key) => [key, all[key]])));
   },
 };
 
@@ -173,7 +194,14 @@ const oneFile = {
     if (!page || page.type !== 'asset') throw new Error('No index.html in the build');
     let html = String(page.source);
     for (const [name, file] of Object.entries(bundle)) {
-      if (name === 'index.html' || name === DIAGRAM_PAGE || name === READER_SCRIPT) continue;
+      if (
+        name === 'index.html' ||
+        name === DIAGRAM_PAGE ||
+        name === READER_SCRIPT ||
+        name === PLUGIN_FRAME ||
+        name === READER_PLUGINS
+      )
+        continue;
       if (file.type === 'chunk') {
         const tag = new RegExp(
           `<script type="module" crossorigin src="[^"]*${escape(name)}"></script>`,
@@ -249,6 +277,43 @@ const readerScript = {
 };
 
 /**
+ * A plugin's frame's runtime (`src/plugins/frame.ts`, #1270), beside the
+ * editor's page: text the app gives each page that runs plugins, which
+ * gives it each frame to load as a module (`FRAME_BOOT`). One ES module,
+ * nothing it loads.
+ */
+const PLUGIN_FRAME = 'plugin-frame.txt';
+
+const pluginFrame = {
+  name: 'wikistow-plugin-frame',
+  async generateBundle(this: {
+    emitFile: (file: { type: 'asset'; fileName: string; source: string }) => string;
+  }) {
+    const { build } = await import('vite-plus');
+    const built = await build({
+      configFile: false,
+      logLevel: 'warn',
+      build: {
+        write: false,
+        lib: {
+          entry: fileURLToPath(new URL('src/plugins/frame.ts', import.meta.url)),
+          formats: ['es'],
+          fileName: () => PLUGIN_FRAME,
+        },
+      },
+    });
+    const outputs = (Array.isArray(built) ? built : [built]) as {
+      output: { type: string; code?: string }[];
+    }[];
+    const chunks = outputs.flatMap((each) => each.output).filter((each) => each.type === 'chunk');
+    const [chunk] = chunks;
+    if (chunks.length !== 1 || chunk?.code === undefined)
+      throw new Error('The plugin frame built as more than one file');
+    this.emitFile({ type: 'asset', fileName: PLUGIN_FRAME, source: chunk.code });
+  },
+};
+
+/**
  * The diagram frame's page (ADR 0010), as the web app's frame
  * (`apps/web/diagram/host.js`) with Mermaid's own single-file build, in one
  * file the app loads into a hidden WebView of its own: JavaScript on, a
@@ -289,6 +354,71 @@ const diagramHost = {
   },
 };
 
+/**
+ * The reader's plugins (`src/plugins/reader-plugins.ts`, #1270), beside the
+ * editor's page: one classic script, with the app's styles in it as text,
+ * which the app gives a reader's WebView only for a page a plugin may draw
+ * in. Built as the editor's page is, with the same stand-ins.
+ */
+const READER_PLUGINS = 'reader-plugins.txt';
+
+const readerPlugins = {
+  name: 'wikistow-reader-plugins',
+  async generateBundle(this: {
+    emitFile: (file: { type: 'asset'; fileName: string; source: string }) => string;
+  }) {
+    const { build } = await import('vite-plus');
+    // Typed loosely: the stand-ins' own types are too deep for `InlineConfig` to compare.
+    const config: Record<string, unknown> = {
+      configFile: false,
+      logLevel: 'warn',
+      plugins: [
+        react(),
+        tailwindcss(),
+        noSodium,
+        editorVault,
+        // Only the plugins' words, in other languages: the reader's own are the app's.
+        wordsFor('plugins'),
+        editorPluginWords,
+        // No worker: the reader's plugins parse no Markdown.
+        workersFor(false),
+        editorDiagrams,
+      ],
+      mode: 'production',
+      define: {
+        __DIAGRAM_HOST__: JSON.stringify('about:blank'),
+        'process.env.NODE_ENV': JSON.stringify('production'),
+      },
+      resolve: { alias: { '@': ui('src'), 'decode-named-character-reference': entities } },
+      worker: { format: 'es' as const },
+      build: {
+        write: false,
+        assetsInlineLimit: () => true,
+        lib: {
+          entry: fileURLToPath(new URL('src/plugins/reader-plugins.ts', import.meta.url)),
+          formats: ['iife'],
+          name: 'wikistowReaderPlugins',
+          fileName: () => READER_PLUGINS,
+        },
+        rollupOptions: { output: { codeSplitting: false } },
+      },
+    };
+    const built = await build(config as never);
+    const outputs = (Array.isArray(built) ? built : [built]) as {
+      output: { type: string; code?: string }[];
+    }[];
+    const chunks = outputs.flatMap((each) => each.output).filter((each) => each.type === 'chunk');
+    const [chunk] = chunks;
+    if (chunks.length !== 1 || chunk?.code === undefined)
+      throw new Error('The reader plugins built as more than one file');
+    this.emitFile({
+      type: 'asset',
+      fileName: READER_PLUGINS,
+      source: chunk.code.replaceAll('__VITE_PRELOAD__', 'void 0'),
+    });
+  },
+};
+
 export default {
   plugins: [
     react(),
@@ -296,10 +426,13 @@ export default {
     noSodium,
     editorVault,
     editorWords,
+    editorPluginWords,
     workers,
     editorDiagrams,
     diagramHost,
     readerScript,
+    pluginFrame,
+    readerPlugins,
     oneFile,
   ],
   define: {

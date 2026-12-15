@@ -56,7 +56,10 @@ import {
   type DocumentInput,
   type PartWords,
   type ReaderLibrary,
+  FRAME_BOOT_HASH,
+  READER_POLICY,
 } from '../src/reader.ts';
+import { FRAME_BOOT } from '../../mobile-editor/src/plugins/frame-boot.ts';
 
 const lib: ReaderLibrary = {
   splitFrontmatter,
@@ -152,6 +155,7 @@ const input = (
   over: Partial<DocumentInput> = {},
   extensions: Record<string, unknown> = {},
 ): DocumentInput => ({
+  palette: 'light',
   spaceId: 'space-1',
   pageId: 'page-self',
   server: SERVER,
@@ -795,6 +799,48 @@ describe('finding your way around a page', () => {
   it('reads an image that isn’t loaded as nothing in the page’s own text, as the web’s reader does', () => {
     const body = article(render('Before ![a map](https://example.com/map.png) after').html);
     expect(body).toContain('<span class="not-loaded" data-quote-source="">');
+  });
+
+  it('marks what a running plugin may draw, by IDs this read alone makes (#1270)', () => {
+    const page = read(
+      [
+        'A `plugin:dice/roll 2d6` and plain `code`.',
+        '',
+        '```plugin:dice/table',
+        'rows: 3',
+        '```',
+        '',
+        '```chart',
+        'a: 1',
+        '```',
+        '',
+        '```',
+        'no language',
+        '```',
+      ].join('\n'),
+    );
+    const { html, plugins } = pageDocument(page, input(page), lib);
+    expect(plugins.spans).toEqual([{ id: `${page.mark}-plugin-i0`, code: 'plugin:dice/roll 2d6' }]);
+    // Any language may be a plugin's bare one (`fences`); a block with none can't.
+    expect(plugins.blocks).toEqual([
+      { id: `${page.mark}-plugin-b0`, language: 'plugin:dice/table', source: 'rows: 3' },
+      { id: `${page.mark}-plugin-b1`, language: 'chart', source: 'a: 1' },
+    ]);
+    for (const { id } of [...plugins.spans, ...plugins.blocks])
+      expect(html).toContain(`id="${id}"`);
+    // Still read as their source, run or not.
+    expect(html).toContain('data-quote-source="&#x60;plugin:dice/roll 2d6&#x60;"');
+  });
+
+  it('runs no script of its own, but a plugin frame’s bootstrap by its hash (#1270)', async () => {
+    const page = read('Body.');
+    const { html } = pageDocument(page, input(page), lib);
+    expect(html).toContain(`content="${READER_POLICY}"`);
+    expect(READER_POLICY).toContain(`script-src '${FRAME_BOOT_HASH}' blob:`);
+    // The hash is the bootstrap's, as the editor build makes it.
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(FRAME_BOOT));
+    const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
+    expect(FRAME_BOOT_HASH).toBe(`sha256-${hash}`);
   });
 
   it('names the read it was made from, which the script says with each message', () => {

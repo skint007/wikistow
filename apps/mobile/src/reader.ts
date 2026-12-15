@@ -17,6 +17,7 @@ import type {
 } from '@wikistow/client';
 import type { QueryLibrary, QueryShown } from './page-query';
 import { valueHtml, type ValueScope } from './reader-values';
+import { tokensCss, type Palette } from './palettes';
 
 /** The reader's calls this needs, from the client library and `hast-util-to-html`. */
 export interface ReaderLibrary extends QueryLibrary {
@@ -237,6 +238,8 @@ export type ReadPage = {
    * (`data-quote-source`), as the web's reader marks it.
    */
   sources: string[];
+  /** The inline code plugins claim (`plugin:<id>/<type> …`), as written, by its place in `sources`. */
+  claimed: ReadonlyMap<number, string>;
   mark: string;
 };
 
@@ -323,6 +326,7 @@ export function readPage(
   // its value, as the web's reader draws `PropertyReferenceView`. Without
   // recursion: a page can nest deeper than the stack.
   const references: ReadPage['references'] = [];
+  const claimed = new Map<number, string>();
   const marking: unknown[] = [read];
   for (let node = marking.pop(); node; node = marking.pop()) {
     const each = node as { type?: string; value?: string; data?: object; children?: unknown[] };
@@ -338,6 +342,7 @@ export function readPage(
         };
       } else if (lib.claimedInline(each.value)) {
         // Code a plugin claims reads as its source, as the web's reader reads it.
+        claimed.set(sources.length, each.value);
         const held = asSource(lib.ownSource.inlineCode(each.value), [
           element('code', {}, [text(each.value.replace(/\r?\n|\r/g, ' '))]),
         ]);
@@ -367,7 +372,7 @@ export function readPage(
     }
     if (each.children) stack.push(...[...each.children].reverse());
   }
-  return { tree, box, data, references, images, wikilinks, sources, mark };
+  return { tree, box, data, references, images, wikilinks, sources, claimed, mark };
 }
 
 /**
@@ -471,6 +476,8 @@ export type DocumentInput = {
   table: ReadonlyMap<string, string>;
   /** Whether the Properties box starts open (**Show properties**), rather than one line. */
   showProperties: boolean;
+  /** The palette the page is drawn in, the app's (#1263). */
+  palette: Palette;
   /** The words it says, in the language shown. */
   words: {
     imageNotLoaded: string;
@@ -583,7 +590,44 @@ export type PageDocument = {
   codes: string[];
   parts: Part[];
   partHtml: (part: Part, state: PartState) => string;
+  /**
+   * What a running plugin may draw (#1270): each code block with a
+   * language, and each span a plugin claims, by its element's ID, which
+   * the reader's plugins draw beside (`reader-plugins.ts`).
+   */
+  plugins: PluginParts;
 };
+
+/** The code a plugin may draw in a page, by its elements' IDs (`PageDocument.plugins`). */
+export type PluginParts = {
+  blocks: { id: string; language: string; source: string }[];
+  spans: { id: string; code: string }[];
+};
+
+/**
+ * The hash of a plugin frame's one inline script (`FRAME_BOOT` in
+ * `apps/mobile-editor/src/plugins/frames.ts`), which the reader's policy
+ * runs, and nothing else inline: a test checks it against the script.
+ */
+export const FRAME_BOOT_HASH = 'sha256-ASN4JaasavfZjFa9xjE3hqUJ9P2uAHYVD+08sVplUlc=';
+
+/**
+ * The reader's policy: nothing loads, and no script of the page's runs. The
+ * reader's own script is the app's, given outside it. A plugin's frame,
+ * made by the reader's plugins, inherits it: its bootstrap runs by its hash,
+ * and what that loads from `blob:` (#1270).
+ */
+export const READER_POLICY = [
+  "default-src 'none'",
+  'img-src data:',
+  "style-src 'unsafe-inline'",
+  `script-src '${FRAME_BOOT_HASH}' blob:`,
+  'worker-src blob: data:',
+  // A plugin's own fonts, inlined, as its frame's policy allows them.
+  'font-src data:',
+  "form-action 'none'",
+  "frame-src 'none'",
+].join('; ');
 
 const escape = (value: string) =>
   value.replace(
@@ -617,6 +661,7 @@ export function pageDocument(
   const named = new Set<string>();
   const { words } = input;
   const parts: Part[] = [];
+  const plugins: PluginParts = { blocks: [], spans: [] };
   const partId = () => `${read.mark}-part-${parts.length}`;
   const codes: string[] = [];
   const headings: PageDocument['headings'] = [];
@@ -837,7 +882,15 @@ export function pageDocument(
         typeof marked === 'string' &&
         marked.startsWith(`${read.mark}-q`)
       ) {
-        const source = read.sources[Number(marked.slice(read.mark.length + 2))];
+        const at = Number(marked.slice(read.mark.length + 2));
+        const source = read.sources[at];
+        const code = read.claimed.get(at);
+        if (source !== undefined && code !== undefined) {
+          // A plugin may draw it beside: marked, for the reader's plugins.
+          const id = `${read.mark}-plugin-i${plugins.spans.length}`;
+          plugins.spans.push({ id, code });
+          return element('span', { id, [QUOTE_SOURCE]: source }, walk(node.children, inLink));
+        }
         if (source !== undefined) {
           return element('span', { [QUOTE_SOURCE]: source }, walk(node.children, inLink));
         }
@@ -908,12 +961,17 @@ export function pageDocument(
         const written = textOf(node);
         const copy = codes.push(written) - 1;
         const block = codeBlock({ ...node, children: walk(node.children, inLink) }, language, copy);
+        // Any language, a bare one too, may be a running plugin's (`fences`): marked, for the reader's plugins.
+        const id = language === null ? null : `${read.mark}-plugin-b${plugins.blocks.length}`;
+        if (id !== null && language !== null)
+          plugins.blocks.push({ id, language, source: written });
+        const marked = id === null ? {} : { id };
         // A block a plugin claims reads as its fence, whether its plugin runs or not.
         if (language !== null && lib.claimedBlock(language)) {
           const own = { [QUOTE_SOURCE]: lib.ownSource.fence(language, written), [QUOTE_BLOCK]: '' };
-          return { ...block, properties: { ...block.properties, ...own } };
+          return { ...block, properties: { ...block.properties, ...own, ...marked } };
         }
-        return block;
+        return { ...block, properties: { ...block.properties, ...marked } };
       }
       const children = walk(node.children, inLink);
       // A heading with its ID, which the contents list; not the reader's hidden Footnotes one.
@@ -1187,7 +1245,8 @@ export function pageDocument(
     partHtml,
     codes,
     headings,
-    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${read.mark}"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; frame-src 'none'"><style>${STYLE}</style></head><body>${heading}${properties}<article data-quote-root>${html}</article><div id="${linkedFrom.id}" class="part"></div>${files}</body></html>`,
+    plugins,
+    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${read.mark}"><meta http-equiv="Content-Security-Policy" content="${READER_POLICY}"><style id="${TOKENS_ID}">${tokensCss(input.palette)}</style><style>${STYLE}</style></head><body>${heading}${properties}<article data-quote-root>${html}</article><div id="${linkedFrom.id}" class="part"></div>${files}</body></html>`,
     outside,
   };
 }
@@ -1279,84 +1338,86 @@ function alertType(node: Element): 'note' | 'tip' | 'important' | 'warning' | 'c
     : null;
 }
 
-// The reader's look, as the web's page: the app's colours (`src/theme.ts`,
-// from the web's light theme), and the shapes the reader's HTML has.
+/** The reader page's palette, its own style, which a palette chosen later replaces in place. */
+export const TOKENS_ID = 'wikistow-tokens';
+
+// The reader's look, as the web's page: the palette's tokens, by the web's
+// names (`tokensCss`, from `src/theme.ts`), and the shapes the reader's HTML has.
 const STYLE = `
-:root { color-scheme: light; }
 html { -webkit-text-size-adjust: 100%; }
-body { margin: 0; padding: 4px 20px 40px; background: #f4f1ec; color: #2d2a26;
+body { margin: 0; padding: 4px 20px 40px; background: var(--background); color: var(--foreground);
   font: 17px/1.6 -apple-system, system-ui, "Segoe UI", Roboto, sans-serif; overflow-wrap: anywhere; }
 h1.title { font-size: 28px; line-height: 1.25; margin: 12px 0 16px; }
 h1, h2, h3, h4 { line-height: 1.3; margin: 1.4em 0 0.5em; }
 h2 { font-size: 22px; } h3 { font-size: 19px; } h4 { font-size: 17px; }
 p, ul, ol, blockquote, pre, table, dl { margin: 0 0 1em; }
-a { color: #c8461a; text-decoration: underline; text-underline-offset: 2px; }
-.unresolved { color: #71695f; text-decoration: underline dotted; }
+a { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
+.unresolved { color: var(--muted-foreground); text-decoration: underline dotted; }
 img { max-width: 100%; height: auto; border-radius: 8px; }
-.not-loaded, .file { color: #71695f; font-style: italic; }
-a.file { color: #c8461a; font-style: normal; }
-code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace; background: #ece6dc; padding: 0.1em 0.3em; border-radius: 4px; }
-pre { background: #ece6dc; padding: 12px; border-radius: 8px; overflow-x: auto; }
+.not-loaded, .file { color: var(--muted-foreground); font-style: italic; }
+a.file { color: var(--primary); font-style: normal; }
+code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--border); padding: 0.1em 0.3em; border-radius: 4px; }
+pre { background: var(--border); padding: 12px; border-radius: 8px; overflow-x: auto; }
 pre code { background: none; padding: 0; }
-blockquote { border-left: 3px solid #d9d1c4; margin-left: 0; padding-left: 12px; color: #5c544b; }
+blockquote { border-left: 3px solid var(--line); margin-left: 0; padding-left: 12px; color: var(--subtle-foreground); }
 .table-scroll { overflow-x: auto; margin: 0 0 1em; }
 table { border-collapse: collapse; }
-th, td { border: 1px solid #d9d1c4; padding: 6px 10px; text-align: start; }
-mark { background: #fff3a3; color: inherit; }
-mark[data-color='red'] { background: #ffe0e0; } mark[data-color='orange'] { background: #ffe5cc; }
-mark[data-color='yellow'] { background: #fff3a3; } mark[data-color='green'] { background: #dcf5e1; }
-mark[data-color='blue'] { background: #dde9ff; } mark[data-color='purple'] { background: #ece3ff; }
-span[data-color='red'] { color: #b42323; } span[data-color='orange'] { color: #a8390b; }
-span[data-color='yellow'] { color: #8f5b00; } span[data-color='green'] { color: #1f7a45; }
-span[data-color='blue'] { color: #2b5fb4; } span[data-color='purple'] { color: #6d3fc0; }
+th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: start; }
+mark { background: var(--highlight); color: inherit; }
+mark[data-color='red'] { background: var(--highlight-red); } mark[data-color='orange'] { background: var(--highlight-orange); }
+mark[data-color='yellow'] { background: var(--highlight-yellow); } mark[data-color='green'] { background: var(--highlight-green); }
+mark[data-color='blue'] { background: var(--highlight-blue); } mark[data-color='purple'] { background: var(--highlight-purple); }
+span[data-color='red'] { color: var(--text-red); } span[data-color='orange'] { color: var(--text-orange); }
+span[data-color='yellow'] { color: var(--text-yellow); } span[data-color='green'] { color: var(--text-green); }
+span[data-color='blue'] { color: var(--text-blue); } span[data-color='purple'] { color: var(--text-purple); }
 span[data-color] a { color: inherit; }
 li > input[type=checkbox] { margin-inline-end: 6px; }
 ul.contains-task-list { list-style: none; padding-inline-start: 1em; }
-.markdown-alert { border-left: 3px solid #c8461a; padding: 4px 12px; margin: 0 0 1em; background: #fff7ed; border-radius: 4px; }
+.markdown-alert { border-left: 3px solid var(--primary); padding: 4px 12px; margin: 0 0 1em; background: var(--primary-soft); border-radius: 4px; }
 .markdown-alert-title { font-weight: 700; margin: 0.25em 0; }
-.markdown-alert-warning, .markdown-alert-caution { border-left-color: #c92a2a; background: #fff1f1; }
-.markdown-alert-tip { border-left-color: #3f6212; background: #f4fbe8; }
-details.properties { padding: 8px 12px; background: #ece6dc; border-radius: 12px; font-size: 15px; margin: 0 0 1em; }
-details.properties > summary { font-weight: 700; color: #71695f; padding: 2px 0; }
+.markdown-alert-warning, .markdown-alert-caution { border-left-color: var(--destructive); background: var(--highlight-red); }
+.markdown-alert-tip { border-left-color: var(--status-published-foreground); background: var(--highlight-green); }
+details.properties { padding: 8px 12px; background: var(--border); border-radius: 12px; font-size: 15px; margin: 0 0 1em; }
+details.properties > summary { font-weight: 700; color: var(--muted-foreground); padding: 2px 0; }
 details.properties dl { display: grid; gap: 4px; margin: 6px 0 0; }
 details.properties .row { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 12px; align-items: start; }
-details.properties dt { color: #5c544b; font-weight: 600; font-size: 13px; overflow-wrap: anywhere; } details.properties dd { margin: 0; min-width: 0; }
+details.properties dt { color: var(--subtle-foreground); font-weight: 600; font-size: 13px; overflow-wrap: anywhere; } details.properties dd { margin: 0; min-width: 0; }
 details.properties pre { margin: 6px 0; white-space: pre-wrap; }
-details.more > summary { color: #c8461a; font-size: 14px; padding: 6px 0 2px; }
+details.more > summary { color: var(--primary); font-size: 14px; padding: 6px 0 2px; }
 a.pill.tag { text-decoration: underline; text-underline-offset: 2px; }
 .code-language { display: flex; align-items: center; gap: 8px; }
 .code-language span { flex: 1; min-width: 0; }
-a.copy { font: 13px -apple-system, system-ui, sans-serif; color: #c8461a; text-decoration: none; padding: 2px 4px; }
-section.attachments { border-top: 1px solid #d9d1c4; margin-top: 2em; }
+a.copy { font: 13px -apple-system, system-ui, sans-serif; color: var(--primary); text-decoration: none; padding: 2px 4px; }
+section.attachments { border-top: 1px solid var(--line); margin-top: 2em; }
 math { font-size: 1.05em; }
 .text { white-space: pre-wrap; }
-::highlight(find-match) { background: #fff3a3; }
-::highlight(find-current) { background: #f5a623; }
-section.linked-from { border-top: 1px solid #d9d1c4; margin-top: 2em; font-size: 15px; }
-section.linked-from h2 { font-size: 13px; letter-spacing: 0.05em; text-transform: uppercase; color: #71695f; }
+::highlight(find-match) { background: var(--highlight); }
+::highlight(find-current) { background: #f5a623; color: #000; }
+section.linked-from { border-top: 1px solid var(--line); margin-top: 2em; font-size: 15px; }
+section.linked-from h2 { font-size: 13px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted-foreground); }
 section.linked-from ul { list-style: none; padding: 0; display: grid; gap: 6px; }
 section.linked-from a.page { font-weight: 600; text-decoration: none; }
-.status-pill { border-radius: 999px; background: #ece3ff; padding: 0 8px; font-size: 12px; font-weight: 700; }
-.folders { color: #71695f; font-size: 13px; }
-.reference { text-decoration: underline dotted #c8461a; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
-code.reference-none, .empty, .status, .note { color: #71695f; }
+.status-pill { border-radius: 999px; background: var(--highlight-purple); padding: 0 8px; font-size: 12px; font-weight: 700; }
+.folders { color: var(--muted-foreground); font-size: 13px; }
+.reference { text-decoration: underline dotted var(--primary); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+code.reference-none, .empty, .status, .note { color: var(--muted-foreground); }
 .status, .note { font-size: 14px; }
 .pills { display: inline-flex; flex-wrap: wrap; gap: 4px; vertical-align: middle; }
-.pill { display: inline-block; border-radius: 999px; background: #dde9ff; padding: 1px 8px; font-size: 13px; font-weight: 600; color: #2d2a26; text-decoration: none; }
-.chip { border-radius: 6px; background: #fbe3d6; padding: 1px 6px; font-weight: 700; color: #a8390b; text-decoration: none; }
-.chip.unresolved { background: none; padding: 0; font-weight: inherit; color: #71695f; }
-.code-block { background: #ece6dc; border-radius: 8px; margin: 0 0 1em; }
-.code-block .code-language { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: #71695f; padding: 6px 8px 0 12px; }
+.pill { display: inline-block; border-radius: 999px; background: var(--highlight-blue); padding: 1px 8px; font-size: 13px; font-weight: 600; color: var(--foreground); text-decoration: none; }
+.chip { border-radius: 6px; background: var(--primary-soft); padding: 1px 6px; font-weight: 700; color: var(--primary-ink); text-decoration: none; }
+.chip.unresolved { background: none; padding: 0; font-weight: inherit; color: var(--muted-foreground); }
+.code-block { background: var(--border); border-radius: 8px; margin: 0 0 1em; }
+.code-block .code-language { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted-foreground); padding: 6px 8px 0 12px; }
 .code-block pre { margin: 0; }
 .code-block .status, .code-block .note { margin: 0; padding: 4px 12px 12px; }
 .diagram { overflow-x: auto; padding: 4px 12px 12px; }
 .diagram img { border-radius: 0; }
-details summary { padding: 0 12px 10px; color: #c8461a; font-size: 14px; }
+details summary { padding: 0 12px 10px; color: var(--primary); font-size: 14px; }
 figure.query-table { margin: 0 0 1em; }
 figure.query-table .table-scroll { margin: 0; }
-figure.query-table figcaption { color: #71695f; font-size: 13px; margin-top: 4px; }
-.hljs-keyword, .hljs-built_in { color: #9a3412; } .hljs-string { color: #3f6212; }
+figure.query-table figcaption { color: var(--muted-foreground); font-size: 13px; margin-top: 4px; }
+.hljs-keyword, .hljs-built_in { color: var(--primary-ink); } .hljs-string { color: var(--status-published-foreground); }
 /* Passages with open comment threads, underlined as read, as the web underlines them. */
-::highlight(comment-passage) { text-decoration-line: underline; text-decoration-thickness: 2px; text-decoration-color: rgba(200, 70, 26, 0.7); text-underline-offset: 3px; }
-.hljs-comment { color: #71695f; font-style: italic; } .hljs-number, .hljs-literal { color: #1d4ed8; }
+::highlight(comment-passage) { text-decoration-line: underline; text-decoration-thickness: 2px; text-decoration-color: var(--primary); text-underline-offset: 3px; }
+.hljs-comment { color: var(--muted-foreground); font-style: italic; } .hljs-number, .hljs-literal { color: var(--status-draft-foreground); }
 `;

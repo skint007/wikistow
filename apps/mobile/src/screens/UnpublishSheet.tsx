@@ -1,16 +1,16 @@
 import { useQuery } from '@tanstack/react-query';
 import type { RevisionId } from '@wikistow/contracts';
 import { useState, useSyncExternalStore } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { doneOn, onRunning, runningChanges, runningOn, startOn } from '../page-running';
 import { isolated, shown as shownName } from '../pages';
 import { readsAs } from '../publish-elsewhere';
 import { NeedsConnection, PublishFirst, unpublishMessage } from '../publishing';
-import { colors } from '../theme';
+import { themed } from '../theme';
 import { filled } from '../words';
 import { copiesQuery, usePlaces } from './CopiesSheet';
 import { Button, Problem } from './parts';
-import { Sheet, sheetStyles, useMounted, type SheetProps } from './sheet-parts';
+import { Sheet, useSheetStyles, useMounted, type SheetProps } from './sheet-parts';
 
 const NONE: never[] = [];
 
@@ -25,6 +25,8 @@ const NONE: never[] = [];
  * this phone's still to go, which would publish the page again after it.
  */
 export function UnpublishSheet({ tools, page, opened, live, onClose, reload, title }: SheetProps) {
+  const sheetStyles = useSheetStyles();
+  const styles = useStyles();
   const { ctx, library, words } = tools;
   const said = words.pagePublish;
   const copiesSaid = words.pageCopies;
@@ -144,8 +146,8 @@ export function UnpublishSheet({ tools, page, opened, live, onClose, reload, tit
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   outcome: { width: '100%' },
   copies: { gap: 6 },
   small: { fontSize: 13, color: colors.muted },
-});
+}));

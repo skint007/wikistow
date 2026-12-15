@@ -1,0 +1,9 @@
+/*
+ * The reader's plugins' look (#1270): the app's tokens, and only the classes
+ * of what the reader draws for plugins (their failures' notes, scripts' forms
+ * and fields), without the app's fonts: the page's own type shows. Kept in each
+ * block's shadow root (`reader-plugins.ts`), so it never touches the page.
+ */
+@import '../../../../packages/ui/src/styles/theme.css';
+@source '../../../../packages/ui/src/plugins';
+@source '../../../../packages/ui/src/components';

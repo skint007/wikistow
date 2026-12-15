@@ -35,7 +35,7 @@ import {
   RotationConfirm,
   SmallButton,
   Status,
-  styles,
+  useStyles,
   ToTop,
   useAction,
   useGroups,
@@ -85,6 +85,7 @@ function useOwnerGate(tools: PagesTools, spaceId: SpaceId) {
  * New group makes one, its name sealed to the space's owners.
  */
 export function GroupsScreen({ route, navigation, tools }: ListProps) {
+  const styles = useStyles();
   const { words, ctx, library } = tools;
   const w = words.sharing;
   const { spaceId } = route.params;
@@ -249,6 +250,7 @@ type Doing =
  * and what each person keeps before any keys change.
  */
 export function GroupScreen({ route, navigation, tools }: GroupProps) {
+  const styles = useStyles();
   const { words, library } = tools;
   const w = words.sharing;
   const { spaceId, groupId } = route.params;
@@ -544,6 +546,7 @@ function AddMember({
   sheet: ReturnType<typeof useSheet>[1];
   onClose: (message: string | null) => void;
 }) {
+  const styles = useStyles();
   const { tools, spaceId, tree, review, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;
@@ -634,6 +637,7 @@ function AddAgent({
   state: groupOperations.SpaceGroups | undefined;
   onClose: (message: string | null) => void;
 }) {
+  const styles = useStyles();
   const { tools, spaceId, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;
@@ -730,6 +734,7 @@ function RenameGroup({
   onClose,
   ...here
 }: Here & { group: Group; onClose: (message: string | null) => void }) {
+  const styles = useStyles();
   const { tools, spaceId, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;
@@ -806,6 +811,7 @@ function RemoveMember({
   ownerIds: ReadonlySet<string>;
   onClose: (message: string | null) => void;
 }) {
+  const styles = useStyles();
   const { tools, spaceId, tree, review, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;
@@ -881,6 +887,7 @@ function DeleteGroup({
   ownerIds: ReadonlySet<string>;
   onClose: (message: string | null, gone?: boolean) => void;
 }) {
+  const styles = useStyles();
   const { tools, spaceId, tree, review, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;

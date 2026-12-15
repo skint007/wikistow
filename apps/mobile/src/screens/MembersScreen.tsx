@@ -33,7 +33,7 @@ import {
   RotationConfirm,
   SmallButton,
   Status,
-  styles,
+  useStyles,
   ToTop,
   useAction,
   useGroups,
@@ -82,6 +82,7 @@ type Doing =
  * are a screen of their own. It needs the server.
  */
 export function MembersScreen({ route, navigation, tools }: Props) {
+  const styles = useStyles();
   const { words, ctx, library } = tools;
   const w = words.sharing;
   const { spaceId, start } = route.params;
@@ -539,6 +540,7 @@ function AddOwner({
   /** For a transfer: they are an owner now, and leaving is next. */
   onAdded: (person: Person) => void;
 }) {
+  const styles = useStyles();
   const { tools, spaceId, review, sheet, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;
@@ -656,6 +658,7 @@ function RemoveOwner({
   onClose: (message: string | null) => void;
   onLeft: () => void;
 }) {
+  const styles = useStyles();
   const { tools, spaceId, tree, review, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;
@@ -742,6 +745,7 @@ function RemoveEverywhere({
   ownerIds: ReadonlySet<string>;
   onClose: (message: string | null) => void;
 }) {
+  const styles = useStyles();
   const { tools, spaceId, tree, review, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;

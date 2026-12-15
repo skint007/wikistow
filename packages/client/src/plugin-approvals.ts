@@ -1,4 +1,9 @@
-import { PluginScope } from '@wikistow/contracts';
+import {
+  libraryInstall,
+  PluginScope,
+  type InstalledPlugin,
+  type pluginRoutes,
+} from '@wikistow/contracts';
 import { PluginId, SettingsValue } from '@wikistow/plugin-sdk/manifest';
 import { z } from 'zod';
 import type { PrivateContacts } from './contacts.ts';
@@ -111,3 +116,19 @@ export function withPluginChange(own: PrivateContacts, change: PluginChange): Pr
     },
   };
 }
+
+/**
+ * Each approval whose version the library still has, in the record's
+ * order, as an app runs it. An approval whose version was removed is
+ * left out: Settings says it is no longer in the library.
+ */
+export const approvedPlugins = (
+  library: readonly pluginRoutes.LibraryPlugin[],
+  approvals: readonly PluginApproval[],
+): InstalledPlugin[] =>
+  approvals.flatMap(({ id, hash, enabled, ownParts }) => {
+    const version = library
+      .find((plugin) => plugin.id === id)
+      ?.versions.find((each) => each.hash === hash);
+    return version ? [libraryInstall(version.manifest, hash, enabled, ownParts)] : [];
+  });

@@ -14,7 +14,7 @@ import {
 import { useIsFocused } from '@react-navigation/native';
 import { arranged, type PageAction } from '../page-actions';
 import { useNoticeLift } from './Notice';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import type { Words } from '../words';
 
 type Icon = ComponentProps<typeof Ionicons>['name'];
@@ -44,6 +44,8 @@ export function PageBar({
    */
   scope: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { bar, menu } = arranged(actions);
   // The notice above the tab bar sits above this bar while its page is in front.
   const focused = useIsFocused();
@@ -186,7 +188,7 @@ export function PageBar({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   bar: {
     flexDirection: 'row',
     alignItems: 'stretch',
@@ -227,7 +229,7 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
-    backgroundColor: '#2563eb',
+    backgroundColor: colors.dot,
   },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)' },
   sheet: {
@@ -246,4 +248,4 @@ const styles = StyleSheet.create({
   hint: { fontSize: 13, color: colors.muted },
   cancel: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   cancelLabel: { fontSize: 17, fontWeight: '600', color: colors.primary },
-});
+}));
