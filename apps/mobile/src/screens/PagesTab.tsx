@@ -1291,10 +1291,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const gone = goneSince(taken, data, data?.kind === 'moved' ? undefined : data?.asked);
   const refusedHere = taken?.refused === true && query.data?.kind !== 'page';
   // As the reader shows it (`shownData`): not a load the phone can no longer show, as offline before it was kept.
-  // A page that can't be opened or checked now, as after declining the key
-  // that signed it (#1265), isn't shown as read before either.
-  const unchecked = query.error instanceof Error && query.error.name === 'CryptoError';
-  const opened = gone || unchecked ? undefined : shownData(query);
+  const opened = gone ? undefined : shownData(query);
   const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;
   // A Publish of this phone's for the page, followed from the queue itself,
   // apart from the page's load, which may be a read from before it changed.
@@ -1439,8 +1436,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   );
   useEffect(() => {
     // Not the name of a draft, or a page, the server took away.
-    navigation.setOptions({ title: gone || refusedHere || unchecked ? '' : shown(shownTitle) });
-  }, [navigation, gone, refusedHere, unchecked, shownTitle]);
+    navigation.setOptions({ title: gone || refusedHere ? '' : shown(shownTitle) });
+  }, [navigation, gone, refusedHere, shownTitle]);
   // A question open when the screen turns to another page (from Search),
   // or the server takes this one away, goes unanswered.
   const pageOnScreen = useRef(pageId);
@@ -1456,7 +1453,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     page: { spaceId: pageSpace, pageId },
     opened: stateOf(opened),
     // Not the name of a draft, or a page, the server took away.
-    title: gone || refusedHere || unchecked ? '' : shownTitle,
+    title: gone || refusedHere ? '' : shownTitle,
     inBrowser,
     live: () => live(tools),
     ask: askHere,
@@ -1629,7 +1626,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               onDiscardFailed={publishes.stopped ? () => letGo(publishes.stopped) : null}
             />
           )}
-          <Loaded query={query} hidden={gone || unchecked}>
+          <Loaded query={query} hidden={gone}>
             {(page) => (
               <View style={styles.grow}>
                 <OfflineNote />
