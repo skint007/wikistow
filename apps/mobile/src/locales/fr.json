@@ -931,5 +931,12 @@
     "madeIn": "C’est créé. Quittez la page que vous modifiez pour l’ouvrir.",
     "mayBeMade": "Il a peut-être été créé, avec ce qui a pu en être enregistré. Regardez dans {{place}} avant de réessayer.",
     "placeChanged": "L’emplacement a changé depuis que vous l’avez choisi. Choisissez de nouveau où le placer."
+  },
+  "files": {
+    "decrypting": "Déchiffrement de {{name}}…",
+    "share": "Partager…",
+    "close": "Fermer",
+    "notKept": "« {{name}} » n’est pas conservé sur ce téléphone. Ouvrez-le une fois en ligne.",
+    "failed": "Impossible d’ouvrir « {{name}} »."
   }
 }

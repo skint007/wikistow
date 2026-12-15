@@ -89,9 +89,14 @@ export const SEARCH_SCHEME = 'wikistow-search:';
 /** The scheme a code block's Copy goes out as: `wikistow-copy:<n>`, the n-th of the document's `codes`. */
 export const COPY_SCHEME = 'wikistow-copy:';
 
+/** The scheme a link to one of the page's files goes out as: `wikistow-file:<attachment ID>`. */
+export const FILE_SCHEME = 'wikistow-file:';
+
 /** Whether `url` is one of the reader's own links, which only the app opens. */
 export const ownLink = (url: string): boolean =>
-  [PAGE_SCHEME, OUT_SCHEME, SEARCH_SCHEME, COPY_SCHEME].some((scheme) => url.startsWith(scheme));
+  [PAGE_SCHEME, OUT_SCHEME, SEARCH_SCHEME, COPY_SCHEME, FILE_SCHEME].some((scheme) =>
+    url.startsWith(scheme),
+  );
 
 /** The search a tag's link in the document opens, if it is one. */
 export function searchLink(url: string): string | null {
@@ -102,6 +107,33 @@ export function searchLink(url: string): string | null {
   } catch {
     return null;
   }
+}
+
+/** The attachment a file's link in the document names, if it names one. */
+export function fileLink(url: string): string | null {
+  if (!url.startsWith(FILE_SCHEME)) return null;
+  const id = url.slice(FILE_SCHEME.length);
+  return /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : null;
+}
+
+/** A file's name as the phone can write it: no folders, nothing hidden, not too long. */
+export function fileName(name: string): string {
+  const chars = Array.from(whole(name), (char) =>
+    char.charCodeAt(0) < 0x20 || '/\\:*?"<>|'.includes(char) ? '_' : char,
+  );
+  // At most 120 bytes as UTF-8, under every system's 255, its end (the
+  // extension) kept; then trimmed, with no dot to start it.
+  const encoder = new TextEncoder();
+  let bytes = 0;
+  let from = chars.length;
+  while (from > 0) {
+    const size = encoder.encode(chars[from - 1]).length;
+    if (bytes + size > 120) break;
+    bytes += size;
+    from -= 1;
+  }
+  const kept = chars.slice(from).join('').trim().replace(/^\.+/, '_');
+  return kept === '' || kept === '_' ? 'file' : kept;
 }
 
 /** Whether `text` is whole text: no lone surrogate, which `encodeURIComponent` refuses. */
@@ -703,9 +735,11 @@ export function pageDocument(
       // The file's own name too, where the link says something else.
       const file = listed.get(attachment);
       const said = children.map((child) => (child.type === 'text' ? child.value : '')).join('');
-      return element('span', { className: ['file'] }, [
+      // Opened by the app, which decrypts it (`fileLink`); one the page doesn't list, its text.
+      if (!file) return element('span', { className: ['file'] }, children);
+      return element('a', { href: `${FILE_SCHEME}${file.id}`, className: ['file'] }, [
         ...children,
-        ...(file && said !== file.name ? [text(` (${file.name})`)] : []),
+        ...(said !== file.name ? [text(` (${file.name})`)] : []),
       ]);
     }
     if (href.startsWith('#')) return { ...node, children };
@@ -822,7 +856,10 @@ export function pageDocument(
     others.length === 0
       ? ''
       : `<section class="attachments"><h2>${escape(input.words.attachments)}</h2><ul>${others
-          .map((a) => `<li class="file">${escape(a.name)}</li>`)
+          .map(
+            (a) =>
+              `<li><a class="file" href="${FILE_SCHEME}${escape(a.id)}">${escape(a.name)}</a></li>`,
+          )
           .join('')}</ul></section>`;
   const heading = `<h1 class="title">${input.emoji ? `<span class="emoji">${escape(input.emoji)}</span> ` : ''}${escape(input.title)}</h1>`;
   /**
@@ -1137,6 +1174,7 @@ a { color: #c8461a; text-decoration: underline; text-underline-offset: 2px; }
 .unresolved { color: #71695f; text-decoration: underline dotted; }
 img { max-width: 100%; height: auto; border-radius: 8px; }
 .not-loaded, .file { color: #71695f; font-style: italic; }
+a.file { color: #c8461a; font-style: normal; }
 code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace; background: #ece6dc; padding: 0.1em 0.3em; border-radius: 4px; }
 pre { background: #ece6dc; padding: 12px; border-radius: 8px; overflow-x: auto; }
 pre code { background: none; padding: 0; }
