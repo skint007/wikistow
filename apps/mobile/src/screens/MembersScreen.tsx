@@ -16,7 +16,7 @@ import {
 } from '../sharing';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
-import { OfflineNote, shownData, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
+import { OfflineNote, refusal, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
 import { shareTitle, StopSharing } from './ShareScreen';
 import {
   agentLabelOf,
@@ -79,9 +79,11 @@ export function MembersScreen({ route, navigation, tools }: Props) {
   const online = useLive(tools);
   const treeQuery = useQuery(treeOptions(tools, spaceId));
   useSignedOutOn(tools, treeQuery.error);
-  // The space as it may still be shown: gone, or closed to this person, it isn't.
-  const tree = { data: shownData(treeQuery) };
-  const gone = treeQuery.data !== undefined && tree.data === undefined && !treeQuery.isFetching;
+  // The space as the server now has it for this person: refused (gone, or
+  // closed to them, as when another owner removed them), nothing loaded
+  // before shows, and the screen says so. Offline it stays as loaded.
+  const tree = { data: refusal(treeQuery.error) ? undefined : treeQuery.data };
+  const gone = refusal(treeQuery.error);
   const standing = useOwnerStanding(tools, spaceId, tree.data);
   const owner = standing === 'owner';
   const keys = useSpaceKeys(tools, spaceId, owner);
@@ -106,10 +108,6 @@ export function MembersScreen({ route, navigation, tools }: Props) {
     setDoing(null);
     whenFree(() => navigation.popToTop());
   };
-  // Removed meanwhile by another owner, or the space gone: back to the spaces, as the web goes home.
-  useEffect(() => {
-    if (gone) leave();
-  }, [gone]);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
   const { panel, review } = useKeyReview(tools, spaceId, hold, toTop);
@@ -410,7 +408,7 @@ export function MembersScreen({ route, navigation, tools }: Props) {
           {/* Kept under the key-change warning, so what was being done survives it. */}
           <View style={[styles.stack, panel !== null && { display: 'none' }]}>
             <Line muted>{filled(w.membersAbout, { name: named(spaceName) })}</Line>
-            {standing === null && tree.data && <Line muted>{w.ownersOnly}</Line>}
+            {((standing === null && tree.data) || gone) && <Line muted>{w.ownersOnly}</Line>}
             {standing === 'unconfirmed' &&
               (ownerCheck.error ? (
                 <Problem>{sharingMessage(w, ownerCheck.error, library.sharing)}</Problem>

@@ -18,7 +18,7 @@ import {
 } from '../sharing';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
-import { OfflineNote, shownData, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
+import { OfflineNote, refusal, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
 import { LabelledField } from './settings-parts';
 import { shareTitle } from './ShareScreen';
 import {
@@ -40,7 +40,7 @@ import {
   useAction,
   useGroups,
   useHolding,
-  useHoldScreen,
+  useHoldOpen,
   useKeyReview,
   useLive,
   useOwnerStanding,
@@ -63,15 +63,17 @@ function useOwnerGate(tools: PagesTools, spaceId: SpaceId) {
   const online = useLive(tools);
   const treeQuery = useQuery(treeOptions(tools, spaceId));
   useSignedOutOn(tools, treeQuery.error);
-  // The space as it may still be shown: gone, or closed to this person, it isn't.
-  const tree = { data: shownData(treeQuery) };
-  const gone = treeQuery.data !== undefined && tree.data === undefined && !treeQuery.isFetching;
+  // The space as the server now has it for this person: refused (gone, or
+  // closed to them, as when another owner removed them), nothing loaded
+  // before shows, and the screen says so. Offline it stays as loaded.
+  const tree = { data: refusal(treeQuery.error) ? undefined : treeQuery.data };
+  const gone = refusal(treeQuery.error);
   const standing = useOwnerStanding(tools, spaceId, tree.data);
   const owner = standing === 'owner';
   // The owner check's own read, whose failure says why owner actions wait.
   const check = useSpaceKeys(tools, spaceId, tree.data?.space?.role === 'owner');
   const gate: ReactNode =
-    standing === null && tree.data ? (
+    (standing === null && tree.data) || gone ? (
       <Line muted>{w.groupsOwnersOnly}</Line>
     ) : standing === 'unconfirmed' && check.error ? (
       <Problem>{sharingMessage(w, check.error, tools.library.sharing)}</Problem>
@@ -92,13 +94,9 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
   const { words, ctx, library } = tools;
   const w = words.sharing;
   const { spaceId } = route.params;
-  const { tree, owner, gate, gone } = useOwnerGate(tools, spaceId);
+  const { tree, owner, gate } = useOwnerGate(tools, spaceId);
   const groups = useGroups(tools, spaceId, owner);
-  // Removed meanwhile by another owner, or the space gone: back to the spaces.
-  const { hold, whenFree } = useHoldScreen();
-  useEffect(() => {
-    if (gone) whenFree(() => navigation.popToTop());
-  }, [gone, whenFree, navigation]);
+  const hold = useHoldOpen();
   const person = usePeople(
     tools,
     groups.data?.groups.flatMap((g) => peopleIn(g).map((m) => m.identity.id)) ?? [],
@@ -260,7 +258,7 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
   const { words, library } = tools;
   const w = words.sharing;
   const { spaceId, groupId } = route.params;
-  const { tree, owner, gate, gone } = useOwnerGate(tools, spaceId);
+  const { tree, owner, gate } = useOwnerGate(tools, spaceId);
   const groups = useGroups(tools, spaceId, owner);
   const keys = useSpaceKeys(tools, spaceId, owner);
   const group = groups.data?.groups.find((g) => g.groupId === groupId);
@@ -274,11 +272,7 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
     ...members.map((m) => m.identity.id),
     ...agents.map((a) => a.personId),
   ]);
-  const { hold, whenFree } = useHoldScreen();
-  // Removed meanwhile by another owner, or the space gone: back to the spaces.
-  useEffect(() => {
-    if (gone) whenFree(() => navigation.popToTop());
-  }, [gone, whenFree, navigation]);
+  const hold = useHoldOpen();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
   const { panel, review } = useKeyReview(tools, spaceId, hold, toTop);
