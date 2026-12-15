@@ -516,7 +516,7 @@ function useEdit({ tools, navigation, page, opened }: PageShown): PageAction | n
  * Export…, in the menu, for anyone the page opened for (#1273): the page
  * alone as a zip of Markdown with its attachments, as the web's tree
  * exports a folder, on its own screen (`ExportScreen`). It needs the
- * server, and waits for a change of the page on this phone to be sent.
+ * server.
  */
 function useExport({ tools, navigation, page, opened, title, live }: PageShown): PageAction | null {
   if (!opened) return null;
@@ -526,13 +526,8 @@ function useExport({ tools, navigation, page, opened, title, live }: PageShown):
     icon: 'download-outline',
     place: 'menu',
     order: ORDER.export,
-    // A change of the page waiting on this phone goes first: the export
-    // reads what the server has, which doesn't hold it yet.
-    waits: !live()
-      ? tools.words.pagePublish.needsConnection
-      : opened.waiting
-        ? tools.words.pagePublish.sendsFirst
-        : null,
+    // What waits on this phone isn't in it: the Export screen says so.
+    waits: live() ? null : tools.words.pagePublish.needsConnection,
     run: () =>
       navigation.push('Export', {
         spaceId: page.spaceId,

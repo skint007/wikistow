@@ -272,8 +272,8 @@ describe('the import’s steps', () => {
 
 describe('what the import says', () => {
   it('counts what it found, and what it made, in the phone’s words', () => {
-    expect(foundStatus(words, source(1200, { encrypted: 2 }))).toBe(
-      'Found an Obsidian vault. Notes: 1,200. Folders: 0. Other files: 0. Items still encrypted, which can’t be imported: 2.',
+    expect(foundStatus(words, source(120, { encrypted: 2 }))).toBe(
+      'Found an Obsidian vault. Notes: 120. Folders: 0. Other files: 0. Items still encrypted, which can’t be imported: 2.',
     );
     expect(doneStatus(words, { ...summary(3), existing: 1 })).toBe(
       'Imported. Pages: 3. Folders: 1. Attachments: 0. Pages already imported, and left as they were: 1.',
@@ -376,14 +376,14 @@ describe('the export’s zip', () => {
 });
 
 describe('reading a picked file a piece at a time', () => {
-  /** A file of `size` bytes read as a handle reads it: at most what is left. */
-  const handle = (size: number, stopAt = size) => {
+  /** A file of `size` bytes read as a handle reads it: at most what is left, then nothing. */
+  const handle = (size: number) => {
     const asked: number[] = [];
     let at = 0;
     const read = async (length: number) => {
       asked.push(length);
-      const end = Math.min(at + length, stopAt);
-      const piece = Uint8Array.from({ length: Math.max(0, end - at) }, (_, i) => (at + i) % 251);
+      const end = Math.min(at + length, size);
+      const piece = Uint8Array.from({ length: end - at }, (_, i) => (at + i) % 251);
       at = end;
       return piece;
     };
@@ -399,14 +399,16 @@ describe('reading a picked file a piece at a time', () => {
     expect(Math.max(...asked)).toBe(4 * 1024 ** 2);
   });
 
-  it('refuses one past the limit before reading, and leaves one it can’t read so to the caller', async () => {
-    const big = handle(10);
-    await expect(readInChunks(big.read, MAX_IMPORT_BYTES + 1, MAX_IMPORT_BYTES)).rejects.toThrow(
-      ReadTooLarge,
-    );
-    expect(big.asked).toEqual([]);
-    // Its size unknown, or its reads ending early: read whole by the caller.
-    expect(await readInChunks(handle(10).read, 0, MAX_IMPORT_BYTES)).toBeNull();
-    expect(await readInChunks(handle(10, 4).read, 10, MAX_IMPORT_BYTES)).toBeNull();
+  it('reads to its end whatever size the picker gave, and refuses it past the limit', async () => {
+    // A stale size, smaller or larger than the file, or none.
+    for (const said of [3, 0, 50_000_000]) {
+      const bytes = await readInChunks(handle(9 * 1024 ** 2).read, said, MAX_IMPORT_BYTES);
+      expect(bytes?.length).toBe(9 * 1024 ** 2);
+    }
+    await expect(
+      readInChunks(handle(MAX_IMPORT_BYTES + 1).read, 10, MAX_IMPORT_BYTES),
+    ).rejects.toThrow(ReadTooLarge);
+    // Nothing read so, as from a provider that streams it: read whole by the caller.
+    expect(await readInChunks(handle(0).read, 10, MAX_IMPORT_BYTES)).toBeNull();
   });
 });

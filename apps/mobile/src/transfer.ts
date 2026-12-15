@@ -222,29 +222,34 @@ export class ReadTooLarge extends Error {}
 const READ_CHUNK = 4 * 1024 ** 2;
 
 /**
- * A file of `size` bytes, read `READ_CHUNK` at a time with `read` into one
- * buffer, as Android's own read (`bytes()`) would hold it twice over in
- * its heap. Past `max` it throws `ReadTooLarge`, having read no more than
- * that. Null where it can't be read so: its size unknown (0), or the
- * reads ending before it does, as a provider that streams it may; the
- * caller reads it whole then.
+ * A file read `READ_CHUNK` at a time with `read`, until a read gives
+ * nothing, into one buffer: Android's own read (`bytes()`) would hold it
+ * twice over in its heap. How much there is goes by what the reads give,
+ * not by `size`, the picker's word for it, which only sizes the buffer at
+ * first. Past `max` it throws `ReadTooLarge`, having read no more than
+ * that and a piece. Null where nothing could be read so, as from a
+ * provider that streams it; the caller reads it whole then.
  */
 export async function readInChunks(
   read: (length: number) => Promise<Uint8Array>,
   size: number,
   max: number,
 ): Promise<Uint8Array | null> {
-  if (size <= 0) return null;
-  if (size > max) throw new ReadTooLarge();
-  const bytes = new Uint8Array(size);
+  let bytes = new Uint8Array(Math.min(Math.max(size, READ_CHUNK), max + 1));
   let at = 0;
-  while (at < size) {
-    const piece = await read(Math.min(READ_CHUNK, size - at));
-    if (piece.length === 0) return null;
-    bytes.set(piece.subarray(0, size - at), at);
+  for (;;) {
+    const piece = await read(READ_CHUNK);
+    if (piece.length === 0) break;
+    if (at + piece.length > max) throw new ReadTooLarge();
+    if (at + piece.length > bytes.length) {
+      const grown = new Uint8Array(Math.min(Math.max(bytes.length * 2, at + piece.length), max));
+      grown.set(bytes.subarray(0, at));
+      bytes = grown;
+    }
+    bytes.set(piece, at);
     at += piece.length;
   }
-  return bytes;
+  return at === 0 ? null : bytes.subarray(0, at);
 }
 
 /** What the import does, so it can be tried without a phone. */
