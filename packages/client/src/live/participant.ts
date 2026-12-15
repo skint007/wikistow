@@ -2786,6 +2786,7 @@ export class LiveParticipant {
       this.#outOfStepTimer,
       this.#caughtUpTimer,
       this.#fadeTimer,
+      this.#fileTimer,
     ]) {
       if (timer) clearTimeout(timer);
     }
@@ -3737,6 +3738,9 @@ export class LiveParticipant {
   #lastHeadBefore: SessionDraft | null = null;
   // The latest session draft seen as head since the last, which didn't hold its state.
   #heldBack: RevisionId | null = null;
+  // Every session draft seen as head and held back since the last head was
+  // last seen to move on, in the order seen: a later bar holds them all (#1203).
+  #heldSince: RevisionId[] = [];
 
   // A session draft is head: what it descends from can't be head again.
   #sawHead(draft: SessionDraft): void {
@@ -3744,10 +3748,14 @@ export class LiveParticipant {
       if (this.#lastHead !== draft) this.#lastHeadBefore = this.#lastHead;
       this.#lastHead = draft;
       this.#heldBack = null;
+      this.#heldSince = [];
     } else {
       this.#heldBack = draft.revisionId;
+      if (this.#heldSince[this.#heldSince.length - 1] !== draft.revisionId) {
+        this.#heldSince.push(draft.revisionId);
+      }
       // Held back against a last head another app's fold of it may have saved on (#1203).
-      queueMicrotask(() => void this.#fileFoldedLast(draft));
+      queueMicrotask(() => this.#fileHeldBack());
     }
     for (
       let at = this.#basedOn.get(draft.revisionId) ?? null;
@@ -3758,10 +3766,58 @@ export class LiveParticipant {
     }
   }
 
-  // The head held back against the last head, looked at as for `#fileFoldedLast`.
+  #filingHeld: Promise<void> | null = null;
+  #fileAgain = false;
+  #fileTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * The heads held back against the last head, latest first, each looked
+   * at as for `#fileFoldedLast` until one is filed; one at a time. A chain
+   * that couldn't be read just now is read again in 2 s, while the last
+   * head stands.
+   */
   #fileHeldBack(): void {
-    const held = this.#heldBack ? this.#drafts.get(this.#heldBack) : undefined;
-    if (held) void this.#fileFoldedLast(held);
+    if (this.#filingHeld) {
+      this.#fileAgain = true;
+      return;
+    }
+    const run = (async () => {
+      let unread = false;
+      for (const revision of [...this.#heldSince].reverse()) {
+        const held = this.#drafts.get(revision);
+        if (!held) continue;
+        const filed = await this.#fileFoldedLast(held);
+        if (filed === 'filed') return;
+        if (filed === 'unread') unread = true;
+      }
+      if (unread && !this.#fileTimer && !this.#abort.signal.aborted) {
+        const last = this.#lastHead;
+        this.#fileTimer = setTimeout(() => {
+          this.#fileTimer = null;
+          if (this.#lastHead === last && !this.#abort.signal.aborted) this.#fileHeldBack();
+        }, 2_000);
+      }
+    })().finally(() => {
+      this.#filingHeld = null;
+      if (this.#fileAgain) {
+        this.#fileAgain = false;
+        this.#fileHeldBack();
+      }
+    });
+    this.#filingHeld = run;
+  }
+
+  // Whether `later` holds every head held back before it was (all, for a
+  // fold's base): one that doesn't was saved beside them, a rollback (#1203).
+  #holdsHeldBefore(later: SessionDraft): boolean {
+    const held = this.#heldSince;
+    if (held.length > 32) return false;
+    const index = held.indexOf(later.revisionId);
+    for (const revision of index < 0 ? held : held.slice(0, index)) {
+      const draft = this.#drafts.get(revision);
+      if (!draft || !holdsState(later.state, draft.state)) return false;
+    }
+    return true;
   }
 
   /**
@@ -3773,9 +3829,10 @@ export class LiveParticipant {
    * the base a fold from outside found, descends from G by signed `basedOn`
    * though it lacks the gone join's own changes. As for counting that fold,
    * those claims make G from outside: it is filed as such, and `later`,
-   * whose chain was read through G, is the bar. A head held back meanwhile
-   * is seen again against it: one beside G, such as a refused save on G's
-   * base, never holds it, and stays held back as on `main`.
+   * whose chain was read through G, is the bar. `later` must hold every
+   * head held back before it; those held back after are seen again against
+   * it in order, so one saved beside it, such as a refused save, stays held
+   * back as on `main`.
    *
    * Only once caught up, the fold's change taken in, no notice of G's fold
    * waiting or being counted (a fold placed without a save counts by its
@@ -3840,7 +3897,9 @@ export class LiveParticipant {
     // The bar is `later` now, the latest session draft known to come through G.
     this.#lastHeadBefore = this.#lastHead;
     this.#lastHead = later;
-    if (this.#heldBack === later.revisionId) this.#heldBack = null;
+    const heldSince = this.#heldSince;
+    this.#heldSince = [];
+    this.#heldBack = null;
     for (
       let at = this.#basedOn.get(later.revisionId) ?? null;
       at && !this.#ancestors.has(at);
@@ -3848,8 +3907,11 @@ export class LiveParticipant {
     ) {
       this.#ancestors.add(at);
     }
-    const held = this.#heldBack ? this.#drafts.get(this.#heldBack) : undefined;
-    if (held && held !== later) this.#sawHead(held);
+    // Those held back after it, in the order seen: one not holding it stays held back.
+    for (const revision of heldSince) {
+      const draft = this.#drafts.get(revision);
+      if (draft && draft !== later && !holdsState(later.state, draft.state)) this.#sawHead(draft);
+    }
     this.#compare();
     this.#update();
     return 'filed';
@@ -3861,6 +3923,7 @@ export class LiveParticipant {
     if (last.foldedBy || last.compared || last.ours || this.#head === last.revisionId) return false;
     if (!this.#caughtUp || !this.#keyed() || this.#abort.signal.aborted) return false;
     if (this.#outsiders.has(later.revisionId) || !this.#drafts.has(later.revisionId)) return false;
+    if (!this.#holdsHeldBefore(later)) return false;
     // Another app's fold of it, placed, its change taken in here.
     const grant = this.#grants.get(last.revisionId);
     if (!grant || grant.position === null || key(grant.holder) === key(this.#me)) return false;
