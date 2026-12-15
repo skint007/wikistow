@@ -4,6 +4,7 @@
 // (`@wikistow/client/sharing-model`, `describePerson`); this says them in
 // the phone's words. Pure, so it runs in Node's tests.
 import type {
+  agentOperations,
   ClientContext,
   CryptoError,
   DirectoryEntry,
@@ -12,7 +13,9 @@ import type {
   Lookup,
   Person,
   PersonNames,
+  ownerOperations,
   PublicIdentity,
+  rotatedShareOperations,
   sharingOperations,
   SpaceKeys,
 } from '@wikistow/client';
@@ -51,6 +54,18 @@ export type SharingLibrary = {
   planRemoveDirectGrant: typeof groupOperations.planRemoveDirectGrant;
   planRemovalEverywhere: typeof groupOperations.planRemovalEverywhere;
   applyGroupChange: typeof groupOperations.applyGroupChange;
+  addCoOwner: typeof ownerOperations.addCoOwner;
+  planOwnerRemoval: typeof ownerOperations.planOwnerRemoval;
+  applyOwnerRemoval: typeof ownerOperations.applyOwnerRemoval;
+  createGroup: typeof groupOperations.createGroup;
+  renameGroup: typeof groupOperations.renameGroup;
+  planDeleteGroup: typeof groupOperations.planDeleteGroup;
+  planAddMember: typeof groupOperations.planAddMember;
+  planAddAgent: typeof groupOperations.planAddAgent;
+  planRemoveMember: typeof groupOperations.planRemoveMember;
+  confirmAgentGroup: typeof agentOperations.confirmAgentGroup;
+  withTicks: typeof rotatedShareOperations.withTicks;
+  chosenTicks: typeof rotatedShareOperations.chosenTicks;
   /** Accept a person's changed key after the warning (section 8.4), as the web's `confirmKey`. */
   confirmKey: (ctx: ClientContext, person: Lookup) => Promise<void>;
   /** Refuse a person's changed key for good, as the web's `declineKey`. */

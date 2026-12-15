@@ -19,6 +19,7 @@ The app for Android and iOS is being built (#1013). It isn't released. What is i
 - [Publishing](#publishing)
 - [History](#history)
 - [Sharing a folder or space](#sharing-a-folder-or-space)
+- [Members, owners and groups](#members-owners-and-groups)
 - [Editing a page](#editing-a-page)
 - [Searching](#searching)
 - [Offline](#offline)
@@ -245,6 +246,16 @@ Both sheets are bound to the page and its access as they open (`src/screens/Page
 - **A changed key:** picking or keeping someone whose key differs from the one this app pinned shows the web's warning in place of the screen, with both fingerprints: **Confirm new key**, **Decline new key** or **Not now** (protocol section 8.4). Nothing is sealed to the new key until it is confirmed.
 
 Sharing needs the server: offline the screen says so, and nothing is sent. While a share, a rotation or an ending is being sent, the screen stays open until it is done, as the web's dialog does. What #1262 brings is left to the browser for now: **Give access** to someone waiting for keys, adding a rotated owner again, rotating keys after an agent left, and confirming who added you as an owner.
+
+## Members, owners and groups
+
+At the top of a space's tree, an owner whose standing the check confirms has **Members and owners** beside Share space (`src/screens/MembersScreen.tsx`, #1261), as the web's space menu and Members page have it:
+
+- **Owners:** **Add co-owner** finds a person as Share does, says what an owner gets, then seals every key in the space to them, with its progress. **Transfer** adds them, then goes straight to leaving, which the owner can stop at, both staying owners. **Leave** and **Remove** are key rotations of every shared folder without that owner, shown first with who keeps each; members only a rotated owner's earlier key gave access can be ticked in, as readers unless raised (protocol section 4.6). Leaving goes back to the spaces.
+- **Shared folders:** each with who has it, through groups too, and its agents, with **Manage**, which opens its Share screen, and **Stop sharing**. With nothing shared, **Share space**.
+- **People:** everyone with access, with **Remove from every folder**, one request whose rotations show first.
+
+**Groups** (`src/screens/GroupsScreen.tsx`) lists the space's groups, each with its people and folders, and **New group** makes one, its name sealed to the owners. A group's screen adds a member, found as Share finds people, after showing what they get in each folder; adds an agent of this owner's or of the group's people, confirming the owner's own at once; removes either, and renames or deletes the group, each removal showing what everyone keeps in each folder before any keys change. Its folders open their Share screens. The words are the web's (`sharing.*`), and the work the client's (`ownerOperations`, `groupOperations`). Give access, and renewing keys after a transfer, wait for #1262.
 
 ## Editing a page
 

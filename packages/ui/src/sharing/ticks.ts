@@ -4,15 +4,12 @@
 import {
   rotatedShareOperations,
   type RotationOffer,
-  type ShareId,
   type sharingOperations,
 } from '@wikistow/client';
-import { ApiError } from '@wikistow/client/api';
 import { raisable, tickedRole } from '@wikistow/client/sharing-model';
 import { useState } from 'react';
 import type { Ticks } from './rotation-review';
 
-type Tick = rotatedShareOperations.Tick;
 type PlannedRotation = sharingOperations.PlannedRotation;
 
 export { raisable, tickedRole };
@@ -30,43 +27,10 @@ export function useTicks() {
       return next;
     });
   // Only offers the plans still make count: one gone since isn't sent.
-  const chosen = (plans: readonly PlannedRotation[]) => {
-    const out = new Map<ShareId, Tick[]>();
-    for (const { plan } of plans) {
-      const picked = ticks.get(plan.shareId);
-      const ticked = plan.offers.flatMap((offer) => {
-        const role = tickedRole(plan, offer, picked?.get(offer.identityId));
-        return role ? [{ identityId: offer.identityId, role }] : [];
-      });
-      if (ticked.length > 0) out.set(plan.shareId, ticked);
-    }
-    return out;
-  };
+  const chosen = (plans: readonly PlannedRotation[]) =>
+    rotatedShareOperations.chosenTicks(ticks, plans);
   return { ticks, onTick, chosen, reset: () => setTicks(new Map()) };
 }
 
-/**
- * The rotations to send for what the owner confirmed: as confirmed with no
- * ticks (unless `always`), or else worked out again with them (`again`), and refused as
- * `stale-head`, to be shown again, if that changes more than the ticks.
- */
-export async function withTicks(
-  confirmed: readonly PlannedRotation[],
-  tick: ReadonlyMap<ShareId, readonly Tick[]>,
-  again: (tick: ReadonlyMap<ShareId, readonly Tick[]>) => Promise<readonly PlannedRotation[]>,
-  { always = false }: { always?: boolean } = {},
-): Promise<readonly PlannedRotation[]> {
-  if (tick.size === 0 && !always) return confirmed;
-  const planned = await again(tick);
-  const changed =
-    planned.length !== confirmed.length ||
-    confirmed.some((before) => {
-      const now = planned.find((p) => p.plan.shareId === before.plan.shareId);
-      return (
-        !now ||
-        rotatedShareOperations.changedBeyondTicks(before, now, tick.get(before.plan.shareId))
-      );
-    });
-  if (changed) throw new ApiError(409, 'stale-head', 'Who keeps the share changed; look again');
-  return planned;
-}
+/** The rotations to send for what the owner confirmed (`rotatedShareOperations.withTicks`). */
+export const withTicks = rotatedShareOperations.withTicks;
