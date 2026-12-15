@@ -526,6 +526,8 @@
     "whoKeeps": "접근 권한을 유지하는 사람",
     "wholeSpace": "(스페이스 전체)",
     "membersButton": "멤버와 소유자",
+    "aboutLeave": "모든 공유 폴더가 새 키를 받으며, 나가는 소유자는 그 키를 받지 않습니다. 이미 읽을 수 있던 것은 유지됩니다.",
+    "aboutRemove": "모든 공유 폴더가 그 사람을 뺀 새 키를 받습니다. 그 사람은 이미 읽을 수 있던 것을 유지합니다.",
     "peopleCount": "인원: {{count}}",
     "groupPeople": "그룹 · 인원: {{count}}",
     "sharingProgress": "공유하는 중… 완료된 버전: {{count}}",

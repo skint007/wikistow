@@ -526,6 +526,8 @@
     "whoKeeps": "谁保留访问权限",
     "wholeSpace": "（整个空间）",
     "membersButton": "成员和所有者",
+    "aboutLeave": "每个共享文件夹都会获得不含你的新密钥。你会保留已经能读取的内容。",
+    "aboutRemove": "每个共享文件夹都会获得不含对方的新密钥。对方会保留已经能读取的内容。",
     "peopleCount": "人数：{{count}}",
     "groupPeople": "群组 · 人数：{{count}}",
     "sharingProgress": "正在共享… 已完成版本：{{count}}",

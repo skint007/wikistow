@@ -56,6 +56,8 @@ type Props = NativeStackScreenProps<PagesParams, 'Members'> & { tools: PagesTool
 type Doing =
   | { kind: 'add' }
   | { kind: 'transfer' }
+  /** A transfer's new owner is added: leaving is next, kept here across an owner check. */
+  | { kind: 'handed'; person: Person }
   /** Remove an owner, this person included. */
   | { kind: 'remove'; ownerId: IdentityId }
   | { kind: 'stop'; shareId: ShareId; rootId: FolderId | null }
@@ -150,6 +152,20 @@ export function MembersScreen({ route, navigation, tools }: Props) {
           {...here}
           transfer={doing.kind === 'transfer'}
           ownerIds={new Set(owners)}
+          onClose={finish}
+          onAdded={(person) => setDoing({ kind: 'handed', person })}
+        />
+      );
+    }
+    if (doing?.kind === 'handed') {
+      const values = { name: named(doing.person.name) };
+      return (
+        <RemoveOwner
+          {...here}
+          ownerId={self as IdentityId}
+          owners={[...new Set([...owners, doing.person.id])]}
+          intro={filled(w.ownerNow, values)}
+          cancelLabel={w.stayOwner}
           onClose={finish}
           onLeft={leave}
         />
@@ -426,20 +442,20 @@ function AddOwner({
   transfer,
   ownerIds,
   onClose,
-  onLeft,
+  onAdded,
   ...here
 }: Here & {
   transfer: boolean;
   ownerIds: ReadonlySet<string>;
   onClose: (message: string | null) => void;
-  onLeft: () => void;
+  /** For a transfer: they are an owner now, and leaving is next. */
+  onAdded: (person: Person) => void;
 }) {
   const { tools, spaceId, review, sheet, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;
   const queries = useQueryClient();
   const [found, setFound] = useState<Found | null>(null);
-  const [added, setAdded] = useState(false);
   const [records, setRecords] = useState<number | null>(null);
   const { busy, error, run } = useAction(tools);
   useHolding(onBusy, busy);
@@ -467,19 +483,6 @@ function AddOwner({
   }
   const { person } = found;
   const values = { name: named(person.name), email: named(person.email ?? '') };
-  if (added) {
-    return (
-      <RemoveOwner
-        {...here}
-        ownerId={ctx.identity.public.id as IdentityId}
-        owners={[...ownerIds, person.id]}
-        intro={filled(w.ownerNow, values)}
-        cancelLabel={w.stayOwner}
-        onClose={onClose}
-        onLeft={onLeft}
-      />
-    );
-  }
   const go = () =>
     run(async () => {
       setRecords(0);
@@ -493,7 +496,7 @@ function AddOwner({
         setRecords(null);
       }
       await refreshAccess(queries, tools, spaceId);
-      if (transfer) setAdded(true);
+      if (transfer) onAdded(person);
       else onClose(null);
     });
   return (
@@ -572,52 +575,59 @@ function RemoveOwner({
   const who = person(ownerId);
   const { ticks, onTick, chosen } = useTicks(tools);
   return (
-    <RotationConfirm
-      tools={tools}
-      spaceId={spaceId}
-      title={
-        leaving
-          ? intro
-            ? w.leaveQuestion
-            : w.whoKeeps
-          : filled(w.removeOwnerQuestion, { name: named(who.name) })
-      }
-      intro={
-        intro ?? (leaving ? w.leaveIntro : filled(w.removeOwnerIntro, { name: named(who.name) }))
-      }
-      confirmLabel={leaving ? w.leave : w.removeOwner}
-      {...(cancelLabel ? { cancelLabel } : {})}
-      none={w.removeOwnerNone}
-      confirmNone
-      make={() => lib.planOwnerRemoval(ctx, { spaceId, ownerId })}
-      plansOf={(removal) =>
-        removal.rotations.map(({ plan }) => ({ label: shareNameById(w, tree, plan.shareId), plan }))
-      }
-      apply={async (confirmed) => {
-        const tick = chosen(confirmed.rotations);
-        // Worked out again first, so a share that changed since stops here,
-        // before the removal's contacts write.
-        const rotations = await lib.withTicks(
-          confirmed.rotations,
-          tick,
-          async (again) =>
-            (await lib.planOwnerRemoval(ctx, { spaceId, ownerId, tick: again })).rotations,
-          { always: true },
-        );
-        await lib.applyOwnerRemoval(ctx, { ...confirmed, rotations: [...rotations], tick });
-      }}
-      ticks={ticks}
-      onTick={onTick}
-      ownerIds={new Set(owners.filter((id) => id !== ownerId))}
-      review={review}
-      onCancel={() => onClose(null)}
-      onDone={async () => {
-        await refreshAccess(queries, tools, spaceId);
-        if (leaving) onLeft();
-        else onClose(null);
-      }}
-      onBusy={onBusy}
-    />
+    <View style={styles.stack}>
+      {/* What the web's dialog says under its title, rotations or none. */}
+      <Line muted>{leaving ? w.aboutLeave : w.aboutRemove}</Line>
+      <RotationConfirm
+        tools={tools}
+        spaceId={spaceId}
+        title={
+          leaving
+            ? intro
+              ? w.leaveQuestion
+              : w.whoKeeps
+            : filled(w.removeOwnerQuestion, { name: named(who.name) })
+        }
+        intro={
+          intro ?? (leaving ? w.leaveIntro : filled(w.removeOwnerIntro, { name: named(who.name) }))
+        }
+        confirmLabel={leaving ? w.leave : w.removeOwner}
+        {...(cancelLabel ? { cancelLabel } : {})}
+        none={w.removeOwnerNone}
+        confirmNone
+        make={() => lib.planOwnerRemoval(ctx, { spaceId, ownerId })}
+        plansOf={(removal) =>
+          removal.rotations.map(({ plan }) => ({
+            label: shareNameById(w, tree, plan.shareId),
+            plan,
+          }))
+        }
+        apply={async (confirmed) => {
+          const tick = chosen(confirmed.rotations);
+          // Worked out again first, so a share that changed since stops here,
+          // before the removal's contacts write.
+          const rotations = await lib.withTicks(
+            confirmed.rotations,
+            tick,
+            async (again) =>
+              (await lib.planOwnerRemoval(ctx, { spaceId, ownerId, tick: again })).rotations,
+            { always: true },
+          );
+          await lib.applyOwnerRemoval(ctx, { ...confirmed, rotations: [...rotations], tick });
+        }}
+        ticks={ticks}
+        onTick={onTick}
+        ownerIds={new Set(owners.filter((id) => id !== ownerId))}
+        review={review}
+        onCancel={() => onClose(null)}
+        onDone={async () => {
+          await refreshAccess(queries, tools, spaceId);
+          if (leaving) onLeft();
+          else onClose(null);
+        }}
+        onBusy={onBusy}
+      />
+    </View>
   );
 }
 

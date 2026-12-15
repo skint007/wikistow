@@ -24,7 +24,6 @@ import { shareTitle } from './ShareScreen';
 import {
   agentLabelOf,
   ChangeReview,
-  describer,
   GrantConfirm,
   Heading,
   Line,
@@ -171,6 +170,7 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
                     label={w.cancel}
                     onPress={() => {
                       setCreating(false);
+                      setName('');
                       setError(null);
                     }}
                   />
@@ -263,7 +263,6 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
     const listed = groups.data?.agents.find((a) => a.agentId === agentId);
     return listed ? [{ ...listed, confirmed }] : [];
   });
-  const describe = describer(tools);
   const person = usePeople(tools, [
     ...members.map((m) => m.identity.id),
     ...agents.map((a) => a.personId),
@@ -370,8 +369,8 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
         </View>
         {members.length === 0 && agents.length === 0 && <Line muted>{w.groupEmpty}</Line>}
         {members.map((member) => {
-          // At the key the group lists them with, as the web names them there.
-          const who = describe(member.identity.id, member);
+          // As the directory lists them now, as the web's group page names them.
+          const who = person(member.identity.id);
           return (
             <PersonRow
               key={who.id}

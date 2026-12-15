@@ -526,6 +526,8 @@
     "whoKeeps": "Hvem som beholder tilgang",
     "wholeSpace": "(hele området)",
     "membersButton": "Medlemmer og eiere",
+    "aboutLeave": "Hver delte mappe får nye nøkler uten deg. Du beholder det du allerede kunne lese.",
+    "aboutRemove": "Hver delte mappe får nye nøkler uten dem. De beholder det de allerede kunne lese.",
     "peopleCount": "Personer: {{count}}",
     "groupPeople": "Gruppe · personer: {{count}}",
     "sharingProgress": "Deler … ferdige versjoner: {{count}}",

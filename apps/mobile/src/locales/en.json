@@ -526,6 +526,8 @@
     "whoKeeps": "Who keeps access",
     "wholeSpace": "(whole space)",
     "membersButton": "Members and owners",
+    "aboutLeave": "Every shared folder gets new keys without you. You keep what you could already read.",
+    "aboutRemove": "Every shared folder gets new keys without them. They keep what they could already read.",
     "peopleCount": "People: {{count}}",
     "groupPeople": "Group · people: {{count}}",
     "sharingProgress": "Sharing… versions done: {{count}}",

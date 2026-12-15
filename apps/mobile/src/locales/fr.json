@@ -526,6 +526,8 @@
     "whoKeeps": "Qui garde l’accès",
     "wholeSpace": "(espace entier)",
     "membersButton": "Membres et propriétaires",
+    "aboutLeave": "Chaque dossier partagé reçoit de nouvelles clés sans vous. Vous gardez ce que vous pouviez déjà lire.",
+    "aboutRemove": "Chaque dossier partagé reçoit de nouvelles clés sans cette personne. Elle garde ce qu’elle pouvait déjà lire.",
     "peopleCount": "Personnes : {{count}}",
     "groupPeople": "Groupe · personnes : {{count}}",
     "sharingProgress": "Partage en cours… versions faites : {{count}}",

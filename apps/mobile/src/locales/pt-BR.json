@@ -526,6 +526,8 @@
     "whoKeeps": "Quem mantém o acesso",
     "wholeSpace": "(espaço inteiro)",
     "membersButton": "Membros e proprietários",
+    "aboutLeave": "Cada pasta compartilhada recebe chaves novas sem você. Você mantém o que já podia ler.",
+    "aboutRemove": "Cada pasta compartilhada recebe chaves novas sem essa pessoa. Ela mantém o que já podia ler.",
     "peopleCount": "Pessoas: {{count}}",
     "groupPeople": "Grupo · pessoas: {{count}}",
     "sharingProgress": "Compartilhando… versões prontas: {{count}}",

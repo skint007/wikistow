@@ -526,6 +526,8 @@
     "whoKeeps": "Quién mantiene el acceso",
     "wholeSpace": "(espacio entero)",
     "membersButton": "Miembros y propietarios",
+    "aboutLeave": "Cada carpeta compartida recibe claves nuevas sin ti. Conservas lo que ya podías leer.",
+    "aboutRemove": "Cada carpeta compartida recibe claves nuevas sin esa persona. Conserva lo que ya podía leer.",
     "peopleCount": "Personas: {{count}}",
     "groupPeople": "Grupo · personas: {{count}}",
     "sharingProgress": "Compartiendo… versiones listas: {{count}}",

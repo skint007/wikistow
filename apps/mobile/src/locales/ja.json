@@ -526,6 +526,8 @@
     "whoKeeps": "アクセスを保持する人",
     "wholeSpace": "（スペース全体）",
     "membersButton": "メンバーとオーナー",
+    "aboutLeave": "各共有フォルダには、あなたを除いた新しい鍵が配られます。すでに読めたものは残ります。",
+    "aboutRemove": "各共有フォルダには、その人を除いた新しい鍵が配られます。その人がすでに読めたものは残ります。",
     "peopleCount": "人数: {{count}}",
     "groupPeople": "グループ · 人数: {{count}}",
     "sharingProgress": "共有中… 完了したバージョン: {{count}}",

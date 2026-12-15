@@ -526,6 +526,8 @@
     "whoKeeps": "Wer Zugriff behält",
     "wholeSpace": "(ganzer Bereich)",
     "membersButton": "Mitglieder und Eigentümer",
+    "aboutLeave": "Jeder freigegebene Ordner bekommt neue Schlüssel ohne dich. Du behältst, was du schon lesen konntest.",
+    "aboutRemove": "Jeder freigegebene Ordner bekommt neue Schlüssel ohne diese Person. Sie behält, was sie schon lesen konnte.",
     "peopleCount": "Personen: {{count}}",
     "groupPeople": "Gruppe · Personen: {{count}}",
     "sharingProgress": "Wird geteilt … fertige Versionen: {{count}}",
