@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Database } from '../db/client.ts';
 import { sessions, users } from '../db/schema/index.ts';
 import { hashToken, mintLink, takeLink } from './link-tokens.ts';
@@ -88,17 +88,26 @@ export async function markSessionEnding(db: Database, userId: string): Promise<v
     .where(eq(users.id, userId));
 }
 
-/** The account's desktop sessions that haven't expired, newest first. */
+/** The kinds of session an app redeemed: a computer's desktop app, or a phone's. */
+export const APP_SESSION_KINDS = ['desktop', 'phone'] as const;
+export type AppSessionKind = (typeof APP_SESSION_KINDS)[number];
+
+/** The account's desktop and phone app sessions that haven't expired, newest first. */
 export function listDesktopSessions(db: Database, userId: string) {
   return db
-    .select({ id: sessions.id, createdAt: sessions.createdAt, expiresAt: sessions.expiresAt })
+    .select({
+      id: sessions.id,
+      createdAt: sessions.createdAt,
+      expiresAt: sessions.expiresAt,
+      kind: sessions.kind,
+    })
     .from(sessions)
-    .where(and(eq(sessions.userId, userId), eq(sessions.kind, 'desktop')))
+    .where(and(eq(sessions.userId, userId), inArray(sessions.kind, [...APP_SESSION_KINDS])))
     .orderBy(desc(sessions.createdAt))
     .then((rows) => rows.filter((row) => row.expiresAt.getTime() > Date.now()));
 }
 
-/** Sign one of the account's desktop apps out. False if there was no such session. */
+/** Sign one of the account's desktop or phone apps out. False if there was no such session. */
 export async function revokeDesktopSession(
   db: Database,
   userId: string,
@@ -107,7 +116,11 @@ export async function revokeDesktopSession(
   const deleted = await db
     .delete(sessions)
     .where(
-      and(eq(sessions.id, sessionId), eq(sessions.userId, userId), eq(sessions.kind, 'desktop')),
+      and(
+        eq(sessions.id, sessionId),
+        eq(sessions.userId, userId),
+        inArray(sessions.kind, [...APP_SESSION_KINDS]),
+      ),
     )
     .returning({ id: sessions.id });
   return deleted.length > 0;
