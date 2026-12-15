@@ -357,6 +357,7 @@ function Threads({
     live: isLive,
     onChanged: changed,
     onSending,
+    sending: anySending,
   };
   // While the new comment is sent, its passage stays with it.
   const [sending, setSending] = useState(false);
@@ -384,106 +385,71 @@ function Threads({
       <ScrollView
         ref={list}
         testID="comments-sheet"
-        contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="handled"
         onScrollBeginDrag={() => setToShow(null)}
       >
-        {!live ? (
-          <Text style={styles.note}>{said.needsConnection}</Text>
-        ) : gone ? (
-          // A server from before comments, or a page unpublished or deleted meanwhile (decision 11).
-          <Text style={styles.note}>{said.gone}</Text>
-        ) : (
-          <>
-            {rules.canComment(viewer) && (
-              <CommentBox
-                key={newKey}
-                tools={tools}
-                unsent={newKey}
-                label={boxLabel(words, rules.audienceOfView(page.view), 'comment')}
-                action={said.comment}
-                autoFocus={quote !== null}
-                // A passage chosen takes the focus to the box, as on the web.
-                focusOn={
-                  quote && `${quote.revisionId} ${quote.prefix}${quote.exact}${quote.suffix}`
-                }
-                onBusy={(now) => {
-                  setSending(now);
-                  onSending(now);
-                }}
-                quote={quoteShown}
-                testID="comments-new"
-                send={async (text) => {
-                  if (!isLive()) throw new NeedsConnection();
-                  if (!region) throw new StillOpening();
-                  setDropped(false);
-                  let withoutQuote = false;
-                  await library.comments.addComment(
-                    ctx,
-                    { spaceId: page.spaceId, pageId: page.pageId, region, version: page.version },
-                    {
-                      audience: rules.audienceOfView(page.view),
-                      text,
-                      // Only this page and view's own, chosen here (decision 13).
-                      quote: quote ?? undefined,
-                      onQuoteDropped: () => (withoutQuote = true),
-                    },
-                  );
-                  if (quote) dropQuote(quote);
-                  setDropped(withoutQuote);
-                  changed();
-                }}
-              />
-            )}
-            {dropped && (
-              <Text style={styles.note} accessibilityLiveRegion="polite">
-                {said.sentWithoutPassage}
-              </Text>
-            )}
-            {query.isPending && region !== null && <ActivityIndicator color={colors.primary} />}
-            {query.error && !gone && (
-              <Text style={styles.problem}>{commentMessage(words, query.error)}</Text>
-            )}
-            {threads?.length === 0 && <Text style={styles.note}>{said.none}</Text>}
-            {opened.map((thread) => (
-              <View
-                key={thread.thread}
-                onLayout={(e) => placed(thread.thread, e.nativeEvent.layout.y)}
-              >
-                <ThreadCard
-                  thread={thread}
-                  at={passagesAt ? passagesAt.get(thread.thread) : undefined}
-                  onShow={onShow ?? null}
-                  {...shared}
+        {/* While a comment is on its way, the sheet scrolls but takes nothing
+            else: no box goes and comes back, by any control, on a send still running. */}
+        <View style={styles.list} pointerEvents={anySending ? 'none' : 'box-none'}>
+          {!live ? (
+            <Text style={styles.note}>{said.needsConnection}</Text>
+          ) : gone ? (
+            // A server from before comments, or a page unpublished or deleted meanwhile (decision 11).
+            <Text style={styles.note}>{said.gone}</Text>
+          ) : (
+            <>
+              {rules.canComment(viewer) && (
+                <CommentBox
+                  key={newKey}
+                  tools={tools}
+                  unsent={newKey}
+                  anySending={anySending}
+                  label={boxLabel(words, rules.audienceOfView(page.view), 'comment')}
+                  action={said.comment}
+                  autoFocus={quote !== null}
+                  // A passage chosen takes the focus to the box, as on the web.
+                  focusOn={
+                    quote && `${quote.revisionId} ${quote.prefix}${quote.exact}${quote.suffix}`
+                  }
+                  onBusy={(now) => {
+                    setSending(now);
+                    onSending(now);
+                  }}
+                  quote={quoteShown}
+                  testID="comments-new"
+                  send={async (text) => {
+                    if (!isLive()) throw new NeedsConnection();
+                    if (!region) throw new StillOpening();
+                    setDropped(false);
+                    let withoutQuote = false;
+                    await library.comments.addComment(
+                      ctx,
+                      { spaceId: page.spaceId, pageId: page.pageId, region, version: page.version },
+                      {
+                        audience: rules.audienceOfView(page.view),
+                        text,
+                        // Only this page and view's own, chosen here (decision 13).
+                        quote: quote ?? undefined,
+                        onQuoteDropped: () => (withoutQuote = true),
+                      },
+                    );
+                    if (quote) dropQuote(quote);
+                    setDropped(withoutQuote);
+                    changed();
+                  }}
                 />
-              </View>
-            ))}
-            {resolved.length > 0 && (
-              <Pressable
-                testID="comments-resolved"
-                accessibilityRole="button"
-                // Not while a comment is sending: folding would close its box.
-                accessibilityState={{ expanded: unfolded, disabled: anySending }}
-                disabled={anySending}
-                onPress={() => {
-                  // Folded by hand: a thread shown on opening no longer holds it open.
-                  setToShow(null);
-                  setUnfolded((was) => !was);
-                }}
-                style={({ pressed }) => [styles.fold, pressed && styles.dimmed]}
-              >
-                <Ionicons
-                  name={unfolded ? 'chevron-down' : 'chevron-forward'}
-                  size={16}
-                  color={colors.muted}
-                />
-                <Text style={styles.foldLabel}>
-                  {filled(said.resolved, { count: String(resolved.length) })}
+              )}
+              {dropped && (
+                <Text style={styles.note} accessibilityLiveRegion="polite">
+                  {said.sentWithoutPassage}
                 </Text>
-              </Pressable>
-            )}
-            {unfolded &&
-              resolved.map((thread) => (
+              )}
+              {query.isPending && region !== null && <ActivityIndicator color={colors.primary} />}
+              {query.error && !gone && (
+                <Text style={styles.problem}>{commentMessage(words, query.error)}</Text>
+              )}
+              {threads?.length === 0 && <Text style={styles.note}>{said.none}</Text>}
+              {opened.map((thread) => (
                 <View
                   key={thread.thread}
                   onLayout={(e) => placed(thread.thread, e.nativeEvent.layout.y)}
@@ -496,18 +462,57 @@ function Threads({
                   />
                 </View>
               ))}
-          </>
-        )}
-        {onNewComments && (
-          <Pressable
-            testID="comments-new-comments"
-            accessibilityRole="link"
-            onPress={onNewComments}
-            style={({ pressed }) => [styles.link, pressed && styles.dimmed]}
-          >
-            <Text style={styles.linkLabel}>{said.newTitle} ›</Text>
-          </Pressable>
-        )}
+              {resolved.length > 0 && (
+                <Pressable
+                  testID="comments-resolved"
+                  accessibilityRole="button"
+                  // Not while a comment is sending: folding would close its box.
+                  accessibilityState={{ expanded: unfolded, disabled: anySending }}
+                  disabled={anySending}
+                  onPress={() => {
+                    // Folded by hand: a thread shown on opening no longer holds it open.
+                    setToShow(null);
+                    setUnfolded((was) => !was);
+                  }}
+                  style={({ pressed }) => [styles.fold, pressed && styles.dimmed]}
+                >
+                  <Ionicons
+                    name={unfolded ? 'chevron-down' : 'chevron-forward'}
+                    size={16}
+                    color={colors.muted}
+                  />
+                  <Text style={styles.foldLabel}>
+                    {filled(said.resolved, { count: String(resolved.length) })}
+                  </Text>
+                </Pressable>
+              )}
+              {unfolded &&
+                resolved.map((thread) => (
+                  <View
+                    key={thread.thread}
+                    onLayout={(e) => placed(thread.thread, e.nativeEvent.layout.y)}
+                  >
+                    <ThreadCard
+                      thread={thread}
+                      at={passagesAt ? passagesAt.get(thread.thread) : undefined}
+                      onShow={onShow ?? null}
+                      {...shared}
+                    />
+                  </View>
+                ))}
+            </>
+          )}
+          {onNewComments && (
+            <Pressable
+              testID="comments-new-comments"
+              accessibilityRole="link"
+              onPress={onNewComments}
+              style={({ pressed }) => [styles.link, pressed && styles.dimmed]}
+            >
+              <Text style={styles.linkLabel}>{said.newTitle} ›</Text>
+            </Pressable>
+          )}
+        </View>
       </ScrollView>
     </>
   );
@@ -522,6 +527,8 @@ type Shared = {
   onChanged: () => void;
   /** A box starts or stops sending (`CommentsSheet` stays meanwhile). */
   onSending: (now: boolean) => void;
+  /** Any box of the sheet is sending. */
+  sending: boolean;
 };
 
 /** A comment's text, its line breaks and tabs as written, anything unsafe shown by its code point. */
@@ -644,6 +651,7 @@ function ThreadCard({
             tools={tools}
             unsent={unsentKey(page, `reply ${thread.thread}`)}
             onBusy={shared.onSending}
+            anySending={shared.sending}
             label={boxLabel(words, thread.audience, 'reply')}
             action={said.reply}
             autoFocus
@@ -696,6 +704,7 @@ function CommentItem({
   live,
   onChanged,
   onSending,
+  sending,
   resolve,
 }: {
   comment: Comment;
@@ -775,6 +784,7 @@ function CommentItem({
             tools={tools}
             unsent={unsentKey(page, `edit ${comment.commentId}`)}
             onBusy={onSending}
+            anySending={sending}
             initial={state.payload.text}
             label={boxLabel(words, audience, 'comment')}
             action={said.save}
@@ -819,6 +829,7 @@ function CommentBox({
   autoFocus = false,
   focusOn = null,
   onBusy,
+  anySending = false,
   quote,
   onCancel,
   send,
@@ -834,6 +845,8 @@ function CommentBox({
   focusOn?: string | null;
   /** Told as it starts and ends sending. */
   onBusy?: (busy: boolean) => void;
+  /** Any box of the sheet is sending, this one or another. */
+  anySending?: boolean;
   quote?: ReactNode;
   onCancel?: () => void;
   send: (text: string) => Promise<void>;
@@ -846,6 +859,14 @@ function CommentBox({
     setBusyHere(now);
     onBusy?.(now);
   };
+  // Once nothing in the sheet is on its way, what's kept unsent is what the
+  // box holds: a box come back during a send shows what that send left.
+  const waited = useRef(anySending);
+  useEffect(() => {
+    const was = waited.current;
+    waited.current = anySending;
+    if (was && !anySending) setText(unsent.get(ctx, box) || initial);
+  }, [anySending]);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const focused = useRef(focusOn);

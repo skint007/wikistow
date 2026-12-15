@@ -130,9 +130,6 @@ type Prepared =
       tree: Tree | null;
       /** The draft's title, which what a link may name depends on. */
       title: string;
-      /** Whether the page is published, and this person an owner of its space, for its comments. */
-      published: boolean;
-      owner: boolean;
       /**
        * The page's change waiting on this phone, which it opens on: its
        * version, as the queue counts saves into it, the pages picked for its
@@ -211,8 +208,6 @@ async function prepare(
     table: [...table],
     tree,
     title: payload.title,
-    published: info.heads.publishedHead !== null,
-    owner: info.role === 'owner',
     waiting: waiting && {
       version: waiting.version,
       picks: Object.entries(waiting.picks),
@@ -1321,7 +1316,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   useEffect(() => {
     if (openedIn === drawn) post({ type: 'commentable', on: commentable });
   }, [commentable, openedIn, drawn, post]);
-  const [commenting, setCommenting] = useState<{ page: CommentsPage; quote: boolean } | null>(null);
+  // The sheet over the editor: the page as the server said when it opened
+  // (published, and whether this person owns its space), and its passage.
+  const [commenting, setCommenting] = useState<{
+    page: CommentsPage;
+    quote: boolean;
+    owner: boolean;
+  } | null>(null);
   /**
    * The draft is saved first, so the version the quote names holds its
    * text, as the web's `commentOn`; then the page's comments open with it.
@@ -1364,8 +1365,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // Published as the server says now, not as when the editor opened:
       // readers' threads take replies only while it is.
       const { library: lib, ctx: client } = current.current;
-      const published = (await lib.loadPage(client, pageId)).heads.publishedHead !== null;
+      const info = await lib.loadPage(client, pageId);
+      const published = info.heads.publishedHead !== null;
+      // Left, or drawn afresh, while that was asked: nothing of it is kept.
       if (renderer.current !== asking || client !== current.current.ctx) return;
+      if (editing.closed || session.current !== editing) return;
       const region =
         saved.region ??
         linking.current.tree?.pages.find((page) => page.id === pageId)?.region ??
@@ -1385,7 +1389,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         unsentKey(page, 'new'),
         quoteIn(saved.revisionId, quote),
       );
-      setCommenting({ page, quote: true });
+      setCommenting({ page, quote: true, owner: info.role === 'owner' });
     })()
       .catch(() =>
         Alert.alert(
@@ -1652,7 +1656,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           tools={tools}
           page={commenting.page}
           live={() => live(current.current)}
-          owner={prepared?.kind === 'draft' && prepared.owner}
+          owner={commenting.owner}
           open
           close={() => setCommenting(null)}
           quote={
