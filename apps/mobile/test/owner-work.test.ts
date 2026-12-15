@@ -5,6 +5,7 @@ import {
   finishingLabel,
   finishingRotations,
   nextFollow,
+  shortName,
   waitingShareLine,
   workList,
 } from '../src/owner-work.ts';
@@ -92,5 +93,13 @@ describe('the notice of keys replaced', () => {
     expect(nextFollow([sam], 'sam', new Set(['sam k2']))).toBe(sam);
     // Seen already, it still shows when asked for.
     expect(nextFollow([ash, sam], 'ash', new Set())).toBe(ash);
+  });
+});
+
+describe('the banner’s name', () => {
+  it('cuts a long name inside its marks, and leaves a short one', () => {
+    const long = `⁨${'x'.repeat(60)}⁩`;
+    expect(shortName(long)).toBe(`⁨${'x'.repeat(40)}…⁩`);
+    expect(shortName('⁨Sam⁩')).toBe('⁨Sam⁩');
   });
 });

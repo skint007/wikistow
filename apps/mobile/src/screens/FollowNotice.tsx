@@ -10,7 +10,7 @@
 // sheet at a time, and refuses one that opens by itself over another (as a
 // page's menu), so the details open only when asked for.
 import type { FollowedEntry, IdentityId } from '@wikistow/client';
-import { nextFollow } from '../owner-work';
+import { nextFollow, shortName } from '../owner-work';
 import { followKey } from '@wikistow/client/sharing-model';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
@@ -91,7 +91,8 @@ export function FollowNotice({
   }
   const next = held ? null : nextFollow(follows, null, closed);
   if (!next) return null;
-  const name = personName(client, ctx, next.from.identity.id, words);
+  // A long name is cut here, so the sentence still shows; Details has it whole.
+  const name = shortName(personName(client, ctx, next.from.identity.id, words));
   return (
     <View
       testID="follow-notice"

@@ -100,3 +100,13 @@ export const nextFollow = (
   follows?.find((entry) => entry.from.identity.id === again) ??
   follows?.find((entry) => !entry.seen && !closed.has(followKey(entry))) ??
   null;
+
+/** A name set apart in a sentence (`isolated`), cut to `max` characters inside its marks. */
+export function shortName(name: string, max = 40): string {
+  const chars = Array.from(name);
+  const isolated = chars[0] === '\u2068' && chars.at(-1) === '\u2069';
+  const inner = isolated ? chars.slice(1, -1) : chars;
+  if (inner.length <= max) return name;
+  const cut = `${inner.slice(0, max).join('')}…`;
+  return isolated ? `\u2068${cut}\u2069` : cut;
+}
