@@ -188,5 +188,13 @@
     "failed": "Den andre versjonen kunne ikke leses akkurat nå. Prøv igjen.",
     "changed": "Teksten endret seg mens du slo sammen. Slå sammen på nytt.",
     "tooMany": "Til sammen har begge versjonene flere filer enn en side kan ha, så denne sammenslåingen kan ikke lagres her. Åpne siden i nettleseren for å fjerne noen."
+  },
+  "live": {
+    "with": "Redigerer også: {{names}}",
+    "alone": "Redigerer direkte",
+    "over": "Direkteredigeringen stoppet. Endringene dine lagres som før.",
+    "you": "Du",
+    "unnamed": "Kontakt uten navn {{fingerprint}}…",
+    "unknown": "Noen denne appen ikke kjenner"
   }
 }

@@ -188,5 +188,13 @@
     "failed": "The other version couldn’t be read just now. Try again.",
     "changed": "The text changed while you were merging. Merge again.",
     "tooMany": "Together, both versions have more files than a page can hold, so this merge can’t be saved here. Open the page in the browser to remove some."
+  },
+  "live": {
+    "with": "Also editing: {{names}}",
+    "alone": "Editing live",
+    "over": "Live editing stopped. Your changes save as they did before.",
+    "you": "You",
+    "unnamed": "Unnamed contact {{fingerprint}}…",
+    "unknown": "Someone this app doesn’t know"
   }
 }

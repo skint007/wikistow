@@ -271,6 +271,20 @@ export class EditSession {
   }
 
   /**
+   * Go on from `base`, as once a live session the phone was in is over for
+   * it (`LiveParticipant.settle`): the draft the session saved, or the latest
+   * it compared. The next save goes on top of it.
+   */
+  goOn(base: EditBase): void {
+    if (this.#closed) return;
+    this.#base = base;
+    this.#tableRegion = base.region;
+    this.#merged = null;
+    this.#attempt = null;
+    this.#attemptMerged = null;
+  }
+
+  /**
    * What a merge of a conflict reads (ADR 0013, decision 2), as the web's
    * session gives it: the draft this text is based on, and the person's
    * own, as typed and not saved, with the files added since.

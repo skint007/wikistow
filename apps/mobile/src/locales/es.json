@@ -188,5 +188,13 @@
     "failed": "No se ha podido leer la otra versión. Inténtalo de nuevo.",
     "changed": "El texto cambió mientras combinabas. Vuelve a combinar.",
     "tooMany": "Juntas, ambas versiones tienen más archivos de los que admite una página, así que esta combinación no se puede guardar aquí. Abre la página en el navegador para quitar algunos."
+  },
+  "live": {
+    "with": "También editando: {{names}}",
+    "alone": "Edición en vivo",
+    "over": "La edición en vivo se detuvo. Tus cambios se guardan como antes.",
+    "you": "Tú",
+    "unnamed": "Contacto sin nombre {{fingerprint}}…",
+    "unknown": "Alguien que esta app no conoce"
   }
 }

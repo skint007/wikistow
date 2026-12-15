@@ -1,5 +1,7 @@
 import type { AttachmentRef, LinkablePage, PagePayload } from '@wikistow/client';
 import type { Theirs } from '@/page/merge/merge-model';
+import type { FromMirror, ToMirror } from '@wikistow/client/live';
+import type { LivePerson } from './live';
 
 /** What the app opens the editor on. */
 export type Opening = {
@@ -16,6 +18,11 @@ export type Opening = {
   canCreate: boolean;
   /** The language the app shows, as the web names it. */
   language: string;
+  /**
+   * The page's live session the app joined (ADR 0015): both editors bind
+   * to a copy of its document from the start. None outside one.
+   */
+  live?: Extract<ToMirror, { type: 'liveOpen' }>;
 };
 
 /** From the app. */
@@ -52,7 +59,15 @@ export type ToEditor =
       who: Theirs;
       /** The most files a version may list (`MAX_ATTACHMENTS`), more than which a merge can't be saved. */
       maxFiles: number;
-    };
+    }
+  /** For the live session's copy (`MirrorCopy`): a change to put in, or one of the person's own to make. */
+  | Exclude<ToMirror, { type: 'liveOpen' }>
+  /** Who else is editing now, with their carets. */
+  | { type: 'livePeople'; people: LivePerson[] }
+  /** The app left the live session, or it stopped: the editor goes on with its text outside it. */
+  | { type: 'liveEnd' }
+  /** Show this text instead, as the draft to go on from once a session is over (`replace`, not said back). */
+  | { type: 'replace'; markdown: string };
 
 /** To the app. */
 export type FromEditor =
@@ -83,7 +98,15 @@ export type FromEditor =
    * the merge (`changed`), or it keeps more files than a version may list
    * (`tooMany`). The merge stays as it is, to copy from or cancel.
    */
-  | { type: 'mergeRefused'; why: 'changed' | 'tooMany' };
+  | { type: 'mergeRefused'; why: 'changed' | 'tooMany' }
+  /** An edit of the person's own in the live session's copy. */
+  | FromMirror
+  /** The person's caret and selection in `body`, as Yjs relative positions in base64, in `editor`; none once gone. */
+  | {
+      type: 'liveCursor';
+      editor: 'source' | 'visual';
+      cursor: { anchor: string; head: string } | null;
+    };
 
 declare global {
   interface Window {

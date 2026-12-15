@@ -188,5 +188,13 @@
     "failed": "Non è stato possibile leggere l’altra versione. Riprova.",
     "changed": "Il testo è cambiato durante l’unione. Unisci di nuovo.",
     "tooMany": "Insieme, le due versioni hanno più file di quanti una pagina ne possa contenere, quindi questa unione non può essere salvata qui. Apri la pagina nel browser per rimuoverne alcuni."
+  },
+  "live": {
+    "with": "Sta modificando anche: {{names}}",
+    "alone": "Modifica dal vivo",
+    "over": "La modifica dal vivo si è interrotta. Le tue modifiche si salvano come prima.",
+    "you": "Tu",
+    "unnamed": "Contatto senza nome {{fingerprint}}…",
+    "unknown": "Qualcuno che questa app non conosce"
   }
 }

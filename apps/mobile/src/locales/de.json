@@ -188,5 +188,13 @@
     "failed": "Die andere Version konnte gerade nicht gelesen werden. Versuche es erneut.",
     "changed": "Der Text hat sich während des Zusammenführens geändert. Führe ihn erneut zusammen.",
     "tooMany": "Zusammen haben beide Versionen mehr Dateien, als eine Seite aufnehmen kann, daher kann diese Zusammenführung hier nicht gespeichert werden. Öffne die Seite im Browser, um einige zu entfernen."
+  },
+  "live": {
+    "with": "Bearbeitet auch: {{names}}",
+    "alone": "Live-Bearbeitung",
+    "over": "Die Live-Bearbeitung wurde beendet. Deine Änderungen werden wie zuvor gespeichert.",
+    "you": "Du",
+    "unnamed": "Unbenannter Kontakt {{fingerprint}}…",
+    "unknown": "Jemand, den diese App nicht kennt"
   }
 }

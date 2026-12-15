@@ -1,9 +1,7 @@
 import {
   fingerprint,
-  isUsableLabel,
   lookupPeople,
-  normalizeEmail,
-  pinLabel,
+  personNaming,
   type ClientContext,
   type ContactsPayloads,
   type DirectoryEntry,
@@ -74,9 +72,7 @@ export function describePerson(
   entry: DirectoryEntry | null,
   foundBy: string | null = null,
 ): Person {
-  const self = id === ctx.identity.public.id;
-  const { shared, private: own } = ctx.contacts.book.payloads;
-  const pin = shared.contacts.find((c) => c.identity.id === id) ?? null;
+  const { self, pin, label, listed, shownKey } = personNaming(ctx, id, entry, foundBy);
   const checked = entry ? ctx.trust.check(entry.identity, foundBy ?? undefined) : null;
   const pinnedKey =
     checked?.kind === 'changed'
@@ -84,13 +80,6 @@ export function describePerson(
       : checked?.kind === 'pinned'
         ? checked.identity
         : (pin?.identity ?? null);
-  const label = pin ? pinLabel(pin, own.labels) : null;
-  const listed =
-    !pin &&
-    entry &&
-    isUsableLabel({ name: entry.name, email: normalizeEmail(foundBy ?? entry.email) })
-      ? entry
-      : null;
   const status: Person['status'] = !checked
     ? 'missing'
     : checked.kind === 'removed'
@@ -98,7 +87,6 @@ export function describePerson(
       : checked.kind === 'unknown'
         ? 'new'
         : checked.kind;
-  const shownKey = pin?.identity ?? entry?.identity ?? null;
   const name = self
     ? sharingT()('people.you')
     : (label?.name ??

@@ -1,0 +1,300 @@
+// A page's live session on the phone (ADR 0015, #1253). The participant
+// runs here, in the app, with the keys and the stream, exactly as the web
+// runs it (`joinLive`, `participantPorts`): its fold, stop and recovery
+// rules are the client library's own. The editor's page binds to a copy of
+// its document (`MirrorHost`, `MirrorCopy`), where the person types; only
+// Yjs updates, carets and who's editing cross the bridge.
+//
+// When the session is over for the phone (it stopped, ended, the phone went
+// offline, or a clash, `MirrorHost.take`), the editor goes on outside it,
+// saving as before, from the draft the participant says to go on from
+// (`LiveParticipant.settle`).
+import type {
+  AttachmentRef,
+  ClientContext,
+  DirectoryEntry,
+  PagePayload,
+  PublicIdentity,
+  Region,
+  RevisionId,
+} from '@wikistow/client';
+import type {
+  DocumentChange,
+  FromMirror,
+  LiveParticipant,
+  MirrorHost,
+  NotJoined,
+  ParticipantStatus,
+  ToMirror,
+} from '@wikistow/client/live';
+import type { PageId, SpaceId } from '@wikistow/contracts';
+
+/** The client library's live calls the phone makes, loaded only with the editor, with Yjs. */
+export interface LiveLibrary {
+  joinLive(
+    ports: ReturnType<LiveLibrary['participantPorts']>,
+    opening: { revisionId: RevisionId; payload: PagePayload; region: Region },
+  ): Promise<LiveParticipant | NotJoined>;
+  participantPorts: typeof import('@wikistow/client/live').participantPorts;
+  pageRegionNow(ctx: ClientContext, page: { spaceId: SpaceId; pageId: PageId }): Promise<Region>;
+  MirrorHost: new (participant: LiveParticipant, send: (message: ToMirror) => void) => MirrorHost;
+  /** Bytes as the copy's messages carry them, base64url, without libsodium (`decodeBytes`). */
+  decodeBytes(text: string): Uint8Array;
+}
+
+/** Someone else editing, as the editor's page draws their carets. */
+export type LivePersonShown = {
+  id: string;
+  name: string | null;
+  joins: { joinId: string; cursor: { anchor: string; head: string } | null }[];
+};
+
+/** What the session says to the editor's page, beside the copy's own messages. */
+export type ToEditorLive =
+  | ToMirror
+  | { type: 'livePeople'; people: LivePersonShown[] }
+  | { type: 'liveEnd' };
+
+/** Why the session is over for the phone. */
+export type LiveOver =
+  /** Stopped, ended or left, as the participant says (`state`). */
+  | { kind: 'state'; state: ParticipantStatus['state'] }
+  /** The participant made items of the person's own while the copy did: the copy's edit can't go in. */
+  | { kind: 'clash' };
+
+/** Who to show for the people in a session, by their identity IDs: null for someone not named yet. */
+export type NameOf = (id: string) => string | null;
+
+/** The client library's calls naming people makes. */
+export interface Naming {
+  lookupPeople(ctx: ClientContext, ids: readonly string[]): Promise<DirectoryEntry[]>;
+  personNaming: typeof import('@wikistow/client').personNaming;
+  fingerprint(identity: PublicIdentity): string;
+}
+
+/**
+ * The names of the people with these identity IDs, as the web names them
+ * (`describePerson`, section 8.2): the person themselves; their contact
+ * label once pinned; someone new by the directory's name, if it could be
+ * their label; else by their key's fingerprint. Read once from the
+ * directory; one it can't read now is named by a pin alone.
+ */
+export async function namesOf(
+  naming: Naming,
+  ctx: ClientContext,
+  ids: readonly string[],
+  words: { you: string; unnamed: string; unknown: string },
+): Promise<Map<string, string>> {
+  const entries = await naming.lookupPeople(ctx, ids).catch(() => [] as DirectoryEntry[]);
+  const found = new Map(entries.map((entry) => [entry.identity.id as string, entry]));
+  const names = new Map<string, string>();
+  for (const id of ids) {
+    const { self, label, listed, shownKey } = naming.personNaming(ctx, id, found.get(id) ?? null);
+    names.set(
+      id,
+      self
+        ? words.you
+        : (label?.name ??
+            listed?.name ??
+            (shownKey
+              ? words.unnamed.replace('{{fingerprint}}', naming.fingerprint(shownKey).slice(0, 14))
+              : words.unknown)),
+    );
+  }
+  return names;
+}
+
+/**
+ * The phone's part in a page's live session: the participant, the copy
+ * of its document the editor's page binds to, and the person's caret.
+ */
+export class PhoneLive {
+  readonly participant: LiveParticipant;
+  readonly #library: LiveLibrary;
+  readonly #post: (message: ToEditorLive) => void;
+  readonly #over: (why: LiveOver) => void;
+  #host: MirrorHost | null = null;
+  #editor: 'source' | 'visual' = 'source';
+  #ended = false;
+  readonly #stops: (() => void)[] = [];
+  #nameOf: NameOf = () => null;
+
+  constructor(
+    library: LiveLibrary,
+    participant: LiveParticipant,
+    hooks: {
+      /** To the editor's page, in order. */
+      post(message: ToEditorLive): void;
+      /** The session is over for the phone, once: the editor goes on outside it. */
+      over(why: LiveOver): void;
+      /** Its status changed: who's editing, and what's saved. */
+      status(status: ParticipantStatus): void;
+    },
+  ) {
+    this.#library = library;
+    this.participant = participant;
+    this.#post = (message) => hooks.post(message);
+    this.#over = (why) => hooks.over(why);
+    this.#stops.push(
+      participant.subscribe((status) => {
+        if (this.#ended) return;
+        hooks.status(status);
+        if (status.state.kind !== 'live') this.#end({ kind: 'state', state: status.state });
+        else this.#tellPeople(status);
+      }),
+    );
+  }
+
+  /** The editor in which the person's cursor is, as their presence says (protocol section 5.10). */
+  get editor(): 'source' | 'visual' {
+    return this.#editor;
+  }
+
+  /** Whether the phone is in the session still. */
+  get live(): boolean {
+    return !this.#ended;
+  }
+
+  /**
+   * The editor's page is there: the copy it binds to, as the document is
+   * now. Drawn afresh, the page gets a new copy, and the old one is let go.
+   */
+  attach(): Extract<ToMirror, { type: 'liveOpen' }> | null {
+    if (this.#ended) return null;
+    this.#host?.close();
+    const host = new this.#library.MirrorHost(this.participant, (message) => this.#post(message));
+    this.#host = host;
+    const opening = host.opening();
+    // Who's editing, once the copy is open.
+    queueMicrotask(() => {
+      if (this.#host === host) this.#tellPeople(this.participant.status());
+    });
+    return opening;
+  }
+
+  /** A message of the copy's: the person's own edit, put in as theirs. */
+  take(message: FromMirror): void {
+    const host = this.#host;
+    if (this.#ended || !host) return;
+    const taken = host.take(message.update);
+    if (taken === 'clash') this.#end({ kind: 'clash' });
+    else if (taken === 'not-live') {
+      this.#end({ kind: 'state', state: this.participant.status().state });
+    }
+  }
+
+  /** A change of the person's own the phone makes, as a link picked: made in the copy. */
+  change(change: DocumentChange): void {
+    if (!this.#ended) this.#host?.change(change);
+  }
+
+  /** The person's caret moved, in `editor`, as Yjs relative positions in base64url; null once gone. */
+  cursor(editor: 'source' | 'visual', cursor: { anchor: string; head: string } | null) {
+    if (this.#ended) return;
+    let bytes: { anchor: Uint8Array; head: Uint8Array } | null = null;
+    try {
+      bytes = cursor && {
+        anchor: this.#library.decodeBytes(cursor.anchor),
+        head: this.#library.decodeBytes(cursor.head),
+      };
+    } catch {
+      // A cursor that doesn't decode is none.
+    }
+    const moved = editor !== this.#editor;
+    this.#editor = editor;
+    this.participant.setCursor(bytes);
+    if (moved) this.participant.presenceChanged();
+  }
+
+  /**
+   * The link table the session's next save starts from, as the editor
+   * shows it: the head's, with the choices its document holds (`links`).
+   */
+  linkTable(tableOf: (payload: PagePayload) => ReadonlyMap<string, string>): Map<string, string> {
+    const { participant } = this;
+    const table = new Map(participant.headPayload ? tableOf(participant.headPayload) : []);
+    for (const [key, pageId] of this.#choices()) table.set(key, pageId);
+    return table;
+  }
+
+  /**
+   * The choices the document holds that `table`, the draft the editor goes
+   * on from outside the session, doesn't: picks the session never saved,
+   * sent with the next saves outside it.
+   */
+  unsavedChoices(table: ReadonlyMap<string, string>): [string, string][] {
+    return [...this.#choices()].filter(([key, pageId]) => table.get(key) !== pageId);
+  }
+
+  #choices(): [string, string][] {
+    const found: [string, string][] = [];
+    for (const [key, value] of this.participant.document.map('links').entries()) {
+      try {
+        const pageId: unknown = JSON.parse(value);
+        if (typeof pageId === 'string') found.push([key, pageId]);
+      } catch {
+        // One that doesn't read is no choice.
+      }
+    }
+    return found;
+  }
+
+  /** A file the document lists, as someone in the session added it, by its ID; null if none. */
+  attachment(id: string): AttachmentRef | null {
+    const value = this.participant.document.map('attachments').get(id);
+    if (value === undefined) return null;
+    try {
+      const ref = JSON.parse(value) as Partial<AttachmentRef>;
+      return ref.id === id && typeof ref.mediaType === 'string' && typeof ref.size === 'number'
+        ? (ref as AttachmentRef)
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** How people are named now, as the app learns their names. */
+  names(nameOf: NameOf): void {
+    this.#nameOf = nameOf;
+    if (!this.#ended) this.#tellPeople(this.participant.status());
+  }
+
+  #tellPeople(status: ParticipantStatus): void {
+    if (!this.#host) return;
+    const people = status.people.map((person) => ({
+      id: person.id,
+      name: this.#nameOf(person.id),
+      joins: person.joins.map((join) => ({ joinId: join.joinId, cursor: join.cursor })),
+    }));
+    this.#post({ type: 'livePeople', people });
+  }
+
+  // Over for the phone: nothing more goes to or from the copy, and the
+  // editor's page goes on with its text outside the session.
+  #end(why: LiveOver): void {
+    if (this.#ended) return;
+    this.#ended = true;
+    this.#host?.close();
+    this.#host = null;
+    for (const stop of this.#stops.splice(0)) stop();
+    this.#post({ type: 'liveEnd' });
+    this.#over(why);
+  }
+
+  /**
+   * Leave the session (ADR 0015 decision 5), as on leaving the editor:
+   * what's unsent is sent and the document saved unless the head holds the
+   * person's typing. Whether everything typed is saved.
+   */
+  async leave(): Promise<boolean> {
+    const saved = await this.participant.leave().catch(() => false);
+    this.#end({ kind: 'state', state: { kind: 'left' } });
+    return saved;
+  }
+
+  /** Close without saving, as when the vault locks: the session's key is wiped. */
+  close(): void {
+    this.participant.close();
+    this.#end({ kind: 'state', state: { kind: 'left' } });
+  }
+}

@@ -15,6 +15,7 @@ import type {
 } from '@wikistow/client';
 import type { ReaderLibrary } from './reader';
 import type { EditLibrary } from './editing';
+import type { LiveLibrary, Naming } from './live';
 import { noWord } from './connection';
 import { UNSAFE_TEXT, type FolderId, type PageId, type SpaceId } from '@wikistow/contracts';
 import { filled } from './words';
@@ -74,6 +75,10 @@ export interface PagesLibrary {
   uploadAttachment: typeof pageOperations.uploadAttachment;
   /** What editing saves with, as the web does (`editing.ts`). */
   editing: EditLibrary;
+  /** Live sessions' calls (ADR 0015), loaded only once an editor joins one, with Yjs. */
+  live(): Promise<LiveLibrary>;
+  /** How people in a session are named (`lookupPeople`, `personNaming`, `fingerprint`). */
+  naming: Naming;
   /**
    * How drafts and their files are written, as the web writes them: to the
    * server, or into this phone's queue offline, with no answer, or while

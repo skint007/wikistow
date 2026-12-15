@@ -188,5 +188,13 @@
     "failed": "Não foi possível ler a outra versão agora. Tente novamente.",
     "changed": "O texto mudou enquanto você mesclava. Mescle novamente.",
     "tooMany": "Juntas, as duas versões têm mais arquivos do que uma página comporta, então esta mesclagem não pode ser salva aqui. Abra a página no navegador para remover alguns."
+  },
+  "live": {
+    "with": "Também editando: {{names}}",
+    "alone": "Editando ao vivo",
+    "over": "A edição ao vivo parou. Suas alterações são salvas como antes.",
+    "you": "Você",
+    "unnamed": "Contato sem nome {{fingerprint}}…",
+    "unknown": "Alguém que este app não conhece"
   }
 }

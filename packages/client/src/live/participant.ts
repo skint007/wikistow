@@ -5675,7 +5675,8 @@ export type DocumentChange = {
   entries?: readonly { root: MapRoot; key: string; value: string | null }[];
 };
 
-function applyChange(
+/** `spec` made in `document`, as `LiveParticipant.change` makes it (a copy's, `MirrorCopy`). */
+export function applyChange(
   document: LiveDocument,
   { texts = {}, entries = [] }: DocumentChange,
   /** Each run of lines that differs, not one span, as for a change of several far-apart places. */

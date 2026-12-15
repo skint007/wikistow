@@ -188,5 +188,13 @@
     "failed": "L’autre version n’a pas pu être lue pour l’instant. Réessayez.",
     "changed": "Le texte a changé pendant la fusion. Fusionnez à nouveau.",
     "tooMany": "Ensemble, les deux versions ont plus de fichiers qu’une page ne peut en contenir : cette fusion ne peut donc pas être enregistrée ici. Ouvrez la page dans le navigateur pour en retirer."
+  },
+  "live": {
+    "with": "Modifie aussi : {{names}}",
+    "alone": "Modification en direct",
+    "over": "La modification en direct s’est arrêtée. Vos modifications s’enregistrent comme avant.",
+    "you": "Vous",
+    "unnamed": "Contact sans nom {{fingerprint}}…",
+    "unknown": "Quelqu’un que cette app ne connaît pas"
   }
 }

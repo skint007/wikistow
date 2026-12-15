@@ -7,6 +7,7 @@ import type {
   DraftWriter,
   LinkablePage,
   queueOperations,
+  Region,
   RevisionId,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
@@ -24,6 +25,7 @@ import {
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -36,6 +38,8 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { accessOfPage, tick } from '../access';
 import { phoneLanguage } from '../device';
 import { EditSession, type EditBase } from '../editing';
+import { namesOf, PhoneLive, type LiveLibrary, type LiveOver } from '../live';
+import type { LiveParticipant, ParticipantStatus } from '@wikistow/client/live';
 import { isolated, pageAddress, type Tree } from '../pages';
 import { colors, space } from '../theme';
 import { editorOpened, rescueEdits, type OpenEditor } from '../unsaved';
@@ -107,6 +111,8 @@ type Prepared =
       kind: 'draft';
       /** When the server was asked about it (`tick`): what it takes away after counts. */
       asked: number;
+      /** Whether the server answered for it, so the draft opened is its newest. */
+      served: boolean;
       ref: { spaceId: SpaceId; pageId: PageId };
       base: EditBase;
       attachments: AttachmentRef[];
@@ -186,6 +192,7 @@ async function prepare(
   return {
     kind: 'draft',
     asked,
+    served,
     ref,
     base,
     attachments: payload.attachments,
@@ -199,6 +206,73 @@ async function prepare(
       failure: waiting.failure,
     },
   };
+}
+
+/** How long opening the editor waits to join the page's live session before it opens outside one. */
+const JOIN_MS = 15_000;
+
+/**
+ * Join the page's live session (ADR 0015), as the web's draft view does,
+ * where the phone may: online as the server just answered, nothing of the
+ * page's waiting in this phone's queue (which stays outside any session,
+ * as before), and not an agent. Null where it opens outside one: refused,
+ * not joined in time, or failed. A session that ended and was caught up
+ * says the draft head it saved (`caught-up`), which the editor opens on.
+ */
+async function joinAtOpen(
+  tools: PagesTools,
+  draft: Extract<Prepared, { kind: 'draft' }>,
+  ports: { editor: () => 'source' | 'visual'; region: () => Region | null },
+): Promise<
+  | { kind: 'live'; library: LiveLibrary; participant: LiveParticipant }
+  | { kind: 'caught-up'; base: EditBase }
+  | null
+> {
+  const { ctx } = tools;
+  if (!draft.served || draft.waiting || !live(tools) || ctx.agent || !draft.base.region) {
+    return null;
+  }
+  const opened = draft.base.region;
+  try {
+    const library = await tools.library.live();
+    const participantPorts = library.participantPorts(
+      ctx,
+      draft.ref,
+      () => ports.region() ?? opened,
+      {
+        visible: () => AppState.currentState === 'active',
+        editor: ports.editor,
+        // The stream and the leaving go to the server, signed in, as the tree stream does.
+        live: { baseUrl: tools.server, ...(tools.streamFetch && { fetch: tools.streamFetch }) },
+      },
+    );
+    const joining = library.joinLive(participantPorts, {
+      revisionId: draft.base.revisionId,
+      payload: draft.base.payload,
+      region: opened,
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<'late'>((resolve) => {
+      timer = setTimeout(() => resolve('late'), JOIN_MS);
+    });
+    const joined = await Promise.race([joining, late]);
+    clearTimeout(timer);
+    if (joined === 'late') {
+      // Joined after the editor opened outside the session: left at once, never started.
+      void joining.then((later) => ('start' in later ? later.close() : undefined)).catch(() => {});
+      return null;
+    }
+    if ('start' in joined) return { kind: 'live', library, participant: joined };
+    if (joined.kind === 'caught-up') {
+      return {
+        kind: 'caught-up',
+        base: { revisionId: joined.revisionId, region: null, payload: joined.payload },
+      };
+    }
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -233,6 +307,12 @@ type Message =
   | { type: 'create'; title: string }
   | { type: 'adding'; on: boolean }
   | { type: 'merged'; payload: unknown }
+  | { type: 'liveEdit'; update: string }
+  | {
+      type: 'liveCursor';
+      editor: 'source' | 'visual';
+      cursor: { anchor: string; head: string } | null;
+    }
   | { type: 'mergeCancelled'; why: 'failed' | 'changed' | null }
   | { type: 'mergeRefused'; why: 'changed' | 'tooMany' };
 
@@ -282,6 +362,19 @@ function messageOf(data: string): Message | null {
       return typeof message['title'] === 'string' && message['title'] !== ''
         ? { type: 'create', title: message['title'] }
         : null;
+    case 'liveEdit':
+      return typeof message['update'] === 'string'
+        ? { type: 'liveEdit', update: message['update'] }
+        : null;
+    case 'liveCursor': {
+      const { editor, cursor } = message as { editor: unknown; cursor: unknown };
+      if (editor !== 'source' && editor !== 'visual') return null;
+      if (cursor === null) return { type: 'liveCursor', editor, cursor: null };
+      const { anchor, head } = (cursor ?? {}) as { anchor?: unknown; head?: unknown };
+      return typeof anchor === 'string' && typeof head === 'string'
+        ? { type: 'liveCursor', editor, cursor: { anchor, head } }
+        : null;
+    }
     // Read as a payload where it is taken (`parsePayload`).
     case 'merged':
       return typeof message['payload'] === 'object' && message['payload'] !== null
@@ -349,6 +442,24 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const stoppedByRefusal = useRef(false);
   stoppedByRefusal.current = refusal;
   const session = useRef<EditSession | null>(null);
+  // The page's live session, while the phone is in it (ADR 0015, #1253):
+  // the participant saves then, and the editing session waits, to go on
+  // outside it once it's over for the phone.
+  const liveNow = useRef<PhoneLive | null>(null);
+  // Going on outside the session: the editing session moves to the draft the
+  // participant says, and the editor's text goes in after.
+  const goingOut = useRef<Promise<void> | null>(null);
+  // The editor's text as it last said it while in the session.
+  const liveText = useRef<string | null>(null);
+  // The page's region as the tree has it now, which a move changes.
+  const liveRegion = useRef<Region | null>(null);
+  // The draft the session was joined from, which a document that may hold
+  // text nobody typed goes on from outside it, meeting the conflict.
+  const liveBefore = useRef<EditBase | null>(null);
+  const [liveStatus, setLiveStatus] = useState<ParticipantStatus | null>(null);
+  // Said once the session is over for the phone, otherwise than by leaving.
+  const [liveOver, setLiveOver] = useState(false);
+  const [liveNames, setLiveNames] = useState<ReadonlyMap<string, string>>(new Map());
   // The draft's files, with those added here since it opened.
   const files = useRef<AttachmentRef[]>([]);
   // What a link in the draft may name, and the tree a page made for one
@@ -400,9 +511,41 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     // Not counted while it loads: what `pageInfo` notes meanwhile, as a
     // move's refusal of the old place, is the load's own to follow.
     openedAt.current = Number.POSITIVE_INFINITY;
-    void Promise.all([loadEditor(), prepare(current.current, pageInfo, spaceId, pageId)]).then(
-      ([page, draft]) => {
-        if (mine !== loads.current) return;
+    // A session joined for an editor that never opens, as when its page
+    // failed to load: left at once, its key wiped, whenever the join ends.
+    let abandoned = false;
+    let joinedHere: LiveParticipant | null = null;
+    const giveUp = () => {
+      abandoned = true;
+      joinedHere?.close();
+    };
+    void Promise.all([
+      loadEditor(),
+      prepare(current.current, pageInfo, spaceId, pageId).then(async (draft) => {
+        const joined =
+          draft.kind === 'draft'
+            ? await joinAtOpen(current.current, draft, {
+                editor: () => liveNow.current?.editor ?? 'source',
+                region: () => liveRegion.current,
+              })
+            : null;
+        if (joined?.kind === 'live') {
+          joinedHere = joined.participant;
+          if (abandoned) joined.participant.close();
+        }
+        return { draft, joined };
+      }),
+    ]).then(
+      ([page, { draft: asRead, joined }]) => {
+        // A session ended and caught up: the editor opens on the draft it saved.
+        const draft =
+          asRead.kind === 'draft' && joined?.kind === 'caught-up'
+            ? { ...asRead, base: joined.base }
+            : asRead;
+        if (mine !== loads.current) {
+          giveUp();
+          return;
+        }
         // A draft counts from when the server was asked about it, so what is
         // taken away while the rest loads still closes it; anything else is
         // the load's own to follow (a move, a reader's access).
@@ -417,6 +560,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         ) {
           heardEarly.current = [];
           loads.current += 1;
+          giveUp();
           setTimeout(open, 0);
           return;
         }
@@ -494,6 +638,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           // landing: heard now, so the editor goes on from it.
           for (const event of heardEarly.current.splice(0)) hearQueue(event);
           lookAtQueue();
+          if (joined?.kind === 'live') startLive(joined.library, joined.participant, draft.base);
         }
         setHtml(page);
         setPrepared(draft);
@@ -505,6 +650,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         }
       },
       (error: unknown) => {
+        giveUp();
         if (mine !== loads.current) return;
         // Refused by the server (`pageInfo` noted it): the page's screen says so.
         if (refused(error)) setLost(true);
@@ -518,6 +664,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     open();
     return () => {
       loads.current += 1;
+      // Gone without leaving, as when signed out: the session's key is wiped.
+      liveNow.current?.close();
       session.current?.close();
       images.current.closed = true;
       for (const wake of images.current.waiting.splice(0)) wake();
@@ -637,6 +785,153 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     view.current?.injectJavaScript(`window.wikistowReceive(${text}); true;`);
   }, []);
 
+  // What follows the session while the phone is in it.
+  const liveStops = useRef<(() => void)[]>([]);
+  /**
+   * Take part in the page's live session the editor opened in: the
+   * participant started, told of everything that may change its access to
+   * the page, as the web's draft view tells it (`livePorts.watch`): going
+   * offline, marks, keys or owners changing, and the page's region as the
+   * tree has it after a move. Only refs and stable calls: it runs from `open`.
+   */
+  const startLive = (library: LiveLibrary, participant: LiveParticipant, before: EditBase) => {
+    liveBefore.current = before;
+    const phone: PhoneLive = new PhoneLive(library, participant, {
+      post: (message) => post(message),
+      over: (why) => goOutside(phone, why),
+      status: (status) => setLiveStatus(status),
+    });
+    liveNow.current = phone;
+    setLiveStatus(participant.status());
+    participant.start();
+    const { ctx, connection } = current.current;
+    const stops = liveStops.current;
+    // Offline: a stream may hang rather than break, so it is taken as broken at once.
+    let online = connection.get().online;
+    if (!online) participant.offline();
+    stops.push(
+      connection.subscribe(() => {
+        const now = connection.get().online;
+        if (online && !now) participant.offline();
+        online = now;
+      }),
+    );
+    // Marks, keys and owners changed, here or in another session of this app.
+    if (ctx.kept) stops.push(ctx.kept.onChange(() => void participant.recheck()));
+    // Who saves: an app in front first.
+    const shown = AppState.addEventListener('change', () => participant.presenceChanged());
+    stops.push(() => shown.remove());
+    // The page's region, read again from the tree when it loads, as after a move.
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    stops.push(
+      queries.getQueryCache().subscribe((event) => {
+        if (event.type !== 'updated' || event.action.type !== 'success') return;
+        const key: readonly unknown[] = event.query.queryKey;
+        if (key.length !== 2 || key[0] !== 'tree' || key[1] !== spaceId) return;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          void library
+            .pageRegionNow(current.current.ctx, { spaceId, pageId })
+            .then((region) => {
+              if (liveNow.current !== phone) return;
+              liveRegion.current = region;
+              participant.regionIs(region);
+            })
+            .catch(() => {});
+        }, 500);
+      }),
+    );
+    stops.push(() => {
+      if (timer) clearTimeout(timer);
+    });
+  };
+
+  /**
+   * The session is over for the phone: the editor goes on outside it,
+   * saving as before, from the draft the participant says to go on from
+   * (ADR 0015 decision 12, `settle`): the head, when it holds the
+   * person's typing, else the latest it compared, where a save meets the
+   * conflict, with **Merge…**. What the editor says meanwhile goes in after.
+   */
+  const goOutside = (phone: PhoneLive, why: LiveOver) => {
+    if (liveNow.current !== phone) return;
+    liveNow.current = null;
+    for (const stop of liveStops.current.splice(0)) stop();
+    setLiveStatus(null);
+    // Said when it wasn't the phone's own leaving.
+    if (why.kind === 'clash' || why.state.kind !== 'left') setLiveOver(true);
+    const work: Promise<void> = (async () => {
+      const { participant } = phone;
+      const state = why.kind === 'state' ? why.state : null;
+      // The document's text as the session ends: what the editor shows.
+      let captured: string | null = null;
+      try {
+        captured = participant.currentPayload().markdown;
+      } catch {
+        // A value the document refused: the editor's text stays as it is.
+      }
+      // A clash leaves the participant in the session: it leaves, saving
+      // what the document holds, with what the copy sent before.
+      if (why.kind === 'clash') await participant.leave().catch(() => false);
+      // At an end, its own document is saved on the head unless that holds
+      // it, as the web's session settles (`#goOn`); not once it stopped.
+      const settled = await participant
+        .settle({ save: state?.kind !== 'stopped' })
+        .catch(() => null);
+      const { editing: library } = current.current.library;
+      const picks = phone.unsavedChoices(
+        settled?.base ? library.linkTableOf(settled.base.payload) : new Map<string, string>(),
+      );
+      // Its key wiped, whatever stopped it.
+      participant.close();
+      const editing = session.current;
+      if (!editing || editing.closed) return;
+      // The editor's text as it holds it now, with any edit it hadn't said yet.
+      const said = (await readText()) ?? liveText.current ?? captured;
+      liveText.current = null;
+      if (session.current !== editing || editing.closed) return;
+      const saveOver = state?.kind === 'stopped' ? state.saveOver : null;
+      const head = settled?.atHead ? settled.base : null;
+      const before = liveBefore.current;
+      if (settled && !settled.mine && said === captured && !saveOver && (head || before)) {
+        // Nothing of the person's is in it: the latest session draft its
+        // document holds, or else the draft as it opened. Others' typing
+        // not saved yet is theirs to save.
+        const back: EditBase = head
+          ? { revisionId: head.revisionId, region: null, payload: head.payload }
+          : before!;
+        editing.goOn(back);
+        if (said !== back.payload.markdown)
+          post({ type: 'replace', markdown: back.payload.markdown });
+        return;
+      }
+      if (settled?.provisional && before && !saveOver) {
+        // It may hold text nobody typed: never saved over a draft unasked.
+        // From the draft it was joined from, its save meets the conflict,
+        // and the person chooses, with Merge….
+        editing.goOn(before);
+      } else if (saveOver) {
+        // A session draft that differed from what it showed: saved over.
+        const payload = settled?.base?.payload ?? before?.payload;
+        if (payload) editing.goOn({ revisionId: saveOver, region: null, payload });
+      } else if (settled?.base) {
+        // The head when it holds the person's typing, else the latest it
+        // compared, where a save meets the conflict, with Merge….
+        editing.goOn({
+          revisionId: settled.base.revisionId,
+          region: null,
+          payload: settled.base.payload,
+        });
+      }
+      // Picks the session never saved go with the saves outside it.
+      for (const [key, pageId] of picks) editing.chooseLink(key, pageId as PageId);
+      if (said !== null) editing.edit(said);
+    })().finally(() => {
+      if (goingOut.current === work) goingOut.current = null;
+    });
+    goingOut.current = work;
+  };
+
   // The editor's text as it is now: the visual editor says an edit only once checked.
   const reads = useRef(new Map<number, (markdown: string | null) => void>());
   const readText = useCallback(
@@ -698,6 +993,21 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // Lock and Sign out (`hurry`) don't wait for them, which may take minutes:
       // files still being added count as unsaved, and the person is asked.
       const stalled = await filesIn(hurry);
+      const phone = liveNow.current;
+      if (phone) {
+        // Leaving the session, as the web's draft view leaves on going: what
+        // the editor holds goes in first (its edits come before its text),
+        // then the participant saves unless the head holds it all.
+        post({ type: 'hold', on: true });
+        const said = await readText();
+        if (said !== null) liveText.current = said;
+        await phone.leave();
+        // Outside it now, on the draft it says, the text in.
+        await goingOut.current;
+        await editing.flush();
+        return !stalled && (said !== null || !readied.current);
+      }
+      await goingOut.current;
       // Held while it saves, so nothing typed meanwhile is left out; `resume` lets go.
       post({ type: 'hold', on: true });
       const text = await readText();
@@ -724,11 +1034,26 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           // A merge open is the person's choices, not saved anywhere yet.
           unsaved: () =>
             !answered.current || !(session.current?.done ?? true) || mergePhase.current === 'open',
-          close: () => session.current?.close(),
+          close: () => {
+            liveNow.current?.close();
+            session.current?.close();
+          },
           resume,
           expired: () => expiredNow.current,
           capture: async () => {
             post({ type: 'hold', on: true });
+            const phone = liveNow.current;
+            if (phone) {
+              // What the editor holds first, any edit it hadn't said yet
+              // included, then whether the session saved just that.
+              const text = (await readText()) ?? liveText.current;
+              const settled = phone.participant.settled();
+              session.current?.close();
+              phone.close();
+              const unsaved =
+                !settled.saved || (text !== null && text !== settled.payload?.markdown);
+              return unsaved ? text : null;
+            }
             const editing = session.current;
             const held = editing?.unsaved() ?? null;
             // Nothing more saved meanwhile: what it holds is what is kept.
@@ -778,6 +1103,25 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     navigation.setOptions({ title: words.edit.edit });
   }, [navigation, words]);
 
+  // Who else is editing, named as the web names them, once each: their
+  // carets in the editor go by those names.
+  const peopleIds = (liveStatus?.people ?? []).map((person) => person.id).join(' ');
+  useEffect(() => {
+    const ids = peopleIds === '' ? [] : peopleIds.split(' ');
+    const phone = liveNow.current;
+    if (!phone || ids.length === 0) return;
+    let still = true;
+    const { library, ctx } = current.current;
+    void namesOf(library.naming, ctx, ids, words.live).then((names) => {
+      if (!still) return;
+      setLiveNames(names);
+      phone.names((id) => names.get(id) ?? null);
+    });
+    return () => {
+      still = false;
+    };
+  }, [peopleIds, words]);
+
   // A file the person chose in the editor: sealed and uploaded for the
   // draft, then listed in its next save (`EditSession.attach`).
   const add = async (
@@ -795,13 +1139,30 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         throw new Error('Not taken');
       const writer = drafts.current;
       if (!writer) throw new Error('Not taken');
+      const phone = liveNow.current;
       // As the draft saves: to the server, or kept in this phone's queue
-      // until its change is sent.
-      const ref = await writer.attach({
-        name: file.name,
-        mediaType: file.mediaType,
-        bytes: fromBase64(file.data),
-      });
+      // until its change is sent. In a live session, to the server, never
+      // behind a change waiting here (ADR 0015 decision 1).
+      const ref = await writer.attach(
+        { name: file.name, mediaType: file.mediaType, bytes: fromBase64(file.data) },
+        ...(phone ? [{ server: true }] : []),
+      );
+      if (phone && liveNow.current === phone) {
+        // Its uploader's own save commits the file, as the web's session
+        // lists one; only then does it go to the others, and its link in.
+        const committed = await phone.participant.commitOwn({
+          entries: [{ root: 'attachments', key: ref.id, value: JSON.stringify(ref) }],
+        });
+        if (committed !== true || asking !== renderer.current) {
+          // Not listed, or landed with the session stopped before it was
+          // sent: the draft holds the file then, which this editor, outside
+          // the session now, may not show. Let go of here either way.
+          void current.current.ctx.keptContent?.queue.sent([ref]).catch(() => {});
+          throw new Error('Not taken');
+        }
+        files.current = [...files.current, ref];
+        return ref;
+      }
       // Listed only if the draft can still be saved with it; else it is let
       // go, and the server sweeps a file no version lists.
       // Saving may have stopped meanwhile, or the editor that asked ended,
@@ -824,11 +1185,25 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     }
   };
 
+  // Links written `key` mean `pageId`: in a live session, an entry of its
+  // document's link table, as the web's session puts a pick; otherwise sent
+  // with the next saves (`chooseLink`).
+  const pickLink = (key: string, pageId: PageId) => {
+    const phone = liveNow.current;
+    if (phone) {
+      phone.change({ entries: [{ root: 'links', key, value: JSON.stringify(pageId) }] });
+    } else session.current?.chooseLink(key, pageId);
+  };
+
   // What links may name now, and the table the next save starts from, as the editor shows them.
   const linksNow = () => {
     const { pages, targets } = linking.current;
-    const table =
-      session.current?.links(targets) ?? new Map(prepared?.kind === 'draft' ? prepared.table : []);
+    // In a live session, its head's table with the choices its document holds.
+    const phone = liveNow.current;
+    const table = phone
+      ? phone.linkTable((payload) => current.current.library.editing.linkTableOf(payload))
+      : (session.current?.links(targets) ??
+        new Map(prepared?.kind === 'draft' ? prepared.table : []));
     // Online only: a page is made on the server (`createPage`).
     const canCreate =
       prepared?.kind === 'draft' &&
@@ -966,7 +1341,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         if (!fresh.pages.some((page) => page.id === made.pageId)) continue;
         making.current.delete(key);
         // Even where another page this draft can't name has its title, as on the web.
-        if (linking.current.targets?.has(made.pageId)) editing.chooseLink(key, made.pageId);
+        if (linking.current.targets?.has(made.pageId)) pickLink(key, made.pageId);
       }
       sendLinks();
     })();
@@ -1048,7 +1423,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
   const image = async (id: string): Promise<string | null> => {
     if (prepared?.kind !== 'draft') return null;
-    const attachment = [...files.current, ...mergeFiles.current].find((each) => each.id === id);
+    // One someone else added in a live session is the document's.
+    const attachment =
+      [...files.current, ...mergeFiles.current].find((each) => each.id === id) ??
+      liveNow.current?.attachment(id) ??
+      undefined;
     const given = images.current;
     if (!attachment || attachment.size > IMAGE_LIMIT) return null;
     while (given.reading >= IMAGES_AT_ONCE && !given.closed) {
@@ -1102,20 +1481,35 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       readied.current = true;
       const links = linksNow();
       lastLinks.current = JSON.stringify(links);
+      // In the session, both editors bind to a copy of its document, as it is now.
+      const phone = liveNow.current;
+      const liveOpening = phone?.attach() ?? null;
       post({
         type: 'open',
         opening: {
           page: prepared.ref,
-          // As last said, saved or not: drawn afresh, it carries on.
-          markdown:
-            session.current?.unsaved() ?? session.current?.saved ?? prepared.base.payload.markdown,
+          // As last said, saved or not: drawn afresh, it carries on. In the
+          // session, the document's, which the copy holds.
+          markdown: liveOpening
+            ? phone!.participant.currentPayload().markdown
+            : (liveText.current ??
+              session.current?.unsaved() ??
+              session.current?.saved ??
+              prepared.base.payload.markdown),
+          ...(liveOpening && { live: liveOpening }),
           attachments: files.current,
           ...links,
           language: catalogFor(phoneLanguage()),
         },
       });
     } else if (message.type === 'changed') {
-      session.current?.edit(message.markdown);
+      // In the session, its document has it: kept, for going on outside it.
+      if (liveNow.current || goingOut.current) liveText.current = message.markdown;
+      else session.current?.edit(message.markdown);
+    } else if (message.type === 'liveEdit') {
+      liveNow.current?.take(message);
+    } else if (message.type === 'liveCursor') {
+      liveNow.current?.cursor(message.editor, message.cursor);
     } else if (message.type === 'attachment') {
       // To the renderer that asked: one drawn afresh since asks again.
       const asking = renderer.current;
@@ -1161,7 +1555,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       const candidate =
         found?.targets.includes(pageId) &&
         library.reader.linkKey({ target: message.key }) === message.key;
-      if (editing && targets?.has(pageId) && candidate) editing.chooseLink(message.key, pageId);
+      if (editing && targets?.has(pageId) && candidate) pickLink(message.key, pageId);
       // What it holds now, the pick refused too.
       lastLinks.current = '';
       sendLinks();
@@ -1428,8 +1822,21 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     );
   }
   const stopped = status === 'conflict' || status === 'error' || status === 'too-large';
+  // In the session: who else is editing, and whether what's typed is saved.
+  const others = (liveStatus?.people ?? []).map((person) => liveNames.get(person.id) ?? '…');
+  const inSession = liveStatus
+    ? `${others.length > 0 ? filled(words.live.with, { names: others.join(', ') }) : words.live.alone} · ${
+        liveStatus.tooLarge !== null
+          ? words.edit.tooLarge
+          : liveStatus.saved
+            ? words.edit.saved
+            : words.edit.pending
+      }`
+    : null;
   const said =
-    status === 'conflict'
+    inSession ??
+    (liveOver && status === 'saved' && !onDevice ? words.live.over : null) ??
+    (status === 'conflict'
       ? words.edit.conflictMine
       : status === 'too-large'
         ? words.edit.tooLarge
@@ -1437,7 +1844,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           ? words.edit.saving
           : status === 'saved' && onDevice
             ? words.edit.onDevice
-            : words.edit[status];
+            : words.edit[status]);
   return (
     // Above the keyboard: the editor's page shrinks to what shows, so its
     // format toolbar, fixed to the bottom while typing, rides the keyboard.
