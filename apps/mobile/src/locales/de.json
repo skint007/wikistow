@@ -185,6 +185,7 @@
     "merging": "Wird zusammengeführt…",
     "nothing": "Gerade gibt es nichts zum Zusammenführen.",
     "newer": "Die andere Version wurde von einer neueren Version von WikiStow geschrieben. Aktualisiere, um sie zusammenzuführen.",
-    "failed": "Die andere Version konnte gerade nicht gelesen werden. Versuche es erneut."
+    "failed": "Die andere Version konnte gerade nicht gelesen werden. Versuche es erneut.",
+    "changed": "Der Text hat sich während des Zusammenführens geändert. Führe ihn erneut zusammen."
   }
 }

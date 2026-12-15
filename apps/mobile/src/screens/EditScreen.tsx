@@ -233,7 +233,7 @@ type Message =
   | { type: 'create'; title: string }
   | { type: 'adding'; on: boolean }
   | { type: 'merged'; payload: unknown }
-  | { type: 'mergeCancelled'; failed: boolean };
+  | { type: 'mergeCancelled'; why: 'failed' | 'changed' | null };
 
 /** What the editor page said, if it is one of its messages. */
 function messageOf(data: string): Message | null {
@@ -286,8 +286,10 @@ function messageOf(data: string): Message | null {
       return typeof message['payload'] === 'object' && message['payload'] !== null
         ? { type: 'merged', payload: message['payload'] }
         : null;
-    case 'mergeCancelled':
-      return { type: 'mergeCancelled', failed: message['failed'] === true };
+    case 'mergeCancelled': {
+      const why = message['why'];
+      return { type: 'mergeCancelled', why: why === 'failed' || why === 'changed' ? why : null };
+    }
     default:
       return null;
   }
@@ -601,6 +603,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const mergeOpening = useRef(0);
   // Theirs' files, whose pictures the merge shows too.
   const mergeFiles = useRef<AttachmentRef[]>([]);
+  // Files given to be added, counted, so a merge saves only over the files it was made with.
+  const filesGiven = useRef(0);
+  const mergeFilesGiven = useRef(0);
 
   // Drawn afresh after its renderer ended (`redraw`).
   const [drawn, setDrawn] = useState(0);
@@ -711,7 +716,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           settle: async () => {
             answered.current = await settle(true);
           },
-          unsaved: () => !answered.current || !(session.current?.done ?? true),
+          // A merge open is the person's choices, not saved anywhere yet.
+          unsaved: () =>
+            !answered.current || !(session.current?.done ?? true) || mergePhase.current === 'open',
           close: () => session.current?.close(),
           resume,
           expired: () => expiredNow.current,
@@ -739,7 +746,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // Taken away, or signed out, meanwhile: the recovery decides.
       if (latched.current || expiredNow.current) return;
       const leave = () => navigation.dispatch(data.action);
-      if (spoke && (session.current?.done ?? true)) return leave();
+      // A merge open is the person's choices, not saved anywhere yet.
+      if (spoke && (session.current?.done ?? true) && mergePhase.current !== 'open') return leave();
       Alert.alert(words.edit.error, words.edit.leaveUnsaved, [
         { text: words.edit.cancel, style: 'cancel', onPress: resume },
         {
@@ -773,6 +781,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   ): Promise<AttachmentRef | null> => {
     const editing = session.current;
     if (prepared?.kind !== 'draft' || !editing) return null;
+    filesGiven.current += 1;
     try {
       // None while saving has stopped (someone else's save, a refusal), past
       // a version's count, or too large: refused before it is decoded.
@@ -1168,7 +1177,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       if (!mergeOver.current) return;
       mergeOver.current = null;
       setMerging(null);
-      if (message.failed) setMergeProblem(words.merge.failed);
+      if (message.why) setMergeProblem(words.merge[message.why]);
     } else {
       const resolve = reads.current.get(message.id);
       if (reads.current.delete(message.id)) resolve?.(message.markdown);
@@ -1315,8 +1324,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // text the editor's page puts in as it shows the merge.
       const now = editing.mergeVersions();
       if (now.base.revisionId !== from.revisionId) return fail(words.merge.failed);
+      // Files still being added would go into the editor under the merge, and its save over them.
+      if (uploads.current.size > 0 || adding.current.count > 0) return fail(words.merge.changed);
       mergeOver.current = over;
       mergeFiles.current = over.payload.attachments;
+      mergeFilesGiven.current = filesGiven.current;
       setMerging('open');
       post({ type: 'merge', base: basePayload, yours: now.yours, theirs: over.payload, who });
     })();
@@ -1331,6 +1343,16 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     if (!editing || !over || editing.closed) return;
     mergeOver.current = null;
     setMerging(null);
+    // Saved only over what it was made from: a file given since may be
+    // going into the editor beneath it, which the merge would save over.
+    if (
+      filesGiven.current !== mergeFilesGiven.current ||
+      uploads.current.size > 0 ||
+      adding.current.count > 0
+    ) {
+      setMergeProblem(words.merge.changed);
+      return;
+    }
     let payload;
     try {
       const opened = current.current.library.editing.parsePayload(json);

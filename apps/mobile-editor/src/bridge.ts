@@ -65,8 +65,12 @@ export type FromEditor =
   | { type: 'create'; title: string }
   /** The merge the person reviewed, to save on top of theirs: the editor holds its text now. */
   | { type: 'merged'; payload: PagePayload }
-  /** The merge was cancelled, or couldn't be worked out (`failed`): the editor is back as it was. */
-  | { type: 'mergeCancelled'; failed: boolean };
+  /**
+   * The merge was cancelled, couldn't be worked out (`failed`), or the
+   * editor's text changed beneath it, as a paste checked late went in
+   * (`changed`): the editor is back as it was.
+   */
+  | { type: 'mergeCancelled'; why: 'failed' | 'changed' | null };
 
 declare global {
   interface Window {

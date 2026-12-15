@@ -185,6 +185,7 @@
     "merging": "Combinando…",
     "nothing": "Ahora mismo no hay nada que combinar.",
     "newer": "La otra versión la escribió una versión más reciente de WikiStow. Actualiza para combinarla.",
-    "failed": "No se ha podido leer la otra versión. Inténtalo de nuevo."
+    "failed": "No se ha podido leer la otra versión. Inténtalo de nuevo.",
+    "changed": "El texto cambió mientras combinabas. Vuelve a combinar."
   }
 }

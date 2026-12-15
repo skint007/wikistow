@@ -143,6 +143,8 @@ function Editor({
     merge: pageMerge.Merge;
     who: Theirs;
     attachments: AttachmentRef[];
+    /** The text it was made from, which it saves over only as it is. */
+    from: string | undefined;
   } | null>(null);
   useEffect(
     () =>
@@ -162,10 +164,15 @@ function Editor({
           try {
             merge = pageMerge.mergePayloads(base, yours, theirs);
           } catch {
-            send({ type: 'mergeCancelled', failed: true });
+            send({ type: 'mergeCancelled', why: 'failed' });
             return;
           }
-          setMerging({ merge, who, attachments: [...yours.attachments, ...theirs.attachments] });
+          setMerging({
+            merge,
+            who,
+            attachments: [...yours.attachments, ...theirs.attachments],
+            from: markdown,
+          });
         }, 0);
       }),
     [],
@@ -195,10 +202,16 @@ function Editor({
             pictures={{ url: (ref) => imageUrl(ref.id), attachments: merging.attachments }}
             onCancel={() => {
               setMerging(null);
-              send({ type: 'mergeCancelled', failed: false });
+              send({ type: 'mergeCancelled', why: null });
             }}
             onSave={(payload) => {
               setMerging(null);
+              // Something went into the editor beneath it since, as a paste
+              // checked late: saved over, it would be lost.
+              if (surface.current?.read() !== merging.from) {
+                send({ type: 'mergeCancelled', why: 'changed' });
+                return;
+              }
               // Shown at once, as the web's: the app saves it on top of theirs.
               setFiles(payload.attachments);
               surface.current?.replace(payload.markdown);
