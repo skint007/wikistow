@@ -49,7 +49,7 @@ After a push to `main` passes (including packages), the `image` job publishes `g
 | `image` | Package write + repo write | Only job that writes container images |
 | `flaky-issues` | Repo read + issues write | Files and comments on `flaky` issues, only on a push to `main`. The release workflow grants CI issues write so the job's permissions are valid there; for a tag it doesn't run |
 | `github-release` | Repo write | Creates GitHub Releases and uploads assets |
-| `electron-patch.yml` | Repo read + issues write | Opens Electron patch reminder issues only |
+| `electron-patch.yml` | Repo read + issues write | Opens Electron patch reminder issues, and creates the next release's milestone when it has none |
 | `aur` (release or manual AUR workflow) | `AUR_SSH_PRIVATE_KEY` | Can push to every AUR package the account maintains |
 | `homebrew` (release or manual Homebrew workflow) | `HOMEBREW_TAP_KEY` | Deploy key scoped only to `skint007/homebrew-wikistow` |
 | `winget` (release or manual winget workflow) | `WINGET_TOKEN` | Writes to every public repository of the maintainer's account |
