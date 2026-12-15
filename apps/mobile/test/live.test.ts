@@ -1,4 +1,4 @@
-import { fingerprint, personNaming, type DirectoryEntry } from '@wikistow/client';
+import { describePerson, fingerprint, type DirectoryEntry } from '@wikistow/client';
 import {
   decodeBytes,
   LiveDocument,
@@ -11,7 +11,8 @@ import {
   type LiveParticipant,
   type ParticipantStatus,
 } from '@wikistow/client/live';
-import { describe, expect, it } from 'vite-plus/test';
+import sodium from 'libsodium-wrappers-sumo';
+import { beforeAll, describe, expect, it } from 'vite-plus/test';
 import {
   namesOf,
   PhoneLive,
@@ -246,13 +247,15 @@ describe('the phone in a page’s live session', () => {
 });
 
 describe('naming the people in a session', () => {
+  // Someone named by their key's fingerprint, which libsodium works out.
+  beforeAll(() => sodium.ready);
   const words = { you: 'You', unnamed: 'Unnamed {{fingerprint}}…', unknown: 'Someone' };
   const identity = (id: string) => ({
     id,
     kind: 'human' as const,
     keyVersion: 1,
-    signingKey: 'A'.repeat(43),
-    encryptionKey: 'B'.repeat(43),
+    signPublicKey: 'A'.repeat(43),
+    boxPublicKey: `${'B'.repeat(42)}A`,
   });
   const viewer = {
     identity: { public: { id: 'me' } },
@@ -264,6 +267,7 @@ describe('naming the people in a session', () => {
         },
       },
     },
+    trust: { check: () => ({ kind: 'unknown' }) },
   };
 
   it('names the person, someone the directory lists, and someone it doesn’t', async () => {
@@ -272,8 +276,7 @@ describe('naming the people in a session', () => {
     ];
     const naming = {
       lookupPeople: async () => entries,
-      personNaming,
-      fingerprint: () => 'ABCDEF0123456789ABCDEF',
+      describePerson,
     };
     const names = await namesOf(naming, viewer as never, ['me', 'sam', 'gone'], words);
     expect([...names]).toEqual([
@@ -288,11 +291,10 @@ describe('naming the people in a session', () => {
       lookupPeople: async () => [
         { identity: identity('pat') as never, name: '', email: 'pat@example.com' },
       ],
-      personNaming,
-      fingerprint: () => 'ABCDEF0123456789ABCDEF',
+      describePerson,
     };
     const names = await namesOf(naming, viewer as never, ['pat'], words);
-    expect(names.get('pat')).toBe('Unnamed ABCDEF01234567…');
+    expect(names.get('pat')).toBe(`Unnamed ${fingerprint(identity('pat') as never).slice(0, 14)}…`);
   });
 
   it('names people by pins alone when the directory can’t be read', async () => {
@@ -300,8 +302,7 @@ describe('naming the people in a session', () => {
       lookupPeople: async () => {
         throw new Error('offline');
       },
-      personNaming,
-      fingerprint,
+      describePerson,
     };
     const names = await namesOf(naming, viewer as never, ['sam'], words);
     expect(names.get('sam')).toBe('Someone');

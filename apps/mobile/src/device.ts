@@ -289,8 +289,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     },
     naming: {
       lookupPeople: client.lookupPeople,
-      personNaming: client.personNaming,
-      fingerprint: client.fingerprint,
+      describePerson: client.describePerson,
     },
     createPage: client.pageOperations.createPage,
     newPayload: client.newPayload,

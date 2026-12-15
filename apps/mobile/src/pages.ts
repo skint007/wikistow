@@ -98,7 +98,7 @@ export interface PagesLibrary {
   live(): Promise<LiveLibrary>;
   /** Going on outside a live session once it is over for the phone, as the web does (`going-on.ts`). */
   goingOn: GoingOnLibrary;
-  /** How people in a session are named (`lookupPeople`, `personNaming`, `fingerprint`). */
+  /** How people in a session are named (`lookupPeople`, `describePerson`). */
   naming: Naming;
   /**
    * How drafts and their files are written, as the web writes them: to the

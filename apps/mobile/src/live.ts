@@ -14,7 +14,6 @@ import type {
   ClientContext,
   DirectoryEntry,
   PagePayload,
-  PublicIdentity,
   Region,
   RevisionId,
 } from '@wikistow/client';
@@ -71,8 +70,7 @@ export type NameOf = (id: string) => string | null;
 /** The client library's calls naming people makes. */
 export interface Naming {
   lookupPeople(ctx: ClientContext, ids: readonly string[]): Promise<DirectoryEntry[]>;
-  personNaming: typeof import('@wikistow/client').personNaming;
-  fingerprint(identity: PublicIdentity): string;
+  describePerson: typeof import('@wikistow/client').describePerson;
 }
 
 /**
@@ -90,19 +88,14 @@ export async function namesOf(
 ): Promise<Map<string, string>> {
   const entries = await naming.lookupPeople(ctx, ids).catch(() => [] as DirectoryEntry[]);
   const found = new Map(entries.map((entry) => [entry.identity.id as string, entry]));
+  const said = {
+    you: words.you,
+    unknown: words.unknown,
+    unnamed: (fingerprint: string) => words.unnamed.replace('{{fingerprint}}', fingerprint),
+  };
   const names = new Map<string, string>();
   for (const id of ids) {
-    const { self, label, listed, shownKey } = naming.personNaming(ctx, id, found.get(id) ?? null);
-    names.set(
-      id,
-      self
-        ? words.you
-        : (label?.name ??
-            listed?.name ??
-            (shownKey
-              ? words.unnamed.replace('{{fingerprint}}', naming.fingerprint(shownKey).slice(0, 14))
-              : words.unknown)),
-    );
+    names.set(id, naming.describePerson(ctx, id, found.get(id) ?? null, null, said).name);
   }
   return names;
 }
