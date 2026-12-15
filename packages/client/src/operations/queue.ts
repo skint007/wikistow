@@ -1056,6 +1056,23 @@ export class OfflineQueue {
     return orNone(this.#entry(id));
   }
 
+  /**
+   * Whether the queue still holds `revisionId`, a try it recorded for
+   * `pageId`, as the page's own (`holdsTry`, #1155). The page's change and
+   * publish read in one turn, and either that can't be read throws, never
+   * counting as none, so the caller keeps the try as held.
+   */
+  async holdsTry(pageId: PageId, revisionId: RevisionId): Promise<boolean> {
+    return this.#store.queueExclusive(async () => {
+      const change = await this.#readStrict(this.#entryName({ kind: 'page', id: pageId }));
+      const publish = await this.#readStrict(this.#entryName({ kind: 'publish', id: pageId }));
+      const own = [change, publish].filter(
+        (entry): entry is QueueEntry => entry !== null && entry.id === pageId,
+      );
+      return holdsTry(own, revisionId);
+    });
+  }
+
   async #entry(id: PageId | FolderId): Promise<QueuedPage | QueuedFolder | null> {
     const entry = await this.#read(this.#entryName({ kind: 'page', id }));
     return entry?.kind === 'page' || entry?.kind === 'folder' ? entry : null;
@@ -3556,7 +3573,7 @@ export class OfflineQueue {
  */
 export type QueueReader = Pick<
   OfflineQueue,
-  'entries' | 'entry' | 'waiting' | 'drafts' | 'filesHere' | 'subscribe'
+  'entries' | 'entry' | 'waiting' | 'drafts' | 'filesHere' | 'subscribe' | 'holdsTry'
 >;
 
 /**
@@ -3761,6 +3778,29 @@ export const heldBehind = (publish: QueuedPublish, change: QueuedPage): boolean 
  */
 export const liveConflict = (entry: QueueEntry): boolean =>
   entry.kind === 'page' && entry.failure?.kind === 'conflict' && entry.live != null;
+
+/**
+ * Whether `entries`, what waits for a page, still hold `revisionId`, a try
+ * the queue recorded for it, as the page's own: a change or a publish sent
+ * under it, or waiting on it, as one moved onto it once it landed. Or
+ * nothing waits for the page, as once its try landed and went. One
+ * discarded, made again, or sent under another try meanwhile is held no
+ * more: a draft session that heard it recorded meets its landing as anyone
+ * else's save (#1155).
+ */
+export function holdsTry(entries: readonly QueueEntry[], revisionId: RevisionId): boolean {
+  let waiting = false;
+  for (const entry of entries) {
+    if (entry.kind === 'page') {
+      waiting = true;
+      if (entry.sending?.revisionId === revisionId || entry.basedOn === revisionId) return true;
+    } else if (entry.kind === 'publish') {
+      waiting = true;
+      if (entry.sending?.revisionId === revisionId || entry.draftHead === revisionId) return true;
+    }
+  }
+  return !waiting;
+}
 
 /**
  * Whether `current`, a page's entry as it is now, is still `entry`, the one

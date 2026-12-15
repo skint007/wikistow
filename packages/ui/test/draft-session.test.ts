@@ -14,7 +14,7 @@ import {
   type PagePayload,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import { DraftSession, type DraftPorts } from '../src/page/draft-session.ts';
 import type { EditorSurfaceHandle } from '../src/page/editor/surface.ts';
 
@@ -112,6 +112,7 @@ function session(
   );
   return {
     draft,
+    ports,
     surface,
     saves,
     lock: () => (epoch += 1),
@@ -338,6 +339,134 @@ describe('a draft session', () => {
       await expect(s.draft.saveOrThrow()).rejects.toThrow(
         'Someone else changed this draft. Choose which to keep first.',
       );
+    });
+
+    it('is not a try the queue recorded while it holds it, and is a conflict once it doesn’t (#1155)', async () => {
+      const s = session();
+      const recorded = RevisionId.parse('r-queued');
+      let holds = true;
+      const asked: RevisionId[] = [];
+      s.ports.queueHolds = async (revisionId) => {
+        asked.push(revisionId);
+        return holds;
+      };
+      s.ports.serverHead = async () => recorded;
+      s.draft.own(recorded);
+      s.draft.open();
+      s.draft.noticeHead(recorded);
+      await vi.waitFor(() => expect(asked).toHaveLength(1));
+      await Promise.resolve();
+      expect(s.draft.snapshot().status).not.toBe('conflict');
+      // Discarded while it went, another change waiting in its place: it
+      // lands as anyone else's save.
+      holds = false;
+      s.draft.noticeHead(recorded);
+      await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+      expect(asked).toEqual([recorded, recorded]);
+    });
+
+    it('takes no queue’s answer about a head another was noticed after (#1155)', async () => {
+      const s = session();
+      const recorded = RevisionId.parse('r-queued');
+      let answer = (_held: boolean) => {};
+      s.ports.queueHolds = () =>
+        new Promise<boolean>((resolve) => {
+          answer = resolve;
+        });
+      s.draft.own(recorded);
+      s.draft.open();
+      s.draft.noticeHead(recorded);
+      s.draft.noticeHead(RevisionId.parse('r-theirs'));
+      expect(s.draft.snapshot().status).toBe('conflict');
+      answer(false);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect((await s.draft.mergeVersions())?.theirs).toBe('r-theirs');
+    });
+
+    it('is no conflict at a try the queue holds no more once the server has moved past it (#1155)', async () => {
+      const s = session();
+      const first = RevisionId.parse('r-publish-draft');
+      const change = RevisionId.parse('r-change');
+      const asked: RevisionId[] = [];
+      s.ports.queueHolds = async (revisionId) => {
+        asked.push(revisionId);
+        return false;
+      };
+      s.ports.serverHead = async () => change;
+      s.draft.own(first);
+      s.draft.own(change);
+      s.draft.open();
+      // The change went on top of the publish's draft and landed; the page
+      // loaded before that still names the publish's draft.
+      s.draft.landed(change);
+      s.draft.noticeHead(first);
+      await vi.waitFor(() => expect(asked).toEqual([first]));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(s.draft.snapshot().status).not.toBe('conflict');
+      // A later landing makes no earlier try its own: one the queue holds
+      // no more, and the server's head, is a conflict.
+      s.ports.serverHead = async () => first;
+      s.draft.noticeHead(first);
+      await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+    });
+
+    it('judges the head again as the queue changes, though the head is the same (#1155)', async () => {
+      const s = session();
+      const recorded = RevisionId.parse('r-queued');
+      let holds = true;
+      s.ports.queueHolds = async () => holds;
+      s.ports.serverHead = async () => recorded;
+      s.draft.own(recorded);
+      s.draft.open();
+      s.draft.noticeHead(recorded);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(s.draft.snapshot().status).not.toBe('conflict');
+      // Another window queues a change on the old base in its place.
+      holds = false;
+      s.draft.queueChanged();
+      await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+    });
+
+    it('confirms a forgotten try with the server only, waiting while it can’t be asked (#1155)', async () => {
+      const s = session();
+      const recorded = RevisionId.parse('r-queued');
+      let draftHeads = 0;
+      s.ports.draftHead = async () => {
+        draftHeads += 1;
+        return recorded;
+      };
+      let reachable = false;
+      s.ports.serverHead = async () => {
+        if (!reachable) throw new Error('Offline');
+        return recorded;
+      };
+      s.ports.queueHolds = async () => false;
+      s.draft.own(recorded);
+      s.draft.open();
+      s.draft.noticeHead(recorded);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(s.draft.snapshot().status).not.toBe('conflict');
+      // Back online, the queue sends and changes: judged again, from the server.
+      reachable = true;
+      s.draft.queueChanged();
+      await vi.waitFor(() => expect(s.draft.snapshot().status).toBe('conflict'));
+      // The waiting change's base or a kept copy (`draftHead`) is never asked.
+      expect(draftHeads).toBe(0);
+    });
+
+    it('counts a try the queue recorded as its own where it can’t ask the queue', async () => {
+      const s = session();
+      const recorded = RevisionId.parse('r-queued');
+      s.draft.own(recorded);
+      s.draft.noticeHead(recorded);
+      expect(s.draft.snapshot().status).not.toBe('conflict');
+      s.ports.queueHolds = async () => {
+        throw new Error('Not now');
+      };
+      s.draft.noticeHead(recorded);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(s.draft.snapshot().status).not.toBe('conflict');
     });
 
     it('stops at a stale head found by a save, keeping the edit', async () => {

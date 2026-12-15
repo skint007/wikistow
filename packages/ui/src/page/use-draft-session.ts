@@ -13,7 +13,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { contentChanged } from '../data/content-changed';
-import { onSent, pageWriter, queueChoices } from '../data/offline-changes';
+import { onQueueChanged, onSent, pageWriter, queueChoices } from '../data/offline-changes';
 import { pageQuery, queueOf, revisionQuery, treeQuery } from '../data/queries';
 import { vaultStore } from '../vault/store';
 import { connection } from '../data/connection';
@@ -80,8 +80,12 @@ export function useDraftSession({
       if (sent.kind === 'recorded') session.own(sent.revisionId);
       else session.landed(sent.revisionId);
     });
+    const stopChanged = onQueueChanged((id) => {
+      if (id === page.pageId) session.queueChanged();
+    });
     return () => {
       stop();
+      stopChanged();
       if (openDrafts.get(page.pageId) === session) openDrafts.delete(page.pageId);
       session.close();
     };
@@ -210,6 +214,11 @@ export function appPorts(
     markPutIn: (version, live) => drafts.markPutIn(version, live),
     seen: () => drafts.seen(),
     withdraw: (version) => drafts.withdraw(version),
+    // Straight from the server: never the waiting change's base, nor a kept copy (#1155).
+    serverHead: async () => (await pageOperations.loadPage(ctx, page.pageId)).heads.draftHead,
+    async queueHolds(revisionId) {
+      return (await queueOf(ctx)?.holdsTry(page.pageId, revisionId)) ?? true;
+    },
     async dropPublish() {
       const choices = queueChoices(ctx);
       const entries = (await queueOf(ctx)?.waiting(page.pageId)) ?? [];

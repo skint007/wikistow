@@ -67,6 +67,14 @@ export type SentVersion = { kind: 'recorded' | 'landed'; pageId: PageId; revisio
 
 const sessions = new Set<(sent: SentVersion) => void>();
 
+const pageChanges = new Set<(pageId: string) => void>();
+
+/** Hear of each page the queue changed for, from this tab or another, until the returned function is called. */
+export function onQueueChanged(listener: (pageId: string) => void): () => void {
+  pageChanges.add(listener);
+  return () => void pageChanges.delete(listener);
+}
+
 /** Hear of versions the queue sends, until the returned function is called. */
 export function onSent(listener: (sent: SentVersion) => void): () => void {
   sessions.add(listener);
@@ -118,6 +126,7 @@ export function followQueue(queryClient: QueryClient, ctx: ClientContext, event:
     return;
   }
   if (event.kind === 'changed') {
+    for (const listener of pageChanges) listener(event.id);
     void queryClient.invalidateQueries({ queryKey: treeQuery(ctx, event.spaceId).queryKey });
     void queryClient.invalidateQueries({
       queryKey: pageQuery(ctx, PageId.parse(event.id)).queryKey,

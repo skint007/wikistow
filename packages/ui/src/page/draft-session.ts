@@ -169,6 +169,17 @@ export type DraftPorts = {
   onTopOf?(revisionId: RevisionId): void;
   /** The page's draft change waiting on this device, as another window may have saved it. */
   waitingChange?(): Promise<WaitingChange | null>;
+  /**
+   * Whether this device's queue still holds `revisionId`, a try it recorded
+   * for the page (`own`), as the page's own (`holdsTry`, #1155).
+   */
+  queueHolds?(revisionId: RevisionId): Promise<boolean>;
+  /**
+   * The page's draft head as the server answers now, and nothing else: no
+   * change waiting here, no copy kept on this device, and no state of the
+   * draft moved on by asking. Throws while the server can't be asked.
+   */
+  serverHead?(): Promise<RevisionId | null>;
   /** A merge with the waiting change at `version` is saved next (`DraftWriter.mergedWith`). */
   mergedWith?(version: number): void;
   /** The revision cache's generation; a region opened in an earlier one may be stale. */
@@ -318,6 +329,14 @@ export class DraftSession {
   // someone else saved, once a conflict shows it.
   #base: RevisionId;
   readonly #known: Set<RevisionId>;
+  // The tries this device's queue recorded for the page (`own`): its own
+  // only while the queue still holds them (`queueHolds`), as one discarded
+  // in flight lands as anyone else's save (#1155).
+  readonly #queued = new Set<RevisionId>();
+  // Each head noticed, counted, so a queue's answer about an older one
+  // changes nothing, and the last, judged again as the queue changes.
+  #noticed = 0;
+  #lastHead: RevisionId | null = null;
   #theirs: RevisionId | null = null;
   #saving = false;
   // Settles once the save on its way is answered.
@@ -782,6 +801,8 @@ export class DraftSession {
 
   /** The page's draft head as last loaded: one this session didn't make means someone else saved. */
   noticeHead(head: RevisionId | null) {
+    const noticed = ++this.#noticed;
+    this.#lastHead = head;
     // In a live session, the session's stream says what the head is.
     if (this.#participant) return;
     // A session left says, as it settles, which drafts are this draft's own:
@@ -794,6 +815,11 @@ export class DraftSession {
     }
     // A save in flight may already be the head before its answer arrives.
     if (!head || this.#known.has(head) || this.#saving) return;
+    if (this.#queued.has(head) && this.#ports.queueHolds) {
+      void this.#judgeQueued(head, noticed);
+      return;
+    }
+    if (this.#queued.has(head)) return;
     if (this.#keptLive && !this.#keptLive.putIn && this.#untouched() && this.#ports.live) {
       // Only while that change still waits, and another tab holds it.
       void this.#keptElsewhere().then((elsewhere) => {
@@ -804,8 +830,34 @@ export class DraftSession {
     this.#conflictAt(head);
   }
 
+  // `head`, a try the queue recorded, is someone else's save only once the
+  // queue holds it no more (#1155) and the server itself still names it
+  // its head (`serverHead`): a head loaded before a later landing, as a
+  // publish's draft its change went on top of, is no conflict. Either that
+  // can't be asked leaves it as its own for now, judged again as the queue
+  // next changes. An answer that comes once another head was noticed, the
+  // draft closed, or the vault locked, changes nothing.
+  async #judgeQueued(head: RevisionId, noticed: number) {
+    const epoch = this.#ports.epoch();
+    const still = () => noticed === this.#noticed && this.#live && this.#ports.epoch() === epoch;
+    const held = await this.#ports.queueHolds?.(head).catch(() => true);
+    if (held !== false || !still()) return;
+    const now = await this.#ports.serverHead?.().catch(() => undefined);
+    if (now !== head || !still() || !this.#queued.delete(head)) return;
+    this.noticeHead(head);
+  }
+
+  /**
+   * The queue changed for this page, as another window saved, discarded or
+   * sent its change: a head it held as this session's own is judged again.
+   */
+  queueChanged() {
+    const head = this.#lastHead;
+    if (head && this.#queued.has(head) && !this.#known.has(head)) this.noticeHead(head);
+  }
+
   #conflictAt(head: RevisionId) {
-    if (this.#known.has(head) || this.#saving) return;
+    if (this.#known.has(head) || this.#queued.has(head) || this.#saving) return;
     this.#theirs = head;
     this.#autosave.conflict();
   }
@@ -835,7 +887,7 @@ export class DraftSession {
    * this session's own: the page's head naming it isn't a conflict.
    */
   own(revisionId: RevisionId) {
-    this.#known.add(revisionId);
+    this.#queued.add(revisionId);
   }
 
   /**
