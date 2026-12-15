@@ -44,10 +44,10 @@ function VaultSection({
   const sending = keys.passphrase;
   // A change signs the other devices out: the list of them is loaded again.
   const queries = useQueryClient();
-  const changed = sending.said?.tone === 'notice';
+  const { landed } = keys;
   useEffect(() => {
-    if (changed) void reloadApps(queries);
-  }, [changed, queries]);
+    if (landed > 0) void reloadApps(queries);
+  }, [landed, queries]);
   const [notKept, setNotKept] = useState(false);
   const chooseLock = async (choice: typeof lockChoice) =>
     setNotKept(!(await keys.chooseLock(choice)));

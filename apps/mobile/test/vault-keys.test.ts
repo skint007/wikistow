@@ -394,9 +394,13 @@ describe('a key change and the locks', () => {
     open.holdForLeaving()?.();
     const changes = new KeyChanges<string>();
     open.use(changes as KeyChanges<unknown>);
+    let told = 0;
+    open.subscribe(() => (told += 1));
+    const before = told;
     const run = change(changes);
-    // Under way from its first read: Sign out waits.
+    // Under way from its first read: Sign out waits, and is told so at once.
     expect(open.busy()).toBe(true);
+    expect(told).toBeGreaterThan(before);
     expect(open.holdForLeaving()).toBeNull();
     run.read.answer();
     run.write.answer('changed');

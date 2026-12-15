@@ -248,6 +248,8 @@ export class KeyChanges<Outcome> {
     // Only a hold waits on it; one that failed is no hold's error.
     running.catch(() => {});
     this.#running = running;
+    // Under way from here: Sign out shows it is waiting.
+    this.#tell();
     const writing = () => {
       if (this.#closed || this.#holds > 0 || this.#running !== running) throw new LockedMeanwhile();
       this.#written = true;
