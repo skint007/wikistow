@@ -917,6 +917,11 @@ export type PageState = {
   heads: PageHeads;
   /** For an unpublished copy (`isUnpublishedCopy`), the newest version in its history. */
   lastPublished: string | null;
+  /**
+   * A copy of another page, with no draft, that this person can detach to
+   * edit it (`pageView`'s `detach`, section 13).
+   */
+  detach: boolean;
 };
 
 type Opened =
@@ -1280,6 +1285,7 @@ async function openPage(
     viewer,
     heads: shownHeads,
     lastPublished,
+    detach: model.actions.detach,
   };
   // The draft here is the change waiting, if one does (ADR 0009, decision 7).
   const onDevice = audience === 'draft' && waiting !== null;
