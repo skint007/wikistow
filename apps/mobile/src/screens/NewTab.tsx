@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useHeaderHeight } from '@react-navigation/elements';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { PageId, RevisionId, SpaceId } from '@wikistow/contracts';
@@ -171,6 +172,7 @@ function MakeForm({
   /** Made, or given up (null). */
   done: (made: Made | null) => void;
 }) {
+  const headerHeight = useHeaderHeight();
   const { words, ctx, library } = tools;
   const queries = useQueryClient();
   const [places, setPlaces] = useState<SharePlace[] | null>(null);
@@ -335,9 +337,13 @@ function MakeForm({
         ? words.newTab.templateNote
         : words.newTab.pageNote;
   return (
+    // The keyboard takes its room from the tab, below the header, which the
+    // window doesn't give on its own on Android's edge-to-edge screens, as
+    // the You tab does: the last field and Create stay in reach.
     <KeyboardAvoidingView
       style={styles.grow}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={headerHeight}
     >
       <ScrollView
         testID="new-form"
