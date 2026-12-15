@@ -255,5 +255,25 @@
     "storageFull": "Dein Speicher ist voll, deshalb wurde nichts geändert. Schaffe Platz, oder bitte die Verwaltung um mehr.",
     "permissionVersion": "Wer hier Zugriff hat, hat sich inzwischen geändert, deshalb wurde nichts geändert. Versuch es noch einmal.",
     "generic": "Etwas ist schiefgegangen. Versuch es noch einmal."
+  },
+  "pageDiscard": {
+    "discardChanges": "Änderungen verwerfen",
+    "title": "Änderungen am Entwurf verwerfen?",
+    "description": "Der Entwurf kehrt zu Version {{n}} zurück, wie Leser sie sehen, und alles, was seitdem geändert wurde, geht verloren.",
+    "checking": "Änderungen am Entwurf werden geprüft…",
+    "nothing": "Der Entwurf hat keine Änderungen zum Verwerfen.",
+    "newerFormat": "Dieser Entwurf wurde mit einer neueren Version von WikiStow gespeichert. Aktualisiere die App, um seine Änderungen zu verwerfen.",
+    "byOthers": "Darunter sind Änderungen von {{names}}.",
+    "someone": "jemandem",
+    "unknownWriters": "Diese App konnte nicht prüfen, wer sie alle gemacht hat, daher können Änderungen anderer darunter sein.",
+    "othersEditing": "Andere bearbeiten diese Seite gerade mit dir, daher gingen ihre Änderungen auch verloren. Verwirf sie, sobald sie fertig sind.",
+    "noWayBack": "Der Verlauf zeigt nur veröffentlichte Versionen, daher lassen sich verworfene Änderungen nicht zurückholen.",
+    "changed": "Diese Seite hat sich geändert, während du überlegt hast, daher wurde nichts verworfen. Sieh sie dir noch einmal an.",
+    "unknown": "Diese App konnte nicht feststellen, ob die Änderungen verworfen wurden, daher sind sie vielleicht schon weg. Sieh dir den Entwurf an, bevor du noch einmal verwirfst.",
+    "cancel": "Abbrechen",
+    "button": "Änderungen verwerfen",
+    "discarding": "Wird verworfen…",
+    "anAgent": "ein Agent",
+    "sendsFirst": "Wartet, bis deine Offline-Änderung gesendet ist"
   }
 }

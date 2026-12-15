@@ -255,5 +255,25 @@
     "storageFull": "Seu armazenamento está cheio, então nada foi alterado. Libere espaço ou peça mais ao administrador.",
     "permissionVersion": "Quem tem acesso aqui mudou nesse meio-tempo, então nada foi alterado. Tente de novo.",
     "generic": "Algo deu errado. Tente de novo."
+  },
+  "pageDiscard": {
+    "discardChanges": "Descartar alterações",
+    "title": "Descartar as alterações do rascunho?",
+    "description": "O rascunho volta à versão {{n}}, como os leitores a veem, e tudo o que foi alterado desde então é perdido.",
+    "checking": "Verificando as alterações do rascunho…",
+    "nothing": "O rascunho não tem alterações para descartar.",
+    "newerFormat": "Este rascunho foi salvo por uma versão mais nova do WikiStow. Atualize o app para descartar as alterações dele.",
+    "byOthers": "Isso inclui alterações de {{names}}.",
+    "someone": "alguém",
+    "unknownWriters": "Este app não conseguiu verificar quem fez todas elas, então podem incluir alterações de outras pessoas.",
+    "othersEditing": "Outras pessoas estão editando esta página com você, então as alterações delas também seriam perdidas. Descarte quando elas tiverem saído.",
+    "noWayBack": "O histórico lista apenas as versões publicadas, então as alterações descartadas não podem ser recuperadas.",
+    "changed": "Esta página mudou enquanto você decidia, então nada foi descartado. Confira de novo.",
+    "unknown": "Este app não conseguiu saber se as alterações foram descartadas, então talvez elas já tenham sumido. Confira o rascunho antes de descartar de novo.",
+    "cancel": "Cancelar",
+    "button": "Descartar alterações",
+    "discarding": "Descartando…",
+    "anAgent": "um agente",
+    "sendsFirst": "Aguarda o envio da sua alteração feita offline"
   }
 }

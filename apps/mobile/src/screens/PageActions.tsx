@@ -1,10 +1,18 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import type { PageId, SpaceId } from '@wikistow/contracts';
-import { useRef, useState } from 'react';
+import { showsDraftChanges } from '@wikistow/client/page-view';
+import { useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { ORDER, type PageAction } from '../page-actions';
 import { isolated, shown as shownName } from '../pages';
+import {
+  describeDiscard,
+  discardChanges,
+  discardMessage,
+  discardText,
+  NotDiscardable,
+} from '../discarding';
 import { publishDraft, publishMessage, unpublishMessage } from '../publishing';
 import { filled } from '../words';
 import type { PageState, PagesParams, PagesTools } from './PagesTab';
@@ -38,7 +46,13 @@ export type PageShown = {
  * offered, as the web leaves its button out.
  */
 export function usePageActions(shown: PageShown): (PageAction | null)[] {
-  return [useEdit(shown), usePublish(shown), useUnpublish(shown), useInBrowser(shown)];
+  return [
+    useEdit(shown),
+    usePublish(shown),
+    useDiscard(shown),
+    useUnpublish(shown),
+    useInBrowser(shown),
+  ];
 }
 
 /**
@@ -189,5 +203,81 @@ function useInBrowser({ tools, inBrowser }: PageShown): PageAction {
     place: 'menu',
     order: ORDER.inBrowser,
     run: inBrowser,
+  };
+}
+
+/**
+ * Discard changes, in the menu of a published page's draft that has
+ * changes, for an editor (#945), as the web's draft view has it: the
+ * publication made the draft again, once the person is told which version
+ * comes back and whose changes go, others named. It needs the server, and
+ * waits for a change of the page on this phone to be sent first; refused
+ * while anyone else edits the page live, as their typing would go too.
+ */
+function useDiscard(shown: PageShown): PageAction | null {
+  const { tools, page, opened, live, ask } = shown;
+  const discard = tools.library.discard;
+  const { busy, run, words } = useRunning(shown, (error) =>
+    discardMessage(tools.words, discard, error),
+  );
+  // Gone with the screen, as at Lock: nothing more is sent, nor sent again.
+  const open = useRef(true);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
+  if (
+    !opened ||
+    opened.audience !== 'draft' ||
+    opened.viewer.role === 'reader' ||
+    !opened.heads.publishedHead ||
+    !showsDraftChanges(opened.heads)
+  )
+    return null;
+  const said = words.pageDiscard;
+  const { ctx } = tools;
+  const waits = !live()
+    ? words.pagePublish.needsConnection
+    : opened.waiting || opened.publishWaiting
+      ? said.sendsFirst
+      : null;
+  return {
+    id: 'discard',
+    label: said.discardChanges,
+    icon: 'arrow-undo-outline',
+    place: 'menu',
+    order: ORDER.discard,
+    destructive: true,
+    busy,
+    waits,
+    run: () =>
+      run(said.discardChanges, async () => {
+        const told = await describeDiscard(ctx, discard, page);
+        if (!told) throw new NotDiscardable('nothing');
+        if (told.newerFormat) throw new NotDiscardable('newerFormat');
+        const { title, message } = discardText(words, told, (id) => {
+          const name = discard.contactName(ctx, id);
+          return name ? isolated(shownName(name)) : '';
+        });
+        if (!(await ask(title, message, said.button))) return;
+        await discardChanges(
+          ctx,
+          discard,
+          page,
+          told,
+          {
+            connection: tools.connection,
+            live,
+            waiting: async () =>
+              ((await ctx.keptContent?.queue.waiting(page.pageId)) ?? []).length > 0,
+            stillOpen: () => {
+              if (!open.current) throw new discard.RestoreStopped('The page was left');
+            },
+          },
+          words,
+        );
+      }),
   };
 }

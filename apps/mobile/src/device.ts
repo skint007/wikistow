@@ -158,7 +158,7 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
 export async function pagesLibrary(): Promise<PagesLibrary> {
   await ready;
   const client = await import('@wikistow/client');
-  const { PageId, RevisionId, pageRoutes } = await import('@wikistow/contracts');
+  const { PageId, RevisionId, liveRoutes, pageRoutes } = await import('@wikistow/contracts');
   const { trashOperations } = client;
   const { keptOperations } = client;
   // The trees the keeper lists, marked with when, so an answer of the
@@ -220,6 +220,36 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     publishPage: client.pageOperations.publishPage,
     unpublishPage: client.pageOperations.unpublishPage,
     publicLinks: client.publicLinkOperations.list,
+    discard: {
+      loadPage: client.pageOperations.loadPage,
+      openRevisionOf: client.pageOperations.openRevisionOf,
+      restorePublished: client.pageOperations.restorePublished,
+      draftWriters: client.draftWriters,
+      readsAsPublished: client.readsAsPublished,
+      settledRestore: client.settledRestore,
+      RestoreUnknown: client.RestoreUnknown,
+      RestoreStopped: client.RestoreStopped,
+      newRevisionId: () => client.newId(RevisionId),
+      // Anyone else present in the page's open live session, as the server
+      // lists joins; none from a server without sessions (as the web asks).
+      othersInSession: async (ctx, pageId) => {
+        try {
+          const { open } = await ctx.api.call(liveRoutes.getLive, {
+            params: { pageId: pageId as never },
+          });
+          const me = ctx.identity.public.id;
+          return !!open && open.joins.some((join) => join.present && join.senderId !== me);
+        } catch (caught) {
+          if (caught instanceof client.ApiError && caught.code === 'not-found') return false;
+          throw caught;
+        }
+      },
+      contactName: (ctx, id) => {
+        const { shared, private: own } = ctx.contacts.book.payloads;
+        const pin = shared.contacts.find((contact) => contact.identity.id === id);
+        return (pin && client.pinLabel(pin, own.labels)?.name) || null;
+      },
+    },
     keptPageInfo: keptOperations.keptPageInfo,
     openRevisionOf: client.pageOperations.openRevisionOf,
     readAttachment: client.pageOperations.readAttachment,
