@@ -13,6 +13,8 @@ export type ChoiceStore = {
 /** The choice, read once from `store`, and whoever follows it. */
 export class ShowProperties {
   #on = false;
+  /** What the phone last kept, which a choice that couldn't be kept goes back to. */
+  #stored = false;
   readonly #listeners = new Set<() => void>();
   readonly #store: ChoiceStore;
   /** The read from the store, which a choice made before it lands outlasts. */
@@ -23,7 +25,9 @@ export class ShowProperties {
     this.#store = store;
     this.read = store.read().then(
       (text) => {
-        if (!this.#chosen) this.#set(text === '1');
+        if (this.#chosen) return;
+        this.#stored = text === '1';
+        this.#set(this.#stored);
       },
       () => {},
     );
@@ -42,15 +46,18 @@ export class ShowProperties {
     for (const listener of this.#listeners) listener();
   }
 
-  /** Chosen on this phone: shown at once, then kept; a write that fails puts it back. */
+  /**
+   * Chosen on this phone: shown at once, then kept; a write that fails puts
+   * it back to what the phone last kept, whatever was chosen meanwhile.
+   */
   async choose(on: boolean): Promise<void> {
     this.#chosen = true;
-    const was = this.#on;
     this.#set(on);
     try {
       await this.#store.write(on ? '1' : '0');
+      this.#stored = on;
     } catch (error) {
-      this.#set(was);
+      this.#set(this.#stored);
       throw error;
     }
   }

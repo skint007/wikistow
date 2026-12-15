@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
@@ -1263,24 +1264,27 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [notesOf, tools.ctx, library, words, moved, tree.data],
   );
 
-  // Whether the page is still shown as when something was asked of it now:
-  // the screen there, and nothing taken away since, as `gone` judges.
-  const shownHere = useRef(true);
-  useEffect(
-    () => () => {
-      shownHere.current = false;
-    },
-    [],
+  // The page view on screen now: what a file asked for goes out to, only
+  // while it is still that very view (`stillShown`). Another view, version
+  // or page shown since, the screen covered, or what the server took away
+  // (`gone`, which shows nothing), and the file is let go.
+  const shownNow = useRef<{ view: Opened | undefined; focused: boolean }>({
+    view: undefined,
+    focused: false,
+  });
+  shownNow.current.view = opened;
+  useFocusEffect(
+    useCallback(() => {
+      const now = shownNow.current;
+      now.focused = true;
+      return () => {
+        now.focused = false;
+      };
+    }, []),
   );
-  // By the same rule as `gone`, from the moment the file was asked for, and
-  // the session not locked, which is told at once (`sessionLocked`).
-  const stillShown = (shownThen: Opened) => {
-    const asked = tick();
-    return () =>
-      shownHere.current &&
-      !sessionLocked(tools.ctx) &&
-      !goneSince(takenAway(tools.ctx, pageId), shownThen, asked);
-  };
+  // And the session not locked, which is told at once (`sessionLocked`).
+  const stillShown = (shownThen: Opened) => () =>
+    shownNow.current.focused && shownNow.current.view === shownThen && !sessionLocked(tools.ctx);
 
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);

@@ -5,6 +5,7 @@
 // the web's attachment link downloads it (`AttachmentLink`); a code block's
 // Copy puts its code on the clipboard (`CopyCode`).
 import type { AttachmentRef } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
 import * as Clipboard from 'expo-clipboard';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
@@ -41,9 +42,9 @@ type Shown = {
   audience: 'draft' | 'published';
   files: readonly AttachmentRef[];
   /**
-   * Whether the page is still shown as it was when the file was asked for:
-   * the screen there, the session open, and nothing taken away since. A
-   * file whose page is no longer is let go, said nothing of.
+   * Whether the page view the file was asked from is still the one on
+   * screen, and the session open. A file whose view is no longer is let
+   * go, said nothing of.
    */
   still: () => boolean;
 };
@@ -86,7 +87,12 @@ async function openFile(tools: PagesTools, page: Shown, attachment: AttachmentRe
     file = new File(folder, fileName(attachment.name));
     file.create();
     await file.write(bytes);
-  } catch {
+  } catch (error) {
+    // The server ended the session: signed out, as anywhere in the app.
+    if (error instanceof ApiError && error.code === 'unauthenticated') {
+      tools.signedOut();
+      return;
+    }
     say(words.reader.fileFailed);
     return;
   }

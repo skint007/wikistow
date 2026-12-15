@@ -31,6 +31,21 @@ describe('Show properties', () => {
     await shown.read;
     expect(shown.get()).toBe(false);
   });
+
+  it('goes back to what the phone kept when choices made one after another can’t be kept', async () => {
+    const writes: (() => void)[] = [];
+    const store = {
+      read: async () => null,
+      write: () => new Promise<void>((_, reject) => writes.push(() => reject(new Error('full')))),
+    };
+    const shown = new ShowProperties(store);
+    await shown.read;
+    const on = shown.choose(true).catch(() => {});
+    const off = shown.choose(false).catch(() => {});
+    for (const fail of writes) fail();
+    await Promise.all([on, off]);
+    expect(shown.get()).toBe(false);
+  });
 });
 
 describe('a file’s name on the phone', () => {
