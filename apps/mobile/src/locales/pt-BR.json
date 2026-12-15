@@ -820,5 +820,12 @@
     "madeIn": "Foi criado. Saia da página que você está editando para abri-lo.",
     "mayBeMade": "Talvez já tenha sido criado, com o que foi possível salvar. Veja em {{place}} antes de tentar de novo.",
     "placeChanged": "O local mudou desde que você o escolheu. Escolha de novo onde colocar."
+  },
+  "files": {
+    "decrypting": "Descriptografando {{name}}…",
+    "share": "Compartilhar…",
+    "close": "Fechar",
+    "notKept": "“{{name}}” não está guardado neste celular. Abra quando estiver online.",
+    "failed": "Não foi possível abrir “{{name}}”."
   }
 }
