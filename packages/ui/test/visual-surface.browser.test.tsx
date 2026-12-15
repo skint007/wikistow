@@ -1,7 +1,7 @@
 import { splitFrontmatter, type AttachmentRef, type LinkablePage } from '@wikistow/client';
 import { readBody } from '@wikistow/client/reader';
 import { joinBackward } from '@milkdown/kit/prose/commands';
-import { undo } from '@milkdown/kit/prose/history';
+import { closeHistory, undo } from '@milkdown/kit/prose/history';
 import { Fragment, Mark, Slice, type Node } from '@milkdown/kit/prose/model';
 import { AllSelection, NodeSelection, TextSelection } from '@milkdown/kit/prose/state';
 import { CellSelection } from '@milkdown/kit/prose/tables';
@@ -2271,6 +2271,37 @@ describe('the visual surface', () => {
               expect(m.handle.read()).toBe(now);
             },
           );
+
+          it('keeps one put in where the person took out a rule they pasted', async () => {
+            const m = await mount('abc\n\nMine\n');
+            m.dom.focus();
+            const view = viewOf(m.dom);
+            const place = (at: number) =>
+              act(() =>
+                view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at))),
+              );
+            // `Mi` taken out and put back by undo, a step undo can redo.
+            const mine = at(m, 'Mine');
+            act(() =>
+              view.dispatch(
+                view.state.tr.setSelection(TextSelection.create(view.state.doc, mine, mine + 2)),
+              ),
+            );
+            act(() => view.dispatch(view.state.tr.deleteSelection()));
+            act(() => void undo(view.state, view.dispatch));
+            place(at(m, 'abc') + 3);
+            paste(m, { 'text/plain': '***' });
+            act(() => view.dispatch(closeHistory(view.state.tr)));
+            place(at(m, 'Mine'));
+            // The first selects the rule, the second takes it out.
+            await userEvent.keyboard('{Backspace}{Backspace}');
+            expect(m.handle.read()).toBe('abc\n\nMine\n');
+            await take(m, 'abc\n\nMeeting\n\nMine\n');
+            // The rule back, then gone with the paste: theirs stays.
+            act(() => void undo(view.state, view.dispatch));
+            act(() => void undo(view.state, view.dispatch));
+            expect(m.handle.read()).toBe('abc\n\nMeeting\n\nMine\n');
+          });
 
           it('keeps one put in between a rule pasted and the text after it', async () => {
             const m = await mount('foobar\n');

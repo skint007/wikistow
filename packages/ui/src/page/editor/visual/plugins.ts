@@ -90,20 +90,30 @@ function placesOf(tr: Transaction): Places | null {
 
 /**
  * What undoing or redoing the person's own changes would replace, in the
- * document as it is now: what each step of theirs put in, undo's and
- * redo's too, each mapped as ProseMirror's history maps the step that
- * undoes it, its start after what's put in there and its end before, and
- * those that touch joined. Kept for as long as the editor is, so it holds
- * at least what the history does, which keeps only its last events.
+ * document as it is now, as ranges in order (`Undoable`):
+ * - `inside`: what each step of theirs put in, undo's and redo's too, each
+ *   mapped as ProseMirror's history maps the step that undoes it, its start
+ *   after what's put in there and its end before; what's put in strictly
+ *   inside one goes with it.
+ * - `around`: where each step of theirs took something out, ends and all,
+ *   each end mapped outward. Undoing it puts back what went, and the
+ *   history then maps the steps before it as if it never went, so a range
+ *   that step cut short is whole again, and what another put in at the cut
+ *   is inside it: a rule pasted and taken out, then `Meeting` put in where
+ *   it was, went with undoing the paste.
+ * Kept for as long as the editor is, so they hold at least what the
+ * history does, which keeps only its last events.
  */
-const undoable = new PluginKey<readonly HeldRange[]>('wikistow-undoable');
+type Undoable = { inside: readonly HeldRange[]; around: readonly HeldRange[] };
+
+const undoable = new PluginKey<Undoable>('wikistow-undoable');
 
 /** Keeps `undoable`, from each change as prosemirror-history records it. */
 export const undoablePlugin = () =>
-  new Plugin<readonly HeldRange[]>({
+  new Plugin<Undoable>({
     key: undoable,
     state: {
-      init: () => [],
+      init: () => ({ inside: [], around: [] }),
       apply: (tr, ranges) => (tr.docChanged ? throughOwn(ranges, tr) : ranges),
     },
   });
@@ -112,29 +122,32 @@ export const undoablePlugin = () =>
 export const ownSteps = $prose(undoablePlugin);
 
 /**
- * How many ranges `undoable` keeps: past that, those nearest each other are
- * joined, which only makes it hold more, so a session's many edits, or one
- * change of many steps, as a list's every item made another kind, cost no
- * more to map with each change.
+ * How many ranges `undoable` keeps of each kind: past that, those side by
+ * side are joined, which only makes it hold more, so a session's many
+ * edits, or one change of many steps, as text put in each item of a long
+ * list, cost no more to map with each change.
  */
 const UNDOABLE_MAX = 256;
 
-function throughOwn(ranges: readonly HeldRange[], tr: Transaction): readonly HeldRange[] {
+function throughOwn({ inside, around }: Undoable, tr: Transaction): Undoable {
   // As the history tells a change of the person's from one it only maps through.
   const appended = tr.getMeta('appendedTransaction') as Transaction | undefined;
   const own = tr.getMeta('addToHistory') !== false && appended?.getMeta('addToHistory') !== false;
-  let kept = [...ranges];
+  let [open, closed] = [[...inside], [...around]];
   for (const map of tr.mapping.maps) {
-    kept = kept
+    open = open
       .map(({ from, to }) => ({ from: map.map(from, 1), to: map.map(to, -1) }))
       .filter(({ from, to }) => from < to);
+    closed = closed.map(({ from, to }) => ({ from: map.map(from, -1), to: map.map(to, 1) }));
     if (own)
-      map.forEach((_from, _to, start, end) => {
-        if (end > start) kept.push({ from: start, to: end });
+      map.forEach((from, to, start, end) => {
+        if (to > from) closed.push({ from: start, to: end });
+        else if (end > start) open.push({ from: start, to: end });
       });
-    if (kept.length > UNDOABLE_MAX * 2) kept = fewer(joined(kept));
+    if (open.length > UNDOABLE_MAX * 2) open = fewer(joined(open));
+    if (closed.length > UNDOABLE_MAX * 2) closed = fewer(joined(closed));
   }
-  return fewer(joined(kept));
+  return { inside: fewer(joined(open)), around: fewer(joined(closed)) };
 }
 
 /** `ranges` in order, those that touch or overlap joined. */
@@ -165,20 +178,27 @@ function fewer(ranges: HeldRange[]): HeldRange[] {
 }
 
 /**
- * Whether something put in at a place in `state`'s document would be
- * inside what undoing or redoing one of the person's own changes replaces
- * (`undoable`), and so go with it: at either end of it, it stays.
+ * Whether something put in at a place in `state`'s document could go with
+ * undoing or redoing one of the person's own changes (`undoable`): strictly
+ * inside what one put in, or anywhere one took something out, its ends too.
  */
 export function undoesOver(state: EditorState): (at: number) => boolean {
-  const ranges = undoable.getState(state) ?? [];
-  return (at) => {
+  const { inside, around } = undoable.getState(state) ?? { inside: [], around: [] };
+  // The last of `ranges` starting before `at`, or at it if `edges`.
+  const before = (ranges: readonly HeldRange[], at: number, edges: boolean) => {
     let [lo, hi] = [0, ranges.length];
     while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if ((ranges[mid]?.from ?? 0) < at) lo = mid + 1;
+      const from = ranges[mid]?.from ?? 0;
+      if (edges ? from <= at : from < at) lo = mid + 1;
       else hi = mid;
     }
-    return (ranges[lo - 1]?.to ?? 0) > at;
+    return ranges[lo - 1];
+  };
+  return (at) => {
+    const open = before(inside, at, false);
+    const closed = before(around, at, true);
+    return (!!open && open.to > at) || (!!closed && closed.to >= at);
   };
 }
 
