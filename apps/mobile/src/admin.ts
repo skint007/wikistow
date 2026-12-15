@@ -32,6 +32,7 @@ export type Invitation = z.output<typeof adminRoutes.PendingInvitation>;
 export type Mail = z.output<typeof adminRoutes.AdminMailSettings>;
 export type Ai = z.output<typeof adminRoutes.AdminAiSettings>;
 export type SmtpSecurity = z.output<typeof adminRoutes.SmtpSecurity>;
+export type ModelList = z.output<typeof adminRoutes.listAiModels.response>;
 
 type AdminWords = Words['admin'];
 

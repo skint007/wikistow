@@ -19,6 +19,7 @@ import {
   useAdminAction,
   useAdminApi,
   useAdminQuery,
+  useAdminRunner,
 } from './admin-parts';
 import { Button } from './parts';
 import { dayOf, Hint, LabelledField } from './settings-parts';
@@ -43,7 +44,9 @@ function Invitations({ tools }: { tools: YouTools }) {
   const api = useAdminApi(tools);
   const queries = useQueryClient();
   const query = useAdminQuery(tools, ['invitations'], () => api.call(adminRoutes.listInvitations));
-  const { busy, run, alive, message, setMessage, prompt } = useAdminAction(tools);
+  const runner = useAdminRunner(tools);
+  const { alive } = runner;
+  const { busy, run, message, setMessage } = useAdminAction(tools, runner);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('user');
   const [tried, setTried] = useState(false);
@@ -205,7 +208,7 @@ function Invitations({ tools }: { tools: YouTools }) {
           }
         </AdminLoaded>
       </Card>
-      {prompt}
+      {runner.prompt}
     </>
   );
 }

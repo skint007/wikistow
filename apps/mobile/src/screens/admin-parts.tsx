@@ -31,13 +31,9 @@ export function useAdminApi(tools: YouTools): AdminApi {
 }
 
 /** The server no longer knows the session: the account screen asks it again, and signs out on its word. */
-export function useSignedOutOn(tools: YouTools, error: unknown) {
-  const out = error instanceof ApiError && error.code === 'unauthenticated';
-  const { recheck } = tools.security;
-  useEffect(() => {
-    if (out) recheck();
-  }, [out, recheck]);
-}
+const heardOut = (tools: YouTools, error: unknown) => {
+  if (error instanceof ApiError && error.code === 'unauthenticated') tools.security.recheck();
+};
 
 /**
  * An admin screen: drawn only while it is shown, as the sign-in settings
@@ -66,11 +62,21 @@ export function AdminScreen({ testID, children }: { testID: string; children: ()
   );
 }
 
-/** An admin read: asked afresh each time its screen shows, as the web's pages read on opening. */
+/**
+ * An admin read: asked afresh each time its screen shows, as the web's
+ * pages read on opening. A refusal for want of a session is told to the
+ * account screen by the read itself, so it is heard after its screen went.
+ */
 export function useAdminQuery<T>(tools: YouTools, queryKey: string[], read: () => Promise<T>) {
-  const query = useQuery({ queryKey: ['admin', ...queryKey], queryFn: read, staleTime: 0 });
-  useSignedOutOn(tools, query.error);
-  return query;
+  return useQuery({
+    queryKey: ['admin', ...queryKey],
+    queryFn: () =>
+      read().catch((error: unknown) => {
+        heardOut(tools, error);
+        throw error;
+      }),
+    staleTime: 0,
+  });
 }
 
 /** What a screen shows once `query` has loaded; while it loads, or if it failed, says so. */
@@ -100,16 +106,33 @@ export function AdminLoaded<T>({
   );
 }
 
-/**
- * Admin changes, one at a time, behind a recent sign-in, as the web's
- * `withReauth` mutations: busy while one runs, then what it said or what
- * failed. Offline, nothing is sent and it says so. `prompt` is the
- * sign-in to draw.
- */
-export function useAdminAction(tools: YouTools) {
+/** What came of a request an admin screen sent (`AdminRunner.turn`). */
+export type Turned<T> =
+  | { kind: 'done'; value: T }
+  | { kind: 'failed'; error: unknown }
+  | { kind: 'offline' }
+  /** Not sent: another was under way, or the screen had gone, as a native dialog's answer can come after. */
+  | { kind: 'skipped' };
+
+/** A screen's admin requests: one at a time, with one sign-in prompt, and only while it is shown. */
+export type AdminRunner = {
+  busy: boolean;
+  /** The sign-in to draw, once for the screen. */
+  prompt: ReactNode;
+  /** Whether the screen is still shown. */
+  alive: () => boolean;
+  /**
+   * Sends `work` behind a recent sign-in, as the web's `withReauth`
+   * mutations, unless another is under way or the screen has gone; offline,
+   * nothing is sent. `after` runs once it is settled, sign-in asked for or
+   * not, as the web's mutations load their lists again when they settle.
+   */
+  turn: <T>(work: () => Promise<T>, after?: () => Promise<unknown>) => Promise<Turned<T>>;
+};
+
+export function useAdminRunner(tools: YouTools): AdminRunner {
   const { withReauth, prompt } = useReauth(tools.security);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ tone: 'error' | 'notice'; text: string } | null>(null);
   const running = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -118,31 +141,64 @@ export function useAdminAction(tools: YouTools) {
       mounted.current = false;
     };
   }, []);
+  const online = tools.security.online;
+  const alive = useCallback(() => mounted.current, []);
+  const turn = async <T,>(
+    work: () => Promise<T>,
+    after?: () => Promise<unknown>,
+  ): Promise<Turned<T>> => {
+    if (!mounted.current || running.current) return { kind: 'skipped' };
+    if (!online) return { kind: 'offline' };
+    running.current = true;
+    setBusy(true);
+    try {
+      return { kind: 'done', value: await withReauth(work) };
+    } catch (error) {
+      heardOut(tools, error);
+      return { kind: 'failed', error };
+    } finally {
+      await after?.().catch(() => {});
+      running.current = false;
+      if (mounted.current) setBusy(false);
+    }
+  };
+  return { busy, prompt, alive, turn };
+}
+
+/**
+ * An admin change, and what it said or what failed, on the screen's
+ * `runner`, so a screen's changes go one at a time behind one prompt.
+ */
+export function useAdminAction(tools: YouTools, runner: AdminRunner) {
+  const [message, setMessage] = useState<{ tone: 'error' | 'notice'; text: string } | null>(null);
   const { words, security } = tools;
   /**
-   * Runs `work`; what it answers is the notice to show, a problem to show
-   * though it went through (`{ problem }`), or null for none. True if it
-   * went through. `after` runs once it is settled, sign-in asked for or
-   * not, as the web's mutations load their lists again when they settle.
+   * Runs `work` (`AdminRunner.turn`); what it answers is the notice to
+   * show, a problem to show though it went through (`{ problem }`), or
+   * null for none. True if it went through.
    */
   const run = async (
     work: () => Promise<string | { problem: string } | null>,
     after?: () => Promise<unknown>,
   ): Promise<boolean> => {
-    if (running.current) return false;
-    if (!security.online) {
-      setMessage({
-        tone: 'error',
-        text: filled(words.security.needsConnection, { server: security.session.server }),
-      });
-      return false;
-    }
-    running.current = true;
-    setBusy(true);
+    if (!runner.alive() || runner.busy) return false;
     setMessage(null);
-    try {
-      const said = await withReauth(work);
-      if (mounted.current) {
+    const turned = await runner.turn(work, after);
+    if (!runner.alive()) return turned.kind === 'done';
+    switch (turned.kind) {
+      case 'skipped':
+        return false;
+      case 'offline':
+        setMessage({
+          tone: 'error',
+          text: filled(words.security.needsConnection, { server: security.session.server }),
+        });
+        return false;
+      case 'failed':
+        setMessage({ tone: 'error', text: adminMessage(words, turned.error) });
+        return false;
+      case 'done': {
+        const said = turned.value;
         setMessage(
           said === null
             ? null
@@ -150,20 +206,10 @@ export function useAdminAction(tools: YouTools) {
               ? { tone: 'notice', text: said }
               : { tone: 'error', text: said.problem },
         );
+        return true;
       }
-      return true;
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.code === 'unauthenticated') security.recheck();
-      if (mounted.current) setMessage({ tone: 'error', text: adminMessage(words, caught) });
-      return false;
-    } finally {
-      await after?.().catch(() => {});
-      running.current = false;
-      if (mounted.current) setBusy(false);
     }
   };
-  /** Whether the screen that started the work is still shown. */
-  const alive = useCallback(() => mounted.current, []);
   const shown = message && (
     <View testID={message.tone === 'error' ? 'admin-error' : 'admin-notice'}>
       {message.tone === 'error' ? (
@@ -173,7 +219,7 @@ export function useAdminAction(tools: YouTools) {
       )}
     </View>
   );
-  return { busy, run, alive, message: shown, setMessage, prompt };
+  return { busy: runner.busy, run, message: shown, setMessage };
 }
 
 /** A card of settings, as the web's admin cards: a title, what it's for, then its fields. */

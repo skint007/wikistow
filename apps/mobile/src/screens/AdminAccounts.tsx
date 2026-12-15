@@ -23,6 +23,7 @@ import {
   useAdminAction,
   useAdminApi,
   useAdminQuery,
+  useAdminRunner,
 } from './admin-parts';
 import { dayOf } from './settings-parts';
 import { useSheet } from './sharing-parts';
@@ -40,7 +41,8 @@ function Accounts({ tools }: { tools: YouTools }) {
   const api = useAdminApi(tools);
   const queries = useQueryClient();
   const query = useAdminQuery(tools, ['accounts'], () => api.call(adminRoutes.listAccounts));
-  const { busy, run, message, prompt } = useAdminAction(tools);
+  const runner = useAdminRunner(tools);
+  const { busy, run, message } = useAdminAction(tools, runner);
   const [sheet, choose] = useSheet(words);
 
   const act = (action: AccountAction) =>
@@ -90,7 +92,7 @@ function Accounts({ tools }: { tools: YouTools }) {
         )}
       </AdminLoaded>
       {sheet}
-      {prompt}
+      {runner.prompt}
     </>
   );
 }

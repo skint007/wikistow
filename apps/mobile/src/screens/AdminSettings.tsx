@@ -2,7 +2,7 @@
 // whether anyone can create an account, the AI provider people's
 // assistants use, and outgoing mail. Fields the server's environment sets
 // are read-only; secrets are write-only.
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import { adminRoutes, type aiRoutes } from '@wikistow/contracts';
 import { useRef, useState } from 'react';
 import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
@@ -18,6 +18,7 @@ import {
   urlInvalid,
   type Ai,
   type Mail,
+  type ModelList,
   type Secret,
   type SmtpSecurity,
 } from '../admin';
@@ -35,11 +36,11 @@ import {
   useAdminAction,
   useAdminApi,
   useAdminQuery,
-  useSignedOutOn,
+  useAdminRunner,
+  type AdminRunner,
 } from './admin-parts';
 import { Button } from './parts';
 import { Hint, LabelledField } from './settings-parts';
-import { useReauth } from './SignInSettings';
 import type { YouTools } from './YouTab';
 
 const AI_VARIABLES: Record<Ai['environment'][number], string> = {
@@ -67,26 +68,39 @@ function Settings({ tools }: { tools: YouTools }) {
   const settings = useAdminQuery(tools, ['settings'], () => api.call(adminRoutes.getSettings));
   const ai = useAdminQuery(tools, ['ai-settings'], () => api.call(adminRoutes.getAiSettings));
   const mail = useAdminQuery(tools, ['mail-settings'], () => api.call(adminRoutes.getMailSettings));
+  // The cards' changes, one at a time, behind one sign-in prompt.
+  const runner = useAdminRunner(tools);
   return (
     <>
       <AdminLoaded tools={tools} query={settings}>
-        {({ publicRegistration }) => <Registration tools={tools} open={publicRegistration} />}
+        {({ publicRegistration }) => (
+          <Registration tools={tools} runner={runner} open={publicRegistration} />
+        )}
       </AdminLoaded>
       <AdminLoaded tools={tools} query={ai}>
-        {(loaded) => <AiSettings tools={tools} ai={loaded} />}
+        {(loaded) => <AiSettings tools={tools} runner={runner} ai={loaded} />}
       </AdminLoaded>
       <AdminLoaded tools={tools} query={mail}>
-        {(loaded) => <MailSettings tools={tools} mail={loaded} />}
+        {(loaded) => <MailSettings tools={tools} runner={runner} mail={loaded} />}
       </AdminLoaded>
+      {runner.prompt}
     </>
   );
 }
 
-function Registration({ tools, open }: { tools: YouTools; open: boolean }) {
+function Registration({
+  tools,
+  runner,
+  open,
+}: {
+  tools: YouTools;
+  runner: AdminRunner;
+  open: boolean;
+}) {
   const w = tools.words.admin;
   const api = useAdminApi(tools);
   const queries = useQueryClient();
-  const { busy, run, message, prompt } = useAdminAction(tools);
+  const { busy, run, message } = useAdminAction(tools, runner);
   const change = (next: boolean) =>
     void run(
       async () => {
@@ -112,7 +126,6 @@ function Registration({ tools, open }: { tools: YouTools; open: boolean }) {
         />
       </View>
       {message}
-      {prompt}
     </Card>
   );
 }
@@ -123,11 +136,11 @@ function Registration({ tools, open }: { tools: YouTools; open: boolean }) {
  * URL and key, once it's focused or on Refresh; any name can still be typed.
  * Save and Check connection use what the form holds now.
  */
-function AiSettings({ tools, ai }: { tools: YouTools; ai: Ai }) {
+function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunner; ai: Ai }) {
   const w = tools.words.admin;
   const api = useAdminApi(tools);
   const queries = useQueryClient();
-  const { busy, run, message, prompt } = useAdminAction(tools);
+  const { busy, run, message } = useAdminAction(tools, runner);
   const fixed = (field: Ai['environment'][number]) => ai.environment.includes(field);
   const [style, setStyle] = useState(ai.style);
   const [baseUrl, setBaseUrl] = useState(ai.baseUrl ?? '');
@@ -145,35 +158,48 @@ function AiSettings({ tools, ai }: { tools: YouTools; ai: Ai }) {
   const invalid = badUrl || tokens === undefined || perMinute === undefined;
   const form = () => aiForm({ style, baseUrl, apiKey, model, maxOutputTokens, requestsPerMinute });
 
-  // The list asks the provider, through the server, behind a recent sign-in.
-  const { withReauth, prompt: listPrompt } = useReauth(tools.security);
-  const models = useMutation({
-    mutationFn: (body: { style: Ai['style']; baseUrl: string | null; apiKey?: string | null }) =>
-      withReauth(() => api.call(adminRoutes.listAiModels, { body })),
-  });
-  useSignedOutOn(tools, models.error);
+  // The list asks the provider, through the server, behind a recent sign-in,
+  // in turn with the screen's changes (`runner`).
+  const [listing, setListing] = useState<ModelList | null>(null);
+  const [listingError, setListingError] = useState<string | null>(null);
+  const [listingNow, setListingNow] = useState(false);
   // What the list shown was fetched for, so focusing again doesn't fetch it again.
   const listedFor = useRef<string | null>(null);
+  const online = tools.security.online;
   const canList = (fixed('style') || style !== null) && (fixed('baseUrl') || baseUrl.trim() !== '');
-  const listModels = (again = false) => {
-    if (!canList || badUrl || !tools.security.online) return;
+  const listModels = async (again = false) => {
+    if (!canList || badUrl || !online || runner.busy) return;
     const { style: s, baseUrl: b, apiKey: k } = form();
     const body = { style: s, baseUrl: b, ...(k !== undefined && { apiKey: k }) };
     const key = JSON.stringify(body);
     if (!again && key === listedFor.current) return;
     listedFor.current = key;
-    models.mutate(body);
+    setListingNow(true);
+    const turned = await runner.turn(() => api.call(adminRoutes.listAiModels, { body }));
+    if (!runner.alive()) return;
+    setListingNow(false);
+    if (turned.kind === 'done') {
+      setListing(turned.value);
+      setListingError(null);
+    } else {
+      // Not listed: focusing again asks again.
+      listedFor.current = null;
+      if (turned.kind === 'failed') setListingError(adminMessage(tools.words, turned.error));
+    }
   };
-  const listing = models.data;
-  const modelStatus = models.isPending
+  const modelStatus = listingNow
     ? w.aiGettingModels
     : listing && !listing.ok
       ? `${listing.reason} ${w.aiTypeModel}`
-      : models.error
-        ? adminMessage(tools.words, models.error)
+      : listingError
+        ? listingError
         : !canList
           ? w.aiChooseToList
-          : w.aiToolCalls;
+          : !online
+            ? filled(tools.words.security.needsConnection, {
+                server: tools.security.session.server,
+              })
+            : w.aiToolCalls;
   const matches = modelFocused && listing?.ok ? modelsMatching(listing.models, modelFilter, 8) : [];
 
   const save = () =>
@@ -249,7 +275,7 @@ function AiSettings({ tools, ai }: { tools: YouTools; ai: Ai }) {
             onFocus={() => {
               setModelFilter('');
               setModelFocused(true);
-              listModels();
+              void listModels();
             }}
             onBlur={() => setModelFocused(false)}
           />
@@ -276,8 +302,8 @@ function AiSettings({ tools, ai }: { tools: YouTools; ai: Ai }) {
             testID="ai-models-refresh"
             quiet
             label={w.aiRefresh}
-            disabled={!canList || badUrl || models.isPending}
-            onPress={() => listModels(true)}
+            disabled={!canList || badUrl || !online || busy}
+            onPress={() => void listModels(true)}
           />
         </View>
       )}
@@ -334,8 +360,6 @@ function AiSettings({ tools, ai }: { tools: YouTools; ai: Ai }) {
           onPress={check}
         />
       </View>
-      {prompt}
-      {listPrompt}
     </Card>
   );
 }
@@ -348,11 +372,19 @@ const MAIL_FIELDS = adminRoutes.MailField.options.length;
  * sets are read-only. The password is write-only: a saved one shows as
  * Saved. Save and Send test email both use what the form holds now.
  */
-function MailSettings({ tools, mail }: { tools: YouTools; mail: Mail }) {
+function MailSettings({
+  tools,
+  runner,
+  mail,
+}: {
+  tools: YouTools;
+  runner: AdminRunner;
+  mail: Mail;
+}) {
   const w = tools.words.admin;
   const api = useAdminApi(tools);
   const queries = useQueryClient();
-  const { busy, run, message, prompt } = useAdminAction(tools);
+  const { busy, run, message } = useAdminAction(tools, runner);
   const fixed = (field: Mail['environment'][number]) => mail.environment.includes(field);
   const [host, setHost] = useState(mail.host ?? '');
   const [port, setPort] = useState(String(mail.port ?? 587));
@@ -464,7 +496,6 @@ function MailSettings({ tools, mail }: { tools: YouTools; mail: Mail }) {
           onPress={test}
         />
       </View>
-      {prompt}
     </Card>
   );
 }
