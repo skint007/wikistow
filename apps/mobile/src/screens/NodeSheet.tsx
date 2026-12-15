@@ -1,0 +1,311 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { nameOf, type Action, type Held, type Offered } from '../manage';
+import { isolated, shown } from '../pages';
+import { colors, space } from '../theme';
+import { filled, type Words } from '../words';
+import { failureText, type Acting } from './node-actions';
+import { Button, Problem } from './parts';
+import type { PagesTools } from './PagesTab';
+
+/** What the sheet shows: its actions, the rename form, or the delete question. */
+type Step = 'actions' | 'rename' | 'delete';
+
+const label = (words: Words, action: Action, kind: 'folder' | 'page'): string => {
+  switch (action) {
+    case 'rename':
+      return words.manage.rename;
+    case 'sortByName':
+      return words.manage.sortByName;
+    case 'moveUp':
+      return words.manage.moveUp;
+    case 'moveDown':
+      return words.manage.moveDown;
+    case 'move':
+      return words.manage.move;
+    case 'delete':
+      return kind === 'folder' ? words.manage.deleteFolder : words.manage.deletePage;
+  }
+};
+
+const heldText = (words: Words, held: Held) =>
+  held === 'needsConnection' ? words.manage.needsConnection : words.manage.sendsFirst;
+
+/**
+ * A page or folder's actions, from a long press on its row in the tree
+ * (#1241), as the web's row menus offer them (`offeredFor`). One that
+ * can't run now stays, dimmed, saying why, as the web's do. Rename… asks
+ * for the name in the sheet; Delete asks first, in the web's words; Move
+ * to… opens its own screen. While one runs, the sheet stays, and says what
+ * went wrong if it did.
+ */
+export function NodeSheet({
+  tools,
+  acting,
+  offered,
+  folderName,
+  currentName,
+  offline,
+  deleteKind,
+  run,
+  moveTo,
+  close,
+}: {
+  tools: PagesTools;
+  acting: Acting;
+  offered: readonly Offered[];
+  /** For a folder, its name as written, which Rename… starts from. */
+  folderName: string | null;
+  /** Its name as the tree shows it now, for the sheet's title. */
+  currentName: string;
+  offline: boolean;
+  /**
+   * What deleting it does, read afresh from what waits on this phone when
+   * Delete is chosen: to the trash, or gone for good, made here and never
+   * sent (`deleteKind`).
+   */
+  deleteKind: () => Promise<'trash' | 'made' | 'madeMoved'>;
+  /** Run an action; it throws what went wrong. */
+  run: (action: Exclude<Action, 'move'>, name?: string) => Promise<void>;
+  moveTo: () => void;
+  close: () => void;
+}) {
+  const { words } = tools;
+  const insets = useSafeAreaInsets();
+  const [step, setStep] = useState<Step>('actions');
+  const [name, setName] = useState(folderName ?? '');
+  const [busy, setBusy] = useState(false);
+  // What deleting does, once read; nothing is deleted until it is.
+  const [kind, setKind] = useState<'trash' | 'made' | 'madeMoved' | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const gone = useRef(false);
+  useEffect(
+    () => () => {
+      gone.current = true;
+    },
+    [],
+  );
+  // What it shows is no longer theirs to do, as the owner check came back,
+  // or nothing is: the sheet goes, rather than act on what was allowed before.
+  const allowed = (action: Action) => offered.some((each) => each.action === action && !each.held);
+  const stale = step === 'actions' ? offered.length === 0 : !allowed(step);
+  useEffect(() => {
+    if (stale && !busy) close();
+  }, [stale, busy, close]);
+
+  const go = async (action: Exclude<Action, 'move'>, typed?: string) => {
+    if (busy || !allowed(action)) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await run(action, typed);
+      if (!gone.current) close();
+    } catch (error) {
+      if (gone.current) return;
+      const text = failureText(tools, error);
+      if (text === null) tools.signedOut();
+      else setProblem(text);
+    } finally {
+      if (!gone.current) setBusy(false);
+    }
+  };
+
+  const pick = (action: Action) => {
+    if (action === 'move') return moveTo();
+    if (action === 'rename') {
+      setName(folderName ?? '');
+      return setStep('rename');
+    }
+    if (action === 'delete') {
+      setKind(null);
+      setStep('delete');
+      void deleteKind().then(
+        (found) => !gone.current && setKind(found),
+        // Unread: said as what it would be for the server's, with the trash.
+        () => !gone.current && setKind('trash'),
+      );
+      return;
+    }
+    void go(action);
+  };
+
+  const title = isolated(shown(currentName));
+  return (
+    <Modal
+      visible
+      transparent
+      animationType="slide"
+      onRequestClose={() => {
+        if (!busy) close();
+      }}
+    >
+      <KeyboardAvoidingView
+        style={styles.backdrop}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <Pressable
+          style={styles.grow}
+          accessibilityLabel={words.edit.cancel}
+          onPress={() => !busy && close()}
+        />
+        <View
+          testID="node-sheet"
+          style={[styles.sheet, { paddingBottom: insets.bottom + space.medium }]}
+        >
+          <ScrollView contentContainerStyle={styles.lines} keyboardShouldPersistTaps="handled">
+            {step === 'actions' && (
+              <>
+                <Text style={styles.title} accessibilityRole="header" numberOfLines={2}>
+                  {title}
+                </Text>
+                {offered.map(({ action, held }) => (
+                  <Pressable
+                    key={action}
+                    testID={`node-${action}`}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: held !== null || busy }}
+                    accessibilityHint={held ? heldText(words, held) : undefined}
+                    disabled={held !== null || busy}
+                    onPress={() => pick(action)}
+                    style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+                  >
+                    <Text
+                      style={[
+                        styles.itemText,
+                        action === 'delete' && styles.destructive,
+                        held !== null && styles.off,
+                      ]}
+                    >
+                      {label(words, action, acting.kind)}
+                    </Text>
+                    {held && <Text style={styles.hint}>{heldText(words, held)}</Text>}
+                  </Pressable>
+                ))}
+              </>
+            )}
+            {step === 'rename' && (
+              <>
+                <Text style={styles.title} accessibilityRole="header">
+                  {filled(words.manage.renameTitle, { name: title })}
+                </Text>
+                <Text style={styles.hint}>
+                  {words.manage.renameNote}
+                  {offline ? ` ${words.manage.savedHere}` : ''}
+                </Text>
+                <TextInput
+                  testID="node-rename-name"
+                  style={styles.input}
+                  value={name}
+                  onChangeText={setName}
+                  maxLength={200}
+                  editable={!busy}
+                  autoFocus
+                  selectTextOnFocus
+                  accessibilityLabel={words.manage.name}
+                  returnKeyType="done"
+                  onSubmitEditing={() => {
+                    const typed = nameOf(name);
+                    if (typed !== null) void go('rename', typed);
+                  }}
+                />
+              </>
+            )}
+            {step === 'delete' && (
+              <>
+                <Text style={styles.title} accessibilityRole="header">
+                  {filled(words.manage.deleteTitle, { name: title })}
+                </Text>
+                <Text style={styles.hint}>
+                  {kind === null
+                    ? ''
+                    : kind === 'made'
+                      ? words.manage.deleteMade
+                      : kind === 'madeMoved'
+                        ? words.manage.deleteMadeMoved
+                        : offline
+                          ? words.manage.deleteOffline
+                          : words.manage.deleteNote}
+                </Text>
+              </>
+            )}
+            {problem && <Problem>{problem}</Problem>}
+          </ScrollView>
+          {step !== 'actions' && (
+            <View style={styles.actions}>
+              <Button
+                quiet
+                disabled={busy}
+                label={words.edit.cancel}
+                onPress={() => (problem ? close() : setStep('actions'))}
+              />
+              {step === 'rename' ? (
+                <Button
+                  testID="node-rename-save"
+                  busy={busy}
+                  disabled={nameOf(name) === null}
+                  label={words.manage.save}
+                  onPress={() => {
+                    const typed = nameOf(name);
+                    if (typed !== null) void go('rename', typed);
+                  }}
+                />
+              ) : (
+                <Button
+                  testID="node-delete-confirm"
+                  busy={busy}
+                  disabled={kind === null}
+                  label={words.manage.deleteButton}
+                  onPress={() => void go('delete')}
+                />
+              )}
+            </View>
+          )}
+        </View>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
+  grow: { flex: 1 },
+  sheet: {
+    maxHeight: '80%',
+    backgroundColor: colors.card,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingHorizontal: space.medium,
+    paddingTop: space.medium,
+    gap: space.medium,
+  },
+  lines: { gap: space.small },
+  title: { fontSize: 17, fontWeight: '700', color: colors.foreground, marginBottom: space.small },
+  item: { minHeight: 48, justifyContent: 'center', paddingHorizontal: space.small },
+  itemText: { fontSize: 16, color: colors.foreground },
+  destructive: { color: colors.problem },
+  off: { color: colors.muted },
+  pressed: { backgroundColor: colors.background },
+  hint: { fontSize: 14, lineHeight: 20, color: colors.muted },
+  input: {
+    minHeight: 48,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.background,
+    paddingHorizontal: space.medium,
+    fontSize: 16,
+    color: colors.foreground,
+  },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space.small },
+});

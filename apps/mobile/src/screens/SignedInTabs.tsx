@@ -24,7 +24,14 @@ import { colors, space } from '../theme';
 // Not the client library's root, which loads only once libsodium is ready (`src/sodium.ts`).
 import { sendLaterDeadline } from '@wikistow/client/send-later';
 import type { PageId, SpaceId } from '@wikistow/contracts';
-import { checkOpenPage, PagesTab, type PagesParams, type PagesTools } from './PagesTab';
+import {
+  checkOpenPage,
+  PagesTab,
+  reloaded,
+  treeChanged,
+  type PagesParams,
+  type PagesTools,
+} from './PagesTab';
 import { SearchTab } from './SearchTab';
 import { PhoneIndex } from './page-index';
 import { Diagrams } from '../diagrams';
@@ -190,16 +197,25 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
   useEffect(() => {
     if (!queue) return;
     return queue.subscribe((event) => {
+      // What waits here, as the tree's sheets read it (#1241).
+      void reloaded(queries, ['queue']);
       // Saved into a change waiting: the page, which shows it, loads again.
       if (event.kind === 'saved') {
         void queries.invalidateQueries({ queryKey: ['page', event.entry.spaceId] });
         return;
       }
+      // A delete or rename that landed: the trash has it, and what's kept
+      // follows, as the web's `followQueue` does.
+      if (event.kind === 'sent') {
+        void reloaded(queries, ['trash']);
+        tools.keepSpace(event.spaceId);
+      }
       // Resolved: what was kept for it of a page taken away goes (`changeResolved`).
       if (event.kind === 'discarded') {
         void changeResolved(ctx, event.spaceId, event.pageId).catch(() => {});
       }
-      void queries.invalidateQueries({ queryKey: ['tree', event.spaceId] });
+      // Even during its first load, which read the queue before this (`treeChanged`).
+      void treeChanged(queries, event.spaceId);
       void queries.invalidateQueries({ queryKey: ['page', event.spaceId] });
     });
   }, [ctx, queue, queries]);

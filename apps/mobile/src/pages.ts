@@ -4,7 +4,9 @@
 import type {
   ClientContext,
   keptOperations,
+  moveOperations,
   movedOperations,
+  orderOperations,
   pageOperations,
   PageWriter,
   queueOperations,
@@ -113,6 +115,34 @@ export interface PagesLibrary {
     empty: typeof trashOperations.emptyTrash;
     /** How long something stays in the trash (`TRASH_DAYS`). */
     days: number;
+  };
+  /**
+   * A space's tree with the changes waiting on this phone (ADR 0009,
+   * decision 7), as the web's tree shows them: folders and pages made
+   * offline, renamed, moved or deleted (`withQueued`).
+   */
+  withQueued: typeof queueOperations.withQueued;
+  /** What a page or folder's sheet in the tree does (#1241), as the web's menus do it. */
+  manage: {
+    /** A move within one space, worked out: whether it crosses a share's edge, and what it changes. */
+    previewMove: typeof moveOperations.previewMove;
+    /** Make a move worked out by `previewMove`. */
+    moveNode: typeof moveOperations.moveNode;
+    /** Write positions in a folder, or at the top (`orderOperations.arrange`). */
+    arrange: typeof orderOperations.arrange;
+    sortByName: typeof orderOperations.sortByName;
+    stepping: typeof orderOperations.stepping;
+    undoing: typeof orderOperations.undoing;
+    /** Whether deleting a change waiting here drops it for good, made here and never sent. */
+    droppedOnDelete: typeof queueOperations.droppedOnDelete;
+    /** Undo a delete: restore the trash item it is (`restoreDeleted`). */
+    restoreDeleted: typeof trashOperations.restoreDeleted;
+    /**
+     * Whether this owner still has to confirm who added them to the space
+     * (protocol section 6.5), as the web's owner check asks: they take no
+     * owner action, as deleting, until they do, in the browser.
+     */
+    adderToConfirm(ctx: ClientContext, spaceId: SpaceId): Promise<boolean>;
   };
 }
 
@@ -334,6 +364,26 @@ export function nodeRows(
         emoji: child.node.emoji ? shown(child.node.emoji) : null,
       };
     });
+}
+
+/**
+ * The ids and positions of what is directly in `folderId`, or at the top,
+ * in the order `nodeRows` lists them: what Move up, Move down and Sort by
+ * name write from (#1241).
+ */
+export function shownChildren(
+  tree: Tree,
+  folderId: FolderId | null,
+  library: Pick<PagesLibrary, 'childrenInOrder'>,
+  unnamed: Unnamed,
+): { id: string; position: string | null }[] {
+  const folderName = (folder: Tree['folders'][number]) =>
+    opened(folder.metadata)?.name ?? unnamed.folder;
+  const pageName = (page: Tree['pages'][number]) =>
+    page.title?.trim() ? page.title : unnamed.page;
+  return library
+    .childrenInOrder(tree, folderId, { folder: folderName, page: pageName })
+    .map((child) => ({ id: child.node.id, position: child.node.position }));
 }
 
 /**
