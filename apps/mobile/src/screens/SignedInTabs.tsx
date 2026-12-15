@@ -29,7 +29,6 @@ import { SearchTab } from './SearchTab';
 import { PhoneIndex } from './page-index';
 import { Diagrams } from '../diagrams';
 import { DiagramFrameView } from './DiagramFrameView';
-import { forgetOpenedFiles } from './reader-links';
 import { WaitingChanges } from './WaitingChanges';
 import { KeepForOffline } from './KeepForOffline';
 import { ShowPropertiesCard } from './ShowPropertiesCard';
@@ -377,12 +376,6 @@ export function SignedInTabs({
   // The session's diagram frame, which goes with the tabs, and what it drew.
   const diagrams = useMemo(() => new Diagrams(), []);
   useEffect(() => () => diagrams.end(), [diagrams]);
-  // Files decrypted for other apps (`reader-links.ts`) go with the session,
-  // and any left from one the app was closed in.
-  useEffect(() => {
-    forgetOpenedFiles();
-    return forgetOpenedFiles;
-  }, []);
   const pages = useMemo<PagesTools>(
     () => ({
       ...given,

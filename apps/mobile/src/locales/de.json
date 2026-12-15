@@ -256,8 +256,6 @@
     "showMore": "{{count}} weitere anzeigen",
     "copyCode": "Code kopieren",
     "copied": "Kopiert",
-    "fileFailed": "„{{name}}“ konnte nicht geöffnet werden.",
-    "fileNotKept": "„{{name}}“ ist nicht auf diesem Telefon gespeichert. Öffne die Datei, sobald du online bist.",
     "showProperties": "Eigenschaften anzeigen",
     "showPropertiesState": "Zeigt die Eigenschaften einer Seite geöffnet, nicht auf eine Zeile eingeklappt"
   }

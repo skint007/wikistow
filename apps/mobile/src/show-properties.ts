@@ -46,18 +46,28 @@ export class ShowProperties {
     for (const listener of this.#listeners) listener();
   }
 
+  /** Writes in the order chosen, one at a time. */
+  #writes: Promise<unknown> = Promise.resolve();
+  #latest = 0;
+
   /**
-   * Chosen on this phone: shown at once, then kept; a write that fails puts
-   * it back to what the phone last kept, whatever was chosen meanwhile.
+   * Chosen on this phone: shown at once, then kept, each write after the
+   * last. Only the latest choice's failure puts the switch back, to what
+   * the phone last kept; an older one's leaves the newer choice shown.
    */
   async choose(on: boolean): Promise<void> {
     this.#chosen = true;
+    const choice = (this.#latest += 1);
     this.#set(on);
-    try {
+    const write = this.#writes.then(async () => {
       await this.#store.write(on ? '1' : '0');
       this.#stored = on;
+    });
+    this.#writes = write.catch(() => {});
+    try {
+      await write;
     } catch (error) {
-      this.#set(this.#stored);
+      if (choice === this.#latest) this.#set(this.#stored);
       throw error;
     }
   }

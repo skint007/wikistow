@@ -43,7 +43,6 @@ import {
   ownLink,
   pageHref,
   copyLink,
-  fileLink,
   searchLink,
   outsideLink,
   pageDocument,
@@ -229,9 +228,7 @@ describe('the reader', () => {
     const { html } = pageDocument(page, input(page), lib);
     expect(html).toContain('src="data:image/png;base64,AAAA"');
     expect(html).not.toContain('https://example.com/x.png');
-    expect(html).toContain(
-      `<a href="wikistow-file:${NOTES.id}" class="file">the notes (notes.pdf)</a>`,
-    );
+    expect(html).toContain('<span class="file">the notes (notes.pdf)</span>');
     const unfetched = pageDocument(page, input(page, { images: new Map() }), lib);
     expect(unfetched.html).toContain('Image not loaded: bed');
   });
@@ -241,11 +238,9 @@ describe('the reader', () => {
       attachments: [PHOTO, NOTES, MAP],
     });
     expect(html).toContain('<h2>Attachments</h2>');
-    expect(html).toContain(
-      `<li><a class="file" href="wikistow-file:${NOTES.id}">notes.pdf</a></li>`,
-    );
-    expect(html).toContain(`<li><a class="file" href="wikistow-file:${MAP.id}">map.pdf</a></li>`);
-    expect(html).not.toContain('bed.png</a></li>');
+    expect(html).toContain('<li class="file">notes.pdf</li>');
+    expect(html).toContain('<li class="file">map.pdf</li>');
+    expect(html).not.toContain('<li class="file">bed.png</li>');
   });
 
   it('shows the properties its frontmatter holds above the body, and not as text in it', () => {
@@ -629,15 +624,6 @@ describe('the reader’s details', () => {
     expect(copyLink('wikistow-copy:1', doc.codes)).toEqual({ at: 1, code: 'plain' });
     expect(copyLink('wikistow-copy:9', doc.codes)).toBeNull();
     expect(copyLink('wikistow-copy:x', doc.codes)).toBeNull();
-  });
-
-  it('opens a file’s link in the app, and only a file the page lists', () => {
-    expect(fileLink(`wikistow-file:${NOTES.id}`)).toBe(NOTES.id);
-    expect(fileLink('wikistow-file:../x')).toBeNull();
-    const { html } = render('[gone](attachment:att-none)');
-    expect(html).toContain('<span class="file">gone</span>');
-    for (const own of ['wikistow-search:a', 'wikistow-file:a', 'wikistow-copy:0']) {
-      expect(ownLink(own)).toBe(true);
-    }
+    for (const own of ['wikistow-search:a', 'wikistow-copy:0']) expect(ownLink(own)).toBe(true);
   });
 });

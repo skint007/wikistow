@@ -256,8 +256,6 @@
     "showMore": "Mostrar mais {{count}}",
     "copyCode": "Copiar código",
     "copied": "Copiado",
-    "fileFailed": "Não foi possível abrir “{{name}}”.",
-    "fileNotKept": "“{{name}}” não está guardado neste celular. Abra quando estiver online.",
     "showProperties": "Mostrar propriedades",
     "showPropertiesState": "Mostra as propriedades de uma página abertas, não recolhidas em uma linha"
   }

@@ -256,8 +256,6 @@
     "showMore": "さらに {{count}} 件表示",
     "copyCode": "コードをコピー",
     "copied": "コピーしました",
-    "fileFailed": "「{{name}}」を開けませんでした。",
-    "fileNotKept": "「{{name}}」はこのスマートフォンに保存されていません。オンラインのときに開いてください。",
     "showProperties": "プロパティを表示",
     "showPropertiesState": "ページのプロパティを 1 行にたたまず開いて表示します"
   }

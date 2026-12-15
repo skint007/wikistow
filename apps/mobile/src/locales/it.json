@@ -256,8 +256,6 @@
     "showMore": "Mostra altre {{count}}",
     "copyCode": "Copia codice",
     "copied": "Copiato",
-    "fileFailed": "Impossibile aprire «{{name}}».",
-    "fileNotKept": "«{{name}}» non è salvato su questo telefono. Aprilo quando sei online.",
     "showProperties": "Mostra proprietà",
     "showPropertiesState": "Mostra le proprietà di una pagina aperte, non ridotte a una riga"
   }

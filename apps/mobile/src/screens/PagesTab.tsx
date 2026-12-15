@@ -1,9 +1,8 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import type { AttachmentRef, ClientContext } from '@wikistow/client';
+import type { ClientContext } from '@wikistow/client';
 import {
   isUnpublishedCopy,
   pageView,
@@ -66,7 +65,6 @@ import { pageNotes } from '../page-notes';
 import { usePageActions } from './PageActions';
 import { TrashScreen } from './TrashScreen';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
-import { sessionLocked } from '../unlock';
 import { onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
   linkedPages,
@@ -620,8 +618,6 @@ type Opened =
       source: { markdown: string; files: string };
       images: Map<string, string>;
       attachments: Listed[];
-      /** Its files as the version lists them, which a file's link decrypts (`reader-links.ts`). */
-      files: AttachmentRef[];
       /** The version's extensions, whose link table resolves its wikilinks. */
       extensions: Record<string, unknown>;
       /** Shown from this person's change waiting on this phone, not yet sent. */
@@ -1020,7 +1016,6 @@ async function openPage(
     source,
     images,
     attachments,
-    files: payload.attachments,
     // A waiting change's links mean the pages picked for them, as its editor shows them.
     extensions: onDevice
       ? withPicks(
@@ -1264,28 +1259,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [notesOf, tools.ctx, library, words, moved, tree.data],
   );
 
-  // The page view on screen now: what a file asked for goes out to, only
-  // while it is still that very view (`stillShown`). Another view, version
-  // or page shown since, the screen covered, or what the server took away
-  // (`gone`, which shows nothing), and the file is let go.
-  const shownNow = useRef<{ view: Opened | undefined; focused: boolean }>({
-    view: undefined,
-    focused: false,
-  });
-  shownNow.current.view = opened;
-  useFocusEffect(
-    useCallback(() => {
-      const now = shownNow.current;
-      now.focused = true;
-      return () => {
-        now.focused = false;
-      };
-    }, []),
-  );
-  // And the session not locked, which is told at once (`sessionLocked`).
-  const stillShown = (shownThen: Opened) => () =>
-    shownNow.current.focused && shownNow.current.view === shownThen && !sessionLocked(tools.ctx);
-
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
   const body = useRef<ComponentRef<typeof WebView>>(null);
@@ -1298,19 +1271,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     if (url === 'about:blank' || url.startsWith('about:blank#') || url.startsWith('data:')) {
       return true;
     }
-    // A tag's search, a file, a code block's Copy (`reader-links.ts`).
-    const page = opened?.kind === 'page' ? opened : null;
+    // A tag's search, a code block's Copy (`reader-links.ts`).
     if (
       followReaderLink(url, {
         tools,
         view: body,
-        page: page && {
-          spaceId: page.spaceId,
-          pageId,
-          audience: page.audience,
-          files: page.files,
-          still: stillShown(page),
-        },
         codes: document?.codes ?? [],
         search: (query) =>
           navigation.getParent()?.navigate('Search', { query, asked: Date.now() } as never),

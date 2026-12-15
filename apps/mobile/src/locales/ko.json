@@ -256,8 +256,6 @@
     "showMore": "{{count}}개 더 보기",
     "copyCode": "코드 복사",
     "copied": "복사됨",
-    "fileFailed": "“{{name}}”을(를) 열 수 없습니다.",
-    "fileNotKept": "“{{name}}”은(는) 이 휴대폰에 보관되어 있지 않습니다. 온라인일 때 여세요.",
     "showProperties": "속성 표시",
     "showPropertiesState": "페이지 속성을 한 줄로 접지 않고 펼쳐서 표시합니다"
   }

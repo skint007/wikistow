@@ -86,17 +86,12 @@ export const OUT_SCHEME = 'wikistow-out:';
 /** The scheme a tag's search goes out as: `wikistow-search:<query>`, the query URI-encoded. */
 export const SEARCH_SCHEME = 'wikistow-search:';
 
-/** The scheme a link to one of the page's files goes out as: `wikistow-file:<attachment ID>`. */
-export const FILE_SCHEME = 'wikistow-file:';
-
 /** The scheme a code block's Copy goes out as: `wikistow-copy:<n>`, the n-th of the document's `codes`. */
 export const COPY_SCHEME = 'wikistow-copy:';
 
 /** Whether `url` is one of the reader's own links, which only the app opens. */
 export const ownLink = (url: string): boolean =>
-  [PAGE_SCHEME, OUT_SCHEME, SEARCH_SCHEME, FILE_SCHEME, COPY_SCHEME].some((scheme) =>
-    url.startsWith(scheme),
-  );
+  [PAGE_SCHEME, OUT_SCHEME, SEARCH_SCHEME, COPY_SCHEME].some((scheme) => url.startsWith(scheme));
 
 /** The search a tag's link in the document opens, if it is one. */
 export function searchLink(url: string): string | null {
@@ -107,33 +102,6 @@ export function searchLink(url: string): string | null {
   } catch {
     return null;
   }
-}
-
-/** The attachment a file's link in the document names, if it names one. */
-export function fileLink(url: string): string | null {
-  if (!url.startsWith(FILE_SCHEME)) return null;
-  const id = url.slice(FILE_SCHEME.length);
-  return /^[A-Za-z0-9_-]{1,64}$/.test(id) ? id : null;
-}
-
-/** A file's name as the phone can write it: no folders, nothing hidden, not too long. */
-export function fileName(name: string): string {
-  const chars = Array.from(whole(name), (char) =>
-    char.charCodeAt(0) < 0x20 || '/\\:*?"<>|'.includes(char) ? '_' : char,
-  );
-  // At most 120 bytes as UTF-8, under every system's 255, its end (the
-  // extension) kept; then trimmed, with no dot to start it.
-  const encoder = new TextEncoder();
-  let bytes = 0;
-  let from = chars.length;
-  while (from > 0) {
-    const size = encoder.encode(chars[from - 1]).length;
-    if (bytes + size > 120) break;
-    bytes += size;
-    from -= 1;
-  }
-  const kept = chars.slice(from).join('').trim().replace(/^\.+/, '_');
-  return kept === '' || kept === '_' ? 'file' : kept;
 }
 
 /** Whether `text` is whole text: no lone surrogate, which `encodeURIComponent` refuses. */
@@ -705,11 +673,9 @@ export function pageDocument(
       // The file's own name too, where the link says something else.
       const file = listed.get(attachment);
       const said = children.map((child) => (child.type === 'text' ? child.value : '')).join('');
-      // Opened by the app, which decrypts it (`fileLink`); one the page doesn't list, its text.
-      if (!file) return element('span', { className: ['file'] }, children);
-      return element('a', { href: `${FILE_SCHEME}${file.id}`, className: ['file'] }, [
+      return element('span', { className: ['file'] }, [
         ...children,
-        ...(said !== file.name ? [text(` (${file.name})`)] : []),
+        ...(file && said !== file.name ? [text(` (${file.name})`)] : []),
       ]);
     }
     if (href.startsWith('#')) return { ...node, children };
@@ -806,10 +772,7 @@ export function pageDocument(
     others.length === 0
       ? ''
       : `<section class="attachments"><h2>${escape(input.words.attachments)}</h2><ul>${others
-          .map(
-            (a) =>
-              `<li><a class="file" href="${FILE_SCHEME}${escape(a.id)}">${escape(a.name)}</a></li>`,
-          )
+          .map((a) => `<li class="file">${escape(a.name)}</li>`)
           .join('')}</ul></section>`;
   const heading = `<h1 class="title">${input.emoji ? `<span class="emoji">${escape(input.emoji)}</span> ` : ''}${escape(input.title)}</h1>`;
   /**
@@ -1097,7 +1060,6 @@ a.pill.tag { text-decoration: underline; text-underline-offset: 2px; }
 .code-language { display: flex; align-items: center; gap: 8px; }
 .code-language span { flex: 1; min-width: 0; }
 a.copy { font: 13px -apple-system, system-ui, sans-serif; color: #c8461a; text-decoration: none; padding: 2px 4px; }
-a.file { color: #c8461a; font-style: normal; font-weight: 700; }
 section.attachments { border-top: 1px solid #d9d1c4; margin-top: 2em; }
 math { font-size: 1.05em; }
 .text { white-space: pre-wrap; }

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { fileName } from '../src/reader.ts';
 import { ShowProperties } from '../src/show-properties.ts';
 
 describe('Show properties', () => {
@@ -42,24 +41,31 @@ describe('Show properties', () => {
     await shown.read;
     const on = shown.choose(true).catch(() => {});
     const off = shown.choose(false).catch(() => {});
-    for (const fail of writes) fail();
+    // One at a time: each fails as it comes.
+    for (let at = 0; at < 2; at += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      writes.shift()?.();
+    }
     await Promise.all([on, off]);
     expect(shown.get()).toBe(false);
   });
-});
 
-describe('a file’s name on the phone', () => {
-  it('holds no folder, starts with no dot, and keeps its end', () => {
-    expect(fileName('../notes/plan.pdf')).toBe('__notes_plan.pdf');
-    expect(fileName('a\u0000b:c.txt')).toBe('a_b_c.txt');
-    expect(fileName('   ')).toBe('file');
-    expect(fileName('  .. ')).toBe('file');
-    expect(fileName('\uD800.pdf')).toBe('\uFFFD.pdf');
-    expect(fileName(`${'x'.repeat(200)}.pdf`)).toHaveLength(120);
-    expect(fileName(`${'x'.repeat(200)}.pdf`).endsWith('.pdf')).toBe(true);
-    // Counted in bytes, as the phone's files are named.
-    const wide = fileName(`${'計'.repeat(100)}.pdf`);
-    expect(new TextEncoder().encode(wide).length).toBeLessThanOrEqual(120);
-    expect(wide.endsWith('計.pdf')).toBe(true);
+  it('keeps the newest choice shown when an older one alone can’t be kept', async () => {
+    let kept: string | null = null;
+    let first = true;
+    const store = {
+      read: async () => null,
+      write: async (text: string) => {
+        if (first) {
+          first = false;
+          throw new Error('full');
+        }
+        kept = text;
+      },
+    };
+    const shown = new ShowProperties(store);
+    await shown.read;
+    await Promise.all([true, false, true].map((on) => shown.choose(on).catch(() => {})));
+    expect([shown.get(), kept]).toEqual([true, '1']);
   });
 });

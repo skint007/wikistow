@@ -256,8 +256,6 @@
     "showMore": "Show {{count}} more",
     "copyCode": "Copy code",
     "copied": "Copied",
-    "fileFailed": "“{{name}}” couldn’t be opened.",
-    "fileNotKept": "“{{name}}” isn’t kept on this phone. Open it once you’re online.",
     "showProperties": "Show properties",
     "showPropertiesState": "Starts a page’s properties open, not collapsed to one line"
   }

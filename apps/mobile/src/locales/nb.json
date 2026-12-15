@@ -256,8 +256,6 @@
     "showMore": "Vis {{count}} til",
     "copyCode": "Kopier kode",
     "copied": "Kopiert",
-    "fileFailed": "Kunne ikke åpne «{{name}}».",
-    "fileNotKept": "«{{name}}» er ikke lagret på denne telefonen. Åpne den når du er på nett.",
     "showProperties": "Vis egenskaper",
     "showPropertiesState": "Viser egenskapene til en side åpne, ikke slått sammen til én linje"
   }
