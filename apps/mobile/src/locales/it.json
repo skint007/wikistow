@@ -827,5 +827,17 @@
     "close": "Chiudi",
     "notKept": "«{{name}}» non è salvato su questo telefono. Aprilo quando sei online.",
     "failed": "Impossibile aprire «{{name}}»."
+  },
+  "pageDetach": {
+    "detach": "Scollega per modificare…",
+    "title": "Scollegare “{{name}}” dalla sua origine?",
+    "description": "Qui diventa una pagina a sé, che tu e gli altri editor potete modificare.",
+    "note": "La sua bozza parte dalla sua ultima versione pubblicata. Nessuno può più pubblicarci dalla pagina da cui proviene; ripubblicare quella pagina qui crea una nuova pagina. I lettori continuano a vedere ciò che è pubblicato ora, ancora con l’indicazione della provenienza, finché qualcuno non pubblica la bozza.",
+    "cancel": "Annulla",
+    "button": "Scollega",
+    "stale": "Questa pagina è stata scollegata o modificata nel frattempo, quindi non è cambiato nulla. Ricontrolla.",
+    "permission": "Chi ha accesso a questa pagina è cambiato da quando l’hai aperta, quindi non è cambiato nulla. Ricontrolla.",
+    "forbidden": "Solo chi può pubblicare qui può scollegare questa pagina.",
+    "gone": "Questa pagina non è più pubblicata da un’altra pagina."
   }
 }

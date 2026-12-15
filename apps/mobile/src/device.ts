@@ -237,6 +237,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     agentLabelName: client.agentLabelName,
     publishPage: client.pageOperations.publishPage,
     unpublishPage: client.pageOperations.unpublishPage,
+    detachPublication: client.publicationOperations.detachPublication,
     publicLinks: client.publicLinkOperations.list,
     keptPageInfo: keptOperations.keptPageInfo,
     openRevisionOf: client.pageOperations.openRevisionOf,

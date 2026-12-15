@@ -424,6 +424,103 @@ describe('editing a page on the phone', () => {
     expect(statuses).toContain('error');
   });
 
+  describe('the title and the files listed (#1252)', () => {
+    const dot = { id: 'file-1', name: 'dot.png', mediaType: 'image/png', size: 3 } as never;
+
+    it('saves a title typed with the text as it is, and nothing once it is saved', async () => {
+      const { sent, save } = server();
+      const { editing } = session(save);
+      editing.setTitle('Raised beds');
+      expect(editing.title).toBe('Raised beds');
+      await editing.flush();
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.payload).toMatchObject({ title: 'Raised beds', markdown: '# Beds' });
+      // Typed back to what is saved: nothing more goes.
+      editing.setTitle('Raised beds');
+      await editing.flush();
+      expect(sent).toHaveLength(1);
+      expect(editing.done).toBe(true);
+      // The next edit keeps it.
+      editing.edit('# Beds\n\nPeas');
+      await editing.flush();
+      expect(sent[1]!.payload.title).toBe('Raised beds');
+    });
+
+    it('saves nothing for a title typed back to the draft’s before it went', async () => {
+      const { sent, save } = server();
+      const { editing } = session(save);
+      editing.setTitle('Bed');
+      editing.setTitle('Beds');
+      await editing.flush();
+      expect(sent).toHaveLength(0);
+      expect(editing.done).toBe(true);
+    });
+
+    it('takes a removed file out of the next save, its link left in the text', async () => {
+      const { sent, save } = server();
+      const { editing } = session(save);
+      editing.attach(dot);
+      editing.edit('# Beds\n\n![dot](attachment:file-1)');
+      await editing.flush();
+      expect(sent[0]!.payload.attachments.map((ref) => ref.id)).toEqual(['file-1']);
+      editing.removeAttachment('file-1');
+      expect(editing.files).toEqual([]);
+      await editing.flush();
+      expect(sent[1]!.payload.attachments).toEqual([]);
+      expect(sent[1]!.payload.markdown).toBe('# Beds\n\n![dot](attachment:file-1)');
+      // Not listed again by a later save.
+      editing.edit('# Beds\n\n![dot](attachment:file-1)\n\nPeas');
+      await editing.flush();
+      expect(sent[2]!.payload.attachments).toEqual([]);
+    });
+
+    it('removes a file added and not yet saved, saving nothing for it', async () => {
+      const { sent, save } = server();
+      const { editing } = session(save);
+      editing.attach(dot);
+      editing.removeAttachment('file-1');
+      await editing.flush();
+      expect(sent).toHaveLength(0);
+      // Its place counts again for another.
+      expect(editing.canAttach()).toBe(true);
+    });
+
+    it('ignores a file the draft doesn’t list', async () => {
+      const { sent, save } = server();
+      const { editing } = session(save);
+      editing.removeAttachment('file-9');
+      await editing.flush();
+      expect(sent).toHaveLength(0);
+      expect(editing.status).toBe('saved');
+    });
+
+    it('gives a merge the title typed and the files as listed', async () => {
+      const { save } = server(() => new ApiError(409, 'stale-head', 'Saved elsewhere'));
+      const { editing } = session(save);
+      editing.attach(dot);
+      editing.setTitle('Mine');
+      await editing.flush();
+      expect(editing.status).toBe('conflict');
+      expect(editing.mergeVersions().yours).toMatchObject({ title: 'Mine' });
+      editing.removeAttachment('file-1');
+      expect(editing.mergeVersions().yours.attachments).toEqual([]);
+    });
+
+    it('takes the merge’s title and files once a merge is saved', async () => {
+      const { sent, save } = server((call) =>
+        call === 1 ? new ApiError(409, 'stale-head', 'Saved elsewhere') : null,
+      );
+      const { editing } = session(save);
+      editing.setTitle('Mine');
+      await editing.flush();
+      const over = base('draft-t', '# Theirs');
+      await editing.saveMerged(over, { ...over.payload, title: 'Both', attachments: [dot] });
+      expect(editing.title).toBe('Both');
+      expect(sent[1]!.payload).toMatchObject({ title: 'Both' });
+      expect(sent[1]!.payload.attachments.map((ref) => ref.id)).toEqual(['file-1']);
+    });
+  });
+
   describe('Merge… after a conflict', () => {
     // Someone else's draft, with a banner the base didn't have.
     const theirs = (): EditBase => {

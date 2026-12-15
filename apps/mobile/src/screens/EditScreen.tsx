@@ -238,6 +238,10 @@ const base64 = (bytes: Uint8Array): string => {
 type Message =
   | { type: 'ready' }
   | { type: 'changed'; markdown: string }
+  | { type: 'title'; title: string }
+  | { type: 'remove'; id: string }
+  | { type: 'headings'; id: number; pageId: string }
+  | { type: 'wantIndex' }
   | { type: 'attachment'; id: string }
   | { type: 'text'; id: number; markdown: string }
   | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
@@ -267,6 +271,18 @@ function messageOf(data: string): Message | null {
       return typeof message['markdown'] === 'string'
         ? { type: 'changed', markdown: message['markdown'] }
         : null;
+    case 'title':
+      return typeof message['title'] === 'string'
+        ? { type: 'title', title: message['title'] }
+        : null;
+    case 'remove':
+      return typeof message['id'] === 'string' ? { type: 'remove', id: message['id'] } : null;
+    case 'headings':
+      return typeof message['id'] === 'number' && typeof message['pageId'] === 'string'
+        ? { type: 'headings', id: message['id'], pageId: message['pageId'] }
+        : null;
+    case 'wantIndex':
+      return { type: 'wantIndex' };
     case 'attachment':
       return typeof message['id'] === 'string' ? { type: 'attachment', id: message['id'] } : null;
     case 'text':
@@ -367,6 +383,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const stoppedByRefusal = useRef(false);
   stoppedByRefusal.current = refusal;
   const session = useRef<EditSession | null>(null);
+  // The draft's title as the editor opened on it, against which a typed one shows in the tree.
+  const titleAtOpen = useRef('');
   // The draft's files, with those added here since it opened.
   const files = useRef<AttachmentRef[]>([]);
   // What a link in the draft may name, and the tree a page made for one
@@ -440,6 +458,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         }
         if (draft.kind === 'draft') {
           files.current = draft.attachments;
+          titleAtOpen.current = draft.title;
           linking.current = {
             tree: draft.tree,
             pages: draft.pages,
@@ -802,8 +821,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       void queries
         .cancelQueries({ queryKey: ['page'] })
         .then(() => queries.invalidateQueries({ queryKey: ['page'] }));
+      // A title typed shows in the space's tree, which lists the draft's.
+      const editing = session.current;
+      if (editing && editing.title !== titleAtOpen.current) {
+        void queries.invalidateQueries({ queryKey: ['tree', spaceId] });
+      }
     },
-    [queries],
+    [queries, spaceId],
   );
 
   useEffect(() => {
@@ -881,7 +905,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       prepared?.kind === 'draft' &&
       live(current.current) &&
       madeIn(linking.current.tree, prepared.ref.pageId) !== null;
-    return { pages, targets: targets ? [...targets] : null, table: [...table], canCreate };
+    // The page's folder as the tree has it, whose pages' keys Add property suggests.
+    const entry = linking.current.tree?.pages.find((page) => page.id === pageId);
+    return {
+      pages,
+      targets: targets ? [...targets] : null,
+      table: [...table],
+      canCreate,
+      ...(entry && { parentId: entry.parentId }),
+    };
   };
   // Given to the editor when it changed: a page made, a pick, or a save whose
   // table dropped a link's entry, its link gone from the text.
@@ -1093,6 +1125,36 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     await reloadLinks();
   };
 
+  // Another page's text, for its headings in a link (`[[Page#`), as the
+  // web's link help opens it: its draft where this person sees drafts, else
+  // its publication, from the tree links are worked out from. None for a
+  // page the server refused since, and only the publication of one whose
+  // draft it took away (`takenAway`).
+  const pageText = async (target: string): Promise<string | null> => {
+    if (prepared?.kind !== 'draft') return null;
+    const { library, ctx } = current.current;
+    const entry = linking.current.tree?.pages.find((page) => page.id === target);
+    const taken = takenAway(ctx, target);
+    if (!entry || taken?.refused) return null;
+    const draftHead = taken ? null : entry.draftHead;
+    const head = draftHead ?? entry.publishedHead;
+    if (!head) return null;
+    try {
+      const { opened } = await library.openRevisionOf(
+        ctx,
+        { spaceId: prepared.ref.spaceId, pageId: entry.id },
+        draftHead ? 'draft' : 'published',
+        head,
+      );
+      return opened.kind === 'current' ? opened.payload.markdown : null;
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'unauthenticated') {
+        current.current.signedOut();
+      }
+      return null;
+    }
+  };
+
   const image = async (id: string): Promise<string | null> => {
     if (prepared?.kind !== 'draft') return null;
     const attachment = [...files.current, ...mergeFiles.current].find((each) => each.id === id);
@@ -1154,10 +1216,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         type: 'open',
         opening: {
           page: prepared.ref,
+          // As typed, saved or not, as the text is.
+          title: session.current?.title ?? prepared.title,
           // As last said, saved or not: drawn afresh, it carries on.
           markdown:
             session.current?.unsaved() ?? session.current?.saved ?? prepared.base.payload.markdown,
           attachments: files.current,
+          cover:
+            (session.current?.extensions ?? prepared.base.payload.extensions)['wikistow.cover'] ??
+            null,
           ...links,
           language: catalogFor(phoneLanguage()),
         },
@@ -1171,6 +1238,21 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       noteActivity();
       session.current?.edit(message.markdown);
       parts.text(message.markdown);
+    } else if (message.type === 'title') {
+      noteActivity();
+      session.current?.setTitle(message.title);
+    } else if (message.type === 'remove') {
+      // Out of the list the next save sends, and no longer shown in the editor.
+      session.current?.removeAttachment(message.id);
+      files.current = files.current.filter((ref) => ref.id !== message.id);
+    } else if (message.type === 'headings') {
+      // To the renderer that asked: one drawn afresh since asks again.
+      const asking = renderer.current;
+      void pageText(message.pageId).then((markdown) => {
+        if (asking === renderer.current) post({ type: 'headings', id: message.id, markdown });
+      });
+    } else if (message.type === 'wantIndex') {
+      parts.want();
     } else if (message.type === 'diagram') {
       parts.draw(message);
     } else if (message.type === 'attachment') {

@@ -35,8 +35,16 @@ export type IndexOpening = {
 /** What the app opens the editor on. */
 export type Opening = {
   page: { spaceId: string; pageId: string };
+  /** The draft's title, as typed if it was. */
+  title: string;
   markdown: string;
   attachments: AttachmentRef[];
+  /**
+   * The draft's cover as saved (its `wikistow.cover` extension), whose
+   * files (its banner, its icon) the Attachments panel leaves out, as the
+   * web's draft view does (`coverOf`).
+   */
+  cover: unknown;
   /** The pages a wikilink may name, or null until the app has them. */
   pages: LinkablePage[] | null;
   /** The page's link table, key → page. */
@@ -45,6 +53,11 @@ export type Opening = {
   targets: string[] | null;
   /** Whether a page can be made here for a link to one that doesn't exist. */
   canCreate: boolean;
+  /**
+   * The folder the page is in as the space's tree has it (null at the top),
+   * whose pages' keys Add property suggests; absent while the tree doesn't list it.
+   */
+  parentId?: string | null | undefined;
   /** The language the app shows, as the web names it. */
   language: string;
 };
@@ -67,6 +80,7 @@ export type ToEditor =
       targets: string[] | null;
       table: [string, string][];
       canCreate: boolean;
+      parentId?: string | null | undefined;
     }
   /** A diagram the editor asked for (`drawInApp`): its SVG, or why it didn't draw. */
   | { type: 'diagram'; id: number; svg: string }
@@ -90,12 +104,25 @@ export type ToEditor =
       maxFiles: number;
     }
   /** Open Find on page over the editor, as the web's page menu does. */
-  | { type: 'find' };
+  | { type: 'find' }
+  /**
+   * The text of the page `headings` asked about, in its current version, as
+   * the web's link help opens it, or null where it can't be opened.
+   */
+  | { type: 'headings'; id: number; markdown: string | null };
 
 /** To the app. */
 export type FromEditor =
   | { type: 'ready' }
   | { type: 'changed'; markdown: string }
+  /** The title as typed, said with each change, as the web's title field saves it. */
+  | { type: 'title'; title: string }
+  /** Take this file out of the page's list (the Attachments panel's Remove). */
+  | { type: 'remove'; id: string }
+  /** The text of another page in the space, for its headings (`LinkAssist.headings`). */
+  | { type: 'headings'; id: number; pageId: string }
+  /** The space's pages are wanted, as for Add property's key suggestions (`PropertyKeys.load`). */
+  | { type: 'wantIndex' }
   | { type: 'attachment'; id: string }
   /** The text as it is now, for the app's `read`. */
   | { type: 'text'; id: number; markdown: string }
@@ -244,4 +271,24 @@ export function drawInApp(source: string, look: unknown): Promise<string> {
   const drawn = new Promise<string>((resolve, reject) => drawings.set(id, { resolve, reject }));
   send({ type: 'diagram', id, source, look });
   return drawn;
+}
+
+const headingReads = new Map<number, (markdown: string | null) => void>();
+let headingsAsked = 0;
+listen((message) => {
+  if (message.type !== 'headings') return;
+  headingReads.get(message.id)?.(message.markdown);
+  headingReads.delete(message.id);
+});
+
+/**
+ * The text of another page of the space, in its current version, read by
+ * the app, as the web's link help opens it for its headings; null where it
+ * can't be.
+ */
+export function pageText(pageId: string): Promise<string | null> {
+  const id = (headingsAsked += 1);
+  const read = new Promise<string | null>((resolve) => headingReads.set(id, resolve));
+  send({ type: 'headings', id, pageId });
+  return read;
 }

@@ -827,5 +827,17 @@
     "close": "Lukk",
     "notKept": "«{{name}}» er ikke lagret på denne telefonen. Åpne den når du er på nett.",
     "failed": "Kunne ikke åpne «{{name}}»."
+  },
+  "pageDetach": {
+    "detach": "Koble fra for å redigere…",
+    "title": "Koble «{{name}}» fra kilden?",
+    "description": "Den blir en egen side her, som du og de andre redaktørene kan endre.",
+    "note": "Utkastet starter fra den nyeste publiserte versjonen. Ingen kan lenger publisere til den fra siden den kom fra; publiserer man den siden hit igjen, lages en ny side. Leserne ser fortsatt det som er publisert nå, fortsatt merket med hvor det kom fra, til noen publiserer utkastet.",
+    "cancel": "Avbryt",
+    "button": "Koble fra",
+    "stale": "Denne siden ble koblet fra eller endret i mellomtiden, så ingenting ble endret. Se på den igjen.",
+    "permission": "Hvem som har tilgang til denne siden, ble endret etter at du åpnet den, så ingenting ble endret. Se på den igjen.",
+    "forbidden": "Bare noen som kan publisere her, kan koble fra denne siden.",
+    "gone": "Denne siden publiseres ikke lenger fra en annen side."
   }
 }

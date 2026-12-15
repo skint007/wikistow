@@ -21,6 +21,7 @@ import { createRoot } from 'react-dom/client';
 import {
   imageUrl,
   listen,
+  pageText,
   send,
   upload,
   type IndexOpening,
@@ -33,10 +34,20 @@ import type { AttachmentRef } from '@wikistow/client';
 import { followKeyboard } from './keyboard';
 import { LinkChooser } from '@/page/editor/link-chooser';
 import { FindBar, PageFind, PageFindContext } from '@/page/find/find-bar';
-import { candidatesFor } from '@/page/editor/link-model';
+import { candidatesFor, linkHeadings } from '@/page/editor/link-model';
+import { readHeadings } from '@/page/page-reader';
+import type { PropertyKeys } from '@/page/properties-box';
 import { MergeView } from '@/page/merge/merge-view';
 import type { Theirs } from '@/page/merge/merge-model';
-import { pageMerge } from '@wikistow/client';
+import {
+  bannerAttachment,
+  COVER_NAMESPACE,
+  coverOf,
+  pageMerge,
+  SpaceId,
+  type PagePayload,
+} from '@wikistow/client';
+import { AttachmentsPanel, TitleField } from '@/page/draft-parts';
 
 /** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
 function attachmentLink(ref: AttachmentRef) {
@@ -45,7 +56,14 @@ function attachmentLink(ref: AttachmentRef) {
 }
 
 /** What links may name, and the table the next save starts from (`Opening`). */
-type Linking = Pick<Opening, 'pages' | 'targets' | 'table' | 'canCreate'>;
+type Linking = Pick<Opening, 'pages' | 'targets' | 'table' | 'canCreate' | 'parentId'>;
+
+/** The files a payload's cover shows, which the Attachments panel leaves out, as the web's. */
+function coverFiles(payload: Pick<PagePayload, 'extensions' | 'attachments'>): string[] {
+  const cover = coverOf(payload);
+  const ids: (string | null)[] = [bannerAttachment(cover), cover.icon?.attachmentId ?? null];
+  return ids.filter((id) => id !== null);
+}
 
 function Editor({
   opening,
@@ -98,8 +116,13 @@ function Editor({
       targets: () => targets,
       selfId: opening.page.pageId,
       table,
-      headings: async () => [],
-      ownHeadings: async () => [],
+      // Another page's, from its current version as the app reads it, and
+      // this one's as typed, both read as the web's (`readHeadings`).
+      headings: async (target) => {
+        const markdown = await pageText(target);
+        return markdown === null ? [] : linkHeadings(await readHeadings(markdown));
+      },
+      ownHeadings: async (markdown) => linkHeadings(await readHeadings(markdown)),
       // Made by the app, which then says what links may name.
       create: opening.canCreate
         ? (title) => {
@@ -123,6 +146,30 @@ function Editor({
   );
   const folders = opened?.folders ?? null;
   const failed = indexed === 'failed';
+  // Add property's suggestions: the keys the pages in this page's folder
+  // use, from the index, which the app sends once they are wanted, as the
+  // web's builds it then (`usePropertyKeys`).
+  const { parentId } = linking;
+  const keysWanted = useRef(false);
+  const propertyKeys = useMemo<PropertyKeys>(
+    () => ({
+      keys:
+        parentId === undefined || !index
+          ? undefined
+          : index.keys({
+              spaceId: SpaceId.parse(spaceId),
+              folderId: parentId as NonNullable<
+                Parameters<typeof index.keys>[0]['folderId']
+              > | null,
+            }),
+      load: () => {
+        if (keysWanted.current) return;
+        keysWanted.current = true;
+        send({ type: 'wantIndex' });
+      },
+    }),
+    [index, spaceId, parentId],
+  );
   const queryTable = useCallback(
     (source: string) => (
       <EditorQueryTable
@@ -136,12 +183,37 @@ function Editor({
     [index, failed, folders, spaceId, linking.pages],
   );
   const surface = useRef<EditorSurfaceHandle | null>(null);
-  // The page's files, with those added here since it opened.
+  // The draft's title, as typed: said to the app with each change, which
+  // saves it with the text, as the web's title field does.
+  const [title, setTitle] = useState(opening.title);
+  const typeTitle = (typed: string) => {
+    if (merged.current) return;
+    setTitle(typed);
+    send({ type: 'title', title: typed });
+  };
+  // The page's files, with those added here since it opened, less those removed.
   const [files, setFiles] = useState<AttachmentRef[]>(opening.attachments);
-  const attachments = useMemo<AttachmentAssist>(
-    () => ({ list: files, url: (ref) => imageUrl(ref.id) }),
-    [files],
+  // Those the cover shows, which the Attachments panel leaves out.
+  const [cover, setCover] = useState(() =>
+    coverFiles({
+      extensions: { [COVER_NAMESPACE]: opening.cover } as PagePayload['extensions'],
+      attachments: opening.attachments,
+    }),
   );
+  const listed = useMemo(() => files.filter((ref) => !cover.includes(ref.id)), [files, cover]);
+  const attachments = useMemo<AttachmentAssist>(
+    () => ({ list: files, listed, url: (ref) => imageUrl(ref.id) }),
+    [files, listed],
+  );
+  // Remove, in the Attachments panel: out of the list the next save sends,
+  // its link left in the text, as the web's.
+  const removeFile = (id: string) => {
+    if (merged.current) return;
+    setFiles((now) => now.filter((ref) => ref.id !== id));
+    send({ type: 'remove', id });
+  };
+  // Whether files are being added, as the panel's Attach says.
+  const [addingNow, setAddingNow] = useState(0);
   // Files the person chose or pasted: added through the app, then linked
   // where the editor says, or at the end of the page where it can't. Done,
   // as the editor's told, once every one is added or refused.
@@ -153,6 +225,7 @@ function Editor({
       return Promise.resolve();
     }
     adding.current += 1;
+    setAddingNow((count) => count + 1);
     return (async () => {
       // Leaving waits until their links are in and said.
       send({ type: 'adding', on: true });
@@ -165,6 +238,7 @@ function Editor({
         if (handle) send({ type: 'changed', markdown: handle.read() });
         send({ type: 'adding', on: false });
         adding.current -= 1;
+        setAddingNow((count) => count - 1);
       }
     })();
   };
@@ -366,7 +440,7 @@ function Editor({
                 return;
               }
               // Both versions' files together may be more than one may list,
-              // and the phone can't take a file out: it can't be saved here.
+              // and the merge view can't take a file out: it can't be saved here.
               if (payload.attachments.length > merging.maxFiles) {
                 send({ type: 'mergeRefused', why: 'tooMany' });
                 return;
@@ -374,15 +448,22 @@ function Editor({
               closeMerge();
               // Shown at once, as the web's: the app saves it on top of theirs.
               setFiles(payload.attachments);
+              setCover(coverFiles(payload));
+              setTitle(payload.title);
               surface.current?.replace(payload.markdown);
               send({ type: 'merged', payload });
             }}
           />
         )}
       </dialog>
-      {/* Out of reach while merging, as the web hides it: kept as it is beneath. */}
-      <div style={{ display: merging ? 'none' : 'contents' }}>
+      {/* Out of reach while merging, as the web hides it: kept as it is beneath.
+          In a column, as the web's draft view lays it out: the title, the
+          editor, then the Attachments panel. */}
+      <div style={{ display: merging ? 'none' : 'flex', flexDirection: 'column', gap: 16 }}>
         <FindBar find={find} />
+        <div className="px-3 pt-2">
+          <TitleField title={title} onChange={typeTitle} />
+        </div>
         <PageEditor
           ref={surface}
           initial={opening.markdown}
@@ -392,9 +473,18 @@ function Editor({
           links={mergeOpening || merging ? lastLinks.current : links}
           attachments={attachments}
           onFiles={addFiles}
+          propertyKeys={propertyKeys}
           otherPages={others}
           queryTable={queryTable}
         />
+        <div className="px-3 pb-4">
+          <AttachmentsPanel
+            listed={listed}
+            adding={addingNow > 0}
+            onAttach={(chosen) => void addFiles(chosen, () => false)}
+            onRemove={removeFile}
+          />
+        </div>
         {/* Which page an ambiguous link means, as the web's editor asks. */}
         <LinkChooser
           link={choosing}
@@ -452,9 +542,9 @@ function Root() {
     () =>
       listen((message) => {
         if (message.type === 'links') {
-          const { pages, targets, table, canCreate } = message;
-          early.current = { pages, targets, table, canCreate };
-          onLinks(() => ({ pages, targets, table, canCreate }));
+          const { pages, targets, table, canCreate, parentId } = message;
+          early.current = { pages, targets, table, canCreate, parentId };
+          onLinks(() => ({ pages, targets, table, canCreate, parentId }));
           return;
         }
         if (message.type === 'index') {

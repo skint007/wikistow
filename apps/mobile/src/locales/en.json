@@ -827,5 +827,17 @@
     "close": "Close",
     "notKept": "“{{name}}” isn’t kept on this phone. Open it once you’re online.",
     "failed": "“{{name}}” couldn’t be opened."
+  },
+  "pageDetach": {
+    "detach": "Detach to edit…",
+    "title": "Detach “{{name}}” from its source?",
+    "description": "It becomes a page of its own here, which you and the other editors can change.",
+    "note": "Its draft starts from its latest published version. Nobody can publish to it from the page it came from any more; publishing that page here again makes a new page. Readers keep seeing what is published now, still labelled with where it came from, until someone publishes the draft.",
+    "cancel": "Cancel",
+    "button": "Detach",
+    "stale": "This page was detached or changed meanwhile, so nothing changed. Look again.",
+    "permission": "Who has access to this page changed since you opened it, so nothing changed. Look again.",
+    "forbidden": "Only someone who can publish here can detach this page.",
+    "gone": "This page isn’t published from another page any more."
   }
 }

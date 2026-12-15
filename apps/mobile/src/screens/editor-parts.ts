@@ -3,8 +3,9 @@
 // diagram frame, which the reader's share (`Diagrams`); and query tables and
 // references to other pages' values, from the session's search index, sent
 // to the editor as the space's pages, as this person may see them now
-// (`IndexOpening`). The index is wanted only while the text has a query
-// block or a reference to another page.
+// (`IndexOpening`). The index is wanted only once the text has a query
+// block or a reference to another page, or Add property asks for the keys
+// the folder's pages use (`want`).
 import type { SpaceId } from '@wikistow/contracts';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DiagramFailed } from '../diagrams';
@@ -59,20 +60,24 @@ export function useEditorParts(
 ): {
   draw: (message: { id: number; source: string; look: unknown }) => void;
   text: (markdown: string) => void;
+  /** The index is wanted from now on, as for Add property's key suggestions. */
+  want: () => void;
   /** The space's tree was loaded again: its folders go to the editor. */
   treeChanged: () => void;
 } {
   const lib = tools.library.reader;
   const [once, setOnce] = useState(false);
   const onceNow = useRef(false);
+  const want = useCallback(() => {
+    if (onceNow.current) return;
+    onceNow.current = true;
+    setOnce(true);
+  }, []);
   const text = useCallback(
     (markdown: string) => {
-      if (onceNow.current) return;
-      if (!lib.mayReferOtherPages(markdown) && !markdown.includes(lib.QUERY_LANGUAGE)) return;
-      onceNow.current = true;
-      setOnce(true);
+      if (lib.mayReferOtherPages(markdown) || markdown.includes(lib.QUERY_LANGUAGE)) want();
     },
-    [lib],
+    [lib, want],
   );
   const { indexing, keptRuns } = usePhoneIndex(tools.index, once);
   const withdrawals = useSyncExternalStore(onWithdrawn, withdrawnCount);
@@ -148,5 +153,5 @@ export function useEditorParts(
     },
     [tools.diagrams, post],
   );
-  return { draw, text, treeChanged };
+  return { draw, text, want, treeChanged };
 }
