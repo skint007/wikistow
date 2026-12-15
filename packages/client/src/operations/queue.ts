@@ -379,6 +379,54 @@ const MADE_IN = 'r';
  */
 const MadeInJson = z.strictObject({ at: z.number(), region: RegionJson.nullable() });
 
+// That the base kept beside a page's entry may count another's text as the
+// person's (#1199): an item of its own, as `MADE_IN` is.
+const IN_DOUBT = 'd';
+
+// A base kept beside a page's entry, known by the join and `seq`s it was kept for.
+const BaseMarkJson = z.strictObject({
+  sessionId: LiveSessionId,
+  joinId: JoinId,
+  baseSeq: z.number().int().nonnegative(),
+  seq: z.number().int().nonnegative().nullable(),
+});
+type BaseMark = z.output<typeof BaseMarkJson>;
+
+/**
+ * Beside a page's entries made from a live session's document: the bases
+ * (`live`) kept for the page that may count another's text as the
+ * person's, as Yjs held that text back from them (#1100), newest last
+ * (#1199), each a few bytes, and only from a keep whose base was so. A later join never merges from such a base on its own. Kept by
+ * base, not by entry, as an entry withdrawn can be made again from a view
+ * that holds its base, and outliving a write that fails, so the entry's
+ * own base is never left unmarked.
+ */
+const InDoubtJson = z.strictObject({ bases: z.array(BaseMarkJson) });
+
+// The bases a record opened to marks, or null if it doesn't parse, as damaged.
+const doubtBases = (opened: Uint8Array): BaseMark[] | null => {
+  try {
+    return InDoubtJson.parse(JSON.parse(decodeUtf8(opened, 'in doubt'))).bases;
+  } catch {
+    return null;
+  }
+};
+
+const inDoubtNameOf = (sealer: KeptSealer, pageId: string) =>
+  IN_DOUBT + sealer.name(`queued in doubt ${pageId}`);
+
+const markOf = ({ sessionId, joinId, baseSeq, seq }: KeptLive): BaseMark => ({
+  sessionId,
+  joinId,
+  baseSeq,
+  seq,
+});
+const sameMark = (a: BaseMark, b: BaseMark) =>
+  a.sessionId === b.sessionId &&
+  a.joinId === b.joinId &&
+  a.baseSeq === b.baseSeq &&
+  a.seq === b.seq;
+
 // How long a file no entry names stays, from when a session first saw it
 // so: a draft view may hold one it attached, about to save it, for as long
 // as it is open, and longer than the day the server keeps an upload nothing
@@ -450,7 +498,14 @@ export async function sealQueueAgain(
 ): Promise<void> {
   const names = (await store.queue.list()).map((item) => item.name);
   const listed = new Set(names);
-  type Moving = { name: string; plaintext: Uint8Array; renamed: string; files: string[] };
+  type Moving = {
+    name: string;
+    plaintext: Uint8Array;
+    renamed: string;
+    files: string[];
+    /** What marks the page's bases in doubt (#1199), moved with its entry. */
+    doubt: { old: string; renamed: string; plaintext: Uint8Array } | null;
+  };
   const moving: Moving[] = [];
   // Each file's old name, with what it opened to, read once however many changes name it.
   const files = new Map<string, { opened: Uint8Array; renamed: string }>();
@@ -493,7 +548,25 @@ export async function sealQueueAgain(
       const opened = blob && from.open(old, blob);
       if (opened) files.set(old, { opened, renamed: blobNameOf(to, blobHash) });
     }
-    moving.push({ name, plaintext, renamed: entryNameOf(to, kind, id), files: named });
+    let doubt: Moving['doubt'] = null;
+    const doubtName = inDoubtNameOf(from, id);
+    if (kind === 'page' && listed.has(doubtName)) {
+      const sealedDoubt = await readListed(store.queue, doubtName).catch((error: unknown) => {
+        unread = error;
+        return null;
+      });
+      const live = parsed.success && parsed.data.kind === 'page' ? parsed.data.live : null;
+      // One that doesn't open or parse is damaged: the entry's own base stays marked.
+      const opened = sealedDoubt && from.open(doubtName, sealedDoubt);
+      const kept =
+        opened && doubtBases(opened)
+          ? opened
+          : sealedDoubt && live
+            ? utf8(JSON.stringify({ bases: [markOf(live)] }))
+            : null;
+      if (kept) doubt = { old: doubtName, renamed: inDoubtNameOf(to, id), plaintext: kept };
+    }
+    moving.push({ name, plaintext, renamed: entryNameOf(to, kind, id), files: named, doubt });
   }
   // With changes to move and one that couldn't be read, the run stops, and
   // the session keeps nothing there (`sealKeptAgain`), so no change moves
@@ -501,7 +574,21 @@ export async function sealQueueAgain(
   // unreadable change is skipped, as the queue skips it.
   if (unread !== null && moving.length > 0) throw unread;
   const moved = new Set<string>();
-  for (const { name, plaintext, renamed, files: named } of moving) {
+  for (const { name, plaintext, renamed, files: named, doubt } of moving) {
+    // Under `to` before its entry, so the entry never moves without it,
+    // with the bases one there already marks, as one an interrupted run
+    // copied, or a session under `to` wrote, so none is lost.
+    if (doubt) {
+      const there = listed.has(doubt.renamed) ? await readListed(store.queue, doubt.renamed) : null;
+      const opened = there && to.open(doubt.renamed, there);
+      const marks = [
+        ...((opened && doubtBases(opened)) ?? []),
+        ...(doubtBases(doubt.plaintext) ?? []),
+      ];
+      const union = marks.filter((mark, at) => marks.findIndex((m) => sameMark(m, mark)) === at);
+      const merged = utf8(JSON.stringify({ bases: union }));
+      await store.queue.write(doubt.renamed, to.seal(doubt.renamed, merged));
+    }
     if (listed.has(renamed)) {
       // The same change, copied by a run that stopped before removing it:
       // the old copy goes. A different one, queued under the current key
@@ -511,6 +598,7 @@ export async function sealQueueAgain(
       if (opened && sameBytes(opened, plaintext)) {
         await store.queue.remove([name]);
         for (const old of named) moved.add(old);
+        if (doubt) moved.add(doubt.old);
       }
       continue;
     }
@@ -525,6 +613,7 @@ export async function sealQueueAgain(
     // Each change goes from the old key as soon as it is copied, so a run
     // that stops leaves at most this one under both.
     await store.queue.remove([name]);
+    if (doubt) moved.add(doubt.old);
   }
   if (moved.size > 0) await store.queue.remove([...moved]);
   // Files held for what outlives a session (`hold`), which no change names
@@ -626,6 +715,11 @@ type DraftSave = {
   linkChoices?: ReadonlyMap<string, PageId>;
   /** Made from a live session's document: what is kept beside it; left as it was when absent. */
   live?: KeptLive | null;
+  /**
+   * With `live`: whether that base may count another's text as the person's
+   * (`inDoubt`, #1199), recorded beside the entry; left as it was when absent.
+   */
+  liveInDoubt?: boolean;
   /**
    * Kept stopped as a conflict, never sent until the person merges it (a
    * provisional document), or, false, sendable whatever stopped it before;
@@ -804,6 +898,82 @@ export class OfflineQueue {
       if (kept !== 'damaged' && (kept.region === null || sameRegion(kept.region, region))) return;
       await this.#keepMadeIn(current, null);
     });
+  }
+
+  #inDoubtName = (pageId: PageId) => inDoubtNameOf(this.#sealer, pageId);
+
+  /**
+   * Whether the base kept beside `entry` (`live`) may count another's text
+   * as the person's (#1199). One there that can't be opened or parsed, as
+   * damaged, counts as in doubt; a read that fails for now throws.
+   */
+  async inDoubt(entry: QueuedPage): Promise<boolean> {
+    if (!entry.live) return false;
+    return this.#store.queueExclusive(async () => {
+      // Read in turn with the entry: one changed or gone since the caller
+      // read it, as discarded in another window, is stale, and so is what
+      // the caller would do with it.
+      const current = await this.#page(entry.id);
+      if (!current || current.at !== entry.at || current.version !== entry.version) {
+        throw new Error('The change waiting here changed meanwhile');
+      }
+      const doubt = await this.#readDoubt(entry.id);
+      if (doubt === 'damaged') return true;
+      const live = current.live;
+      return (
+        doubt !== null && live != null && doubt.bases.some((mark) => sameMark(mark, markOf(live)))
+      );
+    });
+  }
+
+  // What says the page's entry's bases are in doubt, or null if nothing
+  // does. One there that can't be opened or parsed is `damaged`; a read
+  // that fails for now throws.
+  async #readDoubt(pageId: PageId): Promise<z.output<typeof InDoubtJson> | 'damaged' | null> {
+    const name = this.#inDoubtName(pageId);
+    const sealed = await this.#readSealed(name);
+    if (sealed === null) return null;
+    const opened = this.#sealer.open(name, sealed);
+    const bases = opened && doubtBases(opened);
+    return bases ? { bases } : 'damaged';
+  }
+
+  async #writeDoubt(pageId: PageId, doubt: z.output<typeof InDoubtJson>) {
+    const name = this.#inDoubtName(pageId);
+    await this.#writable().write(name, this.#sealer.seal(name, utf8(JSON.stringify(doubt))));
+  }
+
+  // Before `entry` is written with a base in doubt (`true`): that base is
+  // added to those marked for the page, so it is marked whether the write
+  // lands or fails. One that can't be opened, as damaged, marked whatever
+  // base `before` held. A read that fails for now fails the save, as written
+  // over, a base marked would be lost. Only from within `queueExclusive`.
+  async #doubt(entry: QueuedPage, inDoubt: boolean | undefined, before: QueuedPage | null) {
+    if (inDoubt !== true || !entry.live) return;
+    const mark = markOf(entry.live);
+    const read = await this.#readDoubt(entry.id);
+    const bases =
+      read === 'damaged' ? (before?.live ? [markOf(before.live)] : []) : (read?.bases ?? []);
+    if (bases.some((kept) => sameMark(kept, mark))) return;
+    await this.#writeDoubt(entry.id, { bases: [...bases, mark] });
+  }
+
+  // Once `entry` is written with a base not in doubt (`false`): that base's
+  // mark goes, as best it can, and the others stay. One left only makes a
+  // later join ask for Merge…. Only from within `queueExclusive`.
+  async #undoubt(entry: QueuedPage, inDoubt: boolean | undefined) {
+    if (inDoubt !== false || !entry.live) return;
+    const mark = markOf(entry.live);
+    try {
+      const read = await this.#readDoubt(entry.id);
+      if (read === null || read === 'damaged') return;
+      const bases = read.bases.filter((kept) => !sameMark(kept, mark));
+      if (bases.length === read.bases.length) return;
+      if (bases.length > 0) await this.#writeDoubt(entry.id, { bases });
+      else await this.#store.queue.remove([this.#inDoubtName(entry.id)]);
+    } catch {
+      // Left marked.
+    }
   }
 
   // A new entry's first version: never one an entry for the page had before,
@@ -1075,6 +1245,7 @@ export class OfflineQueue {
     onTop = false,
     linkChoices,
     live,
+    liveInDoubt,
     stopped,
     asBased = false,
     revisionId: tried,
@@ -1162,8 +1333,11 @@ export class OfflineQueue {
     const kept: QueuedPage =
       stopped === undefined ? sent : { ...sent, failure: stopped ? { kind: 'conflict' } : null };
     let dropped: QueuedPublish | null | undefined;
+    // What says its base is in doubt goes first: a write that fails then leaves no entry that hides it.
+    await this.#doubt(kept, liveInDoubt, before);
     if (publish === undefined) await this.#write(kept);
     else dropped = await this.#orphanThen(publish, () => this.#write(kept));
+    await this.#undoubt(kept, liveInDoubt);
     return {
       entry: kept,
       made: !before || rebased || stopped !== undefined,
@@ -1188,6 +1362,7 @@ export class OfflineQueue {
     revisionId,
     linkChoices,
     live,
+    liveInDoubt,
   }: {
     page: PageRef;
     basedOn: RevisionId;
@@ -1196,6 +1371,8 @@ export class OfflineQueue {
     revisionId: RevisionId;
     linkChoices?: ReadonlyMap<string, PageId>;
     live?: KeptLive | null;
+    /** As `saveDraft` takes it. */
+    liveInDoubt?: boolean;
   }): Promise<number> {
     const first = this.#firstVersion();
     const entry = await this.#store.queueExclusive(async () => {
@@ -1220,7 +1397,9 @@ export class OfflineQueue {
         at: this.#at(),
         live: live ?? null,
       };
+      await this.#doubt(entry, liveInDoubt, null);
       await this.#orphanThen(publish, () => this.#write(entry));
+      await this.#undoubt(entry, liveInDoubt);
       return entry;
     });
     this.#emit({ kind: 'recorded', spaceId: page.spaceId, pageId: page.pageId, revisionId });
@@ -1728,7 +1907,9 @@ export class OfflineQueue {
     const entryNames = gone.map((entry) => this.#entryName(entry));
     await this.#store.queue.remove(entryNames);
     // A page's region kept beside it goes too, as best it can: one left
-    // names an entry that is gone, so it counts for none (#1133).
+    // names an entry that is gone, so it counts for none (#1133). The bases
+    // marked in doubt for it stay, as a view may make the entry again from
+    // one it holds (#1199).
     const regions = gone.flatMap((entry) =>
       entry.kind === 'page' ? [this.#madeInName(entry.id)] : [],
     );
@@ -1963,14 +2144,23 @@ export class OfflineQueue {
     this.#emit({ kind: 'discarded', spaceId: page.spaceId, pageId: page.pageId });
   }
 
-  /** Send a stopped change again at the next `send`, as for a page restored from the trash. */
-  async retry(key: QueueKey): Promise<void> {
+  /**
+   * Send a stopped change again at the next `send`, as for a page restored
+   * from the trash. Not a page's change made from a live session's document
+   * that stopped as a conflict (#1200): its base may count another's text
+   * as the person's, so only **Merge…** settles it, never a join putting it
+   * in by block on its own, nor a send of the whole document over a draft
+   * it never compared. Whether it was tried again.
+   */
+  async retry(key: QueueKey): Promise<boolean> {
     const entry = await this.#store.queueExclusive(async () => {
       const entry = await this.#keyed(key);
-      if (entry?.failure) await this.#write({ ...entry, failure: null });
+      if (!entry?.failure || liveConflict(entry)) return null;
+      await this.#write({ ...entry, failure: null });
       return entry;
     });
     if (entry) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: key.id });
+    return entry !== null;
   }
 
   /**
@@ -2037,11 +2227,22 @@ export class OfflineQueue {
    * new page at the top of `spaceId`, the person's home space, with its
    * title, text and the files this device has, sealed again for the new
    * page. Files it doesn't have are left out, and the banner or icon they
-   * showed with them. The change for the page that's gone goes.
+   * showed with them. The change for the page that's gone goes, unless it
+   * was saved into while it was copied. With `version`, only the change as
+   * the person saw it: one saved into since, as by a merge in another tab,
+   * is refused (`stale-head`), and nothing is copied.
    */
-  async saveAsNewPage(ctx: ClientContext, id: PageId, spaceId: SpaceId): Promise<PageId> {
+  async saveAsNewPage(
+    ctx: ClientContext,
+    id: PageId,
+    spaceId: SpaceId,
+    { version }: { version?: number } = {},
+  ): Promise<PageId> {
     const entry = await this.#page(id);
     if (!entry) throw new ApiError(404, 'not-found', 'That change was already sent or discarded');
+    if (version !== undefined && entry.version !== version) {
+      throw new ApiError(409, 'stale-head', 'The change was saved into on this device meanwhile');
+    }
     const { here } = await this.filesHere(ctx, entry);
     const pageId = newId(PageId);
     const source = attachmentTarget(ctx, { spaceId: entry.spaceId, pageId: entry.id }, 'draft');
@@ -2067,8 +2268,12 @@ export class OfflineQueue {
     await this.newPage({ spaceId, parentId: null, payload, pageId });
     // Made: the change for the page that's gone goes, if it can be read
     // now, else stays, as one that couldn't be read did before (#1069).
-    await this.discard(entry).catch((error: unknown) => {
-      if (!(error instanceof QueueReadFailed)) throw error;
+    // Only as it was copied: one saved into meanwhile, as by a merge or a
+    // keep in another tab, holds what the new page lacks, and stays.
+    await this.discard(entry, { version: entry.version }).catch((error: unknown) => {
+      if (error instanceof QueueReadFailed) return;
+      if (error instanceof ApiError && error.code === 'stale-head') return;
+      throw error;
     });
     return pageId;
   }
@@ -3542,6 +3747,14 @@ const waitsForPublish = (publish: QueuedPublish | undefined, change: QueuedPage)
  */
 export const heldBehind = (publish: QueuedPublish, change: QueuedPage): boolean =>
   mayGoIfTriedAgain(publish) && typedAfter(publish, change);
+
+/**
+ * Whether `entry` is a page's change made from a live session's document
+ * that stopped as a conflict, which only **Merge…** settles, never Try
+ * again (`OfflineQueue.retry`, #1200), so both decide alike.
+ */
+export const liveConflict = (entry: QueueEntry): boolean =>
+  entry.kind === 'page' && entry.failure?.kind === 'conflict' && entry.live != null;
 
 /**
  * Whether `current`, a page's entry as it is now, is still `entry`, the one
