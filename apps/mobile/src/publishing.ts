@@ -113,6 +113,9 @@ export function detachMessage(words: Words, error: unknown): string {
       return said.forbidden;
     case 'not-found':
       return said.gone;
+    // No answer: as the web says it.
+    case 'network':
+      return words.sharing.refusedNetwork;
     // Answered, but in a way that can't be read: it may have gone through.
     case 'unreadable-response':
       return said.unclear;

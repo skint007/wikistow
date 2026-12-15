@@ -46,7 +46,14 @@ import { catalogFor, filled } from '../words';
 import { Button, Problem } from './parts';
 import { failureText, oneRecovery, saveAsNew, useConfirm } from './WaitingChanges';
 import { useEditorParts } from './editor-parts';
-import { live, spaceTree, type PageInfoOf, type PagesParams, type PagesTools } from './PagesTab';
+import {
+  live,
+  spaceTree,
+  treeChanged,
+  type PageInfoOf,
+  type PagesParams,
+  type PagesTools,
+} from './PagesTab';
 import { noteActivity } from '../activity';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
@@ -240,7 +247,6 @@ type Message =
   | { type: 'changed'; markdown: string }
   | { type: 'title'; title: string }
   | { type: 'remove'; id: string }
-  | { type: 'headings'; id: number; pageId: string }
   | { type: 'wantIndex' }
   | { type: 'attachment'; id: string }
   | { type: 'text'; id: number; markdown: string }
@@ -277,10 +283,6 @@ function messageOf(data: string): Message | null {
         : null;
     case 'remove':
       return typeof message['id'] === 'string' ? { type: 'remove', id: message['id'] } : null;
-    case 'headings':
-      return typeof message['id'] === 'number' && typeof message['pageId'] === 'string'
-        ? { type: 'headings', id: message['id'], pageId: message['pageId'] }
-        : null;
     case 'wantIndex':
       return { type: 'wantIndex' };
     case 'attachment':
@@ -823,7 +825,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // A title typed shows in the space's tree, which lists the draft's:
       // loaded again once any was, even typed back, as a save between may
       // have shown another meanwhile.
-      if (titled.current) void queries.invalidateQueries({ queryKey: ['tree', spaceId] });
+      if (titled.current) void treeChanged(queries, spaceId);
     },
     [queries, spaceId],
   );
@@ -1123,49 +1125,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     await reloadLinks();
   };
 
-  // Which version of another page a link's headings (`[[Page#`) come
-  // from: the one the session's index holds for this person, as far as
-  // what's allowed now reads it (`PhoneIndex.allowed`), as the editor's
-  // query tables and references read the index. None until it is built,
-  // which asking wants (`want`).
-  const headingSource = (target: string) => {
-    if (prepared?.kind !== 'draft') return null;
-    const { index } = current.current;
-    const { indexing } = index.get();
-    if (indexing?.state !== 'ready') return null;
-    const entry = indexing.index.page(prepared.ref.spaceId, target as PageId);
-    if (!entry || !index.allowed(indexing)(entry)) return null;
-    return {
-      audience: entry.draft ? ('draft' as const) : ('published' as const),
-      head: entry.revisionId,
-    };
-  };
-  // That version's text, for the editor to read its headings from: none
-  // where the index doesn't allow it, before or once it is read.
-  const pageText = async (target: string): Promise<string | null> => {
-    if (prepared?.kind !== 'draft') return null;
-    parts.want();
-    const { library, ctx } = current.current;
-    const source = headingSource(target);
-    if (!source) return null;
-    try {
-      const { opened } = await library.openRevisionOf(
-        ctx,
-        { spaceId: prepared.ref.spaceId, pageId: target as PageId },
-        source.audience,
-        source.head as RevisionId,
-      );
-      const now = headingSource(target);
-      if (now?.audience !== source.audience || now.head !== source.head) return null;
-      return opened.kind === 'current' ? opened.payload.markdown : null;
-    } catch (error) {
-      if (error instanceof ApiError && error.code === 'unauthenticated') {
-        current.current.signedOut();
-      }
-      return null;
-    }
-  };
-
   const image = async (id: string): Promise<string | null> => {
     if (prepared?.kind !== 'draft') return null;
     const attachment = [...files.current, ...mergeFiles.current].find((each) => each.id === id);
@@ -1257,12 +1216,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // Out of the list the next save sends, and no longer shown in the editor.
       session.current?.removeAttachment(message.id);
       files.current = files.current.filter((ref) => ref.id !== message.id);
-    } else if (message.type === 'headings') {
-      // To the renderer that asked: one drawn afresh since asks again.
-      const asking = renderer.current;
-      void pageText(message.pageId).then((markdown) => {
-        if (asking === renderer.current) post({ type: 'headings', id: message.id, markdown });
-      });
     } else if (message.type === 'wantIndex') {
       parts.want();
     } else if (message.type === 'diagram') {

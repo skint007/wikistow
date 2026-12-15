@@ -21,7 +21,6 @@ import { createRoot } from 'react-dom/client';
 import {
   imageUrl,
   listen,
-  pageText,
   send,
   upload,
   type IndexOpening,
@@ -116,12 +115,10 @@ function Editor({
       targets: () => targets,
       selfId: opening.page.pageId,
       table,
-      // Another page's, from its current version as the app reads it, and
-      // this one's as typed, both read as the web's (`readHeadings`).
-      headings: async (target) => {
-        const markdown = await pageText(target);
-        return markdown === null ? [] : linkHeadings(await readHeadings(markdown));
-      },
+      // Another page's aren't offered yet (#1252's follow-up): which of its
+      // versions this person may read must follow access as it changes.
+      headings: async () => [],
+      // This one's as typed, read as the web's (`readHeadings`).
       ownHeadings: async (markdown) => linkHeadings(await readHeadings(markdown)),
       // Made by the app, which then says what links may name.
       create: opening.canCreate

@@ -102,6 +102,7 @@ describe('what a failure says', () => {
     expect(detachMessage(words, refused('not-found'))).toBe(words.pageDetach.gone);
     expect(detachMessage(words, refused('storage-full'))).toBe(words.pagePublish.storageFull);
     expect(detachMessage(words, refused('unreadable-response'))).toBe(words.pageDetach.unclear);
+    expect(detachMessage(words, refused('network'))).toBe(words.sharing.refusedNetwork);
     expect(detachMessage(words, new NeedsConnection())).toBe(words.pagePublish.needsConnection);
     expect(detachMessage(words, new Error('other'))).toBe(words.pagePublish.generic);
   });

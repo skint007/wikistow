@@ -104,12 +104,7 @@ export type ToEditor =
       maxFiles: number;
     }
   /** Open Find on page over the editor, as the web's page menu does. */
-  | { type: 'find' }
-  /**
-   * The text of the page `headings` asked about, in its current version, as
-   * the web's link help opens it, or null where it can't be opened.
-   */
-  | { type: 'headings'; id: number; markdown: string | null };
+  | { type: 'find' };
 
 /** To the app. */
 export type FromEditor =
@@ -119,8 +114,6 @@ export type FromEditor =
   | { type: 'title'; title: string }
   /** Take this file out of the page's list (the Attachments panel's Remove). */
   | { type: 'remove'; id: string }
-  /** The text of another page in the space, for its headings (`LinkAssist.headings`). */
-  | { type: 'headings'; id: number; pageId: string }
   /** The space's pages are wanted, as for Add property's key suggestions (`PropertyKeys.load`). */
   | { type: 'wantIndex' }
   | { type: 'attachment'; id: string }
@@ -271,24 +264,4 @@ export function drawInApp(source: string, look: unknown): Promise<string> {
   const drawn = new Promise<string>((resolve, reject) => drawings.set(id, { resolve, reject }));
   send({ type: 'diagram', id, source, look });
   return drawn;
-}
-
-const headingReads = new Map<number, (markdown: string | null) => void>();
-let headingsAsked = 0;
-listen((message) => {
-  if (message.type !== 'headings') return;
-  headingReads.get(message.id)?.(message.markdown);
-  headingReads.delete(message.id);
-});
-
-/**
- * The text of another page of the space, in its current version, read by
- * the app, as the web's link help opens it for its headings; null where it
- * can't be.
- */
-export function pageText(pageId: string): Promise<string | null> {
-  const id = (headingsAsked += 1);
-  const read = new Promise<string | null>((resolve) => headingReads.set(id, resolve));
-  send({ type: 'headings', id, pageId });
-  return read;
 }
