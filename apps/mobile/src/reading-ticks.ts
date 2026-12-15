@@ -109,14 +109,17 @@ export type ShownQueue = Pick<
   'flush' | 'discard' | 'get' | 'subscribe'
 >;
 
-/** Each page's reading queue on screen now, by page, so the editor saves what waits first. */
-const queues = new Map<string, ShownQueue>();
+/** Every reading queue of each page mounted now, a visit under another included, so the editor saves what waits first. */
+const queues = new Map<string, Set<ShownQueue>>();
 
-/** `queue` is the page's on screen; returns its end. */
+/** `queue` is one of the page's, mounted; returns its end. */
 export function queueShown(pageId: string, queue: ShownQueue): () => void {
-  queues.set(pageId, queue);
+  let all = queues.get(pageId);
+  if (!all) queues.set(pageId, (all = new Set()));
+  all.add(queue);
   return () => {
-    if (queues.get(pageId) === queue) queues.delete(pageId);
+    all.delete(queue);
+    if (all.size === 0 && queues.get(pageId) === all) queues.delete(pageId);
   };
 }
 
@@ -128,17 +131,11 @@ export function queueShown(pageId: string, queue: ShownQueue): () => void {
 export async function readingSettled(
   pageId: string,
   reading: Pick<ReadingLibrary, 'pageFlushing'>,
-  { flush = true }: { flush?: boolean } = {},
 ): Promise<void> {
-  const queue = queues.get(pageId);
-  if (flush && queue) {
-    await queue.flush();
-    // What failed to save doesn't go in under the draft the person now
-    // edits, which it would overwrite: the page said why, as the web's
-    // (`failedBeforeDraft`).
-    const { saving, error, changes } = queue.get();
-    if (!saving && error !== null && changes.length > 0) queue.discard();
-  }
+  // What was tried before is never tried again, under the draft the person
+  // now edits (`publicationLeft`); what wasn't is tried once, now.
+  publicationLeft(pageId);
+  await Promise.allSettled([...(queues.get(pageId) ?? [])].map((queue) => queue.flush()));
   for (let flushing = reading.pageFlushing(pageId); flushing;) {
     await flushing;
     const next = reading.pageFlushing(pageId);
@@ -169,10 +166,30 @@ export function ticksCancelled(pageId: string): void {
 const beforeCancel = (pageId: string, on: MadeOn | null) =>
   on !== null && (madeAt.get(on) ?? 0) <= (cancelledAt.get(pageId) ?? 0);
 
+// When each page last left the publication for its draft or editor, and
+// the changes a flush has tried: one tried before that, as one whose save
+// failed, is never tried again after it, by any queue of the page, so it
+// can't go in under the draft the person edits since (the web's
+// `failedBeforeDraft`). One not tried yet is tried once, as the page is
+// left. Nothing is discarded from a queue, so a tick made after is never
+// lost with it.
+const leftAt = new Map<string, number>();
+const tried = new WeakSet<object>();
+
+/** The page `pageId` left the publication, for its draft or editor. */
+export function publicationLeft(pageId: string): void {
+  leftAt.set(pageId, ++clock);
+}
+
+/** Whether a change made on `on` was tried before the page last left the publication. */
+const triedBeforeLeaving = (pageId: string, on: MadeOn | null) =>
+  on !== null && tried.has(on) && (madeAt.get(on) ?? 0) <= (leftAt.get(pageId) ?? 0);
+
 /** The texts kept for ticks gone, as the session ends: what each page showed, and the parsed tasks. */
 export function forgetReading(reading: Pick<ReadingLibrary, 'forgetTaskItems'>): void {
   shownTexts.clear();
   cancelledAt.clear();
+  leftAt.clear();
   reading.forgetTaskItems();
 }
 
@@ -331,9 +348,14 @@ export function flushOf(steps: FlushSteps) {
   return async (given: readonly ReadingChange[], madeOn: readonly (MadeOn | null)[]) => {
     try {
       // Those made before the page's Publish was cancelled go, unsaved.
-      const kept = given.flatMap((change, at) =>
-        beforeCancel(page.pageId, madeOn[at] ?? null) ? [] : [{ change, on: madeOn[at] ?? null }],
-      );
+      // Those tried already before the page was left for its draft too.
+      const kept = given.flatMap((change, at) => {
+        const made = madeOn[at] ?? null;
+        return beforeCancel(page.pageId, made) || triedBeforeLeaving(page.pageId, made)
+          ? []
+          : [{ change, on: made }];
+      });
+      for (const { on } of kept) if (on) tried.add(on);
       if (kept.length === 0) return { outcome: 'unchanged' as const, dropped: [] };
       const changes = kept.map((each) => each.change);
       const on = kept.map((each) => each.on);

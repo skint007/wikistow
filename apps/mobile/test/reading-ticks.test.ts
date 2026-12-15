@@ -267,35 +267,43 @@ describe('a page whose text differs only in its boxes', () => {
 
 describe('what the editor and Cancel wait for', () => {
   const sow = { kind: 'task' as const, offset: SOW, line: 'sow peas', checked: true };
-  /** A queue whose flushes settle when the test says. */
-  const held = () => {
-    const flushes: { changes: readonly unknown[]; settle: (ok: boolean) => void }[] = [];
-    const queue = new reading.ReadingQueue(
-      (changes) =>
-        new Promise((resolve, reject) =>
-          flushes.push({
-            changes,
-            settle: (ok) =>
-              ok ? resolve({ outcome: 'published', dropped: [] }) : reject(new Error('limited')),
-          }),
-        ),
-      { quietMs: 60_000, atMostMs: 60_000 },
-    );
-    return { queue, flushes };
-  };
-
-  it('saves what waits on the page first, and drops it where that failed', async () => {
-    const { queue, flushes } = held();
-    const ends = queueShown('page-w', queue);
-    queue.add(sow);
-    const settled = readingSettled('page-w', reading);
-    await new Promise((done) => setTimeout(done, 0));
-    expect(flushes).toHaveLength(1);
-    flushes[0]!.settle(false);
-    await settled;
-    // Not left to go in under the draft the person now edits.
-    expect(queue.get().changes).toEqual([]);
+  it('tries what waits once as the editor opens, and never again what was tried before', async () => {
+    const at = server(TEXT);
+    let failing = true;
+    const page = { spaceId: 'space-1', pageId: 'page-e' } as FlushSteps['page'];
+    const flush = flushOf({
+      ctx: {} as FlushSteps['ctx'],
+      page,
+      title: () => 'Jobs',
+      library: {
+        ...at.library,
+        saveDraft: async (...args: Parameters<FlushSteps['library']['saveDraft']>) => {
+          if (failing) throw new ApiError(429, 'rate-limited', 'later');
+          return at.library.saveDraft(...args);
+        },
+      } as FlushSteps['library'],
+      reading,
+      online: () => true,
+      heads: () => undefined,
+      words,
+      refreshed: async () => {},
+    });
+    const queue = new reading.ReadingQueue(flush, { quietMs: 60_000, atMostMs: 60_000 });
+    const ends = queueShown('page-e', queue);
+    // Tried, and failed, before the editor opens.
+    queue.add(sow, madeNow({ version: null, publishedOn: 'p1' }));
+    await queue.flush();
     expect(queue.get().error).not.toBeNull();
+    // A tick not tried yet is tried once as the editor opens.
+    const water = { ...sow, offset: TEXT.indexOf('- [ ] water'), line: 'water' };
+    queue.add(water, madeNow({ version: null, publishedOn: 'p1' }));
+    failing = false;
+    await readingSettled('page-e', reading);
+    expect(at.calls).toEqual(['save d2', 'publish p2']);
+    expect(at.drafts.get('d2')).toContain('- [x] water');
+    // The one tried before never goes in under the draft edited since.
+    expect(at.drafts.get('d2')).toContain('- [ ] sow peas');
+    expect(queue.busy()).toBe(false);
     ends();
   });
 });
