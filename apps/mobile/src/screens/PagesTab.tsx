@@ -3,6 +3,13 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import type { ClientContext } from '@wikistow/client';
+import {
+  isUnpublishedCopy,
+  pageView,
+  type PageHeads,
+  type View as PageViewName,
+  type Viewer,
+} from '@wikistow/client/page-view';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
 import {
@@ -32,6 +39,7 @@ import type { Connection } from '../connection';
 import {
   isolated,
   keptAsOf,
+  openedName,
   shown,
   nodeRows,
   orKept,
@@ -52,6 +60,8 @@ import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
 import { PageBar } from './PageBar';
+import { PageNotices } from './PageNotices';
+import { pageNotes } from '../page-notes';
 import { usePageActions } from './PageActions';
 import { TrashScreen } from './TrashScreen';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
@@ -114,7 +124,16 @@ function useTools(): PagesTools {
 export type PagesParams = {
   Places: undefined;
   Tree: { spaceId: SpaceId; folderId: FolderId | null; title: string };
-  Page: { spaceId: SpaceId; pageId: PageId; title: string; emoji: string | null };
+  Page: {
+    spaceId: SpaceId;
+    pageId: PageId;
+    title: string;
+    emoji: string | null;
+    /** The draft or the publication, as the web's `?view=`; as the web opens it when not given (`pageView`). */
+    view?: PageViewName;
+    /** Opened at an address a move took it from, which the page says (`useArrivedMoved`). */
+    moved?: boolean;
+  };
   Edit: { spaceId: SpaceId; pageId: PageId };
   /** A space's trash, for its owner (#1242); `title` is the space's name. */
   Trash: { spaceId: SpaceId; title: string };
@@ -552,31 +571,60 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
 /** A page as the screen shows it, to its actions too (`PageActions`). */
 export type OpenedPage = Extract<Opened, { kind: 'page' }>;
 
+/** The page's state as it opened (`PageState`), whether its version opened or not; null for none. */
+function stateOf(opened: Opened | undefined): PageState | null {
+  if (opened?.kind === 'page') return opened;
+  if (opened?.kind === 'newer') return opened.state;
+  return null;
+}
+
+/**
+ * The page as it opened for this person, whatever its version then does:
+ * which version, who is looking, its heads and what waits here, for its
+ * switch, notes and actions (`pageNotes`, `PageActions`).
+ */
+export type PageState = {
+  spaceId: SpaceId;
+  /** Which version it is: the draft, or the publication. */
+  audience: 'draft' | 'published';
+  /** Whether this person may edit it, as the server said just now, or offline as what's kept says. */
+  editable: boolean;
+  /** A change of this person's waits on this phone, shown or not, as the publication says. */
+  waiting: boolean;
+  /** The page's info as it opened (`loadPage`, or offline what's kept). */
+  info: PageInfo;
+  /** Whether the server gave the info, rather than what's kept standing in. */
+  served: boolean;
+  /**
+   * Who is looking, and the heads, as the page opened for them: a page
+   * held to what the server last gave this person to read, as a reader's.
+   */
+  viewer: Viewer;
+  heads: PageHeads;
+  /** For an unpublished copy (`isUnpublishedCopy`), the newest version in its history. */
+  lastPublished: string | null;
+};
+
 type Opened =
-  | {
+  | (PageState & {
       kind: 'page';
       /** When it was asked for (`tick`): shown only if after what the server took away since. */
       asked: number;
-      spaceId: SpaceId;
       title: string;
       read: ReadPage;
       /** What `read` was read from: the text, and the files as the reader takes them. */
       source: { markdown: string; files: string };
       images: Map<string, string>;
       attachments: Listed[];
-      /** Which version it is: the draft, or the publication. */
-      audience: 'draft' | 'published';
       /** The version's extensions, whose link table resolves its wikilinks. */
       extensions: Record<string, unknown>;
-      /** Whether this person may edit it, as the server said just now, or offline as what's kept says. */
-      editable: boolean;
       /** Shown from this person's change waiting on this phone, not yet sent. */
       onDevice: boolean;
-    }
+    })
   /** Nothing published yet, for someone who reads only the publication. */
   | { kind: 'empty'; asked: number }
-  /** Saved by a newer version of WikiStow. */
-  | { kind: 'newer'; asked: number }
+  /** The version asked for was saved by a newer version of WikiStow; its switch stays. */
+  | { kind: 'newer'; asked: number; state: PageState }
   /** Moved to another space, where this person can open it. */
   | { kind: 'moved'; spaceId: SpaceId; pageId: PageId };
 
@@ -642,6 +690,8 @@ const base64 = (bytes: Uint8Array): string => {
  */
 /** `pageInfo`, as the Edit screen is given it. */
 export type PageInfoOf = typeof pageInfo;
+/** A page's info, as the server gives it (`loadPage`), or offline as what's kept says. */
+export type PageInfo = ReturnType<PagesLibrary['keptPageInfo']>;
 
 async function pageInfo(
   tools: PagesTools,
@@ -669,7 +719,8 @@ async function pageInfo(
       online,
       async () => {
         try {
-          const answer = await library.loadPage(ctx, pageId);
+          // With whether a discard left the draft as the publication, as the web asks (#945).
+          const answer = await library.loadPage(ctx, pageId, { restored: true });
           served = true;
           return answer;
         } catch (error) {
@@ -829,6 +880,8 @@ async function openPage(
   tools: PagesTools,
   spaceId: SpaceId,
   pageId: PageId,
+  /** The view asked for, as the web's `?view=`. */
+  view: PageViewName | undefined,
   signal?: AbortSignal,
   /** The page as the screen shows it now, whose read the same text keeps (`readAgain`). */
   before?: Opened,
@@ -861,28 +914,64 @@ async function openPage(
     reading || info.role === 'reader' || !draft
       ? null
       : await (ctx.keptContent?.queue.entryNow(pageId).catch(() => null) ?? null);
-  let audience: 'draft' | 'published' = draft || waiting ? 'draft' : 'published';
-  let revisionId =
-    draft ??
-    (reading ? (reading.publishedHead as typeof heads.publishedHead) : heads.publishedHead);
-  if (!revisionId && online && info.role !== 'reader' && heads.publishedCount > 0) {
-    revisionId = (await library.loadHistory(ctx, ref))[0]?.revisionId ?? null;
-    audience = 'published';
-  }
+  // As the web opens it (`pageView`): the draft when asked for, or for an
+  // editor of a page not published; an unpublished copy's last publication
+  // for its editors; else the publication. A page held to what the server
+  // last gave this person to read opens as a reader's.
+  const viewer = { role: reading ? ('reader' as const) : info.role, canPublish: info.canPublish };
+  // A change of this person's waiting here is the draft's change, as the
+  // web's info for a page with one says, whatever the heads kept say.
+  const shownHeads = reading
+    ? { ...heads, draftHead: null, publishedHead: reading.publishedHead, draftChanges: false }
+    : waiting
+      ? { ...heads, draftChanges: true, draftRestored: false }
+      : heads;
+  const lastPublished =
+    online && isUnpublishedCopy(viewer, shownHeads)
+      ? ((await library.loadHistory(ctx, ref))[0]?.revisionId ?? null)
+      : null;
+  const model = pageView({
+    viewer,
+    heads: shownHeads,
+    requested: { view },
+    lastPublished,
+    say: () => '',
+  });
+  if (!model.found) return { kind: 'empty', asked };
+  const audience = model.view;
+  const state: PageState = {
+    spaceId: info.spaceId,
+    audience,
+    // As the server said just now, or, offline, as what's kept says: the
+    // draft is edited from what's kept, and saved into the queue.
+    editable: (served || !online) && info.role !== 'reader' && draft !== null,
+    waiting: waiting !== null,
+    info,
+    served,
+    viewer,
+    heads: shownHeads,
+    lastPublished,
+  };
+  // The draft here is the change waiting, if one does (ADR 0009, decision 7).
+  const onDevice = audience === 'draft' && waiting !== null;
   let payload;
-  if (waiting) {
+  if (onDevice && waiting) {
     payload = waiting.payload;
   } else {
-    if (!revisionId) return { kind: 'empty', asked };
     let revision;
     try {
-      revision = await library.openRevisionOf(ctx, ref, audience, revisionId);
+      revision = await library.openRevisionOf(
+        ctx,
+        ref,
+        audience,
+        model.revision as NonNullable<typeof heads.draftHead>,
+      );
     } catch (error) {
       // Offline, a version the phone didn't keep is not kept, rather than unreachable.
       if (!online && noWord(error)) throw new library.NotKept();
       throw error;
     }
-    if (revision.opened.kind !== 'current') return { kind: 'newer', asked };
+    if (revision.opened.kind !== 'current') return { kind: 'newer', asked, state };
     payload = revision.opened.payload;
   }
   const attachments = payload.attachments.map(({ id, name, mediaType }) => ({
@@ -894,7 +983,7 @@ async function openPage(
   // A waiting change's own files wait in the queue with it, read from there.
   // Which it holds is told by their names, nothing read (`held`).
   const queued = new Set<string>();
-  if (waiting && !online) {
+  if (onDevice && !online) {
     const held = await ctx.keptContent?.queue.held(payload.attachments).catch(() => []);
     for (const ref of held ?? []) queued.add(ref.blobHash);
   }
@@ -917,27 +1006,23 @@ async function openPage(
     if (bytes) images.set(id, `data:${attachment.mediaType};base64,${base64(bytes)}`);
   }
   return {
+    ...state,
     kind: 'page',
     asked,
-    spaceId: info.spaceId,
     title: payload.title,
     read,
     source,
     images,
     attachments,
-    audience,
     // A waiting change's links mean the pages picked for them, as its editor shows them.
-    extensions: waiting
+    extensions: onDevice
       ? withPicks(
           payload.extensions,
           waiting.picks,
           library.reader.linkTableOf({ extensions: payload.extensions as never }),
         )
       : payload.extensions,
-    // As the server said just now, or, offline, as what's kept says: the
-    // draft is edited from what's kept, and saved into the queue.
-    editable: (served || !online) && info.role !== 'reader' && draft !== null,
-    onDevice: waiting !== null,
+    onDevice,
   };
 }
 
@@ -953,17 +1038,18 @@ const NO_TABLE: ReadonlyMap<string, string> = new Map();
 function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Page'>) {
   const tools = useTools();
   const { library, words, server, openInBrowser } = tools;
-  const { spaceId, pageId, title, emoji } = route.params;
+  const { spaceId, pageId, title, emoji, view, moved } = route.params;
   // Under its space, so the space's changes load it again (`useFollowing`).
   const query = useQuery({
-    queryKey: ['page', spaceId, pageId],
+    queryKey: ['page', spaceId, pageId, view ?? null],
     queryFn: ({ signal, client }) =>
       openPage(
         tools,
         spaceId,
         pageId,
+        view,
         signal,
-        client.getQueryData<Opened>(['page', spaceId, pageId]),
+        client.getQueryData<Opened>(['page', spaceId, pageId, view ?? null]),
       ),
   });
   // A draft the server took away isn't drawn while the publication opens.
@@ -978,7 +1064,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     data.kind !== 'moved' &&
     taken !== undefined &&
     taken.at > data.asked &&
-    (taken.refused || (data.kind === 'page' && data.audience === 'draft'));
+    // A refusal hides the page; a move to reader its draft, and an editor's
+    // view of the publication too, with the switch, notes and actions
+    // only an editor has, until what the server allows a reader opens.
+    (taken.refused ||
+      (stateOf(data)?.audience ?? 'published') === 'draft' ||
+      (stateOf(data)?.viewer.role ?? 'reader') !== 'reader');
   const refusedHere = taken?.refused === true && query.data?.kind !== 'page';
   // As the reader shows it (`shownData`): not a load the phone can no longer show, as offline before it was kept.
   const opened = gone ? undefined : shownData(query);
@@ -1097,9 +1188,17 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // where it is takes this one's place.
   useEffect(() => {
     if (opened?.kind === 'moved') {
-      navigation.replace('Page', { spaceId: opened.spaceId, pageId: opened.pageId, title, emoji });
+      navigation.replace('Page', {
+        spaceId: opened.spaceId,
+        pageId: opened.pageId,
+        title,
+        emoji,
+        ...(view && { view }),
+        // Where it is says it moved, as the web's page does (`useArrivedMoved`).
+        moved: true,
+      });
     }
-  }, [opened, navigation, title, emoji]);
+  }, [opened, navigation, title, emoji, view]);
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],
@@ -1112,9 +1211,34 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     tools,
     navigation,
     page: { spaceId: pageSpace, pageId },
-    opened: opened?.kind === 'page' ? opened : null,
+    opened: stateOf(opened),
     inBrowser,
   });
+
+  // The page as it opened, its version shown or not: the switch, notes and
+  // actions stay when the version asked for is a newer app's (`newer`), to go back.
+  const notesOf = stateOf(opened);
+  const notes = useMemo(
+    () =>
+      notesOf
+        ? pageNotes({
+            ctx: tools.ctx,
+            agentLabelName: library.agentLabelName,
+            words,
+            viewer: notesOf.viewer,
+            heads: notesOf.heads,
+            view: notesOf.audience,
+            lastPublished: notesOf.lastPublished,
+            agentEdit: notesOf.info.agentEdit,
+            waiting: notesOf.waiting,
+            moved: moved
+              ? { space: (tree.data?.space && openedName(tree.data.space.metadata)) || null }
+              : null,
+            name: (text) => isolated(shown(text)),
+          })
+        : null,
+    [notesOf, tools.ctx, library, words, moved, tree.data],
+  );
 
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
@@ -1152,63 +1276,72 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       {reopening ? (
         <Loading />
       ) : (
-        <Loaded query={query} hidden={gone}>
-          {(page) => (
-            <View style={styles.grow}>
-              <OfflineNote />
-              {page.kind === 'page' && page.onDevice && (
-                <Text testID="page-on-device" style={styles.onDevice}>
-                  {words.edit.notSentYet}
-                </Text>
-              )}
-              {page.kind === 'page' && document !== null ? (
-                <WebView
-                  key={drawn}
-                  ref={body}
-                  testID="page-body"
-                  style={styles.reader}
-                  source={{ html: document.html }}
-                  // Every address goes through `follow`: the WebView opens one
-                  // outside this list itself, before asking.
-                  originWhitelist={['*']}
-                  // Only for the reader's own script, which the app gives it: the
-                  // page's policy lets nothing in it run.
-                  javaScriptEnabled
-                  injectedJavaScript={READER_SCRIPT}
-                  onMessage={onMessage}
-                  onShouldStartLoadWithRequest={follow}
-                  // Android lets a link load itself when the app is slow to say
-                  // where it goes (250 ms): it fails, for want of a scheme the
-                  // WebView knows, and the page is drawn again, `follow` still
-                  // opening what it named.
-                  onError={({ nativeEvent }) => {
-                    if (ownLink(nativeEvent.url)) setDrawn((count) => count + 1);
-                  }}
-                  setSupportMultipleWindows={false}
-                  // iOS's own: Android's renderer refuses props it doesn't have.
-                  {...(Platform.OS === 'ios' && {
-                    allowsLinkPreview: false,
-                    dataDetectorTypes: 'none' as const,
-                  })}
-                />
-              ) : (
-                <ScrollView contentContainerStyle={styles.page}>
-                  <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
-                    {shownEmoji ? `${shownEmoji} ${shownTitle}` : shownTitle}
-                  </Text>
-                  <Text style={styles.hint}>
-                    {page.kind === 'newer' ? words.pages.newerFormat : words.pages.notPublished}
-                  </Text>
-                  <Button
-                    testID="page-open-browser"
-                    label={words.unlock.openBrowser}
-                    onPress={inBrowser}
-                  />
-                </ScrollView>
-              )}
-            </View>
+        <>
+          {notes && (
+            <PageNotices
+              notes={notes}
+              when={(iso) => whenOf(new Date(iso))}
+              onSwitch={(next) => navigation.setParams({ view: next })}
+            />
           )}
-        </Loaded>
+          <Loaded query={query} hidden={gone}>
+            {(page) => (
+              <View style={styles.grow}>
+                <OfflineNote />
+                {page.kind === 'page' && page.onDevice && (
+                  <Text testID="page-on-device" style={styles.onDevice}>
+                    {words.edit.notSentYet}
+                  </Text>
+                )}
+                {page.kind === 'page' && document !== null ? (
+                  <WebView
+                    key={drawn}
+                    ref={body}
+                    testID="page-body"
+                    style={styles.reader}
+                    source={{ html: document.html }}
+                    // Every address goes through `follow`: the WebView opens one
+                    // outside this list itself, before asking.
+                    originWhitelist={['*']}
+                    // Only for the reader's own script, which the app gives it: the
+                    // page's policy lets nothing in it run.
+                    javaScriptEnabled
+                    injectedJavaScript={READER_SCRIPT}
+                    onMessage={onMessage}
+                    onShouldStartLoadWithRequest={follow}
+                    // Android lets a link load itself when the app is slow to say
+                    // where it goes (250 ms): it fails, for want of a scheme the
+                    // WebView knows, and the page is drawn again, `follow` still
+                    // opening what it named.
+                    onError={({ nativeEvent }) => {
+                      if (ownLink(nativeEvent.url)) setDrawn((count) => count + 1);
+                    }}
+                    setSupportMultipleWindows={false}
+                    // iOS's own: Android's renderer refuses props it doesn't have.
+                    {...(Platform.OS === 'ios' && {
+                      allowsLinkPreview: false,
+                      dataDetectorTypes: 'none' as const,
+                    })}
+                  />
+                ) : (
+                  <ScrollView contentContainerStyle={styles.page}>
+                    <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
+                      {shownEmoji ? `${shownEmoji} ${shownTitle}` : shownTitle}
+                    </Text>
+                    <Text style={styles.hint}>
+                      {page.kind === 'newer' ? words.pages.newerFormat : words.pages.notPublished}
+                    </Text>
+                    <Button
+                      testID="page-open-browser"
+                      label={words.unlock.openBrowser}
+                      onPress={inBrowser}
+                    />
+                  </ScrollView>
+                )}
+              </View>
+            )}
+          </Loaded>
+        </>
       )}
       {/* Under every state of the page, failed too: Open in browser always works. */}
       <PageBar actions={actions} words={words} />

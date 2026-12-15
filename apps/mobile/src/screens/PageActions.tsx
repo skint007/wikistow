@@ -1,7 +1,7 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import { ORDER, type PageAction } from '../page-actions';
-import type { OpenedPage, PagesParams, PagesTools } from './PagesTab';
+import type { PageState, PagesParams, PagesTools } from './PagesTab';
 
 /**
  * The page as its actions see it: the screen's tools, where it is, and
@@ -11,8 +11,8 @@ export type PageShown = {
   tools: PagesTools;
   navigation: NativeStackNavigationProp<PagesParams, 'Page'>;
   page: { spaceId: SpaceId; pageId: PageId };
-  /** The page as shown; null while it opens, or when nothing of it shows. */
-  opened: OpenedPage | null;
+  /** The page as it opened, its version shown or not; null while it opens, or when nothing of it shows. */
+  opened: PageState | null;
   /** Open the page in the web app. */
   inBrowser: () => void;
 };
@@ -37,7 +37,12 @@ function useEdit({ tools, navigation, page, opened }: PageShown): PageAction | n
     icon: 'create-outline',
     place: 'bar',
     order: ORDER.edit,
-    run: () => navigation.push('Edit', page),
+    // The draft, as the web's Edit opens its draft view: back from the
+    // editor, the page shows what was typed, with Publish beside Edit.
+    run: () => {
+      navigation.setParams({ view: 'draft' });
+      navigation.push('Edit', page);
+    },
   };
 }
 

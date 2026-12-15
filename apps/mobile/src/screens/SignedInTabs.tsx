@@ -35,7 +35,8 @@ import { ShareSheet } from './ShareSheet';
 import { onShared } from '../../modules/wikistow-share';
 import { heldShare, letGo, nextShare, type HeldShare } from '../shares-in';
 import { editorOpen } from '../unsaved';
-import { keepChoice } from '../device';
+import { keepChoice, seenRestores } from '../device';
+import { RestoreNotice } from './RestoreNotice';
 
 /** What following the server needs besides the tab's tools. */
 export type Following = {
@@ -457,6 +458,10 @@ export function SignedInTabs({
   }, []);
   const navigation = useNavigationContainerRef<TabParams>();
   const { words } = pages;
+  const online = useSyncExternalStore(
+    pages.connection.subscribe,
+    () => pages.connection.get().online,
+  );
   return (
     <QueryClientProvider client={queries}>
       <NavigationContainer theme={THEME} ref={navigation}>
@@ -549,6 +554,7 @@ export function SignedInTabs({
         )}
         <DiagramFrameView diagrams={diagrams} />
       </NavigationContainer>
+      <RestoreNotice tools={pages} live={online && following.confirmed} seen={seenRestores} />
     </QueryClientProvider>
   );
 }

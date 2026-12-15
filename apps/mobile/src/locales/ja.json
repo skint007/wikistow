@@ -211,6 +211,26 @@
     "notFound": "ここにあったものが削除されたか、表示できなくなりました。",
     "forbidden": "ここでその操作を行う権限がありません。"
   },
+  "pageView": {
+    "published": "公開済み",
+    "publishedV": "公開済み v{{n}}",
+    "draft": "下書き",
+    "draftChanges": "下書きに変更あり",
+    "unpublished": "公開取り消し",
+    "notYet": "未公開",
+    "unpublishedHint": "閲覧者にはこのページは見えません。もう一度見せるには公開してください。",
+    "notYetHint": "公開されるまで、閲覧者にはこのページは見えません。",
+    "unpublishedCopyHint": "閲覧者にはこのコピーは見えません。元のページから再び公開されたとき（まだそのページのコピーである場合）、または切り離して公開したときに再び表示されます。",
+    "movedTo": "このページは {{name}} に移動しました。",
+    "movedToOther": "このページは別のスペースに移動しました。",
+    "changedHere": "このデバイスで変更済み、まだ保存されていません。",
+    "draftEditedBy": "{{agent}}が下書きを編集",
+    "anAgent": "エージェント",
+    "restoreTitle": "バックアップから復元されました",
+    "restoreTaken": "このサーバーは {{date}} に取得したバックアップから復元されました。それ以降の変更は失われています。",
+    "restoreOlder": "このサーバーは {{date}} に古いバックアップから復元されました。そのバックアップ以降の変更は失われています。",
+    "restoreOk": "OK"
+  },
   "reader": {
     "empty": "空",
     "diagramAlt": "図",

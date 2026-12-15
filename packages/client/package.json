@@ -19,9 +19,11 @@
     "./links": "./src/links.ts",
     "./live": "./src/live/index.ts",
     "./markdown": "./src/markdown/index.ts",
+    "./page-view": "./src/page-view.ts",
     "./plugin-catalog": "./src/plugin-catalog.ts",
     "./reader": "./src/reader/index.ts",
     "./reader/math": "./src/reader/math.ts",
+    "./restore": "./src/restore.ts",
     "./send-later": "./src/send-later.ts",
     "./testing": "./test/support/testing.ts"
   },

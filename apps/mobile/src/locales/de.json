@@ -211,6 +211,26 @@
     "notFound": "Etwas hier wurde entfernt, oder du kannst es nicht mehr sehen.",
     "forbidden": "Dazu hast du hier keine Berechtigung."
   },
+  "pageView": {
+    "published": "Veröffentlicht",
+    "publishedV": "Veröffentlicht v{{n}}",
+    "draft": "Entwurf",
+    "draftChanges": "Entwurf hat Änderungen",
+    "unpublished": "Nicht veröffentlicht",
+    "notYet": "Noch nicht veröffentlicht",
+    "unpublishedHint": "Leser können diese Seite nicht sehen. Veröffentliche sie, um sie ihnen wieder zu zeigen.",
+    "notYetHint": "Leser können diese Seite erst sehen, wenn sie veröffentlicht ist.",
+    "unpublishedCopyHint": "Leser können diese Kopie nicht sehen. Sie kommt zurück, wenn ihre Quelle erneut dorthin veröffentlicht wird, solange sie noch die Kopie jener Seite ist, oder wenn sie gelöst und veröffentlicht wird.",
+    "movedTo": "Diese Seite wurde nach {{name}} verschoben.",
+    "movedToOther": "Diese Seite wurde in einen anderen Bereich verschoben.",
+    "changedHere": "Auf diesem Gerät geändert, noch nicht gespeichert.",
+    "draftEditedBy": "Entwurf bearbeitet von {{agent}}",
+    "anAgent": "ein Agent",
+    "restoreTitle": "Aus einer Sicherung wiederhergestellt",
+    "restoreTaken": "Dieser Server wurde aus einer Sicherung vom {{date}} wiederhergestellt. Änderungen, die danach gemacht wurden, sind weg.",
+    "restoreOlder": "Dieser Server wurde am {{date}} aus einer älteren Sicherung wiederhergestellt. Änderungen, die nach dieser Sicherung gemacht wurden, sind weg.",
+    "restoreOk": "OK"
+  },
   "reader": {
     "empty": "Leer",
     "diagramAlt": "Diagramm",

@@ -35,6 +35,7 @@ export { KeptMarks, type KeptFile, type MarksChannel } from './kept-marks.ts';
 export * from './kept-store.ts';
 export * from './kept-unlock.ts';
 export * from './paced.ts';
+export * from './page-view.ts';
 export * from './payload.ts';
 export * from './positions.ts';
 export * from './plugin-approvals.ts';

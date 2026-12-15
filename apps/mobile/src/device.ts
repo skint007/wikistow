@@ -5,6 +5,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Linking from 'expo-linking';
 import * as LocalAuthentication from 'expo-local-authentication';
+import type { SeenRestore } from './restore-notice';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
@@ -51,6 +52,17 @@ function secretText(key: string): SecretText {
     clear: () => SecureStore.deleteItemAsync(key, KEPT_ON_THIS_PHONE),
   };
 }
+
+/**
+ * The last restore of each server this phone told of (`restore-notice.ts`),
+ * by its installation: about the phone, not the account, as the web keeps
+ * it in the browser.
+ */
+export const seenRestores: SeenRestore = {
+  read: (installationId) => secretText(`wikistow.restore.${installationId}`).read(),
+  write: (installationId, restoredAt) =>
+    secretText(`wikistow.restore.${installationId}`).write(restoredAt),
+};
 
 /** Where the session is kept (`session.ts`). */
 export const sessionSecret = secretText('wikistow.session');
@@ -206,6 +218,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     watchTreeChanges: client.watchTreeChanges,
     reader: await readerLibrary(),
     loadPage: client.pageOperations.loadPage,
+    agentLabelName: client.agentLabelName,
     keptPageInfo: keptOperations.keptPageInfo,
     openRevisionOf: client.pageOperations.openRevisionOf,
     readAttachment: client.pageOperations.readAttachment,

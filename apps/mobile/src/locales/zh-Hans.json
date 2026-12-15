@@ -211,6 +211,26 @@
     "notFound": "这里的某些内容已被移除，或者你已无法查看。",
     "forbidden": "你没有在这里执行此操作的权限。"
   },
+  "pageView": {
+    "published": "已发布",
+    "publishedV": "已发布 v{{n}}",
+    "draft": "草稿",
+    "draftChanges": "草稿有更改",
+    "unpublished": "已取消发布",
+    "notYet": "尚未发布",
+    "unpublishedHint": "读者看不到此页面。发布它即可再次向读者显示。",
+    "notYetHint": "此页面发布之前，读者看不到它。",
+    "unpublishedCopyHint": "读者看不到这个副本。当它的来源再次发布给它时（前提是它仍是那个页面的副本），或者它被分离并发布后，它会重新出现。",
+    "movedTo": "此页面已移动到 {{name}}。",
+    "movedToOther": "此页面已移动到另一个空间。",
+    "changedHere": "已在这台设备上更改，尚未保存。",
+    "draftEditedBy": "草稿编辑者：{{agent}}",
+    "anAgent": "一个智能体",
+    "restoreTitle": "已从备份恢复",
+    "restoreTaken": "此服务器已从 {{date}} 的备份恢复。之后所做的更改都已丢失。",
+    "restoreOlder": "此服务器于 {{date}} 从较早的备份恢复。该备份之后所做的更改都已丢失。",
+    "restoreOk": "确定"
+  },
   "reader": {
     "empty": "空",
     "diagramAlt": "图表",
