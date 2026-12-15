@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, type QueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { ClientContext } from '@wikistow/client';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
@@ -454,30 +454,55 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
  */
 export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
   queryKey: ['tree', spaceId],
-  queryFn: async () => {
-    const { ctx, library } = tools;
-    // A queue that can't be read shows the tree as the server has it.
-    const entries = (await ctx.keptContent?.queue.entries().catch(() => [])) ?? [];
-    const tree = await orKept(
-      live(tools),
-      () => library.loadTree(ctx, spaceId),
-      async () => {
-        try {
-          return await library.keptTree(ctx, spaceId);
-        } catch (error) {
-          // Not kept yet, as a space listed just before the phone went
-          // offline: what was made in it here still shows, in a tree of its own.
-          const bare = error instanceof library.NotKept ? bareTree(tools, spaceId, entries) : null;
-          if (bare) return bare;
-          throw error;
-        }
-      },
-      library,
-      lostSince(tools.connection),
-    );
-    return library.withQueued(tree, spaceId, entries);
-  },
+  queryFn: () => spaceTree(tools, spaceId, live(tools), lostSince(tools.connection)),
 });
+
+/**
+ * Load a space's tree again after something changed it here. A first load
+ * still running is given up first: invalidating alone would take its
+ * answer, read before the change, as fresh.
+ */
+export async function treeChanged(queries: QueryClient, spaceId: string): Promise<void> {
+  const queryKey = ['tree', spaceId];
+  if (queries.getQueryData(queryKey) === undefined) await queries.cancelQueries({ queryKey });
+  await queries.invalidateQueries({ queryKey });
+}
+
+/**
+ * A space's tree as the phone shows it: from the server (`fromServer`), or
+ * what's kept, with the changes waiting on this phone (`withQueued`). A
+ * space the phone never kept the tree of, with something made in it here,
+ * is a tree of its own with that in it (`bareTree`). The Pages tab's tree
+ * and the editor's links both read it so.
+ */
+export async function spaceTree(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  fromServer: boolean,
+  lost: () => void = () => {},
+): Promise<Tree> {
+  const { ctx, library } = tools;
+  // A queue that can't be read shows the tree as the server has it.
+  const entries = (await ctx.keptContent?.queue.entries().catch(() => [])) ?? [];
+  const tree = await orKept(
+    fromServer,
+    () => library.loadTree(ctx, spaceId),
+    async () => {
+      try {
+        return await library.keptTree(ctx, spaceId);
+      } catch (error) {
+        // Not kept yet, as a space listed just before the phone went
+        // offline: what was made in it here still shows, in a tree of its own.
+        const bare = error instanceof library.NotKept ? bareTree(tools, spaceId, entries) : null;
+        if (bare) return bare;
+        throw error;
+      }
+    },
+    library,
+    lost,
+  );
+  return library.withQueued(tree, spaceId, entries);
+}
 
 /**
  * A space's tree with nothing in it but the space, as the kept space list

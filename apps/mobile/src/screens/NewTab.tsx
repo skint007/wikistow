@@ -16,13 +16,13 @@ import {
   View,
 } from 'react-native';
 import { nameOf, suggestedTitle, templatesOf, type Template } from '../new-page';
-import { isolated, shown } from '../pages';
+import { shown } from '../pages';
 import type { SharePlace } from '../share';
 import { colors, space } from '../theme';
 import { editorOpen } from '../unsaved';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
-import { live, treeOptions, type PagesTools } from './PagesTab';
+import { live, treeChanged, treeOptions, type PagesTools } from './PagesTab';
 import { loadPlaces, pathText, placeKey } from './places';
 
 type Making = 'page' | 'folder' | 'template';
@@ -207,21 +207,20 @@ function MakeForm({
     try {
       const made = await work();
       if (gone.current) return;
-      await queries.invalidateQueries({ queryKey: ['tree', made.spaceId] });
+      await treeChanged(queries, made.spaceId);
       tools.keepSpace(made.spaceId);
       if (gone.current) return;
-      // An editor opened meanwhile stays as it is: what was made is said, not opened over it.
+      // An editor opened meanwhile stays as it is: what was made is said, not
+      // opened over it. A system alert outlives a lock, so it names nothing.
       if (editorOpen()) {
-        Alert.alert(
-          filled(words.newTab.madeIn, { name: isolated(shown(made.name)), place: where }),
-        );
+        Alert.alert(words.newTab.madeIn);
         done(null);
         return;
       }
       done(made);
     } catch (error) {
       // What may have been made, as a template's page, is listed.
-      if (place) void queries.invalidateQueries({ queryKey: ['tree', place.spaceId] });
+      if (place) void treeChanged(queries, place.spaceId);
       if (gone.current) return;
       const text = failureText(error, tools, where);
       if (text === null) tools.signedOut();
@@ -382,8 +381,15 @@ function ChooseTemplate({
     () => (tree.data ? templatesOf(tree.data, library.templates, words.pages.untitled) : null),
     [tree.data, library, words],
   );
+  // The first listed is picked once, when the list first shows; after that
+  // only the person picks. One that goes is let go, never replaced by another,
+  // as a template made elsewhere meanwhile would take the place of theirs.
   const [pickedId, setPickedId] = useState<PageId | null>(null);
-  const picked = templates?.find((each) => each.pageId === pickedId) ?? templates?.[0] ?? null;
+  const first = templates?.[0]?.pageId ?? null;
+  useEffect(() => {
+    if (first !== null) setPickedId((now) => now ?? first);
+  }, [first]);
+  const picked = templates?.find((each) => each.pageId === pickedId) ?? null;
   if (!templates) {
     return tree.isError ? (
       <Problem>{words.newTab.loadFailed}</Problem>

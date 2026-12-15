@@ -230,7 +230,7 @@
     "needsConnection": "Trenger tilkobling",
     "leaveEditor": "Du redigerer en side. Gå ut av redigeringen først, og lag så det nye.",
     "failed": "Det kunne ikke lages. Prøv igjen.",
-    "madeIn": "«{{name}}» er laget i {{place}}. Gå ut av siden du redigerer for å åpne den.",
+    "madeIn": "Den er laget. Gå ut av siden du redigerer for å åpne den.",
     "mayBeMade": "Den kan allerede være laget, med det som kunne lagres. Se i {{place}} før du prøver igjen."
   }
 }

@@ -33,11 +33,24 @@ export async function loadPlaces(
   { made = false }: { made?: boolean } = {},
 ): Promise<{ places: SharePlace[]; home: SpaceId | null }> {
   const { ctx, library } = tools;
-  const madeHere = made
+  // Not one the server refused, which stopped, nor one made in it: what goes
+  // there would wait behind it for good.
+  const folders = made
     ? ((await ctx.keptContent?.queue.entries().catch(() => [])) ?? []).flatMap((entry) =>
         entry.kind === 'folder' ? [entry] : [],
       )
     : [];
+  const stopped = new Set<string>(folders.flatMap((entry) => (entry.failure ? [entry.id] : [])));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const entry of folders) {
+      if (!stopped.has(entry.id) && entry.parentId !== null && stopped.has(entry.parentId)) {
+        stopped.add(entry.id);
+        grew = true;
+      }
+    }
+  }
+  const madeHere = folders.filter((entry) => !stopped.has(entry.id));
   const online = live(tools);
   const fromServer = async <T>(read: () => Promise<T>): Promise<T | null> =>
     online

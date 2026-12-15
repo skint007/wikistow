@@ -43,7 +43,7 @@ import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { catalogFor, filled } from '../words';
 import { Button, Problem } from './parts';
 import { failureText, oneRecovery, saveAsNew, useConfirm } from './WaitingChanges';
-import { live, type PageInfoOf, type PagesParams, type PagesTools } from './PagesTab';
+import { live, spaceTree, type PageInfoOf, type PagesParams, type PagesTools } from './PagesTab';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
 const EDITOR = require('../../assets/editor/index.html') as number;
@@ -207,14 +207,8 @@ async function prepare(
  * kept, with the changes waiting on this phone (`withQueued`), as the web's
  * draft view takes the tree it shows, so a page made offline can be linked.
  */
-async function linkTree(tools: PagesTools, spaceId: SpaceId, fromServer: boolean): Promise<Tree> {
-  const { ctx, library } = tools;
-  const [tree, entries] = await Promise.all([
-    fromServer ? library.loadTree(ctx, spaceId) : library.keptTree(ctx, spaceId),
-    ctx.keptContent?.queue.entries().catch(() => []) ?? Promise.resolve([]),
-  ]);
-  return library.withQueued(tree, spaceId, entries);
-}
+const linkTree = (tools: PagesTools, spaceId: SpaceId, fromServer: boolean): Promise<Tree> =>
+  spaceTree(tools, spaceId, fromServer);
 
 /**
  * Where a page made for a link from `pageId` goes, as the space's tree now
@@ -879,18 +873,16 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     if (status === 'saved' && readied.current) sendLinks();
   }, [status]);
   // The space's tree loaded again for the Pages tab, as when the person
-  // comes back or it changed elsewhere: links here follow it, from the
-  // server, never from what's kept, which may lack pages.
+  // comes back, it changed elsewhere, or something was made here: links
+  // here follow it, read again as `reloadLinks` reads it, never taken from
+  // the tab's data, which may be a kept tree missing pages.
   useEffect(() => {
     if (prepared?.kind !== 'draft') return;
     const { spaceId } = prepared.ref;
     return queries.getQueryCache().subscribe((event) => {
       const [kind, space] = event.query.queryKey as unknown[];
       if (event.type !== 'updated' || event.action.type !== 'success') return;
-      // From the server only: offline, the tree kept stays as it opened.
-      if (kind === 'tree' && space === spaceId && live(current.current)) {
-        void reloadLinks();
-      }
+      if (kind === 'tree' && space === spaceId) void reloadLinks();
     });
   }, [prepared, queries]);
 

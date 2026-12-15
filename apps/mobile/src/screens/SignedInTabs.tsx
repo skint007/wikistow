@@ -24,7 +24,13 @@ import { colors, space } from '../theme';
 // Not the client library's root, which loads only once libsodium is ready (`src/sodium.ts`).
 import { sendLaterDeadline } from '@wikistow/client/send-later';
 import type { PageId, SpaceId } from '@wikistow/contracts';
-import { checkOpenPage, PagesTab, type PagesParams, type PagesTools } from './PagesTab';
+import {
+  checkOpenPage,
+  PagesTab,
+  treeChanged,
+  type PagesParams,
+  type PagesTools,
+} from './PagesTab';
 import { SearchTab } from './SearchTab';
 import { NewTab } from './NewTab';
 import { WaitingChanges } from './WaitingChanges';
@@ -33,6 +39,7 @@ import { ShareSheet } from './ShareSheet';
 import { onShared } from '../../modules/wikistow-share';
 import { heldShare, letGo, nextShare, type HeldShare } from '../shares-in';
 import { editorOpen } from '../unsaved';
+import { shown } from '../pages';
 import { keepChoice } from '../device';
 
 /** What following the server needs besides the tab's tools. */
@@ -191,16 +198,14 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
       // and the tree too for a page made here, which is listed by it.
       if (event.kind === 'saved') {
         void queries.invalidateQueries({ queryKey: ['page', event.entry.spaceId] });
-        if (event.entry.newPage) {
-          void queries.invalidateQueries({ queryKey: ['tree', event.entry.spaceId] });
-        }
+        if (event.entry.newPage) void treeChanged(queries, event.entry.spaceId);
         return;
       }
       // Resolved: what was kept for it of a page taken away goes (`changeResolved`).
       if (event.kind === 'discarded') {
         void changeResolved(ctx, event.spaceId, event.pageId).catch(() => {});
       }
-      void queries.invalidateQueries({ queryKey: ['tree', event.spaceId] });
+      void treeChanged(queries, event.spaceId);
       void queries.invalidateQueries({ queryKey: ['page', event.spaceId] });
     });
   }, [ctx, queue, queries]);
@@ -508,13 +513,16 @@ export function SignedInTabs({
                 // its editor, a folder in its tree.
                 opened={(made) => {
                   if (made.kind === 'page') {
-                    // Edited here: kept, where the phone keeps the pages opened on it.
-                    pages.pageOpened?.({ spaceId: made.spaceId, pageId: made.pageId });
+                    // The page under its editor, as from the tree: it follows
+                    // the page's access, and keeps it where the phone keeps the
+                    // pages opened on it.
+                    const page = { spaceId: made.spaceId, pageId: made.pageId };
                     navigation.navigate('Pages', {
-                      screen: 'Edit',
-                      params: { spaceId: made.spaceId, pageId: made.pageId },
+                      screen: 'Page',
+                      params: { ...page, title: shown(made.name), emoji: null },
                       initial: false,
                     });
+                    navigation.navigate('Pages', { screen: 'Edit', params: page });
                     return;
                   }
                   navigation.navigate('Pages', {
@@ -522,7 +530,7 @@ export function SignedInTabs({
                     params: {
                       spaceId: made.spaceId,
                       folderId: made.folderId,
-                      title: made.name,
+                      title: shown(made.name),
                     },
                     initial: false,
                   });

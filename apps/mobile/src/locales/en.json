@@ -230,7 +230,7 @@
     "needsConnection": "Needs the connection",
     "leaveEditor": "You’re editing a page. Leave the editor first, then make a new one.",
     "failed": "It couldn’t be made. Try again.",
-    "madeIn": "Made “{{name}}” in {{place}}. Leave the page you’re editing to open it.",
+    "madeIn": "It was made. Leave the page you’re editing to open it.",
     "mayBeMade": "It may have been made, with what of it could be saved. Look in {{place}} before you try again."
   }
 }

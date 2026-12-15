@@ -230,7 +230,7 @@
     "needsConnection": "Necesita conexión",
     "leaveEditor": "Estás editando una página. Sal primero del editor y luego crea lo nuevo.",
     "failed": "No se pudo crear. Inténtalo de nuevo.",
-    "madeIn": "Se creó «{{name}}» en {{place}}. Sal de la página que estás editando para abrirlo.",
+    "madeIn": "Se creó. Sal de la página que estás editando para abrirlo.",
     "mayBeMade": "Puede que ya se haya creado, con lo que se pudo guardar. Mira en {{place}} antes de volver a intentarlo."
   }
 }
