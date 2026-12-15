@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { adminRoutes } from '@wikistow/contracts';
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { invitationEmail, type Invitation } from '../admin';
 import { shown } from '../pages';
 import { colors, space } from '../theme';
@@ -24,6 +24,7 @@ import {
 import { Button } from './parts';
 import { dayOf, Hint, LabelledField } from './settings-parts';
 import { SmallButton } from './sharing-parts';
+import { useConfirm } from './WaitingChanges';
 import type { YouTools } from './YouTab';
 
 type Role = 'user' | 'admin';
@@ -45,8 +46,9 @@ function Invitations({ tools }: { tools: YouTools }) {
   const queries = useQueryClient();
   const query = useAdminQuery(tools, ['invitations'], () => api.call(adminRoutes.listInvitations));
   const runner = useAdminRunner(tools);
+  const [confirm, ask] = useConfirm(tools.words);
   const { alive } = runner;
-  const { busy, run, message, setMessage } = useAdminAction(tools, runner);
+  const { busy, working, run, message, setMessage } = useAdminAction(tools, runner);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('user');
   const [tried, setTried] = useState(false);
@@ -100,15 +102,13 @@ function Invitations({ tools }: { tools: YouTools }) {
       return w.withdrawn;
     }, refresh);
 
+  // Asked in the screen, not a system alert, which outlives a lock.
   const askCopyNew = (invitation: Invitation) =>
-    Alert.alert(
+    void ask(
       w.replaceTitle,
       invitation.email ? filled(w.replaceFor, { email: shown(invitation.email) }) : w.replaceAnyone,
-      [
-        { text: w.cancel, style: 'cancel' },
-        { text: w.copyNew, onPress: () => copyNew(invitation) },
-      ],
-    );
+      w.copyNew,
+    ).then((go) => go && copyNew(invitation));
 
   return (
     <>
@@ -136,7 +136,13 @@ function Invitations({ tools }: { tools: YouTools }) {
           onChange={setRole}
           disabled={busy}
         />
-        <Button testID="invite-create" label={w.create} busy={busy} onPress={create} />
+        <Button
+          testID="invite-create"
+          label={w.create}
+          busy={working}
+          disabled={busy}
+          onPress={create}
+        />
       </Card>
       {message}
       {link && (
@@ -209,6 +215,7 @@ function Invitations({ tools }: { tools: YouTools }) {
         </AdminLoaded>
       </Card>
       {runner.prompt}
+      {confirm}
     </>
   );
 }

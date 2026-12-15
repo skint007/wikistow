@@ -5,7 +5,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { adminRoutes } from '@wikistow/contracts';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   accountActions,
   accountMarks,
@@ -27,6 +27,7 @@ import {
 } from './admin-parts';
 import { dayOf } from './settings-parts';
 import { useSheet } from './sharing-parts';
+import { useConfirm } from './WaitingChanges';
 import type { YouTools } from './YouTab';
 
 export function AdminAccountsScreen({ tools }: { tools: YouTools }) {
@@ -44,6 +45,7 @@ function Accounts({ tools }: { tools: YouTools }) {
   const runner = useAdminRunner(tools);
   const { busy, run, message } = useAdminAction(tools, runner);
   const [sheet, choose] = useSheet(words);
+  const [confirm, ask] = useConfirm(words);
 
   const act = (action: AccountAction) =>
     void run(
@@ -63,10 +65,10 @@ function Accounts({ tools }: { tools: YouTools }) {
         destructive: action.confirm !== undefined,
         run: () =>
           action.confirm
-            ? Alert.alert(action.confirm.title, action.confirm.body, [
-                { text: w.cancel, style: 'cancel' },
-                { text: action.label, style: 'destructive', onPress: () => act(action) },
-              ])
+            ? // Asked in the screen, not a system alert, which outlives a lock.
+              void ask(action.confirm.title, action.confirm.body, action.label).then(
+                (go) => go && act(action),
+              )
             : act(action),
       })),
     );
@@ -92,6 +94,7 @@ function Accounts({ tools }: { tools: YouTools }) {
         )}
       </AdminLoaded>
       {sheet}
+      {confirm}
       {runner.prompt}
     </>
   );

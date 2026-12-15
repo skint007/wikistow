@@ -185,6 +185,8 @@ export function useAdminRunner(tools: YouTools): AdminRunner {
  */
 export function useAdminAction(tools: YouTools, runner: AdminRunner) {
   const [message, setMessage] = useState<{ tone: 'error' | 'notice'; text: string } | null>(null);
+  // This action's own, for its button's progress; `busy` is any of the screen's.
+  const [working, setWorking] = useState(false);
   const { words, security } = tools;
   /**
    * Runs `work` (`AdminRunner.turn`); what it answers is the notice to
@@ -197,8 +199,10 @@ export function useAdminAction(tools: YouTools, runner: AdminRunner) {
   ): Promise<boolean> => {
     if (!runner.alive() || runner.busy) return false;
     setMessage(null);
+    setWorking(true);
     const turned = await runner.turn(work, after);
     if (!runner.alive()) return turned.kind === 'done';
+    setWorking(false);
     switch (turned.kind) {
       case 'skipped':
         return false;
@@ -233,7 +237,7 @@ export function useAdminAction(tools: YouTools, runner: AdminRunner) {
       )}
     </View>
   );
-  return { busy: runner.busy, run, message: shown, setMessage };
+  return { busy: runner.busy, working, run, message: shown, setMessage };
 }
 
 /** A card of settings, as the web's admin cards: a title, what it's for, then its fields. */

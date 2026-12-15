@@ -136,7 +136,7 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
   const w = tools.words.admin;
   const api = useAdminApi(tools);
   const queries = useQueryClient();
-  const { busy, run, message } = useAdminAction(tools, runner);
+  const { busy, working, run, message } = useAdminAction(tools, runner);
   const fixed = (field: Ai['environment'][number]) => ai.environment.includes(field);
   const [style, setStyle] = useState(ai.style);
   const [baseUrl, setBaseUrl] = useState(ai.baseUrl ?? '');
@@ -262,8 +262,8 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
         <Button
           testID="ai-save"
           label={w.aiSave}
-          busy={busy}
-          disabled={invalid || ai.environment.length === AI_FIELDS}
+          busy={working}
+          disabled={busy || invalid || ai.environment.length === AI_FIELDS}
           onPress={save}
         />
         <Button
@@ -298,7 +298,7 @@ function MailSettings({
   const w = tools.words.admin;
   const api = useAdminApi(tools);
   const queries = useQueryClient();
-  const { busy, run, message } = useAdminAction(tools, runner);
+  const { busy, working, run, message } = useAdminAction(tools, runner);
   const fixed = (field: Mail['environment'][number]) => mail.environment.includes(field);
   const [host, setHost] = useState(mail.host ?? '');
   const [port, setPort] = useState(String(mail.port ?? 587));
@@ -398,8 +398,8 @@ function MailSettings({
         <Button
           testID="mail-save"
           label={w.save}
-          busy={busy}
-          disabled={portInvalid || mail.environment.length === MAIL_FIELDS}
+          busy={working}
+          disabled={busy || portInvalid || mail.environment.length === MAIL_FIELDS}
           onPress={save}
         />
         <Button
