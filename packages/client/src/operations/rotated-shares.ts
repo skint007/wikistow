@@ -19,6 +19,7 @@ import {
   type PlannedRotation,
 } from './sharing.ts';
 import { loadSpaces } from './spaces.ts';
+import { tickedRole } from '../sharing-model.ts';
 
 /** An offer of a plan the owner ticked, with the role to give (`RotationPlan.offers`). */
 export type Tick = { identityId: IdentityId; role: 'reader' | 'editor' };
@@ -155,6 +156,51 @@ export function changedBeyondTicks(
       return !shown || !now || keyHash(now.identity) !== keyHash(shown) || now.role !== t.role;
     })
   );
+}
+
+/**
+ * The offers the person ticked in a review, by share then person, that the
+ * plans still make: one gone since isn't sent, and a stored editor's tick
+ * that the plan no longer allows goes as a reader (`tickedRole`).
+ */
+export function chosenTicks(
+  ticks: ReadonlyMap<string, ReadonlyMap<string, 'reader' | 'editor'>>,
+  plans: readonly PlannedRotation[],
+): Map<ShareId, Tick[]> {
+  const out = new Map<ShareId, Tick[]>();
+  for (const { plan } of plans) {
+    const picked = ticks.get(plan.shareId);
+    const ticked = plan.offers.flatMap((offer) => {
+      const role = tickedRole(plan, offer, picked?.get(offer.identityId));
+      return role ? [{ identityId: offer.identityId, role }] : [];
+    });
+    if (ticked.length > 0) out.set(plan.shareId, ticked);
+  }
+  return out;
+}
+
+/**
+ * The rotations to send for what the person confirmed: as confirmed with no
+ * ticks (unless `always`), or else worked out again with them (`again`), and
+ * refused as `stale-head`, to be shown again, if that changes more than the
+ * ticks (`changedBeyondTicks`).
+ */
+export async function withTicks(
+  confirmed: readonly PlannedRotation[],
+  tick: ReadonlyMap<ShareId, readonly Tick[]>,
+  again: (tick: ReadonlyMap<ShareId, readonly Tick[]>) => Promise<readonly PlannedRotation[]>,
+  { always = false }: { always?: boolean } = {},
+): Promise<readonly PlannedRotation[]> {
+  if (tick.size === 0 && !always) return confirmed;
+  const planned = await again(tick);
+  const changed =
+    planned.length !== confirmed.length ||
+    confirmed.some((before) => {
+      const now = planned.find((p) => p.plan.shareId === before.plan.shareId);
+      return !now || changedBeyondTicks(before, now, tick.get(before.plan.shareId));
+    });
+  if (changed) throw new ApiError(409, 'stale-head', 'Who keeps the share changed; look again');
+  return planned;
 }
 
 /**
