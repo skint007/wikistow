@@ -27,6 +27,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { changeResolved } from '../access';
+import { AccessChanged } from './access-changed';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { colors, space } from '../theme';
 // Not the client library's root, which loads only once libsodium is ready (`src/sodium.ts`).
@@ -346,10 +347,13 @@ export function SignedInTabs({
   pages: given,
   following,
   you,
+  notice,
 }: {
   pages: Omit<PagesTools, 'keepSpace' | 'index' | 'diagrams'>;
   following: Following;
   you: ReactNode;
+  /** Shown over the tabs, with their access refresh (`AccessChanged`), as a decline's owed warnings. */
+  notice?: ReactNode;
 }) {
   const [queries] = useState(
     () =>
@@ -487,6 +491,17 @@ export function SignedInTabs({
     },
     [keeper, given.ctx],
   );
+  // Whom the phone trusts changed, as after a decline: as the web's `refreshAccess`.
+  const accessChanged = useCallback(() => {
+    given.ctx.revisions.clear();
+    index.reset();
+    // A keeper run under way ends with the revisions it read; this runs it again.
+    keeper.changed(given.ctx);
+    // A page not on screen goes, as the web drops revisions not shown: reopened, it is read again
+    // under the changed pins. One on screen keeps what it shows while it loads again.
+    queries.removeQueries({ queryKey: ['page'], type: 'inactive' });
+    void queries.cancelQueries().then(() => queries.invalidateQueries());
+  }, [given.ctx, index, keeper, queries]);
   useFollowing(queries, pages, following, keeper);
   useSending(queries, pages, following.confirmed);
   // What another app shared (#1046): taken once the vault is open, when the
@@ -534,124 +549,131 @@ export function SignedInTabs({
   );
   return (
     <QueryClientProvider client={queries}>
-      <NavigationContainer theme={THEME} ref={navigation}>
-        <Tab.Navigator
-          screenOptions={{
-            tabBarActiveTintColor: colors.primary,
-            tabBarInactiveTintColor: colors.muted,
-            headerStyle: { backgroundColor: colors.background },
-            headerTitleStyle: { color: colors.foreground },
-            headerShadowVisible: false,
-          }}
-        >
-          <Tab.Screen
-            name="Pages"
-            options={{
-              title: words.pages.tab,
-              headerShown: false,
-              tabBarButtonTestID: 'tab-pages',
-              tabBarIcon: ({ color, size, focused }) => (
-                <Ionicons
-                  name={focused ? 'document-text' : 'document-text-outline'}
-                  size={size}
-                  color={color}
-                />
-              ),
+      <AccessChanged.Provider value={accessChanged}>
+        <NavigationContainer theme={THEME} ref={navigation}>
+          <Tab.Navigator
+            screenOptions={{
+              tabBarActiveTintColor: colors.primary,
+              tabBarInactiveTintColor: colors.muted,
+              headerStyle: { backgroundColor: colors.background },
+              headerTitleStyle: { color: colors.foreground },
+              headerShadowVisible: false,
             }}
           >
-            {() => <PagesTab tools={pages} />}
-          </Tab.Screen>
-          <Tab.Screen
-            name="Search"
-            options={{
-              title: words.search.title,
-              tabBarButtonTestID: 'tab-search',
-              tabBarIcon: ({ color, size, focused }) => (
-                <Ionicons name={focused ? 'search' : 'search-outline'} size={size} color={color} />
-              ),
-            }}
-          >
-            {({ navigation, route }) => (
-              <SearchTab
-                tools={pages}
-                navigation={navigation}
-                asked={route.params as { query: string; asked: number } | undefined}
-              />
-            )}
-          </Tab.Screen>
-          <Tab.Screen
-            name="New"
-            options={{
-              title: words.newTab.tab,
-              tabBarButtonTestID: 'tab-new',
-              tabBarIcon: ({ color, size, focused }) => (
-                <Ionicons
-                  name={focused ? 'add-circle' : 'add-circle-outline'}
-                  size={size}
-                  color={color}
-                />
-              ),
-            }}
-          >
-            {({ navigation }) => (
-              <NewTab
-                tools={pages}
-                opened={(made) => openMade(navigation as never, made, words.newTab.madeIn)}
-              />
-            )}
-          </Tab.Screen>
-          <Tab.Screen
-            name="You"
-            options={{
-              title: words.pages.you,
-              tabBarButtonTestID: 'tab-you',
-              tabBarIcon: ({ color, size, focused }) => (
-                <Ionicons
-                  name={focused ? 'person-circle' : 'person-circle-outline'}
-                  size={size}
-                  color={color}
-                />
-              ),
-            }}
-          >
-            {() => (
-              <YouScreen>
-                <WaitingChanges tools={pages} />
-                <ShowPropertiesCard words={pages.words} />
-                <KeepForOffline
+            <Tab.Screen
+              name="Pages"
+              options={{
+                title: words.pages.tab,
+                headerShown: false,
+                tabBarButtonTestID: 'tab-pages',
+                tabBarIcon: ({ color, size, focused }) => (
+                  <Ionicons
+                    name={focused ? 'document-text' : 'document-text-outline'}
+                    size={size}
+                    color={color}
+                  />
+                ),
+              }}
+            >
+              {() => <PagesTab tools={pages} />}
+            </Tab.Screen>
+            <Tab.Screen
+              name="Search"
+              options={{
+                title: words.search.title,
+                tabBarButtonTestID: 'tab-search',
+                tabBarIcon: ({ color, size, focused }) => (
+                  <Ionicons
+                    name={focused ? 'search' : 'search-outline'}
+                    size={size}
+                    color={color}
+                  />
+                ),
+              }}
+            >
+              {({ navigation, route }) => (
+                <SearchTab
                   tools={pages}
-                  every={every}
-                  choose={chooseKeep}
-                  progress={progress}
+                  navigation={navigation}
+                  asked={route.params as { query: string; asked: number } | undefined}
                 />
-                {you}
-              </YouScreen>
-            )}
-          </Tab.Screen>
-        </Tab.Navigator>
-        {share && (
-          <ShareSheet
-            key={share.progress.ids.pageId}
-            tools={pages}
-            share={share}
-            done={() => {
-              letGo(share);
-              setShare((now) => (now === share ? null : now));
-              lookForShare.current();
-            }}
-            opened={(page) => {
-              // An editor open stays where it is.
-              if (editorOpen() || !navigation.isReady()) return;
-              navigation.navigate('Pages', {
-                screen: 'Page',
-                params: { ...page, pageId: page.pageId as PageId, emoji: null },
-                initial: false,
-              });
-            }}
-          />
-        )}
-        <DiagramFrameView diagrams={diagrams} />
-      </NavigationContainer>
+              )}
+            </Tab.Screen>
+            <Tab.Screen
+              name="New"
+              options={{
+                title: words.newTab.tab,
+                tabBarButtonTestID: 'tab-new',
+                tabBarIcon: ({ color, size, focused }) => (
+                  <Ionicons
+                    name={focused ? 'add-circle' : 'add-circle-outline'}
+                    size={size}
+                    color={color}
+                  />
+                ),
+              }}
+            >
+              {({ navigation }) => (
+                <NewTab
+                  tools={pages}
+                  opened={(made) => openMade(navigation as never, made, words.newTab.madeIn)}
+                />
+              )}
+            </Tab.Screen>
+            <Tab.Screen
+              name="You"
+              options={{
+                title: words.pages.you,
+                tabBarButtonTestID: 'tab-you',
+                tabBarIcon: ({ color, size, focused }) => (
+                  <Ionicons
+                    name={focused ? 'person-circle' : 'person-circle-outline'}
+                    size={size}
+                    color={color}
+                  />
+                ),
+              }}
+            >
+              {() => (
+                <YouScreen>
+                  <WaitingChanges tools={pages} />
+                  <ShowPropertiesCard words={pages.words} />
+                  <KeepForOffline
+                    tools={pages}
+                    every={every}
+                    choose={chooseKeep}
+                    progress={progress}
+                  />
+                  {you}
+                </YouScreen>
+              )}
+            </Tab.Screen>
+          </Tab.Navigator>
+          {share && (
+            <ShareSheet
+              key={share.progress.ids.pageId}
+              tools={pages}
+              share={share}
+              done={() => {
+                letGo(share);
+                setShare((now) => (now === share ? null : now));
+                lookForShare.current();
+              }}
+              opened={(page) => {
+                // An editor open stays where it is.
+                if (editorOpen() || !navigation.isReady()) return;
+                navigation.navigate('Pages', {
+                  screen: 'Page',
+                  params: { ...page, pageId: page.pageId as PageId, emoji: null },
+                  initial: false,
+                });
+              }}
+            />
+          )}
+          <DiagramFrameView diagrams={diagrams} />
+          {notice}
+        </NavigationContainer>
+      </AccessChanged.Provider>
       <RestoreNotice tools={pages} live={online && following.confirmed} seen={seenRestores} />
     </QueryClientProvider>
   );

@@ -88,6 +88,8 @@ export function wordsFor(language: string): Words {
     authErrors: { ...en.authErrors, ...catalog.authErrors },
     merge: { ...en.merge, ...catalog.merge },
     vaultKeys: { ...en.vaultKeys, ...catalog.vaultKeys },
+    replaceKeys: { ...en.replaceKeys, ...catalog.replaceKeys },
+    replacedKeys: { ...en.replacedKeys, ...catalog.replacedKeys },
     files: { ...en.files, ...catalog.files },
     comments: { ...en.comments, ...catalog.comments },
   };
