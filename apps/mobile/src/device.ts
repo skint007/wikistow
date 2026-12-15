@@ -257,6 +257,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     agentLabelName: client.agentLabelName,
     publishPage: client.pageOperations.publishPage,
     unpublishPage: client.pageOperations.unpublishPage,
+    detachPublication: client.publicationOperations.detachPublication,
     publicLinks: client.publicLinkOperations.list,
     keptPageInfo: keptOperations.keptPageInfo,
     openRevisionOf: client.pageOperations.openRevisionOf,
@@ -331,6 +332,18 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       planRemoveDirectGrant: groupOperations.planRemoveDirectGrant,
       planRemovalEverywhere: groupOperations.planRemovalEverywhere,
       applyGroupChange: groupOperations.applyGroupChange,
+      addCoOwner: client.ownerOperations.addCoOwner,
+      planOwnerRemoval: client.ownerOperations.planOwnerRemoval,
+      applyOwnerRemoval: client.ownerOperations.applyOwnerRemoval,
+      createGroup: groupOperations.createGroup,
+      renameGroup: groupOperations.renameGroup,
+      planDeleteGroup: groupOperations.planDeleteGroup,
+      planAddMember: groupOperations.planAddMember,
+      planAddAgent: groupOperations.planAddAgent,
+      planRemoveMember: groupOperations.planRemoveMember,
+      confirmAgentGroup: client.agentOperations.confirmAgentGroup,
+      withTicks: client.rotatedShareOperations.withTicks,
+      chosenTicks: client.rotatedShareOperations.chosenTicks,
       // As the web's `confirmKey` and `declineKey` commands (section 8.4).
       confirmKey: async (ctx, person) => {
         ctx.trust.confirmKey(person);

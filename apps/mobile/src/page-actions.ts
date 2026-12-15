@@ -47,6 +47,8 @@ export const ORDER = {
   comment: 20,
   share: 30,
   edit: 40,
+  // Where Edit is for a copy of another page, which has no draft to edit until detached.
+  detach: 45,
   publish: 50,
   // The "…" menu, top to bottom, as the web's menu lists them.
   contents: 100,

@@ -15,7 +15,6 @@ import {
 import { RevisionId as RevisionIdSchema } from '@wikistow/contracts';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { flushSync } from 'react-dom';
-import { Paperclip, Trash2 } from 'lucide-react';
 import {
   useCallback,
   useEffect,
@@ -27,9 +26,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { Name, plainText } from '@/components/name';
-import { Button, uploadButtonClass } from '@/components/ui/button';
-import { notCredential } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { runCommand } from '../commands/command';
 import { createPage } from '../commands/page-commands';
@@ -42,6 +39,7 @@ import { decryptedQuery } from './attachments';
 import { LinkChooser } from './editor/link-chooser';
 import { candidatesFor, linkHeadings } from './editor/link-model';
 import { PageEditor } from './editor/page-editor';
+import { AttachmentsPanel, TitleField } from './draft-parts';
 import { otherPages, type OtherPages } from './other-pages';
 import { QueryTable } from './query-table';
 import type { PropertyKeys } from './properties-box';
@@ -60,7 +58,6 @@ import { pageChange, queueQuery } from '../data/offline-changes';
 import { useAvailability } from '../shell/availability';
 import type { Passages } from '../comments/passages';
 import { ErrorLine } from '@/components/use-action';
-import { bytes } from '../lib/format';
 import type { TFunction } from 'i18next';
 import { useT } from '../i18n';
 
@@ -414,17 +411,7 @@ export function DraftEditor({
             )}
           </div>
         )}
-        <label className="sr-only" htmlFor="page-title">
-          {t('draft.title')}
-        </label>
-        <input
-          id="page-title"
-          value={snapshot.title}
-          onChange={(event) => session.setTitle(event.target.value)}
-          placeholder={t('draft.untitled')}
-          {...notCredential}
-          className="w-full bg-transparent text-[32px] leading-tight font-extrabold outline-none placeholder:text-muted-foreground"
-        />
+        <TitleField title={snapshot.title} onChange={(title) => session.setTitle(title)} />
         <PageEditor
           ref={surface}
           initial={snapshot.markdown}
@@ -468,51 +455,13 @@ export function DraftEditor({
         )}
         <ErrorLine error={links.error} />
         <LinkChooser {...links.chooser} />
-        <section aria-label={t('draft.attachments')} className="grid gap-2">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-bold">{t('draft.attachments')}</h2>
-            <label className={cn(uploadButtonClass, 'ml-auto')}>
-              <Paperclip className="size-4" strokeWidth={1.75} />
-              {snapshot.uploading ? t('draft.encrypting') : t('draft.attach')}
-              <input
-                type="file"
-                multiple
-                className="sr-only"
-                disabled={snapshot.uploading}
-                onChange={(event) => {
-                  void session.attach(Array.from(event.target.files ?? []));
-                  event.target.value = '';
-                }}
-              />
-            </label>
-          </div>
-          <ErrorLine error={snapshot.uploadError?.() ?? null} />
-          {listed.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t('draft.noAttachments')}</p>
-          ) : (
-            <ul className="grid gap-1">
-              {listed.map((attachment) => (
-                <li
-                  key={attachment.id}
-                  className="flex items-center gap-2 rounded-row bg-muted px-3 py-1.5 text-sm"
-                >
-                  <span className="min-w-0 flex-1 truncate">
-                    <Name>{attachment.name}</Name>
-                  </span>
-                  <span className="text-xs text-muted-foreground">{bytes(attachment.size)}</span>
-                  <button
-                    type="button"
-                    aria-label={t('draft.remove', { name: plainText(attachment.name) })}
-                    onClick={() => session.removeAttachment(attachment.id)}
-                    className="rounded-row p-1 text-muted-foreground hover:tint active:tint-strong"
-                  >
-                    <Trash2 className="size-4" strokeWidth={1.75} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        <AttachmentsPanel
+          listed={listed}
+          adding={snapshot.uploading}
+          error={snapshot.uploadError?.() ?? null}
+          onAttach={(files) => void session.attach(files)}
+          onRemove={(id) => session.removeAttachment(id)}
+        />
       </div>
     </div>
   );

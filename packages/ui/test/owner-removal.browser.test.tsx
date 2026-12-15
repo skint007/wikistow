@@ -4,7 +4,6 @@ import {
   SpaceId,
   type ClientContext,
   type ownerOperations,
-  type PublicIdentity,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -43,13 +42,20 @@ const fake = vi.hoisted(() => ({
   closed: 0,
 }));
 
+// Real keys, so working the plan out again is compared as the client compares it.
+const keys = await (async () => {
+  const { generateIdentity } = await import('@wikistow/client');
+  const make = (id: IdentityId) => generateIdentity({ id, kind: 'human' }).public;
+  return { me: make(ME), mia: make(MIA), rita: make(RITA) };
+})();
+
 /** One share's rotation, with Mia waiting on an earlier key of Rita's, and with Mia kept if ticked. */
 function removal(tick?: ReadonlyMap<string, readonly { identityId: string; role: string }[]>) {
   const kept = tick?.get(SHARE)?.some((t) => t.identityId === MIA) ?? false;
-  const mia = { id: MIA } as PublicIdentity;
+  const mia = keys.mia;
   return {
     spaceId: SPACE,
-    owner: { id: RITA } as PublicIdentity,
+    owner: keys.rita,
     permissionVersion: 3,
     rotations: [
       {
@@ -59,7 +65,7 @@ function removal(tick?: ReadonlyMap<string, readonly { identityId: string; role:
           shareId: SHARE,
           keyVersion: 2,
           remaining: [
-            { identity: { id: ME } as PublicIdentity, role: 'editor' as const },
+            { identity: keys.me, role: 'editor' as const },
             ...(kept ? [{ identity: mia, role: 'reader' as const }] : []),
           ],
           leftOut: [
@@ -99,9 +105,6 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         return removal(tick);
       },
     },
-    // The stand-in identities have no keys to compare: the plan worked out
-    // again differs only by the tick (`changedBeyondTicks` is the client's).
-    rotatedShareOperations: { ...actual.rotatedShareOperations, changedBeyondTicks: () => false },
   };
 });
 vi.mock(import('../src/commands/command.ts'), async (actual) => ({
@@ -237,7 +240,7 @@ it('offers a member only the removed owner’s earlier key gave access, and keep
   const sent = (fake.ran[0]!.input as { removal: ownerOperations.PlannedOwnerRemoval }).removal;
   expect(sent.tick).toEqual(new Map([[SHARE, [{ identityId: MIA, role: 'reader' }]]]));
   expect(sent.rotations[0]!.plan.remaining).toContainEqual({
-    identity: { id: MIA },
+    identity: keys.mia,
     role: 'reader',
   });
   // Done: access is read again, and the dialog closes, saying nothing went wrong.
