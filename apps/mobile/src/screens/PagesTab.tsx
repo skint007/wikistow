@@ -40,6 +40,7 @@ import {
   type NodeRow,
   type PagesLibrary,
   type PlaceRow,
+  type Tree,
   type Unnamed,
   readImages,
 } from '../pages';
@@ -454,20 +455,62 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
 export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
   queryKey: ['tree', spaceId],
   queryFn: async () => {
-    const [tree, entries] = await Promise.all([
-      orKept(
-        live(tools),
-        () => tools.library.loadTree(tools.ctx, spaceId),
-        () => tools.library.keptTree(tools.ctx, spaceId),
-        tools.library,
-        lostSince(tools.connection),
-      ),
-      // A queue that can't be read shows the tree as the server has it.
-      tools.ctx.keptContent?.queue.entries().catch(() => []) ?? Promise.resolve([]),
-    ]);
-    return tools.library.withQueued(tree, spaceId, entries);
+    const { ctx, library } = tools;
+    // A queue that can't be read shows the tree as the server has it.
+    const entries = (await ctx.keptContent?.queue.entries().catch(() => [])) ?? [];
+    const tree = await orKept(
+      live(tools),
+      () => library.loadTree(ctx, spaceId),
+      async () => {
+        try {
+          return await library.keptTree(ctx, spaceId);
+        } catch (error) {
+          // Not kept yet, as a space listed just before the phone went
+          // offline: what was made in it here still shows, in a tree of its own.
+          const bare = error instanceof library.NotKept ? bareTree(tools, spaceId, entries) : null;
+          if (bare) return bare;
+          throw error;
+        }
+      },
+      library,
+      lostSince(tools.connection),
+    );
+    return library.withQueued(tree, spaceId, entries);
   },
 });
+
+/**
+ * A space's tree with nothing in it but the space, as the kept space list
+ * has it, for one whose tree the phone never kept: only where something was
+ * made in it on this phone, which the queue then puts in it. Null otherwise.
+ */
+function bareTree(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  entries: readonly { kind: string; spaceId: string; newPage?: unknown }[],
+): Tree | null {
+  const made = entries.some(
+    (entry) =>
+      entry.spaceId === spaceId &&
+      (entry.kind === 'folder' || (entry.kind === 'page' && entry.newPage)),
+  );
+  if (!made) return null;
+  let space;
+  try {
+    space = tools.library.keptSpaceList(tools.ctx).spaces.find((each) => each.id === spaceId);
+  } catch {
+    return null;
+  }
+  if (!space) return null;
+  const { id, role, canPublish, permissionVersion, metadata } = space;
+  return {
+    space: { id, role, canPublish, permissionVersion, metadata },
+    shares: [],
+    folders: [],
+    pages: [],
+    agentActivity: null,
+  };
+}
 
 function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Tree'>) {
   const tools = useTools();

@@ -16,7 +16,7 @@ import {
   View,
 } from 'react-native';
 import { nameOf, suggestedTitle, templatesOf, type Template } from '../new-page';
-import { shown } from '../pages';
+import { isolated, shown } from '../pages';
 import type { SharePlace } from '../share';
 import { colors, space } from '../theme';
 import { editorOpen } from '../unsaved';
@@ -29,14 +29,30 @@ type Making = 'page' | 'folder' | 'template';
 
 /** What was made, for the tabs to open: a page in its editor, or a folder's tree. */
 export type Made =
-  | { kind: 'page'; spaceId: SpaceId; pageId: PageId }
+  | { kind: 'page'; spaceId: SpaceId; pageId: PageId; name: string }
   | { kind: 'folder'; spaceId: SpaceId; folderId: FolderId; name: string };
+
+/** A template's copy was asked for, and the server may have made the page before it failed. */
+class MayBeMade extends Error {
+  constructor(cause: unknown) {
+    super('The page may have been made', { cause });
+  }
+}
+
+/** Asked for while the server can't be reached: nothing was sent. */
+class NeedsServer extends Error {}
 
 /** Names are as long as the web lets them be. */
 const NAME_LIMIT = 200;
 
 /** Why making something failed, in the person's words; null once the session ended. */
-function failureText(error: unknown, tools: PagesTools): string | null {
+function failureText(error: unknown, tools: PagesTools, where = ''): string | null {
+  if (error instanceof MayBeMade) {
+    return failureText(error.cause, tools) === null
+      ? null
+      : filled(tools.words.newTab.mayBeMade, { place: where });
+  }
+  if (error instanceof NeedsServer) return tools.words.newTab.needsConnection;
   if (error instanceof ApiError && error.code === 'unauthenticated') return null;
   if (noAnswer(error)) return filled(tools.words.pages.unreachable, { server: tools.server });
   return tools.words.newTab.failed;
@@ -141,22 +157,30 @@ function MakeForm({
   // Loaded again once the server answers, whose word stands over what's kept.
   const online = live(tools);
   const loads = useRef(0);
+  const defaulted = useRef(false);
   useEffect(() => {
     loads.current += 1;
     const mine = loads.current;
     const current = () => !gone.current && mine === loads.current;
-    void loadPlaces(toolsNow.current, { made: true }).then(
+    // From a template copies on the server, which has no folder made here yet.
+    void loadPlaces(toolsNow.current, { made: making !== 'template' }).then(
       ({ places: found, home }) => {
         if (!current()) return;
         setPlaces(found);
         const first =
           found.find((each) => each.spaceId === home && each.folderId === null) ?? found[0];
-        // The home space's top first; a place chosen that is gone since is let go.
+        // The home space's top is chosen first, once. A place chosen that
+        // is gone since is let go, for the person to choose again, never
+        // another chosen for them, which might be read by others.
+        const defaulting = !defaulted.current;
+        if (first) defaulted.current = true;
         setChosen((now) =>
-          now !== null && found.some((each) => placeKey(each) === now)
-            ? now
-            : first
+          defaulting && now === null
+            ? first
               ? placeKey(first)
+              : null
+            : now !== null && found.some((each) => placeKey(each) === now)
+              ? now
               : null,
         );
       },
@@ -166,7 +190,7 @@ function MakeForm({
         else setPlaces([]);
       },
     );
-  }, [online]);
+  }, [online, making]);
   const place = places?.find((each) => placeKey(each) === chosen) ?? null;
 
   /** Make it, once: what the editor shows first, then what was made opens. */
@@ -179,15 +203,27 @@ function MakeForm({
     }
     setBusy(true);
     setProblem(null);
+    const where = place ? pathText(place, words) : '';
     try {
       const made = await work();
       if (gone.current) return;
       await queries.invalidateQueries({ queryKey: ['tree', made.spaceId] });
       tools.keepSpace(made.spaceId);
+      if (gone.current) return;
+      // An editor opened meanwhile stays as it is: what was made is said, not opened over it.
+      if (editorOpen()) {
+        Alert.alert(
+          filled(words.newTab.madeIn, { name: isolated(shown(made.name)), place: where }),
+        );
+        done(null);
+        return;
+      }
       done(made);
     } catch (error) {
+      // What may have been made, as a template's page, is listed.
+      if (place) void queries.invalidateQueries({ queryKey: ['tree', place.spaceId] });
       if (gone.current) return;
-      const text = failureText(error, tools);
+      const text = failureText(error, tools, where);
       if (text === null) tools.signedOut();
       else setProblem(text);
     } finally {
@@ -210,7 +246,7 @@ function MakeForm({
         return { kind: 'folder', spaceId, folderId, name: typed };
       }
       const pageId = await writer.newPage({ spaceId, parentId: place.folderId, title: typed });
-      return { kind: 'page', spaceId, pageId };
+      return { kind: 'page', spaceId, pageId, name: typed };
     });
   };
 
@@ -429,7 +465,10 @@ function FillTemplate({
     queryFn: () => library.loadPage(ctx, template.pageId),
     staleTime: 0,
   });
-  const heads = info.data?.heads;
+  // Only heads asked for since it was picked, as the web's: a cached
+  // answer may be from before the template's last save, and one whose
+  // refresh failed may be too.
+  const heads = info.isFetchedAfterMount && !info.isError ? info.data?.heads : undefined;
   const latest = heads ? ((heads.draftHead ?? heads.publishedHead) as RevisionId | null) : null;
   const audience = heads?.draftHead ? 'draft' : 'published';
   const version = useQuery({
@@ -470,15 +509,24 @@ function FillTemplate({
     const name = nameOf(shownTitle);
     if (name === null) return;
     void make(async () => {
+      // It copies on the server: offline, nothing is sent.
+      if (!live(tools)) throw new NeedsServer();
       const filledIn = { ...values, title: name };
-      const pageId = await library.templates.createFromTemplate(ctx, {
-        spaceId,
-        parentId: place.folderId,
-        template: template_,
-        title: name,
-        markdown: library.templates.fillTemplate(payload.markdown, filledIn),
-      });
-      return { kind: 'page', spaceId, pageId };
+      let pageId: PageId;
+      try {
+        pageId = await library.templates.createFromTemplate(ctx, {
+          spaceId,
+          parentId: place.folderId,
+          template: template_,
+          title: name,
+          markdown: library.templates.fillTemplate(payload.markdown, filledIn),
+        });
+      } catch (error) {
+        // A template with files makes the page first, then adds them: a
+        // failure may leave it made, which a second try would make twice.
+        throw new MayBeMade(error);
+      }
+      return { kind: 'page', spaceId, pageId, name };
     });
   };
   return (

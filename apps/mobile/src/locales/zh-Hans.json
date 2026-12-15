@@ -229,6 +229,8 @@
     "loadFailed": "无法加载模板。",
     "needsConnection": "需要联网",
     "leaveEditor": "你正在编辑一个页面。请先退出编辑器，再新建。",
-    "failed": "无法创建。请重试。"
+    "failed": "无法创建。请重试。",
+    "madeIn": "已在 {{place}} 中创建“{{name}}”。请先退出正在编辑的页面再打开它。",
+    "mayBeMade": "它可能已经创建，并带有能保存的内容。再试之前，请先查看 {{place}}。"
   }
 }

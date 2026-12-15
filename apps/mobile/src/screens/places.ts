@@ -76,11 +76,21 @@ export async function loadPlaces(
         }
       }
       tree ??= await library.keptTree(ctx, spaceId).catch(() => null);
+      const madeIn = (listed: readonly { id: string }[]) =>
+        madeHere
+          .filter(
+            (entry) => entry.spaceId === spaceId && !listed.some((each) => each.id === entry.id),
+          )
+          .map((entry) => ({ id: entry.id, parentId: entry.parentId, name: entry.metadata.name }));
       if (!tree) {
+        // Its top, if they write there, and what was made in it on this phone.
         const own = spaces.find((each) => each.id === spaceId);
-        const name = own ? openedName(own.metadata) : null;
-        return own && name !== null && (own.role === 'editor' || own.role === 'owner')
-          ? [{ spaceId, folderId: null, path: [name] }]
+        return own
+          ? sharePlaces(spaceId, {
+              space: { role: own.role, name: openedName(own.metadata) },
+              shares: [],
+              folders: madeIn([]),
+            })
           : [];
       }
       const listed = tree.folders.map((folder) => ({
@@ -88,19 +98,10 @@ export async function loadPlaces(
         parentId: folder.parentId as FolderId | null,
         name: openedName(folder.metadata),
       }));
-      const madeIn = madeHere
-        .filter(
-          (entry) => entry.spaceId === spaceId && !listed.some((each) => each.id === entry.id),
-        )
-        .map((entry) => ({
-          id: entry.id,
-          parentId: entry.parentId,
-          name: entry.metadata.name,
-        }));
       return sharePlaces(spaceId, {
         space: tree.space && { role: tree.space.role, name: openedName(tree.space.metadata) },
         shares: tree.shares,
-        folders: [...listed, ...madeIn],
+        folders: [...listed, ...madeIn(listed)],
       });
     }),
   );

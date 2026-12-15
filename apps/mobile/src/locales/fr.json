@@ -229,6 +229,8 @@
     "loadFailed": "Impossible de charger le modèle.",
     "needsConnection": "Nécessite la connexion",
     "leaveEditor": "Vous modifiez une page. Quittez d’abord l’éditeur, puis créez le nouvel élément.",
-    "failed": "Impossible de le créer. Réessayez."
+    "failed": "Impossible de le créer. Réessayez.",
+    "madeIn": "« {{name}} » a été créé dans {{place}}. Quittez la page que vous modifiez pour l’ouvrir.",
+    "mayBeMade": "Il a peut-être été créé, avec ce qui a pu en être enregistré. Regardez dans {{place}} avant de réessayer."
   }
 }

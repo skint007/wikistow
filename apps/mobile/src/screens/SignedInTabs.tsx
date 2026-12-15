@@ -346,8 +346,12 @@ export function SignedInTabs({
           await choiceRead;
           const opened = pending.current;
           await given.library.keep(ctx, spaces, scope.current, opened, setProgress);
-          // Kept, and marked opened by it: not passed again.
-          pending.current = pending.current.filter((page) => !opened.includes(page));
+          // Kept, and marked opened by it: not passed again. One the server
+          // didn't list yet, as a page made offline not sent, is passed again.
+          const kept = ctx.keptContent;
+          pending.current = pending.current.filter(
+            (page) => !opened.includes(page) || !kept?.page(page.spaceId, page.pageId),
+          );
         },
         () => {
           if (given.connection.get().online) return;
@@ -502,23 +506,27 @@ export function SignedInTabs({
                 tools={pages}
                 // What was made opens over the Pages tab's spaces: a page in
                 // its editor, a folder in its tree.
-                opened={(made) =>
-                  made.kind === 'page'
-                    ? navigation.navigate('Pages', {
-                        screen: 'Edit',
-                        params: { spaceId: made.spaceId, pageId: made.pageId },
-                        initial: false,
-                      })
-                    : navigation.navigate('Pages', {
-                        screen: 'Tree',
-                        params: {
-                          spaceId: made.spaceId,
-                          folderId: made.folderId,
-                          title: made.name,
-                        },
-                        initial: false,
-                      })
-                }
+                opened={(made) => {
+                  if (made.kind === 'page') {
+                    // Edited here: kept, where the phone keeps the pages opened on it.
+                    pages.pageOpened?.({ spaceId: made.spaceId, pageId: made.pageId });
+                    navigation.navigate('Pages', {
+                      screen: 'Edit',
+                      params: { spaceId: made.spaceId, pageId: made.pageId },
+                      initial: false,
+                    });
+                    return;
+                  }
+                  navigation.navigate('Pages', {
+                    screen: 'Tree',
+                    params: {
+                      spaceId: made.spaceId,
+                      folderId: made.folderId,
+                      title: made.name,
+                    },
+                    initial: false,
+                  });
+                }}
               />
             )}
           </Tab.Screen>

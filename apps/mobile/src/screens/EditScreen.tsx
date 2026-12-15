@@ -177,9 +177,7 @@ async function prepare(
     base = { revisionId: draftHead, region: revision.region, payload: revision.opened.payload };
   }
   const { payload } = base;
-  const tree = await (
-    served ? library.loadTree(ctx, info.spaceId) : library.keptTree(ctx, info.spaceId)
-  ).catch((error: unknown) => {
+  const tree = await linkTree(tools, info.spaceId, served).catch((error: unknown) => {
     // The session ended stands; anything else only leaves links unhelped.
     if (error instanceof ApiError && error.code === 'unauthenticated') throw error;
     return null;
@@ -202,6 +200,20 @@ async function prepare(
       failure: waiting.failure,
     },
   };
+}
+
+/**
+ * The space's tree that links are worked out from: the server's, or what's
+ * kept, with the changes waiting on this phone (`withQueued`), as the web's
+ * draft view takes the tree it shows, so a page made offline can be linked.
+ */
+async function linkTree(tools: PagesTools, spaceId: SpaceId, fromServer: boolean): Promise<Tree> {
+  const { ctx, library } = tools;
+  const [tree, entries] = await Promise.all([
+    fromServer ? library.loadTree(ctx, spaceId) : library.keptTree(ctx, spaceId),
+    ctx.keptContent?.queue.entries().catch(() => []) ?? Promise.resolve([]),
+  ]);
+  return library.withQueued(tree, spaceId, entries);
 }
 
 /**
@@ -882,23 +894,23 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     });
   }, [prepared, queries]);
 
-  // The space's tree loaded again, from the server: what links may name now,
+  // The space's tree loaded again, from the server or offline as kept, with
+  // what waits on this phone: what links may name now,
   // and the tree saves work links out from, as the web's take its newest.
   // The latest asked for stands: one asked before it waits for it, so an
   // older answer can't put an older tree back. Pages made here that it
   // lists are made: the links written for them mean them.
   const reloadLinks = (): Promise<void> => {
     const editing = session.current;
-    // From the server only, as reads go: offline, the tree it has stays.
-    if (prepared?.kind !== 'draft' || !editing || !live(current.current)) {
-      return Promise.resolve();
-    }
-    const { library, ctx } = current.current;
+    if (prepared?.kind !== 'draft' || !editing) return Promise.resolve();
+    const { library } = current.current;
     const asked = (refreshes.current += 1);
     const reload = (async () => {
       let fresh: Tree;
       try {
-        fresh = await library.loadTree(ctx, prepared.ref.spaceId);
+        // From the server once confirmed online, else what's kept, each
+        // with what waits on this phone, as a page made offline since.
+        fresh = await linkTree(current.current, prepared.ref.spaceId, live(current.current));
       } catch (error) {
         if (error instanceof ApiError && error.code === 'unauthenticated') {
           current.current.signedOut();

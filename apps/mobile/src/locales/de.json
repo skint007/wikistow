@@ -229,6 +229,8 @@
     "loadFailed": "Die Vorlage konnte nicht geladen werden.",
     "needsConnection": "Braucht die Verbindung",
     "leaveEditor": "Du bearbeitest gerade eine Seite. Verlasse zuerst den Editor und erstelle dann etwas Neues.",
-    "failed": "Das konnte nicht erstellt werden. Versuche es noch einmal."
+    "failed": "Das konnte nicht erstellt werden. Versuche es noch einmal.",
+    "madeIn": "„{{name}}“ wurde in {{place}} erstellt. Verlasse die Seite, die du bearbeitest, um es zu öffnen.",
+    "mayBeMade": "Es wurde vielleicht schon erstellt, mit dem, was davon gespeichert werden konnte. Sieh in {{place}} nach, bevor du es noch einmal versuchst."
   }
 }
