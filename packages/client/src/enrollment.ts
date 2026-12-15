@@ -21,6 +21,7 @@ import {
 import { CryptoError } from './errors.ts';
 import { requireUsableKeys } from './identity.ts';
 import { sodium } from './sodium.ts';
+import { normalizeLookupCode } from './agent-model.ts';
 
 export { CredentialId, EnrollmentRequested, LookupCode };
 
@@ -46,12 +47,7 @@ export const parseEnrollmentRequested = (raw: unknown): EnrollmentRequested =>
 export const pollSecretHash = (pollSecret: Uint8Array): string =>
   hash(canonical('agent-poll-secret/v1', [pollSecret]));
 
-/**
- * A typed lookup code in its one form: uppercase, no dashes or spaces, and
- * the Crockford look-alikes I and L read as 1, O as 0.
- */
-export const normalizeLookupCode = (code: string): string =>
-  code.toUpperCase().replace(/[- ]/g, '').replace(/[IL]/g, '1').replace(/O/g, '0');
+export { normalizeLookupCode };
 
 /** What the server stores for a lookup code. */
 export const lookupCodeHash = (code: string): string =>

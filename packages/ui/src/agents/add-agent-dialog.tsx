@@ -44,6 +44,7 @@ import {
   checkGroup,
   enrollmentPoll,
   GROUP_ORDINALS,
+  listedAgents as listedOf,
   lookupCodeInput,
   MAX_AGENT_NAME,
   withPick,
@@ -56,15 +57,8 @@ type Claim = agentOperations.Claim;
 type Claimed = { claim: Claim; code: string };
 
 /** This person's agents as their contacts record lists them, for telling names apart. */
-export function listedAgents(ctx: Pick<ClientContext, 'contacts'>) {
-  const { shared } = ctx.contacts.book.payloads;
-  const revoked = new Map(shared.revokedAgents.map((entry) => [entry.agentId, entry.revokedAt]));
-  return shared.agents.map((agent) => ({
-    agentId: agent.enrollment.agent.id,
-    name: agent.label.name,
-    revokedAt: revoked.get(agent.enrollment.agent.id) ?? null,
-  }));
-}
+export const listedAgents = (ctx: Pick<ClientContext, 'contacts'>) =>
+  listedOf(ctx.contacts.book.payloads.shared);
 
 /** "Space › Folder", or the whole space, for a pick in a sentence or list, in the language shown. */
 export const pickPath = (pick: Pick<ChosenPick, 'path'>) =>

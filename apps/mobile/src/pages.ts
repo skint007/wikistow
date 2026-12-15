@@ -22,6 +22,7 @@ import type { CommentsLibrary } from './comments';
 import type { EditLibrary } from './editing';
 import type { OwnerLibrary } from './owner-work';
 import type { SharingLibrary } from './sharing';
+import type { AgentsLibrary } from './agents';
 import { noWord } from './connection';
 import { UNSAFE_TEXT, type FolderId, type PageId, type SpaceId } from '@wikistow/contracts';
 import { filled } from './words';
@@ -142,6 +143,8 @@ export interface PagesLibrary {
     updateMetadata: typeof spaceOperations.updateMetadata;
     deleteSpace: typeof spaceOperations.deleteSpace;
   };
+  /** A person's agents (#1266): enrolling, picks, groups and revoking. */
+  agents: AgentsLibrary;
   /** The trash of the spaces this person owns (protocol section 10), as the web's Trash reads and empties it. */
   trash: {
     load: typeof trashOperations.loadTrash;

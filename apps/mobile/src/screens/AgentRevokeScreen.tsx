@@ -1,0 +1,208 @@
+// Agents → Revoke (#1266), as the web's `RevokeDialog` (protocol section
+// 9.7): what revoking means first, then, once revoked, each share it could
+// read: one in a space this person owns gets new keys here (Rotate keys,
+// `AgentKeysScreen`); the owners of any other are offered them.
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { IdentityId, ShareId, SpaceId } from '@wikistow/contracts';
+import { useState } from 'react';
+import { ScrollView, Text, View } from 'react-native';
+import { shown } from '../pages';
+import { shareNameById } from '../sharing';
+import { filled } from '../words';
+import { refreshAgents, useAgentAction, useAgentTools, useRotated } from './agent-parts';
+import { Button, Problem } from './parts';
+import { treeOptions, type PagesTools } from './PagesTab';
+import {
+  Heading,
+  Line,
+  SmallButton,
+  Status,
+  styles as parts,
+  useHolding,
+  useHoldOpen,
+  useOwnerStanding,
+  useKeyReview,
+  useSpaceKeys,
+  RotationConfirm,
+} from './sharing-parts';
+import type { YouParams } from './YouTab';
+
+type ShareRef = { spaceId: SpaceId; shareId: ShareId };
+
+export function AgentRevokeScreen({
+  route,
+  navigation,
+}: NativeStackScreenProps<YouParams, 'AgentRevoke'>) {
+  const { pages: tools } = useAgentTools();
+  const { words, ctx, library } = tools;
+  const w = words.agents;
+  const { agentId, name, shares } = route.params;
+  const queries = useQueryClient();
+  const [revoked, setRevoked] = useState(false);
+  const { busy, error, run } = useAgentAction(tools);
+  useHolding(useHoldOpen(), busy);
+  const rotated = useRotated();
+
+  const revoke = () =>
+    void run(async () => {
+      await library.agents.revokeAgent(ctx, agentId as IdentityId);
+      setRevoked(true);
+      await refreshAgents(
+        queries,
+        tools,
+        shares.map((share) => share.spaceId),
+      );
+    });
+
+  return (
+    <ScrollView contentContainerStyle={parts.screen} testID="agent-revoke-screen">
+      <Heading>{filled(revoked ? w.revokeRevokedTitle : w.revokeTitle, { name })}</Heading>
+      <Line muted>{revoked ? w.revokeRevokedNote : w.revokeNote}</Line>
+      {shares.length > 0 && (
+        <View style={parts.stack}>
+          <Text style={[parts.line, parts.bold]}>{w.revokeFolders}</Text>
+          <Line>{revoked ? w.revokeKeysAfter : w.revokeKeysBefore}</Line>
+          {shares.map((share) => (
+            <ShareRow
+              key={share.shareId}
+              tools={tools}
+              share={share}
+              revoked={revoked}
+              rotated={rotated.has(share.shareId)}
+              onRotate={() => navigation.push('AgentKeys', share)}
+            />
+          ))}
+        </View>
+      )}
+      {busy && <Status>{w.revokeRevoking}</Status>}
+      {error && <Problem>{error}</Problem>}
+      {revoked ? (
+        <Button
+          testID="agent-revoke-done"
+          label={w.revokeDone}
+          onPress={() => navigation.goBack()}
+        />
+      ) : (
+        <View style={parts.buttons}>
+          <Button testID="agent-revoke-confirm" label={w.cardRevoke} busy={busy} onPress={revoke} />
+          <Button
+            testID="agent-revoke-cancel"
+            quiet
+            label={words.edit.cancel}
+            disabled={busy}
+            onPress={() => navigation.goBack()}
+          />
+        </View>
+      )}
+    </ScrollView>
+  );
+}
+
+/** A share the agent could read: new keys here if this person may, else its owners will be asked. */
+function ShareRow({
+  tools,
+  share,
+  revoked,
+  rotated,
+  onRotate,
+}: {
+  tools: PagesTools;
+  share: ShareRef;
+  revoked: boolean;
+  rotated: boolean;
+  onRotate: () => void;
+}) {
+  const { words } = tools;
+  const w = words.agents;
+  const tree = useQuery(treeOptions(tools, share.spaceId)).data;
+  const standing = useOwnerStanding(tools, share.spaceId, tree);
+  return (
+    <View style={parts.row} testID={`agent-revoke-share-${share.shareId}`}>
+      <Text style={[parts.name, parts.rowText]}>
+        {shown(shareNameById(words.sharing, tree, share.shareId))}
+      </Text>
+      {rotated ? (
+        <Text style={parts.small}>{w.revokeRotated}</Text>
+      ) : standing === 'owner' ? (
+        revoked && (
+          <SmallButton
+            testID={`agent-revoke-rotate-${share.shareId}`}
+            label={w.cardRotate}
+            onPress={onRotate}
+          />
+        )
+      ) : standing === 'unconfirmed' ? (
+        <Text style={parts.small}>{w.revokeUnconfirmed}</Text>
+      ) : standing === 'checking' ? null : (
+        <Text style={parts.small}>{w.revokeOwners}</Text>
+      )}
+    </View>
+  );
+}
+
+/**
+ * New keys for one share, nobody removed (protocol sections 7.5 and 9.7),
+ * as the web's `RotateKeysDialog`: for an agent that was revoked, lost its
+ * pick, or was made a reader, and still holds the keys. Everyone with
+ * access keeps it; agents get the new keys from their own people's apps.
+ */
+export function AgentKeysScreen({
+  route,
+  navigation,
+}: NativeStackScreenProps<YouParams, 'AgentKeys'>) {
+  const { pages: tools } = useAgentTools();
+  const { words, ctx, library } = tools;
+  const w = words.agents;
+  const { spaceId, shareId } = route.params;
+  const queries = useQueryClient();
+  const tree = useQuery(treeOptions(tools, spaceId)).data;
+  const standing = useOwnerStanding(tools, spaceId, tree);
+  const keys = useSpaceKeys(tools, spaceId, standing === 'owner');
+  const hold = useHoldOpen();
+  const { panel, review } = useKeyReview(tools, spaceId, hold);
+  const rotated = useRotated();
+  const label = shown(shareNameById(words.sharing, tree, shareId));
+  return (
+    <ScrollView contentContainerStyle={parts.screen} testID="agent-keys-screen">
+      {panel}
+      <View style={[parts.stack, panel !== null && hidden]}>
+        <Heading>{filled(w.rotateTitle, { name: label })}</Heading>
+        <Line muted>{w.rotateAbout}</Line>
+        {standing === 'owner' && keys.data ? (
+          <RotationConfirm
+            tools={tools}
+            spaceId={spaceId}
+            title={w.rotateWhoKeeps}
+            confirmLabel={w.cardRotate}
+            none={w.rotateNone}
+            make={() => library.sharing.planShareRotation(ctx, { spaceId, shareId })}
+            plansOf={(planned) => [{ label, plan: planned.plan }]}
+            apply={async (planned) => {
+              await library.sharing.applyShareRotation(ctx, planned);
+            }}
+            ownerIds={new Set(keys.data.listed.map((owner) => owner.identity.id))}
+            review={review}
+            onCancel={() => navigation.goBack()}
+            onDone={async () => {
+              await refreshAgents(queries, tools, [spaceId]);
+              rotated.add(shareId);
+              navigation.goBack();
+            }}
+            onBusy={hold}
+          />
+        ) : standing === 'unconfirmed' ? (
+          <Line muted>{w.revokeUnconfirmed}</Line>
+        ) : standing === null && tree ? (
+          <Line muted>{w.revokeOwners}</Line>
+        ) : keys.error ? (
+          <Problem>{words.sharing.failed}</Problem>
+        ) : (
+          <Line muted>{words.sharing.loading}</Line>
+        )}
+      </View>
+    </ScrollView>
+  );
+}
+
+const hidden = { display: 'none' } as const;

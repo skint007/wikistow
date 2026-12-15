@@ -3,7 +3,6 @@ import {
   FolderId,
   IdentityId,
   ShareId,
-  sharingOperations,
   SpaceId,
   type ClientContext,
 } from '@wikistow/client';
@@ -26,9 +25,7 @@ export type AgentEnv = CommandEnv & {
 };
 
 /** A part of an approval: the approval itself, then each pick made a share. */
-export type ApprovalStep =
-  | { kind: 'approving' }
-  | { kind: 'sharing'; spaceId: SpaceId; folderId: FolderId | null };
+export type ApprovalStep = agentOperations.ApprovalStep;
 
 // Claims come from the client's own operations, which already checked them.
 const Claim = z.custom<agentOperations.Claim>(
@@ -47,36 +44,11 @@ const Pick = z.object({
   /** The share the folder must be in, if the pick names one; null for a new share. */
   shareId: ShareId.nullable().optional(),
 });
-type Pick = z.output<typeof Pick>;
-
-// A pick inside a share, checked against the share it names (if it names one).
-const inShare = ({ spaceId, folderId, role, canPublish, shareId }: Pick) => ({
-  spaceId,
-  folderId,
-  role,
-  canPublish,
-  ...(shareId ? { shareId } : {}),
-});
-
 const command = <Input extends z.ZodType>(
   id: string,
   input: Input,
   run: Command<Input, AgentEnv>['run'],
 ): Command<Input, AgentEnv> => ({ id, input, requires: ['unlocked-vault'], run });
-
-// A pick in the owner region, made a share with the agent in it (protocol section 9.4).
-async function pickNewShare(ctx: ClientContext, agentId: IdentityId, pick: Pick) {
-  const preview = await sharingOperations.previewShare(ctx, {
-    spaceId: pick.spaceId,
-    rootId: pick.folderId,
-  });
-  await agentOperations.pickInOwnerRegion(ctx, {
-    agentId,
-    preview,
-    role: pick.role,
-    canPublish: pick.canPublish,
-  });
-}
 
 /** Claim the enrollment a lookup code names; `onClaim` gets what to compare. */
 export const claimAgent = command(
@@ -109,32 +81,11 @@ export const approveAgent = command(
     renameRevoked: z.object({ agentId: IdentityId, name: z.string().min(1).max(100) }).nullable(),
     picks: z.array(Pick),
   }),
-  async (
-    { claim, comparedFingerprint, name, renameRevoked, picks },
-    { ctx, onApproved, onStep },
-  ) => {
-    onStep?.({ kind: 'approving' });
-    if (renameRevoked) {
-      await agentOperations.renameAgent(ctx, renameRevoked.agentId, renameRevoked.name);
-    }
-    const agentId = await agentOperations.approveEnrollment(ctx, {
-      claim,
-      comparedFingerprint,
-      name,
-      picks: picks.filter((pick) => !pick.newShare).map(inShare),
+  async (input, { ctx, onApproved, onStep }) => {
+    const { agentId, failed, cause } = await agentOperations.approveWithPicks(ctx, input, {
+      ...(onApproved && { onApproved }),
+      ...(onStep && { onStep }),
     });
-    onApproved?.(agentId);
-    const failed: string[] = [];
-    let cause: unknown = null;
-    for (const pick of picks.filter((p) => p.newShare)) {
-      try {
-        onStep?.({ kind: 'sharing', spaceId: pick.spaceId, folderId: pick.folderId });
-        await pickNewShare(ctx, agentId, pick);
-      } catch (error) {
-        failed.push(pick.folderId ?? pick.spaceId);
-        cause ??= error;
-      }
-    }
     if (failed.length > 0) throw new PartlyDone(agentId, failed, cause);
   },
 );
@@ -143,10 +94,7 @@ export const approveAgent = command(
 export const pickForAgent = command(
   'agent.pick',
   z.object({ agentId: IdentityId, pick: Pick }),
-  async ({ agentId, pick }, { ctx }) => {
-    if (pick.newShare) return pickNewShare(ctx, agentId, pick);
-    await agentOperations.grantAgent(ctx, agentId, inShare(pick));
-  },
+  async ({ agentId, pick }, { ctx }) => agentOperations.pickForAgent(ctx, agentId, pick),
 );
 
 /** Take a folder away from an agent. It keeps the keys it had; owners can rotate them. */
