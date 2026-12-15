@@ -18,7 +18,7 @@ import {
 } from '../sharing';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
-import { OfflineNote, refusal, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
+import { OfflineNote, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
 import { LabelledField } from './settings-parts';
 import { shareTitle } from './ShareScreen';
 import {
@@ -63,17 +63,14 @@ function useOwnerGate(tools: PagesTools, spaceId: SpaceId) {
   const online = useLive(tools);
   const treeQuery = useQuery(treeOptions(tools, spaceId));
   useSignedOutOn(tools, treeQuery.error);
-  // The space as the server now has it for this person: refused (gone, or
-  // closed to them, as when another owner removed them), nothing loaded
-  // before shows, and the screen says so. Offline it stays as loaded.
-  const tree = { data: refusal(treeQuery.error) ? undefined : treeQuery.data };
-  const gone = refusal(treeQuery.error);
+  // As loaded; a space refused meanwhile is #1354's.
+  const tree = treeQuery;
   const standing = useOwnerStanding(tools, spaceId, tree.data);
   const owner = standing === 'owner';
   // The owner check's own read, whose failure says why owner actions wait.
   const check = useSpaceKeys(tools, spaceId, tree.data?.space?.role === 'owner');
   const gate: ReactNode =
-    (standing === null && tree.data) || gone ? (
+    standing === null && tree.data ? (
       <Line muted>{w.groupsOwnersOnly}</Line>
     ) : standing === 'unconfirmed' && check.error ? (
       <Problem>{sharingMessage(w, check.error, tools.library.sharing)}</Problem>
@@ -82,7 +79,7 @@ function useOwnerGate(tools: PagesTools, spaceId: SpaceId) {
     ) : !owner && online ? (
       <Working label={w.loading} />
     ) : null;
-  return { tree: tree.data, owner, gate, gone };
+  return { tree: tree.data, owner, gate };
 }
 
 /**
