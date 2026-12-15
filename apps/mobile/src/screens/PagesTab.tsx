@@ -192,7 +192,9 @@ const Stack = createNativeStackNavigator<PagesParams>();
 const newComments = (tools: PagesTools, queries: QueryClient) => ({
   tools,
   live: () => live(tools),
-  treeOf: (spaceId: SpaceId) => queries.ensureQueryData(treeOptions(tools, spaceId)),
+  // Fetched again once the space's tree changed (invalidated), as a new page's comment needs it.
+  treeOf: (spaceId: SpaceId) =>
+    queries.fetchQuery({ ...treeOptions(tools, spaceId), staleTime: Number.POSITIVE_INFINITY }),
 });
 
 /** The Pages tab: the spaces and what's shared, then a space's or folder's tree, then a page. */

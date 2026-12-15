@@ -73,9 +73,14 @@ export type CommentsPage = {
 
 const regionKey = (region: Region) => (region.kind === 'owner' ? 'owner' : region.shareId);
 
-/** A page's threads, opened against `region`: another region opens them afresh. */
-export const commentsKey = (pageId: PageId, region: Region | null) =>
-  ['comments', pageId, region && regionKey(region)] as const;
+/**
+ * A page's threads, opened against `region`, as this person may read them
+ * (`editor`: editors read threads for editors too). Another region, or a
+ * change of access, opens them afresh: a reader never sees what was asked
+ * for when they were an editor.
+ */
+export const commentsKey = (pageId: PageId, region: Region | null, editor: boolean) =>
+  ['comments', pageId, region && regionKey(region), editor ? 'editor' : 'reader'] as const;
 /** New comments, which the Pages tab's row and screen read. */
 export const NEW_COMMENTS = ['new-comments'] as const;
 
@@ -289,6 +294,32 @@ export const unsentQuotes = {
   set(session: ClientContext | object, key: string, quote: CommentQuote | null) {
     if (quote) quotesIn(session).set(key, quote);
     else quotesIn(session).delete(key);
+  },
+};
+
+/**
+ * Comments being sent, by session and box (`unsentKey`): a box closed and
+ * opened again while its comment is on the way waits for it, rather than
+ * offering to send the same text again.
+ */
+const sendsBySession = new WeakMap<object, Map<string, Promise<void>>>();
+const sendsIn = (session: object) => {
+  let found = sendsBySession.get(session);
+  if (!found) sendsBySession.set(session, (found = new Map()));
+  return found;
+};
+
+export const pendingSends = {
+  get: (session: ClientContext | object, key: string) => sendsIn(session).get(key) ?? null,
+  /** Note `sending` for `key` until it settles, and give it back. */
+  hold(session: ClientContext | object, key: string, sending: Promise<void>): Promise<void> {
+    const sends = sendsIn(session);
+    sends.set(key, sending);
+    const done = () => {
+      if (sends.get(key) === sending) sends.delete(key);
+    };
+    sending.then(done, done);
+    return sending;
   },
 };
 

@@ -175,6 +175,10 @@ function useFollowing(
       fetch: checked,
       signal: stop.signal,
       onChange: (spaceIds) => {
+        // Comments go by the page's access and the tree's pages: what a
+        // reader may read, and New comments' titles and pages.
+        again(['comments']);
+        again(['new-comments']);
         for (const spaceId of spaceIds) {
           again(['tree', spaceId]);
           // Its open pages too: a save, or access taken away.

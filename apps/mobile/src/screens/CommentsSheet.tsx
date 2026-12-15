@@ -32,6 +32,7 @@ import {
   commentsKey,
   NEW_COMMENTS,
   NeedsConnection,
+  pendingSends,
   StillOpening,
   textProblem,
   unsent,
@@ -69,7 +70,7 @@ export function usePageComments(tools: PagesTools, page: CommentsPage, live: boo
   const { ctx, library } = tools;
   const { spaceId, pageId, region, version } = page;
   return useQuery({
-    queryKey: commentsKey(pageId, region),
+    queryKey: commentsKey(pageId, region, page.editor),
     queryFn: () => {
       if (!region) throw new StillOpening();
       return library.comments.pageComments(ctx, { spaceId, pageId, region, version });
@@ -117,8 +118,11 @@ export type CommentsSheetProps = {
   close: () => void;
   /** The passage the new comment is on, chosen in this page and view, or null. */
   quote: CommentQuote | null;
-  /** Comment on the page instead, or the quote went with a comment sent. */
-  dropQuote: () => void;
+  /**
+   * Comment on the page instead; or, given the quote that went with a
+   * comment sent, let it go only if it is still the one chosen.
+   */
+  dropQuote: (sent?: CommentQuote) => void;
   /** The thread to bring into view as the sheet opens, as from a tap on its passage. */
   showing: string | null;
   /**
@@ -238,7 +242,7 @@ function Threads({
     ? rules.commentsBadge(query.data.threads, { me: viewer.me, seenAt: query.data.seenAt }).fresh
     : false;
   const marked = useRef(false);
-  const key = commentsKey(page.pageId, page.region);
+  const key = commentsKey(page.pageId, page.region, page.editor);
   useEffect(() => {
     if (!query.isSuccess || (marked.current && !fresh)) return;
     marked.current = true;
@@ -282,14 +286,15 @@ function Threads({
     if (!toShow || !threads) return;
     if (resolved.some((t) => t.thread === toShow)) setUnfolded(true);
   }, [toShow, threads, resolved]);
-  // Threads on passages are ordered once the page has found them: the one
-  // to show is scrolled to only in that order, where it stays.
+  // Threads on passages are ordered once the page has found every one of
+  // them (`passagesAt` covers each quoted thread): the one to show is
+  // scrolled to in that order, and again each time it is laid out
+  // elsewhere, until the person scrolls the sheet themselves.
   const ordering =
-    findsPassages && passagesAt === undefined && (threads ?? []).some((t) => rules.quoteOf(t));
-  const scrollTo = (y: number) => {
+    findsPassages &&
+    (threads ?? []).some((t) => rules.quoteOf(t) !== null && !passagesAt?.has(t.thread));
+  const scrollTo = (y: number) =>
     list.current?.scrollTo({ y: Math.max(0, y - space.small), animated: false });
-    setToShow(null);
-  };
   const placed = (thread: string, y: number) => {
     places.current.set(thread, y);
     if (thread === toShow && !ordering) scrollTo(y);
@@ -325,7 +330,7 @@ function Threads({
         accessibilityLabel={said.onPageInstead}
         accessibilityState={{ disabled: sending }}
         disabled={sending}
-        onPress={dropQuote}
+        onPress={() => dropQuote()}
         hitSlop={8}
         style={({ pressed }) => [styles.icon, (pressed || sending) && styles.dimmed]}
       >
@@ -342,6 +347,7 @@ function Threads({
         testID="comments-sheet"
         contentContainerStyle={styles.list}
         keyboardShouldPersistTaps="handled"
+        onScrollBeginDrag={() => setToShow(null)}
       >
         {!live ? (
           <Text style={styles.note}>{said.needsConnection}</Text>
@@ -381,7 +387,7 @@ function Threads({
                       onQuoteDropped: () => (withoutQuote = true),
                     },
                   );
-                  dropQuote();
+                  if (quote) dropQuote(quote);
                   setDropped(withoutQuote);
                   changed();
                 }}
@@ -469,6 +475,7 @@ type Shared = {
 /** A comment's text, its line breaks and tabs as written, anything unsafe shown by its code point. */
 const shownText = (text: string) =>
   text
+    .replace(/\r\n?/g, '\n')
     .split('\n')
     .map((line) => line.split('\t').map(shown).join('\t'))
     .join('\n');
@@ -779,11 +786,29 @@ function CommentBox({
 }) {
   const { ctx, words, library } = tools;
   const [text, setText] = useState(() => unsent.get(ctx, box) || initial);
-  const [busy, setBusyHere] = useState(false);
+  // A comment from this box still on its way, as from before the sheet
+  // closed: the box waits for it, and the text that went goes once it lands.
+  const [busy, setBusyHere] = useState(() => pendingSends.get(ctx, box) !== null);
   const setBusy = (now: boolean) => {
     setBusyHere(now);
     onBusy?.(now);
   };
+  useEffect(() => {
+    const sending = pendingSends.get(ctx, box);
+    if (!sending) return;
+    onBusy?.(true);
+    let here = true;
+    const done = () => {
+      if (!here) return;
+      setText(unsent.get(ctx, box) || initial);
+      setBusy(false);
+    };
+    sending.then(done, done);
+    return () => {
+      here = false;
+    };
+    // Once, as the box opens.
+  }, []);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const focused = useRef(focusOn);
@@ -806,11 +831,13 @@ function CommentBox({
     }
     setBusy(true);
     setError(null);
-    void send(text)
-      .then(() => {
-        unsent.set(ctx, box, '');
-        setText('');
-      })
+    void pendingSends
+      .hold(
+        ctx,
+        box,
+        send(text).then(() => unsent.set(ctx, box, '')),
+      )
+      .then(() => setText(''))
       .catch((caught: unknown) => setError(commentMessage(words, caught)))
       .finally(() => setBusy(false));
   };

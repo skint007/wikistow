@@ -26,6 +26,7 @@ import {
   unsent,
   unsentKey,
   unsentQuotes,
+  pendingSends,
 } from '../src/comments.ts';
 import { wordsFor } from '../src/words.ts';
 
@@ -184,6 +185,25 @@ describe('unsent passages', () => {
     expect(unsentQuotes.get({}, key)).toBeNull();
     unsentQuotes.set(session, key, null);
     expect(unsentQuotes.get(session, key)).toBeNull();
+  });
+});
+
+describe('comments on their way', () => {
+  it('holds a send for its box until it settles, landed or refused, and only that send', async () => {
+    const session = {};
+    let land!: () => void;
+    const first = new Promise<void>((resolve) => (land = resolve));
+    void pendingSends.hold(session, 'box', first);
+    expect(pendingSends.get(session, 'box')).toBe(first);
+    expect(pendingSends.get({}, 'box')).toBeNull();
+    land();
+    await first;
+    await Promise.resolve();
+    expect(pendingSends.get(session, 'box')).toBeNull();
+    const refused = Promise.reject(new Error('no'));
+    await pendingSends.hold(session, 'box', refused).catch(() => {});
+    await Promise.resolve();
+    expect(pendingSends.get(session, 'box')).toBeNull();
   });
 });
 

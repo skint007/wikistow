@@ -214,7 +214,12 @@ export function useReaderComments({
         open={sheet.open}
         close={() => setSheet({ open: false, showing: null })}
         quote={quote}
-        dropQuote={() => newKey && choose(newKey, null)}
+        dropQuote={(sent) => {
+          if (!newKey) return;
+          // After a send, only the passage that went: one chosen since stays.
+          if (sent && unsentQuotes.get(ctx, newKey) !== sent) return;
+          choose(newKey, null);
+        }}
         showing={sheet.showing}
         passagesAt={at}
         findsPassages

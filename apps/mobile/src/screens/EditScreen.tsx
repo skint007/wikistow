@@ -1334,6 +1334,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         Alert.alert(said.comment, said.needsConnection);
         return;
       }
+      // Files going into the editor as it asked, or since: their links may
+      // take the place of the passage before the draft is saved.
+      const filesNow = () => adding.current.count > 0 || uploads.current.size > 0;
+      const filesAsked = filesNow();
+      const filesMoved = adding.current.moved;
       // The editor and the renderer that asked: one gone or drawn afresh
       // meanwhile is no longer what the quote was chosen in.
       const editing = session.current;
@@ -1345,6 +1350,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       }
       if (!editing || editing.closed || session.current !== editing) return;
       if (renderer.current !== asking) return;
+      if (filesAsked || filesNow() || adding.current.moved !== filesMoved) {
+        Alert.alert(said.comment, said.errorStaleHead);
+        return;
+      }
       // Only once the editor said its text, and all of it is saved: else the
       // version named may not hold the passage.
       const saved = spoke ? editing.savedVersion() : null;
@@ -1646,8 +1655,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
               ? unsentQuotes.get(current.current.ctx, unsentKey(commenting.page, 'new'))
               : null
           }
-          dropQuote={() => {
-            unsentQuotes.set(current.current.ctx, unsentKey(commenting.page, 'new'), null);
+          dropQuote={(sent) => {
+            const key = unsentKey(commenting.page, 'new');
+            // After a send, only the passage that went: one chosen since stays.
+            if (sent && unsentQuotes.get(current.current.ctx, key) !== sent) return;
+            unsentQuotes.set(current.current.ctx, key, null);
             setCommenting((now) => now && { ...now, quote: false });
           }}
           showing={null}
