@@ -320,11 +320,19 @@ export function MoveScreen({ route, navigation, tools }: Props) {
    * so, without Stop, as the web's quiet moves.
    */
   const onScreen = (message: string, stop: (() => void) | null): Running => {
+    // Once pressed, Stop doesn't come back while it stops, as the web's `stopAsked`.
+    let asked = false;
+    const stopNow =
+      stop &&
+      (() => {
+        asked = true;
+        stop();
+      });
     going.current = message;
-    setProgress({ text: message, stop });
+    setProgress({ text: message, stop: stopNow });
     return {
       progress: (text, stoppable = true) => {
-        if (mounted.current) setProgress({ text, stop: stoppable ? stop : null });
+        if (mounted.current) setProgress({ text, stop: stoppable && !asked ? stopNow : null });
       },
       finish: (next) => {
         going.current = null;
@@ -471,7 +479,20 @@ export function MoveScreen({ route, navigation, tools }: Props) {
         </>
       )}
       {spaceLost && <Problem>{words.moves.spaceGone}</Problem>}
-      {otherSpacesFailed && <Problem>{words.moves.otherSpacesFailed}</Problem>}
+      {otherSpacesFailed && (
+        <View style={styles.note}>
+          <Problem>{words.moves.otherSpacesFailed}</Problem>
+          <Button
+            testID="move-spaces-again"
+            quiet
+            label={words.moves.lookAgain}
+            onPress={() => {
+              void spacesQuery.refetch();
+              void sharedQuery.refetch();
+            }}
+          />
+        </View>
+      )}
       {!copy && source && source.space?.role !== 'owner' && !local && choices.length > 1 && (
         <View style={styles.note}>
           <Text style={styles.hint}>{words.moves.ownerOnly}</Text>
@@ -497,7 +518,15 @@ export function MoveScreen({ route, navigation, tools }: Props) {
           )}
           {places === null ? (
             sourceQuery.isError || destFailed ? (
-              <Problem>{destFailed ? words.moves.foldersFailed : words.pages.failed}</Problem>
+              <View style={styles.note}>
+                <Problem>{destFailed ? words.moves.foldersFailed : words.pages.failed}</Problem>
+                <Button
+                  testID="move-folders-again"
+                  quiet
+                  label={words.moves.lookAgain}
+                  onPress={() => void (destFailed ? destQuery.refetch() : sourceQuery.refetch())}
+                />
+              </View>
             ) : (
               <ActivityIndicator color={colors.primary} />
             )
