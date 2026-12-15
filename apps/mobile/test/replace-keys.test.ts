@@ -38,6 +38,14 @@ describe('sending a rotation', () => {
     expect(done).toEqual(['keep sent hash', 'send', 'open']);
   });
 
+  it('sends nothing when the phone can’t note the statement first', async () => {
+    const { all, done } = steps({
+      keepSent: () => Promise.reject(new Error('Storage full')),
+    });
+    expect(await sendRotation(all)).toEqual({ kind: 'again', why: 'notKept' });
+    expect(done).not.toContain('send');
+  });
+
   it('opens the new vault when a lost answer turns out to have landed', async () => {
     const { all, done } = steps({
       send: () => Promise.reject(new ApiError(0, 'network', 'No answer')),

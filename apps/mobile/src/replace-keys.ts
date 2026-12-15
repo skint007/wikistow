@@ -64,9 +64,10 @@ export type RotationOutcome =
   | { kind: 'dropped'; why: 'locked' | 'exists' | 'refused' | 'stale'; error?: unknown }
   /**
    * Not landed, or no clear answer: the same rotation is sent again.
-   * `notSent`: nothing went, as while a lock held the changes.
+   * `notSent`: nothing went, as while a lock held the changes. `notKept`:
+   * nothing went, as the phone couldn't note the statement first.
    */
-  | { kind: 'again'; why: 'noAnswer' | 'reauth' | 'notSent' };
+  | { kind: 'again'; why: 'noAnswer' | 'reauth' | 'notSent' | 'notKept' };
 
 /** What sending a rotation needs, so the steps can be tested apart from the phone. */
 export interface RotationSteps {
@@ -98,7 +99,12 @@ export interface RotationSteps {
  * the vault locks.
  */
 export async function sendRotation(steps: RotationSteps): Promise<RotationOutcome> {
-  await steps.keepSent(steps.statementHash).catch(() => {});
+  // Not sent unless noted: a lost answer would leave nothing to know it by.
+  try {
+    await steps.keepSent(steps.statementHash);
+  } catch {
+    return { kind: 'again', why: 'notKept' };
+  }
   try {
     await steps.send();
   } catch (error) {

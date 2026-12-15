@@ -496,7 +496,9 @@
     "lockedReplaced": "Le tue chiavi sono state sostituite. Sblocca con la nuova passphrase.",
     "lockedReplaceUnknown": "Non c’è stata una risposta chiara, quindi WikiStow non sa se le tue chiavi sono state sostituite. Prova la nuova passphrase, poi quella vecchia.",
     "replacedNotOpened": "Le tue chiavi sono state sostituite, e la nuova chiave di recupero funziona, ma questo telefono non è riuscito ad aprire la nuova cassaforte. Sbloccala con la nuova passphrase.",
-    "stalePrepared": "Da allora hai creato chiavi più nuove, quindi non è stato inviato nulla. Chiudi e riapri."
+    "stalePrepared": "Da allora hai creato chiavi più nuove, quindi non è stato inviato nulla. Chiudi e riapri.",
+    "notKept": "Questo telefono non è riuscito ad annotare le nuove chiavi prima di inviarle, quindi non è stato inviato nulla. Riprova.",
+    "browserNote": "Su questo telefono, il passaggio delle cartelle condivise alle nuove chiavi e la copia di uno spazio che possiedi da solo si fanno dopo nel browser."
   },
   "replacedKeys": {
     "name": "Persone che hanno sostituito le chiavi",

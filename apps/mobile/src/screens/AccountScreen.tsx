@@ -392,12 +392,9 @@ export function AccountScreen({
             <SignedInTabs
               // Replace my keys opens a new vault under new keys: the tabs,
               // with what they loaded and their editors, start afresh on it.
-              key={open.ctx.identity.public.keyVersion}
-              // Back on You, where Replace my keys says how it went.
-              startOnYou={(() => {
-                const finished = open.keys.rotation?.finished();
-                return !!finished && !finished.seen;
-              })()}
+              key={open.restart}
+              // Back on You, where what changed is said.
+              startOnYou={open.startOnYou}
               pages={{
                 ctx: open.ctx,
                 library,

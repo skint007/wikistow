@@ -127,6 +127,12 @@ function ReplaceKeysScreen({
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState<Step>(() => stepOf(rotation));
   const retired = rotation.vault.identity.public.keyVersion > 1;
+  // While this is shown, the recent-sign-in prompt is drawn in it.
+  const { screenShown } = rotation;
+  useEffect(() => {
+    screenShown(true);
+    return () => screenShown(false);
+  }, [screenShown]);
   return (
     <Modal
       visible
@@ -189,6 +195,7 @@ function ReplaceKeysScreen({
           )}
         </ScrollView>
       </KeyboardAvoidingView>
+      {rotation.prompt}
     </Modal>
   );
 }
@@ -364,6 +371,7 @@ function Choose({
       <Text style={styles.body}>{w.introWhat}</Text>
       <Text style={styles.body}>{w.introShared}</Text>
       <Text style={styles.body}>{w.introUpdate}</Text>
+      <Text style={styles.body}>{w.browserNote}</Text>
       <SpacesBefore words={words} rotation={rotation} />
       <View style={styles.block}>
         <Text style={styles.name}>{w.agentsLegend}</Text>
@@ -472,6 +480,7 @@ function outcomeText(words: Words, outcome: RotationOutcome): string {
   }
   if (outcome.kind === 'again') {
     if (outcome.why === 'notSent') return w.notSent;
+    if (outcome.why === 'notKept') return w.notKept;
     if (outcome.why === 'reauth') return words.authErrors['reauth-required'];
     return w.noAnswer;
   }

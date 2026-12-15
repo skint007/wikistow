@@ -147,9 +147,11 @@ Recovery opens only from the server's own wrapper and session (`open(..., { serv
    - **If the new vault can't open,** the phone locks: the old keys open nothing the server takes now.
    - **The send is only the rotation the screen shows.** A preparation whose screen closed before it finished is dropped, so its keys are never sent behind a recovery key nobody saw.
    - **A recent sign-in the server asks for is asked between tries, outside the key changes,** so a lock meanwhile goes ahead and closes the prompt.
-   - **Before the old session closes,** what an editor holds is saved, or kept to copy (`keepEditsBeforeLock`). The tabs then start afresh on the new vault, on You, where the screen opens again to say how it went. The keys and recovery key it held go once it landed, and Sign out or leaving zeroes a rotation's prepared keys, as it does the open vault's.
+   - **Once it landed, before the new session opens,** what an editor holds is saved, or kept to copy (`keepEditsBeforeLock`), and the open app is hidden, so nothing more is written through the old session while the new one opens and takes what waits on the phone to the new keys. The tabs then start afresh on the new vault, on You, where the screen opens again to say how it went.
+   - **Nothing is sent unless the phone could note the statement first.**
+   - **The recent-sign-in prompt is drawn in the screen** while it is shown: iOS shows no modal beside another. The keys and recovery key it held go once it landed, and Sign out or leaving zeroes a rotation's prepared keys, as it does the open vault's.
 
-The phone doesn't yet move the person's shared folders to the new keys, nor copy a space they own alone. It says so, and opens Settings → Vault and keys in the browser for it.
+The phone doesn't yet move the person's shared folders to the new keys, nor copy a space they own alone. It says so before the keys are made, and afterwards opens Settings → Vault and keys in the browser for it.
 
 ### People who replaced their keys
 
@@ -159,7 +161,7 @@ The phone doesn't yet move the person's shared folders to the new keys, nor copy
 - **OK** marks the follow seen.
 - **Not them?** asks first, then declines the new key (`declineFollow`). It then names each space where an owner accepted that key, who accepted it, and what the person can do. The space's people open in the browser, as the phone has no members screen yet.
 - Close, or Back, closes the details without marking anything.
-- A decline clears the revisions read and loads the tabs' lists again, so nothing shows under the key declined.
+- After a decline, closing the details starts the open app afresh, on You, so nothing it loaded under the key declined stays, the search index included.
 - People are named by their label in the person's own record, else by fingerprint.
 
 ## Sign-in settings

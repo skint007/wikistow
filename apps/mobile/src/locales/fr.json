@@ -496,7 +496,9 @@
     "lockedReplaced": "Vos clés sont remplacées. Déverrouillez avec votre nouvelle phrase secrète.",
     "lockedReplaceUnknown": "Aucune réponse claire : WikiStow ne peut pas savoir si vos clés ont été remplacées. Essayez votre nouvelle phrase secrète, puis l’ancienne.",
     "replacedNotOpened": "Vos clés sont remplacées, et votre nouvelle clé de récupération fonctionne, mais ce téléphone n’a pas pu ouvrir le nouveau coffre. Déverrouillez-le avec votre nouvelle phrase secrète.",
-    "stalePrepared": "Vous avez créé des clés plus récentes depuis, rien n’a donc été envoyé. Fermez ceci et rouvrez-le."
+    "stalePrepared": "Vous avez créé des clés plus récentes depuis, rien n’a donc été envoyé. Fermez ceci et rouvrez-le.",
+    "notKept": "Ce téléphone n’a pas pu noter les nouvelles clés avant de les envoyer, rien n’a donc été envoyé. Réessayez.",
+    "browserNote": "Sur ce téléphone, le passage de vos dossiers partagés aux nouvelles clés, et la copie d’un espace dont vous êtes seul propriétaire, se font ensuite dans votre navigateur."
   },
   "replacedKeys": {
     "name": "Personnes qui ont remplacé leurs clés",

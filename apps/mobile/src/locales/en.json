@@ -496,7 +496,9 @@
     "lockedReplaced": "Your keys are replaced. Unlock with your new passphrase.",
     "lockedReplaceUnknown": "There was no clear answer, so WikiStow can’t tell whether your keys were replaced. Try your new passphrase, then your old one.",
     "replacedNotOpened": "Your keys are replaced, and your new recovery key works, but this phone couldn’t open the new vault. Unlock it with your new passphrase.",
-    "stalePrepared": "You made newer keys since these, so nothing was sent. Close this and open it again."
+    "stalePrepared": "You made newer keys since these, so nothing was sent. Close this and open it again.",
+    "notKept": "This phone couldn’t note the new keys before sending them, so nothing was sent. Try again.",
+    "browserNote": "On this phone, moving your shared folders to the new keys, and copying a space you own alone, are done in your browser afterwards."
   },
   "replacedKeys": {
     "name": "People who replaced their keys",
