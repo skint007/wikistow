@@ -155,6 +155,7 @@ export function DraftEditor({
   payload,
   region,
   queued = null,
+  own = [],
   onReload,
   onMerged,
   hiddenAttachments = NONE,
@@ -173,11 +174,15 @@ export function DraftEditor({
   region: Region;
   /** The change waiting on this device that `payload` is, if any (`useDraftSession`). */
   queued?: Queued | null;
+  /** Tries the queue holds for the page's draft, this view's own (`useDraftSession`, #1226). */
+  own?: readonly RevisionId[];
   /**
    * Throw away local edits and load the draft as it is now. `keepQueued`
-   * when theirs is a change another window saved on this device.
+   * when theirs is a change another window saved on this device. `seen` is
+   * the version of the change waiting here this view last saved into,
+   * opened or merged with (`DraftWriter.shown`), if any: only that one goes (#1218).
    */
-  onReload: (options: { keepQueued: boolean }) => void;
+  onReload: (options: { keepQueued: boolean; seen: number | null }) => void;
   /** A merge was saved: the draft is `payload` now, its banner and icon included. */
   onMerged?: (payload: PagePayload) => void;
   /** Attachments kept out of the list because something else manages them (the banner, the icon). */
@@ -190,7 +195,7 @@ export function DraftEditor({
 }) {
   const { t } = useT('editor');
   const surface = useRef<EditorSurfaceHandle>(null);
-  const { session, snapshot, conflictWithDevice } = useDraftSession({
+  const { session, snapshot, conflictWithDevice, shown } = useDraftSession({
     ctx,
     page,
     base,
@@ -198,6 +203,7 @@ export function DraftEditor({
     payload,
     region,
     queued,
+    own,
     surface,
   });
   // Saved into this device's queue, not yet on the server (ADR 0009, decision 7).
@@ -392,7 +398,7 @@ export function DraftEditor({
                 <Button
                   size="sm"
                   variant="outline"
-                  onClick={() => onReload({ keepQueued: conflictWithDevice() })}
+                  onClick={() => onReload({ keepQueued: conflictWithDevice(), seen: shown() })}
                 >
                   {t('draft.discardMine')}
                 </Button>

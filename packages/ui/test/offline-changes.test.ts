@@ -1,7 +1,14 @@
-import { PageId, RevisionId, SpaceId, type ClientContext } from '@wikistow/client';
+import {
+  PageId,
+  RevisionId,
+  SpaceId,
+  type ClientContext,
+  type queueOperations,
+} from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
 import { QueryClient } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { followQueue, onSent } from '../src/data/offline-changes.ts';
+import { discardSeen, followQueue, onSent, publishTryOf } from '../src/data/offline-changes.ts';
 import { searchIndexKey, treeQuery } from '../src/data/queries.ts';
 
 vi.mock(import('../src/data/content-changed.ts'), () => ({
@@ -58,5 +65,66 @@ describe('following the queue', () => {
     expect(contentChanged).toHaveBeenCalledWith(queryClient, ctx, { spaceId });
     expect(keepChanged).toHaveBeenCalledWith(ctx, { spaces: [spaceId] });
     expect(sessions).toEqual([]);
+  });
+});
+
+// Discard mine and view theirs, as a draft view asks it (#1218).
+describe('discarding the change a draft view saw', () => {
+  const asked: (number | undefined)[] = [];
+  const choices = (refuse?: unknown) => ({
+    async discard(_key: unknown, { version }: { version?: number } = {}) {
+      asked.push(version);
+      if (refuse) throw refuse;
+    },
+  });
+
+  it('discards only the version the view saw', async () => {
+    asked.length = 0;
+    expect(await discardSeen(choices(), pageId, 3)).toBe(false);
+    expect(asked).toEqual([3]);
+  });
+
+  it('keeps one another window saved into since, as the queue refuses it', async () => {
+    asked.length = 0;
+    const stale = new ApiError(409, 'stale-head', 'The draft changed on this device meanwhile');
+    expect(await discardSeen(choices(stale), pageId, 3)).toBe(true);
+    expect(asked).toEqual([3]);
+  });
+
+  it('keeps one made while the view showed none, never asking to discard it', async () => {
+    asked.length = 0;
+    expect(await discardSeen(choices(), pageId, null)).toBe(true);
+    expect(asked).toEqual([]);
+  });
+
+  it('fails as the queue does for any other reason', async () => {
+    await expect(discardSeen(choices(new Error('Unreadable')), pageId, 3)).rejects.toThrow(
+      'Unreadable',
+    );
+  });
+});
+
+describe('a publish’s try of its draft', () => {
+  const revisionId = RevisionId.parse('r-try');
+  const publish = (draft: boolean, failure: unknown = null) =>
+    ({
+      kind: 'publish',
+      id: pageId,
+      draft: draft ? { version: 1 } : null,
+      sending: { revisionId },
+      failure,
+    }) as unknown as queueOperations.QueueEntry;
+
+  it('is the draft view’s own, stopped or not (#1226)', () => {
+    expect(publishTryOf([publish(true)], pageId)).toBe(revisionId);
+    expect(publishTryOf([publish(true, { kind: 'refused', message: 'No' })], pageId)).toBe(
+      revisionId,
+    );
+  });
+
+  it('is none for a publish’s own request, or another page’s publish', () => {
+    expect(publishTryOf([publish(false)], pageId)).toBeNull();
+    expect(publishTryOf([publish(true)], PageId.parse('other'))).toBeNull();
+    expect(publishTryOf(undefined, pageId)).toBeNull();
   });
 });

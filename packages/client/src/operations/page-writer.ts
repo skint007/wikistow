@@ -144,12 +144,20 @@ export type DraftWriter = {
   attach(file: File, options?: { server?: boolean }): Promise<AttachmentRef>;
   /** The page's draft entry as it is now, read in turn with the queue's sending (`OfflineQueue.entryNow`). */
   entryNow(): Promise<QueuedPage | null>;
+  /** The page's draft entry as a live join puts it in, and whether its publish holds a draft try (`OfflineQueue.joinEntry`). */
+  joinEntry(): Promise<{ entry: QueuedPage | null; publishTry: boolean }>;
   /** Whether the base kept beside `entry` may count another's text as the person's (`OfflineQueue.inDoubt`). */
   inDoubt(entry: QueuedPage): Promise<boolean>;
   /** The entry at `version` was put into the page's live session (`OfflineQueue.markPutIn`). */
   markPutIn(version: number, live: KeptLive): Promise<void>;
   /** The version of the page's entry this writer last saw, if any. */
   seen(): number | null;
+  /**
+   * The version of the page's entry this writer last saved into, opened
+   * with, or merged with, if any: what its view showed. Unlike `seen`,
+   * never moved on by `waitingHead` (#1218).
+   */
+  shown(): number | null;
   /** Withdraw the entry at `version`, which a compared draft of the session holds (`OfflineQueue.withdraw`). */
   withdraw(version: number): Promise<boolean>;
   /** The person chose to save theirs on top of `revisionId` (Save mine on top). */
@@ -409,6 +417,9 @@ export function createPageWriter({
     draft(page, { seen: opened }) {
       // An entry gone since, when its change was sent, is made afresh by the next save into it.
       let seen = opened;
+      // The version this view last saved into, opened or merged with: never
+      // one `waitingHead` moved `seen` onto, which it didn't show (#1218).
+      let shown = opened;
       // What the person chose to save theirs on top of, for the next save into the queue.
       let onTop: RevisionId | null = null;
       let otherWindow = false;
@@ -446,7 +457,7 @@ export function createPageWriter({
           }
           if (device) {
             try {
-              seen = await device.saveDraft({
+              shown = seen = await device.saveDraft({
                 ...entryOf(input),
                 seen,
                 onTop: onTop === input.basedOn,
@@ -519,7 +530,7 @@ export function createPageWriter({
               // here as one made offline, on its own base, never moved onto a
               // change that landed meanwhile (`asBased`), unless an earlier
               // try under its ID may have (`sent`). Else as sent under its ID.
-              seen =
+              shown = seen =
                 asked || (input.sent && input.revisionId)
                   ? await queue.lost({ ...entryOf(input), revisionId })
                   : await queue.saveDraft({
@@ -539,7 +550,7 @@ export function createPageWriter({
         async keep({ basedOn, region, payload, live, liveInDoubt, stopped }) {
           if (!queue) throw new Error('This device keeps no changes');
           // As any save into it: one another tab or window saved into since is theirs (`stale-head`).
-          seen = await queue.saveDraft({
+          shown = seen = await queue.saveDraft({
             page,
             basedOn,
             region,
@@ -559,11 +570,14 @@ export function createPageWriter({
             : server.uploadAttachment(page, file);
         },
         entryNow: async () => (queue ? queue.entryNow(page.pageId) : null),
+        joinEntry: async () =>
+          queue ? queue.joinEntry(page.pageId) : { entry: null, publishTry: false },
         inDoubt: async (entry) => (queue ? queue.inDoubt(entry) : false),
         markPutIn: async (version, live) => {
           await queue?.markPutIn(page.pageId, version, live);
         },
         seen: () => seen,
+        shown: () => shown,
         withdraw: async (version) => (queue ? queue.withdraw(page.pageId, version) : false),
         onTopOf(revisionId) {
           onTop = revisionId;
@@ -582,7 +596,7 @@ export function createPageWriter({
           return { version: entry.version, head, payload: entry.payload, live: entry.live ?? null };
         },
         mergedWith(version) {
-          seen = version;
+          shown = seen = version;
           otherWindow = false;
         },
         conflictWithDevice: () => otherWindow,

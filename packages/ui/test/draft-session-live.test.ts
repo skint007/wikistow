@@ -329,6 +329,7 @@ function session(
     readsLinks = false,
     inDoubt = false,
     placed = () => 0,
+    publishTry = false,
   }: {
     waiting?: boolean;
     /** The page's change waiting here, which a join puts in. */
@@ -349,6 +350,8 @@ function session(
     inDoubt?: boolean;
     /** What each join says it placed of an old join's messages, asked as it joins. */
     placed?: () => number | null;
+    /** The page's publish holds a try of that change's draft, which the change may take on (#1226). */
+    publishTry?: boolean;
   } = {},
 ) {
   const surface = new FakeSurface(payload.markdown);
@@ -447,6 +450,7 @@ function session(
       waiting || entry ? { version: entry?.version ?? 1, head: R0, payload } : null,
     ...(entry && {
       entryNow: async () => entry,
+      joinEntry: async () => ({ entry, publishTry }),
       inDoubt: async () => inDoubt,
       async markPutIn(version, live) {
         marked.push({ version, putIn: live.putIn });
@@ -1946,6 +1950,22 @@ describe('putting a waiting change in, carefully', () => {
       'A\n\nB, mine\n\n![photo](attachment:a-photo)',
     );
     expect([...live.document.map('attachments').keys()]).toEqual(['a-photo']);
+  });
+
+  it('doesn’t put in a change whose publish holds a try of its draft, which the change may take on (#1226)', async () => {
+    const opened = page('A\n\nB, mine');
+    const entry = waitingEntry(opened, page('A\n\nB'));
+    const { draft, joins, marked, held } = session(opened, page('A\n\nB\n\nC'), {
+      entry,
+      publishTry: true,
+    });
+    await draft.joinLive();
+    // Not now, as for a change being sent: it joins later, once that try is settled.
+    expect(joins).toEqual([]);
+    expect(marked).toEqual([]);
+    expect(draft.participant).toBeNull();
+    expect(held()).toBe(0);
+    draft.close();
   });
 
   it('doesn’t put in a change saved into from elsewhere since this view saw it', async () => {

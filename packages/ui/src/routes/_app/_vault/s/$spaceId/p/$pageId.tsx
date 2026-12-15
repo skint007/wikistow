@@ -154,7 +154,9 @@ import { PageRenameDialog } from '../../../../../../shell/page-rename';
 import { mayRename } from '../../../../../../shell/tree-menus';
 import { useEditorRename } from '../../../../../../page/use-editor-rename';
 import {
+  discardSeen,
   pageChange,
+  publishTryOf,
   pageWriter,
   queueChoices,
   queueQuery,
@@ -197,6 +199,9 @@ function PageView() {
   useChatPage(spaceId, pageId, tree?.pages.find((p) => p.id === pageId)?.title ?? null);
   // Bumped to open the draft afresh: after "view theirs", or a restore.
   const [opening, setOpening] = useState(0);
+  // The opening after a Discard mine that kept another window's change,
+  // which the draft view then says (#1218).
+  const [keptAt, setKeptAt] = useState<{ pageId: PageId; opening: number } | null>(null);
   // The draft view keeps the draft head it opens on, so it opens on the
   // page's info as the server has it now, loaded afresh (or the load already
   // running). The cached info can be older: the live tree shows an agent's
@@ -362,10 +367,15 @@ function PageView() {
         // Share opens the share the page is in, or offers to share its folder,
         // or the space for a top-level page.
         shareRoot={tree ? (shareCovering(tree, info.parentId)?.rootId ?? info.parentId) : null}
-        onReopen={async () => {
+        onReopen={async ({ keptOther = false } = {}) => {
           await queryClient.refetchQueries({ queryKey: pageQuery(ctx, pageId).queryKey });
+          setKeptAt(keptOther ? { pageId, opening: opening + 1 } : null);
           setOpening((n) => n + 1);
         }}
+        keptOther={
+          model.view === 'draft' && keptAt?.pageId === pageId && keptAt.opening === opening
+        }
+        onKeptShown={() => setKeptAt(null)}
         onShareLink={() => setSharingLinkFor(pageId)}
         reading={reading}
       />
@@ -389,6 +399,12 @@ type DraftFrom = {
   payload: PagePayload;
   region: Region;
   queued: Queued | null;
+  /**
+   * The tries the queue holds for the page's draft as it opened, the
+   * change's and its publish's, which the view counts as its own whatever
+   * it opened on (#1226).
+   */
+  own: RevisionId[];
 };
 type Info = Awaited<ReturnType<typeof pageOperations.loadPage>>;
 
@@ -400,6 +416,8 @@ function PageBody({
   movedTo,
   shareRoot,
   onReopen,
+  keptOther,
+  onKeptShown,
   onShareLink,
   reading,
 }: {
@@ -410,14 +428,28 @@ function PageBody({
   /** The space's name, when the page was opened by its address before a move brought it here. */
   movedTo: string | null;
   shareRoot: FolderId | null;
-  /** Load the draft as it is now, dropping the editor's state. */
-  onReopen: () => Promise<void>;
+  /**
+   * Load the draft as it is now, dropping the editor's state. `keptOther`
+   * when the change waiting here was kept, as another window's (#1218).
+   */
+  onReopen: (options?: { keptOther?: boolean }) => Promise<void>;
+  /** The draft view opened on another window's change that Discard mine kept (#1218). */
+  keptOther: boolean;
+  /** This view took `keptOther` on: it says so for as long as it is open, and no other does. */
+  onKeptShown: () => void;
   /** Open the public link dialog, which outlasts this view. */
   onShareLink: () => void;
   /** The page's changes made while reading, which outlast this view. */
   reading: ReadingQueue;
 }) {
   const { t } = useT('routes');
+  // Said for as long as this view is open, and by no view opened after it (#1218).
+  const [keptNote] = useState(keptOther);
+  // Taken by this view, or left by a reopen this view outlived, as the
+  // person went to the publication meanwhile: no later view says it.
+  useEffect(() => {
+    if (keptOther || model.view !== 'draft') onKeptShown();
+  });
   const { t: tPage } = useT('page');
   const ctx = useClient();
   const navigate = useNavigate();
@@ -429,7 +461,11 @@ function PageBody({
   const [openedDraft] = useState(() => RevisionId.parse(model.revision));
   const revisionId = model.view === 'draft' ? openedDraft : RevisionId.parse(model.revision);
   // The page's change waiting on this device, if any (ADR 0009, decision 7).
-  const { data: entries, isSuccess: queueRead } = useQuery(queueQuery(ctx));
+  const {
+    data: entries,
+    isSuccess: queueRead,
+    isFetching: queueFetching,
+  } = useQuery(queueQuery(ctx));
   const change = pageChange(entries, page.pageId);
   const {
     data: loadedRevision,
@@ -718,13 +754,19 @@ function PageBody({
     act(() => runCommand(publishPage, page, { ...commandEnv, publish: publishOrAsk }));
   const done = () => act(() => runCommand(finishEditing, page, commandEnv));
   // Discard mine and view theirs: the change waiting on this device goes
-  // too, unless it is theirs, saved by another window.
-  const viewTheirs = async ({ keepQueued }: { keepQueued: boolean }) => {
-    if (change && !keepQueued) {
-      await queueChoices(ctx)?.discard({ kind: 'page', id: page.pageId });
+  // too, unless it is theirs, saved by another window. Only the version
+  // this view last saved into or opened (`seen`): one it never showed, as
+  // another window saved since, may be the only copy of that window's
+  // typing. It is kept, and the draft view opens on it, saying so (#1218).
+  const viewTheirs = async ({ keepQueued, seen }: { keepQueued: boolean; seen: number | null }) => {
+    let keptOther = false;
+    // Whatever the cached queue read says: one being refreshed may not have
+    // another window's change yet. The note shows only if one is kept.
+    if (!keepQueued) {
+      keptOther = await discardSeen(queueChoices(ctx), page.pageId, seen);
       await queryClient.refetchQueries({ queryKey: queueQuery(ctx).queryKey });
     }
-    await onReopen();
+    await onReopen({ keptOther });
   };
 
   const opened: OpenedPayload | undefined = revision?.opened;
@@ -732,7 +774,10 @@ function PageBody({
   // device, as typed, else its draft. Kept as it opened, as the editor
   // holds that text from then on, through the change being sent.
   const [draftFrom, setDraftFrom] = useState<DraftFrom | null>(null);
-  if (model.view === 'draft' && draftFrom === null && queueRead) {
+  // Opened on the queue as read since it last changed, not a cached read
+  // from before: a try recorded meanwhile, which may land as the page's
+  // head, is the view's own only if it opens knowing it (#1226).
+  if (model.view === 'draft' && draftFrom === null && queueRead && !queueFetching) {
     const opening = change
       ? {
           base: change.basedOn ?? change.newPage?.revisionId ?? revisionId,
@@ -758,7 +803,11 @@ function PageBody({
       : revision && opened?.kind === 'current'
         ? { base: revisionId, payload: opened.payload, region: revision.region, queued: null }
         : null;
-    if (opening) setDraftFrom(opening);
+    // The change's and its publish's, whatever the view opened on (#1226).
+    const own = [change?.sending?.revisionId, publishTryOf(entries, page.pageId)].filter(
+      (id): id is RevisionId => !!id,
+    );
+    if (opening) setDraftFrom({ ...opening, own });
   }
   const payload =
     model.view === 'draft'
@@ -1579,6 +1628,11 @@ function PageBody({
               of the queue from before it was made may have tried. */}
         {error && !change?.newPage && <Missing message={errorMessage(error)} />}
         {opened?.kind === 'newer-format' && <Missing message={t('page.newerFormat')} />}
+        {keptNote && draftFrom?.queued && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t('page.keptOtherWindow')}
+          </p>
+        )}
         {model.view === 'draft' && draftFrom && (
           <DraftEditor
             ref={editor}
@@ -1589,6 +1643,7 @@ function PageBody({
             payload={draftFrom.payload}
             region={draftFrom.region}
             queued={draftFrom.queued}
+            own={draftFrom.own}
             onReload={(options) => void viewTheirs(options)}
             onMerged={coverEditor.show}
             hiddenAttachments={coverParts}
@@ -1668,7 +1723,7 @@ function PageBody({
               ? {
                   flush: async () => editor.current?.flush(),
                   ...restoreSteps,
-                  reopen: onReopen,
+                  reopen: () => onReopen(),
                 }
               : null,
         }}
@@ -1763,7 +1818,7 @@ function PageBody({
           waits={here.hint('restore')}
           flush={async () => editor.current?.flush()}
           {...restoreSteps}
-          onRestored={onReopen}
+          onRestored={() => onReopen()}
         />
       )}
       {publishedHead && (
