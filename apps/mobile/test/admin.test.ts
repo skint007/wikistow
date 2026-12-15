@@ -9,7 +9,6 @@ import {
   countOf,
   invitationEmail,
   mailForm,
-  modelsMatching,
   portOf,
   secretFrom,
   secretValue,
@@ -221,22 +220,5 @@ describe('messages', () => {
   it("adds the provider's own words to a failed check", () => {
     expect(aiFailure(w, 'key-rejected', undefined)).toBe(w.aiFailureKeyRejected);
     expect(aiFailure(w, 'too-long', 'no')).toBe(`${w.aiFailureFailed} The provider said: “no”`);
-  });
-});
-
-describe('modelsMatching', () => {
-  const models = [
-    { id: 'claude-opus', name: 'Claude Opus' },
-    { id: 'gpt-x', name: null },
-    { id: 'claude-haiku', name: 'Haiku' },
-  ];
-  it('matches by ID or name, up to the limit', () => {
-    expect(modelsMatching(models, '').map((m) => m.id)).toEqual([
-      'claude-opus',
-      'gpt-x',
-      'claude-haiku',
-    ]);
-    expect(modelsMatching(models, 'CLAUDE', 1).map((m) => m.id)).toEqual(['claude-opus']);
-    expect(modelsMatching(models, 'haiku').map((m) => m.id)).toEqual(['claude-haiku']);
   });
 });

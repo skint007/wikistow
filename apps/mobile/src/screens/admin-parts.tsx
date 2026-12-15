@@ -5,7 +5,15 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { ApiError } from '@wikistow/client/api';
 import { useIsFocused } from '@react-navigation/native';
 import { useHeaderHeight } from '@react-navigation/elements';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -114,7 +122,11 @@ export type Turned<T> =
   /** Not sent: another was under way, or the screen had gone, as a native dialog's answer can come after. */
   | { kind: 'skipped' };
 
-/** A screen's admin requests: one at a time, with one sign-in prompt, and only while it is shown. */
+/**
+ * A screen's admin requests: one at a time across Administration's
+ * screens (`adminTurns`, which outlasts a screen drawn again after another
+ * tab), with the screen's own sign-in prompt, and only while it is shown.
+ */
 export type AdminRunner = {
   busy: boolean;
   /** The sign-in to draw, once for the screen. */
@@ -123,17 +135,18 @@ export type AdminRunner = {
   alive: () => boolean;
   /**
    * Sends `work` behind a recent sign-in, as the web's `withReauth`
-   * mutations, unless another is under way or the screen has gone; offline,
-   * nothing is sent. `after` runs once it is settled, sign-in asked for or
-   * not, as the web's mutations load their lists again when they settle.
+   * mutations, unless another is under way or the screen has gone; offline
+   * as it starts, nothing is sent. What came of it is answered at once;
+   * `after` runs then, holding the turn until it settles, as the web's
+   * mutations load their lists again when they settle.
    */
   turn: <T>(work: () => Promise<T>, after?: () => Promise<unknown>) => Promise<Turned<T>>;
 };
 
 export function useAdminRunner(tools: YouTools): AdminRunner {
   const { withReauth, prompt } = useReauth(tools.security);
-  const [busy, setBusy] = useState(false);
-  const running = useRef(false);
+  const { adminTurns } = tools;
+  const busy = useSyncExternalStore(adminTurns.subscribe, adminTurns.busy);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -141,27 +154,28 @@ export function useAdminRunner(tools: YouTools): AdminRunner {
       mounted.current = false;
     };
   }, []);
-  const online = tools.security.online;
+  // As it is when a request starts, not when a dialog that starts it opened.
+  const online = useRef(tools.security.online);
+  online.current = tools.security.online;
   const alive = useCallback(() => mounted.current, []);
-  const turn = async <T,>(
-    work: () => Promise<T>,
-    after?: () => Promise<unknown>,
-  ): Promise<Turned<T>> => {
-    if (!mounted.current || running.current) return { kind: 'skipped' };
-    if (!online) return { kind: 'offline' };
-    running.current = true;
-    setBusy(true);
-    try {
-      return { kind: 'done', value: await withReauth(work) };
-    } catch (error) {
-      heardOut(tools, error);
-      return { kind: 'failed', error };
-    } finally {
-      await after?.().catch(() => {});
-      running.current = false;
-      if (mounted.current) setBusy(false);
-    }
-  };
+  const turn = <T,>(work: () => Promise<T>, after?: () => Promise<unknown>) =>
+    new Promise<Turned<T>>((resolve) => {
+      if (!mounted.current) return resolve({ kind: 'skipped' });
+      if (!online.current) return resolve({ kind: 'offline' });
+      void adminTurns
+        .run(async () => {
+          try {
+            resolve({ kind: 'done', value: await withReauth(work) });
+          } catch (error) {
+            heardOut(tools, error);
+            resolve({ kind: 'failed', error });
+          }
+          await after?.().catch(() => {});
+        })
+        .then((ran) => {
+          if (!ran) resolve({ kind: 'skipped' });
+        });
+    });
   return { busy, prompt, alive, turn };
 }
 

@@ -16,7 +16,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { securityTurns, SessionSwaps } from '../account-security';
+import { OneAtATime, securityTurns, SessionSwaps } from '../account-security';
 import { Connection } from '../connection';
 import type { PhoneKept } from '../kept';
 import type { PagesLibrary } from '../pages';
@@ -133,6 +133,8 @@ export function AccountScreen({
   const keyChanging = useSyncExternalStore(openChanges.subscribe, openChanges.busy);
   // The sign-in settings' changes, one at a time, for as long as this screen is.
   const turns = useMemo(() => securityTurns(), []);
+  // Administration's requests, one at a time, for as long as this screen is (#1267).
+  const adminTurns = useMemo(() => new OneAtATime(), []);
 
   const leave = useCallback(
     (byServer: boolean) => {
@@ -449,7 +451,7 @@ export function AccountScreen({
                   {signOutButton}
                 </>
               }
-              youTools={{ words, security: openSecurity, accountId: account.id, admin }}
+              youTools={{ words, security: openSecurity, accountId: account.id, admin, adminTurns }}
             />
           ) : (
             lockedScreen(null)

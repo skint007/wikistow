@@ -4,21 +4,18 @@
 // are read-only; secrets are write-only.
 import { useQueryClient } from '@tanstack/react-query';
 import { adminRoutes, type aiRoutes } from '@wikistow/contracts';
-import { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { useState } from 'react';
+import { StyleSheet, Switch, Text, View } from 'react-native';
 import {
-  adminMessage,
   aiFailure,
   aiForm,
   countOf,
   mailForm,
-  modelsMatching,
   portOf,
   secretFrom,
   urlInvalid,
   type Ai,
   type Mail,
-  type ModelList,
   type Secret,
   type SmtpSecurity,
 } from '../admin';
@@ -131,10 +128,9 @@ function Registration({
 }
 
 /**
- * The AI provider, as the web's `AiSettingsCard`. The model field lists
- * the provider's models, fetched by the server with the form's style, base
- * URL and key, once it's focused or on Refresh; any name can still be typed.
- * Save and Check connection use what the form holds now.
+ * The AI provider, as the web's `AiSettingsCard`, with the model's name
+ * typed (the provider’s list is #1376). Save and Check connection use
+ * what the form holds now.
  */
 function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunner; ai: Ai }) {
   const w = tools.words.admin;
@@ -146,10 +142,6 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
   const [baseUrl, setBaseUrl] = useState(ai.baseUrl ?? '');
   const [apiKey, setApiKey] = useState<Secret>(secretFrom(ai.apiKeySaved));
   const [model, setModel] = useState(ai.model ?? '');
-  const [modelFocused, setModelFocused] = useState(false);
-  // What was typed since the field was tapped, which the list is matched by,
-  // as the web's combobox starts each time with the whole list.
-  const [modelFilter, setModelFilter] = useState('');
   const [maxOutputTokens, setMaxOutputTokens] = useState(String(ai.maxOutputTokens ?? ''));
   const [requestsPerMinute, setRequestsPerMinute] = useState(String(ai.requestsPerMinute ?? ''));
   const badUrl = urlInvalid(baseUrl);
@@ -157,50 +149,6 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
   const perMinute = countOf(requestsPerMinute);
   const invalid = badUrl || tokens === undefined || perMinute === undefined;
   const form = () => aiForm({ style, baseUrl, apiKey, model, maxOutputTokens, requestsPerMinute });
-
-  // The list asks the provider, through the server, behind a recent sign-in,
-  // in turn with the screen's changes (`runner`).
-  const [listing, setListing] = useState<ModelList | null>(null);
-  const [listingError, setListingError] = useState<string | null>(null);
-  const [listingNow, setListingNow] = useState(false);
-  // What the list shown was fetched for, so focusing again doesn't fetch it again.
-  const listedFor = useRef<string | null>(null);
-  const online = tools.security.online;
-  const canList = (fixed('style') || style !== null) && (fixed('baseUrl') || baseUrl.trim() !== '');
-  const listModels = async (again = false) => {
-    if (!canList || badUrl || !online || runner.busy) return;
-    const { style: s, baseUrl: b, apiKey: k } = form();
-    const body = { style: s, baseUrl: b, ...(k !== undefined && { apiKey: k }) };
-    const key = JSON.stringify(body);
-    if (!again && key === listedFor.current) return;
-    listedFor.current = key;
-    setListingNow(true);
-    const turned = await runner.turn(() => api.call(adminRoutes.listAiModels, { body }));
-    if (!runner.alive()) return;
-    setListingNow(false);
-    if (turned.kind === 'done') {
-      setListing(turned.value);
-      setListingError(null);
-    } else {
-      // Not listed: focusing again asks again.
-      listedFor.current = null;
-      if (turned.kind === 'failed') setListingError(adminMessage(tools.words, turned.error));
-    }
-  };
-  const modelStatus = listingNow
-    ? w.aiGettingModels
-    : listing && !listing.ok
-      ? `${listing.reason} ${w.aiTypeModel}`
-      : listingError
-        ? listingError
-        : !canList
-          ? w.aiChooseToList
-          : !online
-            ? filled(tools.words.security.needsConnection, {
-                server: tools.security.session.server,
-              })
-            : w.aiToolCalls;
-  const matches = modelFocused && listing?.ok ? modelsMatching(listing.models, modelFilter, 8) : [];
 
   const save = () =>
     void run(async () => {
@@ -267,44 +215,10 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
             testID="ai-model"
             label={w.aiModel}
             value={model}
-            onChangeText={(text) => {
-              setModel(text);
-              setModelFilter(text);
-            }}
+            onChangeText={setModel}
             editable={!busy}
-            onFocus={() => {
-              setModelFilter('');
-              setModelFocused(true);
-              void listModels();
-            }}
-            onBlur={() => setModelFocused(false)}
           />
-          {matches.length > 0 && (
-            <View style={styles.models} testID="ai-models">
-              {matches.map((each) => (
-                <Pressable
-                  key={each.id}
-                  testID={`ai-model-${each.id}`}
-                  accessibilityRole="button"
-                  onPress={() => setModel(each.id)}
-                  style={({ pressed }) => [styles.modelRow, pressed && parts.dimmed]}
-                >
-                  <Text style={styles.modelId}>{shown(each.id)}</Text>
-                  {each.name && each.name !== each.id ? (
-                    <Text style={styles.modelName}>{shown(each.name)}</Text>
-                  ) : null}
-                </Pressable>
-              ))}
-            </View>
-          )}
-          <Hint testID="ai-model-status">{modelStatus}</Hint>
-          <Button
-            testID="ai-models-refresh"
-            quiet
-            label={w.aiRefresh}
-            disabled={!canList || badUrl || !online || busy}
-            onPress={() => void listModels(true)}
-          />
+          <Hint>{w.aiToolCalls}</Hint>
         </View>
       )}
       {fixed('maxOutputTokens') ? (
@@ -503,19 +417,4 @@ function MailSettings({
 const styles = StyleSheet.create({
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
   switchLabel: { flex: 1, fontSize: 15, color: colors.foreground },
-  models: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    backgroundColor: colors.background,
-    overflow: 'hidden',
-  },
-  modelRow: {
-    paddingHorizontal: space.medium,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.border,
-  },
-  modelId: { fontSize: 15, color: colors.foreground },
-  modelName: { fontSize: 13, color: colors.muted },
 });

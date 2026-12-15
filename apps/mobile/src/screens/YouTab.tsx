@@ -23,6 +23,7 @@ import type { Words } from '../words';
 import { AdminAccountsScreen } from './AdminAccounts';
 import { AdminInvitationsScreen } from './AdminInvitations';
 import { AdminSettingsScreen } from './AdminSettings';
+import type { OneAtATime } from '../account-security';
 import type { SecurityTools } from './SignInSettings';
 
 export type YouParams = {
@@ -42,6 +43,12 @@ export type YouTools = {
   accountId: string;
   /** Whether the account is an administrator, as the server last said: Administration shows only then. */
   admin: boolean;
+  /**
+   * Administration's requests, one at a time, for as long as the account
+   * screen is: a screen drawn again after another tab joins the one under
+   * way rather than starting another.
+   */
+  adminTurns: OneAtATime;
 };
 
 const Stack = createNativeStackNavigator<YouParams>();

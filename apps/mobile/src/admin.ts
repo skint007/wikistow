@@ -32,7 +32,6 @@ export type Invitation = z.output<typeof adminRoutes.PendingInvitation>;
 export type Mail = z.output<typeof adminRoutes.AdminMailSettings>;
 export type Ai = z.output<typeof adminRoutes.AdminAiSettings>;
 export type SmtpSecurity = z.output<typeof adminRoutes.SmtpSecurity>;
-export type ModelList = z.output<typeof adminRoutes.listAiModels.response>;
 
 type AdminWords = Words['admin'];
 
@@ -240,21 +239,4 @@ export function aiFailure(
 ): string {
   const failure = w[FAILURES[code] ?? 'aiFailureFailed'];
   return detail ? `${failure} ${filled(w.aiProviderSaid, { detail })}` : failure;
-}
-
-/** The provider's models that `typed` matches, by ID or name, at most `limit` of them. */
-export function modelsMatching(
-  models: readonly { id: string; name: string | null }[],
-  typed: string,
-  limit = 50,
-): { id: string; name: string | null }[] {
-  const wanted = typed.trim().toLowerCase();
-  const matched = wanted
-    ? models.filter(
-        (model) =>
-          model.id.toLowerCase().includes(wanted) ||
-          (model.name?.toLowerCase().includes(wanted) ?? false),
-      )
-    : models;
-  return matched.slice(0, limit);
 }
