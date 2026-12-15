@@ -92,6 +92,7 @@ export function wordsFor(language: string): Words {
     replacedKeys: { ...en.replacedKeys, ...catalog.replacedKeys },
     files: { ...en.files, ...catalog.files },
     comments: { ...en.comments, ...catalog.comments },
+    admin: { ...en.admin, ...catalog.admin },
   };
 }
 

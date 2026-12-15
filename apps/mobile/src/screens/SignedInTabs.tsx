@@ -1,6 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { useHeaderHeight } from '@react-navigation/elements';
 import {
   DefaultTheme,
   NavigationContainer,
@@ -18,18 +17,11 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import {
-  Alert,
-  AppState,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-  StyleSheet,
-} from 'react-native';
+import { Alert, AppState } from 'react-native';
 import { changeResolved } from '../access';
 import { AccessChanged } from './access-changed';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
-import { colors, space } from '../theme';
+import { colors } from '../theme';
 // Not the client library's root, which loads only once libsodium is ready (`src/sodium.ts`).
 import { sendLaterDeadline } from '@wikistow/client/send-later';
 import type { PageId, SpaceId } from '@wikistow/contracts';
@@ -56,6 +48,7 @@ import { editorOpen } from '../unsaved';
 import { keepChoice, seenRestores } from '../device';
 import { RestoreNotice } from './RestoreNotice';
 import { forgetOpenedFiles } from './FileSheet';
+import { YouTab, type YouTools } from './YouTab';
 
 /** What following the server needs besides the tab's tools. */
 export type Following = {
@@ -347,11 +340,14 @@ export function SignedInTabs({
   pages: given,
   following,
   you,
+  youTools,
   notice,
 }: {
   pages: Omit<PagesTools, 'keepSpace' | 'index' | 'diagrams'>;
   following: Following;
   you: ReactNode;
+  /** What the You tab's own screens need, such as Administration's (`YouTab`). */
+  youTools: YouTools;
   /** Shown over the tabs, with their access refresh (`AccessChanged`), as a decline's owed warnings. */
   notice?: ReactNode;
 }) {
@@ -624,6 +620,8 @@ export function SignedInTabs({
               name="You"
               options={{
                 title: words.pages.you,
+                // Its own stack draws the header (`YouTab`).
+                headerShown: false,
                 tabBarButtonTestID: 'tab-you',
                 tabBarIcon: ({ color, size, focused }) => (
                   <Ionicons
@@ -635,17 +633,22 @@ export function SignedInTabs({
               }}
             >
               {() => (
-                <YouScreen>
-                  <WaitingChanges tools={pages} />
-                  <ShowPropertiesCard words={pages.words} />
-                  <KeepForOffline
-                    tools={pages}
-                    every={every}
-                    choose={chooseKeep}
-                    progress={progress}
-                  />
-                  {you}
-                </YouScreen>
+                <YouTab
+                  tools={youTools}
+                  home={
+                    <>
+                      <WaitingChanges tools={pages} />
+                      <ShowPropertiesCard words={pages.words} />
+                      <KeepForOffline
+                        tools={pages}
+                        every={every}
+                        choose={chooseKeep}
+                        progress={progress}
+                      />
+                      {you}
+                    </>
+                  }
+                />
               )}
             </Tab.Screen>
           </Tab.Navigator>
@@ -678,32 +681,3 @@ export function SignedInTabs({
     </QueryClientProvider>
   );
 }
-
-/**
- * The You tab: its settings' fields are typed in, so the keyboard takes its
- * room from the tab, below the header, which the window doesn't give on its
- * own on Android's edge-to-edge screens; the field typed in stays in view.
- */
-function YouScreen({ children }: { children: ReactNode }) {
-  const headerHeight = useHeaderHeight();
-  return (
-    <KeyboardAvoidingView
-      style={styles.fill}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={headerHeight}
-    >
-      <ScrollView
-        testID="you"
-        contentContainerStyle={styles.you}
-        keyboardShouldPersistTaps="handled"
-      >
-        {children}
-      </ScrollView>
-    </KeyboardAvoidingView>
-  );
-}
-
-const styles = StyleSheet.create({
-  you: { padding: space.edge, gap: space.medium },
-  fill: { flex: 1 },
-});

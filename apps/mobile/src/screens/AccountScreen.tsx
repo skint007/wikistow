@@ -269,6 +269,8 @@ export function AccountScreen({
     who?.state === 'signed-in' || who?.state === 'offline' || who?.state === 'notReady'
       ? who.account
       : null;
+  // As the server last said: Administration needs it to answer, so it shows only then (#1267).
+  const admin = who?.state === 'signed-in' && who.me.account.role === 'admin';
   const accountCard = account && (
     <View style={styles.card}>
       <Text testID="account-name" style={styles.name}>
@@ -388,8 +390,21 @@ export function AccountScreen({
       openChanges={openChanges}
       frame={{
         locked: lockedScreen,
-        open: (open, vaultCard) =>
-          library ? (
+        open: (open, vaultCard) => {
+          // What the sign-in settings, and the You tab's own screens, ask the server with.
+          const openSecurity: SecurityTools = {
+            words,
+            session,
+            send,
+            swaps,
+            turns,
+            openInBrowser: vault.openInBrowser,
+            // A session opened offline sends nothing until it is
+            // confirmed, as the other tabs wait for both.
+            online: online && open.confirmed,
+            recheck,
+          };
+          return library ? (
             <SignedInTabs
               pages={{
                 ctx: open.ctx,
@@ -429,28 +444,17 @@ export function AccountScreen({
                     server={session.server}
                     openInBrowser={vault.openInBrowser}
                   />
-                  <SignInSettings
-                    tools={{
-                      words,
-                      session,
-                      send,
-                      swaps,
-                      turns,
-                      openInBrowser: vault.openInBrowser,
-                      // A session opened offline sends nothing until it is
-                      // confirmed, as the other tabs wait for both.
-                      online: online && open.confirmed,
-                      recheck,
-                    }}
-                  />
+                  <SignInSettings tools={openSecurity} />
                   {serverCard}
                   {signOutButton}
                 </>
               }
+              youTools={{ words, security: openSecurity, accountId: account.id, admin }}
             />
           ) : (
             lockedScreen(null)
-          ),
+          );
+        },
       }}
     />
   );
