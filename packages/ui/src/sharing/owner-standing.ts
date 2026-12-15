@@ -1,18 +1,12 @@
 import type { ClientContext, SpaceId, SpaceKeys } from '@wikistow/client';
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
+import { standingFrom, type OwnerStanding } from '@wikistow/client/sharing-model';
 import { useSyncExternalStore } from 'react';
 import { requirementsHere } from '../commands/ui-commands';
-import { noAnswer } from '../data/connection';
 import { ownerToConfirmQuery, spacesQuery } from '../data/queries';
 import { useClient } from '../vault/store';
 
-/**
- * Where this person stands as an owner of a space: `owner`, who may act as
- * one; `unconfirmed`, an owner who hasn't confirmed who added them yet
- * (protocol section 6.5), so takes no owner action; `checking` while that
- * is worked out; null for anyone else. Owner controls show for `owner` only.
- */
-export type OwnerStanding = 'owner' | 'unconfirmed' | 'checking' | null;
+export type { OwnerStanding };
 
 /**
  * Whether this person may delete in the space: as an owner, or offline
@@ -53,26 +47,7 @@ export function useOwnerCheck(spaceId: SpaceId): {
   return { standing: standingFrom({ status, error, data: data?.adder }), keys: data?.keys };
 }
 
-/**
- * An owner's standing from the check for an adder they haven't confirmed.
- * Only a check that came back with nobody to confirm makes them `owner`; a
- * failed one can't show they confirmed, so leaves them `unconfirmed`. One
- * the server gave no answer to, as offline, is still `checking`: owner
- * actions wait for the server anyway (ADR 0009, decision 8), and there is
- * nothing to confirm until it answers.
- */
-export function standingFrom(
-  adder: Pick<UseQueryResult<unknown>, 'status' | 'data' | 'error'>,
-): Exclude<OwnerStanding, null> {
-  switch (adder.status) {
-    case 'pending':
-      return 'checking';
-    case 'error':
-      return noAnswer(adder.error) ? 'checking' : 'unconfirmed';
-    case 'success':
-      return adder.data ? 'unconfirmed' : 'owner';
-  }
-}
+export { standingFrom };
 
 /** What a command run in this space satisfies: `space-owner` only for an owner who may act. */
 export const useOwnerRequirements = (spaceId: SpaceId) =>
