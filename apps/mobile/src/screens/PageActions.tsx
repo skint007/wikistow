@@ -1,5 +1,5 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import { showsDraftChanges } from '@wikistow/client/page-view';
 import { useSyncExternalStore } from 'react';
@@ -7,18 +7,20 @@ import { Alert } from 'react-native';
 import { ORDER, type PageAction } from '../page-actions';
 import { doneOn, onRunning, runningChanges, runningOn, startOn } from '../page-running';
 import { isolated, shown as shownName } from '../pages';
+import { copiesRefused, versionShown } from '../publish-elsewhere';
 import {
   detachMessage,
+  LinkedPage,
   NeedsConnection,
-  PublishFirst,
   publishDraft,
   publishMessage,
-  unpublishMessage,
 } from '../publishing';
 import { filled } from '../words';
+import { copiesQuery } from './CopiesSheet';
 import type { PageComments } from './PageComments';
 import type { PageState, PagesParams, PagesTools } from './PagesTab';
 import type { SheetName } from './PageSheets';
+import { linksKey } from './PublicLinkSheet';
 import type { Ask } from './WaitingChanges';
 import { usePageManage } from './page-manage';
 import { useShareRoot } from './ShareScreen';
@@ -65,6 +67,9 @@ export function usePageActions(shown: PageShown): (PageAction | null)[] {
     useDetach(shown),
     usePublish(shown),
     useDiscard(shown),
+    usePublishElsewhere(shown),
+    useCopies(shown),
+    useShareLink(shown),
     useUnpublish(shown),
     ...usePageManage(shown),
     useInBrowser(shown),
@@ -170,6 +175,7 @@ function useRunning(
         doneOn(ctx, page.pageId);
         void queries.invalidateQueries({ queryKey: ['page', page.spaceId] });
         void queries.invalidateQueries({ queryKey: ['tree', page.spaceId] });
+        void queries.invalidateQueries({ queryKey: linksKey(page.spaceId) });
       });
   };
   return {
@@ -181,17 +187,38 @@ function useRunning(
 }
 
 /**
+ * Whether someone who can publish the page sees it as having a public link,
+ * as the server lists the space's links now: null while that isn't known.
+ * Loaded only online, for someone who can publish it.
+ */
+function useLinked({ tools, page, opened, live }: PageShown): boolean | null {
+  const publisher = !!opened && opened.viewer.role !== 'reader' && opened.viewer.canPublish;
+  const { data } = useQuery({
+    queryKey: linksKey(page.spaceId),
+    queryFn: () => tools.library.links.list(tools.ctx, page.spaceId),
+    enabled: publisher && live(),
+    retry: false,
+  });
+  return data ? data.some((link) => link.pageId === page.pageId) : null;
+}
+
+/**
  * Publish, on the bar beside Edit, where the web's toolbar has it: in the
  * draft, for someone who can publish the page (`pageView`'s `publish`).
  * Offline, or after a change of the page waiting on this phone, it waits
  * here and goes once that is sent (#331); online it publishes at once,
- * and the page turns to the publication, as the web's does.
+ * and the page turns to the publication, as the web's does. Online, a
+ * page with a public link asks first, in its own sheet, as publishing
+ * updates its public page too (`PublishLinkedSheet`, ADR 0005); one whose
+ * link is found only as Publish goes publishes nothing, and says so.
  */
 function usePublish(shown: PageShown): PageAction | null {
-  const { tools, navigation, page, opened, live, title, onScreen } = shown;
+  const { tools, navigation, page, opened, live, title, onScreen, openSheet } = shown;
+  const queries = useQueryClient();
   const { busy, disabled, run, words } = useRunning(shown, 'publish', (error) =>
     publishMessage(tools.words, error),
   );
+  const linked = useLinked(shown);
   const draftHead = opened?.info.heads.draftHead ?? null;
   if (
     !opened ||
@@ -212,7 +239,24 @@ function usePublish(shown: PageShown): PageAction | null {
     primary: true,
     busy,
     disabled,
-    run: () =>
+    // A page with a public link publishes online only, after what waits
+    // here is sent, as the web's (`publish-linked`): it waits rather than
+    // going into the queue, which would stop it for the link.
+    // A page whose links aren't known yet, online, counts as linked here, as
+    // the web's does: it may have one, and the queue would stop it for that.
+    waits: !(linked === true || (linked === null && live()))
+      ? null
+      : !live()
+        ? words.pagePublish.needsConnection
+        : opened.waiting
+          ? words.pagePublish.sendsFirst
+          : null,
+    run: () => {
+      // Asked at once, before anything is awaited, so the sheet is about this page.
+      if (linked === true) {
+        openSheet('publishLinked');
+        return;
+      }
       run(label, async () => {
         // Left meanwhile, as to Edit and back: the page stays as the person turned it.
         let left = false;
@@ -236,70 +280,130 @@ function usePublish(shown: PageShown): PageAction | null {
             },
             queue: () => library.pageWriter(ctx, live).publish({ page, title, draftHead }),
           });
+        } catch (error) {
+          // Its link known now, Publish asks next time.
+          if (error instanceof LinkedPage) {
+            await queries.invalidateQueries({ queryKey: linksKey(page.spaceId) });
+          }
+          throw error;
         } finally {
           stopListening();
         }
         // Turned to the publication only if the screen still shows this page.
         if (done === 'published' && !left && onScreen() === page.pageId && navigation.isFocused())
           navigation.setParams({ view: 'published' });
-      }),
+      });
+    },
+  };
+}
+
+/**
+ * Publish to another space…, in the menu, for someone who can edit and
+ * publish the page, as the web's menu has it (section 13): the version on
+ * screen, in a sheet that chooses where and shows what goes
+ * (`PublishElsewhereSheet`). It needs the server, and waits for a change of
+ * the page on this phone to be sent, as the web's does.
+ */
+function usePublishElsewhere({ tools, opened, live, openSheet }: PageShown): PageAction | null {
+  if (!opened || opened.viewer.role === 'reader' || !opened.viewer.canPublish) return null;
+  if (!versionShown(opened)) return null;
+  const { words } = tools;
+  return {
+    id: 'publish-elsewhere',
+    label: words.pageCopies.publishElsewhere,
+    icon: 'arrow-redo-outline',
+    place: 'menu',
+    order: ORDER.publishElsewhere,
+    waits: !live()
+      ? words.pagePublish.needsConnection
+      : opened.waiting
+        ? words.pagePublish.sendsFirst
+        : null,
+    run: () => openSheet('publishElsewhere'),
+  };
+}
+
+/**
+ * Published in other spaces, in the menu, for someone who can edit and
+ * publish the page, once it has copies there or their list didn't load, as
+ * the web's pill beside the title: the copies, each with End
+ * (`CopiesSheet`). The server tells nobody else where the page went.
+ */
+function useCopies({ tools, page, opened, live, openSheet }: PageShown): PageAction | null {
+  const publisher = !!opened && opened.viewer.role !== 'reader' && opened.viewer.canPublish;
+  const listed = useQuery({
+    ...copiesQuery(tools.ctx, tools.library, page),
+    enabled: publisher && live(),
+  });
+  if (!publisher) return null;
+  const { words } = tools;
+  const failed = listed.isError && !copiesRefused(listed.error);
+  const count = listed.data?.length ?? 0;
+  if (!failed && count === 0) return null;
+  return {
+    id: 'copies',
+    label: failed
+      ? words.pageCopies.copiesFailed
+      : filled(words.pageCopies.copiesMenu, { n: String(count) }),
+    icon: 'albums-outline',
+    place: 'menu',
+    order: ORDER.copies,
+    waits: live() ? null : words.pagePublish.needsConnection,
+    run: () => openSheet('copies'),
+  };
+}
+
+/**
+ * Share public link…, in the menu, for someone who can publish the page,
+ * once it is published, as the web's menu has it (ADR 0005): the link
+ * turned on or off, and handed to the system's share sheet
+ * (`PublicLinkSheet`). It needs the server.
+ */
+function useShareLink({ tools, opened, live, openSheet }: PageShown): PageAction | null {
+  if (
+    !opened ||
+    opened.viewer.role === 'reader' ||
+    !opened.viewer.canPublish ||
+    !opened.heads.publishedHead
+  )
+    return null;
+  const { words } = tools;
+  return {
+    id: 'share-link',
+    label: words.pageLinks.shareLink,
+    icon: 'globe-outline',
+    place: 'menu',
+    order: ORDER.shareLink,
+    waits: live() ? null : words.pagePublish.needsConnection,
+    run: () => openSheet('publicLink'),
   };
 }
 
 /**
  * Unpublish…, in the menu, for someone who can publish the page, once it
- * is published: asked first, with what the web's dialog says, then the
- * publication shown is unpublished, refused if someone published or
- * unpublished since, or who can read it changed (section 11). It needs
- * the server.
+ * is published: a sheet that asks first, with what the web's dialog says
+ * and where else the page is published (`UnpublishSheet`), then
+ * unpublishes the publication seen as it opened. It needs the server.
  */
-function useUnpublish(shown: PageShown): PageAction | null {
-  const { tools, page, opened, live, title, ask } = shown;
-  const { busy, disabled, run, words } = useRunning(shown, 'unpublish', (error) =>
-    unpublishMessage(tools.words, error),
-  );
+function useUnpublish({ tools, page, opened, live, openSheet }: PageShown): PageAction | null {
+  useSyncExternalStore(onRunning, runningChanges);
   const publishedHead = opened?.heads.publishedHead ?? null;
   if (!opened || opened.viewer.role === 'reader' || !opened.viewer.canPublish || !publishedHead)
     return null;
-  const said = words.pagePublish;
-  const { ctx, library } = tools;
-  // A copy of another page has no draft here (section 13).
-  const copy = opened.info.heads.draftHead === null;
-  // What was seen as the page opened: anything newer is refused.
-  const seen = { publishedHead, permissionVersion: opened.info.permissionVersion };
+  const said = tools.words.pagePublish;
+  const now = runningOn(tools.ctx, page.pageId);
   return {
     id: 'unpublish',
     label: said.unpublish,
     icon: 'eye-off-outline',
     place: 'menu',
     order: ORDER.unpublish,
-    busy,
-    disabled,
+    busy: now === 'unpublish',
+    disabled: now !== null && now !== 'unpublish',
     // A Publish of this phone's still to go would publish the page again
-    // after it: once confirmed, the queue, read strictly, says so (below).
+    // after it: once confirmed, the queue, read strictly, says so.
     waits: live() ? null : said.needsConnection,
-    run: () =>
-      run(said.unpublish, async () => {
-        // Asked first, before anything is awaited: the question covers the
-        // screen, so it is about the page in front of the person.
-        const go = await ask(
-          filled(said.unpublishTitle, { name: isolated(shownName(title || words.pages.untitled)) }),
-          [
-            said.unpublishDescription,
-            said.unpublishNoRecall,
-            copy ? said.unpublishKeepCopy : said.unpublishKeepPage,
-          ].join('\n\n'),
-          said.unpublishButton,
-        );
-        if (!go) return;
-        // The connection may have gone while the person decided, or a
-        // Publish gone into the queue meanwhile.
-        if (!live()) throw new NeedsConnection();
-        const queued = (await ctx.keptContent?.queue.waitingNow(page.pageId)) ?? [];
-        if (queued.some((entry) => entry.kind === 'publish' && entry.failure === null))
-          throw new PublishFirst();
-        await library.unpublishPage(ctx, page, seen as Parameters<typeof library.unpublishPage>[2]);
-      }),
+    run: () => openSheet('unpublish'),
   };
 }
 

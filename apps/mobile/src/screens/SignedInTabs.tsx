@@ -186,6 +186,8 @@ function useFollowing(
           // Those already loading asked at once, before the others load again.
           checkLoading(['page', spaceId]);
           again(['page', spaceId]);
+          // Its public links, turned on or off elsewhere, as the web's do.
+          again(['public-links', spaceId]);
         }
         // Where moved pages are now, wherever they went.
         again(['moves']);
@@ -201,6 +203,7 @@ function useFollowing(
         again(['tree']);
         checkLoading(['page']);
         again(['page']);
+        again(['public-links']);
         again(['moves']);
         again(['trash']);
         lists();
