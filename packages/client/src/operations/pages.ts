@@ -228,6 +228,7 @@ export async function createPage(
     revisionId,
     linkChoices,
     madeIn,
+    sealedIn,
     requestFailed,
   }: {
     spaceId: SpaceId;
@@ -242,6 +243,11 @@ export async function createPage(
     linkChoices?: ReadonlyMap<string, PageId>;
     /** Hears the region the server made it in, once it did. */
     madeIn?: (region: Region) => void;
+    /**
+     * Hears the region each request is sealed in, before it goes: one that
+     * throws stops it, unsent (#1170).
+     */
+    sealedIn?: (region: Region) => Promise<void>;
     /** Hears how the request itself failed, as it fails, as `saveDraft`'s does (#1084). */
     requestFailed?: (error: unknown) => void;
   },
@@ -274,6 +280,7 @@ export async function createPage(
         ...(revisionId && { revisionId }),
       },
     );
+    await sealedIn?.(target.region);
     await ctx.api
       .call(pageRoutes.createPage, {
         params: { spaceId },

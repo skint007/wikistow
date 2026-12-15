@@ -93,10 +93,14 @@ export type SaveClipDeps = {
   /**
    * Where the person puts a clip instead, or null if they let it go: one
    * that waited, whose folder can't take it any more, or, `why` says, a
-   * screenshot's whose page made partly is gone (#1137).
+   * screenshot's whose page made partly is gone (#1137), or one whose
+   * place the person chose refused it (#1166).
    */
-  choose: (clip: DesktopClip, title: string, why?: 'pageGone') => Promise<ClipPlace | null>;
+  choose: (clip: DesktopClip, title: string, why?: ChooseWhy) => Promise<ClipPlace | null>;
 };
+
+/** Why the person is asked where a clip goes, beyond its folder being unable to take it. */
+export type ChooseWhy = 'pageGone' | 'refused';
 
 /** How saving went, and where it went. */
 export type Saved = {
@@ -176,19 +180,28 @@ async function save(clip: DesktopClip, deps: SaveClipDeps, pageGone: boolean): P
   // the place the person chose, if they did, never the folder the clip was
   // sent to, which may have been shared since (#1137).
   const making = clip.made?.making ? clip.made : null;
+  // Refused where it was to go, and a reload cut short asking where else:
+  // asked again, never made under those IDs (#1166).
+  const reasking = making?.refused === true;
+  const refusedChosen = reasking && making?.folderId !== undefined;
+  // IDs kept from before a reload, which a request then may have used.
+  const used = reasking ? null : making;
   const kept =
-    making &&
-    (making.folderId === undefined
+    used &&
+    (used.folderId === undefined
       ? clip.folder
-      : { spaceId: making.spaceId, folderId: making.folderId });
-  const remembered = making?.folderId !== undefined;
-  const asks = clip.waited === true || remembered || pageGone;
+      : { spaceId: used.spaceId, folderId: used.folderId });
+  const remembered = used?.folderId !== undefined;
+  const asks = clip.waited === true || remembered || pageGone || reasking;
   let place: ClipPlace | null;
   /** Chosen by the person, just now or before a reload. */
   let chosen = remembered;
   try {
     if (pageGone) {
       place = await deps.choose(clip, title, 'pageGone');
+      chosen = true;
+    } else if (reasking) {
+      place = await deps.choose(clip, title, refusedChosen ? 'refused' : undefined);
       chosen = true;
     } else {
       const { places, unread } = await deps.places();
@@ -211,59 +224,109 @@ async function save(clip: DesktopClip, deps: SaveClipDeps, pageGone: boolean): P
       : failed('no-folder', i18n.t('clip.saved.folderGone'));
   }
 
-  const { spaceId, folderId } = place;
-  // Its IDs, kept with main before the page is made, so a reload makes it
-  // under the same ones: the writer then finds it, if it was made (#486).
-  // Somewhere else than they were kept for, as the person chose another
-  // place once that one couldn't take it, they're new: under the kept ones
-  // a page may be made already, where it was to go (#1137).
-  const resumed = making && kept && samePlace(place, kept) ? making : null;
-  const ids = {
-    pageId: resumed?.pageId ?? newId(PageId),
-    revisionId: resumed?.revisionId ?? newId(RevisionId),
-    sent: resumed !== null,
-  };
-  // With the place, if the person chose it, which a reload makes it in
-  // (#1137): each choice, before the page is made there.
-  if (!resumed) {
-    const { pageId, revisionId } = ids;
-    const where = chosen ? { folderId } : {};
-    const path = savedTo(place.path);
-    await deps
-      .made?.({ spaceId, pageId, revisionId, path, making: true, ...where })
-      .catch(() => {});
-  }
+  // Made where it goes. A place the person was asked for that refuses the
+  // page for good (403 or 404), as one gone since the places were read,
+  // which may be 30 seconds old, asks again (#1166).
   let made: Awaited<ReturnType<PageWriter['newPageDraft']>>;
-  try {
-    made = await deps.writer.newPageDraft({
-      spaceId,
-      parentId: folderId,
-      title,
-      markdown: first,
-      ids,
-    });
-  } catch (error) {
-    // Made before the reload, its text in: done, or, without its
-    // screenshot, made only partly.
-    if (resumed && error instanceof ApiError && error.code === 'duplicate') {
-      const { spaceId: was, pageId, revisionId, path } = resumed;
-      const found = { spaceId: was, pageId, path };
-      const partly = { ...found, revisionId, partial: true };
-      return saveClip({ ...clip, made: shot ? partly : found }, deps);
+  // Made under the IDs kept before a reload.
+  let again = false;
+  for (;;) {
+    const { spaceId, folderId } = place;
+    // Its IDs, kept with main before the page is made, so a reload makes it
+    // under the same ones: the writer then finds it, if it was made (#486).
+    // Somewhere else than they were kept for, as the person chose another
+    // place once that one couldn't take it, they're new: under the kept ones
+    // a page may be made already, where it was to go (#1137). So are they
+    // once a place refused the page: never used, they count as unsent, and
+    // nothing is found under them where the person chooses now (#1166).
+    const resumed = used && kept && samePlace(place, kept) ? used : null;
+    const ids = {
+      pageId: resumed?.pageId ?? newId(PageId),
+      revisionId: resumed?.revisionId ?? newId(RevisionId),
+      sent: resumed !== null,
+    };
+    // With the place, if the person chose it, which a reload makes it in
+    // (#1137): each choice, before the page is made there, nothing awaited
+    // between the choice and this.
+    if (!resumed) {
+      const { pageId, revisionId } = ids;
+      const where = chosen ? { folderId } : {};
+      const path = savedTo(place.path);
+      await deps
+        .made?.({ spaceId, pageId, revisionId, path, making: true, ...where })
+        .catch(() => {});
     }
-    if (error instanceof PageTooLarge) return failed('too-large', TOO_LONG());
-    if (error instanceof ApiError && (error.status === 403 || error.status === 404)) {
-      return failed('not-allowed', i18n.t('clip.saved.notAllowed'));
+    try {
+      made = await deps.writer.newPageDraft({
+        spaceId,
+        parentId: folderId,
+        title,
+        markdown: first,
+        ids,
+      });
+      again = resumed !== null;
+      break;
+    } catch (error) {
+      // Made before the reload, its text in: done, or, without its
+      // screenshot, made only partly.
+      if (resumed && error instanceof ApiError && error.code === 'duplicate') {
+        const { spaceId: was, pageId, revisionId, path } = resumed;
+        const found = { spaceId: was, pageId, path };
+        const partly = { ...found, revisionId, partial: true };
+        return saveClip({ ...clip, made: shot ? partly : found }, deps);
+      }
+      if (error instanceof PageTooLarge) return failed('too-large', TOO_LONG());
+      if (!(error instanceof ApiError && (error.status === 403 || error.status === 404))) {
+        return failed('failed', i18n.t('clip.saved.failed'));
+      }
+      // Only the place refusing it, gone or out of reach, as the server
+      // says, asks again: not a proxy's page, which says nothing of where
+      // it is, and may stand for a page made, nor a refusal of the person.
+      // A clip that can't ask, as one sent just now to its folder, says so.
+      // So does one with IDs kept from before a reload, which a request then
+      // may have used, wherever this refusal came from: the server checks
+      // the place before it finds a page made under them, which may have
+      // moved anywhere since, and asked again, the person may choose its
+      // place, under new IDs. So, as before, nothing is made again: only a
+      // clip whose IDs were never used asks again (#1166).
+      const placeRefused = error.code === 'not-found' || error.code === 'forbidden';
+      if (!placeRefused || !asks || used) {
+        return failed('not-allowed', i18n.t('clip.saved.notAllowed'));
+      }
     }
-    return failed('failed', i18n.t('clip.saved.failed'));
+    // Asked again, under new IDs whatever is chosen, never used. Main hears
+    // it is asking first, so a reload asks again too, never making it in
+    // the place that refused it as if it had been chosen.
+    const asking = {
+      pageId: newId(PageId),
+      revisionId: newId(RevisionId),
+      path: savedTo(place.path),
+    };
+    await deps
+      .made?.({
+        spaceId,
+        ...asking,
+        making: true,
+        refused: true,
+        ...(chosen && { folderId }),
+      })
+      .catch(() => {});
+    try {
+      place = await deps.choose(clip, title, chosen ? 'refused' : undefined);
+    } catch {
+      return failed('failed', i18n.t('clip.saved.noFolders'));
+    }
+    chosen = true;
+    if (!place) return failed('no-folder', i18n.t('clip.saved.noChoice'));
   }
+  const { spaceId } = place;
   const page = { spaceId, pageId: made.pageId };
   const own: Own = {
     page,
     revisionId: made.revisionId,
     version: made.version,
     first: newPayload({ title, markdown: first }),
-    again: resumed !== null,
+    again,
   };
   const madeAs = { spaceId, pageId: made.pageId, path: savedTo(place.path) };
 

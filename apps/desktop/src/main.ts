@@ -42,7 +42,7 @@ import { APP_ORIGIN, appFile } from './app-files.ts';
 import { clipSession, desktopClipping } from './clip/clipping.ts';
 import { contextMenu } from './context-menu.ts';
 import { APP_NAMES, desktopApp, windowIcon } from './install.ts';
-import { cookieChange, forward } from './forward.ts';
+import { cookieChange, cookiesAfter, forward } from './forward.ts';
 import { keptFile, keptFolder, keptJson } from './kept-file.ts';
 import { PluginFolderError } from './plugins/folder.ts';
 import { macMenu, type MenuAction } from './mac-menu.ts';
@@ -325,9 +325,12 @@ async function toServer(request: Request, send: typeof fetch = fetch): Promise<R
   if (!server) throw new Error('No server');
   const upstream = { origin: server, cookie };
   const sent = await forward(request, upstream, send);
-  // Only if nothing replaced the session meanwhile, such as a sign-in.
-  if (sent.cookie !== undefined && server === upstream.origin && cookie === upstream.cookie) {
-    cookie = sent.cookie;
+  // Into the cookies held now, which other answers may have changed
+  // meanwhile; the session's only if nothing replaced it (`cookiesAfter`).
+  const next =
+    server === upstream.origin ? cookiesAfter(cookie, upstream.cookie, sent.setCookies) : undefined;
+  if (next !== undefined) {
+    cookie = next;
     void persist();
   }
   return sent.response;

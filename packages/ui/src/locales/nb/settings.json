@@ -860,6 +860,7 @@
       "title": "Hvor skal «{{title}}» ligge?",
       "description": "Mappen det ble klippet til, finnes ikke lenger, eller du kan ikke legge til sider i den lenger.",
       "pageGone": "Siden, laget før skjermbildet kom inn, er i papirkurven eller ikke lenger din å endre. Mappen kan ha blitt delt siden, så velg hvor den skal lages på nytt.",
+      "refused": "WikiStow kunne ikke legge siden i mappen du valgte. Den kan være borte, eller du kan kanskje ikke lenger legge til sider i den. Velg en annen.",
       "find": "Finn en mappe",
       "folders": "Mapper",
       "noMatch": "Ingen mappe du kan legge til sider i, passer.",

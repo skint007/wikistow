@@ -48,7 +48,7 @@ import {
   searchPlaces,
   type ClipPlace,
 } from './clip-places';
-import { hiddenByTrash, saveClip, type Places, type Saved } from './save-clip';
+import { hiddenByTrash, saveClip, type ChooseWhy, type Places, type Saved } from './save-clip';
 import { MarkdownWorker, READ_BUDGET_MS } from '../page/markdown-worker';
 
 /** How long a space's tree loaded for clipping is taken as current. */
@@ -144,8 +144,11 @@ type Asking = {
   title: string;
   places: ClipPlace[];
   answer: (place: ClipPlace | null) => void;
-  /** Its screenshot's page made partly is gone, rather than its folder (#1137). */
-  why?: 'pageGone';
+  /**
+   * Its screenshot's page made partly is gone, rather than its folder
+   * (#1137), or the place the person chose for it refused it (#1166).
+   */
+  why?: ChooseWhy;
 };
 
 /**
@@ -391,7 +394,11 @@ function ChoosePlace({
         <DialogHeader>
           <DialogTitle>{t('clip.choose.title', { title: asking.title })}</DialogTitle>
           <DialogDescription>
-            {asking.why === 'pageGone' ? t('clip.choose.pageGone') : t('clip.choose.description')}
+            {asking.why === 'pageGone'
+              ? t('clip.choose.pageGone')
+              : asking.why === 'refused'
+                ? t('clip.choose.refused')
+                : t('clip.choose.description')}
           </DialogDescription>
         </DialogHeader>
         <Input
