@@ -297,32 +297,6 @@ export const unsentQuotes = {
   },
 };
 
-/**
- * Comments being sent, by session and box (`unsentKey`): a box closed and
- * opened again while its comment is on the way waits for it, rather than
- * offering to send the same text again.
- */
-const sendsBySession = new WeakMap<object, Map<string, Promise<void>>>();
-const sendsIn = (session: object) => {
-  let found = sendsBySession.get(session);
-  if (!found) sendsBySession.set(session, (found = new Map()));
-  return found;
-};
-
-export const pendingSends = {
-  get: (session: ClientContext | object, key: string) => sendsIn(session).get(key) ?? null,
-  /** Note `sending` for `key` until it settles, and give it back. */
-  hold(session: ClientContext | object, key: string, sending: Promise<void>): Promise<void> {
-    const sends = sendsIn(session);
-    sends.set(key, sending);
-    const done = () => {
-      if (sends.get(key) === sending) sends.delete(key);
-    };
-    sending.then(done, done);
-    return sending;
-  },
-};
-
 /** Threads with comments from someone else since seen, and how many open, for the bar (decision 8). */
 export function badgeOf(
   data: { threads: readonly Thread[]; seenAt: string | null } | undefined,

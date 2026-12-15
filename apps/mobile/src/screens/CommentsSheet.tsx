@@ -32,13 +32,13 @@ import {
   commentsKey,
   NEW_COMMENTS,
   NeedsConnection,
-  pendingSends,
   StillOpening,
   textProblem,
   unsent,
   unsentKey,
   type CommentsPage,
 } from '../comments';
+import { noteActivity } from '../activity';
 import { isolated, shown } from '../pages';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
@@ -149,15 +149,33 @@ export type CommentsSheetProps = {
  * folded; and New comments. Opening them marks the page's comments seen.
  */
 export function CommentsSheet(props: CommentsSheetProps) {
-  const { open, close } = props;
+  const { open, close, onShow, onNewComments } = props;
   // Android's sheet takes the whole screen, under the status bar: iOS's is a page sheet below it.
   const insets = useSafeAreaInsets();
+  // How many of its boxes are sending: the sheet stays until each has its
+  // answer, so no box is opened again on a comment still on its way.
+  const [sending, setSending] = useState(0);
+  const onSending = (now: boolean) => setSending((count) => Math.max(0, count + (now ? 1 : -1)));
+  const idle = sending === 0;
+  const staying = {
+    close: () => {
+      if (idle) close();
+    },
+    onShow: onShow
+      ? (thread: string) => {
+          if (idle) onShow(thread);
+        }
+      : null,
+    onNewComments: () => {
+      if (idle) onNewComments();
+    },
+  };
   return (
     <Modal
       visible={open}
       animationType="slide"
       presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : 'fullScreen'}
-      onRequestClose={close}
+      onRequestClose={staying.close}
     >
       <KeyboardAvoidingView
         style={[
@@ -167,7 +185,15 @@ export function CommentsSheet(props: CommentsSheetProps) {
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         {/* Afresh for another page or view, as the web keys its panel: no box keeps another's text. */}
-        {open && <Threads key={`${props.page.pageId} ${props.page.view}`} {...props} />}
+        {open && (
+          <Threads
+            key={`${props.page.pageId} ${props.page.view}`}
+            {...props}
+            {...staying}
+            sending={!idle}
+            onSending={onSending}
+          />
+        )}
       </KeyboardAvoidingView>
     </Modal>
   );
@@ -178,10 +204,13 @@ function Heading({
   said,
   count,
   close,
+  waiting,
 }: {
   said: Words['comments'];
   count: number;
   close: () => void;
+  /** A comment is on its way: Close waits for it. */
+  waiting: boolean;
 }) {
   return (
     <View style={styles.header}>
@@ -194,9 +223,11 @@ function Heading({
         testID="comments-close"
         accessibilityRole="button"
         accessibilityLabel={said.close}
+        accessibilityState={{ disabled: waiting, busy: waiting }}
+        disabled={waiting}
         onPress={close}
         hitSlop={8}
-        style={({ pressed }) => [styles.close, pressed && styles.dimmed]}
+        style={({ pressed }) => [styles.close, (pressed || waiting) && styles.dimmed]}
       >
         <Ionicons name="close" size={24} color={colors.foreground} />
       </Pressable>
@@ -207,6 +238,8 @@ function Heading({
 function Threads({
   tools,
   close,
+  sending: anySending,
+  onSending,
   page,
   live: isLive,
   owner,
@@ -217,7 +250,7 @@ function Threads({
   findsPassages = false,
   onShow,
   onNewComments,
-}: CommentsSheetProps) {
+}: CommentsSheetProps & { sending: boolean; onSending: (now: boolean) => void }) {
   const { ctx, library, words, connection } = tools;
   const said = words.comments;
   const rules = library.comments.rules;
@@ -318,6 +351,7 @@ function Threads({
     names,
     live: isLive,
     onChanged: changed,
+    onSending,
   };
   // While the new comment is sent, its passage stays with it.
   const [sending, setSending] = useState(false);
@@ -341,7 +375,7 @@ function Threads({
 
   return (
     <>
-      <Heading said={said} count={count} close={close} />
+      <Heading said={said} count={count} close={close} waiting={anySending} />
       <ScrollView
         ref={list}
         testID="comments-sheet"
@@ -368,7 +402,10 @@ function Threads({
                 focusOn={
                   quote && `${quote.revisionId} ${quote.prefix}${quote.exact}${quote.suffix}`
                 }
-                onBusy={setSending}
+                onBusy={(now) => {
+                  setSending(now);
+                  onSending(now);
+                }}
                 quote={quoteShown}
                 testID="comments-new"
                 send={async (text) => {
@@ -421,7 +458,11 @@ function Threads({
                 testID="comments-resolved"
                 accessibilityRole="button"
                 accessibilityState={{ expanded: unfolded }}
-                onPress={() => setUnfolded((was) => !was)}
+                onPress={() => {
+                  // Folded by hand: a thread shown on opening no longer holds it open.
+                  setToShow(null);
+                  setUnfolded((was) => !was);
+                }}
                 style={({ pressed }) => [styles.fold, pressed && styles.dimmed]}
               >
                 <Ionicons
@@ -470,6 +511,8 @@ type Shared = {
   names: (id: IdentityId) => string;
   live: () => boolean;
   onChanged: () => void;
+  /** A box starts or stops sending (`CommentsSheet` stays meanwhile). */
+  onSending: (now: boolean) => void;
 };
 
 /** A comment's text, its line breaks and tabs as written, anything unsafe shown by its code point. */
@@ -591,6 +634,7 @@ function ThreadCard({
           <CommentBox
             tools={tools}
             unsent={unsentKey(page, `reply ${thread.thread}`)}
+            onBusy={shared.onSending}
             label={boxLabel(words, thread.audience, 'reply')}
             action={said.reply}
             autoFocus
@@ -642,6 +686,7 @@ function CommentItem({
   names,
   live,
   onChanged,
+  onSending,
   resolve,
 }: {
   comment: Comment;
@@ -720,6 +765,7 @@ function CommentItem({
           <CommentBox
             tools={tools}
             unsent={unsentKey(page, `edit ${comment.commentId}`)}
+            onBusy={onSending}
             initial={state.payload.text}
             label={boxLabel(words, audience, 'comment')}
             action={said.save}
@@ -786,29 +832,11 @@ function CommentBox({
 }) {
   const { ctx, words, library } = tools;
   const [text, setText] = useState(() => unsent.get(ctx, box) || initial);
-  // A comment from this box still on its way, as from before the sheet
-  // closed: the box waits for it, and the text that went goes once it lands.
-  const [busy, setBusyHere] = useState(() => pendingSends.get(ctx, box) !== null);
+  const [busy, setBusyHere] = useState(false);
   const setBusy = (now: boolean) => {
     setBusyHere(now);
     onBusy?.(now);
   };
-  useEffect(() => {
-    const sending = pendingSends.get(ctx, box);
-    if (!sending) return;
-    onBusy?.(true);
-    let here = true;
-    const done = () => {
-      if (!here) return;
-      setText(unsent.get(ctx, box) || initial);
-      setBusy(false);
-    };
-    sending.then(done, done);
-    return () => {
-      here = false;
-    };
-    // Once, as the box opens.
-  }, []);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<ComponentRef<typeof TextInput>>(null);
   const focused = useRef(focusOn);
@@ -818,6 +846,8 @@ function CommentBox({
     if (focusOn) input.current?.focus();
   }, [focusOn]);
   const change = (next: string) => {
+    // Typing is someone using the app, as in the editor: the idle lock waits.
+    noteActivity();
     setText(next);
     unsent.set(ctx, box, next === initial ? '' : next);
   };
@@ -831,13 +861,11 @@ function CommentBox({
     }
     setBusy(true);
     setError(null);
-    void pendingSends
-      .hold(
-        ctx,
-        box,
-        send(text).then(() => unsent.set(ctx, box, '')),
-      )
-      .then(() => setText(''))
+    void send(text)
+      .then(() => {
+        unsent.set(ctx, box, '');
+        setText('');
+      })
       .catch((caught: unknown) => setError(commentMessage(words, caught)))
       .finally(() => setBusy(false));
   };

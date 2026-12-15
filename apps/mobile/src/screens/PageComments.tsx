@@ -135,7 +135,9 @@ export function useReaderComments({
       `window.wikistowPassages && window.wikistowPassages(${latest.current}); true;`,
     );
   }, [view]);
-  useEffect(send, [passages, send]);
+  // Again for another version shown, whose page may be the same document,
+  // not drawn afresh: what it said of passages went with the last version.
+  useEffect(send, [passages, send, pageKey]);
 
   // Selected in the passage the person chose: shown once the sheet has gone,
   // as Android tells nothing as its sheet closes.

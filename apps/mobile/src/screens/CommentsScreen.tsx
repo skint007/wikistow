@@ -41,7 +41,7 @@ export function useNewComments({ tools, live, treeOf }: Reading) {
 /** A comment's first line, as its row shows it. */
 function firstLine(comment: Row['latest'], words: Words): string {
   const { state } = comment;
-  if (state.kind === 'opened') return shown(state.payload.text.trim().split('\n')[0] ?? '');
+  if (state.kind === 'opened') return shown(state.payload.text.trim().split(/\r\n?|\n/)[0] ?? '');
   if (state.kind === 'newer-format') return words.comments.newerFormat;
   if (state.kind === 'unreadable') return words.comments.unreadableComment;
   return words.comments.deleted;

@@ -194,6 +194,9 @@ function useFollowing(
         keeper.changed(ctx, spaceIds);
       },
       onMissed: () => {
+        // Access may have changed unheard: comments and New comments too.
+        again(['comments']);
+        again(['new-comments']);
         again(['tree']);
         checkLoading(['page']);
         again(['page']);
