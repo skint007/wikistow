@@ -64,7 +64,8 @@ export function usePageActions(shown: PageShown): (PageAction | null)[] {
 /**
  * History, on the bar, for anyone the page opened for, as the web's
  * toolbar has it: its published versions in a sheet (`HistorySheet`),
- * each to view, and for an editor to restore as the draft. It reads the
+ * each for an editor to restore as the draft. Viewing one on the page is
+ * still the browser's (#1336). It reads the
  * server.
  */
 function useHistory({ tools, opened, live, openSheet }: PageShown): PageAction | null {
