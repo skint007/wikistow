@@ -70,6 +70,6 @@ describe('Give access', () => {
 
 describe('finishing a rotation', () => {
   it('names each folder by its space', () => {
-    expect(plain(finishingLabel(words.ownerWork, 'Home', 'Notes'))).toBe('Home: Notes');
+    expect(finishingLabel(words.ownerWork, 'Home', 'Notes')).toBe('Home: Notes');
   });
 });

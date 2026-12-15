@@ -71,9 +71,12 @@ export function waitingShareLine(
   );
 }
 
-/** A finishing plan named by its space and folder, as the web's `labelled`. */
+/**
+ * A finishing plan named by its space and folder, as the web's `labelled`:
+ * a label, which is isolated as a whole where it is shown (`named`).
+ */
 export const finishingLabel = (words: OwnerWords, space: string, folder: string) =>
-  filled(words.where, { space: named(space), folder: named(folder) });
+  filled(words.where, { space, folder });
 
 /** The rotations a finish sends, in turn, with the members ticked in each. */
 export type FinishingPlans = readonly rotatedShareOperations.Finishing[];

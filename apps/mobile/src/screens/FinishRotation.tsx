@@ -73,9 +73,11 @@ export function FinishRotationScreen({ navigation, tools }: Props) {
       }
       for (const { shareId } of missed) {
         failed.push(
-          shareId === null
-            ? named(space)
-            : finishingLabel(w, space, shareNameById(words.sharing, tree, shareId)),
+          named(
+            shareId === null
+              ? space
+              : finishingLabel(w, space, shareNameById(words.sharing, tree, shareId)),
+          ),
         );
       }
     }
