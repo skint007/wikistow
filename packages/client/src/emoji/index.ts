@@ -1,3 +1,8 @@
+// The emoji pickers' list and search, which the web's and the phone's
+// pickers share: a curated list in groups (`data.ts`), and the words each
+// is found by.
+export { EMOJI_GROUPS } from './data.ts';
+
 export type EmojiEntry = { emoji: string; words: string };
 export type EmojiGroup = { title: string; entries: EmojiEntry[] };
 

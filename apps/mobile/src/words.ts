@@ -105,6 +105,8 @@ export function wordsFor(language: string): Words {
     comments: { ...en.comments, ...catalog.comments },
     you: { ...en.you, ...catalog.you },
     look: { ...en.look, ...catalog.look },
+    spaces: { ...en.spaces, ...catalog.spaces },
+    emoji: { ...en.emoji, ...catalog.emoji },
   };
 }
 
