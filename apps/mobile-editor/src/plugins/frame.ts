@@ -393,17 +393,45 @@ async function runCommand(id: number, commandId: string, page: HandleData) {
   }
 }
 
+/**
+ * Each event and page whose handlers run now, with the latest that came
+ * meanwhile: one run at a time, the latest waiting replacing the rest, as
+ * the web's runtime runs them (`tell`).
+ */
+const running = new Map<string, { next: unknown; waiting: boolean }>();
+
 function deliver(event: string, payload: unknown) {
   if (event === 'location.changed') location = payload as AppLocation;
-  for (const handler of handlers.get(event) ?? []) {
-    void (async () => {
-      try {
-        await handler(payload);
-      } catch (error) {
-        post({ type: 'handlerFailed', event, message: failed(error) });
-      }
-    })();
+  const page =
+    typeof payload === 'object' && payload !== null && 'page' in payload
+      ? (payload.page as { pageId?: unknown } | null)
+      : null;
+  const key = typeof page?.pageId === 'string' ? `${event}:${page.pageId}` : event;
+  const slot = running.get(key);
+  if (slot) {
+    slot.next = payload;
+    slot.waiting = true;
+    return;
   }
+  const mine = { next: null as unknown, waiting: false };
+  running.set(key, mine);
+  void (async () => {
+    for (let told: unknown = payload, more = true; more;) {
+      await Promise.all(
+        [...(handlers.get(event) ?? [])].map(async (handler) => {
+          try {
+            await handler(told);
+          } catch (error) {
+            post({ type: 'handlerFailed', event, message: failed(error) });
+          }
+        }),
+      );
+      more = mine.waiting;
+      told = mine.next;
+      mine.waiting = false;
+    }
+    running.delete(key);
+  })();
 }
 
 addEventListener('message', (event: MessageEvent<ToFrame>) => {

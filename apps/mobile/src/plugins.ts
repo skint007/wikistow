@@ -75,10 +75,6 @@ export type CallPlace = {
   open: (page: { spaceId: string; pageId: string; version?: 'draft' | 'published' }) => void;
 };
 
-/** An ID as the server gives them. */
-const Id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
-const Ref = z.object({ spaceId: Id, pageId: Id });
-
 /** The session's plugins: listed, their files read, kept for the session. */
 export class PhonePlugins {
   readonly #tools: () => PluginTools;
@@ -226,6 +222,8 @@ export class PhonePlugins {
     const { ctx } = this.#tools();
     const [first] = args;
     const { pluginFailure, pluginOperations, readPluginPage } = await client();
+    const { PageId, SpaceId } = await contracts();
+    const Ref = z.object({ spaceId: SpaceId, pageId: PageId });
     try {
       switch (call) {
         case 'pages.read': {
@@ -244,15 +242,19 @@ export class PhonePlugins {
           if (!plugin) throw invalid();
           return await this.#spaces(plugin);
         case 'app.navigate': {
+          // A page only, for now; one named wrongly is invalid, as the SDK says.
+          const kind =
+            typeof first === 'object' && first !== null && 'kind' in first ? first.kind : null;
+          if (kind !== 'page') throw unsupported();
           const to = z
             .object({
               kind: z.literal('page'),
-              spaceId: Id,
-              pageId: Id,
+              spaceId: SpaceId,
+              pageId: PageId,
               version: z.enum(['draft', 'published']).optional(),
             })
             .safeParse(first);
-          if (!to.success) throw unsupported();
+          if (!to.success) throw invalid();
           const { spaceId, pageId, version } = to.data;
           place.open({ spaceId, pageId, ...(version && { version }) });
           return null;

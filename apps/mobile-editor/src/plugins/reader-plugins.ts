@@ -185,7 +185,6 @@ phone.runtime.subscribe(claim);
 
 /** Each set of plugins given, in turn. */
 let giving: Promise<void> = Promise.resolve();
-let showing = false;
 
 reader.wikistowPlugins = (next) => {
   given = next;
@@ -196,10 +195,7 @@ reader.wikistowPlugins = (next) => {
     await phone.set(next.set);
     claim();
     // Told once they run, so they hear of it, as the web's plugins, running
-    // before a page opens, do. One document shows one version.
-    if (!showing) {
-      showing = true;
-      location.showing({ page: next.page, revision: next.revision, version: next.version });
-    }
+    // before a page opens, do; again only for another version (`showing`).
+    location.showing({ page: next.page, revision: next.revision, version: next.version });
   });
 };

@@ -62,6 +62,9 @@ export type PluginSet = { runtime: string; plugins: PhonePlugin[] };
 /** What the page asks of the app for a plugin, which answers or refuses as the web's host would. */
 export type AppCalls = (pluginId: string, call: string, args: unknown[]) => Promise<unknown>;
 
+/** How long a page waits for a plugin to start before it shows its page and draws on. */
+const START_MS = 5_000;
+
 const unsupported = () => new PluginError('unsupported', 'The phone can’t do that yet');
 const unloaded = () => new PluginError('unloaded', 'The plugin was turned off');
 
@@ -659,7 +662,16 @@ export function createPhoneRuntime({
       const own = runtime;
       if (!own) return;
       await own.refresh();
-      await Promise.all((next?.plugins ?? []).map(({ plugin }) => own.started(plugin.manifest.id)));
+      // Each one's start, or its time up: one whose `activate` waits on
+      // something, as the page shown, holds up nothing.
+      await Promise.all(
+        (next?.plugins ?? []).map(({ plugin }) =>
+          Promise.race([
+            own.started(plugin.manifest.id),
+            new Promise<void>((resolve) => setTimeout(resolve, START_MS)),
+          ]),
+        ),
+      );
     },
   };
 }

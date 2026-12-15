@@ -524,9 +524,17 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             },
             (now, error) => {
               setStatus(now);
-              // Its plugins hear of the editor's own saves (#1270), as the web's do.
+              // Its plugins hear of each version the editor's saves land
+              // (#1270), as the web's do, but one whose read saved it.
               const landed = now === 'saved' ? session.current?.savedVersion() : null;
-              if (landed) post({ type: 'draftSaved', revision: landed.revisionId });
+              if (landed && landed.revisionId !== toldSaved.current) {
+                toldSaved.current = landed.revisionId;
+                post({
+                  type: 'draftSaved',
+                  revision: landed.revisionId,
+                  except: readingFor.current,
+                });
+              }
               setOnDevice(session.current?.onDevice ?? false);
               // The session ended by the server: signed out, as anywhere.
               if (error instanceof ApiError && error.code === 'unauthenticated') {
@@ -696,6 +704,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   }, []);
   // Its diagrams, query tables and references to other pages (`useEditorParts`).
   const [openedIn, setOpenedIn] = useState(-1);
+  // The version last told to plugins as saved, and the plugin whose read is saving now.
+  const toldSaved = useRef<string | null>(null);
+  const readingFor = useRef<string | null>(null);
   // Its plugins (#1270): a handle's read gets the draft with what was typed
   // saved first, as the web's draft view gives it (`drafts.ts`).
   const pluginHeard = usePagePlugins(tools.plugins, {
@@ -711,9 +722,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         const closed = () => new PluginRefusal('unloaded', 'The draft view was closed');
         if (!editing || editing.closed || !tools.plugins) throw closed();
         let spoke = false;
+        readingFor.current = pluginId;
         try {
           spoke = await settle();
         } finally {
+          readingFor.current = null;
           resume();
         }
         if (editing.closed || session.current !== editing) throw closed();

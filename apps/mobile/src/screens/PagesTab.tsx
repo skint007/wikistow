@@ -1733,10 +1733,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       `window.wikistowFind && window.wikistowFind(${JSON.stringify(text)}); true;`,
     );
   };
-  // Its plugins (#1270): given once the page's own script is there, in the
-  // document drawn (its HTML, each time drawn afresh).
-  const doc = document ? `${drawn}\n${document.html}` : null;
-  const [scriptIn, setScriptIn] = useState<string | null>(null);
+  // Its plugins (#1270): given once the page's own script is there. Each
+  // document loaded says so once, and is counted: what was given one is
+  // never taken as given the next, whatever it holds.
+  const [loads, setLoads] = useState(0);
   const readerShown = useMemo<ReaderShown | null>(
     () =>
       opened?.kind === 'page' && document
@@ -1755,8 +1755,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const { heard: pluginHeard, given: pluginsIn } = useReaderPlugins(tools.plugins, {
     view: body,
     shown: readerShown,
-    doc,
-    ready: doc !== null && scriptIn === doc,
+    doc: document && loads > 0 ? loads : null,
     open: (page) =>
       navigation.push('Page', {
         spaceId: page.spaceId as SpaceId,
@@ -1769,7 +1768,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
     read: opened?.kind === 'page' ? opened.read.mark : null,
     ready: () => {
-      setScriptIn(doc);
+      setLoads((count) => count + 1);
       // A page drawn afresh has no highlights: what the find bar holds is found again.
       setFound(null);
       if (findTextNow.current) findIn(findTextNow.current);

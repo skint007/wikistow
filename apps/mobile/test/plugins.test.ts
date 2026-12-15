@@ -209,6 +209,28 @@ describe('the phone’s plugins', () => {
       place,
     );
     expect(place.open).toHaveBeenCalledWith({ spaceId: SPACE, pageId: 'page-top' });
+    // In the version it names; a page named wrongly is invalid, as the SDK says.
+    await plugins.answer(
+      'one',
+      'app.navigate',
+      [{ kind: 'page', spaceId: SPACE, pageId: 'page-top', version: 'draft' }],
+      place,
+    );
+    expect(place.open).toHaveBeenLastCalledWith({
+      spaceId: SPACE,
+      pageId: 'page-top',
+      version: 'draft',
+    });
+    expect(
+      await refusal(
+        plugins.answer(
+          'one',
+          'app.navigate',
+          [{ kind: 'page', spaceId: 'agent-x', pageId: 'p' }],
+          place,
+        ),
+      ),
+    ).toBe('invalid');
   });
 
   it('turns a plugin off for the account, and tells the pages to list again', async () => {

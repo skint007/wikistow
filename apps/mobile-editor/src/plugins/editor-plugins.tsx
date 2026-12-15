@@ -58,23 +58,27 @@ let shownNow: { page: PageRef; revision: string } | null = null;
 let stopShowing: (() => void) | null = null;
 /** Each set of plugins given, in turn. */
 let giving: Promise<void> = Promise.resolve();
+/** The first set is in place: the page is shown to plugins from then on. */
+let applied = false;
 
 listen((message) => {
   if (message.type === 'plugins') {
     const { set } = message;
     giving = giving.then(async () => {
       await editorPlugins.set(set);
+      applied = true;
       // Told once they run, so they hear of it, as the web's plugins, running
       // before a page opens, do.
       if (shownNow && !stopShowing)
         stopShowing = editorPlugins.location.showing({ ...shownNow, version: 'draft' });
     });
   } else if (message.type === 'draftSaved' && shownNow) {
-    // The editor's own save, as the web tells it (`editorSaved`).
-    editorPlugins.runtime.deliver({
-      event: 'draft.saved',
-      payload: { page: shownNow.page, revision: message.revision },
-    });
+    // The editor's own save, as the web tells it (`editorSaved`): to every
+    // plugin but one whose read saved it.
+    editorPlugins.runtime.deliver(
+      { event: 'draft.saved', payload: { page: shownNow.page, revision: message.revision } },
+      message.except,
+    );
   }
 });
 
@@ -94,11 +98,12 @@ export function useEditorToolbar(
     const { location } = editorPlugins;
     location.routed({ kind: 'page', spaceId, pageId, version: 'draft' });
     shownNow = { page: { spaceId, pageId }, revision };
-    // Shown now if plugins run already; else once they have started.
-    void giving.then(() => {
-      if (shownNow?.page.pageId !== pageId || stopShowing) return;
-      stopShowing = location.showing({ ...shownNow, version: 'draft' });
-    });
+    // Shown now if plugins run already; else once the first set has started (above).
+    if (applied)
+      void giving.then(() => {
+        if (shownNow?.page.pageId !== pageId || stopShowing) return;
+        stopShowing = location.showing({ ...shownNow, version: 'draft' });
+      });
     return () => {
       shownNow = null;
       stopShowing?.();
