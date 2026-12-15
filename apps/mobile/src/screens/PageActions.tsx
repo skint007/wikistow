@@ -41,9 +41,11 @@ function useEdit({ tools, navigation, page, opened }: PageShown): PageAction | n
   };
 }
 
-/** Open in browser: the page in the web app, for what the phone doesn't do. */
-function useInBrowser({ tools, opened, inBrowser }: PageShown): PageAction | null {
-  if (!opened) return null;
+/**
+ * Open in browser: the page in the web app, for what the phone doesn't do,
+ * whatever the page shows, a failure to open it too.
+ */
+function useInBrowser({ tools, inBrowser }: PageShown): PageAction {
   return {
     id: 'in-browser',
     label: tools.words.unlock.openBrowser,

@@ -33,7 +33,11 @@ describe('arranged', () => {
   });
 
   it('keeps the order given for actions of the same order', () => {
-    const shown = arranged([action('b', 'menu', 5), action('a', 'menu', 5), action('c', 'menu', 1)]);
+    const shown = arranged([
+      action('b', 'menu', 5),
+      action('a', 'menu', 5),
+      action('c', 'menu', 1),
+    ]);
     expect(ids(shown.menu)).toEqual(['c', 'b', 'a']);
   });
 

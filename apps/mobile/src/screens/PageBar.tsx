@@ -99,12 +99,8 @@ export function PageBar({
         onRequestClose={() => setOpen(false)}
         onDismiss={runChosen}
       >
-        <Pressable
-          style={styles.backdrop}
-          accessibilityRole="button"
-          accessibilityLabel={words.edit.cancel}
-          onPress={() => setOpen(false)}
-        />
+        {/* Cancel, below, is what a screen reader offers: the backdrop isn't read twice. */}
+        <Pressable style={styles.backdrop} accessible={false} onPress={() => setOpen(false)} />
         <View style={styles.sheet} accessibilityRole="menu" testID="page-menu-sheet">
           <ScrollView>
             {menu.map((action) => (
