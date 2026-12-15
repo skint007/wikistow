@@ -443,7 +443,7 @@ describe('the parts the page fills in', () => {
     const doc = render('```wikistow-query\nfrom: Trips\nshow: status, site, due\n```\n\nAfter.');
     const [part] = doc.parts;
     if (part?.kind !== 'query') throw new Error('no query part');
-    expect(part.source).toBe('from: Trips\nshow: status, site, due\n');
+    expect(part.source).toBe('from: Trips\nshow: status, site, due');
     expect(doc.html).toContain('Building the search index for this table…');
     const table = doc.partHtml(part, {
       kind: 'query',

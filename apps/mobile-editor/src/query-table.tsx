@@ -56,7 +56,7 @@ export function EditorQueryTable({
 }: {
   source: string;
   index: searchOperations.PageIndex | null;
-  /** The index couldn't be built, and none was sent before. */
+  /** The index couldn't be built. */
   failed: boolean;
   folders: IndexOpening['folders'];
   scope: Omit<LinkScope, 'selfId' | 'links'>;
@@ -80,7 +80,11 @@ export function EditorQueryTable({
   if (!result) {
     return (
       <p role="status" className="query-table-status text-xs text-muted-foreground">
-        {failed && !index ? t('query.noIndex') : t('query.building')}
+        {failed && !index
+          ? t('query.noIndex')
+          : index && !folders
+            ? t('query.noFolders')
+            : t('query.building')}
       </p>
     );
   }

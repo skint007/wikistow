@@ -29,7 +29,7 @@ type IndexOpening = {
     links: { key: string; pageId: string | null }[];
     updated: string | null;
   }[];
-  /** The space's folders, or null while its tree isn't loaded. */
+  /** The space's folders, or null when its tree couldn't be loaded. */
   folders: { id: string; parentId: string | null; name: string | null }[] | null;
 };
 
@@ -107,7 +107,9 @@ export function useEditorParts(
         links: [...entry.links],
         updated: entry.updated,
       }));
-    // None while the tree isn't loaded, so a query's folder isn't said to be missing.
+    // None when the tree couldn't be loaded: the editor opens only once it
+    // was asked for, so it says the folders couldn't be loaded, rather than
+    // that a query's folder is missing; a reload that works sends them.
     const folders =
       treeNow.current()?.folders.map((folder) => ({
         id: folder.id,

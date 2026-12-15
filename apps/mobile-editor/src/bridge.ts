@@ -21,7 +21,7 @@ export type IndexOpening = {
     links: IndexedLink[];
     updated: string | null;
   }[];
-  /** The space's folders, or null while the app hasn't its tree. */
+  /** The space's folders, or null when the app couldn't load its tree. */
   folders: { id: string; parentId: string | null; name: string | null }[] | null;
 };
 

@@ -773,15 +773,22 @@ function codeLanguage(pre: Element): string | null {
   return found ? found.slice('language-'.length) : null;
 }
 
-/** The text of `node`, as written: a code block's, its highlighting aside. Without recursion. */
-function textOf(node: Element): string {
+/**
+ * A code block's text, as written: its code's, its highlighting aside, less
+ * the line break the reader ends it with, as the web reads it (`textOf`).
+ * Without recursion.
+ */
+function textOf(pre: Element): string {
+  const code = pre.children.find(
+    (child): child is Element => child.type === 'element' && child.tagName === 'code',
+  );
   let said = '';
-  const stack: ElementContent[] = [...node.children].reverse();
+  const stack: ElementContent[] = [...(code ?? pre).children].reverse();
   for (let each = stack.pop(); each; each = stack.pop()) {
     if (each.type === 'text') said += each.value;
     else if (each.type === 'element') stack.push(...[...each.children].reverse());
   }
-  return said;
+  return said.replace(/\n$/, '');
 }
 
 /** `said` with each `{{name}}` filled in, as the app's words are (`filled`). */
@@ -847,6 +854,7 @@ dl.properties { display: grid; grid-template-columns: max-content 1fr; gap: 4px 
 dl.properties dt { color: #71695f; font-weight: 600; } dl.properties dd { margin: 0; }
 section.attachments { border-top: 1px solid #d9d1c4; margin-top: 2em; }
 math { font-size: 1.05em; }
+.text { white-space: pre-wrap; }
 .reference { text-decoration: underline dotted #c8461a; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
 code.reference-none, .empty, .status, .note { color: #71695f; }
 .status, .note { font-size: 14px; }

@@ -236,12 +236,10 @@ function Root() {
           return;
         }
         if (message.type === 'index') {
-          // A build that failed keeps what was sent before, as the web shows
-          // its last index while a newer one fails.
-          const { index, failed } = message;
-          setIndexed(
-            (now) => index ?? (failed ? (now !== null && now !== 'failed' ? now : 'failed') : null),
-          );
+          // A build that failed takes the index's place, as it does in the
+          // app's Search and reader: nothing listed from what may no longer
+          // be allowed.
+          setIndexed(message.index ?? (message.failed ? 'failed' : null));
           return;
         }
         if (message.type === 'hold') {
