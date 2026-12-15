@@ -8,7 +8,7 @@ import {
   type QueryClient,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import type { ClientContext, queueOperations } from '@wikistow/client';
+import type { AttachmentRef, ClientContext, queueOperations } from '@wikistow/client';
 import {
   isUnpublishedCopy,
   pageView,
@@ -82,6 +82,7 @@ import { ManageSheet, useManage, type Target } from './ManageSheet';
 import { NoticeBar } from './Notice';
 import type * as act from './node-actions';
 import { noAnswer as noServerAnswer } from '@wikistow/client/api';
+import { ShareScreen, ShareTreeButton, shareTitle } from './ShareScreen';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import { accessNow, onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
@@ -99,6 +100,7 @@ import type { Diagrams } from '../diagrams';
 import { usePartsIn, useReaderParts, useReaderScript } from './reader-parts';
 import { ContentsSheet, FindBar, type Found } from './PageFind';
 import { ORDER } from '../page-actions';
+import { useFileSheet } from './FileSheet';
 import { followReaderLink } from './reader-links';
 import { useShowProperties } from './ShowPropertiesCard';
 
@@ -165,6 +167,8 @@ export type PagesParams = {
   Move: act.Acting;
   /** A page's Rename… (#1241), from its menu; `title` is the page's as shown. */
   Rename: { spaceId: SpaceId; pageId: PageId; title: string };
+  /** Share… for a folder, or the whole space for a null root, for its owners (#1260). */
+  Share: { spaceId: SpaceId; rootId: FolderId | null; title: string };
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
@@ -208,6 +212,9 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         </Stack.Screen>
         <Stack.Screen name="Rename">
           {(props) => <RenamePageScreen {...props} tools={tools} pageInfo={pageInfo} />}
+        </Stack.Screen>
+        <Stack.Screen name="Share" options={({ route }) => ({ title: route.params.title })}>
+          {(props) => <ShareScreen {...props} tools={tools} />}
         </Stack.Screen>
       </Stack.Navigator>
       <NoticeBar ctx={tools.ctx} words={tools.words} />
@@ -674,39 +681,46 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     const title = name ?? route.params.title;
     navigation.setOptions({
       title,
-      headerRight:
-        owner || headerOffers
-          ? () => (
-              <View style={styles.headerActions}>
-                {owner && (
-                  <Pressable
-                    testID="tree-trash"
-                    accessibilityRole="button"
-                    accessibilityLabel={words.trash.title}
-                    onPress={() => navigation.push('Trash', { spaceId, title })}
-                    hitSlop={12}
-                  >
-                    <Ionicons name="trash-outline" size={22} color={colors.primary} />
-                  </Pressable>
-                )}
-                {headerOffers && (
-                  <Pressable
-                    testID="tree-actions"
-                    accessibilityRole="button"
-                    accessibilityLabel={filled(words.manage.actionsFor, {
-                      name: isolated(shown(title)),
-                    })}
-                    onPress={() => setTarget(headerNow.current)}
-                    hitSlop={12}
-                  >
-                    <Ionicons name="ellipsis-horizontal" size={22} color={colors.primary} />
-                  </Pressable>
-                )}
-              </View>
-            )
-          : () => null,
+      headerRight: () => (
+        <View style={styles.headerButtons}>
+          {/* Share… for this folder, or the space at its top (#1260). */}
+          <ShareTreeButton
+            tools={tools}
+            spaceId={spaceId}
+            folderId={folderId}
+            onShare={(rootId, shareTitle) =>
+              navigation.push('Share', { spaceId, rootId, title: shareTitle })
+            }
+          />
+          {owner && (
+            <Pressable
+              testID="tree-trash"
+              accessibilityRole="button"
+              accessibilityLabel={words.trash.title}
+              onPress={() => navigation.push('Trash', { spaceId, title })}
+              hitSlop={12}
+            >
+              <Ionicons name="trash-outline" size={22} color={colors.primary} />
+            </Pressable>
+          )}
+          {/* The folder shown here, or the top, and what may be done to it (#1300). */}
+          {headerOffers && (
+            <Pressable
+              testID="tree-actions"
+              accessibilityRole="button"
+              accessibilityLabel={filled(words.manage.actionsFor, {
+                name: isolated(shown(title)),
+              })}
+              onPress={() => setTarget(headerNow.current)}
+              hitSlop={12}
+            >
+              <Ionicons name="ellipsis-horizontal" size={22} color={colors.primary} />
+            </Pressable>
+          )}
+        </View>
+      ),
     });
-  }, [name, route.params.title, navigation, owner, headerOffers, spaceId, words]);
+  }, [name, route.params.title, navigation, owner, headerOffers, spaceId, folderId, words, tools]);
   const list = (
     <Loaded query={query}>
       {() => (
@@ -769,6 +783,13 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       target={target}
       close={closeSheet}
       moveTo={(acting) => navigation.push('Move', acting)}
+      share={(acting) =>
+        navigation.push('Share', {
+          spaceId,
+          rootId: acting.id as FolderId,
+          title: shareTitle(words, acting.name),
+        })
+      }
       // The folder shown here deleted from its own "…": back to where it was.
       done={(action) => {
         if (action === 'delete' && target.kind === 'node' && target.acting.id === folderId) {
@@ -840,6 +861,8 @@ type Opened =
       source: { markdown: string; files: string };
       images: Map<string, string>;
       attachments: Listed[];
+      /** The version's files, as the sheet that opens one reads them (`useFileSheet`). */
+      files: AttachmentRef[];
       /** The version's extensions, whose link table resolves its wikilinks. */
       extensions: Record<string, unknown>;
       /** Shown from this person's change waiting on this phone, not yet sent. */
@@ -1251,6 +1274,7 @@ async function openPage(
     source,
     images,
     attachments,
+    files: payload.attachments,
     // A waiting change's links mean the pages picked for them, as its editor shows them.
     extensions: onDevice
       ? withPicks(
@@ -1534,6 +1558,22 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [notesOf, publishes, tools.ctx, library, words, moved, tree.data],
   );
 
+  // The sheet a file of the page opens in, the page as shown now: none while
+  // none is, as while what the server took away is shown again.
+  const shownFiles = useMemo(
+    () =>
+      opened?.kind === 'page'
+        ? {
+            spaceId: opened.spaceId,
+            pageId,
+            audience: opened.audience,
+            files: opened.files,
+          }
+        : null,
+    [opened, pageId],
+  );
+  const fileSheet = useFileSheet(tools, shownFiles);
+
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
   const body = useRef<ComponentRef<typeof WebView>>(null);
@@ -1604,6 +1644,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         tools,
         view: body,
         codes: document?.codes ?? [],
+        file: fileSheet.open,
         search: (query) =>
           navigation.getParent()?.navigate('Search', { query, asked: Date.now() } as never),
       })
@@ -1765,6 +1806,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         when={(iso) => whenOf(new Date(iso))}
       />
       {asking}
+      {fileSheet.sheet}
       <ContentsSheet
         headings={headings}
         open={contents}
@@ -1878,7 +1920,7 @@ function NodeItem({
 }
 
 const styles = StyleSheet.create({
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 20 },
+  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
   failed: { gap: space.small, padding: space.medium },
   offline: {
     gap: space.small,

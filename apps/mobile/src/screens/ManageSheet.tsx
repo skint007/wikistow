@@ -15,6 +15,7 @@ import {
 import { shownChildren, type Tree, type Unnamed } from '../pages';
 import * as act from './node-actions';
 import { NodeSheet } from './NodeSheet';
+import { useOwnerStanding } from './sharing-parts';
 import { queueQuery, shownData, treeOptions, useOwnerActs, type PagesTools } from './PagesTab';
 
 /** What a sheet acts on: a page or folder of the tree, or the top of the space (#1300). */
@@ -46,6 +47,8 @@ export function useManage(tools: PagesTools, spaceId: SpaceId) {
   const queue = useQuery(queueQuery(tools));
   const tree = shownData(query);
   const owner = useOwnerActs(tools, spaceId, tree?.space?.role === 'owner');
+  // Who may share a folder from its sheet (#1260), as the web's folder menu.
+  const sharer = useOwnerStanding(tools, spaceId, tree) === 'owner';
   const online = useSyncExternalStore(
     tools.connection.subscribe,
     () => tools.connection.get().online,
@@ -55,7 +58,10 @@ export function useManage(tools: PagesTools, spaceId: SpaceId) {
   // Worked out once for each target while the tree, the queue and who acts
   // here stay as they are: a page's screen asks on every render, and Move
   // to… weighs every folder of the space.
-  const cache = useMemo(() => new Map<string, Offered[]>(), [tree, queue.data, owner, offline]);
+  const cache = useMemo(
+    () => new Map<string, Offered[]>(),
+    [tree, queue.data, owner, offline, sharer],
+  );
   /** What the sheet for `target` offers, in the web's order; none while the tree isn't shown. */
   const offersFor = (target: Target): Offered[] => {
     const key = target.kind === 'top' ? 'top' : `${target.acting.kind}:${target.acting.id}`;
@@ -113,6 +119,7 @@ export function useManage(tools: PagesTools, spaceId: SpaceId) {
         owner,
         stopped: stoppedFolders(entries),
         named,
+        sharer,
       },
     );
   };
@@ -130,6 +137,7 @@ export function ManageSheet({
   target,
   close,
   moveTo,
+  share,
   done,
 }: {
   tools: PagesTools;
@@ -137,8 +145,10 @@ export function ManageSheet({
   close: () => void;
   /** Move to… opens its screen for the node, as the tree lists it now. */
   moveTo: (acting: act.Acting) => void;
+  /** Share… opens the folder's Share screen (#1260), for the folder as the tree lists it now. */
+  share: (acting: act.Acting) => void;
   /** An action ran to its end, as a Delete, which the screen may follow by leaving. */
-  done?: (action: Exclude<Action, 'move'>) => void;
+  done?: (action: Exclude<Action, 'move' | 'share'>) => void;
 }) {
   const spaceId = target.kind === 'top' ? target.spaceId : target.acting.spaceId;
   const queries = useQueryClient();
@@ -180,7 +190,7 @@ export function ManageSheet({
     node.metadata?.opened.kind === 'current'
       ? node.metadata.opened.metadata.name
       : null;
-  const run = async (action: Exclude<Action, 'move'>, typed?: string) => {
+  const run = async (action: Exclude<Action, 'move' | 'share'>, typed?: string) => {
     switch (action) {
       case 'rename':
         await act.renameFolder(here, acting, typed ?? '');
@@ -231,6 +241,10 @@ export function ManageSheet({
       moveTo={() => {
         close();
         moveTo(acting);
+      }}
+      share={() => {
+        close();
+        share(acting);
       }}
       close={close}
     />

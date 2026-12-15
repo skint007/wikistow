@@ -175,7 +175,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
   await ready;
   const client = await import('@wikistow/client');
   const { PageId, RevisionId, pageRoutes } = await import('@wikistow/contracts');
-  const { trashOperations } = client;
+  const { trashOperations, sharingOperations, endingOperations, groupOperations } = client;
   const { keptOperations } = client;
   // The trees the keeper lists, marked with when, so an answer of the
   // server's since holds against one listed before it (`access.ts`).
@@ -285,6 +285,45 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     draftLinkTargets: client.draftLinkTargets,
     resolveWikilinks: client.resolveWikilinks,
     writableInLink: client.writableInLink,
+    sharing: {
+      describePerson: client.describePerson,
+      fingerprint: client.fingerprint,
+      normalizeEmail: client.normalizeEmail,
+      spaceKeys: client.spaceKeys,
+      adderToConfirm: client.ownerOperations.adderToConfirm,
+      lookupPeople: client.lookupPeople,
+      listPeople: sharingOperations.listPeople,
+      findPerson: sharingOperations.findPerson,
+      listShares: sharingOperations.listShares,
+      previewShare: sharingOperations.previewShare,
+      shareFolder: sharingOperations.shareFolder,
+      addMember: sharingOperations.addMember,
+      setPublishRights: sharingOperations.setPublishRights,
+      planShareRotation: sharingOperations.planShareRotation,
+      applyShareRotation: sharingOperations.applyShareRotation,
+      previewEnding: endingOperations.previewEnding,
+      endShare: endingOperations.endShare,
+      loadGroups: groupOperations.loadGroups,
+      shareAccess: groupOperations.shareAccess,
+      highestAccess: groupOperations.highestAccess,
+      planShareGroup: groupOperations.planShareGroup,
+      planRemoveShareGroup: groupOperations.planRemoveShareGroup,
+      planRemoveDirectGrant: groupOperations.planRemoveDirectGrant,
+      planRemovalEverywhere: groupOperations.planRemovalEverywhere,
+      applyGroupChange: groupOperations.applyGroupChange,
+      // As the web's `confirmKey` and `declineKey` commands (section 8.4).
+      confirmKey: async (ctx, person) => {
+        ctx.trust.confirmKey(person);
+        await client.saveContacts(ctx, [], { confirm: true });
+      },
+      declineKey: async (ctx, identity) => {
+        ctx.trust.declineKey(identity);
+        await client.saveContacts(ctx);
+      },
+      CryptoError: client.CryptoError,
+      UnreadableComment: sharingOperations.UnreadableComment,
+      UnreadableInShare: endingOperations.UnreadableInShare,
+    },
     trash: {
       load: trashOperations.loadTrash,
       restore: trashOperations.restoreTrash,

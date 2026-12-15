@@ -267,7 +267,7 @@ export const hasOwnOrder = (children: readonly Shown[]): boolean =>
   children.some((child) => child.position !== null);
 
 /** What the sheet offers, in the web's order; each only where the person may, and where it can run now. */
-export type Action = 'rename' | 'sortByName' | 'moveUp' | 'moveDown' | 'move' | 'delete';
+export type Action = 'rename' | 'sortByName' | 'moveUp' | 'moveDown' | 'move' | 'share' | 'delete';
 
 /** Why an action can't run now: it needs the server, or what waits here goes first. */
 export type Held = 'needsConnection' | 'sendsFirst';
@@ -277,7 +277,8 @@ export type Offered = { action: Action; held: Held | null };
 /**
  * A row's actions (`tree-menus.tsx`): for a folder, Rename…, Sort by name
  * where it has an order of its own, Move up and Move down where it can go
- * that way, Move to… and Delete folder; for a page, Move up, Move down,
+ * that way, Move to…, Share… for an owner who may share (#1260), and
+ * Delete folder; for a page, Move up, Move down,
  * Move to… and Delete page. Rename and Move to need edit rights where the
  * folder is, or for a page where it sits; Delete is for an owner who may
  * (`deleter`, as the web's `mayDelete`). Sort by name needs the server and
@@ -296,6 +297,7 @@ export function offeredFor(
     owner,
     stopped,
     named,
+    sharer = false,
   }: {
     /** The children of the folder the row is in, in the order shown. */
     children: readonly Shown[];
@@ -310,6 +312,8 @@ export function offeredFor(
     stopped: ReadonlySet<string>;
     /** For a folder, whether its own name opened, which a rename writes on top of. */
     named: boolean;
+    /** An owner whose standing the check confirmed, who may share (`useOwnerStanding`). */
+    sharer?: boolean;
   },
 ): Offered[] {
   const out: Offered[] = [];
@@ -331,6 +335,8 @@ export function offeredFor(
     if (canStep(children, waiting, node.id, 1)) add('moveDown', held);
   }
   if (edits && canMove(tree, node, { owner, stopped })) add('move');
+  // As the web's folder menu: it needs the server, and opens the folder's Share screen.
+  if (folder && sharer) add('share', offline ? 'needsConnection' : null);
   if (edits && deleter) add('delete');
   return out;
 }

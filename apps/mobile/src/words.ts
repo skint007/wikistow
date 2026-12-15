@@ -70,6 +70,7 @@ export function wordsFor(language: string): Words {
     share: { ...en.share, ...catalog.share },
     newTab: { ...en.newTab, ...catalog.newTab },
     pageRename: { ...en.pageRename, ...catalog.pageRename },
+    sharing: { ...en.sharing, ...catalog.sharing },
     pageActions: { ...en.pageActions, ...catalog.pageActions },
     reader: { ...en.reader, ...catalog.reader },
     trash: { ...en.trash, ...catalog.trash },
@@ -82,6 +83,7 @@ export function wordsFor(language: string): Words {
     authErrors: { ...en.authErrors, ...catalog.authErrors },
     merge: { ...en.merge, ...catalog.merge },
     vaultKeys: { ...en.vaultKeys, ...catalog.vaultKeys },
+    files: { ...en.files, ...catalog.files },
   };
 }
 

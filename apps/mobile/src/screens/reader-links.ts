@@ -1,11 +1,12 @@
 // What the reader's own links do (`reader.ts`), besides opening pages and
 // the browser: a tag's search opens Search with it, as the web's tag pills
-// do (`TagPill`); a code block's Copy puts its code on the clipboard
-// (`CopyCode`).
+// do (`TagPill`); a file's link opens its sheet (`FileSheet.tsx`), as the
+// web's attachment link downloads it (`AttachmentLink`); a code block's
+// Copy puts its code on the clipboard (`CopyCode`).
 import * as Clipboard from 'expo-clipboard';
 import type { RefObject, ComponentRef } from 'react';
 import type { WebView } from 'react-native-webview';
-import { copyLink, searchLink } from '../reader';
+import { copyLink, fileLink, searchLink } from '../reader';
 // Types only: PagesTab reads this module, and a cycle shows a warning over the tabs.
 import type { PagesTools } from './PagesTab';
 
@@ -19,11 +20,14 @@ export function followReaderLink(
     tools,
     view,
     codes,
+    file,
     search,
   }: {
     tools: PagesTools;
     view: RefObject<ComponentRef<typeof WebView> | null>;
     codes: readonly string[];
+    /** Open the sheet of the page's file `id`. */
+    file: (id: string) => void;
     /** Open Search with `query`. */
     search: (query: string) => void;
   },
@@ -42,6 +46,11 @@ export function followReaderLink(
         ),
       () => {},
     );
+    return true;
+  }
+  const id = fileLink(url);
+  if (id !== null) {
+    file(id);
     return true;
   }
   return false;

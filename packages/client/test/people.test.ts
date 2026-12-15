@@ -1,4 +1,5 @@
 import {
+  describePerson as describeWith,
   generateIdentity,
   IdentityId,
   InstallationId,
@@ -6,9 +7,13 @@ import {
   newContactsPayloads,
   TrustStore,
   type PublicIdentity,
-} from '@wikistow/client';
+} from '../src/index.ts';
 import { describe, expect, it } from 'vite-plus/test';
-import { describePerson } from '../src/sharing/people';
+
+const names = { you: 'You', unknown: 'Someone', unnamed: (fp: string) => `Key ${fp}` };
+type Args = Parameters<typeof describeWith>;
+const describePerson = (ctx: Args[0], id: string, entry: Args[2]) =>
+  describeWith(ctx, id, entry, null, names);
 
 const self = generateIdentity({ id: IdentityId.parse('self'), kind: 'human' });
 const fern = generateIdentity({ id: IdentityId.parse('fern'), kind: 'human' });
@@ -47,5 +52,21 @@ describe('naming someone in a sharing dialog', () => {
     const fernAsServed = entry(fern.public, 'Someone Else');
     const person = describePerson(viewer('Fern'), fern.public.id, fernAsServed);
     expect(person).toMatchObject({ name: 'Fern', email: 'fern@example.org', nameless: false });
+  });
+
+  it('names someone new by the directory, marked new, and someone unnamed by their key', () => {
+    const person = describePerson(viewer(), fern.public.id, entry(fern.public, 'Fern'));
+    expect(person).toMatchObject({ name: 'Fern', status: 'new', nameless: false });
+    const nameless = describePerson(viewer(), fern.public.id, entry(fern.public, ''));
+    expect(nameless.nameless).toBe(true);
+    expect(nameless.name).toMatch(/^Key /);
+    expect(describePerson(viewer(), self.public.id, entry(self.public, 'Me'))).toMatchObject({
+      name: 'You',
+      self: true,
+    });
+    expect(describePerson(viewer(), 'gone', null)).toMatchObject({
+      name: 'Someone',
+      status: 'missing',
+    });
   });
 });
