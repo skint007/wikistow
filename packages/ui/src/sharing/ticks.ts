@@ -4,30 +4,18 @@
 import {
   rotatedShareOperations,
   type RotationOffer,
-  type RotationPlan,
   type ShareId,
   type sharingOperations,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import { raisable, tickedRole } from '@wikistow/client/sharing-model';
 import { useState } from 'react';
 import type { Ticks } from './rotation-review';
 
 type Tick = rotatedShareOperations.Tick;
 type PlannedRotation = sharingOperations.PlannedRotation;
 
-/**
- * Whether an offer may be ticked as an editor: never where the change makes
- * them a reader, or the send would be refused as changed every time.
- */
-export const raisable = (plan: RotationPlan, offer: RotationOffer) =>
-  offer.role === 'editor' && !plan.demoted.includes(offer.identityId);
-
-/** The role a tick gives now, as the current plan allows: a stored editor's may no longer be. */
-export const tickedRole = (
-  plan: RotationPlan,
-  offer: RotationOffer,
-  role: 'reader' | 'editor' | null | undefined,
-) => (!role ? null : role === 'editor' && !raisable(plan, offer) ? 'reader' : role);
+export { raisable, tickedRole };
 
 /** The ticks of one review, cleared with `reset` when it is shown again. */
 export function useTicks() {

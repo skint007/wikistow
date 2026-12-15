@@ -1,4 +1,4 @@
-import { fingerprint } from '@wikistow/client';
+import { fingerprint, needsKeyReview } from '@wikistow/client';
 import { useQueryClient } from '@tanstack/react-query';
 import { ShieldAlert } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
@@ -17,9 +17,8 @@ import { ErrorLine, useAction } from '@/components/use-action';
 import { sharingMessage } from './messages';
 import { Named } from './text';
 
-/** Whether sharing with `person` waits on the key-change warning. */
-export const needsKeyReview = (person: Person) =>
-  person.status === 'changed' || person.status === 'declined';
+/** Whether sharing with `person` waits on the key-change warning (in the client). */
+export { needsKeyReview };
 
 export type KeyOutcome = 'confirmed' | 'declined' | 'cancelled';
 

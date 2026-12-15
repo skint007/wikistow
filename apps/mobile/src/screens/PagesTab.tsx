@@ -90,6 +90,8 @@ import {
   waitingFor,
   type Action,
 } from '../manage';
+import { ShareScreen, ShareTreeButton, shareTitle } from './ShareScreen';
+import { useOwnerStanding } from './sharing-parts';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import { accessNow, onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
@@ -137,6 +139,8 @@ export type PagesTools = {
   index: PhoneIndex;
   /** The session's diagram frame (`Diagrams`), which the reader and the editor draw in. */
   diagrams: Diagrams;
+  /** The signed-in person's name, as a template's `{{me}}` fills in (#1240). */
+  accountName: string;
 };
 
 /** Online, and the session confirmed: what reads and writes the server go by. */
@@ -169,6 +173,8 @@ export type PagesParams = {
   Trash: { spaceId: SpaceId; title: string };
   /** Move to… for a page or folder (#1241), from its sheet in the tree. */
   Move: act.Acting;
+  /** Share… for a folder, or the whole space for a null root, for its owners (#1260). */
+  Share: { spaceId: SpaceId; rootId: FolderId | null; title: string };
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
@@ -209,6 +215,9 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         </Stack.Screen>
         <Stack.Screen name="Move">
           {(props) => <MoveScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="Share" options={({ route }) => ({ title: route.params.title })}>
+          {(props) => <ShareScreen {...props} tools={tools} />}
         </Stack.Screen>
       </Stack.Navigator>
       <NoticeBar ctx={tools.ctx} words={tools.words} />
@@ -517,25 +526,78 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
  */
 export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
   queryKey: ['tree', spaceId],
-  queryFn: async () => {
-    const { ctx, library } = tools;
-    // A queue that can't be read shows the tree as the server has it.
-    const entries = (await ctx.keptContent?.queue.entries().catch(() => [])) ?? [];
-    const tree = await orKept(
-      live(tools),
-      () => library.loadTree(ctx, spaceId),
-      () => library.keptTree(ctx, spaceId),
-      library,
-      lostSince(tools.connection),
-    );
-    // Not pages or folders made on this phone and not sent, which the
-    // phone doesn't open yet (#1240), as it never listed them before.
-    const changes = entries.filter(
-      (entry) => !(entry.kind === 'folder' || (entry.kind === 'page' && entry.newPage)),
-    );
-    return library.withQueued(tree, spaceId, changes);
-  },
+  queryFn: () => spaceTree(tools, spaceId, live(tools), lostSince(tools.connection)),
 });
+
+/**
+ * A space's tree as the phone shows it: from the server (`fromServer`), or
+ * what's kept, with the changes waiting on this phone (`withQueued`), as the
+ * web's `treeQuery` shows them, folders and pages made here and not sent
+ * yet included (#1240). A space the phone never kept the tree of, with
+ * something made in it here, is a tree of its own with that in it
+ * (`bareTree`). The Pages tab's tree and the editor's links both read it so.
+ */
+export async function spaceTree(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  fromServer: boolean,
+  lost: () => void = () => {},
+): Promise<Tree> {
+  const { ctx, library } = tools;
+  // A queue that can't be read shows the tree as the server has it.
+  const entries = (await ctx.keptContent?.queue.entries().catch(() => [])) ?? [];
+  const tree = await orKept(
+    fromServer,
+    () => library.loadTree(ctx, spaceId),
+    async () => {
+      try {
+        return await library.keptTree(ctx, spaceId);
+      } catch (error) {
+        // Not kept yet, as a space listed just before the phone went
+        // offline: what was made in it here still shows, in a tree of its own.
+        const bare = error instanceof library.NotKept ? bareTree(tools, spaceId, entries) : null;
+        if (bare) return bare;
+        throw error;
+      }
+    },
+    library,
+    lost,
+  );
+  return library.withQueued(tree, spaceId, entries);
+}
+
+/**
+ * A space's tree with nothing in it but the space, as the kept space list
+ * has it, for one whose tree the phone never kept: only where something was
+ * made in it on this phone, which the queue then puts in it. Null otherwise.
+ */
+function bareTree(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  entries: readonly { kind: string; spaceId: string; newPage?: unknown }[],
+): Tree | null {
+  const made = entries.some(
+    (entry) =>
+      entry.spaceId === spaceId &&
+      (entry.kind === 'folder' || (entry.kind === 'page' && entry.newPage)),
+  );
+  if (!made) return null;
+  let space;
+  try {
+    space = tools.library.keptSpaceList(tools.ctx).spaces.find((each) => each.id === spaceId);
+  } catch {
+    return null;
+  }
+  if (!space) return null;
+  const { id, role, canPublish, permissionVersion, metadata } = space;
+  return {
+    space: { id, role, canPublish, permissionVersion, metadata },
+    shares: [],
+    folders: [],
+    pages: [],
+    agentActivity: null,
+  };
+}
 
 /**
  * Load a space's tree again after something changed it here. A first load
@@ -594,6 +656,8 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const offline = !(online && tools.confirmed);
   // The page or folder whose sheet is open, from a long press on its row (#1241).
   const [acting, setActing] = useState<act.Acting | null>(null);
+  // Who may share a folder from its sheet (#1260), as the web's folder menu.
+  const standing = useOwnerStanding(tools, spaceId, shownData(query));
   const actsAsOwner = useOwnerActs(tools, spaceId, shownData(query)?.space?.role === 'owner');
   const rows = useMemo(
     () => (query.data ? nodeRows(query.data, folderId, library, unnamedIn(words)) : []),
@@ -607,8 +671,18 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     const title = name ?? route.params.title;
     navigation.setOptions({
       title,
-      headerRight: owner
-        ? () => (
+      headerRight: () => (
+        <View style={styles.headerButtons}>
+          {/* Share… for this folder, or the space at its top (#1260). */}
+          <ShareTreeButton
+            tools={tools}
+            spaceId={spaceId}
+            folderId={folderId}
+            onShare={(rootId, shareTitle) =>
+              navigation.push('Share', { spaceId, rootId, title: shareTitle })
+            }
+          />
+          {owner && (
             <Pressable
               testID="tree-trash"
               accessibilityRole="button"
@@ -618,10 +692,11 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             >
               <Ionicons name="trash-outline" size={22} color={colors.primary} />
             </Pressable>
-          )
-        : () => null,
+          )}
+        </View>
+      ),
     });
-  }, [name, route.params.title, navigation, owner, spaceId, words]);
+  }, [name, route.params.title, navigation, owner, spaceId, folderId, words, tools]);
   const list = (
     <Loaded query={query}>
       {() => (
@@ -728,8 +803,9 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             acting.kind === 'folder' &&
             'metadata' in node &&
             node.metadata?.opened.kind === 'current',
+          sharer: standing === 'owner',
         })}
-        run={(action: Exclude<Action, 'move'>, typed?: string) => {
+        run={(action: Exclude<Action, 'move' | 'share'>, typed?: string) => {
           const here = { tools, queries, tree, entries: queue.data ?? [] };
           switch (action) {
             case 'rename':
@@ -755,6 +831,14 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         moveTo={() => {
           setActing(null);
           navigation.push('Move', acting);
+        }}
+        share={() => {
+          setActing(null);
+          navigation.push('Share', {
+            spaceId,
+            rootId: acting.id as FolderId,
+            title: shareTitle(words, nodeName(tree, acting, unnamedIn(words)) ?? acting.name),
+          });
         }}
         close={() => setActing(null)}
       />
@@ -893,16 +977,28 @@ export type PageInfoOf = typeof pageInfo;
 /** A page's info, as the server gives it (`loadPage`), or offline as what's kept says. */
 export type PageInfo = ReturnType<PagesLibrary['keptPageInfo']>;
 
-async function pageInfo(
+export async function pageInfo(
   tools: PagesTools,
   spaceId: SpaceId,
   pageId: PageId,
   signal?: AbortSignal,
 ): Promise<
-  | { kind: 'info'; info: ReturnType<PagesLibrary['keptPageInfo']>; served: boolean; asked: number }
+  | {
+      kind: 'info';
+      info: ReturnType<PagesLibrary['keptPageInfo']>;
+      served: boolean;
+      asked: number;
+      /** Made on this phone and not sent yet: its info is its change's (`queuedPageInfo`). */
+      made: boolean;
+    }
   | { kind: 'moved'; spaceId: SpaceId; pageId: PageId }
 > {
   const { ctx, library } = tools;
+  // Made on this phone, offline or with no answer, and not made on the
+  // server yet: what it is comes from its change, as the web's page reads it.
+  const entry = await ctx.keptContent?.queue.entry(pageId).catch(() => null);
+  const made = entry?.kind === 'page' ? library.queuedPageInfo(entry) : null;
+  if (made) return { kind: 'info', info: made, served: false, asked: tick(), made: true };
   const online = live(tools);
   const denied = deniedIn(ctx);
   let info;
@@ -1005,7 +1101,7 @@ async function pageInfo(
     }
     if (changed) tools.keepSpace(info.spaceId);
   }
-  return { kind: 'info', info, served, asked };
+  return { kind: 'info', info, served, asked, made: false };
 }
 
 /**
@@ -1090,7 +1186,7 @@ async function openPage(
   const online = live(tools);
   const found = await pageInfo(tools, spaceId, pageId, signal);
   if (found.kind === 'moved') return found;
-  const { info, served, asked } = found;
+  const { info, served, asked, made } = found;
   // In another space than the link named, as one from before the page
   // moved: opened there, before its version loads, so the screen follows
   // that space's changes.
@@ -1144,7 +1240,8 @@ async function openPage(
     audience,
     // As the server said just now, or, offline, as what's kept says: the
     // draft is edited from what's kept, and saved into the queue.
-    editable: (served || !online) && info.role !== 'reader' && draft !== null,
+    // A page made on this phone is this person's to edit until it is sent.
+    editable: (served || !online || made) && info.role !== 'reader' && draft !== null,
     waiting: waiting !== null,
     info,
     served,
@@ -1841,6 +1938,7 @@ function NodeItem({
 }
 
 const styles = StyleSheet.create({
+  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
   failed: { gap: space.small, padding: space.medium },
   offline: {
     gap: space.small,

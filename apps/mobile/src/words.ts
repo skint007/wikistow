@@ -68,6 +68,8 @@ export function wordsFor(language: string): Words {
     search: { ...en.search, ...catalog.search },
     keep: { ...en.keep, ...catalog.keep },
     share: { ...en.share, ...catalog.share },
+    newTab: { ...en.newTab, ...catalog.newTab },
+    sharing: { ...en.sharing, ...catalog.sharing },
     pageActions: { ...en.pageActions, ...catalog.pageActions },
     reader: { ...en.reader, ...catalog.reader },
     trash: { ...en.trash, ...catalog.trash },

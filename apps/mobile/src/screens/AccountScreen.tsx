@@ -396,6 +396,7 @@ export function AccountScreen({
                 library,
                 words,
                 server: session.server,
+                accountName: account.name,
                 openInBrowser: vault.openInBrowser,
                 signedOut: serverLeave,
                 connection,
