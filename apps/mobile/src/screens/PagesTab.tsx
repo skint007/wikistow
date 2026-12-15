@@ -66,7 +66,7 @@ import { treeRows, type TreeRow } from '../tree-rows';
 import { noteActivity } from '../activity';
 import { catalogFor, filled, type Words } from '../words';
 import { phoneLanguage } from '../device';
-import { FolderTable, LayoutSwitch, useFolderView } from './FolderTable';
+import { FolderCellSheet, FolderTable, LayoutSwitch, useFolderView } from './FolderTable';
 import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
@@ -952,6 +952,25 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     <>
       {list}
       {sheet}
+      {/* A table cell's sheet, kept whatever the tree does meanwhile (#1246). */}
+      {view && folderId !== null && (
+        <FolderCellSheet
+          tools={tools}
+          spaceId={spaceId}
+          folderId={folderId}
+          view={view}
+          tree={shownData(query)}
+          openPage={({ pageId, title, draft }) =>
+            navigation.push('Page', {
+              spaceId,
+              pageId,
+              title,
+              emoji: null,
+              ...(draft && { view: 'draft' as const }),
+            })
+          }
+        />
+      )}
     </>
   );
 }

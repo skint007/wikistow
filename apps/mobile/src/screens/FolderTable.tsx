@@ -68,6 +68,12 @@ export type FolderView = {
    * still running, and why one failed, outlast a switch to the list and back.
    */
   saves: CellSaves;
+  /**
+   * The cell whose sheet is open, kept with the folder's screen: the sheet
+   * outlasts the table, as when the tree can't be loaded for a moment.
+   */
+  editing: Editing | null;
+  setEditing: (editing: Editing | null) => void;
 };
 
 /**
@@ -110,6 +116,7 @@ export function useFolderView(
         earlierFailed: () => tools.words.folderTable.earlierFailed,
       }),
   );
+  const [editing, setEditing] = useState<Editing | null>(null);
   const key = useMemo(
     () => (folderId === null ? null : choiceKey(ctx, spaceId, folderId, lib)),
     [ctx, spaceId, folderId, lib],
@@ -137,7 +144,77 @@ export function useFolderView(
     setChoice: (change) => store.set(key, change(store.get(key) ?? NONE)),
     tag,
     saves,
+    editing,
+    setEditing,
   };
+}
+
+/**
+ * Why a page's value can't be saved here now, or null when it can: online,
+ * with nothing of the page waiting on this phone, which would land after,
+ * and for an editor of the folder, on a draft. From the tree, not the
+ * index, which can leave a page out for a moment while it catches up with
+ * a save; with no tree, as while it can't be loaded, none can be.
+ */
+function useHeld(
+  tools: PagesTools,
+  folderId: FolderId,
+  tree: Tree | undefined,
+): (pageId: PageId) => Held | null {
+  const queue = useQuery(queueQuery(tools));
+  const online = useSyncExternalStore(tools.connection.subscribe, () => live(tools));
+  const canEdit = tree !== undefined && editsAt(tree, folderId);
+  return (pageId) =>
+    !online
+      ? 'offline'
+      : // What waits here known: a queue that can't be read changes nothing.
+        queue.data === undefined || waitingFor(queue.data, pageId) !== 'none'
+        ? 'waiting'
+        : canEdit && (tree.pages.find((page) => page.id === pageId)?.draftHead ?? null) !== null
+          ? null
+          : 'readOnly';
+}
+
+/**
+ * The open cell's sheet, for the folder's screen to draw beside its tree,
+ * not in it: once opened, it stays until the person closes it, however the
+ * index, the tree or the connection change meanwhile, so nothing typed is
+ * lost. Whether its value can be saved is asked as it saves.
+ */
+export function FolderCellSheet({
+  tools,
+  spaceId,
+  folderId,
+  view,
+  tree,
+  openPage,
+}: {
+  tools: PagesTools;
+  spaceId: SpaceId;
+  folderId: FolderId;
+  view: FolderView;
+  /** The space's tree as shown, or undefined while it can't be. */
+  tree: Tree | undefined;
+  openPage: (page: { pageId: PageId; title: string; draft: boolean }) => void;
+}) {
+  const why = useHeld(tools, folderId, tree);
+  const { editing, setEditing } = view;
+  if (!editing) return null;
+  return (
+    <CellSheet
+      tools={tools}
+      spaceId={spaceId}
+      editing={editing}
+      held={why(editing.pageId)}
+      typed={(typed) => setEditing({ ...editing, typed })}
+      saves={view.saves}
+      close={() => setEditing(null)}
+      openDraft={() => {
+        setEditing(null);
+        openPage({ pageId: editing.pageId, title: editing.title, draft: true });
+      }}
+    />
+  );
 }
 
 /** List or Table, for the folder shown, as the web's folder view offers them. */
@@ -172,7 +249,7 @@ export function LayoutSwitch({ tools, view }: { tools: PagesTools; view: FolderV
  * tapped, and the version it opened on, this view's own write or, until
  * read, none. The sheet keeps them, whatever the index shows meanwhile.
  */
-type Editing = {
+export type Editing = {
   pageId: PageId;
   title: string;
   column: Column;
@@ -216,8 +293,6 @@ export function FolderTable({
   const words = all.folderTable;
   const { indexing, keptRuns } = usePhoneIndex(tools.index);
   const withdrawals = useSyncExternalStore(onWithdrawn, withdrawnCount);
-  const queue = useQuery(queueQuery(tools));
-  const online = useSyncExternalStore(tools.connection.subscribe, () => live(tools));
   // What this person may see now, as Search finds it (`PhoneIndex.allowed`).
   const entries = useMemo(() => {
     if (indexing?.state !== 'ready') return null;
@@ -238,22 +313,9 @@ export function FolderTable({
     [entries, order, shownColumns, state, lib],
   );
   const [picking, setPicking] = useState(false);
-  const [editing, setEditing] = useState<Editing | null>(null);
-  const canEdit = editsAt(tree, folderId);
+  const { setEditing } = view;
   const pagesHere = tree.pages.filter((page) => page.parentId === folderId).length;
-  // An editor's values change in place: only on a draft, online, and with
-  // nothing of the page waiting on this phone, which would land after.
-  // From the tree, not the index, which can leave a page out for a moment
-  // while it catches up with a save.
-  const why = (pageId: PageId): Held | null =>
-    !online
-      ? 'offline'
-      : // What waits here known: a queue that can't be read changes nothing.
-        queue.data === undefined || waitingFor(queue.data, pageId) !== 'none'
-        ? 'waiting'
-        : canEdit && (tree.pages.find((page) => page.id === pageId)?.draftHead ?? null) !== null
-          ? null
-          : 'readOnly';
+  const why = useHeld(tools, folderId, tree);
   const editable = (entry: IndexedEntry) => why(entry.pageId) === null;
   const open = (row: TableRow, column: Column) => {
     const { entry } = row;
@@ -275,30 +337,8 @@ export function FolderTable({
     });
   };
 
-  // A cell's sheet, once opened, stays until the person closes it, however
-  // the index, the tree or the connection change meanwhile: nothing they
-  // typed is lost. Whether its value can be saved is asked as it saves.
-  const cellSheet = editing && (
-    <CellSheet
-      tools={tools}
-      spaceId={spaceId}
-      editing={editing}
-      held={why(editing.pageId)}
-      typed={(typed) => setEditing({ ...editing, typed })}
-      saves={saves}
-      close={() => setEditing(null)}
-      openDraft={() => {
-        setEditing(null);
-        openPage({ pageId: editing.pageId, title: editing.title, draft: true });
-      }}
-    />
-  );
-  return (
-    <>
-      {body()}
-      {cellSheet}
-    </>
-  );
+  // The open cell's sheet is drawn by the folder's screen (`FolderCellSheet`).
+  return body();
 
   function body() {
     if (indexing?.state === 'failed') {
@@ -592,7 +632,9 @@ function CellSheet({
     queryKey: ['folder-cell', spaceId, pageId, shownAt],
     enabled: editing.held === null,
     gcTime: 0,
-    staleTime: Number.POSITIVE_INFINITY,
+    // A version never changes: never read again, as when every query is
+    // invalidated on coming back to the front.
+    staleTime: 'static',
     retry: false,
     queryFn: async (): Promise<RowVersion> => {
       const opened = await library.openRevisionOf(tools.ctx, { spaceId, pageId }, 'draft', shownAt);
@@ -668,7 +710,7 @@ function CellSheet({
               : words.cantChange}
         </Text>
       )}
-      {read.isError ? (
+      {read.isError && read.data === undefined ? (
         <Problem>{read.error instanceof Error ? read.error.message : all.pages.failed}</Problem>
       ) : editor === null ? (
         <ActivityIndicator color={colors.primary} />
