@@ -75,6 +75,7 @@ import { useConfirm } from './WaitingChanges';
 import { useQueuedPublish } from './queued-publish';
 import { pageNotes } from '../page-notes';
 import { usePageActions } from './PageActions';
+import { PageSheets, usePageSheet } from './PageSheets';
 import { TrashScreen } from './TrashScreen';
 import { MoveScreen } from './MoveScreen';
 import { NodeSheet } from './NodeSheet';
@@ -90,7 +91,7 @@ import {
   type Action,
 } from '../manage';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
-import { onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
+import { accessNow, onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
   linkedPages,
   outsideLink,
@@ -1510,6 +1511,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const pageOnScreen = useRef(pageId);
   pageOnScreen.current = pageId;
   useEffect(() => cancelAsking(), [pageId, taken?.at, cancelAsking]);
+  // History and Discard changes, in sheets bound to the page and its access
+  // as they open: either changing closes them (`usePageSheet`). Access as
+  // it changes (`accessNow`), so a reader's History stays as pages load.
+  const sheet = usePageSheet([pageId, accessNow(taken)].join(':'));
   const actions = usePageActions({
     tools,
     navigation,
@@ -1521,6 +1526,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     live: () => live(tools),
     ask: askHere,
     onScreen: () => pageOnScreen.current,
+    openSheet: sheet.open,
   });
 
   /** Let go of a Publish waiting here, or one that stopped, as the person chose. */
@@ -1684,6 +1690,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               onSwitch={(next) => navigation.setParams({ view: next })}
               cancel={words.pagePublish.cancel}
               onCancelPublish={publishes.waiting ? () => letGo(publishes.waiting) : null}
+              discard={words.edit.discard}
+              onDiscardFailed={publishes.stopped ? () => letGo(publishes.stopped) : null}
             />
           )}
           <Loaded query={query} hidden={gone}>
@@ -1777,6 +1785,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           openedState?.heads.publishedHead ?? '',
           openedState?.info.permissionVersion ?? '',
         ].join(':')}
+      />
+      <PageSheets
+        sheet={sheet}
+        tools={tools}
+        navigation={navigation}
+        page={{ spaceId: pageSpace, pageId }}
+        opened={openedState}
+        live={() => live(tools)}
+        when={(iso) => whenOf(new Date(iso))}
       />
       {asking}
       <ContentsSheet

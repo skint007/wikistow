@@ -242,6 +242,22 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     openRevisionOf: client.pageOperations.openRevisionOf,
     readAttachment: client.pageOperations.readAttachment,
     loadHistory: client.pageOperations.loadHistory,
+    versionChanges: client.pageOperations.versionChanges,
+    restoring: {
+      loadPage: client.pageOperations.loadPage,
+      restorePublished: client.pageOperations.restorePublished,
+      settledRestore: client.settledRestore,
+      RestoreUnknown: client.RestoreUnknown,
+      RestoreStopped: client.RestoreStopped,
+      newRevisionId: () => client.newId(RevisionId),
+      describeDiscard: (ctx, page) => client.describeDiscard(ctx, page, client.pageOperations),
+      othersInSession: client.othersInLiveSession,
+      contactName: (ctx, id) => {
+        const { shared, private: own } = ctx.contacts.book.payloads;
+        const pin = shared.contacts.find((contact) => contact.identity.id === id);
+        return (pin && client.pinLabel(pin, own.labels)?.name) || null;
+      },
+    },
     movedTo: client.movedOperations.movedTo,
     saveDraft: client.pageOperations.saveDraft,
     uploadAttachment: client.pageOperations.uploadAttachment,

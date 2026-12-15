@@ -15,6 +15,8 @@ export function PageNotices({
   onSwitch,
   onCancelPublish,
   cancel,
+  onDiscardFailed = null,
+  discard = '',
 }: {
   notes: PageNotes;
   /** When something was, as the phone writes a day and time. */
@@ -24,6 +26,14 @@ export function PageNotices({
   onCancelPublish: (() => void) | null;
   /** The words of Cancel. */
   cancel: string;
+  /**
+   * Let go of a Publish of this phone's that stopped, which otherwise waits
+   * here, holding up a restore of the page, until Publish replaces it
+   * (ADR 0009, decision 8's Discard).
+   */
+  onDiscardFailed?: (() => void) | null;
+  /** The words of Discard. */
+  discard?: string;
 }) {
   const { pills, agent, moved, changedHere, publishWaits, publishFailed } = notes;
   if (pills.length === 0 && !agent && !moved && !changedHere && !publishWaits && !publishFailed)
@@ -108,6 +118,16 @@ export function PageNotices({
           <Text style={styles.problem} accessibilityRole="alert">
             {publishFailed}
           </Text>
+          {onDiscardFailed && (
+            <Pressable
+              testID="page-publish-discard"
+              accessibilityRole="button"
+              onPress={onDiscardFailed}
+              hitSlop={8}
+            >
+              <Text style={[styles.pillLabel, styles.link]}>{discard}</Text>
+            </Pressable>
+          )}
         </Box>
       )}
       {changedHere && (

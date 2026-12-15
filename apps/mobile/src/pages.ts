@@ -77,8 +77,12 @@ export interface PagesLibrary {
   /** A version, from what's kept first, else the server (`openRevisionOf`). */
   openRevisionOf: typeof pageOperations.openRevisionOf;
   readAttachment: typeof pageOperations.readAttachment;
-  /** A page's published versions, newest first: an editor reads an unpublished copy's last. */
+  /** A page's published versions, newest first: an editor reads an unpublished copy's last; History lists them. */
   loadHistory: typeof pageOperations.loadHistory;
+  /** What each of a page's published versions changed while reading (ADR 0008), as History labels them. */
+  versionChanges: typeof pageOperations.versionChanges;
+  /** What History's Restore as draft and Discard changes call (`restoring.ts`). */
+  restoring: import('./restoring').RestoreLibrary;
   /** Where a move took a page, if this person can open it there. */
   movedTo: typeof movedOperations.movedTo;
   /** A new draft on top of the last (`editing.ts`). */

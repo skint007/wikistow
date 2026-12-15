@@ -1,11 +1,12 @@
 import {
+  describeDiscard,
+  othersInLiveSession,
   pageOperations,
   type ClientContext,
-  type PagePayload,
+  type DiscardDescribed,
   type RevisionId,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
-import { LIVE_NAMESPACE, LiveExtension, liveRoutes } from '@wikistow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Fragment, useRef, type ReactNode } from 'react';
 import { Trans } from 'react-i18next';
@@ -26,24 +27,12 @@ import { PLAIN } from '../vault/store';
 import { queueOf } from '../data/queries';
 import { availability, waitingOf } from '../shell/availability';
 import { AgentName } from '../agents/agent-name';
-import { draftWriters, readsAsPublished, type DraftWriters } from './discard-model';
-import { showsDraftChanges } from './view-model';
 import { Named } from './named';
 import type { DraftEditorHandle } from './draft-editor';
 import { RestoreUnknown, useRestoreAsDraft, type RestoreSteps } from './restore-draft';
 
 /** The page as the confirmation describes it: what goes back, and whose changes go. */
-type Described = {
-  draftHead: RevisionId;
-  publishedHead: RevisionId;
-  /** The publication's number, as the Published pill gives it. */
-  version: number;
-  writers: DraftWriters;
-  /** Those of `writers.others` whose pinned key is an agent's, signed so. */
-  agents: ReadonlySet<string>;
-  /** The draft is of a newer format: this app must not write over it (protocol section 3.2). */
-  newerFormat: boolean;
-};
+type Described = DiscardDescribed;
 
 /** The page changed after the confirmation described it. */
 class ChangedMeanwhile extends Error {}
@@ -75,16 +64,6 @@ function NameList({ names }: { names: readonly ReactNode[] }) {
       )}
     </>
   );
-}
-
-/**
- * Who a live session's draft says edited it (`wikistow.live`'s `with`),
- * read here without loading the live module; none from one that doesn't
- * name this draft, or of a format this app doesn't know.
- */
-function liveWith(payload: PagePayload, revisionId: RevisionId): readonly string[] {
-  const parsed = LiveExtension.safeParse(payload.extensions[LIVE_NAMESPACE]);
-  return parsed.success && parsed.data.revision === revisionId ? parsed.data.with : [];
 }
 
 /**
@@ -175,42 +154,10 @@ function Confirm({
   // Described afresh each time the dialog opens: dropped once it closes.
   const described = useQuery({
     queryKey: [PLAIN, 'discard', page.pageId],
+    // As the client library describes it (`describeDiscard`), the phone's too.
     queryFn: async (): Promise<Described | null> => {
       await flush();
-      const { heads } = await pageOperations.loadPage(ctx, page.pageId, { restored: true });
-      const { draftHead, publishedHead } = heads;
-      if (!showsDraftChanges(heads) || !draftHead || !publishedHead) return null;
-      const version = heads.publishedCount;
-      // A draft this app can't read is never written over: an update discards it.
-      const head = await pageOperations.openRevisionOf(ctx, page, 'draft', draftHead);
-      if (head.opened.kind !== 'current') {
-        const writers = { others: [], complete: true };
-        return { draftHead, publishedHead, version, writers, agents: new Set(), newerFormat: true };
-      }
-      // Signers whose pinned key is an agent's: named as agents, never by the server's word.
-      const agents = new Set<string>();
-      const published = await pageOperations.openRevisionOf(ctx, page, 'published', publishedHead);
-      const readers = published.opened.kind === 'current' ? published.opened.payload : null;
-      const writers = await draftWriters({
-        head: draftHead,
-        until: published.record.basedOn,
-        me: ctx.identity.public.id,
-        open: async (revisionId) => {
-          const draft = await pageOperations.openRevisionOf(ctx, page, 'draft', revisionId);
-          const payload = draft.opened.kind === 'current' ? draft.opened.payload : null;
-          const { authorId, authorKeyVersion } = draft.record;
-          // Opened, so its signer is pinned.
-          if (ctx.trust.requireForOpening(authorId, authorKeyVersion).identity.kind === 'agent')
-            agents.add(authorId);
-          return {
-            authorId,
-            basedOn: draft.record.basedOn,
-            with: payload ? liveWith(payload, revisionId) : [],
-            asPublished: !!payload && !!readers && readsAsPublished(payload, readers),
-          };
-        },
-      });
-      return { draftHead, publishedHead, version, writers, agents, newerFormat: false };
+      return describeDiscard(ctx, page, pageOperations);
     },
     gcTime: 0,
     retry: false,
@@ -271,18 +218,8 @@ function Confirm({
     // the stream dropped, leaving the list it gave stale.
     now();
   };
-  // Anyone else present in the page's open live session, as the server
-  // lists joins; none from a server without sessions.
-  const othersInSession = async () => {
-    try {
-      const { open } = await ctx.api.call(liveRoutes.getLive, { params: { pageId: page.pageId } });
-      const me = ctx.identity.public.id;
-      return !!open && open.joins.some((join) => join.present && join.senderId !== me);
-    } catch (caught) {
-      if (caught instanceof ApiError && caught.code === 'not-found') return false;
-      throw caught;
-    }
-  };
+  // Anyone else present in the page's open live session, as the server lists joins.
+  const othersInSession = () => othersInLiveSession(ctx, page.pageId);
   const discard = async (told: Described) => {
     const { draftHead, publishedHead } = told;
     await allowed(draftHead, told, 'first');
