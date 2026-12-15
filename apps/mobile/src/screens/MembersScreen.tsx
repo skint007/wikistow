@@ -118,6 +118,11 @@ export function MembersScreen({ route, navigation, tools }: Props) {
     navigation.setOptions({ title: w.membersTitle });
   }, [navigation, w]);
 
+  // Leaving for another screen: what was said here is for this visit only, as the web's dialog closing clears it.
+  const go: typeof navigation.push = (...args) => {
+    setDone(null);
+    navigation.push(...args);
+  };
   const act = (next: Doing) => {
     setDone(null);
     setDoing(next);
@@ -214,7 +219,7 @@ export function MembersScreen({ route, navigation, tools }: Props) {
               testID="members-groups"
               quiet
               label={w.groupsTitle}
-              onPress={() => navigation.push('Groups', { spaceId })}
+              onPress={() => go('Groups', { spaceId })}
             />
           </View>
         )}
@@ -263,7 +268,7 @@ export function MembersScreen({ route, navigation, tools }: Props) {
                       quiet
                       label={w.shareSpace}
                       onPress={() =>
-                        navigation.push('Share', {
+                        go('Share', {
                           spaceId,
                           rootId: null,
                           title: shareTitle(words, spaceName),
@@ -298,7 +303,7 @@ export function MembersScreen({ route, navigation, tools }: Props) {
                         testID={`members-manage-${share.shareId}`}
                         label={w.manage}
                         onPress={() =>
-                          navigation.push('Share', {
+                          go('Share', {
                             spaceId,
                             rootId: share.rootId as FolderId | null,
                             title: shareTitle(words, label),
