@@ -360,6 +360,14 @@ describe('a draft saved from outside a live session', () => {
       await expect.poll(() => body(theirs), { timeout: 90_000 }).toContain('Never sent.');
       await expect.poll(() => theirs.status().saved, { timeout: 30_000 }).toBe(true);
       await expect.poll(() => body(late), { timeout: 30_000 }).toBe(body(theirs));
+      if (seen === 'seen as head') {
+        // The slower window took the saver's save on the fold as its head,
+        // which it held back against the gone writer's draft on `main`.
+        const saved = (await draftOf(owner.ctx, page)).revisionId;
+        await expect
+          .poll(async () => (await late.headDraft())?.revisionId, { timeout: 60_000 })
+          .toBe(saved);
+      }
       await theirs.leave();
       // A save from outside on the saver's: the slower window, alone now, folds it in.
       const outside = await saveOutside(editor, page, (now) => `${now}\nOutside.\n`);
