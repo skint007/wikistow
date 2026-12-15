@@ -838,6 +838,7 @@
     "stale": "Esta página se separó o cambió mientras tanto, así que no cambió nada. Vuelve a mirarla.",
     "permission": "Quién tiene acceso a esta página cambió desde que la abriste, así que no cambió nada. Vuelve a mirarla.",
     "forbidden": "Solo alguien que pueda publicar aquí puede separar esta página.",
-    "gone": "Esta página ya no se publica desde otra página."
+    "gone": "Esta página ya no se publica desde otra página.",
+    "unclear": "La respuesta del servidor no tenía sentido, así que esta app no sabe si funcionó. Cierra esto y vuelve a mirar."
   }
 }

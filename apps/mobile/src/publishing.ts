@@ -113,6 +113,9 @@ export function detachMessage(words: Words, error: unknown): string {
       return said.forbidden;
     case 'not-found':
       return said.gone;
+    // Answered, but in a way that can't be read: it may have gone through.
+    case 'unreadable-response':
+      return said.unclear;
     // Its files are sealed again for the draft, which may not fit.
     case 'storage-full':
       return words.pagePublish.storageFull;

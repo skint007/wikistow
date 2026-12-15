@@ -838,6 +838,7 @@
     "stale": "Esta página foi desvinculada ou alterada nesse meio-tempo, então nada mudou. Confira de novo.",
     "permission": "Quem tem acesso a esta página mudou desde que você a abriu, então nada mudou. Confira de novo.",
     "forbidden": "Só quem pode publicar aqui pode desvincular esta página.",
-    "gone": "Esta página não é mais publicada a partir de outra página."
+    "gone": "Esta página não é mais publicada a partir de outra página.",
+    "unclear": "A resposta do servidor não fez sentido, então este app não sabe se funcionou. Feche isto e confira de novo."
   }
 }

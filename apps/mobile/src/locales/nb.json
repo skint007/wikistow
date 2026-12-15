@@ -838,6 +838,7 @@
     "stale": "Denne siden ble koblet fra eller endret i mellomtiden, så ingenting ble endret. Se på den igjen.",
     "permission": "Hvem som har tilgang til denne siden, ble endret etter at du åpnet den, så ingenting ble endret. Se på den igjen.",
     "forbidden": "Bare noen som kan publisere her, kan koble fra denne siden.",
-    "gone": "Denne siden publiseres ikke lenger fra en annen side."
+    "gone": "Denne siden publiseres ikke lenger fra en annen side.",
+    "unclear": "Svaret fra serveren ga ikke mening, så denne appen kan ikke vite om det gikk gjennom. Lukk dette og se igjen."
   }
 }

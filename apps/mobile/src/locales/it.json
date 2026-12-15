@@ -838,6 +838,7 @@
     "stale": "Questa pagina è stata scollegata o modificata nel frattempo, quindi non è cambiato nulla. Ricontrolla.",
     "permission": "Chi ha accesso a questa pagina è cambiato da quando l’hai aperta, quindi non è cambiato nulla. Ricontrolla.",
     "forbidden": "Solo chi può pubblicare qui può scollegare questa pagina.",
-    "gone": "Questa pagina non è più pubblicata da un’altra pagina."
+    "gone": "Questa pagina non è più pubblicata da un’altra pagina.",
+    "unclear": "La risposta del server non aveva senso, quindi questa app non può sapere se è andata a buon fine. Chiudi qui e ricontrolla."
   }
 }

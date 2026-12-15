@@ -383,8 +383,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const stoppedByRefusal = useRef(false);
   stoppedByRefusal.current = refusal;
   const session = useRef<EditSession | null>(null);
-  // The draft's title as the editor opened on it, against which a typed one shows in the tree.
-  const titleAtOpen = useRef('');
+  // Whether a title was typed here, which the space's tree shows.
+  const titled = useRef(false);
   // The draft's files, with those added here since it opened.
   const files = useRef<AttachmentRef[]>([]);
   // What a link in the draft may name, and the tree a page made for one
@@ -458,7 +458,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         }
         if (draft.kind === 'draft') {
           files.current = draft.attachments;
-          titleAtOpen.current = draft.title;
           linking.current = {
             tree: draft.tree,
             pages: draft.pages,
@@ -821,11 +820,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       void queries
         .cancelQueries({ queryKey: ['page'] })
         .then(() => queries.invalidateQueries({ queryKey: ['page'] }));
-      // A title typed shows in the space's tree, which lists the draft's.
-      const editing = session.current;
-      if (editing && editing.title !== titleAtOpen.current) {
-        void queries.invalidateQueries({ queryKey: ['tree', spaceId] });
-      }
+      // A title typed shows in the space's tree, which lists the draft's:
+      // loaded again once any was, even typed back, as a save between may
+      // have shown another meanwhile.
+      if (titled.current) void queries.invalidateQueries({ queryKey: ['tree', spaceId] });
     },
     [queries, spaceId],
   );
@@ -1125,30 +1123,28 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     await reloadLinks();
   };
 
-  // Which version of another page a link's headings (`[[Page#`) come from,
-  // as the web's link help opens it: its draft where this person sees
-  // drafts, else its publication, from the tree links are worked out from.
-  // As the page's screen reads it: none for a page the server refused since,
-  // and for one it gave this person to read only (its draft taken away, or
-  // offline as last answered, `accessOfPage`), only the publication it named.
+  // Which version of another page a link's headings (`[[Page#`) come
+  // from: the one the session's index holds for this person, as far as
+  // what's allowed now reads it (`PhoneIndex.allowed`), as the editor's
+  // query tables and references read the index. None until it is built,
+  // which asking wants (`want`).
   const headingSource = (target: string) => {
-    const { ctx } = current.current;
-    const entry = linking.current.tree?.pages.find((page) => page.id === target);
-    const taken = takenAway(ctx, target);
-    const held = accessOfPage(ctx, target as PageId);
-    if (!entry || taken?.refused || held?.refused) return null;
-    const reading = taken !== undefined || held !== undefined;
-    const draftHead = reading ? null : entry.draftHead;
-    const head = draftHead ?? (held ? held.publishedHead : entry.publishedHead);
-    return head
-      ? { audience: draftHead ? ('draft' as const) : ('published' as const), head }
-      : null;
+    if (prepared?.kind !== 'draft') return null;
+    const { index } = current.current;
+    const { indexing } = index.get();
+    if (indexing?.state !== 'ready') return null;
+    const entry = indexing.index.page(prepared.ref.spaceId, target as PageId);
+    if (!entry || !index.allowed(indexing)(entry)) return null;
+    return {
+      audience: entry.draft ? ('draft' as const) : ('published' as const),
+      head: entry.revisionId,
+    };
   };
-  // That version's text, for the editor to read its headings from; none
-  // where the page may not be read so now, checked again once it is read,
-  // as access may have changed meanwhile.
+  // That version's text, for the editor to read its headings from: none
+  // where the index doesn't allow it, before or once it is read.
   const pageText = async (target: string): Promise<string | null> => {
     if (prepared?.kind !== 'draft') return null;
+    parts.want();
     const { library, ctx } = current.current;
     const source = headingSource(target);
     if (!source) return null;
@@ -1255,6 +1251,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       parts.text(message.markdown);
     } else if (message.type === 'title') {
       noteActivity();
+      titled.current = true;
       session.current?.setTitle(message.title);
     } else if (message.type === 'remove') {
       // Out of the list the next save sends, and no longer shown in the editor.

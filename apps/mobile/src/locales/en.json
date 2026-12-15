@@ -838,6 +838,7 @@
     "stale": "This page was detached or changed meanwhile, so nothing changed. Look again.",
     "permission": "Who has access to this page changed since you opened it, so nothing changed. Look again.",
     "forbidden": "Only someone who can publish here can detach this page.",
-    "gone": "This page isn’t published from another page any more."
+    "gone": "This page isn’t published from another page any more.",
+    "unclear": "The server’s answer didn’t make sense, so this app can’t tell whether it went through. Close this and look again."
   }
 }
