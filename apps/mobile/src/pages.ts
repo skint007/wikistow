@@ -18,6 +18,8 @@ import type {
   watchTreeChanges,
 } from '@wikistow/client';
 import type { ReaderLibrary } from './reader';
+import type { HintsLibrary } from './search';
+import type { FolderTableLibrary } from './folder-table';
 import type { CommentsLibrary } from './comments';
 import type { EditLibrary } from './editing';
 import type { SharingLibrary } from './sharing';
@@ -48,6 +50,8 @@ export interface PagesLibrary {
   /** The person's spaces in order, with their home space (`homeId`). */
   loadSpaceOrder: typeof spaceOperations.loadSpaceOrder;
   childrenInOrder: typeof import('@wikistow/client').childrenInOrder;
+  /** Whether a page shows its draft as changed, as the web's tree marks it (`showsDraftChanges`). */
+  showsDraftChanges: typeof import('@wikistow/client').showsDraftChanges;
   /** The space list and Shared with me as last kept; throws `NotKept` with none. */
   keptSpaceList: typeof keptOperations.keptSpaceList;
   /** A space's tree as last kept, its kept pages only. */
@@ -66,6 +70,10 @@ export interface PagesLibrary {
   watchTreeChanges: typeof watchTreeChanges;
   /** What a page's screen reads it with (`reader.ts`). */
   reader: ReaderLibrary;
+  /** What the Search tab's hints read a query and the index's tags with (#1268). */
+  searchHints: HintsLibrary;
+  /** What a folder's table reads and saves with (#1246, `folder-table.ts`). */
+  folderTable: FolderTableLibrary;
   loadPage: typeof pageOperations.loadPage;
   /** This person's own name for one of their agents, from their contacts record (`agentLabelName`). */
   agentLabelName: typeof import('@wikistow/client').agentLabelName;

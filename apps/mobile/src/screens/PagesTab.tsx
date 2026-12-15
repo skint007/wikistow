@@ -41,6 +41,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import type { Connection } from '../connection';
@@ -49,13 +50,11 @@ import {
   keptAsOf,
   openedName,
   shown,
-  nodeRows,
   orKept,
   pageAddress,
   placeName,
   sharedRows,
   spaceRows,
-  type NodeRow,
   type PagesLibrary,
   type PlaceRow,
   type Tree,
@@ -63,8 +62,11 @@ import {
   readImages,
 } from '../pages';
 import { colors, space } from '../theme';
+import { treeRows, type TreeRow } from '../tree-rows';
+import { noteActivity } from '../activity';
 import { catalogFor, filled, type Words } from '../words';
 import { phoneLanguage } from '../device';
+import { FolderCellSheet, FolderTable, LayoutSwitch, useFolderView } from './FolderTable';
 import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
@@ -722,10 +724,27 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           }
         : null;
   const headerOffers = headerTarget ? manage.offersFor(headerTarget).length > 0 : false;
+  // **Filter pages**, and the marks on rows, as the web's sidebar has them (#1245).
+  const [filter, setFilter] = useState('');
+  const queue = useQuery(queueQuery(tools));
+  // A folder's pages as a list or a table, as the web's folder view (#1246).
+  const view = useFolderView(tools, spaceId, folderId);
+  const table = view?.layout === 'table' && folderId !== null;
+  // The filter narrows the list only: the table lists all of the folder's pages.
+  const filtering = table ? '' : filter;
   const rows = useMemo(
-    () => (query.data ? nodeRows(query.data, folderId, library, unnamedIn(words)) : []),
-    [query.data, folderId, library, words],
+    () =>
+      query.data
+        ? treeRows(query.data, folderId, filtering, library, unnamedIn(words), queue.data ?? [])
+        : [],
+    [query.data, folderId, filtering, library, words, queue.data],
   );
+  const pageOrder = useMemo(
+    () => rows.filter((row) => row.kind === 'page').map((row) => row.id),
+    [rows],
+  );
+  // In the table, the folder's own folders still list above it.
+  const listed = table ? rows.filter((row) => row.kind === 'folder') : rows;
   // The name as the tree now has it, which may have changed since the row was tapped.
   const name = query.data ? placeName(query.data, folderId, unnamedIn(words)) : null;
   // The space's trash, at its top, for its owner, who alone has one (#1242).
@@ -806,6 +825,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           testID="tree"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <Refresh
               refreshing={query.isRefetching || asking}
@@ -814,17 +834,42 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           }
         >
           <OfflineNote />
-          {rows.length === 0 && (
+          {view && <LayoutSwitch tools={tools} view={view} />}
+          {/* The filter narrows the tree's list; the table lists the folder's pages. */}
+          {!table && (
+            <TextInput
+              testID="tree-filter"
+              style={styles.filter}
+              value={filter}
+              onChangeText={(text) => {
+                noteActivity();
+                setFilter(text);
+              }}
+              placeholder={words.treeExtras.filter}
+              placeholderTextColor={colors.muted}
+              accessibilityLabel={words.treeExtras.filter}
+              autoCapitalize="none"
+              autoCorrect={false}
+              clearButtonMode="while-editing"
+              returnKeyType="search"
+            />
+          )}
+          {rows.length === 0 && !table && (
             <Text style={styles.empty}>
-              {folderId === null ? words.pages.noPages : words.pages.emptyFolder}
+              {filtering.trim() !== ''
+                ? words.treeExtras.noMatch
+                : folderId === null
+                  ? words.pages.noPages
+                  : words.pages.emptyFolder}
             </Text>
           )}
-          <View style={rows.length > 0 && styles.group}>
-            {rows.map((row, index) => (
+          <View style={listed.length > 0 && styles.group}>
+            {listed.map((row, index) => (
               <NodeItem
                 key={row.id}
                 row={row}
-                last={index === rows.length - 1}
+                marks={words.treeExtras}
+                last={index === listed.length - 1}
                 actionsLabel={filled(words.manage.actionsFor, { name: isolated(row.name) })}
                 onLongPress={() =>
                   setTarget({
@@ -834,7 +879,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                       id: row.id,
                       kind: row.kind,
                       name: row.name,
-                      parentId: folderId,
+                      parentId: row.parentId,
                     },
                   })
                 }
@@ -851,6 +896,25 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               />
             ))}
           </View>
+          {table && query.data && (
+            <FolderTable
+              tools={tools}
+              spaceId={spaceId}
+              folderId={folderId}
+              tree={query.data}
+              order={pageOrder}
+              view={view}
+              openPage={({ pageId, title, draft }) =>
+                navigation.push('Page', {
+                  spaceId,
+                  pageId,
+                  title,
+                  emoji: null,
+                  ...(draft && { view: 'draft' as const }),
+                })
+              }
+            />
+          )}
         </ScrollView>
       )}
     </Loaded>
@@ -860,6 +924,8 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       tools={tools}
       target={target}
       close={closeSheet}
+      // A row's sheet while the filter hides the rows around it; not the header's.
+      filtered={filtering.trim() !== '' && target.kind === 'node' && target.acting.id !== folderId}
       moveTo={(acting, copy) => navigation.push('Move', { ...acting, ...(copy && { copy }) })}
       share={(acting) =>
         navigation.push('Share', {
@@ -886,6 +952,25 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     <>
       {list}
       {sheet}
+      {/* A table cell's sheet, kept whatever the tree does meanwhile (#1246). */}
+      {view && folderId !== null && (
+        <FolderCellSheet
+          tools={tools}
+          spaceId={spaceId}
+          folderId={folderId}
+          view={view}
+          tree={shownData(query)}
+          openPage={({ pageId, title, draft }) =>
+            navigation.push('Page', {
+              spaceId,
+              pageId,
+              title,
+              emoji: null,
+              ...(draft && { view: 'draft' as const }),
+            })
+          }
+        />
+      )}
     </>
   );
 }
@@ -2065,12 +2150,15 @@ function PlaceItem({ row, onPress }: { row: PlaceRow; onPress: () => void }) {
 
 function NodeItem({
   row,
+  marks,
   last,
   onPress,
   onLongPress,
   actionsLabel,
 }: {
-  row: NodeRow;
+  row: TreeRow;
+  /** What its marks say (#1245). */
+  marks: Words['treeExtras'];
   last: boolean;
   onPress: () => void;
   /** Its sheet of actions (#1241), also a screen reader's action on the row. */
@@ -2081,7 +2169,11 @@ function NodeItem({
     <Pressable
       testID={`${row.kind}-${row.id}`}
       accessibilityRole="button"
-      accessibilityLabel={row.name}
+      accessibilityLabel={[
+        row.name,
+        ...(row.onDevice ? [marks.onDevice] : []),
+        ...(row.unpublished ? [marks.unpublished] : []),
+      ].join(', ')}
       // iOS reads an unlabelled `activate` out as an English action of its own:
       // there the row's press stays the press, and only the sheet is added.
       accessibilityActions={
@@ -2094,7 +2186,16 @@ function NodeItem({
       }
       onPress={onPress}
       onLongPress={onLongPress}
-      style={({ pressed }) => [styles.node, !last && styles.divided, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.node,
+        // Under a folder shown open around a match, as the web's tree indents it.
+        // Only so far, so a page deep down still has room for its name.
+        row.level > 0 && {
+          paddingStart: space.medium + Math.min(row.level, MOST_INDENTS) * INDENT,
+        },
+        !last && styles.divided,
+        pressed && styles.pressed,
+      ]}
     >
       <View style={styles.icon}>
         {row.emoji ? (
@@ -2106,10 +2207,25 @@ function NodeItem({
       <Text style={[styles.name, styles.grow]} numberOfLines={2}>
         {row.name}
       </Text>
+      {/* Saved on this phone, not sent yet, as the web's `OnDeviceMarker`. */}
+      {row.onDevice && (
+        <Ionicons
+          testID={`on-device-${row.id}`}
+          name="cloud-upload-outline"
+          size={16}
+          color={colors.muted}
+        />
+      )}
+      {row.unpublished && <View testID={`unpublished-${row.id}`} style={styles.draftDot} />}
       {row.kind === 'folder' && <Ionicons name="chevron-forward" size={18} color={colors.muted} />}
     </Pressable>
   );
 }
+
+/** How far each level under a folder shown open is indented, as the web's tree indents. */
+const INDENT = 20;
+/** The most levels indented: deeper ones line up with the last. */
+const MOST_INDENTS = 4;
 
 const styles = StyleSheet.create({
   headerButtons: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
@@ -2173,6 +2289,18 @@ const styles = StyleSheet.create({
     paddingVertical: space.small,
   },
   divided: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  filter: {
+    paddingHorizontal: space.medium,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    fontSize: 16,
+    color: colors.foreground,
+  },
+  // The web's tree marker for unpublished changes (`--draft-dot`).
+  draftDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.draftDot },
   icon: { width: 28, alignItems: 'center' },
   emoji: { fontSize: 20 },
   pressed: { backgroundColor: colors.background },

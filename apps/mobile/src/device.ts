@@ -220,6 +220,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     /** The links a page's text holds, which the index keeps for query tables and Linked from. */
     readWikilinksHere: client.readWikilinksHere,
     childrenInOrder: client.childrenInOrder,
+    showsDraftChanges: client.showsDraftChanges,
     keptSpaceList: keptOperations.keptSpaceList,
     keptTree: keptOperations.keptTree,
     NotKept: keptOperations.NotKept,
@@ -276,6 +277,33 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       MAX_COMMENT_TEXT: client.MAX_COMMENT_TEXT,
     },
     reader: await readerLibrary(),
+    searchHints: {
+      parseSearch: client.parseSearch,
+      searchTerms: client.searchTerms,
+      tagProperties: client.tagProperties,
+      searchFilter: client.searchFilter,
+      foldTerm: client.foldTerm,
+    },
+    folderTable: {
+      inFolderOrder: client.inFolderOrder,
+      folderColumns: client.folderColumns,
+      withColumn: client.withColumn,
+      cellKey: client.cellKey,
+      shownVersion: client.shownVersion,
+      findProperty: client.findProperty,
+      readProperties: client.readProperties,
+      setProperty: client.setProperty,
+      splitFrontmatter: client.splitFrontmatter,
+      propertyText: client.propertyText,
+      showsDraft: client.searchOperations.showsDraft,
+      fieldText: client.fieldText,
+      typedValue: client.typedValue,
+      typedItem: client.typedItem,
+      sameValue: client.sameValue,
+      deviceTag: client.deviceTag,
+      CellSaves: client.CellSaves,
+      setDraftProperty: client.pageOperations.setDraftProperty,
+    },
     loadPage: client.pageOperations.loadPage,
     agentLabelName: client.agentLabelName,
     publishPage: client.pageOperations.publishPage,
@@ -615,6 +643,21 @@ function phoneFolders(): PhoneFolders {
     },
     finishClearing: async () => {
       if (deleting.exists) await finish();
+    },
+  };
+}
+
+/** Each folder's layout and hidden columns, kept on this phone (`FolderChoices`, #1246). */
+export function folderChoicesNote(): PlainNote {
+  const file = new File(Paths.document, 'folder-views.json');
+  return {
+    read: () => (file.exists ? file.textSync() : null),
+    write: (text) => {
+      if (!file.exists) file.create();
+      file.writeSync(text);
+    },
+    clear: () => {
+      if (file.exists) file.delete();
     },
   };
 }
