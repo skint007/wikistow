@@ -369,6 +369,13 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     manage: {
       previewMove: client.moveOperations.previewMove,
       moveNode: client.moveOperations.moveNode,
+      previewCopy: client.copyOperations.previewCopy,
+      makeCopy: client.copyOperations.makeCopy,
+      CopyStopped: client.copyOperations.CopyStopped,
+      copyFailure: client.copyFailure,
+      PagesRefused: client.PagesRefused,
+      moveSaid: client.moveSaid,
+      copySaid: client.copySaid,
       arrange: client.orderOperations.arrange,
       sortByName: client.orderOperations.sortByName,
       stepping: client.orderOperations.stepping,

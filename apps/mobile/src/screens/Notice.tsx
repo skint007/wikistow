@@ -1,7 +1,7 @@
 import type { ClientContext } from '@wikistow/client';
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, space } from '../theme';
 import type { Words } from '../words';
 import { Button } from './parts';
@@ -22,6 +22,8 @@ export type Notice = {
   failed?: boolean;
   /** Something still going, as a move: the notice stays, with nothing to undo, until what comes next. */
   running?: boolean;
+  /** Stops what is still going, as a copy, before it is done: Stop, beside it. */
+  stop?: () => void;
 };
 
 /** The sessions whose notice bar is shown: a notice of any other, as one finished after a lock, is dropped. */
@@ -42,6 +44,48 @@ const subscribe = (listener: () => void) => {
 export const showNotice = (notice: Notice) => {
   if (open.has(notice.ctx)) show(notice);
 };
+
+/** Notices of what is still going, latest last, each as it says now: one a later notice covers comes back once that goes. */
+const going: { current: Notice }[] = [];
+
+/** The notice gone: the latest of what is still going, of a session still open, comes back, or none. */
+const hide = () => {
+  // Read from the end by hand: Hermes may lack `findLast`.
+  for (let at = going.length - 1; at >= 0; at -= 1) {
+    const entry = going[at];
+    if (entry && open.has(entry.current.ctx)) return show(entry.current);
+  }
+  show(null);
+};
+
+/**
+ * A notice for something that goes on behind its screen, as a copy, with
+ * Stop where it has one: it can't be dismissed, and one a later notice
+ * covers comes back once that goes, so Stop stays in reach until it ends.
+ */
+export function showRunning(first: Notice): {
+  /** How far it has got: shown where it is shown, and kept for when it comes back. */
+  update(next: Notice): void;
+  /** How it went: in its place, or over whatever took its place, so nothing is missed. */
+  finish(next: Notice): void;
+} {
+  const entry = { current: first };
+  going.push(entry);
+  showNotice(first);
+  return {
+    update: (next) => {
+      const was = entry.current;
+      entry.current = next;
+      if (shown === was && open.has(next.ctx)) show(next);
+    },
+    finish: (next) => {
+      const at = going.indexOf(entry);
+      if (at >= 0) going.splice(at, 1);
+      if (open.has(next.ctx)) show(next);
+      else if (shown === entry.current) hide();
+    },
+  };
+}
 
 /**
  * What the screen in front shows at the bottom, which the notice sits
@@ -98,7 +142,7 @@ export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) 
     // A failure stays until dismissed, so it isn't missed while the tab is
     // hidden; something still going stays until it is done.
     if (!notice || busy || notice.failed || notice.running || error !== null) return;
-    const timer = setTimeout(() => shown === notice && show(null), SHOWN_MS);
+    const timer = setTimeout(() => shown === notice && hide(), SHOWN_MS);
     return () => clearTimeout(timer);
   }, [notice, busy, error]);
   // A session gone, as at Lock: its notice goes with it, and none after.
@@ -106,7 +150,10 @@ export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) 
     open.add(ctx);
     return () => {
       open.delete(ctx);
-      if (shown?.ctx === ctx) show(null);
+      for (let at = going.length - 1; at >= 0; at -= 1) {
+        if (going[at]?.current.ctx === ctx) going.splice(at, 1);
+      }
+      if (shown?.ctx === ctx) hide();
     };
   }, [ctx]);
   if (!notice || notice.ctx !== ctx) return null;
@@ -114,13 +161,13 @@ export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) 
     setUndoing({ of: item, busy: true, error: null });
     try {
       await run();
-      if (shown === item) show(null);
+      if (shown === item) hide();
       setUndoing((now) => (now?.of === item ? null : now));
     } catch (caught) {
       const failed = item.undoFailed ? item.undoFailed(caught) : words.trash.failed;
       // The session ended: the phone signs out, and its notice goes.
       if (failed === null) {
-        if (shown === item) show(null);
+        if (shown === item) hide();
         setUndoing((now) => (now?.of === item ? null : now));
         item.signedOut?.();
         return;
@@ -139,9 +186,20 @@ export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) 
       accessibilityRole={failed ? 'alert' : 'summary'}
       accessibilityLiveRegion="polite"
     >
-      <Text style={[styles.text, failed && styles.failed]}>
-        {error ?? (busy ? words.manage.puttingBack : notice.message)}
-      </Text>
+      {/* A long one, as a copy's refusal naming many pages, scrolls within the notice. */}
+      <ScrollView style={styles.message}>
+        <Text style={[styles.text, failed && styles.failed]}>
+          {error ?? (busy ? words.manage.puttingBack : notice.message)}
+        </Text>
+      </ScrollView>
+      {notice.stop && (
+        <Button
+          testID="notice-stop"
+          quiet
+          label={words.moves.stop}
+          onPress={() => notice.stop?.()}
+        />
+      )}
       {notice.undo && (
         <Button
           testID="notice-undo"
@@ -151,16 +209,19 @@ export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) 
           onPress={() => notice.undo && void undo(notice, notice.undo)}
         />
       )}
-      <Pressable
-        testID="notice-dismiss"
-        accessibilityRole="button"
-        accessibilityLabel={words.manage.dismiss}
-        disabled={busy}
-        onPress={() => show(null)}
-        hitSlop={12}
-      >
-        <Ionicons name="close" size={20} color={colors.muted} />
-      </Pressable>
+      {/* What is still going stays until it ends, as the web's running notices do. */}
+      {!notice.running && (
+        <Pressable
+          testID="notice-dismiss"
+          accessibilityRole="button"
+          accessibilityLabel={words.manage.dismiss}
+          disabled={busy}
+          onPress={hide}
+          hitSlop={12}
+        >
+          <Ionicons name="close" size={20} color={colors.muted} />
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -185,6 +246,7 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
   },
-  text: { flex: 1, fontSize: 15, color: colors.foreground },
+  message: { flex: 1, maxHeight: 200 },
+  text: { fontSize: 15, color: colors.foreground },
   failed: { color: colors.problem },
 });

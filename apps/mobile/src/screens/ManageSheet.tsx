@@ -116,8 +116,6 @@ export function useManage(tools: PagesTools, spaceId: SpaceId) {
         offline,
         // Delete only once what waits here is known: it decides what goes for good.
         deleter: owner && queue.data !== undefined,
-        owner,
-        stopped: stoppedFolders(entries),
         named,
         sharer,
       },
@@ -143,12 +141,12 @@ export function ManageSheet({
   tools: PagesTools;
   target: Target;
   close: () => void;
-  /** Move to… opens its screen for the node, as the tree lists it now. */
-  moveTo: (acting: act.Acting) => void;
+  /** Move to…, or Copy to… for `copy`, opens its screen for the node, as the tree lists it now. */
+  moveTo: (acting: act.Acting, copy: boolean) => void;
   /** Share… opens the folder's Share screen (#1260), for the folder as the tree lists it now. */
   share: (acting: act.Acting) => void;
   /** An action ran to its end, as a Delete, which the screen may follow by leaving. */
-  done?: (action: Exclude<Action, 'move' | 'share'>) => void;
+  done?: (action: Exclude<Action, 'move' | 'copy' | 'share'>) => void;
 }) {
   const spaceId = target.kind === 'top' ? target.spaceId : target.acting.spaceId;
   const queries = useQueryClient();
@@ -190,7 +188,7 @@ export function ManageSheet({
     node.metadata?.opened.kind === 'current'
       ? node.metadata.opened.metadata.name
       : null;
-  const run = async (action: Exclude<Action, 'move' | 'share'>, typed?: string) => {
+  const run = async (action: Exclude<Action, 'move' | 'copy' | 'share'>, typed?: string) => {
     switch (action) {
       case 'rename':
         await act.renameFolder(here, acting, typed ?? '');
@@ -238,9 +236,9 @@ export function ManageSheet({
       currentName={acting.name}
       offered={offersFor(target)}
       run={run}
-      moveTo={() => {
+      moveTo={(copy) => {
         close();
-        moveTo(acting);
+        moveTo(acting, copy);
       }}
       share={() => {
         close();

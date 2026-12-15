@@ -144,13 +144,13 @@ export const crossesShare = (tree: Tree, node: Node, parentId: string | null): b
   (coveringShare(tree, parentId)?.shareId ?? null);
 
 /**
- * Where `node` can move in its own space now (#1241), by the web's rules
+ * Where `node` can move in its own space (#1241), by the web's rules
  * (`moveDestinations`): anywhere the person can edit, but not into itself
  * or anything under it, nor where it is already; a folder that is or holds
  * a shared folder never into a share; someone who doesn't act as an owner
  * (`owner`, as the web's `movesAsOwner`) only within the share it is in.
- * And, for now, never across a shared folder's edge (`crossesShare`), as
- * the web moves offline: that changes keys, which the phone doesn't yet.
+ * A move across a shared folder's edge (`crossesShare`) is among them: how
+ * it can go now is `moveWay`'s to say, as offline it can't.
  * Not into a folder whose creation the server refused (`stopped`), where it
  * would wait for good. Folders whose name doesn't open aren't offered, nor
  * the top of a space whose own name failed its checks. In path order.
@@ -165,13 +165,6 @@ export function moveDestinations(
   );
 }
 
-/** Whether `node` can move anywhere by `moveDestinations`, stopping at the first place found. */
-export const canMove = (
-  tree: Tree,
-  node: Node,
-  options: { owner: boolean; stopped?: ReadonlySet<string> },
-): boolean => !destinationsOf(tree, node, options).next().done;
-
 /** The places `moveDestinations` lists, unsorted, one at a time. */
 function* destinationsOf(
   tree: Tree,
@@ -181,16 +174,7 @@ function* destinationsOf(
   const under = node.kind === 'folder' ? foldersUnder(tree, node.id) : new Set<string>();
   const holdsShare = tree.shares.some((share) => share.rootId !== null && under.has(share.rootId));
   const here = coveringShare(tree, node.kind === 'folder' ? node.id : node.parentId);
-  const nameOf = (id: string) => {
-    const folder = tree.folders.find((each) => each.id === id);
-    return folder ? openedName(folder.metadata) : null;
-  };
-  const spaceName = tree.space ? openedName(tree.space.metadata) : null;
-  const candidates: (FolderId | null)[] = [
-    ...(spaceName !== null ? [null] : []),
-    ...tree.folders.map((folder) => folder.id as FolderId),
-  ];
-  for (const parentId of candidates) {
+  for (const parentId of candidatesIn(tree)) {
     if (parentId === node.parentId || (parentId !== null && under.has(parentId))) continue;
     if (parentId !== null && stopped.has(parentId)) continue;
     if (!editsAt(tree, parentId)) continue;
@@ -198,14 +182,37 @@ function* destinationsOf(
     if (!owner && !(here !== null && coveringShare(tree, parentId)?.shareId === here.shareId)) {
       continue;
     }
-    if (crossesShare(tree, node, parentId)) continue;
-    const names = upFrom(tree, parentId).reverse().map(nameOf);
-    // A folder under one whose name didn't open has no path to show.
-    if (names.some((name) => name === null)) continue;
-    // Someone who holds only folders sees them from the shared folder down.
-    const path = [...(spaceName !== null ? [spaceName] : []), ...(names as string[])].map(shown);
-    if (path.length > 0) yield { parentId, path };
+    const place = placeAt(tree, parentId);
+    if (place) yield place;
   }
+}
+
+/** Where anything might go in `tree`: the top of the space when its name opened, and every folder. */
+export const candidatesIn = (tree: Pick<Tree, 'space' | 'folders'>): (FolderId | null)[] => [
+  ...(tree.space && openedName(tree.space.metadata) !== null ? [null] : []),
+  ...tree.folders.map((folder) => folder.id as FolderId),
+];
+
+/**
+ * `parentId` as a place, by its names from the top: null where a folder on
+ * the way has a name that doesn't open, which has no path to show, or where
+ * there is no name at all to show it by.
+ */
+export function placeAt(
+  tree: Pick<Tree, 'space' | 'folders'>,
+  parentId: FolderId | null,
+): Destination | null {
+  const spaceName = tree.space ? openedName(tree.space.metadata) : null;
+  const names = upFrom(tree, parentId)
+    .reverse()
+    .map((id) => {
+      const folder = tree.folders.find((each) => each.id === id);
+      return folder ? openedName(folder.metadata) : null;
+    });
+  if (names.some((name) => name === null)) return null;
+  // Someone who holds only folders sees them from the shared folder down.
+  const path = [...(spaceName !== null ? [spaceName] : []), ...(names as string[])].map(shown);
+  return path.length > 0 ? { parentId, path } : null;
 }
 
 /**
@@ -267,7 +274,15 @@ export const hasOwnOrder = (children: readonly Shown[]): boolean =>
   children.some((child) => child.position !== null);
 
 /** What the sheet offers, in the web's order; each only where the person may, and where it can run now. */
-export type Action = 'rename' | 'sortByName' | 'moveUp' | 'moveDown' | 'move' | 'share' | 'delete';
+export type Action =
+  | 'rename'
+  | 'sortByName'
+  | 'moveUp'
+  | 'moveDown'
+  | 'move'
+  | 'copy'
+  | 'share'
+  | 'delete';
 
 /** Why an action can't run now: it needs the server, or what waits here goes first. */
 export type Held = 'needsConnection' | 'sendsFirst';
@@ -279,8 +294,8 @@ export type Offered = { action: Action; held: Held | null };
  * where it has an order of its own, Move up and Move down where it can go
  * that way, Move to…, Share… for an owner who may share (#1260), and
  * Delete folder; for a page, Move up, Move down,
- * Move to… and Delete page. Rename and Move to need edit rights where the
- * folder is, or for a page where it sits; Delete is for an owner who may
+ * Move to…, Copy to… and Delete page. Rename, Move to and Copy to need
+ * edit rights where the folder is, or for a page where it sits; Delete is for an owner who may
  * (`deleter`, as the web's `mayDelete`). Sort by name needs the server and
  * waits while the folder made offline isn't sent; Move up and Move down
  * wait while the row itself isn't (`availability.ts`).
@@ -294,8 +309,6 @@ export function offeredFor(
     waiting,
     offline,
     deleter,
-    owner,
-    stopped,
     named,
     sharer = false,
   }: {
@@ -306,10 +319,6 @@ export function offeredFor(
     waiting: (id: string | null) => Waiting;
     offline: boolean;
     deleter: boolean;
-    /** Whether they act as an owner, for moves (`movesAsOwner`). */
-    owner: boolean;
-    /** Folders whose creation the server refused (`stoppedFolders`). */
-    stopped: ReadonlySet<string>;
     /** For a folder, whether its own name opened, which a rename writes on top of. */
     named: boolean;
     /** An owner whose standing the check confirmed, who may share (`useOwnerStanding`). */
@@ -334,7 +343,12 @@ export function offeredFor(
     if (canStep(children, waiting, node.id, -1)) add('moveUp', held);
     if (canStep(children, waiting, node.id, 1)) add('moveDown', held);
   }
-  if (edits && canMove(tree, node, { owner, stopped })) add('move');
+  // As the web's menus, for anyone who edits here: the Move screen says
+  // where it can go, or why nowhere, and offers a copy where only an owner
+  // could move it.
+  if (edits) add('move');
+  // A copy acts on what the server has: it needs the server, and what waits here goes first.
+  if (edits) add('copy', offline ? 'needsConnection' : self !== 'none' ? 'sendsFirst' : null);
   // As the web's folder menu: it needs the server, and opens the folder's Share screen.
   if (folder && sharer) add('share', offline ? 'needsConnection' : null);
   if (edits && deleter) add('delete');
