@@ -1,4 +1,5 @@
 import type { FolderId, ShareId, SpaceId } from '@wikistow/client';
+import { liveShares } from '@wikistow/client/sharing-model';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Trans } from 'react-i18next';
@@ -68,9 +69,7 @@ export function ShareDialog({
   const failed = tree.error ?? shares.error ?? keys.error;
   const owners = keys.data?.listed.map((owner) => owner.identity.id) ?? [];
   // A share rooted in the trash is in nobody's way, as the server has it.
-  const live = shares.data?.filter(
-    (share) => share.rootId === null || tree.data?.folders.some((f) => f.id === share.rootId),
-  );
+  const live = shares.data && tree.data ? liveShares(shares.data, tree.data.folders) : undefined;
   const target =
     tree.data && live ? shareTarget({ shares: live, folders: tree.data.folders }, shown) : null;
   const name = shareName(tree.data, shown);

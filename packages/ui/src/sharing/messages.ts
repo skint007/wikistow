@@ -95,8 +95,4 @@ export function sharingMessage(error: unknown): string {
 }
 
 /** Whether `error` means someone else changed access first, so the plan should be made again. */
-export const isStale = (error: unknown): boolean =>
-  error instanceof ApiError &&
-  (error.code === 'stale-head' ||
-    error.code === 'key-version' ||
-    error.code === 'permission-version');
+export { isStale } from '@wikistow/client/sharing-model';

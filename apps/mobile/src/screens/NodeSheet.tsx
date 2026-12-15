@@ -34,6 +34,8 @@ const label = (words: Words, action: Action, kind: 'folder' | 'page'): string =>
       return words.manage.moveDown;
     case 'move':
       return words.manage.move;
+    case 'share':
+      return words.sharing.shareFolder;
     case 'delete':
       return kind === 'folder' ? words.manage.deleteFolder : words.manage.deletePage;
   }
@@ -60,6 +62,7 @@ export function NodeSheet({
   deleteKind,
   run,
   moveTo,
+  share,
   close,
 }: {
   tools: PagesTools;
@@ -77,8 +80,10 @@ export function NodeSheet({
    */
   deleteKind: () => Promise<'trash' | 'made' | 'madeMoved'>;
   /** Run an action; it throws what went wrong. */
-  run: (action: Exclude<Action, 'move'>, name?: string) => Promise<void>;
+  run: (action: Exclude<Action, 'move' | 'share'>, name?: string) => Promise<void>;
   moveTo: () => void;
+  /** Share… for a folder (#1260): its Share screen, as the web's folder menu opens it. */
+  share: () => void;
   close: () => void;
 }) {
   const { words } = tools;
@@ -104,7 +109,7 @@ export function NodeSheet({
     if (stale && !busy) close();
   }, [stale, busy, close]);
 
-  const go = async (action: Exclude<Action, 'move'>, typed?: string) => {
+  const go = async (action: Exclude<Action, 'move' | 'share'>, typed?: string) => {
     if (busy || !allowed(action)) return;
     setBusy(true);
     setProblem(null);
@@ -123,6 +128,7 @@ export function NodeSheet({
 
   const pick = (action: Action) => {
     if (action === 'move') return moveTo();
+    if (action === 'share') return share();
     if (action === 'rename') {
       setName(folderName ?? '');
       return setStep('rename');

@@ -90,6 +90,8 @@ import {
   waitingFor,
   type Action,
 } from '../manage';
+import { ShareScreen, ShareTreeButton, shareTitle } from './ShareScreen';
+import { useOwnerStanding } from './sharing-parts';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import { accessNow, onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
@@ -171,6 +173,8 @@ export type PagesParams = {
   Trash: { spaceId: SpaceId; title: string };
   /** Move to… for a page or folder (#1241), from its sheet in the tree. */
   Move: act.Acting;
+  /** Share… for a folder, or the whole space for a null root, for its owners (#1260). */
+  Share: { spaceId: SpaceId; rootId: FolderId | null; title: string };
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
@@ -211,6 +215,9 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         </Stack.Screen>
         <Stack.Screen name="Move">
           {(props) => <MoveScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="Share" options={({ route }) => ({ title: route.params.title })}>
+          {(props) => <ShareScreen {...props} tools={tools} />}
         </Stack.Screen>
       </Stack.Navigator>
       <NoticeBar ctx={tools.ctx} words={tools.words} />
@@ -649,6 +656,8 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const offline = !(online && tools.confirmed);
   // The page or folder whose sheet is open, from a long press on its row (#1241).
   const [acting, setActing] = useState<act.Acting | null>(null);
+  // Who may share a folder from its sheet (#1260), as the web's folder menu.
+  const standing = useOwnerStanding(tools, spaceId, shownData(query));
   const actsAsOwner = useOwnerActs(tools, spaceId, shownData(query)?.space?.role === 'owner');
   const rows = useMemo(
     () => (query.data ? nodeRows(query.data, folderId, library, unnamedIn(words)) : []),
@@ -662,8 +671,18 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     const title = name ?? route.params.title;
     navigation.setOptions({
       title,
-      headerRight: owner
-        ? () => (
+      headerRight: () => (
+        <View style={styles.headerButtons}>
+          {/* Share… for this folder, or the space at its top (#1260). */}
+          <ShareTreeButton
+            tools={tools}
+            spaceId={spaceId}
+            folderId={folderId}
+            onShare={(rootId, shareTitle) =>
+              navigation.push('Share', { spaceId, rootId, title: shareTitle })
+            }
+          />
+          {owner && (
             <Pressable
               testID="tree-trash"
               accessibilityRole="button"
@@ -673,10 +692,11 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             >
               <Ionicons name="trash-outline" size={22} color={colors.primary} />
             </Pressable>
-          )
-        : () => null,
+          )}
+        </View>
+      ),
     });
-  }, [name, route.params.title, navigation, owner, spaceId, words]);
+  }, [name, route.params.title, navigation, owner, spaceId, folderId, words, tools]);
   const list = (
     <Loaded query={query}>
       {() => (
@@ -783,8 +803,9 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             acting.kind === 'folder' &&
             'metadata' in node &&
             node.metadata?.opened.kind === 'current',
+          sharer: standing === 'owner',
         })}
-        run={(action: Exclude<Action, 'move'>, typed?: string) => {
+        run={(action: Exclude<Action, 'move' | 'share'>, typed?: string) => {
           const here = { tools, queries, tree, entries: queue.data ?? [] };
           switch (action) {
             case 'rename':
@@ -810,6 +831,14 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         moveTo={() => {
           setActing(null);
           navigation.push('Move', acting);
+        }}
+        share={() => {
+          setActing(null);
+          navigation.push('Share', {
+            spaceId,
+            rootId: acting.id as FolderId,
+            title: shareTitle(words, nodeName(tree, acting, unnamedIn(words)) ?? acting.name),
+          });
         }}
         close={() => setActing(null)}
       />
@@ -1909,6 +1938,7 @@ function NodeItem({
 }
 
 const styles = StyleSheet.create({
+  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
   failed: { gap: space.small, padding: space.medium },
   offline: {
     gap: space.small,
