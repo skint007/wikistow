@@ -79,9 +79,9 @@ const read = () => document.body.dataset['read'] ?? '';
 /** Where `element` is, from the top of the page. */
 const topOf = (element: Element) => element.getBoundingClientRect().top + window.scrollY;
 
-/** Whether `element` shows: not inside a closed section, but for its summary. */
+/** Whether `element` shows: not inside a closed section, but for its summary, nor one itself. */
 const shows = (element: Element) => {
-  for (let at = element.closest('details:not([open])'); at;) {
+  for (let at = element.parentElement?.closest('details:not([open])'); at;) {
     const summary = at.querySelector(':scope > summary');
     if (!summary?.contains(element)) return false;
     at = at.parentElement?.closest('details:not([open])') ?? null;
@@ -135,33 +135,12 @@ const alongPath = (path: readonly Step[], depth: number): Element | null => {
   return at;
 };
 
-/**
- * `element` shown, though a closed section holds it: only for a heading the
- * person was sent to (`Place.went`), never one the window merely passed.
- */
-const opened = (element: Element) => {
-  for (let at = element.parentElement?.closest('details:not([open])'); at;) {
-    (at as HTMLDetailsElement).open = true;
-    at = at.parentElement?.closest('details:not([open])');
-  }
-  return element;
-};
-
-/** The heading a closed section was opened for, in this document. */
-let openedFor: Element | null = null;
-
 /** The window where `place` says, if the page has it. */
 const put = () => {
   if (!place) return;
-  const went = place.went === true;
   const top = placeTop(place, {
     id: (id) => {
       const found = named(id);
-      // Once in this document: a section the person closes again stays closed.
-      if (found && went && place?.near && named(place.near.id) === found && openedFor !== found) {
-        openedFor = found;
-        opened(found);
-      }
       return found && shows(found) ? topOf(found) : null;
     },
     block: ({ read: from, path }) =>

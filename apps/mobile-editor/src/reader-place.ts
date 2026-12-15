@@ -18,7 +18,7 @@
  * `near`, and the offset it landed at once there.
  */
 export type Place = {
-  /** Sent to `near` by a link or the contents, rather than read to: a closed section holding it opens. */
+  /** Sent to `near` by a link or the contents, rather than read to: where it landed is kept too. */
   went?: boolean;
   block?: Block | null;
   near: Anchor | null;
