@@ -1,12 +1,13 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ClientContext } from '@wikistow/client';
 import { ApiError, noAnswer } from '@wikistow/client/api';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { isolated } from '../pages';
 import { colors, space } from '../theme';
-import { doneText, restoreProblem, trashRows, type TrashRow } from '../trash';
+import { doneText, refusalText, sameItems, trashRows, type TrashRow } from '../trash';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import {
@@ -22,8 +23,28 @@ import { useConfirm } from './WaitingChanges';
 
 type Props = NativeStackScreenProps<PagesParams, 'Trash'> & { tools: PagesTools };
 
-/** What `working` names while the whole trash is being emptied. */
-const EMPTY = 'empty';
+/** What runs: an item's Restore or Delete for good, or Empty trash. */
+type Working = { action: 'restore' | 'purge'; trashId: string } | { action: 'empty' };
+
+/**
+ * What runs in each session's trash, whichever screen began it: one at a
+ * time, so a screen opened again while a restore still goes can't empty
+ * the trash under it, nor start another.
+ */
+const running = new WeakMap<ClientContext, Working>();
+const heard = new Set<() => void>();
+const hear = (listener: () => void) => {
+  heard.add(listener);
+  return () => void heard.delete(listener);
+};
+const setRunning = (ctx: ClientContext, working: Working | null) => {
+  if (working) running.set(ctx, working);
+  else running.delete(ctx);
+  for (const listener of heard) listener();
+};
+
+/** The trash changed between the question and the answer: nothing was emptied. */
+class TrashChanged extends Error {}
 
 /** A day as the phone writes one. */
 function dayOf(at: number): string {
@@ -50,7 +71,8 @@ export const trashQuery = (tools: PagesTools) => ({
  * deleted it and when, and until when it is kept, with **Restore** and
  * **Delete for good**, and **Empty trash** for the whole space. Deleting
  * for good and emptying ask first, in the web's words. Online only, as on
- * the web: offline it says the server can't be reached.
+ * the web: offline it says the server can't be reached. It loads again
+ * when the space's tree changes, as when another owner deletes something.
  */
 export function TrashScreen({ route, tools }: Props) {
   const { ctx, library, words, server } = tools;
@@ -59,10 +81,12 @@ export function TrashScreen({ route, tools }: Props) {
   const query = useQuery(trashQuery(tools));
   const [asking, ask] = useAskingFirst(tools.connection);
   const [confirm, confirmed] = useConfirm(words);
-  // One action at a time, as the web's buttons wait for each: the item's, or the whole trash's.
-  const [working, setWorking] = useState<string | null>(null);
+  // One action at a time in the session, as the web's buttons wait for each.
+  const working = useSyncExternalStore(hear, () => running.get(ctx) ?? null);
   const [done, setDone] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const rowsOf = (entries: Parameters<typeof trashRows>[0]) =>
+    trashRows(entries, spaceId, words, { days: library.trash.days, day: dayOf });
   const rows = useMemo(
     () =>
       query.data
@@ -71,12 +95,10 @@ export function TrashScreen({ route, tools }: Props) {
     [query.data, spaceId, words, library],
   );
 
-  const act = async (
-    which: string,
-    work: () => Promise<string>,
-    problemOf: (error: unknown) => string | null = () => null,
-  ) => {
-    setWorking(which);
+  const act = async (which: Working, work: () => Promise<string>) => {
+    // Another still runs, begun here or on a screen since left.
+    if (running.has(ctx)) return;
+    setRunning(ctx, which);
     setDone(null);
     setProblem(null);
     try {
@@ -88,11 +110,13 @@ export function TrashScreen({ route, tools }: Props) {
         return;
       }
       setProblem(
-        problemOf(error) ??
-          (noAnswer(error) ? filled(words.pages.unreachable, { server }) : words.trash.failed),
+        error instanceof TrashChanged
+          ? words.trash.changed
+          : (refusalText(error, query.data ?? [], words) ??
+              (noAnswer(error) ? filled(words.pages.unreachable, { server }) : words.trash.failed)),
       );
     } finally {
-      setWorking(null);
+      setRunning(ctx, null);
     }
     // What it changed, or may have, its answer lost: the trash, and the tree
     // a restore puts it back in, which the phone keeps afresh.
@@ -104,34 +128,37 @@ export function TrashScreen({ route, tools }: Props) {
   };
 
   const restore = (row: TrashRow) =>
-    void act(
-      row.trashId,
-      async () => {
-        await library.trash.restore(ctx, row.trashId);
-        return doneText(words, 'restored', row);
-      },
-      (error) => restoreProblem(error, query.data ?? [], words),
-    );
+    void act({ action: 'restore', trashId: row.trashId }, async () => {
+      await library.trash.restore(ctx, row.trashId);
+      return doneText(words, 'restored', row);
+    });
 
   const purge = async (row: TrashRow) => {
     const title = row.named
       ? filled(words.trash.purgeTitle, { name: isolated(row.name) })
       : words.trash.purgeTitleUntitled;
     if (!(await confirmed(title, words.trash.purgeBody, words.trash.deleteForGood))) return;
-    await act(row.trashId, async () => {
+    await act({ action: 'purge', trashId: row.trashId }, async () => {
       await library.trash.purge(ctx, row.trashId);
       return doneText(words, 'purged', row);
     });
   };
 
   const empty = async () => {
+    // What the person looked at when asked: emptied only if it is all there is.
+    const shown = rows;
     const question = filled(words.trash.emptySpaceTitle, { name: isolated(title) });
     if (!(await confirmed(question, words.trash.emptyBody, words.trash.deleteForGood))) return;
-    await act(EMPTY, async () => {
+    await act({ action: 'empty' }, async () => {
+      const now = rowsOf(await library.trash.load(ctx));
+      if (!sameItems(shown, now)) throw new TrashChanged();
       await library.trash.empty(ctx, spaceId);
       return words.trash.emptied;
     });
   };
+  const busy = (action: Working['action'], trashId?: string) =>
+    working?.action === action &&
+    (!trashId || ('trashId' in working && working.trashId === trashId));
 
   return (
     <>
@@ -165,7 +192,7 @@ export function TrashScreen({ route, tools }: Props) {
               <Button
                 testID="trash-empty"
                 quiet
-                busy={working === EMPTY}
+                busy={busy('empty')}
                 disabled={working !== null}
                 label={words.trash.empty}
                 onPress={() => void empty()}
@@ -196,6 +223,7 @@ export function TrashScreen({ route, tools }: Props) {
                   <Button
                     testID={`trash-restore-${row.trashId}`}
                     quiet
+                    busy={busy('restore', row.trashId)}
                     disabled={working !== null}
                     label={words.trash.restore}
                     onPress={() => restore(row)}
@@ -203,7 +231,7 @@ export function TrashScreen({ route, tools }: Props) {
                   <Button
                     testID={`trash-purge-${row.trashId}`}
                     quiet
-                    busy={working === row.trashId}
+                    busy={busy('purge', row.trashId)}
                     disabled={working !== null}
                     label={words.trash.deleteForGood}
                     onPress={() => void purge(row)}

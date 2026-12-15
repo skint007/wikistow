@@ -204,6 +204,9 @@
     "restoreFolderFirstUntitled": "Gjenopprett den mappen først: Den inneholdt den delte mappen dette lå i.",
     "regionChanged": "Hvem som kan se stedet det lå, har endret seg siden det ble slettet, så det kan ikke gå tilbake dit.",
     "emptied": "Papirkurven er tømt.",
-    "failed": "Det gikk ikke. Prøv igjen."
+    "failed": "Det gikk ikke. Prøv igjen.",
+    "notFound": "Noe her er fjernet, eller du kan ikke lenger se det.",
+    "forbidden": "Du har ikke tillatelse til å gjøre det her.",
+    "changed": "Papirkurven endret seg i mellomtiden, så ingenting ble slettet. Se over den, og tøm den så på nytt."
   }
 }

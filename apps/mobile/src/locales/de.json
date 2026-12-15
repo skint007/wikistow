@@ -204,6 +204,9 @@
     "restoreFolderFirstUntitled": "Stelle zuerst diesen Ordner wieder her: Darin lag der geteilte Ordner, in dem das hier war.",
     "regionChanged": "Wer sehen kann, wo es war, hat sich geändert, seit es gelöscht wurde, daher kann es nicht dorthin zurück.",
     "emptied": "Papierkorb geleert.",
-    "failed": "Das hat nicht geklappt. Versuche es noch einmal."
+    "failed": "Das hat nicht geklappt. Versuche es noch einmal.",
+    "notFound": "Etwas hier wurde entfernt, oder du kannst es nicht mehr sehen.",
+    "forbidden": "Dazu hast du hier keine Berechtigung.",
+    "changed": "Der Papierkorb hat sich inzwischen geändert, daher wurde nichts gelöscht. Sieh ihn dir an und leere ihn dann noch einmal."
   }
 }

@@ -204,6 +204,9 @@
     "restoreFolderFirstUntitled": "Restaura primero esa carpeta: contenía la carpeta compartida donde estaba esto.",
     "regionChanged": "Quién puede ver dónde estaba ha cambiado desde que se borró, así que no puede volver allí.",
     "emptied": "Se vació la papelera.",
-    "failed": "No se pudo hacer. Inténtalo de nuevo."
+    "failed": "No se pudo hacer. Inténtalo de nuevo.",
+    "notFound": "Algo de aquí se eliminó, o ya no puedes verlo.",
+    "forbidden": "No tienes permiso para hacer eso aquí.",
+    "changed": "La papelera cambió mientras tanto, así que no se borró nada. Revísala y vuelve a vaciarla."
   }
 }

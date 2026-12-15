@@ -73,6 +73,29 @@ export function restoreProblem(
     : words.trash.restoreFolderFirstUntitled;
 }
 
+/**
+ * What a refusal the server's own says, in the web's words: gone from the
+ * trash, as when another owner restored it, or not this person's to do; a
+ * restore's own refusals first (`restoreProblem`). Null for any other.
+ */
+export function refusalText(
+  error: unknown,
+  entries: readonly Entry[],
+  words: Words,
+): string | null {
+  const own = restoreProblem(error, entries, words);
+  if (own) return own;
+  if (!(error instanceof ApiError)) return null;
+  if (error.code === 'not-found') return words.trash.notFound;
+  if (error.code === 'forbidden') return words.trash.forbidden;
+  return null;
+}
+
+/** Whether two lists name the same items, in any order: what was shown is what is there. */
+export const sameItems = (shown: readonly TrashRow[], now: readonly TrashRow[]): boolean =>
+  shown.length === now.length &&
+  shown.every((row) => now.some((each) => each.trashId === row.trashId));
+
 /** What was done, for the line above the list: restored or deleted for good. */
 export function doneText(words: Words, done: 'restored' | 'purged', row: TrashRow): string {
   if (!row.named)

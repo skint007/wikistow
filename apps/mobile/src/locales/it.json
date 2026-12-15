@@ -204,6 +204,9 @@
     "restoreFolderFirstUntitled": "Ripristina prima quella cartella: conteneva la cartella condivisa in cui si trovava questo elemento.",
     "regionChanged": "Chi può vedere dove si trovava è cambiato da quando è stato eliminato, quindi non può tornare lì.",
     "emptied": "Cestino svuotato.",
-    "failed": "Non è stato possibile. Riprova."
+    "failed": "Non è stato possibile. Riprova.",
+    "notFound": "Qualcosa qui è stato rimosso, oppure non puoi più vederlo.",
+    "forbidden": "Non hai il permesso di farlo qui.",
+    "changed": "Nel frattempo il cestino è cambiato, quindi non è stato eliminato nulla. Controllalo, poi svuotalo di nuovo."
   }
 }

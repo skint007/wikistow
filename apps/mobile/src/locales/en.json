@@ -204,6 +204,9 @@
     "restoreFolderFirstUntitled": "Restore “that folder” first: it held the shared folder this was in.",
     "regionChanged": "Who can see where it was changed since it was deleted, so it can’t go back there.",
     "emptied": "Emptied the trash.",
-    "failed": "That didn’t work. Try again."
+    "failed": "That didn’t work. Try again.",
+    "notFound": "Something here was removed, or you can no longer see it.",
+    "forbidden": "You don’t have permission to do that here.",
+    "changed": "The trash changed meanwhile, so nothing was deleted. Look it over, then empty it again."
   }
 }

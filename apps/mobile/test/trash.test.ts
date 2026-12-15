@@ -1,6 +1,6 @@
 import { ApiError } from '@wikistow/client/api';
 import { describe, expect, it } from 'vite-plus/test';
-import { doneText, restoreProblem, trashRows } from '../src/trash.ts';
+import { doneText, refusalText, restoreProblem, sameItems, trashRows } from '../src/trash.ts';
 import { wordsFor } from '../src/words.ts';
 
 const words = wordsFor('en');
@@ -100,5 +100,37 @@ describe('doneText', () => {
     expect(doneText(words, 'purged', named!)).toBe('Deleted “⁨Beds⁩” for good.');
     expect(doneText(words, 'restored', unnamed!)).toBe(words.trash.restoredUntitled);
     expect(doneText(words, 'purged', unnamed!)).toBe(words.trash.purgedUntitled);
+  });
+});
+
+describe('refusalText', () => {
+  it('says in the web’s words what the server refused, a restore’s own first', () => {
+    const gone = new ApiError(404, 'not-found', 'gone');
+    const theirs = new ApiError(403, 'forbidden', 'no');
+    expect(refusalText(gone, [], words)).toBe(words.trash.notFound);
+    expect(refusalText(theirs, [], words)).toBe(words.trash.forbidden);
+    expect(refusalText(new ApiError(409, 'region-mismatch', 'moved'), [], words)).toBe(
+      words.trash.regionChanged,
+    );
+    expect(refusalText(new ApiError(500, 'internal', 'down'), [], words)).toBeNull();
+    expect(refusalText(new Error('no answer'), [], words)).toBeNull();
+  });
+});
+
+describe('sameItems', () => {
+  const rowsOf = (...ids: string[]) =>
+    trashRows(
+      ids.map((trashId) => entry({ trashId })),
+      HOME,
+      words,
+      { days: 30, day },
+    );
+
+  it('holds what was shown to what is there now, whatever the order', () => {
+    expect(sameItems(rowsOf('a', 'b'), rowsOf('b', 'a'))).toBe(true);
+    // Another owner deleted something meanwhile: not emptied unseen.
+    expect(sameItems(rowsOf('a'), rowsOf('a', 'b'))).toBe(false);
+    expect(sameItems(rowsOf('a', 'b'), rowsOf('a'))).toBe(false);
+    expect(sameItems(rowsOf('a'), rowsOf('c'))).toBe(false);
   });
 });

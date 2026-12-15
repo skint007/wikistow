@@ -145,6 +145,8 @@ function useFollowing(
         }
         // Where moved pages are now, wherever they went.
         again(['moves']);
+        // What went into a space's trash, or came out of it.
+        again(['trash']);
         lists();
         keeper.changed(ctx, spaceIds);
       },
@@ -153,6 +155,7 @@ function useFollowing(
         checkLoading(['page']);
         again(['page']);
         again(['moves']);
+        again(['trash']);
         lists();
         keeper.changed(ctx);
       },
