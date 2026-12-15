@@ -620,6 +620,8 @@ export const READER_POLICY = [
   "style-src 'unsafe-inline'",
   `script-src '${FRAME_BOOT_HASH}' blob:`,
   'worker-src blob: data:',
+  // A plugin's own fonts, inlined, as its frame's policy allows them.
+  'font-src data:',
   "form-action 'none'",
   "frame-src 'none'",
 ].join('; ');

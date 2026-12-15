@@ -331,36 +331,8 @@ export function createPhoneRuntime({
           return Promise.reject(unsupported());
         };
 
-        /** Tell every frame of the plugin of `event`, as its handlers there listen. */
-        const tell = (event: string, payload: unknown) => {
-          for (const frame of frames) frame.post({ type: 'event', event, payload });
-        };
-        const listening = new Map<string, Disposer>();
-        /** The events each frame's handlers listen for: the runtime tells them while any does. */
-        const eventsOf = new Map<Frame, readonly string[]>();
-        const heardEvents = (frame: Frame, events: readonly string[] | null) => {
-          if (events) eventsOf.set(frame, events);
-          else eventsOf.delete(frame);
-          const wanted = new Set([...eventsOf.values()].flat());
-          for (const event of wanted) {
-            if (listening.has(event)) continue;
-            try {
-              listening.set(
-                event,
-                event === 'settings.changed'
-                  ? (host.settings?.on('changed', (payload) => tell(event, payload)) ?? (() => {}))
-                  : host.events.on(event as never, (payload) => tell(event, payload)),
-              );
-            } catch {
-              // An event this app lacks, refused there too.
-            }
-          }
-          for (const [event, off] of listening) {
-            if (wanted.has(event)) continue;
-            off();
-            listening.delete(event);
-          }
-        };
+        // Events aren't told to a plugin's frames on the phone yet (#1270's
+        // next part): its handlers there are kept, and never run.
 
         // The home: what the code registers, mirrored here, and its commands run there.
         const homeHandles = new Map<number, PageHandle>();
@@ -434,7 +406,6 @@ export function createPhoneRuntime({
             off();
             mirrored.delete(key);
           }
-          heardEvents(home, now.events);
         };
 
         let resolveStarted: () => void = () => {};
@@ -481,7 +452,6 @@ export function createPhoneRuntime({
             if (frame) {
               frame.close();
               frames.delete(frame);
-              heardEvents(frame, null);
             }
             frame = null;
             const box = document.createElement('div');
@@ -500,10 +470,6 @@ export function createPhoneRuntime({
             inline,
             call: (name, args) => extra(name, args) ?? general(name, args),
             heard(message) {
-              if (message.type === 'listening') {
-                if (frame) heardEvents(frame, message.events);
-                return;
-              }
               if (message.type !== 'failed' && message.type !== 'startFailed') return;
               own().viewFailed(pluginId, new Error(message.message));
               note = fail();
@@ -514,7 +480,6 @@ export function createPhoneRuntime({
             if (frame) {
               frame.close();
               frames.delete(frame);
-              heardEvents(frame, null);
             }
             element.replaceChildren();
             const shown = note;

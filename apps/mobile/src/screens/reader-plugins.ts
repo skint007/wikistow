@@ -74,26 +74,27 @@ export function useReaderPlugins(
     (code: string) => view.current?.injectJavaScript(`${code}; true;`),
     [view],
   );
+  /** Gives, one after another: one can't miss the script another is still sending. */
+  const giving = useRef<Promise<void>>(Promise.resolve());
   /** Give the document `doc` its plugins as they are, and its script if it has none yet. */
   const give = useCallback(
-    (doc: number, alive: () => boolean) =>
-      void plugins?.set().then(
-        async (set) => {
-          const now = latest.current;
-          const given = givenIn.current === doc;
-          if (!alive() || !now || (!given && !claimsAny(set, now.parts))) return;
-          const script = given ? '' : await readerPluginsText();
-          if (!alive() || docNow.current !== doc) return;
-          // From now, the page's own links reach the app only as its script's messages.
-          givenIn.current = doc;
-          const { page, version, revision, properties, parts, language } = now;
-          const sent = { set, page, version, revision, language, properties, ...parts };
-          run(
-            `${script};window.wikistowPlugins && window.wikistowPlugins(${JSON.stringify(sent)})`,
-          );
-        },
-        () => {},
-      ),
+    (doc: number, alive: () => boolean) => {
+      const next = async () => {
+        if (!plugins) return;
+        const set = await plugins.set();
+        const now = latest.current;
+        const given = givenIn.current === doc;
+        if (!alive() || !now || (!given && !claimsAny(set, now.parts))) return;
+        const script = given ? '' : await readerPluginsText();
+        if (!alive() || docNow.current !== doc) return;
+        // From now, the page's own links reach the app only as its script's messages.
+        givenIn.current = doc;
+        const { page, version, revision, properties, parts, language } = now;
+        const sent = { set, page, version, revision, language, properties, ...parts };
+        run(`${script};window.wikistowPlugins && window.wikistowPlugins(${JSON.stringify(sent)})`);
+      };
+      giving.current = giving.current.then(next).catch(() => {});
+    },
     [plugins, run],
   );
   useEffect(() => {

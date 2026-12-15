@@ -118,8 +118,6 @@ export type ToEditor =
   | { type: 'commented'; id: number }
   /** The plugins to run, or null for none (#1270): approved, turned on, their files read. */
   | { type: 'plugins'; set: PluginSet | null }
-  /** The draft was saved as `revision`, which plugins are told of (`draft.saved`). */
-  | { type: 'draftSaved'; revision: string; except: string | null }
   /** The app's answer to a plugin's call (`plugin`), or its refusal. */
   | { type: 'pluginAnswer'; id: number; value: unknown }
   | { type: 'pluginAnswer'; id: number; error: { code: string; message: string } };

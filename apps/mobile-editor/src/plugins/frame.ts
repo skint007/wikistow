@@ -406,7 +406,9 @@ function deliver(event: string, payload: unknown) {
     typeof payload === 'object' && payload !== null && 'page' in payload
       ? (payload.page as { pageId?: unknown } | null)
       : null;
-  const key = typeof page?.pageId === 'string' ? `${event}:${page.pageId}` : event;
+  // Per page only for the page's own events, as the web's runtime keys them.
+  const perPage = event === 'page.shown' || event === 'draft.saved';
+  const key = perPage && typeof page?.pageId === 'string' ? `${event}:${page.pageId}` : event;
   const slot = running.get(key);
   if (slot) {
     slot.next = payload;

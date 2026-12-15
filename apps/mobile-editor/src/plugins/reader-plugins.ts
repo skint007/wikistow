@@ -151,6 +151,16 @@ function draw(id: string, block: PluginBlock, source: string, inline: boolean) {
   style.textContent = css.replaceAll(':root', ':root, :host');
   const element = document.createElement(inline ? 'span' : 'div');
   root.append(style, element);
+  // Read as its source in the page's own text while drawn, as the web's
+  // reader marks a plugin's part (`OwnSource`): the hidden code isn't read.
+  const quote = code.getAttribute('data-quote-source');
+  if (quote !== null || !inline) {
+    host.setAttribute(
+      'data-quote-source',
+      quote ?? code.querySelector('code')?.textContent?.replace(/\n$/, '') ?? '',
+    );
+    if (!inline) host.setAttribute('data-quote-block', '');
+  }
   code.after(host);
   code.style.display = 'none';
   const drawing = drawBlock(element, block, {
@@ -188,14 +198,12 @@ let giving: Promise<void> = Promise.resolve();
 
 reader.wikistowPlugins = (next) => {
   given = next;
-  const { location } = phone;
-  location.routed({ kind: 'page', ...next.page, version: next.version });
+  // Where the person is, as `host.app.location` reads it. Events aren't
+  // told to plugins on the phone yet (#1270's next part).
+  phone.location.routed({ kind: 'page', ...next.page, version: next.version });
   giving = giving.then(async () => {
     await showLanguage(next.language as ShownLanguage).catch(() => {});
     await phone.set(next.set);
     claim();
-    // Told once they run, so they hear of it, as the web's plugins, running
-    // before a page opens, do; again only for another version (`showing`).
-    location.showing({ page: next.page, revision: next.revision, version: next.version });
   });
 };
