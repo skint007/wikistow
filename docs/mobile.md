@@ -395,6 +395,7 @@ React Native's engine, Hermes, is not a browser. What the checks found missing, 
 | WebAssembly | libsodium | libsodium compiled into the app, for the calls the client library makes ([libsodium](#libsodium)). For the rest, libsodium's plain-JavaScript copy, from its CommonJS build (`metro.config.js`, `babel.config.js`) |
 | Top-level `await` | `packages/client/src/sodium.ts` | The bundler swaps that file for `src/sodium.ts`, and the app waits for libsodium before it loads the client |
 | `crypto.getRandomValues` | libsodium, Yjs | `expo-crypto` (`src/polyfills.ts`) |
+| `crypto.randomUUID` | Import's idempotency keys (`importNotes`) | `expo-crypto` (`src/polyfills.ts`) |
 | `Intl.Segmenter` | `packages/client/src/merge/body.ts` | `@formatjs/intl-segmenter` (`src/polyfills.ts`) |
 | `isomorphic-webcrypto` | Yjs's lib0 asks for it under React Native | `src/webcrypto.ts` |
 | `toSorted`, `toReversed` and `with` on arrays and typed arrays, and `toSpliced` on arrays | The tree's order (`inTreeOrder`), and more of the client library | Added where missing (`src/array-copies.ts`), checked against Node's own (`test/array-copies.test.ts`) |
