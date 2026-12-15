@@ -632,9 +632,10 @@ function CellSheet({
     queryKey: ['folder-cell', spaceId, pageId, shownAt],
     enabled: editing.held === null,
     gcTime: 0,
-    // A version never changes: never read again, as when every query is
-    // invalidated on coming back to the front.
-    staleTime: 'static',
+    // A version never changes: once read, never read again, as when every
+    // query is invalidated on coming back to the front. A first read cut
+    // off so starts again.
+    staleTime: (query) => (query.state.data === undefined ? 0 : 'static'),
     retry: false,
     queryFn: async (): Promise<RowVersion> => {
       const opened = await library.openRevisionOf(tools.ctx, { spaceId, pageId }, 'draft', shownAt);
