@@ -71,6 +71,7 @@ import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { live, type PagesTools } from './PagesTab';
 import { LabelledField } from './settings-parts';
+import { ownerWorkChanged } from './PendingOwnerWork';
 
 type SharingWords = Words['sharing'];
 
@@ -117,13 +118,19 @@ export function useSignedOutOn(tools: PagesTools, error: unknown) {
 }
 
 /** The space's keys as this app sees them, for its owners: who they are, and who added this one. */
-export function useSpaceKeys(tools: PagesTools, spaceId: SpaceId, enabled: boolean) {
+export function useSpaceKeys(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  enabled: boolean,
+  /** Only look at what another part of the screen reads; `refetch` still reads it. */
+  { observeOnly = false }: { observeOnly?: boolean } = {},
+) {
   const online = useLive(tools);
   const { ctx, library } = tools;
   return useSharingQuery(tools, {
     queryKey: ['sharing', 'keys', spaceId],
     queryFn: () => library.sharing.spaceKeys(ctx, spaceId, { refresh: true }),
-    enabled: enabled && online,
+    enabled: enabled && online && !observeOnly,
   });
 }
 
@@ -218,11 +225,12 @@ export async function refreshAccess(
     queries.invalidateQueries({
       predicate: ({ queryKey }) => queryKey[0] === 'sharing' && queryKey[1] !== 'server-people',
     }),
-    ...[['tree'], ['spaces'], ['shared'], ['page']].map((queryKey) =>
+    // The tree's own owner check (`useOwnerActs`), which confirming who added you changes.
+    ...[['tree'], ['spaces'], ['shared'], ['page'], ['adder-to-confirm']].map((queryKey) =>
       queries.invalidateQueries({ queryKey }),
     ),
     // Worked out again once the spaces show again (`PendingOwnerWork`).
-    queries.invalidateQueries({ queryKey: ['owner-work'], refetchType: 'none' }),
+    ownerWorkChanged(queries),
   ]);
 }
 
@@ -1037,7 +1045,8 @@ function RotationReview({
 }: {
   tools: PagesTools;
   plans: readonly LabelledPlan[];
-  ownerIds: ReadonlySet<string>;
+  /** Who owns each plan's space, shown as owners: one confirmation may rotate shares of several. */
+  ownerIds: ReadonlySet<string> | ((spaceId: SpaceId) => ReadonlySet<string>);
   busy: boolean;
   onReviewKey: (person: Person) => void;
   plain: boolean;
@@ -1055,6 +1064,8 @@ function RotationReview({
     ]),
   );
   const [first] = plans;
+  const ownersOf = (spaceId: SpaceId) =>
+    typeof ownerIds === 'function' ? ownerIds(spaceId) : ownerIds;
   const leftOut: Record<RotationPlan['leftOut'][number]['reason'], string> = {
     'left-out': w.leftOutLeftOut,
     'key-changed': w.leftOutKeyChanged,
@@ -1076,7 +1087,7 @@ function RotationReview({
             return (
               <PersonRow key={identity.id} words={words} person={kept}>
                 <Text style={styles.muted}>
-                  {ownerIds.has(identity.id) ? (
+                  {ownersOf(plan.spaceId).has(identity.id) ? (
                     w.owner
                   ) : role === 'reader' ? (
                     plan.demoted.includes(identity.id) ? (
@@ -1247,7 +1258,7 @@ export function RotationConfirm<T>({
   plansOf: (made: T) => LabelledPlan[];
   summary?: (made: T) => ReactNode;
   apply: (made: T) => Promise<void>;
-  ownerIds: ReadonlySet<string>;
+  ownerIds: ReadonlySet<string> | ((spaceId: SpaceId) => ReadonlySet<string>);
   review: (person: Person) => Promise<KeyOutcome>;
   onCancel: () => void;
   onDone: () => Promise<void> | void;

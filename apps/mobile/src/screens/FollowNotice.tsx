@@ -11,6 +11,7 @@ import { nextFollow } from '../owner-work';
 import { followKey } from '@wikistow/client/sharing-model';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { Platform } from 'react-native';
 import type { Words } from '../words';
 import { FollowDetails, followsQuery, OwedDeclineNotice } from './ReplacedKeys';
 import type { RotationTools } from './VaultPanel';
@@ -52,10 +53,17 @@ export function FollowNotice({
   // Notices put away in this session, until the record says they were seen;
   // one closed without OK comes back once the vault opens again.
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  // iOS: put away, and still leaving the screen. The next is shown only
+  // once it has gone, as iOS won't show a sheet while another leaves.
+  const [leaving, setLeaving] = useState(false);
   const next = nextFollow(follows, again, closed);
   useEffect(() => {
     if (!open && !held && next) setOpen(next);
   }, [open, held, next]);
+  const gone = () => {
+    setLeaving(false);
+    setOpen(null);
+  };
   // Asked for someone the record no longer follows: nothing to show again.
   useEffect(() => {
     if (again && follows && !follows.some((entry) => entry.from.identity.id === again)) {
@@ -73,9 +81,12 @@ export function FollowNotice({
       server={server}
       onDone={() => {
         setClosed((before) => new Set(before).add(followKey(open)));
-        setOpen(null);
         setAsked(null);
+        if (Platform.OS === 'ios') setLeaving(true);
+        else gone();
       }}
+      visible={!leaving}
+      onDismissed={gone}
     />
   );
 }

@@ -30,10 +30,14 @@ const failedUnder = new WeakMap<object, string>();
 
 /**
  * Mark the owner work out of date after access changed, without working it
- * out now: it is worked out again when the spaces show again.
+ * out now: it is worked out again when the spaces show again. A read under
+ * way is given up first, as its answer, from before the change, would
+ * otherwise count as fresh (as the web's `invalidateAfresh`).
  */
-export const ownerWorkChanged = (queries: QueryClient) =>
-  queries.invalidateQueries({ queryKey: WORK, refetchType: 'none' });
+export async function ownerWorkChanged(queries: QueryClient) {
+  await queries.cancelQueries({ queryKey: WORK });
+  await queries.invalidateQueries({ queryKey: WORK, refetchType: 'none' });
+}
 
 export function PendingOwnerWork({
   tools,
@@ -91,13 +95,6 @@ export function PendingOwnerWork({
     if (follows.data === undefined || workedOut === undefined || follows.data === workedOut) return;
     void queries.invalidateQueries({ queryKey: [...WORK, 'spaces'] });
   }, [follows.data, workedOut, queries]);
-  // Back on the spaces after access changed: worked out again.
-  const { refetch, isStale } = work;
-  useFocusEffect(
-    useCallback(() => {
-      if (online && isStale) void refetch();
-    }, [online, isStale, refetch]),
-  );
   // Shares still at keys the person's old key opens, after they replaced theirs.
   const keyVersion = ctx.identity.public.keyVersion;
   const finishing = useQuery({
@@ -107,6 +104,14 @@ export function PendingOwnerWork({
     staleTime: Infinity,
     retry: false,
   });
+  // Back on the spaces after access changed: both worked out again, as a
+  // confirmed owner or a restored folder can change what is left to finish.
+  const stale = work.isStale || (keyVersion > 1 && finishing.isStale);
+  useFocusEffect(
+    useCallback(() => {
+      if (online && stale) void queries.refetchQueries({ queryKey: WORK, stale: true });
+    }, [online, stale, queries]),
+  );
   const toFinish = leftToFinish(finishing.data) ?? 0;
   const [dismissed, setDismissed] = useState(false);
   const spaces = work.data?.spaces ?? [];

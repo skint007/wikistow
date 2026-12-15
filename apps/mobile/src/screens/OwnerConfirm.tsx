@@ -4,6 +4,7 @@
 // fingerprint and how long they've been in your contacts. Confirming
 // accepts the adder, and through them the other owners, and names the adder
 // back. Until then the phone takes no owner action in the space.
+import { usePreventRemove } from '@react-navigation/native';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ClientContext, SpaceId } from '@wikistow/client';
 import { noAnswer } from '@wikistow/client/api';
@@ -78,12 +79,17 @@ export function OwnerConfirm({
   const w = words.ownerWork;
   const queries = useQueryClient();
   const owner = tree?.space?.role === 'owner';
-  // The owner check's own read, as `useOwnerStanding` makes it.
-  const check = useSpaceKeys(tools, spaceId, owner);
+  // The owner check's own read, which the screen's `useOwnerStanding` makes:
+  // only looked at here, so this showing and going again, as a failed check
+  // retried, never reads it again by itself. **Try again** reads it.
+  const check = useSpaceKeys(tools, spaceId, owner, { observeOnly: true });
   const adder = check.data ? library.sharing.adderToConfirm(ctx, check.data) : null;
   const person = usePeople(tools, adder ? [adder.id] : []);
   const later = usePutOff(ctx, spaceId);
   const { busy, error, run } = useAction(tools);
+  // The screen stays while confirming, as the web's dialog is locked, so a
+  // failure is said where it was asked.
+  usePreventRemove(busy, () => {});
   const close = () => setPutOff(ctx, spaceId, true);
   const failed = !!check.error && !noAnswer(check.error);
   if (!owner) return null;

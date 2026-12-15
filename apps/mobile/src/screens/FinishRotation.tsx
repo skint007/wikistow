@@ -40,23 +40,25 @@ export function FinishRotationScreen({ navigation, tools }: Props) {
   const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
   const { panel, review } = useKeyReview(tools, null, hold, toTop);
   const { ticks, onTick, chosen } = useTicks(tools);
-  // The owners the server lists in each space, shown as owners in the review.
-  const [ownerIds, setOwnerIds] = useState<ReadonlySet<string>>(new Set());
+  // The owners the server lists in each space, shown as owners in its plans.
+  const [owners, setOwners] = useState<ReadonlyMap<string, ReadonlySet<string>>>(new Map());
 
   const make = async (): Promise<Made> => {
     const finishing = await library.owner.planFinishing(ctx);
-    const owners = new Set<string>([ctx.identity.public.id]);
+    const owners = new Map<string, ReadonlySet<string>>();
     // Only to mark owners in the list: a space that can't be read is named among the failures.
     for (const { spaceId, rotations } of finishing) {
       if (rotations.length === 0) continue;
+      const here = new Set<string>([ctx.identity.public.id]);
       try {
         const keys = await library.sharing.spaceKeys(ctx, spaceId);
-        for (const { identity } of keys.listed) owners.add(identity.id);
+        for (const { identity } of keys.listed) here.add(identity.id);
       } catch {
         // Its rotations show without its other owners marked.
       }
+      owners.set(spaceId, here);
     }
-    setOwnerIds(owners);
+    setOwners(owners);
     const spaces = await library.loadSpaces(ctx);
     const spaceName = (spaceId: SpaceId) =>
       nameOf(spaces.find((s) => s.id === spaceId)?.metadata) ?? w.aSpace;
@@ -122,7 +124,7 @@ export function FinishRotationScreen({ navigation, tools }: Props) {
               )
             }
             apply={apply}
-            ownerIds={ownerIds}
+            ownerIds={(spaceId) => owners.get(spaceId) ?? new Set([ctx.identity.public.id])}
             review={review}
             ticks={ticks}
             onTick={onTick}

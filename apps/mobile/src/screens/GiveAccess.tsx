@@ -15,7 +15,8 @@ import { waitingShareLine } from '../owner-work';
 import type { Tree } from '../pages';
 import { accessLabel, named, shareName, shareNameById, sharingMessage } from '../sharing';
 import { filled } from '../words';
-import { Problem } from './parts';
+import { Button, Problem } from './parts';
+import { ConfirmFirst } from './OwnerConfirm';
 import { OfflineNote, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
 import {
   ChangeReview,
@@ -24,7 +25,6 @@ import {
   Heading,
   Line,
   needsKeyReview,
-  Note,
   PersonRow,
   refreshAccess,
   RotationConfirm,
@@ -188,8 +188,32 @@ export function GiveAccessScreen({ route, navigation, tools }: Props) {
         {panel}
         {/* Kept under the key-change warning, so what was being done survives it. */}
         <View style={[styles.stack, panel !== null && { display: 'none' }]}>
+          {/* The space's tree names it and its folders: loading, or why it didn't. */}
+          {!tree && !treeQuery.error && <Working label={words.sharing.loading} />}
+          {!tree && treeQuery.error && (
+            <>
+              <Problem>
+                {sharingMessage(words.sharing, treeQuery.error, tools.library.sharing)}
+              </Problem>
+              <View style={styles.buttons}>
+                <Button
+                  testID="give-access-again"
+                  label={w.tryAgain}
+                  busy={treeQuery.isFetching}
+                  onPress={() => void treeQuery.refetch()}
+                />
+              </View>
+            </>
+          )}
           {standing === null && tree && <Line muted>{words.sharing.ownersOnly}</Line>}
-          {standing === 'unconfirmed' && <Note>{words.sharing.confirmFirst}</Note>}
+          {standing === 'unconfirmed' && (
+            <ConfirmFirst
+              tools={tools}
+              spaceId={spaceId}
+              tree={tree}
+              note={words.sharing.confirmFirst}
+            />
+          )}
           {standing === 'checking' && <Working label={words.sharing.loading} />}
           {owner && body()}
         </View>
