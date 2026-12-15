@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useRef, useState, type ComponentProps } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Modal,
   Platform,
@@ -18,6 +19,7 @@ type Icon = ComponentProps<typeof Ionicons>['name'];
 
 /** A press on an action that waits says why, as the web's hint does, rather than doing nothing. */
 function press(action: PageAction) {
+  if (action.busy || action.disabled) return;
   if (action.waits) Alert.alert(action.label, action.waits);
   else action.run();
 }
@@ -30,18 +32,30 @@ function press(action: PageAction) {
 export function PageBar({
   actions,
   words,
+  scope,
 }: {
   actions: readonly (PageAction | null | false | undefined)[];
   words: Words;
+  /**
+   * The page and its access as they stand, which a choice made in the menu
+   * holds to: changed while the sheet closes, the choice is dropped.
+   */
+  scope: string;
 }) {
   const { bar, menu } = arranged(actions);
+  // As they are now, for a choice run once the sheet has gone.
+  const now = useRef({ menu, scope });
+  now.current = { menu, scope };
   const [open, setOpen] = useState(false);
   // What was chosen in the menu, run once the sheet has gone: iOS shows
   // nothing else, an Alert or another screen, while a sheet is closing.
-  const chosen = useRef<PageAction | null>(null);
+  const chosen = useRef<{ id: string; scope: string } | null>(null);
   const runChosen = () => {
-    const action = chosen.current;
+    const picked = chosen.current;
     chosen.current = null;
+    if (!picked || picked.scope !== now.current.scope) return;
+    // The action as offered now, if it still is.
+    const action = now.current.menu.find((each) => each.id === picked.id);
     if (action) press(action);
   };
   useEffect(() => {
@@ -62,19 +76,26 @@ export function PageBar({
           accessibilityRole="button"
           accessibilityLabel={action.label}
           accessibilityHint={action.waits ?? undefined}
-          accessibilityState={{ disabled: !!action.waits }}
+          accessibilityState={{
+            disabled: !!action.waits || !!action.disabled,
+            busy: !!action.busy,
+          }}
           onPress={() => press(action)}
           style={({ pressed }) => [
             styles.item,
             action.primary && styles.primary,
-            (pressed || action.waits) && styles.dimmed,
+            (pressed || action.waits || action.disabled) && styles.dimmed,
           ]}
         >
-          <Ionicons
-            name={action.icon as Icon}
-            size={22}
-            color={action.primary ? colors.onPrimary : colors.primary}
-          />
+          {action.busy ? (
+            <ActivityIndicator color={action.primary ? colors.onPrimary : colors.primary} />
+          ) : (
+            <Ionicons
+              name={action.icon as Icon}
+              size={22}
+              color={action.primary ? colors.onPrimary : colors.primary}
+            />
+          )}
           <Text numberOfLines={1} style={[styles.label, action.primary && styles.primaryLabel]}>
             {action.label}
           </Text>
@@ -110,9 +131,11 @@ export function PageBar({
                 accessibilityRole="menuitem"
                 accessibilityLabel={action.label}
                 accessibilityHint={action.waits ?? undefined}
-                accessibilityState={{ disabled: !!action.waits }}
+                accessibilityState={{
+                  disabled: !!action.waits || !!action.disabled || !!action.busy,
+                }}
                 onPress={() => {
-                  chosen.current = action;
+                  chosen.current = { id: action.id, scope };
                   setOpen(false);
                 }}
                 style={({ pressed }) => [styles.row, pressed && styles.pressedRow]}
@@ -121,7 +144,7 @@ export function PageBar({
                   style={[
                     styles.rowLabel,
                     action.destructive && styles.destructive,
-                    !!action.waits && styles.waiting,
+                    (!!action.waits || !!action.disabled || !!action.busy) && styles.waiting,
                   ]}
                 >
                   {action.label}
