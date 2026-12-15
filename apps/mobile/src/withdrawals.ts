@@ -37,3 +37,12 @@ export const withdrawnCount = () => withdrawn;
 
 /** What the server took away of the page in this session, and when (`tick`), if anything. */
 export const takenAway = (ctx: ClientContext, pageId: string) => withdrawals.get(ctx)?.get(pageId);
+
+/**
+ * The page's access as it changes, from what was taken away (`takenAway`):
+ * an editor's, a reader's, or a refusal, by when. A reader's every answer
+ * notes its time again (`withdraw`) with nothing changed, which this
+ * doesn't follow: what holds to the page's access, as its sheets, goes by this.
+ */
+export const accessNow = (taken: ReturnType<typeof takenAway>): string =>
+  taken === undefined ? 'editor' : taken.refused ? `refused:${taken.at}` : 'reader';

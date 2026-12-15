@@ -71,6 +71,9 @@ export function HistorySheet({
   const canRestore =
     !!opened && opened.viewer.role !== 'reader' && opened.info.heads.draftHead !== null;
   const unpublished = !!opened && opened.viewer.role !== 'reader' && !opened.heads.publishedHead;
+  // An unpublished page with a draft always shows its draft (`pageView`):
+  // a version can be restored there, not viewed.
+  const viewable = !(unpublished && opened.heads.draftHead !== null);
   // Why restoring can't go now, as the web's hint says (`availability('restore')`).
   const waits = !live()
     ? words.pagePublish.needsConnection
@@ -187,13 +190,16 @@ export function HistorySheet({
               })}
             </Text>
             <View style={styles.row}>
-              <SmallButton
-                testID={`history-view-${seq}`}
-                label={current ? said.showing : said.view}
-                current={current}
-                disabled={current}
-                onPress={() => view(version, index)}
-              />
+              {viewable && (
+                <SmallButton
+                  testID={`history-view-${seq}`}
+                  label={current ? said.showing : said.view}
+                  current={current}
+                  // Not while a restore runs: the sheet stays to say how it went.
+                  disabled={current || restoring !== null}
+                  onPress={() => view(version, index)}
+                />
+              )}
               {canRestore && index > 0 && (
                 <SmallButton
                   testID={`history-restore-${seq}`}

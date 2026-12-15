@@ -21,11 +21,14 @@ export function DiscardSheet({ tools, page, opened, live, onClose, reload }: She
   const said = words.pageDiscard;
   const restoring = library.restoring;
   // Described afresh for each sheet, and let go once it closes: what it
-  // says is what Discard goes by.
+  // says is what Discard goes by. Once described, never again while it is
+  // open, as when the app comes back and every query loads again: a newer
+  // draft is refused as changed meanwhile, never discarded unseen.
   const id = useId();
   const described = useQuery({
     queryKey: ['discard', page.spaceId, page.pageId, id],
     queryFn: () => restoring.describeDiscard(ctx, page),
+    enabled: (query) => query.state.data === undefined,
     gcTime: 0,
     staleTime: Infinity,
     retry: false,

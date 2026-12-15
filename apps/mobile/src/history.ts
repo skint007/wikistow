@@ -3,7 +3,7 @@
 // are asked for; a version made by changes while reading says what
 // changed, and a run of them by one publisher folds into its newest. Pure,
 // so Node's tests run it; `HistorySheet` draws it.
-import type { ChangeSummary, ClientContext, pageOperations } from '@wikistow/client';
+import type { ChangeSummary, pageOperations } from '@wikistow/client';
 import type { RevisionId } from '@wikistow/contracts';
 import { filled, type Words } from './words';
 

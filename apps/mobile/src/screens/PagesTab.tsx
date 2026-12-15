@@ -91,7 +91,7 @@ import {
   type Action,
 } from '../manage';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
-import { onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
+import { accessNow, onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
   linkedPages,
   outsideLink,
@@ -1448,8 +1448,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   pageOnScreen.current = pageId;
   useEffect(() => cancelAsking(), [pageId, taken?.at, cancelAsking]);
   // History and Discard changes, in sheets bound to the page and its access
-  // as they open: either changing closes them (`usePageSheet`).
-  const sheet = usePageSheet([pageId, taken?.at ?? 0].join(':'));
+  // as they open: either changing closes them (`usePageSheet`). Access as
+  // it changes (`accessNow`), so a reader's History stays as pages load.
+  const sheet = usePageSheet([pageId, accessNow(taken)].join(':'));
   const actions = usePageActions({
     tools,
     navigation,
