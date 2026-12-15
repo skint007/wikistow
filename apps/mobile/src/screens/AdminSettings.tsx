@@ -151,17 +151,25 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
   const form = () => aiForm({ style, baseUrl, apiKey, model, maxOutputTokens, requestsPerMinute });
 
   const save = () =>
-    void run(async () => {
-      const saved = await api.call(adminRoutes.updateAiSettings, { body: form() });
-      queries.setQueryData(['admin', 'ai-settings'], saved);
-      setApiKey(secretFrom(saved.apiKeySaved));
-      return w.aiSaved;
-    });
+    void run(
+      async () => {
+        const saved = await api.call(adminRoutes.updateAiSettings, { body: form() });
+        queries.setQueryData(['admin', 'ai-settings'], saved);
+        setApiKey(secretFrom(saved.apiKeySaved));
+        return w.aiSaved;
+      },
+      undefined,
+      'save',
+    );
   const check = () =>
-    void run(async () => {
-      const result = await api.call(adminRoutes.checkAi, { body: form() });
-      return result.ok ? w.aiConnected : { problem: aiFailure(w, result.code, result.detail) };
-    });
+    void run(
+      async () => {
+        const result = await api.call(adminRoutes.checkAi, { body: form() });
+        return result.ok ? w.aiConnected : { problem: aiFailure(w, result.code, result.detail) };
+      },
+      undefined,
+      'check',
+    );
 
   return (
     <Card title={w.aiTitle} note={ai.enabled ? w.aiOn : w.aiOff} testID="admin-ai">
@@ -262,7 +270,7 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
         <Button
           testID="ai-save"
           label={w.aiSave}
-          busy={working}
+          busy={working === 'save'}
           disabled={busy || invalid || ai.environment.length === AI_FIELDS}
           onPress={save}
         />
@@ -270,6 +278,7 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
           testID="ai-check"
           quiet
           label={w.aiCheck}
+          busy={working === 'check'}
           disabled={busy || invalid}
           onPress={check}
         />
@@ -310,17 +319,25 @@ function MailSettings({
   const form = () => mailForm({ host, port, security, username, password, from });
 
   const save = () =>
-    void run(async () => {
-      const saved = await api.call(adminRoutes.updateMailSettings, { body: form() });
-      queries.setQueryData(['admin', 'mail-settings'], saved);
-      setPassword(secretFrom(saved.passwordSaved));
-      return w.saved;
-    });
+    void run(
+      async () => {
+        const saved = await api.call(adminRoutes.updateMailSettings, { body: form() });
+        queries.setQueryData(['admin', 'mail-settings'], saved);
+        setPassword(secretFrom(saved.passwordSaved));
+        return w.saved;
+      },
+      undefined,
+      'save',
+    );
   const test = () =>
-    void run(async () => {
-      const { sentTo } = await api.call(adminRoutes.sendTestMail, { body: form() });
-      return filled(w.testSent, { to: shown(sentTo) });
-    });
+    void run(
+      async () => {
+        const { sentTo } = await api.call(adminRoutes.sendTestMail, { body: form() });
+        return filled(w.testSent, { to: shown(sentTo) });
+      },
+      undefined,
+      'test',
+    );
 
   return (
     <Card title={w.mailTitle} note={mail.ready ? w.mailReady : w.mailNotReady} testID="admin-mail">
@@ -398,7 +415,7 @@ function MailSettings({
         <Button
           testID="mail-save"
           label={w.save}
-          busy={working}
+          busy={working === 'save'}
           disabled={busy || portInvalid || mail.environment.length === MAIL_FIELDS}
           onPress={save}
         />
@@ -406,6 +423,7 @@ function MailSettings({
           testID="mail-test"
           quiet
           label={w.sendTest}
+          busy={working === 'test'}
           disabled={busy || portInvalid}
           onPress={test}
         />

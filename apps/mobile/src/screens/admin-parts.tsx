@@ -185,8 +185,9 @@ export function useAdminRunner(tools: YouTools): AdminRunner {
  */
 export function useAdminAction(tools: YouTools, runner: AdminRunner) {
   const [message, setMessage] = useState<{ tone: 'error' | 'notice'; text: string } | null>(null);
-  // This action's own, for its button's progress; `busy` is any of the screen's.
-  const [working, setWorking] = useState(false);
+  // Which of this screen's actions runs, by the name `run` was given, for
+  // its button's progress; `busy` is any of the screen's.
+  const [working, setWorking] = useState<string | null>(null);
   const { words, security } = tools;
   /**
    * Runs `work` (`AdminRunner.turn`); what it answers is the notice to
@@ -196,13 +197,14 @@ export function useAdminAction(tools: YouTools, runner: AdminRunner) {
   const run = async (
     work: () => Promise<string | { problem: string } | null>,
     after?: () => Promise<unknown>,
+    name = 'action',
   ): Promise<boolean> => {
     if (!runner.alive() || runner.busy) return false;
     setMessage(null);
-    setWorking(true);
+    setWorking(name);
     const turned = await runner.turn(work, after);
     if (!runner.alive()) return turned.kind === 'done';
-    setWorking(false);
+    setWorking(null);
     switch (turned.kind) {
       case 'skipped':
         return false;
@@ -238,6 +240,49 @@ export function useAdminAction(tools: YouTools, runner: AdminRunner) {
     </View>
   );
   return { busy: runner.busy, working, run, message: shown, setMessage };
+}
+
+/** A question to answer before a change, asked in the screen, at what it is about. */
+type Question = { title: string; body: string; go: string; run: () => void };
+
+/**
+ * Questions asked in place, as a panel in the screen beside what they are
+ * about, rather than as a dialog: the sign-in a change may ask for next is
+ * then the only one, which iOS shows only once any other has gone. `about`
+ * names what is asked about; the panel shows only there.
+ */
+export function useAskInPlace(tools: YouTools) {
+  const [asking, setAsking] = useState<(Question & { about: string }) | null>(null);
+  const ask = useCallback(
+    (about: string, question: Question) => setAsking({ ...question, about }),
+    [],
+  );
+  const panel = (about: string) =>
+    asking?.about === about ? (
+      <View style={styles.question} testID="admin-question">
+        <Text style={styles.cardTitle} accessibilityRole="header">
+          {asking.title}
+        </Text>
+        <Hint>{asking.body}</Hint>
+        <View style={styles.buttons}>
+          <Button
+            testID="admin-question-go"
+            label={asking.go}
+            onPress={() => {
+              setAsking(null);
+              asking.run();
+            }}
+          />
+          <Button
+            testID="admin-question-cancel"
+            quiet
+            label={tools.words.admin.cancel}
+            onPress={() => setAsking(null)}
+          />
+        </View>
+      </View>
+    ) : null;
+  return { ask, panel };
 }
 
 /** A card of settings, as the web's admin cards: a title, what it's for, then its fields. */
@@ -430,4 +475,12 @@ export const styles = StyleSheet.create({
   dimmed: { opacity: 0.55 },
   secret: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.small },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small },
+  question: {
+    gap: space.small,
+    padding: space.medium,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    backgroundColor: colors.background,
+  },
 });

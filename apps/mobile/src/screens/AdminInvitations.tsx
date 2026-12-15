@@ -13,6 +13,7 @@ import { filled } from '../words';
 import {
   AdminLoaded,
   AdminScreen,
+  useAskInPlace,
   Card,
   Choices,
   styles as parts,
@@ -24,7 +25,6 @@ import {
 import { Button } from './parts';
 import { dayOf, Hint, LabelledField } from './settings-parts';
 import { SmallButton } from './sharing-parts';
-import { useConfirm } from './WaitingChanges';
 import type { YouTools } from './YouTab';
 
 type Role = 'user' | 'admin';
@@ -46,7 +46,7 @@ function Invitations({ tools }: { tools: YouTools }) {
   const queries = useQueryClient();
   const query = useAdminQuery(tools, ['invitations'], () => api.call(adminRoutes.listInvitations));
   const runner = useAdminRunner(tools);
-  const [confirm, ask] = useConfirm(tools.words);
+  const { ask, panel } = useAskInPlace(tools);
   const { alive } = runner;
   const { busy, working, run, message, setMessage } = useAdminAction(tools, runner);
   const [email, setEmail] = useState('');
@@ -60,17 +60,21 @@ function Invitations({ tools }: { tools: YouTools }) {
   const create = () => {
     setTried(true);
     if (typed === null) return;
-    void run(async () => {
-      setLink(null);
-      const made = await api.call(adminRoutes.createInvitation, {
-        body: { email: typed || null, role },
-      });
-      setLink(made.link);
-      setEmail('');
-      setRole('user');
-      setTried(false);
-      return typed ? filled(w.sent, { email: shown(typed) }) : w.created;
-    }, refresh);
+    void run(
+      async () => {
+        setLink(null);
+        const made = await api.call(adminRoutes.createInvitation, {
+          body: { email: typed || null, role },
+        });
+        setLink(made.link);
+        setEmail('');
+        setRole('user');
+        setTried(false);
+        return typed ? filled(w.sent, { email: shown(typed) }) : w.created;
+      },
+      refresh,
+      'create',
+    );
   };
 
   const resend = (invitation: Invitation) =>
@@ -102,13 +106,17 @@ function Invitations({ tools }: { tools: YouTools }) {
       return w.withdrawn;
     }, refresh);
 
-  // Asked in the screen, not a system alert, which outlives a lock.
+  // Asked in place, not as a dialog: a system alert outlives a lock, and iOS
+  // shows the sign-in a change may ask for only once any other has gone.
   const askCopyNew = (invitation: Invitation) =>
-    void ask(
-      w.replaceTitle,
-      invitation.email ? filled(w.replaceFor, { email: shown(invitation.email) }) : w.replaceAnyone,
-      w.copyNew,
-    ).then((go) => go && copyNew(invitation));
+    ask(invitation.id, {
+      title: w.replaceTitle,
+      body: invitation.email
+        ? filled(w.replaceFor, { email: shown(invitation.email) })
+        : w.replaceAnyone,
+      go: w.copyNew,
+      run: () => copyNew(invitation),
+    });
 
   return (
     <>
@@ -139,7 +147,7 @@ function Invitations({ tools }: { tools: YouTools }) {
         <Button
           testID="invite-create"
           label={w.create}
-          busy={working}
+          busy={working === 'create'}
           disabled={busy}
           onPress={create}
         />
@@ -208,6 +216,7 @@ function Invitations({ tools }: { tools: YouTools }) {
                       onPress={() => withdraw(invitation)}
                     />
                   </View>
+                  {panel(invitation.id)}
                 </View>
               ))
             )
@@ -215,7 +224,6 @@ function Invitations({ tools }: { tools: YouTools }) {
         </AdminLoaded>
       </Card>
       {runner.prompt}
-      {confirm}
     </>
   );
 }

@@ -19,6 +19,7 @@ import { filled } from '../words';
 import {
   AdminLoaded,
   AdminScreen,
+  useAskInPlace,
   styles as parts,
   useAdminAction,
   useAdminApi,
@@ -27,7 +28,6 @@ import {
 } from './admin-parts';
 import { dayOf } from './settings-parts';
 import { useSheet } from './sharing-parts';
-import { useConfirm } from './WaitingChanges';
 import type { YouTools } from './YouTab';
 
 export function AdminAccountsScreen({ tools }: { tools: YouTools }) {
@@ -45,7 +45,7 @@ function Accounts({ tools }: { tools: YouTools }) {
   const runner = useAdminRunner(tools);
   const { busy, run, message } = useAdminAction(tools, runner);
   const [sheet, choose] = useSheet(words);
-  const [confirm, ask] = useConfirm(words);
+  const { ask, panel } = useAskInPlace(tools);
 
   const act = (action: AccountAction) =>
     void run(
@@ -65,10 +65,14 @@ function Accounts({ tools }: { tools: YouTools }) {
         destructive: action.confirm !== undefined,
         run: () =>
           action.confirm
-            ? // Asked in the screen, not a system alert, which outlives a lock.
-              void ask(action.confirm.title, action.confirm.body, action.label).then(
-                (go) => go && act(action),
-              )
+            ? // Asked in place, not as a dialog: a system alert outlives a lock,
+              // and iOS shows the sign-in a change may ask for only once any other has gone.
+              ask(account.id, {
+                title: action.confirm.title,
+                body: action.confirm.body,
+                go: action.label,
+                run: () => act(action),
+              })
             : act(action),
       })),
     );
@@ -80,21 +84,22 @@ function Accounts({ tools }: { tools: YouTools }) {
         {({ accounts }) => (
           <View style={parts.card}>
             {accounts.map((account, index) => (
-              <AccountRow
-                key={account.id}
-                tools={tools}
-                account={account}
-                own={account.id === tools.accountId}
-                busy={busy}
-                last={index === accounts.length - 1}
-                onActions={() => offer(account)}
-              />
+              <View key={account.id}>
+                <AccountRow
+                  tools={tools}
+                  account={account}
+                  own={account.id === tools.accountId}
+                  busy={busy}
+                  last={index === accounts.length - 1 && !panel(account.id)}
+                  onActions={() => offer(account)}
+                />
+                {panel(account.id)}
+              </View>
             ))}
           </View>
         )}
       </AdminLoaded>
       {sheet}
-      {confirm}
       {runner.prompt}
     </>
   );
