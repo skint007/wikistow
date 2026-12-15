@@ -206,7 +206,6 @@
     "emptied": "Se vació la papelera.",
     "failed": "No se pudo hacer. Inténtalo de nuevo.",
     "notFound": "Algo de aquí se eliminó, o ya no puedes verlo.",
-    "forbidden": "No tienes permiso para hacer eso aquí.",
-    "changed": "La papelera cambió mientras tanto, así que no se borró nada. Revísala y vuelve a vaciarla."
+    "forbidden": "No tienes permiso para hacer eso aquí."
   }
 }

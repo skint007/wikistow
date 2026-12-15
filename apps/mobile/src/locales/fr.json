@@ -206,7 +206,6 @@
     "emptied": "Corbeille vidée.",
     "failed": "Cela n’a pas fonctionné. Réessayez.",
     "notFound": "Un élément ici a été supprimé, ou vous ne pouvez plus le voir.",
-    "forbidden": "Vous n’avez pas l’autorisation de faire cela ici.",
-    "changed": "La corbeille a changé entre-temps, rien n’a donc été supprimé. Vérifiez-la, puis videz-la à nouveau."
+    "forbidden": "Vous n’avez pas l’autorisation de faire cela ici."
   }
 }

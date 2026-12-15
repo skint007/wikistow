@@ -7,7 +7,7 @@ import { useMemo, useState, useSyncExternalStore } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { isolated } from '../pages';
 import { colors, space } from '../theme';
-import { doneText, refusalText, sameItems, trashRows, type TrashRow } from '../trash';
+import { doneText, refusalText, trashRows, type TrashRow } from '../trash';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import {
@@ -42,9 +42,6 @@ const setRunning = (ctx: ClientContext, working: Working | null) => {
   else running.delete(ctx);
   for (const listener of heard) listener();
 };
-
-/** The trash changed between the question and the answer: nothing was emptied. */
-class TrashChanged extends Error {}
 
 /** A day as the phone writes one. */
 function dayOf(at: number): string {
@@ -98,8 +95,14 @@ export function TrashScreen({ route, tools }: Props) {
   const act = async (which: Working, work: () => Promise<string>) => {
     // Another still runs, begun here or on a screen since left.
     if (running.has(ctx)) return;
-    setRunning(ctx, which);
     setDone(null);
+    // Offline since the question was asked: nothing is sent, as the screen
+    // says the server can't be reached.
+    if (!live(tools)) {
+      setProblem(filled(words.pages.unreachable, { server }));
+      return;
+    }
+    setRunning(ctx, which);
     setProblem(null);
     try {
       setDone(await work());
@@ -110,10 +113,8 @@ export function TrashScreen({ route, tools }: Props) {
         return;
       }
       setProblem(
-        error instanceof TrashChanged
-          ? words.trash.changed
-          : (refusalText(error, query.data ?? [], words) ??
-              (noAnswer(error) ? filled(words.pages.unreachable, { server }) : words.trash.failed)),
+        refusalText(error, query.data ?? [], words) ??
+          (noAnswer(error) ? filled(words.pages.unreachable, { server }) : words.trash.failed),
       );
     } finally {
       setRunning(ctx, null);
@@ -145,14 +146,21 @@ export function TrashScreen({ route, tools }: Props) {
   };
 
   const empty = async () => {
-    // What the person looked at when asked: emptied only if it is all there is.
+    // What the person looked at when asked, and only that, is deleted for
+    // good, one item at a time: something deleted meanwhile, which they
+    // never saw, stays in the trash. The server's own Empty would take it too.
     const shown = rows;
     const question = filled(words.trash.emptySpaceTitle, { name: isolated(title) });
     if (!(await confirmed(question, words.trash.emptyBody, words.trash.deleteForGood))) return;
     await act({ action: 'empty' }, async () => {
-      const now = rowsOf(await library.trash.load(ctx));
-      if (!sameItems(shown, now)) throw new TrashChanged();
-      await library.trash.empty(ctx, spaceId);
+      for (const row of shown) {
+        try {
+          await library.trash.purge(ctx, row.trashId);
+        } catch (error) {
+          // Gone already, as restored or deleted by another owner: nothing to do.
+          if (!(error instanceof ApiError && error.code === 'not-found')) throw error;
+        }
+      }
       return words.trash.emptied;
     });
   };

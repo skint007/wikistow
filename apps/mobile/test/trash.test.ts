@@ -1,6 +1,6 @@
 import { ApiError } from '@wikistow/client/api';
 import { describe, expect, it } from 'vite-plus/test';
-import { doneText, refusalText, restoreProblem, sameItems, trashRows } from '../src/trash.ts';
+import { doneText, refusalText, restoreProblem, trashRows } from '../src/trash.ts';
 import { wordsFor } from '../src/words.ts';
 
 const words = wordsFor('en');
@@ -114,23 +114,5 @@ describe('refusalText', () => {
     );
     expect(refusalText(new ApiError(500, 'internal', 'down'), [], words)).toBeNull();
     expect(refusalText(new Error('no answer'), [], words)).toBeNull();
-  });
-});
-
-describe('sameItems', () => {
-  const rowsOf = (...ids: string[]) =>
-    trashRows(
-      ids.map((trashId) => entry({ trashId })),
-      HOME,
-      words,
-      { days: 30, day },
-    );
-
-  it('holds what was shown to what is there now, whatever the order', () => {
-    expect(sameItems(rowsOf('a', 'b'), rowsOf('b', 'a'))).toBe(true);
-    // Another owner deleted something meanwhile: not emptied unseen.
-    expect(sameItems(rowsOf('a'), rowsOf('a', 'b'))).toBe(false);
-    expect(sameItems(rowsOf('a', 'b'), rowsOf('a'))).toBe(false);
-    expect(sameItems(rowsOf('a'), rowsOf('c'))).toBe(false);
   });
 });

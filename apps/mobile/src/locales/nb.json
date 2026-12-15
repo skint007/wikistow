@@ -206,7 +206,6 @@
     "emptied": "Papirkurven er tømt.",
     "failed": "Det gikk ikke. Prøv igjen.",
     "notFound": "Noe her er fjernet, eller du kan ikke lenger se det.",
-    "forbidden": "Du har ikke tillatelse til å gjøre det her.",
-    "changed": "Papirkurven endret seg i mellomtiden, så ingenting ble slettet. Se over den, og tøm den så på nytt."
+    "forbidden": "Du har ikke tillatelse til å gjøre det her."
   }
 }

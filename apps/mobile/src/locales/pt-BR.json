@@ -206,7 +206,6 @@
     "emptied": "Lixeira esvaziada.",
     "failed": "Não deu certo. Tente de novo.",
     "notFound": "Algo aqui foi removido, ou você não pode mais ver.",
-    "forbidden": "Você não tem permissão para fazer isso aqui.",
-    "changed": "A lixeira mudou nesse meio-tempo, então nada foi apagado. Confira e esvazie de novo."
+    "forbidden": "Você não tem permissão para fazer isso aqui."
   }
 }

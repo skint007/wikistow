@@ -91,11 +91,6 @@ export function refusalText(
   return null;
 }
 
-/** Whether two lists name the same items, in any order: what was shown is what is there. */
-export const sameItems = (shown: readonly TrashRow[], now: readonly TrashRow[]): boolean =>
-  shown.length === now.length &&
-  shown.every((row) => now.some((each) => each.trashId === row.trashId));
-
 /** What was done, for the line above the list: restored or deleted for good. */
 export function doneText(words: Words, done: 'restored' | 'purged', row: TrashRow): string {
   if (!row.named)
