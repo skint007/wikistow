@@ -18,6 +18,8 @@ import type { SecretText } from '../src/session.ts';
 import {
   checkKept,
   forget,
+  keepRotated,
+  keepSentRotation,
   keptKeysNews,
   keyChanges,
   lock,
@@ -984,6 +986,84 @@ describe('opening with what the phone kept', () => {
     substituted = true;
     const result = await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
     expect(result).toEqual({ ok: false, problem: 'keysRollback' });
+  });
+
+  it('takes a rotation it sent, which landed while the app was closed, as its own', async () => {
+    const newer = {
+      ...generateIdentity({ kind: 'human', id: IdentityId.parse('person') }).public,
+      keyVersion: 2,
+    };
+    let replaced = false;
+    const { lib, kept } = keeping({
+      keysCheck: async (_api, _from, options) =>
+        replaced
+          ? { kind: 'replaced', current: newer, own: options?.sent === 'statement' }
+          : { kind: 'same' },
+    });
+    const tools = { send: server().send, library: lib, kept };
+    await open(SESSION, passphrase(), tools);
+    await keepSentRotation(tools, 'statement');
+    replaced = true;
+    // Not asked who replaced the keys: the anchor moves to them, and what was sent is forgotten.
+    expect(await checkKept(SESSION, tools)).toBe('same');
+    const anchor = await keptUnlock(kept.content).anchor();
+    expect(anchor?.anchor).toEqual(newer);
+    expect(anchor?.successor).toBeNull();
+    expect(await keptUnlock(kept.content).sentRotation()).toBeNull();
+    // Someone else's rotation is still asked about.
+    await keepSentRotation(tools, null);
+    const other = keeping({
+      keysCheck: async () => ({ kind: 'replaced', current: newer, own: false }),
+    });
+    await open(SESSION, passphrase(), { ...tools, library: other.lib, kept: other.kept });
+    expect(await checkKept(SESSION, { ...tools, library: other.lib, kept: other.kept })).toBe(
+      'replaced',
+    );
+  });
+
+  it('takes the keys a rotation made as its own, keeping only the rotation’s own wrapper', async () => {
+    const { lib, kept } = keeping();
+    await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
+    const tools = { send: server().send, library: lib, kept };
+    await keepSentRotation(tools, 'statement');
+    const newer = generateIdentity({ kind: 'human', id: IdentityId.parse('person') });
+    const vault = {
+      ...(await inlineVaultCrypto.unlock({ wrapper, secret: passphrase() })),
+      identity: { ...newer, public: { ...newer.public, keyVersion: 2 } },
+    };
+    await keepRotated(SESSION, vault, { ...tools, mine: () => false });
+    expect((await keptUnlock(kept.content).anchor())?.anchor).toEqual(vault.identity.public);
+    expect(await keptUnlock(kept.content).sentRotation()).toBeNull();
+    // A wrapper that isn't the rotation's isn't kept over the one before.
+    expect((await keptUnlock(kept.content).vault())?.version).toBe(3);
+  });
+
+  it('keeps what it sent noted when the anchor can’t be kept, and never notes it as someone else’s', async () => {
+    const newer = {
+      ...generateIdentity({ kind: 'human', id: IdentityId.parse('person') }).public,
+      keyVersion: 2,
+    };
+    let replaced = false;
+    const { lib, kept } = keeping({
+      keysCheck: async (_api, _from, options) =>
+        replaced
+          ? { kind: 'replaced', current: newer, own: options?.sent === 'statement' }
+          : { kind: 'same' },
+    });
+    const tools = { send: server().send, library: lib, kept };
+    await open(SESSION, passphrase(), tools);
+    await keepSentRotation(tools, 'statement');
+    replaced = true;
+    lib.offline = {
+      ...lib.offline!,
+      keptUnlock: (store) => ({
+        ...keptUnlock(store),
+        keepAnchor: () => Promise.reject(new Error('Storage full')),
+      }),
+    };
+    expect(await checkKept(SESSION, tools)).toBeNull();
+    expect((await keptUnlock(kept.content).sentRotation())?.statementHash).toBe('statement');
+    expect((await keptUnlock(kept.content).anchor())?.successor).toBeNull();
   });
 
   it('asks the directory from the successor noted, so a newer chain must run through it', async () => {
