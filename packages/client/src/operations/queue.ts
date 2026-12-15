@@ -1500,6 +1500,28 @@ export class OfflineQueue {
   }
 
   /**
+   * The page's own draft entry as a live join puts it in (`entryNow`), read
+   * in one turn with the page's publish: `publishTry` says whether that
+   * publish holds a try of its draft, stopped or not, which a dismissal or
+   * a press of Publish hands to this change (`#handOver`), to go under its
+   * ID with what was typed after. Such a change goes into no session until
+   * that try is settled, as one being sent (#1226). While the page's live
+   * lock is held, no publish records a try (`#recordPublish`).
+   */
+  async joinEntry(pageId: PageId): Promise<{ entry: QueuedPage | null; publishTry: boolean }> {
+    return this.#store.queueExclusive(async () => {
+      const entry = await orNone(this.#page(pageId));
+      // One that can't be read for now may hold one: the change waits.
+      const publish = await this.#publish(pageId).catch((error: unknown) => {
+        if (error instanceof QueueReadFailed) return 'unread' as const;
+        throw error;
+      });
+      const publishTry = publish === 'unread' || (!!publish?.draft && publish.sending !== null);
+      return { entry, publishTry };
+    });
+  }
+
+  /**
    * The entry at `version` went into the page's live session: `live`, kept
    * beside it, says as which change (`putIn`). Recorded without a new
    * version, so a draft view saving into it still can, and a later join
@@ -3064,9 +3086,12 @@ export class OfflineQueue {
           // (#1136). Only the listing, read, stops it: one unanswered,
           // refused for now (429 or 5xx), or unreadable itself, as when a
           // proxy's login page answers every request, so nothing else could
-          // go either, waits under its ID.
+          // go either, waits under its ID. So does a conflict met while it
+          // may have landed, as when draft retention removed the base its
+          // save opens first, before the server could answer it as a replay:
+          // it may be with its own landed draft, as for a page's change (#1060, #1227).
           let landed = false;
-          if (unsure && unreadable(error)) {
+          if (unsure && (unreadable(error) || failure.kind === 'conflict')) {
             try {
               landed = await landedAs(ctx, page, revisionId, error);
             } catch (check) {
@@ -3082,10 +3107,13 @@ export class OfflineQueue {
           // try of it, still being saved, commits (#1165). Tried again, or
           // dismissed, which hands it to the page's change (`#handOver`), it
           // goes under that ID, and the server answers one that landed as
-          // itself, never as a conflict with its own draft.
+          // itself, never as a conflict with its own draft. A conflict not
+          // listed keeps it too, for that same reason (#1227).
           if (!landed) {
             const why = failure.kind === 'conflict' ? PUBLISH_CHANGED : failure;
-            const keep = unsure && (failure.kind === 'gone' || unreadable(error));
+            const keep =
+              unsure &&
+              (failure.kind === 'gone' || failure.kind === 'conflict' || unreadable(error));
             return this.#stopPublishAsSent(entry, why, recorded.sending, { keep });
           }
         } else {

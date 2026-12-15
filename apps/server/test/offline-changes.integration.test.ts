@@ -4150,6 +4150,141 @@ describe('moves and publishes made offline', () => {
     expect(now.basedOn).toBe(landed);
   });
 
+  it('land a publish’s recorded draft whose base draft retention removed as itself, never as changed (#1227)', async () => {
+    const { ctx, queue, page, based, head, draft, losing, payload } = await device();
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // The draft as it stood lands, but its answer is lost.
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(path))).toBe('offline');
+    const landed = await head();
+    expect(landed).not.toBe(based);
+
+    // Retention removes its base, saved over by it.
+    await sweepDrafts(t.db, { retentionMs: 0 });
+    const kept = await t.db.select().from(schema.revisions).where(eq(schema.revisions.id, based));
+    expect(kept).toEqual([]);
+
+    // Sent again, it meets a conflict opening its base, before its request
+    // goes: the server lists its own save, so it landed, is published, and
+    // what was typed after goes on top.
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toEqual({ markdown: 'ready', count: 1 });
+    const now = await draft();
+    expect(now.markdown).toBe('more');
+    expect(now.basedOn).toBe(landed);
+  });
+
+  it('say at a live join that a publish holds its draft’s try, stopped or not, until it is settled (#1226)', async () => {
+    const { ctx, store, queue, page, based, losing, payload } = await device();
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // No try yet: the change goes in.
+    expect(await queue.joinEntry(page.pageId)).toMatchObject({
+      entry: { kind: 'page', sending: null },
+      publishTry: false,
+    });
+    // Its draft lands, its answer lost: the publish holds the try, the change none yet.
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    expect(await queue.send(losing(path))).toBe('offline');
+    expect(await queue.joinEntry(page.pageId)).toMatchObject({
+      entry: { kind: 'page', sending: null },
+      publishTry: true,
+    });
+    // A publish that can't be read for now may hold one.
+    const read = store.queue.read.bind(store.queue);
+    store.queue.read = async () => {
+      throw new Error('Not now');
+    };
+    expect(await queue.joinEntry(page.pageId)).toMatchObject({ publishTry: true });
+    store.queue.read = read;
+    // Settled: it lands as itself, and nothing holds the change back.
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.joinEntry(page.pageId)).toEqual({ entry: null, publishTry: false });
+  });
+
+  it('stop a publish’s draft try whose base is gone as changed when the server has no such version, keeping its ID (#1227)', async () => {
+    const { ctx, person, queue, page, based, payload } = await device();
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    // Its draft's request goes unanswered and never reaches the server.
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    const unanswered: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (init?.method === 'POST' && new URL(url, 'http://app').pathname === path) {
+            throw new TypeError('Lost');
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(unanswered)).toBe('offline');
+    const tried = (await queue.entries()).find((entry) => entry.kind === 'publish')?.sending;
+    expect(tried).toBeTruthy();
+
+    // Someone saves over its base, which retention then removes.
+    await pages.saveDraft(ctx, { page, basedOn: based, payload: payload('theirs') });
+    await sweepDrafts(t.db, { retentionMs: 0 });
+    const kept = await t.db.select().from(schema.revisions).where(eq(schema.revisions.id, based));
+    expect(kept).toEqual([]);
+
+    // The server lists no such draft: it stops as changed, its ID kept, as
+    // a save of it could still commit.
+    await queue.send(ctx);
+    const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+    expect(publish).toMatchObject({
+      failure: {
+        kind: 'refused',
+        message: expect.stringContaining('changed after you pressed Publish'),
+      },
+      sending: tried,
+    });
+    // Stopped, it still holds the try: a live join waits (#1226).
+    expect(await queue.joinEntry(page.pageId)).toMatchObject({ publishTry: true });
+  });
+
   it('stop a publish’s draft refused unreadably, as by a proxy’s page, holding nothing else back (#1083, #1136)', async () => {
     // A proxy's page in place of the server's answer to the save, whose
     // listing the server answers.

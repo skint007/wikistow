@@ -149,6 +149,12 @@ export type DraftPorts = {
   }): Promise<number>;
   /** The page's draft change waiting here as it is now, read in turn with the queue's sending. */
   entryNow?(): Promise<QueuedPage | null>;
+  /**
+   * The page's draft change as a live join puts it in (`entryNow`), and
+   * whether the page's publish holds a try of its draft, which the change
+   * may yet take on (#1226).
+   */
+  joinEntry?(): Promise<{ entry: QueuedPage | null; publishTry: boolean }>;
   /** Whether the base kept beside `entry` may count another's text as the person's (#1199). */
   inDoubt?(entry: QueuedPage): Promise<boolean>;
   /** The change at `version` was put into the page's live session: `live`, with what it went in as. */
@@ -1469,10 +1475,24 @@ export class DraftSession {
       if (theirs && this.#ports.seen?.() === waiting.version) throw new Error('claimed');
       if (waiting && !theirs) {
         // The page's change waiting here goes into the session as the person's own.
-        entry = (await this.#ports.entryNow?.().catch(() => null)) ?? null;
+        const read = this.#ports.joinEntry
+          ? await this.#ports.joinEntry().catch(() => null)
+          : {
+              entry: (await this.#ports.entryNow?.().catch(() => null)) ?? null,
+              publishTry: false,
+            };
+        entry = read?.entry ?? null;
         // Being sent, made offline or stopped: it lands, and the saver folds
         // it in, or comes back as a conflict, which the person settles first.
-        const head = entry && !entry.sending && !entry.failure && !entry.newPage && live.head;
+        // So while its publish holds a try of its draft, which this change
+        // may take on, to send with what was typed after (#1226).
+        const head =
+          entry &&
+          !read?.publishTry &&
+          !entry.sending &&
+          !entry.failure &&
+          !entry.newPage &&
+          live.head;
         if (!head) throw new Error('not now');
         const opened = await live.head!();
         if (!opened) throw new Error('no head');

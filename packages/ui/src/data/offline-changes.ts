@@ -10,6 +10,7 @@ import {
   type PageWriter,
   type queueOperations,
 } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
 import { queryOptions, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { z } from 'zod';
@@ -49,6 +50,43 @@ export const queueQuery = (ctx: ClientContext) =>
     // Loaded again whenever the queue changes, here or in another tab.
     staleTime: Infinity,
   });
+
+/**
+ * Discard mine, for a draft view whose change waits here: only the version
+ * the view last saved into or opened (`seen`), never one another window
+ * saved since, or made while the view showed none (#1218). Whether that
+ * change was kept, as another window's; `false` once discarded or gone.
+ */
+export async function discardSeen(
+  choices: Pick<queueOperations.QueueChoices, 'discard'> | null,
+  pageId: PageId,
+  seen: number | null,
+): Promise<boolean> {
+  if (seen === null) return true;
+  try {
+    await choices?.discard({ kind: 'page', id: pageId }, { version: seen });
+    return false;
+  } catch (error) {
+    if (error instanceof ApiError && error.code === 'stale-head') return true;
+    throw error;
+  }
+}
+
+/**
+ * The ID a page's publish, stopped or not, saves its draft as it stood
+ * under, if it holds one: a draft view counts it as its own, as that draft
+ * may have landed, its answer lost (#1226). Not a publish's own request.
+ */
+export const publishTryOf = (
+  entries: readonly queueOperations.QueueEntry[] | undefined,
+  pageId: PageId,
+): RevisionId | null => {
+  const publish = entries?.find(
+    (entry): entry is queueOperations.QueuedPublish =>
+      entry.kind === 'publish' && entry.id === pageId,
+  );
+  return publish?.draft ? (publish.sending?.revisionId ?? null) : null;
+};
 
 /** The change waiting for a page, or null. */
 export const pageChange = (

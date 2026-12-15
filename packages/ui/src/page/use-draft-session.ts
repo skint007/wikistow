@@ -37,6 +37,7 @@ export function useDraftSession({
   payload,
   region,
   queued,
+  own = [],
   surface,
 }: {
   ctx: ClientContext;
@@ -55,6 +56,12 @@ export function useDraftSession({
    * which is this session's own.
    */
   queued?: Queued | null;
+  /**
+   * Tries the queue holds for the page's draft as the view opened, the
+   * change's and its publish's, stopped or not: this session's own, as
+   * either may land, its answer lost (#1226).
+   */
+  own?: readonly RevisionId[];
   surface: { readonly current: EditorSurfaceHandle | null };
 }) {
   const queryClient = useQueryClient();
@@ -67,6 +74,7 @@ export function useDraftSession({
       surface,
     );
     if (queued?.sending) session.own(queued.sending);
+    for (const revisionId of own) session.own(revisionId);
     return { session, drafts };
   });
   const snapshot = useSyncExternalStore(session.subscribe, session.snapshot);
@@ -141,7 +149,15 @@ export function useDraftSession({
    */
   const conflictWithDevice = useCallback(() => drafts.conflictWithDevice(), [drafts]);
 
-  return { session, snapshot, conflictWithDevice };
+  /**
+   * The version of the page's change waiting here this view last saved
+   * into, opened or merged with, if any: Discard mine discards only that
+   * one, never one another window saved since, which this view never
+   * showed (#1218). Not `seen`, which a head lookup moves on.
+   */
+  const shown = useCallback(() => drafts.shown(), [drafts]);
+
+  return { session, snapshot, conflictWithDevice, shown };
 }
 
 /** The change waiting on this device that a draft view opens with (`useDraftSession`). */
@@ -210,6 +226,7 @@ export function appPorts(
     waitingChange: () => drafts.waitingChange(),
     keep: (input) => drafts.keep(input),
     entryNow: () => drafts.entryNow(),
+    joinEntry: () => drafts.joinEntry(),
     inDoubt: (entry) => drafts.inDoubt(entry),
     markPutIn: (version, live) => drafts.markPutIn(version, live),
     seen: () => drafts.seen(),

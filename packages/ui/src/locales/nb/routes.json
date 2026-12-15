@@ -473,6 +473,7 @@
     "movedTo": "Denne siden er flyttet til <name/>.",
     "movedToOther": "Denne siden er flyttet til et annet område.",
     "changedHere": "Endret på denne enheten, ikke lagret ennå.",
+    "keptOtherWindow": "Et annet vindu på denne enheten lagret en endring på denne siden som dette vinduet aldri viste, så den ble beholdt. Den vises her nå.",
     "copyNote": "Denne siden er en kopi av en annen side, publisert hit derfra. Den som kan publisere her, kan koble den fra, slik at den kan redigeres her.",
     "newerFormat": "Denne versjonen ble skrevet av en nyere versjon av WikiStow. Oppdater for å åpne den.",
     "olderVersion": "Eldre versjon",

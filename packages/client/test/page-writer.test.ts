@@ -806,6 +806,22 @@ describe('the page writer', () => {
     expect(await queue.entry(page.pageId)).toMatchObject({ payload: { markdown: 'Mine' } });
   });
 
+  it('says which version its view showed, never one a head lookup moved it onto (#1218)', async () => {
+    const { writer, queue } = await writerOn('online');
+    const { page, basedOn, payload } = pageOnServer();
+    const drafts = writer.draft(page, { seen: null });
+    // Another window saved into the page's change, which this view never showed.
+    const theirs = await queue.saveDraft({ page, basedOn, region: null, payload, seen: null });
+    expect(await drafts.waitingHead()).toBe(basedOn);
+    expect(drafts.seen()).toBe(theirs);
+    expect(drafts.shown()).toBeNull();
+    // Saved into, or merged with, it is the view's.
+    await drafts.save({ basedOn, payload: { ...payload, markdown: 'Mine' } });
+    expect(drafts.shown()).toBe(drafts.seen());
+    drafts.mergedWith(41);
+    expect(drafts.shown()).toBe(41);
+  });
+
   it('queues a page whose creation got no answer before its request went as never sent (#1126)', async () => {
     const { queue } = await writerOn('online');
     const spaceId = newId(SpaceId);

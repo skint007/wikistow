@@ -482,6 +482,7 @@
     "movedTo": "Cette page a été déplacée vers <name/>.",
     "movedToOther": "Cette page a été déplacée vers un autre espace.",
     "changedHere": "Modifiée sur cet appareil, pas encore enregistrée.",
+    "keptOtherWindow": "Une autre fenêtre de cet appareil a enregistré une modification de cette page que celle-ci n’a jamais affichée : elle a donc été conservée. Elle s’affiche ici maintenant.",
     "copyNote": "Cette page est une copie d’une autre page, publiée ici depuis celle-ci. Une personne qui peut publier ici peut la détacher pour qu’elle soit modifiable ici.",
     "newerFormat": "Cette version a été écrite par une version plus récente de WikiStow. Mettez à jour pour l’ouvrir.",
     "olderVersion": "Version antérieure",

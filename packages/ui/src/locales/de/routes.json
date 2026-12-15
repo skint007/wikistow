@@ -473,6 +473,7 @@
     "movedTo": "Diese Seite wurde nach <name/> verschoben.",
     "movedToOther": "Diese Seite wurde in einen anderen Bereich verschoben.",
     "changedHere": "Auf diesem Gerät geändert, noch nicht gespeichert.",
+    "keptOtherWindow": "Ein anderes Fenster auf diesem Gerät hat eine Änderung an dieser Seite gespeichert, die dieses Fenster nie gezeigt hat. Sie wurde deshalb behalten und wird jetzt hier angezeigt.",
     "copyNote": "Diese Seite ist eine Kopie einer anderen Seite, von dort hierher veröffentlicht. Wer hier veröffentlichen kann, kann sie lösen, damit sie hier bearbeitet werden kann.",
     "newerFormat": "Diese Version wurde mit einer neueren Version von WikiStow geschrieben. Aktualisiere, um sie zu öffnen.",
     "olderVersion": "Ältere Version",
