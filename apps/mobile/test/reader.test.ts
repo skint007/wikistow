@@ -657,6 +657,11 @@ describe('finding your way around a page', () => {
     ]);
   });
 
+  it('leaves out of the contents a heading with no text, as an image alone', () => {
+    const doc = render(`# Beds\n\n## ![Apple](attachment:${PHOTO.id})`);
+    expect(doc.headings.map(({ text }) => text)).toEqual(['Beds']);
+  });
+
   it('lists a heading as the page shows it, its references’ values in', () => {
     const doc = render('---\nservings: 4\n---\n## Serves `=servings`');
     expect(doc.headings.map(({ text }) => text)).toEqual(['Serves 4']);

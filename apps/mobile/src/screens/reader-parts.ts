@@ -83,8 +83,7 @@ export function useReaderScript(): string | null {
 
 /**
  * Each part of `document` as it is now, its HTML by its element's ID. The
- * index is wanted only while the page has a query table or a reference to
- * another page's value.
+ * index is wanted by every page, for Linked from, as the web's pages want it.
  */
 export function useReaderParts(
   tools: PagesTools,

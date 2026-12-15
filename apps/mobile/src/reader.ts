@@ -794,12 +794,9 @@ export function pageDocument(
         typeof headingId === 'string' &&
         !(Array.isArray(names) && names.map(String).includes('sr-only'))
       ) {
-        headings.push({
-          id: headingId,
-          // As the page shows it: its references' values, its links' titles now.
-          text: allText({ ...node, children }).trim(),
-          level: Number(level),
-        });
+        // One with no text, as an image alone, isn't listed: it would be a blank row.
+        const said = allText({ ...node, children }).trim();
+        if (said !== '') headings.push({ id: headingId, text: said, level: Number(level) });
       }
       const alert = alertType(node);
       if (alert) {

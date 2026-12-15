@@ -748,20 +748,22 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   useEffect(() => {
     navigation.setOptions({
       title: words.edit.edit,
-      // Find on page, with replace, as the web's editor has it (`FindBar`).
-      headerRight: () => (
-        <Pressable
-          testID="edit-find"
-          accessibilityRole="button"
-          accessibilityLabel={words.reader.find}
-          onPress={() => post({ type: 'find' })}
-          hitSlop={12}
-        >
-          <Ionicons name="search-outline" size={22} color={colors.primary} />
-        </Pressable>
-      ),
+      // Find on page, with replace, as the web's editor has it (`FindBar`):
+      // once the editor has opened on the draft and can take it.
+      headerRight: () =>
+        openedIn === drawn && (
+          <Pressable
+            testID="edit-find"
+            accessibilityRole="button"
+            accessibilityLabel={words.reader.find}
+            onPress={() => post({ type: 'find' })}
+            hitSlop={12}
+          >
+            <Ionicons name="search-outline" size={22} color={colors.primary} />
+          </Pressable>
+        ),
     });
-  }, [navigation, words, post]);
+  }, [navigation, words, post, openedIn, drawn]);
 
   // A file the person chose in the editor: sealed and uploaded for the
   // draft, then listed in its next save (`EditSession.attach`).

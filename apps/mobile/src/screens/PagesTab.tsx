@@ -139,8 +139,6 @@ export type PagesParams = {
     view?: PageViewName;
     /** Opened at an address a move took it from, which the page says (`useArrivedMoved`). */
     moved?: boolean;
-    /** The heading or anchor a link named, by its ID, gone to once the page shows. */
-    heading?: string;
   };
   Edit: { spaceId: SpaceId; pageId: PageId };
   /** A space's trash, for its owner (#1242); `title` is the space's name. */
@@ -1218,7 +1216,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         title,
         emoji,
         ...(view && { view }),
-        ...(route.params.heading && { heading: route.params.heading }),
         // Where it is says it moved, as the web's page does (`useArrivedMoved`).
         moved: true,
       });
@@ -1273,12 +1270,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     body.current?.injectJavaScript(
       `window.wikistowScroll && window.wikistowScroll(${JSON.stringify(id)}); true;`,
     );
-  // The heading a link named, gone to once, when the page first shows. The
-  // page waits to be drawn until its space's tree is in (`waitsForTree`), so
-  // that first drawing is the one its wikilinks resolve in, and isn't
-  // drawn again from the top just after.
-  const headingFirst = useRef(route.params.heading ?? null);
-  const waitsForTree = route.params.heading !== undefined && tree.isPending;
   const headerHeight = useHeaderHeight();
   // Find on page, and the page's contents, from the page's menu.
   const [finding, setFinding] = useState(false);
@@ -1298,9 +1289,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   };
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
     ready: () => {
-      const heading = headingFirst.current;
-      headingFirst.current = null;
-      if (heading) scrollTo(heading);
       // A page drawn afresh has no highlights: what the find bar holds is found again.
       setFound(null);
       if (findTextNow.current) findIn(findTextNow.current);
@@ -1368,7 +1356,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         pageId: link.pageId as PageId,
         title: '',
         emoji: null,
-        ...(heading && { heading }),
         ...(link.draft && { view: 'draft' as const }),
       });
       return false;
@@ -1427,7 +1414,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     words={words}
                   />
                 )}
-                {page.kind === 'page' && document !== null && (script === null || waitsForTree) ? (
+                {page.kind === 'page' && document !== null && script === null ? (
                   <Loading />
                 ) : page.kind === 'page' && document !== null && script !== null ? (
                   <WebView
