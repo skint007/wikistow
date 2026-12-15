@@ -490,6 +490,16 @@ export class EditSession {
     );
   }
 
+  /**
+   * The version the editor's text is on the server now, as a comment's
+   * passage names it (ADR 0014, decision 5): once everything said is saved
+   * and nothing of it waits on this phone; null otherwise.
+   */
+  savedVersion(): { revisionId: RevisionId; region: EditBase['region'] } | null {
+    if (this.#closed || this.#onDevice || this.#attempt || !this.done) return null;
+    return { revisionId: this.#base.revisionId, region: this.#base.region };
+  }
+
   /** The text of the version the next save builds on. */
   get saved(): string {
     return this.#base.payload.markdown;

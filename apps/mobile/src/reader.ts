@@ -57,6 +57,11 @@ export interface ReaderLibrary extends QueryLibrary {
   /** Other pages' values, as the index holds them (`otherPages`), and whether a body names any. */
   otherPages: typeof import('@wikistow/client').otherPages;
   mayReferOtherPages: typeof import('@wikistow/client').mayReferOtherPages;
+  /** How a part drawn from outside the version reads in the page's own text, for comments' passages. */
+  ownSource: typeof import('@wikistow/client').ownSource;
+  /** What a plugin claims, which reads as its source, run or not. */
+  claimedBlock: typeof import('@wikistow/client/reader').claimedBlock;
+  claimedInline: typeof import('@wikistow/client/reader').claimedInline;
 }
 
 // The tree's types, as the library's own calls take them.
@@ -224,8 +229,24 @@ export type ReadPage = {
    * which sanitizing keeps and nothing written in the page can make.
    */
   wikilinks: { link: WikilinkNode; hash: string }[];
+  /**
+   * What reads as its source in the page's own text (section 5.9), which a
+   * comment's passage takes in its place: its wikilinks as written, and
+   * the code plugins claim. The body holds the n-th in a span marked
+   * `<mark>-q<n>`, which `pageDocument` marks with its source
+   * (`data-quote-source`), as the web's reader marks it.
+   */
+  sources: string[];
   mark: string;
 };
+
+/**
+ * Marks a part read as its source in the page's own text, for comments:
+ * `data-quote-source`, the web's `QUOTE_SOURCE`, as a property of the tree.
+ */
+export const QUOTE_SOURCE = 'dataQuoteSource';
+/** Marks such a part that stands as a block of its own: `data-quote-block` (`QUOTE_BLOCK`). */
+export const QUOTE_BLOCK = 'dataQuoteBlock';
 
 /** How many rows the Properties box shows before **Show N more**, as the web's (`SHOWN_ROWS`). */
 const SHOWN_ROWS = 6;
@@ -278,13 +299,24 @@ export function readPage(
         : { kind: 'text', text: propertiesText(frontmatter), reason: block.reason };
   const mark = newMark();
   const wikilinks: ReadPage['wikilinks'] = [];
-  const wikilink = (link: WikilinkNode): ElementContent | undefined => {
+  const sources: string[] = [];
+  // Held in a span that reads as `source` in the page's own text.
+  const asSource = (source: string, children: ElementContent[]): Element => {
+    sources.push(source);
+    return element('span', { [lib.SYNTAX]: `${mark}-q${sources.length - 1}` }, children);
+  };
+  const linked = (link: WikilinkNode): ElementContent | undefined => {
     if (link.unsupported) return text(link.source);
     if (link.embed) return lib.embedHtml(link, attachments);
     const hash = link.heading ? `#${lib.headingId(link.heading)}` : '';
     if (link.target === '') return element('a', { href: hash || '#' }, [text(link.value)]);
     wikilinks.push({ link, hash });
     return element('a', { href: `#${mark}-${wikilinks.length - 1}` }, [text(link.value)]);
+  };
+  // As written, in the page's own text, as the web's reader reads a wikilink.
+  const wikilink = (link: WikilinkNode): ElementContent | undefined => {
+    const shown = linked(link);
+    return shown && asSource(link.source, [shown]);
   };
   const read = lib.readBody(body);
   // Inline code that is a reference, marked for `pageDocument` to draw as
@@ -303,6 +335,17 @@ export function readPage(
           hName: 'span',
           hProperties: { [lib.SYNTAX]: `${mark}-r${references.length - 1}` },
           hChildren: [text(each.value)],
+        };
+      } else if (lib.claimedInline(each.value)) {
+        // Code a plugin claims reads as its source, as the web's reader reads it.
+        const held = asSource(lib.ownSource.inlineCode(each.value), [
+          element('code', {}, [text(each.value.replace(/\r?\n|\r/g, ' '))]),
+        ]);
+        each.data = {
+          ...each.data,
+          hName: 'span',
+          hProperties: held.properties,
+          hChildren: held.children,
         };
       }
     }
@@ -324,7 +367,7 @@ export function readPage(
     }
     if (each.children) stack.push(...[...each.children].reverse());
   }
-  return { tree, box, data, references, images, wikilinks, mark };
+  return { tree, box, data, references, images, wikilinks, sources, mark };
 }
 
 /**
@@ -686,7 +729,8 @@ export function pageDocument(
     if (!file || !shown) {
       // Nothing is fetched from anywhere else, as in the app.
       const name = alt || file?.name;
-      return element('span', { className: ['not-loaded'] }, [
+      // An image reads as nothing in the page's own text, loaded or not, as the web's does.
+      return element('span', { className: ['not-loaded'], [QUOTE_SOURCE]: '' }, [
         text(name ? `${input.words.imageNotLoaded}: ${name}` : input.words.imageNotLoaded),
       ]);
     }
@@ -739,7 +783,10 @@ export function pageDocument(
       if (!file) return element('span', { className: ['file'] }, children);
       return element('a', { href: `${FILE_SCHEME}${file.id}`, className: ['file'] }, [
         ...children,
-        ...(said !== file.name ? [text(` (${file.name})`)] : []),
+        // Not the page's own text: a comment's passage doesn't take it, as the web's has none.
+        ...(said !== file.name
+          ? [element('span', { dataQuoteSkip: '' }, [text(` (${file.name})`)])]
+          : []),
       ]);
     }
     if (href.startsWith('#')) return { ...node, children };
@@ -767,11 +814,34 @@ export function pageDocument(
   };
 
   const walk = (nodes: readonly ElementContent[], inLink: boolean): ElementContent[] =>
-    nodes.flatMap((node): ElementContent | ElementContent[] => {
+    nodes.flatMap((node, at): ElementContent | ElementContent[] => {
+      // The line break the reader writes after a hard break (`<br>`), which
+      // the web's reader holds as a text of its own and so reads as nothing:
+      // drawn here into the next line's text, it would read as a space.
+      const before = nodes[at - 1];
+      if (
+        node.type === 'text' &&
+        node.value.startsWith('\n') &&
+        before?.type === 'element' &&
+        before.tagName === 'br'
+      ) {
+        const rest = node.value.slice(1);
+        return rest === '' ? [] : { ...node, value: rest };
+      }
       if (node.type !== 'element') return node;
       if (node.tagName === 'a') return link(node, inLink);
       if (node.tagName === 'img') return image(node);
       const marked = node.properties[lib.SYNTAX];
+      if (
+        node.tagName === 'span' &&
+        typeof marked === 'string' &&
+        marked.startsWith(`${read.mark}-q`)
+      ) {
+        const source = read.sources[Number(marked.slice(read.mark.length + 2))];
+        if (source !== undefined) {
+          return element('span', { [QUOTE_SOURCE]: source }, walk(node.children, inLink));
+        }
+      }
       if (
         node.tagName === 'span' &&
         typeof marked === 'string' &&
@@ -780,16 +850,35 @@ export function pageDocument(
         const reference = read.references[Number(marked.slice(read.mark.length + 2))];
         if (reference) {
           const { source, name, page } = reference;
+          // Read as written in the page's own text, as the web's reader reads it.
+          const own = { [QUOTE_SOURCE]: lib.ownSource.inlineCode(source) };
           if (!page) {
-            return referenceShown(source, lib.findProperty(read.data, name), ownScope, inLink);
+            return element('span', own, [
+              referenceShown(source, lib.findProperty(read.data, name), ownScope, inLink),
+            ]);
           }
           // Another page's, from the index: as readers see it while it's looked up.
           const id = partId();
           parts.push({ id, kind: 'reference', source, name, page, inLink });
-          return element('span', { id, className: ['part'] }, [
-            element('code', { className: ['reference-none'] }, [text(source)]),
+          return element('span', own, [
+            element('span', { id, className: ['part'] }, [
+              element('code', { className: ['reference-none'] }, [text(source)]),
+            ]),
           ]);
         }
+      }
+      // Math reads as its TeX, as Markdown writes it (`renderMath`'s element holds it).
+      const math = mathOf(node);
+      if (math) {
+        const shown: Element = { ...node, children: walk(node.children, inLink) };
+        return {
+          ...shown,
+          properties: {
+            ...shown.properties,
+            [QUOTE_SOURCE]: lib.ownSource.math(math.tex, math.display),
+            ...(math.display && { [QUOTE_BLOCK]: '' }),
+          },
+        };
       }
       const language = node.tagName === 'pre' ? codeLanguage(node) : null;
       if (language === lib.QUERY_LANGUAGE || language === lib.DIAGRAM_LANGUAGE) {
@@ -800,8 +889,9 @@ export function pageDocument(
         const copy = codes.push(source) - 1;
         const part: Part = { id, kind, source, pre, copy };
         parts.push(part);
-        // As the web's reader shows each while the app works it out.
-        return element('div', { id, className: ['part'] }, [
+        // As the web's reader shows each while the app works it out, read as its fence.
+        const own = { [QUOTE_SOURCE]: lib.ownSource.fence(language, source), [QUOTE_BLOCK]: '' };
+        return element('div', { id, className: ['part'], ...own }, [
           kind === 'query'
             ? element('p', { className: ['status'] }, [text(words.parts.queryBuilding)])
             : element('div', { className: ['code-block'] }, [
@@ -815,8 +905,15 @@ export function pageDocument(
         (child) => child.type === 'element' && child.tagName === 'code',
       );
       if (node.tagName === 'pre' && hasCode) {
-        const copy = codes.push(textOf(node)) - 1;
-        return codeBlock({ ...node, children: walk(node.children, inLink) }, language, copy);
+        const written = textOf(node);
+        const copy = codes.push(written) - 1;
+        const block = codeBlock({ ...node, children: walk(node.children, inLink) }, language, copy);
+        // A block a plugin claims reads as its fence, whether its plugin runs or not.
+        if (language !== null && lib.claimedBlock(language)) {
+          const own = { [QUOTE_SOURCE]: lib.ownSource.fence(language, written), [QUOTE_BLOCK]: '' };
+          return { ...block, properties: { ...block.properties, ...own } };
+        }
+        return block;
       }
       const children = walk(node.children, inLink);
       // A heading with its ID, which the contents list; not the reader's hidden Footnotes one.
@@ -1090,9 +1187,32 @@ export function pageDocument(
     partHtml,
     codes,
     headings,
-    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; frame-src 'none'"><style>${STYLE}</style></head><body>${heading}${properties}<article>${html}</article><div id="${linkedFrom.id}" class="part"></div>${files}</body></html>`,
+    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${read.mark}"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; frame-src 'none'"><style>${STYLE}</style></head><body>${heading}${properties}<article data-quote-root>${html}</article><div id="${linkedFrom.id}" class="part"></div>${files}</body></html>`,
     outside,
   };
+}
+
+/**
+ * The TeX of math as `renderMath` draws it, a block (`div.math-display`)
+ * or inline (`span.math-inline`): its MathML's `alttext`, or the code of
+ * TeX KaTeX couldn't read.
+ */
+function mathOf(node: Element): { tex: string; display: boolean } | null {
+  const names = node.properties['className'];
+  const classes = Array.isArray(names) ? names.map(String) : [];
+  const display =
+    node.tagName === 'div' && classes.includes('math-display')
+      ? true
+      : node.tagName === 'span' && classes.includes('math-inline')
+        ? false
+        : null;
+  if (display === null) return null;
+  const [shown] = node.children;
+  if (shown?.type !== 'element') return null;
+  const alt = shown.properties['alttext'] ?? shown.properties['altText'];
+  if (shown.tagName === 'math' && typeof alt === 'string') return { tex: alt, display };
+  if (shown.tagName === 'code') return { tex: allText(shown), display };
+  return null;
 }
 
 /** A code block's language, by its code's class (`language-…`), or null for none. */
@@ -1236,5 +1356,7 @@ figure.query-table { margin: 0 0 1em; }
 figure.query-table .table-scroll { margin: 0; }
 figure.query-table figcaption { color: #71695f; font-size: 13px; margin-top: 4px; }
 .hljs-keyword, .hljs-built_in { color: #9a3412; } .hljs-string { color: #3f6212; }
+/* Passages with open comment threads, underlined as read, as the web underlines them. */
+::highlight(comment-passage) { text-decoration-line: underline; text-decoration-thickness: 2px; text-decoration-color: rgba(200, 70, 26, 0.7); text-underline-offset: 3px; }
 .hljs-comment { color: #71695f; font-style: italic; } .hljs-number, .hljs-literal { color: #1d4ed8; }
 `;

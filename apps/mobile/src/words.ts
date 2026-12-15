@@ -85,6 +85,7 @@ export function wordsFor(language: string): Words {
     merge: { ...en.merge, ...catalog.merge },
     vaultKeys: { ...en.vaultKeys, ...catalog.vaultKeys },
     files: { ...en.files, ...catalog.files },
+    comments: { ...en.comments, ...catalog.comments },
   };
 }
 

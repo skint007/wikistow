@@ -11,8 +11,19 @@
 //   wikistowScroll(id)            go to the heading or anchor `id`
 //   wikistowFind(text | null)     find `text`, or stop finding
 //   wikistowFindStep(1 | -1)      the next match, or the one before
-// To the app (`ReactNativeWebView`): { type: 'ready' } once loaded, and
-// { type: 'found', count, current } as Find finds.
+//   wikistowPassages(passages)    find comments' passages, underlining those marked
+//   wikistowShowPassage(key)      select a passage found, and bring it into view
+// To the app (`ReactNativeWebView`): { type: 'ready' } once loaded,
+// { type: 'found', count, current } as Find finds, { type: 'selection',
+// quote } as what's selected changes, { type: 'passages', at } where each
+// passage is, and { type: 'passage', key } for a tap on one underlined.
+// Each names the read the document was made from (`read`).
+//
+// Passages are read from the page's own text by the web's rules
+// (`comments/own-text.ts`, ADR 0014 decision 5), so a quote made here is
+// found on the web, and one made there is found here.
+import { findQuote, quoteAt, type QuoteText } from '@wikistow/client/passages';
+import { offsetsOf, pointAt, rangeOf, readOwnText, selectedIn } from '@/comments/own-text';
 import type { FindSession } from '@/page/find/findable';
 import { pageText } from '@/page/find/page-text';
 
@@ -23,16 +34,27 @@ type Reader = {
   wikistowScroll?: (id: string) => void;
   wikistowFind?: (text: string | null) => void;
   wikistowFindStep?: (by: 1 | -1) => void;
+  wikistowPassages?: (passages: Passage[]) => void;
+  wikistowShowPassage?: (key: string) => void;
 };
 
+/** A comment's passage, by its thread: underlined where `underline`, as an open thread's is. */
+type Passage = { key: string; quote: QuoteText; underline: boolean };
+
 const reader = window as unknown as Reader;
-const post = (message: object) => reader.ReactNativeWebView?.postMessage(JSON.stringify(message));
+// The read this document was made from (`<meta name="wikistow-read">`), with
+// every message: the app takes none from a document it no longer shows.
+const read = document.querySelector('meta[name="wikistow-read"]')?.getAttribute('content') ?? '';
+const post = (message: object) =>
+  reader.ReactNativeWebView?.postMessage(JSON.stringify({ ...message, read }));
 
 reader.wikistowParts = (parts) => {
   for (const [id, html] of Object.entries(parts)) {
     const at = document.getElementById(id);
     if (at) at.innerHTML = html;
   }
+  // The page's text changed: passages may be found, or lost, by it.
+  placePassages();
 };
 
 const copied = new Map<Element, ReturnType<typeof setTimeout>>();
@@ -99,5 +121,90 @@ reader.wikistowFind = (text) => {
   session.search({ text, matchCase: false });
 };
 reader.wikistowFindStep = (by) => session?.step(by);
+
+// The page's body, whose text a passage is in (`data-quote-root`).
+const body = () => document.querySelector('[data-quote-root]');
+
+/**
+ * What's selected in the body quotes, as the web's reader reads it: a
+ * quote, `too-long`, or null with nothing to quote. Read again a moment
+ * after the selection changes, not on every change: reading the page's
+ * text walks the whole page, and a handle dragged moves it often.
+ */
+let reading: ReturnType<typeof setTimeout> | null = null;
+let told = '';
+const tellSelection = () => {
+  reading = null;
+  const root = body();
+  const range = root && selectedIn(root);
+  let quote: QuoteText | 'too-long' | null = null;
+  if (root && range) {
+    const own = readOwnText(root);
+    const at = offsetsOf(own, range);
+    const found = at && quoteAt(own.text, at.from, at.to);
+    quote = found?.kind === 'quote' ? found.quote : found?.kind === 'too-long' ? 'too-long' : null;
+  }
+  const message = JSON.stringify({ type: 'selection', quote });
+  if (message === told) return;
+  told = message;
+  post({ type: 'selection', quote });
+};
+document.addEventListener('selectionchange', () => {
+  reading ??= setTimeout(tellSelection, 120);
+});
+
+const highlights = () =>
+  typeof CSS !== 'undefined' && 'highlights' in CSS ? CSS.highlights : null;
+/** Where open threads' passages are underlined (`::highlight(comment-passage)`), as on the web. */
+const UNDERLINE = 'comment-passage';
+
+let passages: Passage[] = [];
+let underlined: { key: string; range: Range }[] = [];
+/** Find each passage in the body as its text is now, underline those marked, and say where each is. */
+function placePassages() {
+  const root = body();
+  if (!root) return;
+  const own = readOwnText(root);
+  const at: Record<string, number | null> = {};
+  underlined = [];
+  for (const { key, quote, underline } of passages) {
+    const match = findQuote(own.text, quote);
+    at[key] = match?.from ?? null;
+    const range = match && underline ? rangeOf(own, match.from, match.to) : null;
+    if (range) underlined.push({ key, range });
+  }
+  if (underlined.length > 0)
+    highlights()?.set(UNDERLINE, new Highlight(...underlined.map((each) => each.range)));
+  else highlights()?.delete(UNDERLINE);
+  post({ type: 'passages', at });
+}
+reader.wikistowPassages = (given) => {
+  passages = given;
+  placePassages();
+};
+reader.wikistowShowPassage = (key) => {
+  const root = body();
+  const passage = passages.find((each) => each.key === key);
+  if (!root || !passage) return;
+  const own = readOwnText(root);
+  const match = findQuote(own.text, passage.quote);
+  const range = match && rangeOf(own, match.from, match.to);
+  if (!range) return;
+  const selection = getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
+  range.startContainer.parentElement?.scrollIntoView({ block: 'center' });
+};
+
+// A tap on an underlined passage, nothing selected and not on a link,
+// opens its thread, as a click does on the web.
+document.addEventListener('click', (event) => {
+  if (underlined.length === 0 || !getSelection()?.isCollapsed) return;
+  if (event.target instanceof Element && event.target.closest('a, button, input, label, summary'))
+    return;
+  const at = pointAt(event.clientX, event.clientY);
+  const hit = at && underlined.find(({ range }) => range.isPointInRange(at.node, at.offset));
+  if (hit) post({ type: 'passage', key: hit.key });
+});
 
 post({ type: 'ready' });

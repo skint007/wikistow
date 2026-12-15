@@ -1,4 +1,5 @@
 import type {
+  QuoteText,
   AttachmentRef,
   IndexedLink,
   LinkablePage,
@@ -104,7 +105,14 @@ export type ToEditor =
       maxFiles: number;
     }
   /** Open Find on page over the editor, as the web's page menu does. */
-  | { type: 'find' };
+  | { type: 'find' }
+  /**
+   * Whether the toolbar offers **Comment** on what's selected (#1259): for
+   * an editor online, as the web's draft view offers it.
+   */
+  | { type: 'commentable'; on: boolean }
+  /** The app has taken a `comment`: the toolbar's Comment may be pressed again. */
+  | { type: 'commented'; id: number };
 
 /** To the app. */
 export type FromEditor =
@@ -143,7 +151,13 @@ export type FromEditor =
    * the merge (`changed`), or it keeps more files than a version may list
    * (`tooMany`). The merge stays as it is, to copy from or cancel.
    */
-  | { type: 'mergeRefused'; why: 'changed' | 'tooMany' };
+  | { type: 'mergeRefused'; why: 'changed' | 'tooMany' }
+  /**
+   * **Comment** in the toolbar, on what the selection quotes (`onComment`):
+   * the app saves the draft, so the version the quote names holds its text,
+   * and opens the page's comments with it (`commented` once done).
+   */
+  | { type: 'comment'; id: number; quote: QuoteText };
 
 declare global {
   interface Window {

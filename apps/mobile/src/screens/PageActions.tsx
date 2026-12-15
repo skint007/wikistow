@@ -16,6 +16,7 @@ import {
   unpublishMessage,
 } from '../publishing';
 import { filled } from '../words';
+import type { PageComments } from './PageComments';
 import type { PageState, PagesParams, PagesTools } from './PagesTab';
 import type { SheetName } from './PageSheets';
 import type { Ask } from './WaitingChanges';
@@ -44,6 +45,8 @@ export type PageShown = {
   onScreen: () => PageId;
   /** Open one of the page's sheets (`PageSheets`), bound to the page as it is now. */
   openSheet: (sheet: SheetName) => void;
+  /** The page's comments, while a version of it shows (`useReaderComments`); null otherwise. */
+  comments?: PageComments | null;
 };
 
 /**
@@ -56,6 +59,7 @@ export type PageShown = {
 export function usePageActions(shown: PageShown): (PageAction | null)[] {
   return [
     useHistory(shown),
+    useComment(shown),
     useShare(shown),
     useEdit(shown),
     useDetach(shown),
@@ -348,6 +352,40 @@ function useDetach(shown: PageShown): PageAction | null {
         if (!left && onScreen() === page.pageId && navigation.isFocused())
           navigation.setParams({ view: 'draft' });
       }),
+  };
+}
+
+/**
+ * Comment, on the bar: the page's comments, as the web's Comments button
+ * opens them, with how many threads are open and a dot when one has a
+ * comment from someone else since they were last opened (decision 8).
+ * Comments need the server: offline it waits, and a press says so.
+ */
+function useComment({ tools, comments, live }: PageShown): PageAction | null {
+  if (!comments) return null;
+  const said = tools.words.comments;
+  const { count, fresh } = comments.badge;
+  return {
+    id: 'comment',
+    label: said.button,
+    icon: 'chatbubble-outline',
+    place: 'bar',
+    order: ORDER.comment,
+    run: comments.open,
+    // Not before the version shown has a region to write in, as a page made
+    // offline that hasn't been made on the server yet.
+    waits: !live()
+      ? said.needsConnection
+      : comments.page.region === null
+        ? said.stillOpening
+        : null,
+    ...(count > 0 && { count }),
+    ...(fresh && { fresh: true }),
+    spoken: fresh
+      ? filled(said.buttonNew, { label: count > 0 ? `${said.button} ${count}` : said.button })
+      : count > 0
+        ? `${said.button} ${count}`
+        : said.button,
   };
 }
 
