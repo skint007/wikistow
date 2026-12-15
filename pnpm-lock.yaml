@@ -239,6 +239,12 @@ importers:
       '@wikistow/client':
         specifier: workspace:*
         version: link:../../packages/client
+      '@wikistow/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@wikistow/plugin-sdk':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sdk
       '@wikistow/ui':
         specifier: workspace:*
         version: link:../../packages/ui

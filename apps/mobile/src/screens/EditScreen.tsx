@@ -58,6 +58,8 @@ import {
   type PagesTools,
 } from './PagesTab';
 import { noteActivity } from '../activity';
+import { PluginRefusal } from '../plugins';
+import { pluginCallOf, usePagePlugins, type PluginCall } from './page-plugins';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
 const EDITOR = require('../../assets/editor/index.html') as number;
@@ -262,7 +264,8 @@ type Message =
   | { type: 'merged'; payload: unknown }
   | { type: 'mergeCancelled'; why: 'failed' | 'changed' | null }
   | { type: 'mergeRefused'; why: 'changed' | 'tooMany' }
-  | { type: 'comment'; id: number; quote: QuoteText };
+  | { type: 'comment'; id: number; quote: QuoteText }
+  | ({ type: 'plugin' } & PluginCall);
 
 /** What the editor page said, if it is one of its messages. */
 function messageOf(data: string): Message | null {
@@ -340,6 +343,10 @@ function messageOf(data: string): Message | null {
       return typeof message['id'] === 'number' && quote !== null && quote !== 'too-long'
         ? { type: 'comment', id: message['id'], quote }
         : null;
+    }
+    case 'plugin': {
+      const call = pluginCallOf(message);
+      return call ? { type: 'plugin', ...call } : null;
     }
     default:
       return null;
@@ -686,6 +693,36 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   }, []);
   // Its diagrams, query tables and references to other pages (`useEditorParts`).
   const [openedIn, setOpenedIn] = useState(-1);
+  // Its plugins (#1270): a handle's read gets the draft with what was typed
+  // saved first, as the web's draft view gives it (`drafts.ts`).
+  const pluginHeard = usePagePlugins(tools.plugins, {
+    post,
+    ready: openedIn === drawn,
+    drawn,
+    place: {
+      page: { spaceId, pageId },
+      read: async (pluginId) => {
+        const editing = session.current;
+        if (!editing || editing.closed)
+          throw new PluginRefusal('unloaded', 'The draft view was closed');
+        await editing.flush();
+        if (editing.onDevice)
+          throw new PluginRefusal(
+            'unsupported',
+            'This draft has changes saved on this device only. Try again once they are sent.',
+          );
+        if (!tools.plugins) throw new PluginRefusal('unloaded', 'The plugin isn’t running');
+        return tools.plugins.readVersion(pluginId, { spaceId, pageId }, 'draft', editing.base);
+      },
+      open: (page) =>
+        navigation.push('Page', {
+          spaceId: page.spaceId as SpaceId,
+          pageId: page.pageId as PageId,
+          title: '',
+          emoji: null,
+        }),
+    },
+  });
   const parts = useEditorParts(tools, {
     post,
     spaceId: prepared?.kind === 'draft' ? prepared.ref.spaceId : null,
@@ -1207,6 +1244,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             null,
           ...links,
           language: catalogFor(phoneLanguage()),
+          // The draft opened, which plugins are told is shown (#1270).
+          revision: session.current?.base ?? prepared.base.revisionId,
         },
       });
       parts.text(
@@ -1302,6 +1341,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       if (mergeOver.current) setMergeProblem(words.merge[message.why]);
     } else if (message.type === 'comment') {
       commentOn(message);
+    } else if (message.type === 'plugin') {
+      pluginHeard(message);
     } else {
       const resolve = reads.current.get(message.id);
       if (reads.current.delete(message.id)) resolve?.(message.markdown);
@@ -1737,8 +1778,12 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         originWhitelist={['*']}
         // The editor's own page, and nothing after it: a link in the
         // draft, followed, goes nowhere.
-        onShouldStartLoadWithRequest={({ url }) =>
-          !loaded.current && (url === EDITOR_BASE || url === 'about:blank')
+        // A plugin's frame loads its own document there, and nothing else
+        // (#1270): iOS asks for it; Android doesn't.
+        onShouldStartLoadWithRequest={({ url, isTopFrame }) =>
+          isTopFrame === false
+            ? url === 'about:srcdoc' || url === 'about:blank'
+            : !loaded.current && (url === EDITOR_BASE || url === 'about:blank')
         }
         onLoadEnd={() => {
           loaded.current = true;

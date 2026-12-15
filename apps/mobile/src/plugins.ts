@@ -1,0 +1,373 @@
+// The person's plugins on the phone (#1270): the library plugins they
+// approved, as the web's browser runs them (`browserStore`), with their
+// files read from the server with the session, and what they ask of the
+// host answered here, with the checks the web's host makes
+// (`packages/ui/src/plugins/pages.ts`). Their code runs only in the pages
+// that show them (`apps/mobile-editor/src/plugins`), in sandboxed frames
+// that reach nothing of the app's: this side holds the session and the
+// keys, and gives a plugin only what the web's plugin API gives it.
+//
+// A plugin whose manifest says it doesn't work on a phone (`platforms`)
+// doesn't run here. Writing pages, and the page operations beyond reading
+// one, aren't on the phone yet: they are refused as `unsupported`.
+import type { ClientContext } from '@wikistow/client';
+import type { InstalledPlugin, PluginScope, pluginRoutes } from '@wikistow/contracts';
+import type { PluginParts } from './reader';
+import { z } from 'zod';
+
+// Loaded as they're needed, as the client library can be only once
+// libsodium is ready (`sodium.ts`), after this module is.
+const client = () => import('@wikistow/client');
+const contracts = () => import('@wikistow/contracts');
+
+/** A plugin as the phone gives it to a page: approved, turned on, its files read (`PhonePlugin`). */
+export type PhonePlugin = {
+  plugin: InstalledPlugin;
+  access: PluginScope[];
+  settings: Record<string, unknown>;
+  ui: string | null;
+  script: string | null;
+  styles: string[];
+};
+
+/** What a page runs (`PluginSet`): the plugins, and the frame's runtime they run with. */
+export type PluginSet = { runtime: string; plugins: PhonePlugin[] };
+
+/** A plugin's refusal, as its page hands it on: the SDK's codes. */
+export class PluginRefusal extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'PluginError';
+    this.code = code;
+  }
+}
+
+const unsupported = () => new PluginRefusal('unsupported', 'The phone can’t do that yet');
+const invalid = () => new PluginRefusal('invalid', 'Invalid arguments or ID');
+
+/** The most a plugin's file may be, as text: more than any the library takes. */
+export const FILE_LIMIT = 5 * 1024 * 1024;
+
+/** How long a listing stands before a page asks for it again. */
+export const LISTED_MS = 60_000;
+
+/** Whether a plugin says it works on a phone: one that doesn't say runs, as on the web. */
+export const runsOnPhone = (plugin: InstalledPlugin) => plugin.manifest.platforms?.phone !== 'none';
+
+/** What the plugins need of the session. */
+export type PluginTools = {
+  ctx: ClientContext;
+  /** The signed-in server's origin, which plugin files are served from. */
+  server: string;
+  /** `fetch` with the session, as its requests are sent. */
+  fetch: typeof fetch;
+};
+
+/** Where a call came from, which answers what only it can: the page shown. */
+export type CallPlace = {
+  /** The page shown there: a handle's calls name only it. */
+  page: { spaceId: string; pageId: string };
+  /** What a handle's `read` gives: the draft as typed and saved, or the version shown. */
+  read: (pluginId: string) => Promise<unknown>;
+  /** Open a page, as `host.app.navigate` goes to one. */
+  open: (page: { spaceId: string; pageId: string }) => void;
+};
+
+/** An ID as the server gives them. */
+const Id = z.string().regex(/^[A-Za-z0-9_-]{1,64}$/);
+const Ref = z.object({ spaceId: Id, pageId: Id });
+
+/** The session's plugins: listed, their files read, kept for the session. */
+export class PhonePlugins {
+  readonly #tools: () => PluginTools;
+  readonly #runtime: () => Promise<string>;
+  /** Each file read, by plugin, version and path: a version's files never change. */
+  readonly #files = new Map<string, Promise<string>>();
+  #listed: { at: number; set: Promise<PluginSet> } | null = null;
+  /** The library as last listed in this session, for when the server is away. */
+  #library: pluginRoutes.LibraryPlugin[] | null = null;
+  readonly #listeners = new Set<() => void>();
+  #ended = false;
+
+  constructor(tools: () => PluginTools, runtime: () => Promise<string>) {
+    this.#tools = tools;
+    this.#runtime = runtime;
+  }
+
+  /** Told when the plugins change, as when one is turned off: pages ask again. */
+  subscribe(listener: () => void) {
+    this.#listeners.add(listener);
+    return () => void this.#listeners.delete(listener);
+  }
+
+  /**
+   * What a page runs now: listed again once the listing is a minute old. A
+   * listing that fails while one before it stands keeps that one, as the
+   * web keeps what runs while the server is away.
+   */
+  set(): Promise<PluginSet> {
+    const now = Date.now();
+    if (this.#listed && now - this.#listed.at < LISTED_MS) return this.#listed.set;
+    const before = this.#listed?.set;
+    const set = this.#list().catch((error: unknown) => {
+      if (before) return before;
+      throw error;
+    });
+    this.#listed = { at: now, set };
+    // One that fails isn't kept: the next page asks again.
+    set.catch(() => {
+      if (this.#listed?.set === set) this.#listed = null;
+    });
+    return set;
+  }
+
+  async #list(): Promise<PluginSet> {
+    const { ctx } = this.#tools();
+    const { approvedPlugins, pluginOperations } = await client();
+    const { pluginRoutes } = await contracts();
+    const approvals = pluginOperations.listPluginApprovals(ctx);
+    const runtime = this.#runtime();
+    if (approvals.length === 0) return { runtime: await runtime, plugins: [] };
+    let library: pluginRoutes.LibraryPlugin[];
+    try {
+      library = (
+        await ctx.api.call(pluginRoutes.listPlugins, {
+          query: {
+            have: pluginRoutes.haveQuery(approvals.map(({ hash }) => hash)),
+            manifest: pluginRoutes.MANIFEST_READ,
+          },
+        })
+      ).plugins;
+      this.#library = library;
+    } catch (error) {
+      if (!this.#library) throw error;
+      library = this.#library;
+    }
+    const running = approvedPlugins(library, approvals).filter(
+      (plugin) => plugin.enabled && runsOnPhone(plugin),
+    );
+    const plugins = await Promise.all(
+      running.map(async (plugin): Promise<PhonePlugin | null> => {
+        const approval = approvals.find(({ id }) => id === plugin.manifest.id);
+        const { manifest } = plugin;
+        try {
+          const [ui, script, styles] = await Promise.all([
+            manifest.ui ? this.#file(plugin, manifest.ui) : null,
+            manifest.script ? this.#file(plugin, manifest.script) : null,
+            Promise.all(manifest.styles.map((file) => this.#file(plugin, file))),
+          ]);
+          return {
+            plugin,
+            access: approval?.access ?? [],
+            settings: approval?.settings ?? {},
+            ui,
+            script,
+            styles,
+          };
+        } catch {
+          // Its files can't be read now: it doesn't run on this page.
+          return null;
+        }
+      }),
+    );
+    return { runtime: await runtime, plugins: plugins.filter((each) => each !== null) };
+  }
+
+  /** A plugin's file, as text, read once in the session. */
+  #file(plugin: InstalledPlugin, path: string): Promise<string> {
+    const key = `${plugin.manifest.id}/${plugin.key}/${path}`;
+    let read = this.#files.get(key);
+    if (!read) {
+      const { server, fetch: send } = this.#tools();
+      read = (async () => {
+        const { pluginRoutes } = await contracts();
+        const url = `${server}${pluginRoutes.fileUrl(plugin.manifest.id, plugin.key, path)}`;
+        const answer = await send(url, { signal: AbortSignal.timeout(30_000) });
+        if (!answer.ok) throw new Error(`${path} answered ${answer.status}`);
+        const text = await answer.text();
+        if (text.length > FILE_LIMIT) throw new Error(`${path} is too large`);
+        return text;
+      })();
+      this.#files.set(key, read);
+      // One that fails is read again next time.
+      read.catch(() => {
+        if (this.#files.get(key) === read) this.#files.delete(key);
+      });
+    }
+    return read;
+  }
+
+  /** Listed afresh at the next page, and every page told now. */
+  #changed() {
+    this.#listed = null;
+    for (const listener of this.#listeners) listener();
+  }
+
+  /**
+   * Answer `call` for `pluginId` as the web's host answers it, or refuse
+   * it: the plugin must be one the phone runs, and every page it reads is
+   * checked against its page access as the person set it now, capped by
+   * its manifest. `place` is the page that asked, for the page shown there.
+   */
+  async answer(
+    pluginId: string,
+    call: string,
+    args: unknown[],
+    place: CallPlace,
+  ): Promise<unknown> {
+    if (this.#ended) throw new PluginRefusal('unloaded', 'The plugin was turned off');
+    const set = await this.set();
+    const plugin = set.plugins.find((each) => each.plugin.manifest.id === pluginId)?.plugin;
+    // A page's own call (`app.navigate` from its location) names no plugin.
+    if (!plugin && call !== 'app.navigate')
+      throw new PluginRefusal('unloaded', 'The plugin isn’t running');
+    const { ctx } = this.#tools();
+    const [first] = args;
+    const { pluginFailure, pluginOperations, readPluginPage } = await client();
+    try {
+      switch (call) {
+        case 'pages.read': {
+          const ref = Ref.parse(first);
+          if (!plugin) throw invalid();
+          await this.#require(plugin, ref.spaceId, ref.pageId);
+          return (await readPluginPage(pluginId, ctx, ref as never)).version;
+        }
+        case 'handle.read': {
+          const ref = Ref.parse(first);
+          if (ref.spaceId !== place.page.spaceId || ref.pageId !== place.page.pageId)
+            throw invalid();
+          return await place.read(pluginId);
+        }
+        case 'app.spaces':
+          if (!plugin) throw invalid();
+          return await this.#spaces(plugin);
+        case 'app.navigate': {
+          const to = z
+            .object({ kind: z.literal('page'), spaceId: Id, pageId: Id })
+            .safeParse(first);
+          if (!to.success) throw unsupported();
+          place.open({ spaceId: to.data.spaceId, pageId: to.data.pageId });
+          return null;
+        }
+        case 'settings.set':
+          if (!plugin) throw invalid();
+          await pluginOperations.setPluginSettings(ctx, pluginId, first as never);
+          // The record changed: the next page reads the settings as they are now.
+          this.#listed = null;
+          return null;
+        case 'enable':
+          if (!plugin || typeof first !== 'boolean') throw invalid();
+          await pluginOperations.setPluginEnabled(ctx, pluginId, first);
+          this.#changed();
+          return null;
+      }
+    } catch (error) {
+      if (error instanceof PluginRefusal) throw error;
+      const refused = pluginFailure(error);
+      throw new PluginRefusal(refused.code, refused.message);
+    }
+    throw unsupported();
+  }
+
+  /** Refuse unless `plugin` may read `pageId` in `spaceId`, by its access there now. */
+  async #require(plugin: InstalledPlugin, spaceId: string, pageId: string) {
+    const { ctx } = this.#tools();
+    const { pluginAccessIn } = await client();
+    const { structureRoutes } = await contracts();
+    // As the person set it now, not as the page was listed.
+    const scopes = (await this.#scopes(plugin)).filter((scope) => scope.spaceId === spaceId);
+    if (scopes.length === 0 || plugin.manifest.access === 'none')
+      throw new PluginRefusal('not-granted', 'This plugin may not read there');
+    const tree = await ctx.api.call(structureRoutes.tree, {
+      params: { spaceId: spaceId as never },
+    });
+    const parents = new Map<string, string | null>(
+      [...tree.folders, ...tree.pages].map((node) => [node.id, node.parentId]),
+    );
+    if (!parents.has(pageId))
+      throw new PluginRefusal('not-found', 'There is no such page or folder');
+    if (pluginAccessIn(scopes, plugin.manifest.access, parents, pageId) === 'none')
+      throw new PluginRefusal('not-granted', 'This plugin may not read there');
+  }
+
+  /** `plugin`'s page access as the open account's record holds it now. */
+  async #scopes(plugin: InstalledPlugin): Promise<readonly PluginScope[]> {
+    const { ctx } = this.#tools();
+    const { pluginOperations } = await client();
+    return (
+      pluginOperations.listPluginApprovals(ctx).find(({ id }) => id === plugin.manifest.id)
+        ?.access ?? []
+    );
+  }
+
+  /** The spaces the person can open where `plugin` has page access, as `host.app.spaces` lists them. */
+  async #spaces(plugin: InstalledPlugin) {
+    if (plugin.manifest.access === 'none') return [];
+    const { searchOperations, spaceOperations } = await client();
+    const granted = new Set((await this.#scopes(plugin)).map((scope) => scope.spaceId));
+    const spaces = await spaceOperations.loadSpaces(this.#tools().ctx);
+    return spaces
+      .filter((space) => granted.has(space.id))
+      .map(({ id, metadata }) => ({
+        spaceId: id,
+        name: searchOperations.nameOf(metadata),
+        icon: (metadata?.opened.kind === 'current' && metadata.opened.metadata.emoji) || null,
+      }));
+  }
+
+  /** `page`'s `version` at `revision`, as `pluginId` reads it through a page handle (`readShown`). */
+  async readVersion(
+    pluginId: string,
+    page: { spaceId: string; pageId: string },
+    version: 'draft' | 'published',
+    revision: string,
+  ) {
+    const { readShownPage } = await client();
+    try {
+      return await readShownPage(pluginId, this.#tools().ctx, page, { version, revision });
+    } catch (error) {
+      if (error instanceof PluginRefusal) throw error;
+      const { pluginFailure } = await client();
+      const refused = pluginFailure(error);
+      throw new PluginRefusal(refused.code, refused.message);
+    }
+  }
+
+  /** The session ended: nothing more is answered. */
+  end() {
+    this.#ended = true;
+    this.#files.clear();
+    this.#listed = null;
+    this.#listeners.clear();
+  }
+}
+
+/**
+ * Whether a plugin in `set` claims any of `parts`: a block's language (its
+ * own `plugin:<id>/<type>`, or a bare one its manifest's `fences` gives,
+ * not given back to the app's own), or a span's `plugin:<id>/<type>`. Only
+ * then does the page get the reader's plugins.
+ */
+export function claimsAny(set: PluginSet, parts: PluginParts): boolean {
+  const blocks = new Set<string>();
+  const spans = new Set<string>();
+  for (const { plugin } of set.plugins) {
+    const { id, blocks: types, inline = [], fences = {} } = plugin.manifest;
+    for (const type of types) blocks.add(`plugin:${id}/${type}`);
+    for (const language of Object.keys(fences))
+      if (!plugin.ownParts.includes(`fence:${language}`)) blocks.add(language);
+    for (const type of inline) spans.add(`plugin:${id}/${type}`);
+  }
+  return (
+    parts.blocks.some(({ language }) => blocks.has(language)) ||
+    parts.spans.some(({ code }) => spans.has(/^\S+/.exec(code)?.[0] ?? ''))
+  );
+}
+
+/** A refusal as a page hands it to the plugin: its code and message. */
+export const refusalOf = (error: unknown): { code: string; message: string } =>
+  error instanceof PluginRefusal
+    ? { code: error.code, message: error.message }
+    : { code: 'failed', message: error instanceof Error ? error.message : 'Something went wrong' };

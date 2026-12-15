@@ -1,0 +1,197 @@
+// The phone reader's plugins (#1270): the page's runtime (`phone-runtime.ts`),
+// which the app gives the reader's WebView only for a page that may show a
+// plugin's block or span, beside the reader's own script, as the web's
+// reader draws them (`ReaderBlock`, `ReaderSpan`). Each block's view goes
+// into a shadow root of its own beside the code it claims, which shows
+// again if no running plugin draws it; the app's styles, which a script's
+// form uses, stay in that root and never touch the page. Nothing can be set
+// while reading here: a block's text can't change, and setting the page's
+// properties while reading is #1251's.
+//
+// From the app (`injectJavaScript`):
+//   wikistowPlugins({ set, page, version, revision, language, properties, blocks, spans })
+//   wikistowPluginAnswer({ id, value } | { id, error })
+// To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, call, args },
+// with the read the document was made from (`read`), as the reader's
+// script says it: only the page's own script knows it, never a frame.
+import css from './reader-plugins.css?inline';
+import { blockProperties } from '@/plugins/block-properties';
+import { drawBlock, type BlockDrawing } from '@/plugins/block-drawing';
+import type { PluginBlock } from '@/plugins/runtime';
+import { i18n, showLanguage } from '@/i18n/i18n';
+import type { ShownLanguage } from '@/i18n/languages';
+import type { PropertyData } from '@wikistow/client';
+import { blockLanguage, claimedInline, PluginError } from '@wikistow/plugin-sdk';
+import { createPhoneRuntime, type PluginSet } from './phone-runtime';
+
+type Reader = {
+  ReactNativeWebView?: { postMessage(text: string): void };
+  wikistowPlugins?: (given: Given) => void;
+  wikistowPluginAnswer?: (answer: Answer) => void;
+};
+
+/** What the app gives the reader's plugins. */
+type Given = {
+  set: PluginSet | null;
+  page: { spaceId: string; pageId: string };
+  version: 'draft' | 'published';
+  revision: string;
+  language: string;
+  /** The page's properties as shown (`PageProperties`). */
+  properties: PropertyData[] | null;
+  /** Each code block that has a language, by its element's ID, which a plugin may claim. */
+  blocks: { id: string; language: string; source: string }[];
+  /** Each span a plugin claims (`plugin:<id>/<type> …`), by its element's ID. */
+  spans: { id: string; code: string }[];
+};
+
+type Answer =
+  | { id: number; value: unknown }
+  | { id: number; error: { code: string; message: string } };
+
+const reader = window as unknown as Reader;
+const read = document.querySelector('meta[name="wikistow-read"]')?.getAttribute('content') ?? '';
+
+const waiting = new Map<
+  number,
+  { resolve: (value: unknown) => void; reject: (error: Error) => void }
+>();
+let asked = 0;
+
+function askApp(pluginId: string, call: string, args: unknown[]): Promise<unknown> {
+  const id = (asked += 1);
+  return new Promise((resolve, reject) => {
+    waiting.set(id, { resolve, reject });
+    try {
+      reader.ReactNativeWebView?.postMessage(
+        JSON.stringify({ type: 'plugin', id, pluginId, call, args, read }),
+      );
+    } catch {
+      waiting.delete(id);
+      reject(new PluginError('invalid', 'Invalid arguments or ID'));
+    }
+  });
+}
+
+// The page's own links, once it runs plugins, go to the app as messages with
+// the read, which a frame can't send: Android hands a frame's own
+// navigations to the app as the page's (`follow` in `PagesTab.tsx`). A link
+// to a place in the page goes there itself.
+document.addEventListener(
+  'click',
+  (event) => {
+    const link = event.target instanceof Element ? event.target.closest('a[href]') : null;
+    const href = link?.getAttribute('href');
+    if (!href || href.startsWith('#')) return;
+    event.preventDefault();
+    reader.ReactNativeWebView?.postMessage(JSON.stringify({ type: 'link', href, read }));
+  },
+  true,
+);
+
+reader.wikistowPluginAnswer = (answer) => {
+  const call = waiting.get(answer.id);
+  if (!call) return;
+  waiting.delete(answer.id);
+  if ('error' in answer)
+    call.reject(new PluginError(answer.error.code as never, answer.error.message));
+  else call.resolve(answer.value);
+};
+
+const unloaded = () => new PluginError('unloaded', 'The plugin was turned off');
+
+const phone = createPhoneRuntime({
+  call: askApp,
+  language: () => i18n.language,
+  // The page as read: its version shown, never changed through the handle.
+  handle: (caller, shown) => ({
+    page: { ...shown.page },
+    read: async () => {
+      if (!caller.live()) throw unloaded();
+      const version = await askApp(caller.id, 'handle.read', [shown.page]);
+      if (!caller.live()) throw unloaded();
+      return version as never;
+    },
+    edit: null,
+    editor: null,
+  }),
+});
+
+/** A block or span drawn by a plugin, beside the code it claims. */
+type Drawn = { block: PluginBlock; host: HTMLElement; drawing: BlockDrawing };
+const drawn = new Map<string, Drawn>();
+let given: Given | null = null;
+
+/** Undo what `id`'s plugin drew, showing its code again. */
+function undraw(id: string) {
+  const was = drawn.get(id);
+  if (!was) return;
+  drawn.delete(id);
+  was.drawing.destroy();
+  was.host.remove();
+  const code = document.getElementById(id);
+  if (code) code.style.display = '';
+}
+
+/** Draw `block` for the code `id`, in a shadow root of its own, in place of the code. */
+function draw(id: string, block: PluginBlock, source: string, inline: boolean) {
+  const code = document.getElementById(id);
+  if (!code || !given) return;
+  const was = drawn.get(id);
+  // The same view, still running: nothing to draw again.
+  if (was && was.block.view === block.view && was.block.pluginId === block.pluginId) return;
+  undraw(id);
+  const host = document.createElement(inline ? 'span' : 'div');
+  host.className = inline ? 'plugin-inline' : 'plugin-block';
+  // Spaced as the code it stands for.
+  if (!inline) host.style.margin = '0 0 1em';
+  const root = host.attachShadow({ mode: 'closed' });
+  const style = document.createElement('style');
+  // The app's look, for a script's form and a failure's note: its tokens on the root too.
+  style.textContent = css.replaceAll(':root', ':root, :host');
+  const element = document.createElement(inline ? 'span' : 'div');
+  root.append(style, element);
+  code.after(host);
+  code.style.display = 'none';
+  const drawing = drawBlock(element, block, {
+    runtime: phone.runtime,
+    source,
+    page: given.page,
+    properties: blockProperties(given.properties),
+    setSource: null,
+    setProperty: null,
+  });
+  drawn.set(id, { block, host, drawing });
+}
+
+/** Draw what the running plugins claim now, and undo what they no longer do. */
+function claim() {
+  if (!given) return;
+  const { blocks, inline } = phone.runtime.get();
+  for (const { id, language, source } of given.blocks) {
+    const block = blocks.get(language);
+    if (block) draw(id, block, source, false);
+    else undraw(id);
+  }
+  for (const { id, code } of given.spans) {
+    const claimed = claimedInline(code);
+    const span = claimed && inline.get(blockLanguage(claimed.pluginId, claimed.type));
+    if (claimed && span) draw(id, span, claimed.text, true);
+    else undraw(id);
+  }
+}
+
+phone.runtime.subscribe(claim);
+
+reader.wikistowPlugins = (next) => {
+  given = next;
+  const { location } = phone;
+  location.routed({ kind: 'page', ...next.page, version: next.version });
+  location.showing({ page: next.page, revision: next.revision, version: next.version });
+  void showLanguage(next.language as ShownLanguage)
+    .catch(() => {})
+    .finally(() => {
+      phone.set(next.set);
+      claim();
+    });
+};

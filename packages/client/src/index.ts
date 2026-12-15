@@ -45,6 +45,7 @@ export * from './people.ts';
 export * from './payload.ts';
 export * from './positions.ts';
 export * from './plugin-approvals.ts';
+export * from './plugin-pages.ts';
 export * from './regions.ts';
 export * from './restore.ts';
 export * from './revision.ts';
