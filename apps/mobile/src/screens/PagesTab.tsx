@@ -1270,8 +1270,18 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const tools = useTools();
   const { library, words, server, openInBrowser } = tools;
   const { spaceId, pageId, title, emoji, view, moved } = route.params;
-  // An older version from History, which the draft view never shows.
-  const rev = view === 'draft' ? undefined : route.params.rev;
+  // An older version from History, which the draft view never shows, held
+  // to the access it was chosen with: once that changes, as to reader, the
+  // latest shows, as History lists what this person may see now.
+  const access = accessNow(takenAway(tools.ctx, pageId));
+  const asked = route.params.rev;
+  const chosen = useRef<{ rev: RevisionId; access: string } | null>(null);
+  if (!asked) chosen.current = null;
+  else if (chosen.current?.rev !== asked) chosen.current = { rev: asked, access };
+  const rev = view === 'draft' || chosen.current?.access !== access ? undefined : asked;
+  useEffect(() => {
+    if (asked && rev === undefined && view !== 'draft') navigation.setParams({ rev: undefined });
+  }, [asked, rev, view, navigation]);
   // Under its space, so the space's changes load it again (`useFollowing`).
   const key = ['page', spaceId, pageId, view ?? null, rev ?? null];
   const query = useQuery({
@@ -1428,12 +1438,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         title,
         emoji,
         ...(view && { view }),
-        ...(rev && { rev }),
+        // The same page only: one moved to another space is a new page there,
+        // without its versions here (protocol section 10).
+        ...(rev && opened.pageId === pageId && { rev }),
         // Where it is says it moved, as the web's page does (`useArrivedMoved`).
         moved: true,
       });
     }
-  }, [opened, navigation, title, emoji, view, rev]);
+  }, [opened, navigation, title, emoji, view, rev, pageId]);
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],
@@ -1450,7 +1462,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // History and Discard changes, in sheets bound to the page and its access
   // as they open: either changing closes them (`usePageSheet`). Access as
   // it changes (`accessNow`), so a reader's History stays as pages load.
-  const sheet = usePageSheet([pageId, accessNow(taken)].join(':'));
+  const sheet = usePageSheet([pageId, access].join(':'));
   const actions = usePageActions({
     tools,
     navigation,

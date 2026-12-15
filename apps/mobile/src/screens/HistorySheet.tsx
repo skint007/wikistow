@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { RevisionId } from '@wikistow/contracts';
-import { useState, useSyncExternalStore } from 'react';
+import { useId, useState, useSyncExternalStore } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { changeLabel, historyLines, LISTED, publisherName, type Version } from '../history';
 import { doneOn, onRunning, runningChanges, runningOn, startOn } from '../page-running';
@@ -31,9 +31,11 @@ export function HistorySheet({
 }: SheetProps) {
   const { ctx, library, words } = tools;
   const said = words.pageHistory;
-  // Asked afresh each time the sheet opens, and let go once it closes.
+  // Asked afresh each time the sheet opens, and let go once it closes:
+  // never one an earlier sheet asked for, maybe with other access.
+  const opening = useId();
   const versions = useQuery({
-    queryKey: ['history', page.spaceId, page.pageId],
+    queryKey: ['history', page.spaceId, page.pageId, opening],
     queryFn: () => library.loadHistory(ctx, page),
     gcTime: 0,
     retry: false,
