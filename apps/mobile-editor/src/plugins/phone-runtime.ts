@@ -555,6 +555,16 @@ export function createPhoneRuntime({
             done({ code: 'unloaded', message: 'The plugin was turned off' });
           commandsWaiting.clear();
         };
+        // Where the person is, kept current in each frame for `host.app.location.get`.
+        const stopLocation = location.subscribe(() => {
+          const now = location.get();
+          for (const frame of frames) frame.post({ type: 'location', location: now });
+        });
+        const closeFrames = close;
+        close = () => {
+          stopLocation();
+          closeFrames();
+        };
         host.signal.addEventListener('abort', () => close(), { once: true });
         return started;
       },

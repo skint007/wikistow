@@ -68,7 +68,9 @@ export type ToFrame =
   | { type: 'answer'; id: number; value: unknown }
   | { type: 'answer'; id: number; error: { code: PluginErrorCode; message: string } }
   | { type: 'event'; event: string; payload: unknown }
-  | { type: 'command'; id: number; commandId: string; page: HandleData };
+  | { type: 'command'; id: number; commandId: string; page: HandleData }
+  /** Where the person is now, kept for `host.app.location.get`, told to no handler. */
+  | { type: 'location'; location: AppLocation };
 
 export type Registered = {
   blocks: string[];

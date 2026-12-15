@@ -113,6 +113,7 @@ function registered() {
 function keep<V>(map: Map<string, V>, key: string, value: V): Disposer {
   map.set(key, value);
   registered();
+  late?.();
   return () => {
     if (map.get(key) !== value) return;
     map.delete(key);
@@ -277,6 +278,23 @@ function followSize(root: HTMLElement) {
   tell();
 }
 
+/** How long a view frame waits for its view to be registered. */
+const LATE_MS = 10_000;
+/** A drawing waiting for its view's registration, tried again at each. */
+let late: (() => void) | null = null;
+
+/** The view `drawing` draws, as registered now. */
+function viewOf(drawing: NonNullable<FrameStart['draw']>): View<never> | undefined {
+  switch (drawing.kind) {
+    case 'block':
+      return blocks.get(drawing.type) as View<never> | undefined;
+    case 'inline':
+      return inline.get(drawing.type) as View<never> | undefined;
+    case 'region':
+      return regions.get(`${drawing.region}:${drawing.id}`)?.view;
+  }
+}
+
 /** Draw the view `start.draw` names into the frame, with props whose setters ask the page. */
 function draw(start: FrameStart) {
   const drawing = start.draw;
@@ -290,46 +308,69 @@ function draw(start: FrameStart) {
   let props: unknown;
   switch (drawing.kind) {
     case 'block': {
-      view = blocks.get(drawing.type) as View<never> | undefined;
+      view = viewOf(drawing);
       const { source, page, properties, setSource, setProperty } = drawing.props;
       props = {
         source,
         page,
         properties,
-        setSource: setSource ? (text: string) => void ask('view.setSource', [String(text)]) : null,
+        setSource: setSource
+          ? (text: string) => void ask('view.setSource', [String(text)]).catch(() => {})
+          : null,
         setProperty: setProperty ? setter : null,
       } satisfies BlockProps;
       break;
     }
     case 'inline': {
-      view = inline.get(drawing.type) as View<never> | undefined;
+      view = viewOf(drawing);
       const { text, page, properties, setText, setProperty } = drawing.props;
       props = {
         text,
         page,
         properties,
-        setText: setText ? (next: string) => void ask('view.setSource', [String(next)]) : null,
+        setText: setText
+          ? (next: string) => void ask('view.setSource', [String(next)]).catch(() => {})
+          : null,
         setProperty: setProperty ? setter : null,
       } satisfies InlineProps;
       break;
     }
     case 'region': {
-      view = regions.get(`${drawing.region}:${drawing.id}`)?.view;
+      view = viewOf(drawing);
       props = { page: handleOf(drawing.props.page) } satisfies PageViewProps;
       break;
     }
   }
   if (!view) {
-    post({ type: 'failed', message: 'It no longer draws this' });
+    // Not registered yet, as one a plugin registers once a call of its
+    // `activate` answers: drawn once it is, or failed after a while.
+    const timer = setTimeout(() => {
+      if (late === waiting) {
+        late = null;
+        post({ type: 'failed', message: 'It no longer draws this' });
+      }
+    }, LATE_MS);
+    const waiting = () => {
+      const now = viewOf(drawing);
+      if (!now) return;
+      late = null;
+      clearTimeout(timer);
+      show(now);
+    };
+    late = waiting;
     return;
   }
-  try {
-    view(root, props as never);
-  } catch (error) {
-    post({ type: 'failed', message: failed(error) });
-    return;
+  show(view);
+
+  function show(view: View<never>) {
+    try {
+      view(root, props as never);
+    } catch (error) {
+      post({ type: 'failed', message: failed(error) });
+      return;
+    }
+    followSize(root);
   }
-  followSize(root);
 }
 
 /**
@@ -346,7 +387,8 @@ function setter(key: string, value: unknown) {
   } catch {
     throw new PluginError('invalid', 'That isn’t a property’s value');
   }
-  void ask('view.setProperty', [key, value]);
+  // Refused there, as a page whose properties don't read: nothing more to say here.
+  ask('view.setProperty', [key, value]).catch(() => {});
 }
 
 async function start(given: FrameStart) {
@@ -459,6 +501,10 @@ addEventListener('message', (event: MessageEvent<ToFrame>) => {
       return;
     case 'command':
       void runCommand(message.id, message.commandId, message.page);
+      return;
+    case 'location':
+      // Where the person is now, as `host.app.location.get` reads it.
+      location = message.location;
       return;
   }
 });
