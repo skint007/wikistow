@@ -235,14 +235,15 @@ export function createPhoneRuntime({
     },
   ) => {
     const { manifest } = plugin.plugin;
-    if (!current || plugin.ui === null) throw unloaded();
+    const code = plugin.ui;
+    if (!current || code === null) throw unloaded();
     return openFrame(parent, {
       runtime: current.runtime,
       title: manifest.name,
       pluginId: manifest.id,
       inline: options.inline ?? false,
       look: lookOf(parent),
-      start: {
+      start: () => ({
         role: draw ? 'view' : 'home',
         manifest: {
           id: manifest.id,
@@ -251,12 +252,12 @@ export function createPhoneRuntime({
           inline: manifest.inline,
           replaces: manifest.replaces,
         },
-        code: plugin.ui,
+        code,
         styles: plugin.styles,
         language: language(),
         location: location.get(),
         draw,
-      },
+      }),
       call: options.call,
       heard: options.heard,
     });
@@ -342,28 +343,25 @@ export function createPhoneRuntime({
         >();
         let nextCommand = 0;
         const mirrored = new Map<string, Disposer>();
-        const mirror = (key: string, register: () => Disposer) => {
-          if (mirrored.has(key)) return;
-          try {
-            mirrored.set(key, register());
-          } catch {
-            // Refused here as there (a block its manifest doesn't claim): nothing to mirror.
-          }
-        };
         const registered = (now: Registered) => {
           const wanted = new Set<string>();
+          /** What to register, once what it no longer has, or had before, is gone. */
+          const adding: [string, () => Disposer][] = [];
+          const mirror = (key: string, register: () => Disposer) => {
+            if (!mirrored.has(key)) adding.push([key, register]);
+          };
           for (const type of now.blocks) {
-            const key = `block:${type}`;
+            const key = `block:${type}#${now.gens[`block:${type}`] ?? 0}`;
             wanted.add(key);
             mirror(key, () => host.blocks.register({ type, view: blockView(type) }));
           }
           for (const type of now.inline) {
-            const key = `inline:${type}`;
+            const key = `inline:${type}#${now.gens[`inline:${type}`] ?? 0}`;
             wanted.add(key);
             mirror(key, () => host.inline.register({ type, view: inlineView(type) }));
           }
           for (const { region, id, title } of now.regions) {
-            const key = `region:${region}:${id}`;
+            const key = `region:${region}:${id}#${now.gens[`region:${region}:${id}`] ?? 0}`;
             wanted.add(key);
             mirror(key, () =>
               host.ui.register(
@@ -377,7 +375,7 @@ export function createPhoneRuntime({
             );
           }
           for (const { id, title } of now.commands) {
-            const key = `command:${id}:${title}`;
+            const key = `command:${id}:${title}#${now.gens[`command:${id}`] ?? 0}`;
             wanted.add(key);
             mirror(key, () =>
               host.commands.register({
@@ -401,10 +399,18 @@ export function createPhoneRuntime({
               }),
             );
           }
+          // Gone first: one registered again in its place takes its name.
           for (const [key, off] of mirrored) {
             if (wanted.has(key)) continue;
             off();
             mirrored.delete(key);
+          }
+          for (const [key, register] of adding) {
+            try {
+              mirrored.set(key, register());
+            } catch {
+              // Refused here as there (a block its manifest doesn't claim): nothing to mirror.
+            }
           }
         };
 

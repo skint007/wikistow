@@ -80,6 +80,12 @@ export type Registered = {
   commands: { id: string; title: string }[];
   /** The events its handlers listen for. */
   events: string[];
+  /**
+   * Each registration's number, by `block:<type>`, `inline:<type>`,
+   * `region:<region>:<id>` and `command:<id>`: another for one registered
+   * again in its place, which is drawn afresh.
+   */
+  gens: Record<string, number>;
 };
 
 export type ToPage =

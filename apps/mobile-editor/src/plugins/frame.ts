@@ -105,12 +105,26 @@ function registered() {
       replaced: [...replaced.values()].map(({ region, id }) => ({ region, id })),
       commands: [...commands.values()].map(({ id, title }) => ({ id, title })),
       events: listened(),
+      gens: Object.fromEntries([
+        ...[...blocks].map(([type, view]) => [`block:${type}`, gens.get(view) ?? 0]),
+        ...[...inline].map(([type, view]) => [`inline:${type}`, gens.get(view) ?? 0]),
+        ...[...regions.values()].map((each) => [
+          `region:${each.region}:${each.id}`,
+          gens.get(each) ?? 0,
+        ]),
+        ...[...commands.values()].map((each) => [`command:${each.id}`, gens.get(each) ?? 0]),
+      ]),
     });
   });
 }
 
+/** Each registration's number: one registered again in another's place has another. */
+const gens = new Map<unknown, number>();
+let nextGen = 0;
+
 /** Keep `value` under `key` in `map` until the returned disposer runs, and say so. */
 function keep<V>(map: Map<string, V>, key: string, value: V): Disposer {
+  gens.set(value, (nextGen += 1));
   map.set(key, value);
   registered();
   late?.();
@@ -378,15 +392,23 @@ function draw(start: FrameStart) {
  * properties can hold, as the page's checks would refuse it; anything else
  * goes to the page, which sets it as the person's own change.
  */
+const isScalar = (value: unknown) =>
+  value === null || ['string', 'boolean'].includes(typeof value) || Number.isFinite(value);
+
 function setter(key: string, value: unknown) {
   if (typeof key !== 'string' || key === '')
     throw new PluginError('invalid', 'A property’s name is text');
-  try {
-    // Only what a page's properties can hold: text, numbers, true or false, null, and lists of them.
-    structuredClone(value);
-  } catch {
-    throw new PluginError('invalid', 'That isn’t a property’s value');
-  }
+  // What a property can hold, as the web's `checkedProperty` checks it. A
+  // name it can't have is refused by the page, which this frame can't wait for.
+  const fits =
+    isScalar(value) ||
+    (Array.isArray(value) &&
+      value.every((item) => isScalar(item) || (Array.isArray(item) && item.every(isScalar))));
+  if (!fits)
+    throw new PluginError(
+      'invalid',
+      'A property holds text, a number, true or false, or a list of them',
+    );
   // Refused there, as a page whose properties don't read: nothing more to say here.
   ask('view.setProperty', [key, value]).catch(() => {});
 }

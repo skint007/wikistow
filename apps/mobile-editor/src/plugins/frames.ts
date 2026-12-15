@@ -42,8 +42,11 @@ export type Frame = {
 export type FrameOptions = {
   /** The frame's runtime (`frame.ts`, built), which the app gives the page. */
   runtime: string;
-  /** What it starts with once its runtime is ready; without it, `ready` is called instead. */
-  start?: FrameStart;
+  /**
+   * What it starts with once its runtime is ready, read then, so it starts
+   * with where the person is then; without it, `ready` is called instead.
+   */
+  start?: () => FrameStart;
   /** Its runtime is ready, for a frame given no `start`. */
   ready?: (frame: Frame) => void;
   /** Its name for screen readers. */
@@ -129,7 +132,7 @@ export function openFrame(parent: HTMLElement, options: FrameOptions): Frame {
         post({ type: 'load', runtime: options.runtime });
         return;
       case 'ready':
-        if (options.start) post({ type: 'start', start: options.start });
+        if (options.start) post({ type: 'start', start: options.start() });
         else options.ready?.(frame);
         return;
       case 'call': {

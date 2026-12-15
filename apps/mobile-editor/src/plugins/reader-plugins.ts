@@ -117,9 +117,16 @@ const phone = createPhoneRuntime({
   }),
 });
 
-/** A block or span drawn by a plugin, beside the code it claims. */
+/** A block or span drawn by a plugin, in the place of the code it claims. */
 type Drawn = { block: PluginBlock; host: HTMLElement; drawing: BlockDrawing };
 const drawn = new Map<string, Drawn>();
+/** The code each ID names, kept while a plugin's view takes its place in the page. */
+const codes = new Map<string, HTMLElement>();
+const codeOf = (id: string) => {
+  const code = codes.get(id) ?? document.getElementById(id);
+  if (code) codes.set(id, code);
+  return code;
+};
 let given: Given | null = null;
 
 /** Undo what `id`'s plugin drew, showing its code again. */
@@ -128,14 +135,14 @@ function undraw(id: string) {
   if (!was) return;
   drawn.delete(id);
   was.drawing.destroy();
-  was.host.remove();
-  const code = document.getElementById(id);
-  if (code) code.style.display = '';
+  const code = codes.get(id);
+  if (code) was.host.replaceWith(code);
+  else was.host.remove();
 }
 
 /** Draw `block` for the code `id`, in a shadow root of its own, in place of the code. */
 function draw(id: string, block: PluginBlock, source: string, inline: boolean) {
-  const code = document.getElementById(id);
+  const code = codeOf(id);
   if (!code || !given) return;
   const was = drawn.get(id);
   // The same view, still running: nothing to draw again.
@@ -152,7 +159,7 @@ function draw(id: string, block: PluginBlock, source: string, inline: boolean) {
   const element = document.createElement(inline ? 'span' : 'div');
   root.append(style, element);
   // Read as its source in the page's own text while drawn, as the web's
-  // reader marks a plugin's part (`OwnSource`): the hidden code isn't read.
+  // reader marks a plugin's part (`OwnSource`): the code, out of the page, isn't read.
   const quote = code.getAttribute('data-quote-source');
   if (quote !== null || !inline) {
     host.setAttribute(
@@ -161,8 +168,8 @@ function draw(id: string, block: PluginBlock, source: string, inline: boolean) {
     );
     if (!inline) host.setAttribute('data-quote-block', '');
   }
-  code.after(host);
-  code.style.display = 'none';
+  // In its place, so nothing hidden is left beside the view in the page's text.
+  code.replaceWith(host);
   const drawing = drawBlock(element, block, {
     runtime: phone.runtime,
     source,
