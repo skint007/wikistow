@@ -837,22 +837,22 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           {view && <LayoutSwitch tools={tools} view={view} />}
           {/* The filter narrows the tree's list; the table lists the folder's pages. */}
           {!table && (
-          <TextInput
-            testID="tree-filter"
-            style={styles.filter}
-            value={filter}
-            onChangeText={(text) => {
-              noteActivity();
-              setFilter(text);
-            }}
-            placeholder={words.treeExtras.filter}
-            placeholderTextColor={colors.muted}
-            accessibilityLabel={words.treeExtras.filter}
-            autoCapitalize="none"
-            autoCorrect={false}
-            clearButtonMode="while-editing"
-            returnKeyType="search"
-          />
+            <TextInput
+              testID="tree-filter"
+              style={styles.filter}
+              value={filter}
+              onChangeText={(text) => {
+                noteActivity();
+                setFilter(text);
+              }}
+              placeholder={words.treeExtras.filter}
+              placeholderTextColor={colors.muted}
+              accessibilityLabel={words.treeExtras.filter}
+              autoCapitalize="none"
+              autoCorrect={false}
+              clearButtonMode="while-editing"
+              returnKeyType="search"
+            />
           )}
           {rows.length === 0 && !table && (
             <Text style={styles.empty}>
