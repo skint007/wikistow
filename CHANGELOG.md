@@ -4,6 +4,157 @@ What changed in each WikiStow release, newest first. The app's **What's new** pa
 
 ## Unreleased
 
+## 0.41.0-beta.1 - 2026-12-15
+
+### Highlights
+
+#### Fixes
+
+- Files pasted, dropped or uploaded over selected text no longer delete it when every file is refused, and a file pasted into a code block keeps its link.
+- In the visual editor, someone else's change no longer moves your cursor, selection or uploading files: around a selected word, between two links side by side, or when they take out your paragraph or all of the page's text. Undo and a waiting paste no longer remove what they put in.
+- Two links side by side in someone else's change stay two links in the visual editor.
+- Changes waiting to send from offline no longer come back as conflicts with your own saves, and what you typed after pressing Publish no longer makes the publish say the page changed.
+- Sending many files from offline waits out the server's upload limit and goes on by itself, instead of stopping for you to try again.
+- A page made offline with files keeps them in the space or share it was made in, even if it was moved meanwhile.
+- A live page no longer stops the other windows, or puts back the wrong text after the session ends, when a file, rename, restore or change from outside goes in just as someone types or the session stops.
+- When the app can't tell your unsaved typing from someone else's after losing a live session, it holds your text for Merge… instead of merging on its own.
+- Turning two-factor on or off, or changing your password and signing out your other devices, no longer signs out the tab you did it in.
+- Add again in Waiting for you no longer says "Something went wrong" when pressed just as it opens.
+- The web clipper no longer writes over or trashes edits another window made to the page it just made, and asks again when the place you chose refuses the page.
+- An app whose session was signed out or revoked stops getting tree and comment changes within 15 seconds, even when nothing changes.
+- The server no longer crashes when Postgres ends a database session during a transaction.
+
+#### Optimizations
+
+- Taking in someone else's change on a paragraph with thousands of links no longer takes over a second in the visual editor.
+
+#### Maintenance
+
+- The desktop app runs Electron 44.12.2.
+
+### Changes
+
+#### App
+
+##### Visual editor
+
+- A file pasted, dropped or uploaded over a selection no longer deletes the selected text first: if every file is refused, the text stays. The source editor's file paste works the same way. (#1051)
+- A refused upload no longer keeps its spot, or in the source editor the selected text, until the editor closes, and a non-image file pasted or uploaded into a code block goes in as a link instead of its name only. (#1063)
+- A cursor, selection or upload spot between text another person changed on both sides of it stays where it was, instead of falling to the start of their change. (#1064)
+- Text another person puts in beside a selected word no longer goes inside it: text both versions have is kept only in whole words. (#1086)
+- Two links side by side in a change from outside stay two links, instead of becoming one on the next keystroke in that block. (#1092)
+- Taking in a change from outside takes links' ids out in one pass instead of a step per link: a paragraph of 2,000 links against one of 4,000 went from about 1.5 s to about 27 ms locally. (#1113)
+- A cursor whose paragraph another person took out goes to the nearest text with any files uploading there, instead of becoming a selection on a rule. (#1114)
+- Where a link starts or ends counts as a word end when another's change is widened to word ends, so two links side by side no longer read as one word. (#1149)
+- Once another's change leaves the page with no text, a cursor stays between the blocks instead of selecting a rule the next key or paste would replace. (#1150)
+- A selection whose text another's change copies becomes a cursor at its start, and Undo or a long paste waiting at a cursor no longer selects a rule or goes into another's text once the page lost its text. (#1211)
+- Undoing an upload no longer takes out a paragraph another person put in before it, a selection across a rule whose text another took out no longer leaves the rule selected, and a long paste over the whole page no longer replaces what another put in while it waited. (#1231)
+
+##### Offline changes
+
+- A file uploaded online is kept on the device until the draft that lists it lands, so a draft queued afterwards no longer fails as missing a file. The server accepts the stored bytes again. (#1054)
+- A save sent again from the queue keeps the revision ID it first went under, so one that had landed reads as landed instead of a conflict, and files no queued change lists are reclaimed. (#1062)
+- A queued draft whose try failed before it went, or whose answer couldn't be read, keeps its ID, so **Try again** no longer meets its own landed save as a conflict. (#1081)
+- A queued save sent again after draft retention removed its base lands as itself when the server lists it, instead of stopping as a conflict with the person's own save. (#1104)
+- The queue no longer takes a change it failed to read for now as no change, which could lose a publish's recorded ID, stop a publish as changed, or write over what waited. A failed file delete after the last draft lands no longer stops the sending before it says so. (#1106)
+- Sending the queue waits out the server's upload rate limit while it uploads a draft's files again, for up to two minutes, instead of stopping the draft. (#1109)
+- When a publish's own draft lands, the publish and the change typed after are read before either is written, so that change no longer goes later on its old base. (#1112)
+- Queued page creations and their replacements go as they were tried: a replayed creation refused before the replay check, a lost creation answer, and a stale send's failure no longer lose typing, replace another window's queued edit, or stop the replacement. (#1115)
+- A stopped publish's draft try that may have landed hands its ID to the change it came from instead of dropping it. (#1118)
+- A queued publish whose files pass the server's upload limit ends the send and goes again later by itself, instead of stopping for the person to press **Publish** again. (#1119)
+- A publish's draft try whose answer couldn't be read asks the server whether it landed before it stops. (#1147)
+- Copies and imports waiting out a rate limit check their two-minute deadline again after each wait, so a device suspended meanwhile no longer goes on past it. (#1148)
+- A queued try that lands after its change was discarded and made again changes only what it was sent for, and no longer moves an open editor's base or the replacement onto it. (#1152)
+- When a send ends at the upload limit, the deadline is kept beside the queue, so every tab and desktop window waits for it and another sends when it is due. (#1157)
+- A queued change goes as it was recorded and on the base it has by then, not once on an older base or with older link choices. (#1158)
+- A page made offline with files has them saved only into the region its creation made it in, even after a move into or out of a share. (#1162)
+- Tabs without Web Locks, such as on a server reached over plain HTTP, take turns at the queue through a lease, so one can no longer write a stale publish back. (#1167)
+- A page creation's recorded try says only as far as it went: one that failed before its request is no longer queued as sent, and retention or its folder stopping as gone no longer loses it or what was typed after. (#1172)
+- What was typed after pressing **Publish** offline waits while that publish is stopped, so trying the publish again no longer says the page changed after you pressed Publish. (#1173)
+- A publish stopped before its page's change is written or removed is put back if that write then fails, including for ticks saved onto another base. (#1185)
+- A publish's draft is sent only while the publish still holds its try, and a try known not to have gone is let go. (#1186)
+- A publish pressed again while the earlier one was under way is no longer stopped for the one it replaced. (#1209)
+- An offline page's region is recorded before its creation goes, and a folder or move moved out of a gone folder no longer stops as gone. (#1210)
+- An editor counts a try the queue recorded as its own only while the queue holds it, so a discarded try's landing shows its conflict. (#1212)
+- A send-later wait is never stretched when the clock is set back, on the web and on the phone. (#1213)
+- A publish's draft try that may have landed keeps its ID when it stops while the page is out of reach, or when its answer couldn't be read and the listing doesn't have it yet. (#1225)
+- **Discard mine and view theirs** no longer removes another window's waiting change it never showed, a reopened editor no longer shows a publish's own landed try as a conflict, and a publish's landed try whose base retention removed lands as itself. (#1230)
+- An offline page's region record moves with it at a key rotation, and is no longer lost when a creation's answer comes after another tab's duplicate. (#1232)
+
+##### Live editing
+
+- Typing in a live page while a change from outside, a restore, a file or a link rename goes in no longer deletes more text than either meant where both took characters out of the same run, such as `xx`. (#1009)
+- A live page whose session stops while a change from outside, a restore or a file waits to be sent again no longer sends it afterwards, which stopped the other windows 30 s later. (#1082)
+- A file, link rename or change from outside that only deleted text, saved just as its window closed, is now taken in by the other windows instead of leaving them on the old text. (#1094)
+- Typing an editor writes just as someone else's change or a copy's arrives is no longer counted as theirs when the app puts typing back after losing the session. (#1097)
+- A live page no longer goes on looking live while sending nothing after a status listener fails as the page changes. (#1103)
+- A fold placed without a save sends its change and its Saved notice in one request, so a stop between them no longer stops the other windows 30 s later. (#1123)
+- A live save that is too large only because of its session state ends the session by one rule, measured on the payload as saved, link table included. (#1124)
+- A stop or close while a fold, restore or file change goes in puts back into the document what both meant, and recovery saves that, instead of keeping a double deletion. (#1145)
+- A status listener that stops or closes the session as it hears a status no longer hides that status from the listeners after it. (#1153)
+- Recovery's base keeps a peer's deletion when this window had taken out the same text too. (#1179)
+- What a copy's change takes back while access to the page is in doubt is now put back, sealed alone until access clears. (#1192)
+- When recovery's base may count a peer's text after unsaved typing as the person's own, recovery holds the person's text for **Merge…** instead of merging on its own. (#1198)
+- Such a doubtful recovery base is kept beside the queue, **Try again** no longer clears a live change's conflict without a merge, and a provisional document held for **Merge…** offline is kept on the device. (#1215)
+- A main join's resend after a rate limit checks access again, a fold's notice counted while the fold beneath it is still being counted is no longer dropped, and a rejoin whose messages a snapshot covers no longer merges from its kept base. (#1219)
+- A fold another window places on this window's own fold, while that one waits for its answer, is counted on the right base, so its notice is no longer dropped. (#1234)
+
+##### Signing in and sharing
+
+- The rotation notice names the space instead of "A space" when a key rotation lands while the space list is loading. (#1057)
+- Turning two-factor on or off, or changing the password and signing out other devices, no longer signs out the tab that did it while its new session's answer is on the way. (#1159)
+- **Add again** in **Waiting for you** waits for its owner check before it sends, instead of showing "Something went wrong". (#1160)
+- Requests that change the session cookie go one at a time, so a sign-out in another tab or a late session renewal no longer leaves the wrong session signed in, and a queue turn in another tab can no longer write after a sign-out deletes what's kept. (#1214)
+
+#### Desktop
+
+- Signing in: an answer that stops arriving partway reads as the server not being reached, instead of as not a WikiStow server. The sign-in code is now shared with the phone app. (#1022)
+- The web clipper no longer writes over, or trashes, another window's edits to the page it just made. (#1085)
+- A screenshot finished after a lock stays in the region its page was made in, and a sent clip keeps a link target chosen in another window. (#1121)
+- A screenshot's page made again after a lock asks where to go, and the resume's save keeps the clip's link picks. (#1151)
+- When the place a clip asked for refuses its page, the clipper asks again instead of ending with "not allowed". (#1217)
+- The desktop app no longer drops a replacement session when another cookie changed meanwhile. (#1214)
+
+#### Server
+
+- Change feeds (tree and comment changes) end an idle stream within 15 seconds once its session is signed out, revoked, expired or suspended. (#1052)
+- The server keeps running when Postgres ends a session while a transaction runs on it: postgres.js 3.4.9 is patched. (#1090)
+- After Postgres ends a session, the next statement on that connection no longer fails with the old error, and a transaction's queued statements settle. (#1154)
+- A transaction's rollback settles when its connection's socket errors before it closes. (#1216)
+- Creating a page answers a replay of the same creation before its other checks. (#1115)
+- Better Auth renews a session only from `GET /api/me`, and no other request sets the session cookie. (#1214)
+
+#### Releases and packaging
+
+- Electron 44.12.2. The Electron patch workflow files its issue in the next release. (#1229)
+
+#### Development
+
+- Tests check work by counting it, not against wall-clock limits (`docs/testing.md`). (#1196)
+- The fold-too-large test keeps its bulk out of the merged body, which fixes a flaky test. (#1197)
+- The project board has a named **Phone apps** release for work that doesn't hold up versions. (#1206)
+
+#### Phone apps
+
+The phone apps aren't released yet: they ship once their store accounts are ready.
+
+- The client library's protocol vectors run in a React Native app. (#1015)
+- libsodium compiled into the phone app, so unlocking takes a tenth of a second. (#1018)
+- CI builds the Android app and runs its checks on an emulator (#1020), waits before trying the build again and keeps Gradle's downloads (#1058).
+- Sign-in through the system browser. (#1022)
+- Unlocking the vault, remembered behind Face ID or a fingerprint. (#1025)
+- The Pages tab, with the spaces, shared folders and the tree (#1027), kept on the phone and opened offline (#1028).
+- Reading a page (#1031) and editing one with the web app's editors (#1032).
+- Unsaved edits kept on a recovery screen. (#1034)
+- The editor's format toolbar on the keyboard. (#1035)
+- Images and files added from the editor. (#1036)
+- Pages made and chosen from links in the editor. (#1038)
+- The editor page carries only the editor's words. (#1039)
+- Drafts saved on the phone while offline (#1040), edited offline, with a gone page's change saved as new (#1041).
+- The Search tab. (#1043)
+- Keep for offline and the version on the You tab. (#1045)
+- What other apps share is saved as a draft on Android (#1047), with its note of files the server took kept across a lock (#1080), and finished when its own page IDs are taken (#1175).
+
 ## 0.40.0 - 2026-12-08
 
 ### Highlights
