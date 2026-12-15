@@ -1538,9 +1538,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const letGo = (entry: queueOperations.QueuedPublish | null) => {
     if (!entry) return;
     void (async () => {
-      // Ticks waiting here first: one saved after would queue its publish again.
-      await ticks.stop();
-      await tools.ctx.keptContent?.queue.discard(entry);
+      // In turn with the page's ticks, none made before saved after it.
+      await ticks.stop(async () => tools.ctx.keptContent?.queue.discard(entry));
     })()
       .catch(() => Alert.alert(words.pagePublish.generic))
       .finally(() => void queries.invalidateQueries({ queryKey: ['page', pageSpace] }));

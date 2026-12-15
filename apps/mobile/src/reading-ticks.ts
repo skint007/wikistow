@@ -146,33 +146,33 @@ export async function readingSettled(
   }
 }
 
-/**
- * Once `queue` holds nothing and saves nothing: what waits dropped, its
- * timer with it, a flush under way waited for, then what came meanwhile
- * dropped too.
- */
-export async function idle(queue: ShownQueue): Promise<void> {
-  for (;;) {
-    queue.discard();
-    const { saving, changes } = queue.get();
-    if (!saving && changes.length === 0) return;
-    await new Promise<void>((done) => {
-      const off = queue.subscribe(() => {
-        if (queue.get().saving) return;
-        off();
-        done();
-      });
-      if (!queue.get().saving) {
-        off();
-        done();
-      }
-    });
-  }
+// When each change was made, by what it was made on (the object the
+// queue keeps with it), and when each page's Publish its ticks queued was
+// cancelled: a change made before that Cancel is never saved after it, by
+// any queue of the page, so the Publish can't come back (#695).
+let clock = 0;
+const madeAt = new WeakMap<object, number>();
+const cancelledAt = new Map<string, number>();
+
+/** `on`, what a change is made on now, marked with when. */
+export function madeNow(on: MadeOn): MadeOn {
+  madeAt.set(on, ++clock);
+  return on;
 }
+
+/** The Publish ticks queued for `pageId` is cancelled: what was ticked before is not saved. */
+export function ticksCancelled(pageId: string): void {
+  cancelledAt.set(pageId, ++clock);
+}
+
+/** Whether a change made on `on` was made before the page's Publish was cancelled. */
+const beforeCancel = (pageId: string, on: MadeOn | null) =>
+  on !== null && (madeAt.get(on) ?? 0) <= (cancelledAt.get(pageId) ?? 0);
 
 /** The texts kept for ticks gone, as the session ends: what each page showed, and the parsed tasks. */
 export function forgetReading(reading: Pick<ReadingLibrary, 'forgetTaskItems'>): void {
   shownTexts.clear();
+  cancelledAt.clear();
   reading.forgetTaskItems();
 }
 
@@ -328,8 +328,15 @@ export function flushOf(steps: FlushSteps) {
       on,
       unanswered,
     );
-  return async (changes: readonly ReadingChange[], on: readonly (MadeOn | null)[]) => {
+  return async (given: readonly ReadingChange[], madeOn: readonly (MadeOn | null)[]) => {
     try {
+      // Those made before the page's Publish was cancelled go, unsaved.
+      const kept = given.flatMap((change, at) =>
+        beforeCancel(page.pageId, madeOn[at] ?? null) ? [] : [{ change, on: madeOn[at] ?? null }],
+      );
+      if (kept.length === 0) return { outcome: 'unchanged' as const, dropped: [] };
+      const changes = kept.map((each) => each.change);
+      const on = kept.map((each) => each.on);
       const here = await device(changes, on);
       if (here) return here;
       wrote = false;
