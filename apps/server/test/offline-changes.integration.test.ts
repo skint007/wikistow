@@ -4054,10 +4054,135 @@ describe('moves and publishes made offline', () => {
       expect(checks, label).toBe(1);
       const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
       expect(publish?.failure, label).toMatchObject({ kind: 'refused' });
-      expect(publish?.sending, label).toBeNull();
-      // Nothing of it landed, as the proxy took what was typed after too.
+      // Its ID kept, as an earlier save of it could still commit (#1165).
+      expect(publish?.kind === 'publish' && publish.sending?.revisionId, label).toBe(attempt);
+      // Nothing of it landed, and what was typed after waits behind it, unsent (#1117).
       expect(await head(), label).toBe(based);
+      const change = (await queue.entries()).find((entry) => entry.kind === 'page');
+      expect(change, label).toMatchObject({ failure: null, sending: null });
     }
+  });
+
+  it('keep a publish’s draft try that may have landed, stopped while its page is out of reach, to land as itself (#1178)', async () => {
+    for (const then of ['tried again', 'dismissed'] as const) {
+      const { ctx, queue, page, based, head, draft, losing, failing, payload } = await device();
+      const ready = await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('ready'),
+        seen: null,
+      });
+      await queue.publish({ page, title: 'Plan', draftHead: based });
+      await queue.saveDraft({
+        page,
+        basedOn: based,
+        region: null,
+        payload: payload('more'),
+        seen: ready,
+      });
+      // The draft as it stood lands, but its answer is lost.
+      const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+      expect(await queue.send(losing(path)), then).toBe('offline');
+      const landed = await head();
+      expect(landed, then).not.toBe(based);
+      // Tried again, the page is out of reach for a while, which the server
+      // checks before whether it landed: it stops, its ID kept.
+      expect(await queue.send(failing(path, 'not-found', 404)), then).toBe('sent');
+      const publish = (await queue.entries()).find((entry) => entry.kind === 'publish');
+      expect(publish, then).toMatchObject({
+        failure: { kind: 'gone' },
+        sending: { revisionId: landed },
+      });
+      if (then === 'tried again') {
+        expect(await queue.retryPublish(page.pageId, ready), then).toBe(true);
+      } else {
+        await queue.discard({ kind: 'publish', id: page.pageId });
+      }
+      // Its draft lands as itself, never as a conflict with its own, and what was typed after goes on top.
+      expect(await queue.send(ctx), then).toBe('sent');
+      expect(await queue.entries(), then).toEqual([]);
+      if (then === 'tried again') {
+        expect(await published(ctx, page), then).toEqual({ markdown: 'ready', count: 1 });
+      }
+      const now = await draft();
+      expect(now.markdown, then).toBe('more');
+      expect(now.basedOn, then).toBe(landed);
+    }
+  });
+
+  it('keep a publish’s draft try listed as not landed while an earlier save of it may still commit, to land as itself (#1165)', async () => {
+    const { ctx, person, queue, page, based, head, draft, payload } = await device();
+    const ready = await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('ready'),
+      seen: null,
+    });
+    await queue.publish({ page, title: 'Plan', draftHead: based });
+    await queue.saveDraft({
+      page,
+      basedOn: based,
+      region: null,
+      payload: payload('more'),
+      seen: ready,
+    });
+    const path = pageRoutes.saveDraft.path.replace(':pageId', page.pageId);
+    // Its first save gets no answer while the server is still saving it.
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let late: Promise<Response> | undefined;
+    const slow: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) => {
+          if (init?.method === 'POST' && new URL(url, 'http://app').pathname === path && !late) {
+            late = gate.then(() => person.browser.fetch(url, init));
+            throw new TypeError('Lost');
+          }
+          return person.browser.fetch(url, init);
+        },
+      }),
+    };
+    expect(await queue.send(slow)).toBe('offline');
+    const waiting = (await queue.entries()).find((entry) => entry.kind === 'publish');
+    const attempt = waiting?.kind === 'publish' ? waiting.sending?.revisionId : undefined;
+    expect(attempt).toBeDefined();
+    // Tried again, a proxy's page answers it, and the listing, read before
+    // the first save commits, doesn't have it: stopped, its ID kept.
+    const proxied: ClientContext = {
+      ...ctx,
+      api: createApiClient({
+        fetch: async (url, init) =>
+          init?.method === 'POST' && new URL(url, 'http://app').pathname === path
+            ? new Response('<html>Too large</html>', {
+                status: 413,
+                headers: { 'content-type': 'text/html' },
+              })
+            : person.browser.fetch(url, init),
+      }),
+    };
+    expect(await queue.send(proxied)).toBe('sent');
+    const stopped = (await queue.entries()).find((entry) => entry.kind === 'publish');
+    expect(stopped).toMatchObject({
+      failure: { kind: 'refused' },
+      sending: { revisionId: attempt },
+    });
+    // The first save commits after all.
+    release();
+    expect((await late)?.ok).toBe(true);
+    expect(await head()).toBe(attempt);
+    // Tried again: it lands as itself, is published, and what was typed after goes on top.
+    expect(await queue.retryPublish(page.pageId, ready)).toBe(true);
+    expect(await queue.send(ctx)).toBe('sent');
+    expect(await queue.entries()).toEqual([]);
+    expect(await published(ctx, page)).toEqual({ markdown: 'ready', count: 1 });
+    const now = await draft();
+    expect(now.markdown).toBe('more');
+    expect(now.basedOn).toBe(attempt);
   });
 
   it('leave a publish pressed again while its draft’s unreadable answer is checked as it is (#1136)', async () => {

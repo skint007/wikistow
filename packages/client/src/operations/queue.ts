@@ -3009,9 +3009,18 @@ export class OfflineQueue {
           }
           // Stopped only while it still holds this try: one published again
           // meanwhile, this try handed to the page's change, is left as it is.
+          // One that may have landed keeps its ID, stopped, as a page's
+          // change does (`own.keep`): the page out of reach for a while,
+          // which the server checks before a replay, says nothing of whether
+          // it landed (#1178), and the listing can read before an earlier
+          // try of it, still being saved, commits (#1165). Tried again, or
+          // dismissed, which hands it to the page's change (`#handOver`), it
+          // goes under that ID, and the server answers one that landed as
+          // itself, never as a conflict with its own draft.
           if (!landed) {
             const why = failure.kind === 'conflict' ? PUBLISH_CHANGED : failure;
-            return this.#stopPublishAsSent(entry, why, recorded.sending);
+            const keep = unsure && (failure.kind === 'gone' || unreadable(error));
+            return this.#stopPublishAsSent(entry, why, recorded.sending, { keep });
           }
         } else {
           // Its draft never went, its files unanswered. An earlier try waits
@@ -3095,14 +3104,18 @@ export class OfflineQueue {
   // sent (`#publishAsSent`), checked and written in one turn: one published
   // again meanwhile is the next round's, never stopped for the one it took
   // the place of (#1133, #1156, #1195).
+  // With `keep`, its try stays recorded, stopped, to go again under its ID
+  // (#1165, #1178).
   async #stopPublishAsSent(
     entry: QueuedPublish,
     failure: QueueFailure,
     sending: QueuedPublish['sending'],
+    { keep = false } = {},
   ) {
     const stopped = await this.#store.queueExclusive(async () => {
       const publish = await this.#publishAsSent(entry, sending);
-      if (publish) await this.#write({ ...publish, failure, sending: null });
+      if (publish)
+        await this.#write({ ...publish, failure, sending: keep ? publish.sending : null });
       return publish !== null;
     });
     if (stopped) this.#emit({ kind: 'changed', spaceId: entry.spaceId, id: entry.id });
@@ -3478,8 +3491,10 @@ export class OfflineQueue {
   // Stopped, waiting for the person. What was recorded didn't land, unless
   // a page's draft may have (`own.keep`): then it stays recorded, and goes
   // again under that ID, as one whose answer was lost does (#1061, #1084).
-  // A publish's own try isn't kept so: one that may have landed waits
-  // unstopped instead (#1083). A page's try (`own.attempt`) stops only the
+  // A publish's own try stops through `#stopPublishAsSent`: one that may
+  // have landed waits unstopped while refused for now (#1083), and is kept,
+  // stopped, while its page is out of reach or its answer unreadable
+  // (#1165, #1178). A page's try (`own.attempt`) stops only the
   // entry and try it was sent for: one discarded and made again meanwhile,
   // or holding another try, is left as it is (#1091). A publish's own send
   // and checks never stop it here: it stops for those only while still the
