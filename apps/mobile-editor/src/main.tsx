@@ -98,8 +98,18 @@ function Editor({
   // Files the person chose or pasted: added through the app, then linked
   // where the editor says, or at the end of the page where it can't. Done,
   // as the editor's told, once every one is added or refused.
-  const addFiles = (chosen: File[], place: (markdown: string) => boolean) =>
-    (async () => {
+  // Files being added now, which a merge waits for, and whether a merge
+  // is opening or shown, while the editor takes none: the merge saves only
+  // over the text and files it was made from.
+  const adding = useRef(0);
+  const merged = useRef(false);
+  const addFiles = (chosen: File[], place: (markdown: string) => boolean) => {
+    if (merged.current) {
+      for (const file of chosen) send({ type: 'fileRefused', name: file.name });
+      return Promise.resolve();
+    }
+    adding.current += 1;
+    return (async () => {
       // Leaving waits until their links are in and said.
       send({ type: 'adding', on: true });
       try {
@@ -110,8 +120,10 @@ function Editor({
         const handle = surface.current;
         if (handle) send({ type: 'changed', markdown: handle.read() });
         send({ type: 'adding', on: false });
+        adding.current -= 1;
       }
     })();
+  };
   const addAll = async (chosen: File[], place: (markdown: string) => boolean) => {
     const added: AttachmentRef[] = [];
     for (const file of chosen) {
@@ -151,6 +163,14 @@ function Editor({
       listen((message) => {
         if (message.type !== 'merge') return;
         const { base, theirs, who } = message;
+        // Files still going in would land beneath the merge, which would save over them.
+        if (adding.current > 0) {
+          send({ type: 'mergeCancelled', why: 'changed' });
+          return;
+        }
+        merged.current = true;
+        // Nothing chosen for a link meanwhile: its dialog would sit over the merge.
+        setChoosing(null);
         // Read afresh, as for `read`: a property's field says its edit once
         // it loses focus, so it does first.
         const focused = document.activeElement;
@@ -164,6 +184,7 @@ function Editor({
           try {
             merge = pageMerge.mergePayloads(base, yours, theirs);
           } catch {
+            merged.current = false;
             send({ type: 'mergeCancelled', why: 'failed' });
             return;
           }
@@ -201,10 +222,12 @@ function Editor({
             theirs={merging.who}
             pictures={{ url: (ref) => imageUrl(ref.id), attachments: merging.attachments }}
             onCancel={() => {
+              merged.current = false;
               setMerging(null);
               send({ type: 'mergeCancelled', why: null });
             }}
             onSave={(payload) => {
+              merged.current = false;
               setMerging(null);
               // Something went into the editor beneath it since, as a paste
               // checked late: saved over, it would be lost.
