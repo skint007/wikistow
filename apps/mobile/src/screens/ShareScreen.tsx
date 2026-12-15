@@ -242,6 +242,8 @@ export function ShareScreen({ route, navigation, tools }: Props) {
           {panel}
           {/* Kept under the key-change warning, so what was being done survives it. */}
           <View style={[styles.stack, panel !== null && { display: 'none' }]}>
+            {/* The whole name, wrapping, which a header may cut short, as the web's title shows it. */}
+            <Heading>{shareTitle(words, name)}</Heading>
             <Line muted>{shown === null ? w.aboutSpace : w.aboutFolder}</Line>
             {ended && (ended.alone || target?.kind !== 'shared') && (
               <Status testID="share-ended">{ended.message}</Status>
@@ -305,11 +307,9 @@ function FirstShare({
 /** A group's people as the preview lists them, each marked if they would wait for keys. */
 function GroupPeople({ tools, spaceId, group }: Here & { group: groupOperations.Group }) {
   const { words } = tools;
-  // Loaded again as it shows, since sharing seals to the group's people as they are then.
+  // Loaded again as it shows, since sharing seals to the group's people as they are then:
+  // afresh with `useSharingQuery`, and only online.
   const groups = useGroups(tools, spaceId, true);
-  useEffect(() => {
-    void groups.refetch();
-  }, []);
   const describe = describer(tools);
   // Each as the refreshed group lists them, at the key it lists them with.
   const members = peopleIn(groups.data?.groups.find((g) => g.groupId === group.groupId) ?? group);
