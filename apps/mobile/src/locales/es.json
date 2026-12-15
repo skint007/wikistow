@@ -938,5 +938,28 @@
     "close": "Cerrar",
     "notKept": "«{{name}}» no está guardado en este teléfono. Ábrelo cuando tengas conexión.",
     "failed": "No se pudo abrir «{{name}}»."
+  },
+  "reading": {
+    "hintCopy": "Esta página es una copia de otra página, así que no se puede cambiar aquí",
+    "hintOlder": "Esta es una versión anterior. Abre la más reciente para marcar esto",
+    "hintPinned": "Abre la versión más reciente para marcar esto",
+    "hintCantPublish": "Abre el borrador para marcar esto: no puedes publicar esta página",
+    "hintPublicLink": "Esta página tiene un enlace público: abre el borrador para cambiarla",
+    "hintDraftChanges": "Abre el borrador para marcar esto: tiene cambios sin publicar",
+    "hintDraftRestored": "Abre el borrador para marcar esto: se restauró, y esta app no puede confirmar que coincide con lo que ven los lectores",
+    "sendsFirst": "Espera a que se envíe tu cambio hecho sin conexión",
+    "cantChange": "No se pudo cambiar {{key}}: {{reason}}",
+    "savingHere": "Guardando tus cambios en este dispositivo…",
+    "publishing": "Publicando tus cambios…",
+    "published": "Tus cambios están publicados.",
+    "failed": "No se pudo guardar tu cambio: {{reason}}",
+    "inDraftPublicLink": "Esta página tiene un enlace público, así que tu cambio fue al borrador: publícalo desde allí.",
+    "inDraft": "Tu cambio fue al borrador: publícalo para mostrarlo.",
+    "leftOut": "Se dejó fuera un cambio. {{reason}}",
+    "leftOutElsewhere": "La página se cambió en otro lugar mientras tanto.",
+    "leftOutWaiting": "Otro cambio en esta página espera a enviarse desde este dispositivo.",
+    "noDraft": "Esta página no tiene borrador que cambiar.",
+    "noPublication": "Esta página no tiene publicación que cambiar.",
+    "savingFirst": "Guardando tus cambios antes de abrir el borrador…"
   }
 }

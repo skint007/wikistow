@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { readingSettled } from '../page-ticks';
 import { usePreventRemove } from '@react-navigation/native';
 import { useHeaderHeight } from '@react-navigation/elements';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -145,6 +146,9 @@ async function prepare(
   pageId: PageId,
 ): Promise<Prepared> {
   const { ctx, library } = tools;
+  // What was ticked while reading the page saved first, as the web's draft
+  // waits for it (#1251): the draft opens on top of it, never under it.
+  await readingSettled(pageId, library.reading);
   // As the page's screen asks (`pageInfo`): what the server answers of
   // access to it is followed at once, in what's kept too, and a move found.
   const found = await pageInfo(tools, spaceId, pageId);
