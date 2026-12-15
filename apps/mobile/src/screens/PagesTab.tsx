@@ -1137,14 +1137,15 @@ async function openPage(
       : heads;
   // An older version asked for, as History shows it, needs History now:
   // the server lists what this person may see of it, as after a downgrade
-  // or an unpublish since it was chosen. Otherwise, or offline, or if
-  // History can't be read, the latest. An unpublished copy's editors read
-  // its last publication there, as before.
+  // or an unpublish since it was chosen. Otherwise, or offline, the latest.
+  // History that can't be read fails the page, with Try again, as any read
+  // does: never the latest shown under the older one's address.
+  // An unpublished copy's editors read its last publication there, as before.
   const copy = online && isUnpublishedCopy(viewer, shownHeads);
   const history = copy
     ? await library.loadHistory(ctx, ref)
     : online && served && rev && view !== 'draft'
-      ? await library.loadHistory(ctx, ref).catch(() => null)
+      ? await library.loadHistory(ctx, ref)
       : null;
   const lastPublished = copy ? (history?.[0]?.revisionId ?? null) : null;
   const listed = rev && history?.some((version) => version.revisionId === rev) ? rev : undefined;
@@ -1643,6 +1644,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               onSwitch={(next) => navigation.setParams({ view: next, rev: undefined })}
               cancel={words.pagePublish.cancel}
               onCancelPublish={publishes.waiting ? () => letGo(publishes.waiting) : null}
+              discard={words.edit.discard}
+              onDiscardFailed={publishes.stopped ? () => letGo(publishes.stopped) : null}
             />
           )}
           <Loaded query={query} hidden={gone}>
