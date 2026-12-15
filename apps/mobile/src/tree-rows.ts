@@ -52,6 +52,11 @@ export function treeRows(
     // As the page itself shows it: not after a discard left the draft as the publication (#978).
     return library.showsDraftChanges(page) || page.publishedHead === null;
   };
+  // Each folder's pages and folders, read once, so a filter's walk takes
+  // time linear in the tree, however many folders it has.
+  // (Not `Map.groupBy`, which Hermes may lack.)
+  const pagesIn = byParent(tree.pages);
+  const foldersIn = byParent(tree.folders);
   // Whether a folder holds a match, anywhere under it. A folder met again,
   // in a tree that lies about where its folders are, holds none.
   const held = new Map<string, boolean>();
@@ -61,8 +66,8 @@ export function treeRows(
     if (seen.has(id)) return false;
     const inner = new Set(seen).add(id);
     const found =
-      tree.pages.some((page) => page.parentId === id && matches(page.id)) ||
-      tree.folders.some((folder) => folder.parentId === id && holdsMatch(folder.id, inner));
+      (pagesIn.get(id) ?? []).some((page) => matches(page.id)) ||
+      (foldersIn.get(id) ?? []).some((folder) => holdsMatch(folder.id, inner));
     held.set(id, found);
     return found;
   };
@@ -89,4 +94,17 @@ export function treeRows(
   };
   walk(folderId, 0, new Set(folderId === null ? [] : [folderId]));
   return rows;
+}
+
+/** `nodes` by the folder each is in. */
+function byParent<N extends { parentId: string | null }>(
+  nodes: readonly N[],
+): Map<string | null, N[]> {
+  const groups = new Map<string | null, N[]>();
+  for (const node of nodes) {
+    const group = groups.get(node.parentId);
+    if (group) group.push(node);
+    else groups.set(node.parentId, [node]);
+  }
+  return groups;
 }

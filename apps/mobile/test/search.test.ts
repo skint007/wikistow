@@ -115,7 +115,7 @@ describe('the Search tab’s hints', () => {
       tagged('a', 'tags: [Soup, bread, "in season"]'),
       tagged('b', 'tags: [soup, Soup, "#Bread"]'),
       tagged('c', 'tag: soup\n'),
-      tagged('d', 'tags: [42, true, ["nested"], "", "#"]'),
+      tagged('d', 'tags: [42, "", "#"]'),
       tagged('e', 'status: soup'),
     );
     const offered = tagShortcuts(index, HINTS);
@@ -161,6 +161,19 @@ describe('the Search tab’s hints', () => {
     const offered = tagShortcuts(index, HINTS);
     expect(offered.map((each) => each.tag)).toEqual(['Cafe', 'brunch']);
     expect(found(index, offered[0]!.query, WORDS)).toHaveLength(4);
+  });
+
+  it('counts the tags search finds, in a list in the tags too', () => {
+    const index = indexOf(
+      tagged('a', 'tags: [soup]'),
+      tagged('b', 'tags: [[soup], salad]'),
+      tagged('c', 'tags: [[soup], salad, true]'),
+    );
+    const offered = tagShortcuts(index, HINTS);
+    expect(offered.map((each) => each.tag)).toEqual(['soup', 'salad', 'true']);
+    expect(found(index, 'tag:soup', WORDS)).toHaveLength(3);
+    expect(found(index, 'tag:salad', WORDS)).toHaveLength(2);
+    expect(found(index, 'tag:true', WORDS)).toHaveLength(1);
   });
 
   it('leaves out a tag that shows otherwise, whose pill would hide what it says', () => {

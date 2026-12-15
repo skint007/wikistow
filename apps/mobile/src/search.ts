@@ -139,9 +139,9 @@ export const MOST_TAGS = 12;
  * (`allowed`), most used first, then by name, each once whatever its accents and case,
  * as first written: what the Search tab offers before anything is typed,
  * each opening its search (`tag:soup`), as a tag on a page does. A tag is
- * an item of the page's tags (`tagProperties`), text or a number, as the
- * web's pills link them; one no search can name, or that shows otherwise
- * (`shown`), isn't offered.
+ * an item of the page's tags (`tagProperties`), or of a list in
+ * them, as search finds it (`hasTag`); one no search can name, or that
+ * shows otherwise (`shown`), isn't offered.
  */
 export function tagShortcuts(
   index: PageIndex,
@@ -154,8 +154,12 @@ export function tagShortcuts(
     // Each tag counts once a page, however often the page has it.
     const here = new Set<string>();
     for (const { value } of lib.tagProperties(properties)) {
-      for (const item of Array.isArray(value) ? value : [value]) {
-        if (typeof item !== 'string' && typeof item !== 'number') continue;
+      // As search reads them (`hasTag`): a list's items, and those of a list in it.
+      const items = Array.isArray(value)
+        ? value.flatMap((item) => (Array.isArray(item) ? item : [item]))
+        : [value];
+      for (const item of items) {
+        if (item === null || item === undefined) continue;
         const tag = String(item).trim();
         const query = lib.searchFilter('tag', tag);
         if (query === null || shown(tag) !== tag) continue;
