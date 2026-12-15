@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
-  canMove,
   canStep,
   nodeName,
   deleteKind,
@@ -145,25 +144,25 @@ describe('moveDestinations', () => {
     ).toEqual([]);
   });
 
-  it('says whether it can move anywhere as the list would, without listing it all', () => {
-    expect(canMove(plain, at('a', 'folder'), owner)).toBe(true);
-    const under = tree({ folders: [folder('x', null), folder('y', 'Inside', 'x')] });
-    expect(canMove(under, at('p', 'page', null), owner)).toBe(false);
-  });
-
-  it('stays where the same people read it: no move across a shared folder’s edge', () => {
+  it('lets an owner move across a shared folder’s edge, and anyone else only within it', () => {
     const withShare = tree({
       shares: [{ shareId: 'sh', rootId: 's', role: 'owner' }],
       folders: [folder('s', 'Shared'), folder('t', 'Inside', 's'), folder('o', 'Own')],
     });
-    // In the share: only within it.
+    // An owner, in the share: out of it too, which changes keys (`moveWay` says how it goes).
     expect(
       moveDestinations(withShare, at('p', 'page', 't'), owner).map((each) => each.parentId),
-    ).toEqual(['s']);
-    // Outside it: anywhere outside it, not into it.
+    ).toEqual([null, 'o', 's']);
+    // Outside it: into it too.
     expect(
       moveDestinations(withShare, at('q', 'page', 'o'), owner).map((each) => each.parentId),
-    ).toEqual([null]);
+    ).toEqual([null, 's', 't']);
+    // Anyone else, in the share: only within it.
+    expect(
+      moveDestinations(withShare, at('p', 'page', 't'), { owner: false }).map(
+        (each) => each.parentId,
+      ),
+    ).toEqual(['s']);
   });
 });
 
@@ -286,21 +285,37 @@ describe('offeredFor', () => {
   const base = {
     children,
     inside: [],
-    waiting: none,
+    waiting: none as (id: string | null) => 'none' | 'changed' | 'made',
     offline: false,
     deleter: true,
-    owner: true,
-    stopped: new Set<string>(),
     named: true,
   };
 
-  it('offers a folder Rename, Move down, Move to and Delete, in the web’s order', () => {
+  it('offers a folder Rename, Move down, Move to, Copy to and Delete, in the web’s order', () => {
     expect(offeredFor(home, at('a', 'folder'), base).map((each) => each.action)).toEqual([
       'rename',
       'moveDown',
       'move',
+      'copy',
       'delete',
     ]);
+  });
+
+  it('holds Copy to for the connection, and while something waits here for it', () => {
+    const copyOf = (options: Partial<typeof base>) =>
+      offeredFor(home, at('a', 'folder'), { ...base, ...options }).find(
+        (each) => each.action === 'copy',
+      )?.held;
+    expect(copyOf({})).toBe(null);
+    expect(copyOf({ offline: true })).toBe('needsConnection');
+    expect(copyOf({ waiting: (id) => (id === 'a' ? 'changed' : 'none') })).toBe('sendsFirst');
+  });
+
+  it('offers Move to anyone who edits there, with nowhere in the space, as the web does', () => {
+    const alone = tree({ pages: [page('p')] });
+    expect(
+      offeredFor(alone, at('p', 'page'), { ...base, children: [] }).map((each) => each.action),
+    ).toContain('move');
   });
 
   it('offers Sort by name only where the folder has an order of its own, online', () => {
@@ -325,13 +340,15 @@ describe('offeredFor', () => {
       ['rename', null],
       ['sortByName', 'sendsFirst'],
       ['move', null],
+      ['copy', 'sendsFirst'],
     ]);
   });
 
-  it('offers a page Move up, Move to and Delete; nothing to a reader', () => {
+  it('offers a page Move up, Move to, Copy to and Delete; nothing to a reader', () => {
     expect(offeredFor(home, at('p', 'page'), base).map((each) => each.action)).toEqual([
       'moveUp',
       'move',
+      'copy',
       'delete',
     ]);
     const reading = tree({ role: 'reader', folders: [folder('a', 'Alpha')], pages: [page('p')] });

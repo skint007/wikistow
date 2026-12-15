@@ -1,7 +1,7 @@
 import type { ClientContext } from '@wikistow/client';
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors, space } from '../theme';
 import type { Words } from '../words';
 import { Button } from './parts';
@@ -139,9 +139,12 @@ export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) 
       accessibilityRole={failed ? 'alert' : 'summary'}
       accessibilityLiveRegion="polite"
     >
-      <Text style={[styles.text, failed && styles.failed]}>
-        {error ?? (busy ? words.manage.puttingBack : notice.message)}
-      </Text>
+      {/* A long one, as a copy's refusal naming many pages, scrolls within the notice. */}
+      <ScrollView style={styles.message}>
+        <Text style={[styles.text, failed && styles.failed]}>
+          {error ?? (busy ? words.manage.puttingBack : notice.message)}
+        </Text>
+      </ScrollView>
       {notice.undo && (
         <Button
           testID="notice-undo"
@@ -185,6 +188,7 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 },
   },
-  text: { flex: 1, fontSize: 15, color: colors.foreground },
+  message: { flex: 1, maxHeight: 200 },
+  text: { fontSize: 15, color: colors.foreground },
   failed: { color: colors.problem },
 });

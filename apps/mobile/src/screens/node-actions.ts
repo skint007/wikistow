@@ -3,7 +3,7 @@
 // phone, each waits in the queue (ADR 0009, decision 7), or online through
 // the server's own operation; then a notice says what happened, with Undo.
 import type { QueryClient } from '@tanstack/react-query';
-import type { PositionWrite } from '@wikistow/client';
+import type { copyOperations, moveOperations, PositionWrite } from '@wikistow/client';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
 import {
@@ -14,9 +14,11 @@ import {
   type Entry,
   type Shown,
 } from '../manage';
+import { chosenText, saidText, unreadableText, type Chosen } from '../moves';
 import { isolated, shown as shownText, type Tree } from '../pages';
+import { unreadableIn } from '../sharing';
 import { filled } from '../words';
-import { showNotice } from './Notice';
+import { showNotice, type Notice } from './Notice';
 import { inTrash } from './TrashScreen';
 import { live, reloaded, treeChanged, type PagesTools } from './PagesTab';
 
@@ -228,12 +230,81 @@ export async function sortByName(
 }
 
 /**
- * Move to… (the web's `MoveHere`), within the share it is in: on this
- * phone, sent after what waits, offline, while it has a change waiting, or
- * into a folder made offline; otherwise on the server, worked out first
- * (`previewMove`), which refuses one that would cross a shared folder's
- * edge after all, as the tree changed meanwhile (`Changed`). A notice says
- * where it went, with Undo, which moves it back where it was.
+ * How a move or copy tells how it goes: how far it has got, where the
+ * Move screen still shows it, and then how it went, in a notice, which is
+ * said over whatever notice is shown then, so nothing is missed.
+ */
+export type Running = {
+  /** How far it has got; `stoppable` false once it no longer stops, as its finish is sent. */
+  progress(message: string, stoppable?: boolean): void;
+  /** How it went. */
+  finish(next: Notice): void;
+};
+
+/** A move that goes on behind its screen, as the web's quiet moves: a running notice, then how it went. */
+export function running(tools: PagesTools, message: string): Running {
+  showNotice({ ctx: tools.ctx, message, running: true });
+  return { progress: () => {}, finish: (next) => showNotice(next) };
+}
+
+/** A move across a share's edge would give access to items this app can't read: nothing moved. */
+export class Unreadable extends Error {
+  readonly count: number;
+  constructor(count: number) {
+    super('Unreadable items');
+    this.count = count;
+  }
+}
+
+/** How many items of a move across a share's edge this app can't read (`unreadableIn`): none for any other. */
+export const unreadableOf = (preview: moveOperations.MovePreview) =>
+  preview.crossing ? unreadableIn(preview) : 0;
+
+/**
+ * What a failed move within its space says, as the web's `moveMessage`;
+ * null once the session ended (the caller signs out).
+ */
+export function moveFailureText(
+  tools: PagesTools,
+  error: unknown,
+  kind: 'folder' | 'page',
+): string | null {
+  if (error instanceof ApiError && error.code === 'unauthenticated') return null;
+  if (error instanceof Changed) return tools.words.moves.changed;
+  if (error instanceof Unreadable) return unreadableText(tools.words, error.count);
+  if (noAnswer(error)) return filled(tools.words.pages.unreachable, { server: tools.server });
+  const said = tools.library.manage.moveSaid(error, kind);
+  return saidText(tools.words, said, error, tools.library.sharing);
+}
+
+/**
+ * What a failed copy, or move into another space, says, as the web's
+ * `copyMessage` for one with no screen left to look again in; null once
+ * the session ended. `tried` is false for a preview that failed.
+ */
+export function copyFailureText(
+  tools: PagesTools,
+  error: unknown,
+  copy: boolean,
+  tried: boolean | 'dropped' = 'dropped',
+): string | null {
+  if (error instanceof ApiError && error.code === 'unauthenticated') return null;
+  if (noAnswer(error)) return filled(tools.words.pages.unreachable, { server: tools.server });
+  const { library, words } = tools;
+  const text = saidText(words, library.manage.copySaid(error, copy, tried), error, library.sharing);
+  return text;
+}
+
+/**
+ * Move to… within its own space (the web's `MoveHere`): on this phone, sent
+ * after what waits, offline, while it has a change waiting, or into a
+ * folder made offline; otherwise on the server. One across a shared
+ * folder's edge goes as `shown` worked it out, the preview whose notes the
+ * person saw, rewrapping keys, `notice` saying how far it has got. Any
+ * other is worked out now (`previewMove`), and one that crosses after all,
+ * which the tree didn't show, is `Changed`: its notes come first. So is
+ * one moved meanwhile from where the tree shows it. A notice says where it
+ * went, with Undo, which moves it back where it was.
  */
 export async function moveTo(
   here: Here,
@@ -241,9 +312,17 @@ export async function moveTo(
   to: Destination,
   /** The place as the person reads it, for the notice. */
   where: string,
+  {
+    shown,
+    notice,
+  }: {
+    /** The preview shown, for a move across a share's edge. */
+    shown?: moveOperations.MovePreview | undefined;
+    notice: Running;
+  },
 ): Promise<void> {
   const { tools, entries } = here;
-  const { library, ctx } = tools;
+  const { library, ctx, words } = tools;
   const route = moveRoute(
     !live(tools),
     waitingFor(entries, acting.id),
@@ -258,23 +337,55 @@ export async function moveTo(
   // where it was when its sheet opened, as someone may have moved it since.
   const from = node.parentId;
   const back = { parentId: from, position: node.position };
-  /** On the server, from `expected`, where it must still be: else someone moved it meanwhile. */
+  const across = shown?.crossing === true;
+  /**
+   * On the server, from `expected`, where it must still be: else someone
+   * moved it meanwhile. `worked` is the preview shown; without one, a move
+   * that crosses is refused, unless `crosses` allows it, as Undo moves one
+   * back across the edge it crossed.
+   */
   const onServer = async (
     expected: FolderId | null,
     parentId: FolderId | null,
-    position?: string | null,
+    {
+      worked,
+      crosses = false,
+      position,
+    }: {
+      worked?: moveOperations.MovePreview | undefined;
+      crosses?: boolean;
+      position?: string | null;
+    } = {},
   ) => {
-    const preview = await library.manage.previewMove(ctx, {
-      spaceId: acting.spaceId,
-      nodeId: acting.id,
-      parentId,
-      ...(position !== undefined && { position: position as never }),
-    });
-    // Who can read it would change: not on the phone yet, and not unasked.
+    const preview =
+      worked ??
+      (await library.manage.previewMove(ctx, {
+        spaceId: acting.spaceId,
+        nodeId: acting.id,
+        parentId,
+        ...(position !== undefined && { position: position as never }),
+      }));
+    // Who can read it would change, unasked: looked at again.
     // Moved meanwhile from where the tree shows it: looked at again.
-    if (preview.crossing || preview.fromParentId !== expected) throw new Changed();
+    if ((preview.crossing && !worked && !crosses) || preview.fromParentId !== expected) {
+      throw new Changed();
+    }
+    // Nobody checked what this app can't read, so it isn't moved across.
+    const unreadable = unreadableOf(preview);
+    if (unreadable > 0) throw new Unreadable(unreadable);
     try {
-      await library.manage.moveNode(ctx, { preview });
+      await library.manage.moveNode(ctx, {
+        preview,
+        ...(preview.crossing && {
+          onProgress: ({ records, total }: { records: number; total: number }) =>
+            notice.progress(
+              filled(words.moves.moveCounted, {
+                done: records.toLocaleString(),
+                total: total.toLocaleString(),
+              }),
+            ),
+        }),
+      });
     } catch (error) {
       if (stale(error)) throw new Changed();
       throw error;
@@ -289,24 +400,149 @@ export async function moveTo(
       parentId,
       ...(position !== undefined && { position: position as never }),
     });
+  // Keys changed: the page, as it is shown, loads again, with who can read it now.
+  const reloadAll = async () => {
+    await reload(here, acting.spaceId);
+    if (across) await reloaded(here.queries, ['page', acting.spaceId]);
+  };
   try {
-    if (route === 'device') await onDevice(to.parentId);
-    else await onServer(from, to.parentId);
+    if (route === 'device' && !across) await onDevice(to.parentId);
+    else {
+      if (across) notice.progress(words.moves.moveStarted);
+      await onServer(from, to.parentId, { worked: shown });
+    }
   } catch (error) {
     if (error instanceof Changed) await reload(here, acting.spaceId);
     throw error;
   }
-  await reload(here, acting.spaceId);
-  showNotice({
+  await reloadAll();
+  notice.finish({
     ctx,
-    message: filled(tools.words.manage.moved, { name: named(acting.name), place: where }),
+    message: filled(words.manage.moved, { name: named(acting.name), place: where }),
     undo: async () => {
       // Back as it went: on this phone if it waits here, else on the server.
-      if (route === 'device') await onDevice(back.parentId, back.position);
-      else await onServer(to.parentId, back.parentId, back.position);
-      await reload(here, acting.spaceId);
+      if (route === 'device' && !across) await onDevice(back.parentId, back.position);
+      else {
+        await onServer(to.parentId, back.parentId, { crosses: across, position: back.position });
+      }
+      await reloadAll();
     },
-    undoFailed: (error) => failureText(tools, error),
+    undoFailed: (error) => moveFailureText(tools, error, acting.kind),
+    signedOut: tools.signedOut,
+  });
+}
+
+/** The person stopped a copy before its finish was sent: nothing was made. */
+export class Stopped extends Error {}
+
+/**
+ * Copy to…, or Move to… into another space (the web's `ConfirmCopy`): the
+ * copy or move as `preview` worked it out, whose notes the person saw,
+ * sealed again for where it goes and sent, `notice` saying how far it has
+ * got, and `signal` stopping it until its finish is sent (`Stopped`). Then
+ * the notice
+ * says where it went, with Undo where the person owns that space, as only
+ * its owners delete things there or move them out (ADR 0007, decision 2):
+ * a copy goes to the trash, and a move goes back where it was. A failure is
+ * the web's (`copyFailure`): a finish that may have made it, or a refusal
+ * naming pages, which the notice names.
+ */
+export async function copyTo(
+  here: Here,
+  acting: Acting,
+  preview: copyOperations.CopyPreview,
+  to: Chosen,
+  {
+    notice,
+    signal,
+    ownsDestination,
+  }: {
+    notice: Running;
+    /** Stop: aborted, it stops before the next node is sealed or sent. */
+    signal: AbortSignal;
+    /** Whether the person owns the space it goes to, who alone takes it back from there. */
+    ownsDestination: boolean;
+  },
+): Promise<void> {
+  const { tools } = here;
+  const { library, ctx, words } = tools;
+  const copy = preview.kind === 'copy';
+  const source = preview.source.spaceId;
+  // Where it was, for Undo to put it back.
+  const fromParentId =
+    (acting.kind === 'folder'
+      ? here.tree.folders.find((each) => each.id === acting.id)
+      : here.tree.pages.find((each) => each.id === acting.id)
+    )?.parentId ?? null;
+  const counted = copy ? words.moves.copyCounted : words.moves.moveAcrossCounted;
+  // Once its finish is sent, it no longer stops: the finish decides.
+  const onProgress = ({ stage, sent, total }: copyOperations.CopyProgress) =>
+    stage === 'finishing'
+      ? notice.progress(words.moves.finishing, false)
+      : notice.progress(
+          filled(counted, { done: sent.toLocaleString(), total: total.toLocaleString() }),
+        );
+  const make = async (worked: copyOperations.CopyPreview, stopping?: AbortSignal) => {
+    try {
+      return await library.manage.makeCopy(ctx, worked, {
+        onProgress,
+        ...(stopping && { signal: stopping }),
+      });
+    } catch (caught) {
+      if (caught instanceof library.manage.CopyStopped) throw new Stopped();
+      throw await library.manage.copyFailure(
+        caught,
+        async () => (await library.loadTree(ctx, worked.source.spaceId)).pages,
+      );
+    }
+  };
+  // Both spaces' trees, and after a move, the page where it was, which follows it.
+  const reloadBoth = async (spaces: readonly SpaceId[], moved: boolean) => {
+    await Promise.all(spaces.map((spaceId) => reload(here, spaceId)));
+    if (moved)
+      await Promise.all(spaces.map((spaceId) => reloaded(here.queries, ['page', spaceId])));
+  };
+  const made = await make(preview, signal);
+  await reloadBoth([...new Set([source, made.spaceId])], !copy);
+  const sameSpace = to.spaceId === source;
+  const place = chosenText(words, to, sameSpace);
+  const said = filled(copy ? words.moves.copied : words.manage.moved, {
+    name: named(acting.name),
+    place,
+  });
+  if (!ownsDestination) {
+    const ownerOnly = filled(copy ? words.moves.ownerDeletes : words.moves.ownerMoves, {
+      space: isolated(to.spaceName),
+    });
+    notice.finish({ ctx, message: `${said} ${ownerOnly}` });
+    return;
+  }
+  notice.finish({
+    ctx,
+    message: said,
+    undo: copy
+      ? async () => {
+          // The copy goes to the trash, where its space's owners can restore it.
+          await writer(tools).deleteNode({
+            spaceId: made.spaceId,
+            nodeId: made.nodeId,
+            node: acting.kind,
+            name: acting.name,
+          });
+          await reload(here, made.spaceId);
+        }
+      : async () => {
+          // Moved back where it was: its old addresses follow it there (ADR 0007, decision 9).
+          const backPreview = await library.manage.previewCopy(ctx, {
+            kind: 'move',
+            source: { spaceId: made.spaceId, nodeId: made.nodeId },
+            destination: { spaceId: source, parentId: fromParentId },
+          });
+          await make(backPreview);
+          await reloadBoth([...new Set([source, made.spaceId])], true);
+        },
+    undoFailed: (error) =>
+      copy ? failureText(tools, error) : copyFailureText(tools, error, false, 'dropped'),
     signedOut: tools.signedOut,
   });
 }

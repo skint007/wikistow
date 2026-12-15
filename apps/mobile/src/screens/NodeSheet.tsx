@@ -34,6 +34,8 @@ const label = (words: Words, action: Action, kind: 'folder' | 'page'): string =>
       return words.manage.moveDown;
     case 'move':
       return words.manage.move;
+    case 'copy':
+      return words.moves.copyTo;
     case 'share':
       return words.sharing.shareFolder;
     case 'delete':
@@ -49,7 +51,7 @@ const heldText = (words: Words, held: Held) =>
  * (#1241), as the web's row menus offer them (`offeredFor`). One that
  * can't run now stays, dimmed, saying why, as the web's do. Rename… asks
  * for the name in the sheet; Delete asks first, in the web's words; Move
- * to… opens its own screen. While one runs, the sheet stays, and says what
+ * to… and Copy to… open their own screen. While one runs, the sheet stays, and says what
  * went wrong if it did.
  */
 export function NodeSheet({
@@ -80,8 +82,9 @@ export function NodeSheet({
    */
   deleteKind: () => Promise<'trash' | 'made' | 'madeMoved'>;
   /** Run an action; it throws what went wrong. */
-  run: (action: Exclude<Action, 'move' | 'share'>, name?: string) => Promise<void>;
-  moveTo: () => void;
+  run: (action: Exclude<Action, 'move' | 'copy' | 'share'>, name?: string) => Promise<void>;
+  /** Move to…, or Copy to… for `copy`, on their own screen. */
+  moveTo: (copy: boolean) => void;
   /** Share… for a folder (#1260): its Share screen, as the web's folder menu opens it. */
   share: () => void;
   close: () => void;
@@ -109,7 +112,7 @@ export function NodeSheet({
     if (stale && !busy) close();
   }, [stale, busy, close]);
 
-  const go = async (action: Exclude<Action, 'move' | 'share'>, typed?: string) => {
+  const go = async (action: Exclude<Action, 'move' | 'copy' | 'share'>, typed?: string) => {
     if (busy || !allowed(action)) return;
     setBusy(true);
     setProblem(null);
@@ -127,7 +130,7 @@ export function NodeSheet({
   };
 
   const pick = (action: Action) => {
-    if (action === 'move') return moveTo();
+    if (action === 'move' || action === 'copy') return moveTo(action === 'copy');
     if (action === 'share') return share();
     if (action === 'rename') {
       setName(folderName ?? '');

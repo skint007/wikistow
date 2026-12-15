@@ -172,8 +172,8 @@ export type PagesParams = {
   Edit: { spaceId: SpaceId; pageId: PageId };
   /** A space's trash, for its owner (#1242); `title` is the space's name. */
   Trash: { spaceId: SpaceId; title: string };
-  /** Move to… for a page or folder (#1241), from its sheet in the tree or a page's menu. */
-  Move: act.Acting;
+  /** Move to…, or Copy to… with `copy`, for a page or folder (#1241), from its sheet in the tree or a page's menu. */
+  Move: act.Acting & { copy?: boolean };
   /** A page's Rename… (#1241), from its menu; `title` is the page's as shown. */
   Rename: { spaceId: SpaceId; pageId: PageId; title: string };
   /** Share… for a folder, or the whole space for a null root, for its owners (#1260). */
@@ -452,32 +452,12 @@ const unnamedIn = (words: Words): Unnamed => ({
 
 function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Places'>) {
   const tools = useTools();
-  const { ctx, library, words } = tools;
+  const { words } = tools;
   const queries = useQueryClient();
   // Apart, so that either failing never hides what the other loaded.
   // Offline, or with no answer, from what the phone kept.
-  const spaces = useQuery({
-    queryKey: ['spaces'],
-    queryFn: () =>
-      orKept(
-        live(tools),
-        () => library.loadSpaces(ctx),
-        () => library.keptSpaceList(ctx).spaces,
-        library,
-        lostSince(tools.connection),
-      ),
-  });
-  const shared = useQuery({
-    queryKey: ['shared'],
-    queryFn: () =>
-      orKept(
-        live(tools),
-        () => library.sharedWithMe(ctx),
-        () => library.keptSpaceList(ctx).shared,
-        library,
-        lostSince(tools.connection),
-      ),
-  });
+  const spaces = useQuery(spacesOptions(tools));
+  const shared = useQuery(sharedOptions(tools));
   const spacesFailure = useSignedOutBy(spaces);
   const sharedFailure = useSignedOutBy(shared);
   const spacesShown = shownData(spaces);
@@ -556,6 +536,32 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
     </ScrollView>
   );
 }
+
+/** The person's spaces, from the server, or offline, or with no answer, from what the phone kept. */
+export const spacesOptions = (tools: PagesTools) => ({
+  queryKey: ['spaces'],
+  queryFn: () =>
+    orKept(
+      live(tools),
+      () => tools.library.loadSpaces(tools.ctx),
+      () => tools.library.keptSpaceList(tools.ctx).spaces,
+      tools.library,
+      lostSince(tools.connection),
+    ),
+});
+
+/** What is shared with the person, from the server or what the phone kept, as `spacesOptions`. */
+export const sharedOptions = (tools: PagesTools) => ({
+  queryKey: ['shared'],
+  queryFn: () =>
+    orKept(
+      live(tools),
+      () => tools.library.sharedWithMe(tools.ctx),
+      () => tools.library.keptSpaceList(tools.ctx).shared,
+      tools.library,
+      lostSince(tools.connection),
+    ),
+});
 
 /**
  * A space's tree: one load a space, which its folders' screens and its
@@ -849,7 +855,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       tools={tools}
       target={target}
       close={closeSheet}
-      moveTo={(acting) => navigation.push('Move', acting)}
+      moveTo={(acting, copy) => navigation.push('Move', { ...acting, ...(copy && { copy }) })}
       share={(acting) =>
         navigation.push('Share', {
           spaceId,
