@@ -108,6 +108,8 @@ import { usePartsIn, useReaderParts, useReaderScript } from './reader-parts';
 import { ContentsSheet, FindBar, type Found } from './PageFind';
 import { ORDER } from '../page-actions';
 import { followReaderLink } from './reader-links';
+import { ticksWaiting } from '../reading-ticks';
+import { useReadingTicks } from './reading-ticks-hook';
 import { useShowProperties } from './ShowPropertiesCard';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
@@ -814,6 +816,17 @@ type Opened =
       read: ReadPage;
       /** What `read` was read from: the text, and the files as the reader takes them. */
       source: { markdown: string; files: string };
+      /**
+       * Whether `read` is an older text's, kept as the text differs from it
+       * only in its tasks' boxes, which the reader's script shows as they
+       * are now (`wikistowTasks`), so a tick's publication doesn't draw the
+       * page again.
+       */
+      boxesOnly: boolean;
+      /** The version shown (`pageView`): the publication's, for ticks. */
+      revision: string;
+      /** What was ticked offline, shown over the publication it was ticked on (`ticksWaiting`). */
+      ticked: { version: number } | null;
       images: Map<string, string>;
       attachments: Listed[];
       /** The version's extensions, whose link table resolves its wikilinks. */
@@ -1064,16 +1077,29 @@ function readAgain(
   markdown: string,
   attachments: Listed[],
   library: PagesLibrary,
-): { read: ReadPage; source: { markdown: string; files: string } } {
+): { read: ReadPage; source: { markdown: string; files: string }; boxesOnly: boolean } {
   const files = JSON.stringify(attachments);
   if (
     before?.kind === 'page' &&
     before.source.markdown === markdown &&
     before.source.files === files
   ) {
-    return { read: before.read, source: before.source };
+    return { read: before.read, source: before.source, boxesOnly: before.boxesOnly };
   }
-  return { read: readPage(markdown, attachments, library.reader), source: { markdown, files } };
+  // Only boxes ticked since, as by a tick's publication: the same read,
+  // its boxes shown as they are now by the reader's script.
+  if (
+    before?.kind === 'page' &&
+    before.source.files === files &&
+    library.reading.onlyBoxesDiffer(before.source.markdown, markdown)
+  ) {
+    return { read: before.read, source: { markdown, files }, boxesOnly: true };
+  }
+  return {
+    read: readPage(markdown, attachments, library.reader),
+    source: { markdown, files },
+    boxesOnly: false,
+  };
 }
 
 async function openPage(
@@ -1179,7 +1205,14 @@ async function openPage(
     name,
     mediaType,
   }));
-  const { read, source } = readAgain(before, payload.markdown, attachments, library);
+  // What was ticked offline, waiting as the page's draft with its publish,
+  // shows over the publication it was ticked on, as the web's page shows it.
+  const ticked =
+    audience === 'published' && !onDevice && waiting !== null && viewer.role !== 'reader'
+      ? await ticksWaiting(ctx, ref, library, library.reading).catch(() => null)
+      : null;
+  const markdown = ticked?.markdown ?? payload.markdown;
+  const { read, source, boxesOnly } = readAgain(before, markdown, attachments, library);
   // A waiting change's own files wait in the queue with it, read from there.
   // Which it holds is told by their names, nothing read (`held`).
   const queued = new Set<string>();
@@ -1212,6 +1245,9 @@ async function openPage(
     title: payload.title,
     read,
     source,
+    boxesOnly,
+    revision: model.revision as string,
+    ticked: ticked && { version: ticked.version },
     images,
     attachments,
     // A waiting change's links mean the pages picked for them, as its editor shows them.
@@ -1364,15 +1400,28 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [opened, library],
   );
   const shownTitle = opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : title;
+  const script = useReaderScript();
+  // The read the page is drawn from: an older text's whose boxes alone
+  // differ only where the reader's script shows them as they are now; else,
+  // as without the script, read afresh.
+  const shownRead = useMemo(
+    () =>
+      opened?.kind !== 'page'
+        ? null
+        : opened.boxesOnly && script === ''
+          ? readPage(opened.source.markdown, opened.attachments, library.reader)
+          : opened.read,
+    [opened, script, library],
+  );
   const showProperties = useShowProperties();
   // As the tree lists it now; the row's, until it has.
   const listed = tree.data?.pages.find((page) => page.id === pageId);
   const shownEmoji = listed ? listed.emoji : emoji;
   const document = useMemo(
     () =>
-      opened?.kind === 'page'
+      opened?.kind === 'page' && shownRead
         ? pageDocument(
-            opened.read,
+            shownRead,
             {
               spaceId: opened.spaceId,
               pageId,
@@ -1403,12 +1452,24 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             library.reader,
           )
         : null,
-    [opened, server, shownTitle, shownEmoji, linked, pages, table, showProperties, words, library],
+    [
+      opened,
+      shownRead,
+      server,
+      shownTitle,
+      shownEmoji,
+      linked,
+      pages,
+      table,
+      showProperties,
+      words,
+      library,
+    ],
   );
   // Its diagrams, query tables and references to other pages, put in once worked out.
   const parts = useReaderParts(tools, {
     document,
-    read: opened?.kind === 'page' ? opened.read : null,
+    read: shownRead,
     spaceId: pageSpace,
     pageId,
     pages,
@@ -1500,7 +1561,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
   const body = useRef<ComponentRef<typeof WebView>>(null);
-  const script = useReaderScript();
   const scrollTo = (id: string) =>
     body.current?.injectJavaScript(
       `window.wikistowScroll && window.wikistowScroll(${JSON.stringify(id)}); true;`,
@@ -1522,13 +1582,44 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       `window.wikistowFind && window.wikistowFind(${JSON.stringify(text)}); true;`,
     );
   };
+  // Whether the page has a public link, which a tick would end (`readingRights`): null until known.
+  const editorOnPublication =
+    opened?.kind === 'page' && opened.audience === 'published' && opened.viewer.role !== 'reader';
+  const links = useQuery({
+    queryKey: ['publicLinks', pageSpace],
+    queryFn: () => library.publicLinks(tools.ctx, pageSpace),
+    enabled: editorOnPublication && live(tools),
+  });
+  const publicLink = links.data ? links.data.some((link) => link.pageId === pageId) : null;
+  // Tasks ticked while reading (#1251).
+  const ticks = useReadingTicks({
+    tools,
+    navigation,
+    spaceId: pageSpace,
+    pageId,
+    title: shownTitle,
+    shown:
+      opened?.kind === 'page' && shownRead
+        ? {
+            ...opened,
+            markdown: opened.source.markdown,
+            mark: shownRead.mark,
+          }
+        : null,
+    waiting: publishes.waiting !== null,
+    publicLink,
+    view: body,
+  });
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
     ready: () => {
       // A page drawn afresh has no highlights: what the find bar holds is found again.
       setFound(null);
       if (findTextNow.current) findIn(findTextNow.current);
+      // Nor its boxes as they are now.
+      ticks.ready();
     },
     found: setFound,
+    tick: ticks.tap,
   });
   const headings = document?.headings ?? [];
   const pageActions = [
@@ -1630,6 +1721,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             {(page) => (
               <View style={styles.grow}>
                 <OfflineNote />
+                {ticks.notices.length > 0 && (
+                  <View testID="reading-notices" accessibilityLiveRegion="polite">
+                    {ticks.notices.map((notice) => (
+                      <Text key={notice} style={styles.onDevice}>
+                        {notice}
+                      </Text>
+                    ))}
+                  </View>
+                )}
                 {page.kind === 'page' && page.onDevice && (
                   <Text testID="page-on-device" style={styles.onDevice}>
                     {words.edit.notSentYet}

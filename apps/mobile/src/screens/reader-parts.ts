@@ -244,6 +244,8 @@ export function usePartsIn(
   heard: {
     ready?: () => void;
     found?: (found: { count: number; current: number | null }) => void;
+    /** A task's box tapped (`wikistowTasks`). */
+    tick?: (tap: { read: string; offset: number; checked: boolean }) => void;
   } = {},
 ): { onMessage: (event: WebViewMessageEvent) => void } {
   const told = useRef(heard);
@@ -277,7 +279,23 @@ export function usePartsIn(
       } catch {
         return;
       }
-      const said = message as { type?: unknown; count?: unknown; current?: unknown } | null;
+      const said = message as {
+        type?: unknown;
+        count?: unknown;
+        current?: unknown;
+        read?: unknown;
+        offset?: unknown;
+        checked?: unknown;
+      } | null;
+      if (
+        said?.type === 'tick' &&
+        typeof said.read === 'string' &&
+        typeof said.offset === 'number' &&
+        typeof said.checked === 'boolean'
+      ) {
+        told.current.tick?.({ read: said.read, offset: said.offset, checked: said.checked });
+        return;
+      }
       if (said?.type === 'found' && typeof said.count === 'number') {
         const current = typeof said.current === 'number' ? said.current : null;
         told.current.found?.({ count: said.count, current });

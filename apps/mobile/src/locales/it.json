@@ -547,5 +547,27 @@
     "lockedChanged": "La passphrase è cambiata. Sblocca con quella nuova.",
     "lockedUnknown": "Il server non ha risposto, quindi WikiStow non sa se la passphrase è cambiata. Prova quella nuova, poi quella vecchia.",
     "notSent": "La cassaforte ha iniziato a bloccarsi, quindi la passphrase non è cambiata. Riprova."
+  },
+  "reading": {
+    "hintCopy": "Questa pagina è una copia di un’altra pagina, quindi non può essere modificata qui",
+    "hintOlder": "Questa è una versione precedente. Apri la più recente per spuntare questo",
+    "hintPinned": "Apri la versione più recente per spuntare questo",
+    "hintCantPublish": "Apri la bozza per spuntare questo: non puoi pubblicare questa pagina",
+    "hintPublicLink": "Questa pagina ha un link pubblico: apri la bozza per modificarla",
+    "hintDraftChanges": "Apri la bozza per spuntare questo: ha modifiche non pubblicate",
+    "hintDraftRestored": "Apri la bozza per spuntare questo: è stata ripristinata, e questa app non può confermare che corrisponda a ciò che vedono i lettori",
+    "sendsFirst": "Aspetta che la tua modifica fatta offline venga inviata",
+    "cantChange": "Impossibile modificare {{key}}: {{reason}}",
+    "savingHere": "Salvataggio delle tue modifiche su questo dispositivo…",
+    "publishing": "Pubblicazione delle tue modifiche…",
+    "published": "Le tue modifiche sono pubblicate.",
+    "failed": "Impossibile salvare la tua modifica: {{reason}}",
+    "inDraftPublicLink": "Questa pagina ha un link pubblico, quindi la tua modifica è finita nella bozza: pubblicala da lì.",
+    "inDraft": "La tua modifica è finita nella bozza: pubblicala per mostrarla.",
+    "leftOut": "Una modifica è stata esclusa. {{reason}}",
+    "leftOutElsewhere": "La pagina è stata modificata altrove nel frattempo.",
+    "leftOutWaiting": "Un’altra modifica a questa pagina è in attesa di essere inviata da questo dispositivo.",
+    "noDraft": "Questa pagina non ha una bozza da modificare.",
+    "noPublication": "Questa pagina non ha una pubblicazione da modificare."
   }
 }
