@@ -1135,11 +1135,9 @@
     "tryAgain": "다시 시도",
     "confirmAdder": "나를 추가한 사람 확인",
     "stateUnfinished": "키를 교체했습니다. 공유 중인 항목을 새 키로 옮기는 작업은 아직 끝나지 않았습니다. 끝날 때까지 공유 대상은 이전 키를 사용합니다.",
-    "stateFinished": "키를 교체했으며, 공유 폴더도 새 키를 사용합니다.",
     "afterChecking": "공유 폴더를 확인하는 중…",
     "afterFailedCheck": "공유 폴더를 확인하지 못했습니다.",
     "afterFinish": "새 키로 옮기기",
-    "afterDone": "공유 폴더가 새 키를 사용합니다.",
     "afterFailed": "일부 폴더의 새 키를 준비하지 못했습니다. 잠금을 해제할 때마다 다시 시도합니다.",
     "toFinish": "새 키: 아직 이전 키로 열리는 키를 사용하는 공유 폴더: {{count}}",
     "unchecked": "확인하지 못한 스페이스: {{count}}. 나중에 다시 열어 보세요."

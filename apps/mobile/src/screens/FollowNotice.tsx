@@ -62,13 +62,15 @@ export function FollowNotice({
   // Notices put away in this session, until the record says they were seen;
   // one closed without OK comes back once the vault opens again.
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-  // Asked for from where the person appears: their details, at once.
+  // Asked for from where the person appears: their details, at once, from
+  // the record as it is now, which a lookup may have followed them in since
+  // the last read.
   useEffect(() => {
-    if (!again || !follows) return;
-    const entry = nextFollow(follows, again, new Set());
+    if (!again) return;
+    const entry = nextFollow(client.followsOf(ctx), again, new Set());
     if (entry && entry.from.identity.id === again) setOpen((now) => now ?? entry);
     setAsked(null);
-  }, [again, follows]);
+  }, [again, client, ctx]);
   const close = (entry: FollowedEntry) =>
     setClosed((before) => new Set(before).add(followKey(entry)));
   if (open) {
@@ -98,7 +100,10 @@ export function FollowNotice({
       accessibilityLiveRegion="polite"
     >
       <Ionicons name="key-outline" size={20} color={colors.primary} />
-      <Text style={styles.text}>{filled(words.replacedKeys.title, { name })}</Text>
+      {/* Kept short, so Details and × stay in reach at any text size. */}
+      <Text style={styles.text} numberOfLines={3}>
+        {filled(words.replacedKeys.title, { name })}
+      </Text>
       <Button
         testID="follow-notice-details"
         quiet

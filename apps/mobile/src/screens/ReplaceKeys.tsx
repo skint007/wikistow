@@ -66,12 +66,10 @@ export function ReplaceKeysRow({
     <>
       <SettingRow
         name={w.name}
+        // Never "finished": a space owned with others may still wait for
+        // another owner to add you again, which finishing doesn't count.
         state={
-          retired
-            ? left === 0
-              ? words.ownerWork.stateFinished
-              : words.ownerWork.stateUnfinished
-            : w.stateReady
+          retired && left !== null && left > 0 ? words.ownerWork.stateUnfinished : w.stateReady
         }
         testID="row-replace-keys"
         openLabel={words.security.open}

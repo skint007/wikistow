@@ -1135,11 +1135,9 @@
     "tryAgain": "Erneut versuchen",
     "confirmAdder": "Bestätige, wer dich hinzugefügt hat",
     "stateUnfinished": "Deine Schlüssel wurden ersetzt. Das Umstellen dessen, was du teilst, auf die neuen Schlüssel ist nicht fertig: Bis dahin verwenden Personen, mit denen du teilst, deine früheren Schlüssel.",
-    "stateFinished": "Deine Schlüssel wurden ersetzt, und deine geteilten Ordner verwenden die neuen.",
     "afterChecking": "Deine geteilten Ordner werden geprüft…",
     "afterFailedCheck": "Diese App konnte deine geteilten Ordner nicht prüfen.",
     "afterFinish": "Auf deine neuen Schlüssel umstellen",
-    "afterDone": "Deine geteilten Ordner verwenden deine neuen Schlüssel.",
     "afterFailed": "Diese App konnte für einige davon keine neuen Schlüssel ermitteln. Sie versucht es bei jedem Entsperren erneut.",
     "toFinish": "Deine neuen Schlüssel: freigegebene Ordner, die noch Schlüssel nutzen, die dein alter Schlüssel öffnet: {{count}}.",
     "unchecked": "Bereiche, die nicht geprüft werden konnten: {{count}}. Versuch später, sie erneut zu öffnen."

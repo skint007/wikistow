@@ -1135,11 +1135,9 @@
     "tryAgain": "Prøv igjen",
     "confirmAdder": "Bekreft hvem som la deg til",
     "stateUnfinished": "Nøklene dine er byttet ut. Flyttingen av det du deler til de nye nøklene er ikke ferdig: til den er det, bruker de du deler med, de tidligere nøklene dine.",
-    "stateFinished": "Nøklene dine er byttet ut, og de delte mappene dine bruker de nye.",
     "afterChecking": "Sjekker de delte mappene dine …",
     "afterFailedCheck": "Denne appen kunne ikke sjekke de delte mappene dine.",
     "afterFinish": "Flytt dem til de nye nøklene dine",
-    "afterDone": "De delte mappene dine bruker de nye nøklene dine.",
     "afterFailed": "Denne appen kunne ikke finne nye nøkler for noen av dem. Den prøver igjen hver gang du låser opp.",
     "toFinish": "De nye nøklene dine: delte mapper som fortsatt bruker nøkler den gamle nøkkelen din åpner: {{count}}.",
     "unchecked": "Områder som ikke kunne sjekkes: {{count}}. Prøv å åpne dem igjen senere."

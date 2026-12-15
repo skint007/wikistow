@@ -1135,11 +1135,9 @@
     "tryAgain": "Réessayer",
     "confirmAdder": "Confirmez qui vous a ajouté",
     "stateUnfinished": "Vos clés ont été remplacées. Le passage de ce que vous partagez aux nouvelles clés n’est pas terminé : d’ici là, les personnes avec qui vous partagez utilisent vos anciennes clés.",
-    "stateFinished": "Vos clés ont été remplacées, et vos dossiers partagés utilisent les nouvelles.",
     "afterChecking": "Vérification de vos dossiers partagés…",
     "afterFailedCheck": "Cette application n’a pas pu vérifier vos dossiers partagés.",
     "afterFinish": "Les passer à vos nouvelles clés",
-    "afterDone": "Vos dossiers partagés utilisent vos nouvelles clés.",
     "afterFailed": "Cette application n’a pas pu établir de nouvelles clés pour certains d’entre eux. Elle réessaie à chaque déverrouillage.",
     "toFinish": "Vos nouvelles clés : dossiers partagés qui utilisent encore des clés que votre ancienne clé ouvre : {{count}}.",
     "unchecked": "Espaces qui n’ont pas pu être vérifiés : {{count}}. Essayez de les rouvrir plus tard."

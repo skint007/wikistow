@@ -1135,11 +1135,9 @@
     "tryAgain": "Reintentar",
     "confirmAdder": "Confirma quién te añadió",
     "stateUnfinished": "Tus claves se reemplazaron. El paso de lo que compartes a las nuevas claves no ha terminado: hasta entonces, las personas con quienes compartes usan tus claves anteriores.",
-    "stateFinished": "Tus claves se reemplazaron y tus carpetas compartidas usan las nuevas.",
     "afterChecking": "Comprobando tus carpetas compartidas…",
     "afterFailedCheck": "Esta app no pudo comprobar tus carpetas compartidas.",
     "afterFinish": "Pasarlas a tus claves nuevas",
-    "afterDone": "Tus carpetas compartidas usan tus claves nuevas.",
     "afterFailed": "Esta app no pudo calcular claves nuevas para algunas. Lo vuelve a intentar cada vez que desbloqueas.",
     "toFinish": "Tus claves nuevas: carpetas compartidas que aún usan claves que abre tu clave antigua: {{count}}.",
     "unchecked": "Espacios que no se pudieron comprobar: {{count}}. Intenta abrirlos de nuevo más tarde."

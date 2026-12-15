@@ -2,6 +2,8 @@
 // (#1262, #1265 part 2b), as the web's Settings row (`AfterRotation` in
 // `packages/ui/src/settings/rotated-spaces.tsx`): how many shared folders
 // still use keys the old key opens, and **Move them to your new keys**,
+// never that all is done (the web's also names spaces waiting to add you
+// again, which the phone leaves to Waiting for you and their owners),
 // which opens Finish replacing your keys in the Pages tab. The same count
 // as the spaces' Waiting for you card, read once per unlock.
 import { useNavigation, type NavigationProp, type ParamListBase } from '@react-navigation/native';
@@ -59,9 +61,11 @@ export function AfterRotation({
     );
   }
   if (left === null) return online ? <Hint>{w.afterChecking}</Hint> : null;
+  // Nothing left here says nothing: a space owned with others may still wait
+  // for another owner to add you again, which this count leaves out.
   return (
     <View>
-      {left > 0 ? (
+      {left > 0 && (
         <>
           <Hint>{filled(w.toFinish, { count: String(left) })}</Hint>
           <Button
@@ -73,8 +77,6 @@ export function AfterRotation({
             }}
           />
         </>
-      ) : (
-        <Hint>{w.afterDone}</Hint>
       )}
       {failed && <Problem>{w.afterFailed}</Problem>}
     </View>

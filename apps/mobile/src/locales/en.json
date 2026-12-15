@@ -1135,11 +1135,9 @@
     "tryAgain": "Try again",
     "confirmAdder": "Confirm who added you",
     "stateUnfinished": "Your keys were replaced. Moving what you share to the new keys isn’t finished: until it is, people you share with use your earlier keys.",
-    "stateFinished": "Your keys were replaced, and your shared folders use the new ones.",
     "afterChecking": "Checking your shared folders…",
     "afterFailedCheck": "This app couldn’t check your shared folders.",
     "afterFinish": "Move them to your new keys",
-    "afterDone": "Your shared folders use your new keys.",
     "afterFailed": "This app couldn’t work out new keys for some of them. It tries again each time you unlock.",
     "toFinish": "Your new keys: shared folders that still use keys your old key opens: {{count}}.",
     "unchecked": "Spaces that couldn’t be checked: {{count}}. Try opening them again later."

@@ -1135,11 +1135,9 @@
     "tryAgain": "重试",
     "confirmAdder": "确认是谁添加了你",
     "stateUnfinished": "你的密钥已更换。把你共享的内容转到新密钥还没完成：在此之前，与你共享的人仍使用你之前的密钥。",
-    "stateFinished": "你的密钥已更换，共享的文件夹也已使用新密钥。",
     "afterChecking": "正在检查你的共享文件夹…",
     "afterFailedCheck": "此应用无法检查你的共享文件夹。",
     "afterFinish": "把它们转到新密钥",
-    "afterDone": "你的共享文件夹已使用新密钥。",
     "afterFailed": "此应用无法为其中一些计算出新密钥。每次你解锁时它都会重试。",
     "toFinish": "你的新密钥：仍在使用你的旧密钥能打开的密钥的共享文件夹：{{count}}。",
     "unchecked": "无法检查的空间：{{count}}。请稍后再次打开试试。"

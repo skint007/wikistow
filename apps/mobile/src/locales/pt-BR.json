@@ -1135,11 +1135,9 @@
     "tryAgain": "Tentar de novo",
     "confirmAdder": "Confirme quem adicionou você",
     "stateUnfinished": "Suas chaves foram substituídas. A passagem do que você compartilha para as novas chaves não terminou: até lá, as pessoas com quem você compartilha usam suas chaves anteriores.",
-    "stateFinished": "Suas chaves foram substituídas, e suas pastas compartilhadas usam as novas.",
     "afterChecking": "Verificando suas pastas compartilhadas…",
     "afterFailedCheck": "Este app não conseguiu verificar suas pastas compartilhadas.",
     "afterFinish": "Passá-las para suas novas chaves",
-    "afterDone": "Suas pastas compartilhadas usam suas novas chaves.",
     "afterFailed": "Este app não conseguiu calcular novas chaves para algumas delas. Ele tenta de novo cada vez que você desbloqueia.",
     "toFinish": "Suas chaves novas: pastas compartilhadas que ainda usam chaves que sua chave antiga abre: {{count}}.",
     "unchecked": "Espaços que não foi possível verificar: {{count}}. Tente abri-los de novo mais tarde."

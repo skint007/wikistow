@@ -1135,11 +1135,9 @@
     "tryAgain": "Riprova",
     "confirmAdder": "Conferma chi ti ha aggiunto",
     "stateUnfinished": "Le tue chiavi sono state sostituite. Il passaggio di ciò che condividi alle nuove chiavi non è finito: fino ad allora, le persone con cui condividi usano le tue chiavi precedenti.",
-    "stateFinished": "Le tue chiavi sono state sostituite, e le cartelle condivise usano quelle nuove.",
     "afterChecking": "Controllo delle cartelle condivise…",
     "afterFailedCheck": "Questa app non è riuscita a controllare le tue cartelle condivise.",
     "afterFinish": "Passale alle nuove chiavi",
-    "afterDone": "Le tue cartelle condivise usano le nuove chiavi.",
     "afterFailed": "Questa app non è riuscita a calcolare nuove chiavi per alcune. Riprova a ogni sblocco.",
     "toFinish": "Le tue nuove chiavi: cartelle condivise che usano ancora chiavi che la tua vecchia chiave apre: {{count}}.",
     "unchecked": "Spazi che non è stato possibile verificare: {{count}}. Prova a riaprirli più tardi."
