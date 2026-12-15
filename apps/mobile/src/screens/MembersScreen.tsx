@@ -16,7 +16,7 @@ import {
 } from '../sharing';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
-import { OfflineNote, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
+import { OfflineNote, shownData, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
 import { shareTitle, StopSharing } from './ShareScreen';
 import {
   agentLabelOf,
@@ -77,8 +77,11 @@ export function MembersScreen({ route, navigation, tools }: Props) {
   const w = words.sharing;
   const { spaceId } = route.params;
   const online = useLive(tools);
-  const tree = useQuery(treeOptions(tools, spaceId));
-  useSignedOutOn(tools, tree.error);
+  const treeQuery = useQuery(treeOptions(tools, spaceId));
+  useSignedOutOn(tools, treeQuery.error);
+  // The space as it may still be shown: gone, or closed to this person, it isn't.
+  const tree = { data: shownData(treeQuery) };
+  const gone = treeQuery.data !== undefined && tree.data === undefined && !treeQuery.isFetching;
   const standing = useOwnerStanding(tools, spaceId, tree.data);
   const owner = standing === 'owner';
   const keys = useSpaceKeys(tools, spaceId, owner);
@@ -103,6 +106,10 @@ export function MembersScreen({ route, navigation, tools }: Props) {
     setDoing(null);
     whenFree(() => navigation.popToTop());
   };
+  // Removed meanwhile by another owner, or the space gone: back to the spaces, as the web goes home.
+  useEffect(() => {
+    if (gone) leave();
+  }, [gone]);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
   const { panel, review } = useKeyReview(tools, spaceId, hold, toTop);

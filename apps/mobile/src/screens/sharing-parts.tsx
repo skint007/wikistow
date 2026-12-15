@@ -819,6 +819,13 @@ export function PersonFinder({
   const [busy, setBusy] = useState(false);
   // One pick at a time, even for a second press before `busy` draws.
   const looking = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   const excluded = (person: Person) => exclude?.(person) ?? null;
   const found = finder(
     w,
@@ -860,7 +867,8 @@ export function PersonFinder({
     setError(null);
     try {
       const lookup = await find();
-      if (lookup) await choose(lookup);
+      // Left meanwhile, as by Cancel: nothing is picked, and no key review opens.
+      if (lookup && mounted.current) await choose(lookup);
     } catch (caught) {
       if (caught instanceof ApiError && caught.code === 'unauthenticated') {
         tools.signedOut();
