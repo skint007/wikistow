@@ -257,7 +257,19 @@
     "copyCode": "Copia codice",
     "copied": "Copiato",
     "showProperties": "Mostra proprietà",
-    "showPropertiesState": "Mostra le proprietà di una pagina aperte, non ridotte a una riga"
+    "showPropertiesState": "Mostra le proprietà di una pagina aperte, non ridotte a una riga",
+    "contents": "In questa pagina",
+    "find": "Trova nella pagina",
+    "findPrevious": "Risultato precedente",
+    "findNext": "Risultato successivo",
+    "findClose": "Chiudi la ricerca",
+    "findNone": "Nessun risultato",
+    "findMatches": "Corrispondenze: {{count}}",
+    "findAt": "{{current}} di {{total}}",
+    "linkedFrom": "Collegata da",
+    "draft": "Bozza",
+    "unpublished": "Non pubblicata",
+    "unreadableFolder": "Cartella illeggibile"
   },
   "security": {
     "title": "Accesso",

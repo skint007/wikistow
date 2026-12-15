@@ -24,6 +24,7 @@ import { ATTACHMENT_SCHEME } from '@/page/attachments';
 import type { AttachmentRef } from '@wikistow/client';
 import { followKeyboard } from './keyboard';
 import { LinkChooser } from '@/page/editor/link-chooser';
+import { FindBar, PageFind, PageFindContext } from '@/page/find/find-bar';
 import { candidatesFor } from '@/page/editor/link-model';
 
 /** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
@@ -176,8 +177,20 @@ function Editor({
       }),
     [opening],
   );
+  // Find on page, with replace, over the editor, as the web's page has it:
+  // the editor shown is what it searches (`useFindTarget`), and the app's
+  // Find button opens it.
+  const [find] = useState(() => new PageFind());
+  useEffect(
+    () =>
+      listen((message) => {
+        if (message.type === 'find') find.open();
+      }),
+    [find],
+  );
   return (
-    <>
+    <PageFindContext value={find}>
+      <FindBar find={find} />
       <PageEditor
         ref={surface}
         initial={opening.markdown}
@@ -211,7 +224,7 @@ function Editor({
           if (!open) setChoosing(null);
         }}
       />
-    </>
+    </PageFindContext>
   );
 }
 

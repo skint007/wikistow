@@ -414,6 +414,10 @@ export type PartWords = {
   empty: string;
   /** What a reference to this page's value says it is: `{{key}}`, a property. */
   referenceHint: string;
+  linkedFrom: string;
+  draft: string;
+  unpublished: string;
+  unreadableFolder: string;
   /** The Properties box's line: `{{count}}` properties. */
   propertiesCount: string;
   propertiesAsText: string;
@@ -458,7 +462,9 @@ export type Part =
       page: Wikilink;
       /** In a link's text, where a page link value is its text, as the link can't hold another. */
       inLink: boolean;
-    };
+    }
+  /** Below the page: the pages linking to it, from the index. */
+  | { id: string; kind: 'linkedFrom' };
 
 /** What a diagram is: still drawing, drawn as SVG, or why it couldn't be. */
 export type DiagramState =
@@ -471,7 +477,20 @@ export type PartState =
   | { kind: 'diagram'; state: DiagramState }
   | { kind: 'query'; shown: QueryShown }
   /** The page the reference names; undefined while the index is built. */
-  | { kind: 'reference'; other: OtherPage | undefined };
+  | { kind: 'reference'; other: OtherPage | undefined }
+  /** The pages that link to this one (`PageIndex.linksTo`); none shows nothing, as on the web. */
+  | { kind: 'linkedFrom'; pages: readonly LinkingPage[] };
+
+/** A page that links to this one, as Linked from lists it. */
+export type LinkingPage = {
+  pageId: string;
+  title: string;
+  /** The folders it is in, by name, outermost first; null for one whose name doesn't open. */
+  folders: readonly (string | null)[];
+  /** A draft readers don't see, or a copy unpublished where it is, as the web marks them. */
+  draft: boolean;
+  unpublished: boolean;
+};
 
 /**
  * The document, and the addresses its `wikistow-out:` links stand for; the
@@ -481,6 +500,8 @@ export type PartState =
 export type PageDocument = {
   html: string;
   outside: string[];
+  /** The page's headings, in order, as its table of contents lists them. */
+  headings: { id: string; text: string; level: number }[];
   /** Each code block's text, as written, which its Copy copies (`copyLink`). */
   codes: string[];
   parts: Part[];
@@ -521,6 +542,7 @@ export function pageDocument(
   const parts: Part[] = [];
   const partId = () => `${read.mark}-part-${parts.length}`;
   const codes: string[] = [];
+  const headings: PageDocument['headings'] = [];
 
   /**
    * A code block under its language, `text` for none, and a Copy that
@@ -746,6 +768,17 @@ export function pageDocument(
               ]),
         ]);
       }
+      // A heading with its ID, which the contents list; not the reader's hidden Footnotes one.
+      const level = /^h([1-6])$/.exec(node.tagName)?.[1];
+      const headingId = node.properties['id'];
+      const names = node.properties['className'];
+      if (
+        level &&
+        typeof headingId === 'string' &&
+        !(Array.isArray(names) && names.map(String).includes('sr-only'))
+      ) {
+        headings.push({ id: headingId, text: textOf(node).trim(), level: Number(level) });
+      }
       // A code block, not the page's own `<pre>` with no code in it, as the web's reader reads them.
       const hasCode = node.children.some(
         (child) => child.type === 'element' && child.tagName === 'code',
@@ -770,6 +803,9 @@ export function pageDocument(
 
   const body = read.tree.children.filter((node): node is ElementContent => node.type !== 'doctype');
   const html = lib.toHtml({ type: 'root', children: walk(body, false) });
+  // Linked from, below the page, once the index has it (`linkedFromShown`).
+  const linkedFrom: Part = { id: `${read.mark}-linked-from`, kind: 'linkedFrom' };
+  parts.push(linkedFrom);
   // The page's other files, which its body neither shows nor links to.
   const others = input.attachments.filter((a) => !named.has(a.id));
   const files =
@@ -789,7 +825,7 @@ export function pageDocument(
   const propertiesBox = (box: NonNullable<ReadPage['box']>): Element => {
     const open = input.showProperties ? { open: true } : {};
     if (box.kind === 'text') {
-      return element('details', { className: ['properties'], ...open }, [
+      return element('details', { className: ['properties'], dataFind: 'skip', ...open }, [
         element('summary', {}, [text(words.parts.propertiesAsText)]),
         element('pre', {}, [text(box.text)]),
         element('p', { className: ['note'] }, [
@@ -814,7 +850,9 @@ export function pageDocument(
       ]);
     const first = properties.slice(0, SHOWN_ROWS);
     const rest = properties.slice(SHOWN_ROWS);
-    return element('details', { className: ['properties'], ariaLabel: words.properties, ...open }, [
+    // Find on page leaves the properties out, as the web's does (#276).
+    const shown = { className: ['properties'], ariaLabel: words.properties, dataFind: 'skip' };
+    return element('details', { ...shown, ...open }, [
       element('summary', {}, [
         text(filledIn(words.parts.propertiesCount, { count: String(properties.length) })),
       ]),
@@ -847,6 +885,8 @@ export function pageDocument(
       }
     } else if (part.kind === 'diagram' && state.kind === 'diagram') {
       shown = [diagramShown(part, state.state)];
+    } else if (part.kind === 'linkedFrom' && state.kind === 'linkedFrom') {
+      shown = linkedFromShown(state.pages);
     } else if (part.kind === 'query' && state.kind === 'query') {
       shown = queryShownHtml(part, state.shown);
     } else {
@@ -893,6 +933,43 @@ export function pageDocument(
       ]),
       element('details', {}, [element('summary', {}, [text(words.parts.showSource)]), pre]),
     ]);
+  };
+
+  /**
+   * The pages linking here, as the web's `LinkedFrom` lists them: each by
+   * its title, opening it, marked as a draft or unpublished copy as the web
+   * marks them, with the folders it is in. Nothing when none does.
+   */
+  const linkedFromShown = (pages: readonly LinkingPage[]): ElementContent[] => {
+    if (pages.length === 0) return [];
+    const item = (page: LinkingPage): Element =>
+      element('li', {}, [
+        element('a', { href: pageHref(input.spaceId, page.pageId), className: ['page'] }, [
+          text(page.title.trim() ? page.title : words.untitled),
+        ]),
+        ...(page.draft || page.unpublished
+          ? [
+              text(' '),
+              element('span', { className: ['status-pill'] }, [
+                text(page.draft ? words.parts.draft : words.parts.unpublished),
+              ]),
+            ]
+          : []),
+        ...(page.folders.length > 0
+          ? [
+              text(' '),
+              element('span', { className: ['folders'] }, [
+                text(page.folders.map((name) => name ?? words.parts.unreadableFolder).join(' / ')),
+              ]),
+            ]
+          : []),
+      ]);
+    return [
+      element('section', { className: ['linked-from'], ariaLabel: words.parts.linkedFrom }, [
+        element('h2', {}, [text(words.parts.linkedFrom)]),
+        element('ul', {}, pages.map(item)),
+      ]),
+    ];
   };
 
   /** A query block, as the web's `QueryTable` shows it. */
@@ -959,7 +1036,8 @@ export function pageDocument(
     parts,
     partHtml,
     codes,
-    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; frame-src 'none'"><style>${STYLE}</style></head><body>${heading}${properties}<article>${html}</article>${files}</body></html>`,
+    headings,
+    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; frame-src 'none'"><style>${STYLE}</style></head><body>${heading}${properties}<article>${html}</article><div id="${linkedFrom.id}" class="part"></div>${files}</body></html>`,
     outside,
   };
 }
@@ -1067,6 +1145,14 @@ a.copy { font: 13px -apple-system, system-ui, sans-serif; color: #c8461a; text-d
 section.attachments { border-top: 1px solid #d9d1c4; margin-top: 2em; }
 math { font-size: 1.05em; }
 .text { white-space: pre-wrap; }
+::highlight(find-match) { background: #fff3a3; }
+::highlight(find-current) { background: #f5a623; }
+section.linked-from { border-top: 1px solid #d9d1c4; margin-top: 2em; font-size: 15px; }
+section.linked-from h2 { font-size: 13px; letter-spacing: 0.05em; text-transform: uppercase; color: #71695f; }
+section.linked-from ul { list-style: none; padding: 0; display: grid; gap: 6px; }
+section.linked-from a.page { font-weight: 600; text-decoration: none; }
+.status-pill { border-radius: 999px; background: #ece3ff; padding: 0 8px; font-size: 12px; font-weight: 700; }
+.folders { color: #71695f; font-size: 13px; }
 .reference { text-decoration: underline dotted #c8461a; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
 code.reference-none, .empty, .status, .note { color: #71695f; }
 .status, .note { font-size: 14px; }

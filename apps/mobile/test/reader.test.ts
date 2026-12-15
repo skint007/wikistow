@@ -115,6 +115,10 @@ const read = (markdown: string) => readPage(markdown, [PHOTO, NOTES, MAP], lib);
 
 const PART_WORDS: PartWords = {
   empty: 'Empty',
+  linkedFrom: 'Linked from',
+  draft: 'Draft',
+  unpublished: 'Unpublished',
+  unreadableFolder: 'Unreadable folder',
   referenceHint: '{{key}} · property',
   propertiesCount: 'Properties · {{count}}',
   propertiesAsText: 'Properties (as text)',
@@ -419,7 +423,7 @@ describe('the parts the page fills in', () => {
     expect(html).toContain('<code class="reference-none">=missing</code>');
     // Not a reference: code.
     expect(html).toContain('<code>=SUM(A1)</code>');
-    expect(parts).toEqual([]);
+    expect(parts.filter((part) => part.kind !== 'linkedFrom')).toEqual([]);
   });
 
   it('shows a page link value in a link’s text as its text, as a link holds no other', () => {
@@ -437,7 +441,7 @@ describe('the parts the page fills in', () => {
     expect(html).toContain('<code>=servings</code>');
     expect(html).toContain('kept');
     expect(html).not.toContain('class="reference"');
-    expect(parts).toEqual([]);
+    expect(parts.filter((part) => part.kind !== 'linkedFrom')).toEqual([]);
   });
 
   it('fills in another page’s value once the index has it, and says nothing of one it can’t open', () => {
@@ -550,7 +554,7 @@ describe('the parts the page fills in', () => {
     const doc = render(
       '<div id="x"></div>\n\n```mermaid\nA\n```\n\n```mermaid\nA\n```\n\n`=[[Plan]].a`',
     );
-    const ids = doc.parts.map((part) => part.id);
+    const ids = doc.parts.filter((part) => part.kind !== 'linkedFrom').map((part) => part.id);
     expect(new Set(ids).size).toBe(3);
     for (const id of ids) expect(doc.html.split(`id="${id}"`).length).toBe(2);
     expect(ids.every((id) => id.startsWith(read('x').mark.slice(0, 2)))).toBe(true);
@@ -564,7 +568,7 @@ describe('the reader’s details', () => {
   it('shows the Properties box as one line, opening to each value as its type shows it', () => {
     const { html } = render(ROWS);
     expect(html).toContain(
-      '<details class="properties" aria-label="Properties"><summary>Properties · 7</summary>',
+      '<details class="properties" aria-label="Properties" data-find="skip"><summary>Properties · 7</summary>',
     );
     expect(html).toContain(
       '<dt>Done</dt><dd><input type="checkbox" checked disabled aria-label="Done"></dd>',
@@ -588,7 +592,9 @@ describe('the reader’s details', () => {
 
   it('opens the box from the start where Show properties is on', () => {
     const { html } = render(ROWS, { showProperties: true });
-    expect(html).toContain('<details class="properties" aria-label="Properties" open>');
+    expect(html).toContain(
+      '<details class="properties" aria-label="Properties" data-find="skip" open>',
+    );
   });
 
   it('makes each tag a link to its search, and leaves what isn’t one a pill', () => {
@@ -629,5 +635,50 @@ describe('the reader’s details', () => {
     expect(raw.codes).toEqual([]);
     expect(raw.html).not.toContain('class="copy"');
     for (const own of ['wikistow-search:a', 'wikistow-copy:0']) expect(ownLink(own)).toBe(true);
+  });
+});
+
+describe('finding your way around a page', () => {
+  it('lists the page’s headings for its contents, but not the reader’s hidden ones', () => {
+    const doc = render('# Beds\n\nText.\n\n## Peas *early*\n\nMore.[^1]\n\n[^1]: A note.');
+    expect(doc.headings.map(({ text, level }) => [text, level])).toEqual([
+      ['Beds', 1],
+      ['Peas early', 2],
+    ]);
+    for (const { id } of doc.headings) expect(doc.html).toContain(`id="${id}"`);
+  });
+
+  it('lists the pages linking here below the page, once the index has them', () => {
+    const doc = render('Body.');
+    const part = doc.parts.find((each) => each.kind === 'linkedFrom');
+    if (!part) throw new Error('no Linked from');
+    expect(doc.html).toContain(`<article>`);
+    expect(doc.html.indexOf(`id="${part.id}"`)).toBeGreaterThan(doc.html.indexOf('</article>'));
+    expect(doc.partHtml(part, { kind: 'linkedFrom', pages: [] })).toBe('');
+    const listed = doc.partHtml(part, {
+      kind: 'linkedFrom',
+      pages: [
+        {
+          pageId: 'page-plan',
+          title: 'Plan',
+          folders: ['Trips', null],
+          draft: true,
+          unpublished: false,
+        },
+        { pageId: 'page-seeds', title: '', folders: [], draft: false, unpublished: true },
+      ],
+    });
+    expect(listed).toContain('<h2>Linked from</h2>');
+    expect(listed).toContain(
+      '<li><a href="wikistow-page:space-1/page-plan" class="page">Plan</a> <span class="status-pill">Draft</span> <span class="folders">Trips / Unreadable folder</span></li>',
+    );
+    expect(listed).toContain(
+      'class="page">Untitled</a> <span class="status-pill">Unpublished</span></li>',
+    );
+  });
+
+  it('leaves the properties out of Find on page, as the web does', () => {
+    const { html } = render('---\nstatus: draft\n---\nBody.');
+    expect(html).toMatch(/<details class="properties"[^>]* data-find="skip"/);
   });
 });

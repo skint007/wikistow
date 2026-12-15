@@ -257,7 +257,19 @@
     "copyCode": "Copiar código",
     "copied": "Copiado",
     "showProperties": "Mostrar propiedades",
-    "showPropertiesState": "Muestra las propiedades de una página abiertas, no plegadas en una línea"
+    "showPropertiesState": "Muestra las propiedades de una página abiertas, no plegadas en una línea",
+    "contents": "En esta página",
+    "find": "Buscar en la página",
+    "findPrevious": "Coincidencia anterior",
+    "findNext": "Coincidencia siguiente",
+    "findClose": "Cerrar búsqueda",
+    "findNone": "Sin coincidencias",
+    "findMatches": "Coincidencias: {{count}}",
+    "findAt": "{{current}} de {{total}}",
+    "linkedFrom": "Enlazada desde",
+    "draft": "Borrador",
+    "unpublished": "Despublicada",
+    "unreadableFolder": "Carpeta ilegible"
   },
   "security": {
     "title": "Inicio de sesión",

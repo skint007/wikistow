@@ -173,7 +173,7 @@ const oneFile = {
     if (!page || page.type !== 'asset') throw new Error('No index.html in the build');
     let html = String(page.source);
     for (const [name, file] of Object.entries(bundle)) {
-      if (name === 'index.html' || name === DIAGRAM_PAGE) continue;
+      if (name === 'index.html' || name === DIAGRAM_PAGE || name === READER_SCRIPT) continue;
       if (file.type === 'chunk') {
         const tag = new RegExp(
           `<script type="module" crossorigin src="[^"]*${escape(name)}"></script>`,
@@ -202,8 +202,51 @@ const oneFile = {
 
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-/** The diagram frame's page, beside the editor's: the app draws in it (`DiagramHost.tsx`). */
+/** The diagram frame's page, beside the editor's: the app draws in it (`DiagramFrameView.tsx`). */
 const DIAGRAM_PAGE = 'diagram.html';
+
+/**
+ * The reader's own script, beside the editor's page (`src/reader-script.ts`):
+ * text the app reads, so named that the bundler takes it as a file and not
+ * as the app's own code (`metro.config.js`).
+ */
+const READER_SCRIPT = 'reader-script.txt';
+
+/**
+ * The reader's script, built on its own as one classic script the app
+ * gives the reader's WebView (`injectedJavaScript`): no module, nothing it
+ * loads, the web's Find on page in it.
+ */
+const readerScript = {
+  name: 'wikistow-reader-script',
+  async generateBundle(this: {
+    emitFile: (file: { type: 'asset'; fileName: string; source: string }) => string;
+  }) {
+    const { build } = await import('vite-plus');
+    const built = await build({
+      configFile: false,
+      logLevel: 'warn',
+      resolve: { alias: { '@': ui('src') } },
+      build: {
+        write: false,
+        lib: {
+          entry: fileURLToPath(new URL('src/reader-script.ts', import.meta.url)),
+          formats: ['iife'],
+          name: 'wikistowReader',
+          fileName: () => READER_SCRIPT,
+        },
+      },
+    });
+    const outputs = (Array.isArray(built) ? built : [built]) as {
+      output: { type: string; code?: string }[];
+    }[];
+    const chunks = outputs.flatMap((each) => each.output).filter((each) => each.type === 'chunk');
+    const [chunk] = chunks;
+    if (chunks.length !== 1 || chunk?.code === undefined)
+      throw new Error('The reader script built as more than one file');
+    this.emitFile({ type: 'asset', fileName: READER_SCRIPT, source: chunk.code });
+  },
+};
 
 /**
  * The diagram frame's page (ADR 0010), as the web app's frame
@@ -256,6 +299,7 @@ export default {
     workers,
     editorDiagrams,
     diagramHost,
+    readerScript,
     oneFile,
   ],
   define: {

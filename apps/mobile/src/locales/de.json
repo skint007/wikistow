@@ -257,7 +257,19 @@
     "copyCode": "Code kopieren",
     "copied": "Kopiert",
     "showProperties": "Eigenschaften anzeigen",
-    "showPropertiesState": "Zeigt die Eigenschaften einer Seite geöffnet, nicht auf eine Zeile eingeklappt"
+    "showPropertiesState": "Zeigt die Eigenschaften einer Seite geöffnet, nicht auf eine Zeile eingeklappt",
+    "contents": "Auf dieser Seite",
+    "find": "Auf der Seite suchen",
+    "findPrevious": "Vorheriger Treffer",
+    "findNext": "Nächster Treffer",
+    "findClose": "Suche schließen",
+    "findNone": "Keine Treffer",
+    "findMatches": "Treffer: {{count}}",
+    "findAt": "{{current}} von {{total}}",
+    "linkedFrom": "Verlinkt von",
+    "draft": "Entwurf",
+    "unpublished": "Nicht veröffentlicht",
+    "unreadableFolder": "Unlesbarer Ordner"
   },
   "security": {
     "title": "Anmeldung",

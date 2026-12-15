@@ -65,7 +65,9 @@ export type ToEditor =
   | { type: 'diagram'; id: number; svg: string }
   | { type: 'diagram'; id: number; error: string }
   /** The pages of the space as the phone's index holds them, for queries and references (`IndexOpening`). */
-  | { type: 'index'; index: IndexOpening | null; failed?: boolean };
+  | { type: 'index'; index: IndexOpening | null; failed?: boolean }
+  /** Open Find on page over the editor, as the web's page menu does. */
+  | { type: 'find' };
 
 /** To the app. */
 export type FromEditor =

@@ -257,7 +257,19 @@
     "copyCode": "コードをコピー",
     "copied": "コピーしました",
     "showProperties": "プロパティを表示",
-    "showPropertiesState": "ページのプロパティを 1 行にたたまず開いて表示します"
+    "showPropertiesState": "ページのプロパティを 1 行にたたまず開いて表示します",
+    "contents": "このページの内容",
+    "find": "ページ内を検索",
+    "findPrevious": "前の一致",
+    "findNext": "次の一致",
+    "findClose": "検索を閉じる",
+    "findNone": "一致なし",
+    "findMatches": "一致：{{count}}",
+    "findAt": "{{current}} / {{total}}",
+    "linkedFrom": "このページへのリンク元",
+    "draft": "下書き",
+    "unpublished": "公開取り消し",
+    "unreadableFolder": "読めないフォルダ"
   },
   "security": {
     "title": "サインイン",

@@ -257,7 +257,19 @@
     "copyCode": "Копировать код",
     "copied": "Скопировано",
     "showProperties": "Показывать свойства",
-    "showPropertiesState": "Свойства страницы открыты, а не свёрнуты в одну строку"
+    "showPropertiesState": "Свойства страницы открыты, а не свёрнуты в одну строку",
+    "contents": "На этой странице",
+    "find": "Найти на странице",
+    "findPrevious": "Предыдущее совпадение",
+    "findNext": "Следующее совпадение",
+    "findClose": "Закрыть поиск",
+    "findNone": "Совпадений нет",
+    "findMatches": "Совпадений: {{count}}",
+    "findAt": "{{current}} из {{total}}",
+    "linkedFrom": "Ссылаются сюда",
+    "draft": "Черновик",
+    "unpublished": "Снята с публикации",
+    "unreadableFolder": "Нечитаемая папка"
   },
   "security": {
     "title": "Вход",

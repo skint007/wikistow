@@ -257,7 +257,19 @@
     "copyCode": "Copiar código",
     "copied": "Copiado",
     "showProperties": "Mostrar propriedades",
-    "showPropertiesState": "Mostra as propriedades de uma página abertas, não recolhidas em uma linha"
+    "showPropertiesState": "Mostra as propriedades de uma página abertas, não recolhidas em uma linha",
+    "contents": "Nesta página",
+    "find": "Localizar na página",
+    "findPrevious": "Resultado anterior",
+    "findNext": "Próximo resultado",
+    "findClose": "Fechar a busca",
+    "findNone": "Nenhum resultado",
+    "findMatches": "Correspondências: {{count}}",
+    "findAt": "{{current}} de {{total}}",
+    "linkedFrom": "Com links a partir de",
+    "draft": "Rascunho",
+    "unpublished": "Despublicada",
+    "unreadableFolder": "Pasta ilegível"
   },
   "security": {
     "title": "Login",

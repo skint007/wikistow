@@ -257,7 +257,19 @@
     "copyCode": "Kopier kode",
     "copied": "Kopiert",
     "showProperties": "Vis egenskaper",
-    "showPropertiesState": "Viser egenskapene til en side åpne, ikke slått sammen til én linje"
+    "showPropertiesState": "Viser egenskapene til en side åpne, ikke slått sammen til én linje",
+    "contents": "På denne siden",
+    "find": "Finn på siden",
+    "findPrevious": "Forrige treff",
+    "findNext": "Neste treff",
+    "findClose": "Lukk søket",
+    "findNone": "Ingen treff",
+    "findMatches": "Treff: {{count}}",
+    "findAt": "{{current}} av {{total}}",
+    "linkedFrom": "Lenket fra",
+    "draft": "Utkast",
+    "unpublished": "Avpublisert",
+    "unreadableFolder": "Uleselig mappe"
   },
   "security": {
     "title": "Pålogging",

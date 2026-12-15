@@ -257,7 +257,19 @@
     "copyCode": "Copy code",
     "copied": "Copied",
     "showProperties": "Show properties",
-    "showPropertiesState": "Starts a page’s properties open, not collapsed to one line"
+    "showPropertiesState": "Starts a page’s properties open, not collapsed to one line",
+    "contents": "On this page",
+    "find": "Find on page",
+    "findPrevious": "Previous match",
+    "findNext": "Next match",
+    "findClose": "Close find",
+    "findNone": "No matches",
+    "findMatches": "Matches: {{count}}",
+    "findAt": "{{current}} of {{total}}",
+    "linkedFrom": "Linked from",
+    "draft": "Draft",
+    "unpublished": "Unpublished",
+    "unreadableFolder": "Unreadable folder"
   },
   "security": {
     "title": "Sign-in",

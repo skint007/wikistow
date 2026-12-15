@@ -257,7 +257,19 @@
     "copyCode": "코드 복사",
     "copied": "복사됨",
     "showProperties": "속성 표시",
-    "showPropertiesState": "페이지 속성을 한 줄로 접지 않고 펼쳐서 표시합니다"
+    "showPropertiesState": "페이지 속성을 한 줄로 접지 않고 펼쳐서 표시합니다",
+    "contents": "이 페이지의 내용",
+    "find": "페이지에서 찾기",
+    "findPrevious": "이전 결과",
+    "findNext": "다음 결과",
+    "findClose": "찾기 닫기",
+    "findNone": "결과 없음",
+    "findMatches": "일치: {{count}}",
+    "findAt": "{{current}} / {{total}}",
+    "linkedFrom": "이 페이지로 연결된 곳",
+    "draft": "초안",
+    "unpublished": "게시 취소됨",
+    "unreadableFolder": "읽을 수 없는 폴더"
   },
   "security": {
     "title": "로그인",

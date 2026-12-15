@@ -24,6 +24,10 @@ const commonJs = {
 // The client library's loader, which the app replaces: see `src/sodium.ts`.
 const clientSodium = path.resolve(__dirname, '../../packages/client/src/sodium.ts');
 
+// The reader's own script, which the app reads as text and gives the
+// reader's WebView: a file of the app, not code of it (apps/mobile-editor).
+config.resolver.assetExts.push('txt');
+
 const upstream = config.resolver.resolveRequest;
 
 // Those builds also name Node's modules, on paths only Node takes.
