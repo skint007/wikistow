@@ -38,10 +38,11 @@ export type ToEditor =
       canCreate: boolean;
     }
   /**
-   * Merge the person's text (`yours`, as the app read it) with `theirs`, a
-   * draft saved meanwhile, from `base`, the draft the text is based on
-   * (ADR 0013, decision 2): shown in place of the editor until saved
-   * (`merged`) or cancelled (`mergeCancelled`). `who` saved theirs.
+   * Merge the person's own (`yours`, its text as the editor holds it once
+   * this comes) with `theirs`, a draft saved meanwhile, from `base`, the
+   * draft the text is based on (ADR 0013, decision 2): shown in place of
+   * the editor until saved (`merged`) or cancelled (`mergeCancelled`).
+   * `who` saved theirs.
    */
   | { type: 'merge'; base: PagePayload; yours: PagePayload; theirs: PagePayload; who: Theirs };
 

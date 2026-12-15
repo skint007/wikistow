@@ -148,20 +148,25 @@ function Editor({
     () =>
       listen((message) => {
         if (message.type !== 'merge') return;
-        const { base, yours, theirs, who } = message;
-        let merge: pageMerge.Merge;
-        try {
-          merge = pageMerge.mergePayloads(base, yours, theirs);
-        } catch {
-          send({ type: 'mergeCancelled', failed: true });
-          return;
-        }
+        const { base, theirs, who } = message;
+        // Read afresh, as for `read`: a property's field says its edit once
+        // it loses focus, so it does first.
         const focused = document.activeElement;
         if (focused instanceof HTMLElement) focused.blur();
-        // Held while the app read the text: the merge is the person's to work now.
-        const page = document.getElementById('root');
-        if (page) page.inert = false;
-        setMerging({ merge, who, attachments: [...yours.attachments, ...theirs.attachments] });
+        setTimeout(() => {
+          // The person's own as the editor holds it now: typing went on
+          // while the app read the versions.
+          const markdown = surface.current?.read();
+          const yours = markdown === undefined ? message.yours : { ...message.yours, markdown };
+          let merge: pageMerge.Merge;
+          try {
+            merge = pageMerge.mergePayloads(base, yours, theirs);
+          } catch {
+            send({ type: 'mergeCancelled', failed: true });
+            return;
+          }
+          setMerging({ merge, who, attachments: [...yours.attachments, ...theirs.attachments] });
+        }, 0);
       }),
     [],
   );
