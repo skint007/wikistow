@@ -4,15 +4,11 @@
 // nobody has confirmed or declined yet, each with their details (both keys,
 // and **Not them?**, which declines the new key). The details screen is its
 // own, so the notice the app shows by itself (#1262) can use it too.
-import {
-  fingerprint,
-  followOperations,
-  pinLabel,
-  spaceOperations,
-  type ClientContext,
-  type FollowedEntry,
-  type IdentityId,
-} from '@wikistow/client';
+// Types only from the client library: its calls come from `rotation.client`,
+// loaded once libsodium is ready, as this module is loaded before.
+import type { ClientContext, FollowedEntry, followOperations, IdentityId } from '@wikistow/client';
+import type { KeysLibrary } from '../unlock';
+import type { RotationTools } from './VaultPanel';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -25,7 +21,12 @@ import { Hint, SettingRow } from './settings-parts';
 import { securityMessage } from './SignInSettings';
 
 /** How the phone names someone: their label in the person's own record, else by fingerprint. */
-export function personName(ctx: ClientContext, id: string, words: Words): string {
+export function personName(
+  { fingerprint, pinLabel }: Pick<KeysLibrary, 'fingerprint' | 'pinLabel'>,
+  ctx: ClientContext,
+  id: string,
+  words: Words,
+): string {
   if (id === ctx.identity.public.id) return words.replacedKeys.you;
   const { shared, private: own } = ctx.contacts.book.payloads;
   const pin = shared.contacts.find((contact) => contact.identity.id === id) ?? null;
@@ -38,9 +39,9 @@ export function personName(ctx: ClientContext, id: string, words: Words): string
 
 /** The follows the person's record holds, read again every few seconds, as the web reads them. */
 const FOLLOWS = ['follows'];
-const followsQuery = (ctx: ClientContext) => ({
+const followsQuery = ({ ctx, client }: RotationTools) => ({
   queryKey: FOLLOWS,
-  queryFn: () => followOperations.followsOf(ctx),
+  queryFn: () => client.followsOf(ctx),
   // What lookups follow lands in the session's record as it goes.
   refetchInterval: 3_000,
 });
@@ -48,17 +49,18 @@ const followsQuery = (ctx: ClientContext) => ({
 /** The review row: none while nobody is left to check. */
 export function ReplacedKeysRow({
   words,
-  ctx,
+  rotation,
   openInBrowser,
   server,
 }: {
   words: Words;
-  ctx: ClientContext;
+  rotation: RotationTools;
   openInBrowser: (url: string) => Promise<void>;
   server: string;
 }) {
   const w = words.replacedKeys;
-  const { data: follows } = useQuery(followsQuery(ctx));
+  const { ctx, client } = rotation;
+  const { data: follows } = useQuery(followsQuery(rotation));
   // The follow on screen stays there, through a decline that takes it out of
   // the record, until the person closes it.
   const [open, setOpen] = useState<FollowedEntry | null>(null);
@@ -78,7 +80,7 @@ export function ReplacedKeysRow({
               const id = entry.from.identity.id;
               return (
                 <View key={`${id} ${entry.to.keyHash}`} style={styles.person}>
-                  <Text style={styles.personName}>{personName(ctx, id, words)}</Text>
+                  <Text style={styles.personName}>{personName(client, ctx, id, words)}</Text>
                   <Button
                     testID={`follow-details-${id}`}
                     quiet
@@ -94,7 +96,7 @@ export function ReplacedKeysRow({
       {open && (
         <FollowDetails
           words={words}
-          ctx={ctx}
+          rotation={rotation}
           follow={open}
           openInBrowser={openInBrowser}
           server={server}
@@ -112,20 +114,22 @@ export function ReplacedKeysRow({
  */
 export function FollowDetails({
   words,
-  ctx,
+  rotation,
   follow,
   openInBrowser,
   server,
   onDone,
 }: {
   words: Words;
-  ctx: ClientContext;
+  rotation: RotationTools;
   follow: FollowedEntry;
   openInBrowser: (url: string) => Promise<void>;
   server: string;
   onDone: () => void;
 }) {
   const w = words.replacedKeys;
+  const { ctx, client } = rotation;
+  const { fingerprint } = client;
   const insets = useSafeAreaInsets();
   const queries = useQueryClient();
   const [step, setStep] = useState<'notice' | 'decline'>('notice');
@@ -133,7 +137,7 @@ export function FollowDetails({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const id = follow.from.identity.id;
-  const name = personName(ctx, id, words);
+  const name = personName(client, ctx, id, words);
   const current = ctx.trust.pinOf(id)?.identity ?? null;
   const settle = () => queries.invalidateQueries({ queryKey: FOLLOWS });
 
@@ -141,7 +145,7 @@ export function FollowDetails({
   const ok = () => {
     if (busy) return;
     if (!follow.seen)
-      void followOperations
+      void client
         .seeFollow(ctx, follow)
         .then(settle)
         .catch(() => {});
@@ -152,7 +156,7 @@ export function FollowDetails({
     setBusy(true);
     setProblem(null);
     try {
-      const spaces = await followOperations.declineFollow(ctx, follow);
+      const spaces = await client.declineFollow(ctx, follow);
       setWarnings(spaces);
       await settle();
     } catch (error) {
@@ -183,7 +187,7 @@ export function FollowDetails({
         {warnings !== null ? (
           <DeclinedWarnings
             words={words}
-            ctx={ctx}
+            rotation={rotation}
             name={name}
             spaces={warnings}
             openInBrowser={openInBrowser}
@@ -249,7 +253,7 @@ export function FollowDetails({
 
 function DeclinedWarnings({
   words,
-  ctx,
+  rotation,
   name,
   spaces,
   openInBrowser,
@@ -257,7 +261,7 @@ function DeclinedWarnings({
   onDone,
 }: {
   words: Words;
-  ctx: ClientContext;
+  rotation: RotationTools;
   name: string;
   spaces: readonly followOperations.DeclinedOwnerSpace[];
   openInBrowser: (url: string) => Promise<void>;
@@ -265,9 +269,10 @@ function DeclinedWarnings({
   onDone: () => void;
 }) {
   const w = words.replacedKeys;
+  const { ctx, client } = rotation;
   const names = useQuery({
     queryKey: ['declined', 'space-names'],
-    queryFn: () => spaceOperations.loadSpaces(ctx),
+    queryFn: () => client.loadSpaces(ctx),
     enabled: spaces.length > 0,
   });
   const spaceName = (spaceId: string) => {
@@ -280,7 +285,9 @@ function DeclinedWarnings({
       ? w.unknownAdder
       : space.addedBy.length > 0
         ? filled(w.acceptedBy, {
-            names: space.addedBy.map((by: IdentityId) => personName(ctx, by, words)).join(', '),
+            names: space.addedBy
+              .map((by: IdentityId) => personName(client, ctx, by, words))
+              .join(', '),
           })
         : w.firstSeen;
   const whatText = (space: followOperations.DeclinedOwnerSpace) =>

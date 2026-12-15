@@ -170,6 +170,17 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
       sendRotation: client.replaceKeysOperations.sendRotation,
       rotationLanded: client.replaceKeysOperations.rotationLanded,
       rotationHash: client.replaceKeysOperations.rotationHash,
+      keepableAgents: client.replaceKeysOperations.keepableAgents,
+      listAgents: client.agentOperations.listAgents,
+      readContacts: client.contactsOperations.readContacts,
+      ownedSpaces: client.rotatedShareOperations.ownedSpaces,
+      listShares: client.sharingOperations.listShares,
+      loadSpaces: client.spaceOperations.loadSpaces,
+      followsOf: client.followOperations.followsOf,
+      seeFollow: client.followOperations.seeFollow,
+      declineFollow: client.followOperations.declineFollow,
+      fingerprint: client.fingerprint,
+      pinLabel: client.pinLabel,
     },
   };
 }

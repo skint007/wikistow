@@ -146,18 +146,18 @@ describe('the parts', () => {
     expect(definitelyRefused(new ApiError(409, 'stale-head', 'x'))).toBe(true);
     expect(definitelyRefused(new ApiError(403, 'reauth-required', 'x'))).toBe(false);
     expect(definitelyRefused(new ApiError(429, 'rate-limited', 'x'))).toBe(false);
-    expect(definitelyRefused(new ApiError(503, 'unavailable', 'x'))).toBe(false);
+    expect(definitelyRefused(new ApiError(503, 'network', 'x'))).toBe(false);
     expect(definitelyRefused(new Error('x'))).toBe(false);
   });
 
   it('knows the rotation’s keyring in a wrapper served', () => {
     const sent = { keyring: { nonce: 'n', ciphertext: 'c' } };
-    expect(sameKeyring({ format: 2, keyring: { nonce: 'n', ciphertext: 'c' } } as never, sent)).toBe(
-      true,
-    );
-    expect(sameKeyring({ format: 2, keyring: { nonce: 'n', ciphertext: 'd' } } as never, sent)).toBe(
-      false,
-    );
+    expect(
+      sameKeyring({ format: 2, keyring: { nonce: 'n', ciphertext: 'c' } } as never, sent),
+    ).toBe(true);
+    expect(
+      sameKeyring({ format: 2, keyring: { nonce: 'n', ciphertext: 'd' } } as never, sent),
+    ).toBe(false);
     expect(sameKeyring({ format: 1 }, sent)).toBe(false);
   });
 });

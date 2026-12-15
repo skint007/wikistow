@@ -1016,9 +1016,9 @@ describe('opening with what the phone kept', () => {
       keysCheck: async () => ({ kind: 'replaced', current: newer, own: false }),
     });
     await open(SESSION, passphrase(), { ...tools, library: other.lib, kept: other.kept });
-    expect(
-      await checkKept(SESSION, { ...tools, library: other.lib, kept: other.kept }),
-    ).toBe('replaced');
+    expect(await checkKept(SESSION, { ...tools, library: other.lib, kept: other.kept })).toBe(
+      'replaced',
+    );
   });
 
   it('opens the vault a rotation made as the phone’s own, only from its own wrapper', async () => {

@@ -9,7 +9,15 @@
 // keeps (`KeptForUnlock`), as in tests, the keys are taken on the server's
 // word, as a browser that keeps nothing takes them (A15).
 import type {
+  agentOperations,
   changeVaultPassphrase,
+  contactsOperations,
+  fingerprint,
+  followOperations,
+  pinLabel,
+  rotatedShareOperations,
+  sharingOperations,
+  spaceOperations,
   ClientContext,
   confirmNewPassphrase,
   confirmSession,
@@ -106,6 +114,18 @@ export interface KeysLibrary {
   sendRotation: typeof replaceKeysOperations.sendRotation;
   rotationLanded: typeof replaceKeysOperations.rotationLanded;
   rotationHash: typeof replaceKeysOperations.rotationHash;
+  keepableAgents: typeof replaceKeysOperations.keepableAgents;
+  listAgents: typeof agentOperations.listAgents;
+  readContacts: typeof contactsOperations.readContacts;
+  ownedSpaces: typeof rotatedShareOperations.ownedSpaces;
+  listShares: typeof sharingOperations.listShares;
+  loadSpaces: typeof spaceOperations.loadSpaces;
+  /** People who replaced their keys. */
+  followsOf: typeof followOperations.followsOf;
+  seeFollow: typeof followOperations.seeFollow;
+  declineFollow: typeof followOperations.declineFollow;
+  fingerprint: typeof fingerprint;
+  pinLabel: typeof pinLabel;
 }
 
 /** The client library's calls for keeping and unlocking offline. */

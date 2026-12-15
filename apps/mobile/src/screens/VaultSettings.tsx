@@ -128,19 +128,23 @@ function VaultSection({
           sending={sending}
         />
       </SettingRow>
-      <ReplaceKeysRow
-        words={words}
-        rotation={keys.rotation}
-        online={online}
-        openInBrowser={openInBrowser}
-        server={server}
-      />
-      <ReplacedKeysRow
-        words={words}
-        ctx={keys.rotation.ctx}
-        openInBrowser={openInBrowser}
-        server={server}
-      />
+      {keys.rotation && (
+        <>
+          <ReplaceKeysRow
+            words={words}
+            rotation={keys.rotation}
+            online={online}
+            openInBrowser={openInBrowser}
+            server={server}
+          />
+          <ReplacedKeysRow
+            words={words}
+            rotation={keys.rotation}
+            openInBrowser={openInBrowser}
+            server={server}
+          />
+        </>
+      )}
     </SettingsSection>
   );
 }

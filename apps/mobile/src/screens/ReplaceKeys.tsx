@@ -5,15 +5,9 @@
 // person ticks kept at the new key. On a screen of its own that only its
 // Close button closes, as the web's dialog. What it does is the vault
 // panel's (`RotationTools`): this asks, and says what came of it.
-import {
-  agentOperations,
-  contactsOperations,
-  replaceKeysOperations,
-  rotatedShareOperations,
-  sharingOperations,
-  spaceOperations,
-  type ClientContext,
-} from '@wikistow/client';
+// Types only from the client library: its calls come from `rotation.client`,
+// loaded once libsodium is ready, as this module is loaded before.
+import type { rotatedShareOperations } from '@wikistow/client';
 import { systemRoutes } from '@wikistow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -207,20 +201,18 @@ function FinishInBrowser({ words, onBrowser }: { words: Words; onBrowser: () => 
 type OwnedNamed = rotatedShareOperations.OwnedSpace & { name: string; sharing: boolean };
 
 /** The spaces the person owns, and whether anyone else is in one owned alone. */
-function useOwned(ctx: ClientContext, words: Words) {
+function useOwned(rotation: RotationTools, words: Words) {
+  const { ctx, client } = rotation;
   return useQuery({
     queryKey: ['rotation', 'owned', ctx.identity.public.keyVersion],
     queryFn: async (): Promise<OwnedNamed[]> => {
-      const [owned, spaces] = await Promise.all([
-        rotatedShareOperations.ownedSpaces(ctx),
-        spaceOperations.loadSpaces(ctx),
-      ]);
+      const [owned, spaces] = await Promise.all([client.ownedSpaces(ctx), client.loadSpaces(ctx)]);
       return Promise.all(
         owned.map(async (space) => {
           // Unknown counts as shared: named, never hidden.
           let sharing = true;
           try {
-            const shares = await sharingOperations.listShares(ctx, space.spaceId);
+            const shares = await client.listShares(ctx, space.spaceId);
             sharing = !space.alone || shares.some((share) => share.members.length > 0);
           } catch {
             // Left as unknown.
@@ -241,9 +233,9 @@ const listed = (spaces: readonly OwnedNamed[]) => spaces.map((space) => space.na
  * rotation doesn't carry ownership, so co-owners add them again; where they
  * own a space alone nobody can, and its members open nothing new.
  */
-function SpacesBefore({ words, ctx }: { words: Words; ctx: ClientContext }) {
+function SpacesBefore({ words, rotation }: { words: Words; rotation: RotationTools }) {
   const w = words.replaceKeys;
-  const owned = useOwned(ctx, words);
+  const owned = useOwned(rotation, words);
   if (owned.isPending) return <Hint>{w.beforeChecking}</Hint>;
   if (owned.isError)
     return (
@@ -285,20 +277,20 @@ function Choose({
 }) {
   const w = words.replaceKeys;
   const v = words.vaultKeys;
-  const { ctx } = rotation;
-  const owned = useOwned(ctx, words);
+  const { ctx, client } = rotation;
+  const owned = useOwned(rotation, words);
   // From the record as the server has it now, as preparing reads it.
   const agents = useQuery({
     queryKey: ['rotation', 'agents', ctx.identity.public.keyVersion],
     queryFn: async () => {
-      const book = await contactsOperations.readContacts(
+      const book = await client.readContacts(
         { api: ctx.api, installationId: ctx.installationId, identity: ctx.identity },
         ctx.contacts.book.mark,
       );
-      const keepable = await replaceKeysOperations.keepableAgents(ctx, book.payloads);
+      const keepable = await client.keepableAgents(ctx, book.payloads);
       const ids = new Set<string>(keepable.map((agent) => agent.agentId));
       // Every other live agent is revoked: listed too, as the server names it.
-      const others = (await agentOperations.listAgents(ctx)).filter(
+      const others = (await client.listAgents(ctx)).filter(
         (agent) => agent.revokedAt === null && !ids.has(agent.agentId),
       );
       return { keepable, others };
@@ -358,7 +350,7 @@ function Choose({
       <Text style={styles.body}>{w.introWhat}</Text>
       <Text style={styles.body}>{w.introShared}</Text>
       <Text style={styles.body}>{w.introUpdate}</Text>
-      <SpacesBefore words={words} ctx={ctx} />
+      <SpacesBefore words={words} rotation={rotation} />
       <View style={styles.block}>
         <Text style={styles.name}>{w.agentsLegend}</Text>
         {agents.isPending ? (

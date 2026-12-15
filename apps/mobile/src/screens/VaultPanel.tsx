@@ -49,6 +49,7 @@ import {
   type KeyStores,
   type Marker,
   type RememberedResult,
+  type KeysLibrary,
   type Unlocked,
   type UnlockProblem,
   type VaultLibrary,
@@ -216,14 +217,16 @@ export interface VaultKeysTools {
   passphrase: Sending;
   /** Counts the changes that landed or may have: the apps signed in load again. */
   landed: number;
-  /** Replace my keys (#1265 part 2), on the vault open now. */
-  rotation: RotationTools;
+  /** Replace my keys (#1265 part 2), on the vault open now; absent in a build without the calls. */
+  rotation: RotationTools | undefined;
 }
 
 /** What Replace my keys does with the open vault (`VaultPanel`). */
 export interface RotationTools {
   ctx: ClientContext;
   vault: UnlockedVault;
+  /** The client library's calls the screens make, loaded once libsodium is ready. */
+  client: KeysLibrary;
   /**
    * Make a rotation, held until it is sent: the new passphrase checked as a
    * passphrase change's is, then refused if it opens the vault now. Answers
@@ -1428,9 +1431,10 @@ export function VaultPanel({
           chooseLock,
           passphrase: changingPassphrase,
           landed,
-          rotation: {
+          rotation: library.current?.keys && {
             ctx: open.ctx,
             vault: open.vault,
+            client: library.current.keys,
             prepare: prepareRotation,
             held: () => heldRotation.current,
             send: sendHeldRotation,
