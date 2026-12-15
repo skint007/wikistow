@@ -15,7 +15,7 @@ import type {
   searchOperations,
 } from '@wikistow/client';
 import type { FolderId, PageId, RevisionId, SpaceId } from '@wikistow/contracts';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -33,7 +33,6 @@ import {
   choiceKey,
   FolderChoices,
   itemText,
-  sheetNow,
   tableRows,
   versionNow,
   type RowVersion,
@@ -276,105 +275,106 @@ export function FolderTable({
     });
   };
 
-  // A sheet goes once the tree no longer lists its page in the folder, as
-  // when it is deleted, moved or taken away; otherwise it stays, its value
-  // to change only while it can be changed here (`sheetNow`).
-  const inFolder =
-    editing !== null &&
-    tree.pages.some((page) => page.id === editing.pageId && page.parentId === folderId);
-  const sheet = editing ? sheetNow(inFolder, why(editing.pageId) === null) : 'closed';
-  useEffect(() => {
-    if (sheet === 'closed') setEditing(null);
-  }, [sheet]);
-
-  if (indexing?.state === 'failed') {
-    return (
-      <View style={styles.status}>
-        <Problem>{filled(words.indexFailed, { message: isolated(indexing.why) })}</Problem>
-        <Button label={words.tryAgain} onPress={tools.index.build} quiet />
-      </View>
-    );
-  }
-  if (entries === null) {
-    return (
-      <View style={styles.status} accessibilityRole="progressbar">
-        <ActivityIndicator color={colors.primary} />
-        <Text style={styles.muted}>{words.reading}</Text>
-      </View>
-    );
-  }
-  if (entries.length === 0) {
-    return <Text style={styles.empty}>{pagesHere > 0 ? words.noneOpened : words.empty}</Text>;
-  }
-  return (
-    <View style={styles.wrap}>
-      {columns.length > 0 && (
-        <View style={styles.tools}>
-          <SmallButton
-            testID="folder-columns"
-            label={
-              columns.some((column) => column.hidden)
-                ? `${words.columns} ${filled(words.hidden, {
-                    count: String(columns.filter((column) => column.hidden).length),
-                  })}`
-                : words.columns
-            }
-            onPress={() => setPicking(true)}
-          />
-        </View>
-      )}
-      <Table
-        tools={tools}
-        rows={rows}
-        columns={shownColumns}
-        editable={editable}
-        problem={(pageId, column) => saves.problem(pageId, column)}
-        saving={state.saving}
-        openPage={openPage}
-        openCell={open}
-      />
-      {columns.length === 0 && <Text style={styles.muted}>{words.noProperties}</Text>}
-      {picking && (
-        <Sheet
-          title={words.showColumns}
-          close={words.done}
-          onClose={() => setPicking(false)}
-          testID="folder-columns-sheet"
-        >
-          {columns.map((column) => (
-            <View key={column.key} style={styles.columnRow}>
-              <Text style={styles.columnName} numberOfLines={2}>
-                {shown(column.label)}
-              </Text>
-              <Switch
-                testID={`folder-column-${column.key}`}
-                accessibilityLabel={shown(column.label)}
-                value={!column.hidden}
-                onValueChange={(on) =>
-                  view.setChoice((current) => lib.withColumn(current, column.key, !on, view.tag))
-                }
-              />
-            </View>
-          ))}
-        </Sheet>
-      )}
-      {editing && sheet !== 'closed' && (
-        <CellSheet
-          tools={tools}
-          spaceId={spaceId}
-          editing={editing}
-          held={why(editing.pageId)}
-          typed={(typed) => setEditing({ ...editing, typed })}
-          saves={saves}
-          close={() => setEditing(null)}
-          openDraft={() => {
-            setEditing(null);
-            openPage({ pageId: editing.pageId, title: editing.title, draft: true });
-          }}
-        />
-      )}
-    </View>
+  // A cell's sheet, once opened, stays until the person closes it, however
+  // the index, the tree or the connection change meanwhile: nothing they
+  // typed is lost. Whether its value can be saved is asked as it saves.
+  const cellSheet = editing && (
+    <CellSheet
+      tools={tools}
+      spaceId={spaceId}
+      editing={editing}
+      held={why(editing.pageId)}
+      typed={(typed) => setEditing({ ...editing, typed })}
+      saves={saves}
+      close={() => setEditing(null)}
+      openDraft={() => {
+        setEditing(null);
+        openPage({ pageId: editing.pageId, title: editing.title, draft: true });
+      }}
+    />
   );
+  return (
+    <>
+      {body()}
+      {cellSheet}
+    </>
+  );
+
+  function body() {
+    if (indexing?.state === 'failed') {
+      return (
+        <View style={styles.status}>
+          <Problem>{filled(words.indexFailed, { message: isolated(indexing.why) })}</Problem>
+          <Button label={words.tryAgain} onPress={tools.index.build} quiet />
+        </View>
+      );
+    }
+    if (entries === null) {
+      return (
+        <View style={styles.status} accessibilityRole="progressbar">
+          <ActivityIndicator color={colors.primary} />
+          <Text style={styles.muted}>{words.reading}</Text>
+        </View>
+      );
+    }
+    if (entries.length === 0) {
+      return <Text style={styles.empty}>{pagesHere > 0 ? words.noneOpened : words.empty}</Text>;
+    }
+    return (
+      <View style={styles.wrap}>
+        {columns.length > 0 && (
+          <View style={styles.tools}>
+            <SmallButton
+              testID="folder-columns"
+              label={
+                columns.some((column) => column.hidden)
+                  ? `${words.columns} ${filled(words.hidden, {
+                      count: String(columns.filter((column) => column.hidden).length),
+                    })}`
+                  : words.columns
+              }
+              onPress={() => setPicking(true)}
+            />
+          </View>
+        )}
+        <Table
+          tools={tools}
+          rows={rows}
+          columns={shownColumns}
+          editable={editable}
+          problem={(pageId, column) => saves.problem(pageId, column)}
+          saving={state.saving}
+          openPage={openPage}
+          openCell={open}
+        />
+        {columns.length === 0 && <Text style={styles.muted}>{words.noProperties}</Text>}
+        {picking && (
+          <Sheet
+            title={words.showColumns}
+            close={words.done}
+            onClose={() => setPicking(false)}
+            testID="folder-columns-sheet"
+          >
+            {columns.map((column) => (
+              <View key={column.key} style={styles.columnRow}>
+                <Text style={styles.columnName} numberOfLines={2}>
+                  {shown(column.label)}
+                </Text>
+                <Switch
+                  testID={`folder-column-${column.key}`}
+                  accessibilityLabel={shown(column.label)}
+                  value={!column.hidden}
+                  onValueChange={(on) =>
+                    view.setChoice((current) => lib.withColumn(current, column.key, !on, view.tag))
+                  }
+                />
+              </View>
+            ))}
+          </Sheet>
+        )}
+      </View>
+    );
+  }
 }
 
 /** What reads the page, and the index, read it again after a cell's save, or as it is after a failure. */
@@ -568,7 +568,7 @@ function CellSheet({
   spaceId: SpaceId;
   editing: Editing;
   /**
-   * Why its value can't be changed here now, or null when it can. While it
+   * Why its value can't be saved here now, or null when it can. While it
    * can't, as offline, the sheet says why, and keeps what's typed for when
    * it can again.
    */
@@ -590,7 +590,7 @@ function CellSheet({
   const { shownAt } = editing;
   const read = useQuery({
     queryKey: ['folder-cell', spaceId, pageId, shownAt],
-    enabled: editing.held === null && editable,
+    enabled: editing.held === null,
     gcTime: 0,
     staleTime: Number.POSITIVE_INFINITY,
     retry: false,
@@ -615,8 +615,9 @@ function CellSheet({
   });
   // Saved as the web's cell saves it: against the version read, under the
   // key as the page writes it, after any edit of the page still saving.
-  const set = (value: PropertyValue) => {
-    if (!editable || !version || markdown === null) return;
+  // False when it can't be saved now: what was typed stays.
+  const set = (value: PropertyValue): boolean => {
+    if (!editable || !version || markdown === null) return false;
     const now = lib.readProperties(lib.splitFrontmatter(markdown).frontmatter);
     saves.edit({
       pageId,
@@ -627,9 +628,10 @@ function CellSheet({
       key: lib.cellKey(now.ok ? now.properties : [], column.key),
       value,
     });
+    return true;
   };
   // Text has Save and Cancel; a second Done beside them would drop what's typed.
-  const texting = editable && editor?.kind === 'text';
+  const texting = editor?.kind === 'text';
   return (
     <Sheet
       title={label}
@@ -657,7 +659,7 @@ function CellSheet({
           </View>
         </View>
       )}
-      {!editable ? (
+      {!editable && (
         <Text style={styles.muted} testID="folder-cell-held">
           {why === 'offline'
             ? all.manage.needsConnection
@@ -665,7 +667,8 @@ function CellSheet({
               ? all.manage.sendsFirst
               : words.cantChange}
         </Text>
-      ) : read.isError ? (
+      )}
+      {read.isError ? (
         <Problem>{read.error instanceof Error ? read.error.message : all.pages.failed}</Problem>
       ) : editor === null ? (
         <ActivityIndicator color={colors.primary} />
@@ -681,7 +684,8 @@ function CellSheet({
             testID="folder-cell-switch"
             accessibilityLabel={label}
             value={editor.property.value === true}
-            onValueChange={(on) => set(on)}
+            disabled={!editable}
+            onValueChange={(on) => void set(on)}
           />
         </View>
       ) : editor.kind === 'list' ? (
@@ -690,6 +694,8 @@ function CellSheet({
           label={shown(column.label)}
           items={editor.items}
           set={(items) => set(items as PropertyValue)}
+          typed={editing.typed ?? ''}
+          onText={typed}
         />
       ) : (
         <TextField
@@ -700,8 +706,8 @@ function CellSheet({
           onText={typed}
           save={(typed) => {
             const next = lib.typedValue(typed, editor.property.value);
-            if (!lib.sameValue(next, editor.property.value)) set(next);
-            close();
+            // Closed once saved or unchanged; kept open, with what's typed, when it can't be now.
+            if (lib.sameValue(next, editor.property.value) || set(next)) close();
           }}
           cancel={close}
         />
@@ -756,19 +762,23 @@ function ListField({
   label,
   items,
   set,
+  typed,
+  onText,
 }: {
   tools: PagesTools;
   label: string;
   items: readonly PropertyValue[];
-  set: (items: readonly PropertyValue[]) => void;
+  /** Saves the items; false when it can't now, which keeps what's typed. */
+  set: (items: readonly PropertyValue[]) => boolean;
+  /** What's typed in Add, kept with the sheet (`Editing.typed`). */
+  typed: string;
+  onText: (text: string) => void;
 }) {
   const words = tools.words.folderTable;
   const lib = tools.library.folderTable;
-  const [typed, setTyped] = useState('');
   const add = () => {
     if (typed.trim() === '') return;
-    set([...items, lib.typedItem(typed, items)]);
-    setTyped('');
+    if (set([...items, lib.typedItem(typed, items)])) onText('');
   };
   return (
     <View style={styles.fields}>
@@ -799,7 +809,7 @@ function ListField({
         testID="folder-cell-add-field"
         style={styles.field}
         value={typed}
-        onChangeText={setTyped}
+        onChangeText={onText}
         placeholder={words.addPlaceholder}
         placeholderTextColor={colors.muted}
         accessibilityLabel={filled(words.addTo, { label: isolated(label) })}

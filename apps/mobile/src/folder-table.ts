@@ -118,17 +118,6 @@ export const versionNow = (held: RowVersion, own: OwnWrite | undefined): RowVers
     ? { indexed: held.indexed, basedOn: own.revisionId, markdown: own.markdown }
     : held;
 
-/**
- * What a cell's open sheet shows now: nothing, so it closes, once the tree
- * no longer lists its page in the folder (deleted, moved, or taken away);
- * its value to change while it can be changed here; otherwise why it can't
- * now (as offline), and why its last save failed, if it did. Not the
- * index's word on the page, which can leave it out for a moment while it
- * catches up with a save, and the sheet stays meanwhile.
- */
-export const sheetNow = (inFolder: boolean, editable: boolean): 'edit' | 'held' | 'closed' =>
-  !inFolder ? 'closed' : editable ? 'edit' : 'held';
-
 /** What a cell's sheet does with a value, as the web's table cell does. */
 export type CellEditor =
   | { kind: 'boolean'; property: Property }

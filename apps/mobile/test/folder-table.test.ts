@@ -16,7 +16,6 @@ import {
   cellText,
   FolderChoices,
   MOST_KEPT,
-  sheetNow,
   tableRows,
   versionNow,
 } from '../src/folder-table.ts';
@@ -102,15 +101,6 @@ describe('a folder’s table on the phone', () => {
 describe('a table cell’s sheet', () => {
   const page =
     '---\nstatus: tried\nvegan: true\ntags: [soup, quick]\nnotes: |\n  two\n  lines\n---\nBody\n';
-
-  it('closes once the tree no longer lists its page in the folder, and otherwise stays', () => {
-    expect(sheetNow(true, true)).toBe('edit');
-    // Offline, a change waiting, or access gone: why, and what's typed stays.
-    expect(sheetNow(true, false)).toBe('held');
-    // Deleted, moved, or taken away.
-    expect(sheetNow(false, true)).toBe('closed');
-    expect(sheetNow(false, false)).toBe('closed');
-  });
 
   it('changes text, a checkbox or a list, as the web’s cell does', () => {
     expect(cellEditor(page, 'Status', WORDS, lib)).toMatchObject({ kind: 'text', text: 'tried' });
