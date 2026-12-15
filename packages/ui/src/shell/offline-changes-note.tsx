@@ -137,15 +137,25 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
                 >
                   <Name>{nameOf(entry)}</Name>
                 </Link>
-                {/* For a page that went, or can't be edited, since: Try again says so. */}
+                {/* For a page that went, or can't be edited, since: Try again says so.
+                    Not for typing from a live session, which only Merge… settles (#1200):
+                    it goes into a page of its own instead, whatever became of its page. */}
                 <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void act(() => queue.retry(entry))}
-                  >
-                    {t('offlineNote.tryAgain')}
-                  </Button>
+                  {!queueOperations.liveConflict(entry) ? (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void act(() => queue.retry(entry))}
+                    >
+                      {t('offlineNote.tryAgain')}
+                    </Button>
+                  ) : (
+                    order?.homeId && (
+                      <Button size="sm" variant="ghost" onClick={() => setSaving(entry)}>
+                        {t('offlineNote.saveAsNew')}
+                      </Button>
+                    )
+                  )}
                   <Button size="sm" variant="ghost" onClick={() => void act(() => copy(entry))}>
                     {t('offlineNote.copy')}
                   </Button>
@@ -362,7 +372,8 @@ function SaveAsNewDialog({
     const queue = queueChoices(ctx);
     if (!queue) return;
     await run(async () => {
-      const pageId = await queue.saveAsNewPage(ctx, entry.id, homeId);
+      // Only the change as shown: one merged into in another tab since isn't copied away.
+      const pageId = await queue.saveAsNewPage(ctx, entry.id, homeId, { version: entry.version });
       onClose();
       await navigate({
         to: '/s/$spaceId/p/$pageId',

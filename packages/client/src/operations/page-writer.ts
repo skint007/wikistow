@@ -47,6 +47,8 @@ type File = { name: string; mediaType: string; bytes: Uint8Array };
  */
 export type DraftSave = Omit<Parameters<typeof saveDraft>[1], 'page' | 'revisionId'> & {
   live?: KeptLive | null;
+  /** With `live`: whether its base may count another's text as the person's (`OfflineQueue.inDoubt`). */
+  liveInDoubt?: boolean;
   revisionId?: RevisionId;
   /**
    * With `revisionId`: a request under it may have gone already, its answer
@@ -129,6 +131,8 @@ export type DraftWriter = {
     region: Region | null;
     payload: PagePayload;
     live: KeptLive;
+    /** Whether that base may count another's text as the person's (`OfflineQueue.inDoubt`). */
+    liveInDoubt?: boolean;
     /** Kept stopped as a conflict, sent only once the person merges it. */
     stopped?: boolean;
   }): Promise<number>;
@@ -140,6 +144,8 @@ export type DraftWriter = {
   attach(file: File, options?: { server?: boolean }): Promise<AttachmentRef>;
   /** The page's draft entry as it is now, read in turn with the queue's sending (`OfflineQueue.entryNow`). */
   entryNow(): Promise<QueuedPage | null>;
+  /** Whether the base kept beside `entry` may count another's text as the person's (`OfflineQueue.inDoubt`). */
+  inDoubt(entry: QueuedPage): Promise<boolean>;
   /** The entry at `version` was put into the page's live session (`OfflineQueue.markPutIn`). */
   markPutIn(version: number, live: KeptLive): Promise<void>;
   /** The version of the page's entry this writer last saw, if any. */
@@ -424,6 +430,7 @@ export function createPageWriter({
         payload: input.payload,
         ...(input.linkChoices && { linkChoices: input.linkChoices }),
         ...(input.live !== undefined && { live: input.live }),
+        ...(input.liveInDoubt !== undefined && { liveInDoubt: input.liveInDoubt }),
       });
       return {
         async save(input) {
@@ -457,6 +464,7 @@ export function createPageWriter({
           const { attachments } = input.payload;
           const {
             live: _live,
+            liveInDoubt: _inDoubt,
             revisionId: _given,
             sent: _sent,
             asBased: _asBased,
@@ -528,7 +536,7 @@ export function createPageWriter({
             return asTyped(input);
           }
         },
-        async keep({ basedOn, region, payload, live, stopped }) {
+        async keep({ basedOn, region, payload, live, liveInDoubt, stopped }) {
           if (!queue) throw new Error('This device keeps no changes');
           // As any save into it: one another tab or window saved into since is theirs (`stale-head`).
           seen = await queue.saveDraft({
@@ -539,6 +547,7 @@ export function createPageWriter({
             seen,
             onTop: true,
             live,
+            ...(liveInDoubt !== undefined && { liveInDoubt }),
             ...(stopped !== undefined && { stopped }),
           });
           return seen;
@@ -550,6 +559,7 @@ export function createPageWriter({
             : server.uploadAttachment(page, file);
         },
         entryNow: async () => (queue ? queue.entryNow(page.pageId) : null),
+        inDoubt: async (entry) => (queue ? queue.inDoubt(entry) : false),
         markPutIn: async (version, live) => {
           await queue?.markPutIn(page.pageId, version, live);
         },

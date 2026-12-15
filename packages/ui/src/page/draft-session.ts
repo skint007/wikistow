@@ -114,6 +114,8 @@ export type DraftPorts = {
     input: Omit<Parameters<typeof pageOperations.saveDraft>[1], 'page'> & {
       /** Kept beside it if it goes into this device's queue: typing put back from a live session. */
       live?: KeptLive | null;
+      /** Whether that base may count another's text as the person's (#1100), kept beside it too. */
+      liveInDoubt?: boolean;
     },
   ): Promise<pageOperations.Written>;
   uploadAttachment(
@@ -140,11 +142,15 @@ export type DraftPorts = {
     region: Region | null;
     payload: PagePayload;
     live: KeptLive;
+    /** Whether that base may count another's text as the person's (#1100), kept beside it too. */
+    liveInDoubt?: boolean;
     /** Kept stopped as a conflict, sent only once the person merges it. */
     stopped?: boolean;
   }): Promise<number>;
   /** The page's draft change waiting here as it is now, read in turn with the queue's sending. */
   entryNow?(): Promise<QueuedPage | null>;
+  /** Whether the base kept beside `entry` may count another's text as the person's (#1199). */
+  inDoubt?(entry: QueuedPage): Promise<boolean>;
   /** The change at `version` was put into the page's live session: `live`, with what it went in as. */
   markPutIn?(version: number, live: KeptLive): Promise<void>;
   /** The version of the page's change waiting here this view last saved into or opened, if any. */
@@ -667,7 +673,7 @@ export class DraftSession {
         ...(sent.size > 0 ? { linkChoices: sent } : {}),
         // Kept beside it if it goes into this device's queue; none once its base
         // moved on. A put-in's mark is the queue's to turn into a base.
-        ...(!this.#keptLive?.putIn && { live: this.#keptLive }),
+        ...(!this.#keptLive?.putIn && { live: this.#keptLive, ...doubtOf(this.#keptLive) }),
       });
       saved = { revisionId, basedOn, written, region };
       // On the server: what comes next grows from this draft, not from a session's base.
@@ -1387,6 +1393,8 @@ export class DraftSession {
     };
     const epoch = this.#ports.epoch();
     let entry: QueuedPage | null = null;
+    // Whether the base kept beside it may count another's text as the person's (#1199).
+    let doubt = false;
     let basedOn: PagePayload | null = null;
     let opening: { revisionId: RevisionId; payload: PagePayload; region: Region };
     let joined: LiveParticipant | NotJoined;
@@ -1432,6 +1440,8 @@ export class DraftSession {
           }
           return this.#overlapping(entry!, opened.revisionId);
         }
+        // Read as it waits: a read that fails for now fails the join, tried again soon.
+        if (entry!.live) doubt = (await this.#ports.inDoubt?.(entry!)) ?? false;
         // A change made with no session is merged from the version it was based on.
         if (!entry!.live && entry!.basedOn) {
           basedOn = (await this.#ports.openDraft?.(entry!.basedOn).catch(() => null)) ?? null;
@@ -1463,7 +1473,7 @@ export class DraftSession {
       !this.#live || this.#ports.epoch() !== epoch || this.#settling
         ? 'failed'
         : entry
-          ? this.#attachQueued(joined, entry, basedOn)
+          ? this.#attachQueued(joined, entry, basedOn, doubt)
           : this.#attach(joined, opening.payload)
             ? 'in'
             : 'failed';
@@ -1635,12 +1645,15 @@ export class DraftSession {
    * this app's last join of the same session left in memory, or, for a
    * change made with no session, the version it was based on (`basedOn`).
    * `overlap` where it overlaps what the session holds, which **Merge…**
-   * settles outside the session; nothing went in then.
+   * settles outside the session; nothing went in then. Never merged on its
+   * own from a kept base that may count another's text as the person's
+   * (`doubt`, #1199): **Merge…** then.
    */
   #attachQueued(
     participant: LiveParticipant,
     entry: QueuedPage,
     basedOn: PagePayload | null,
+    doubt: boolean,
   ): 'in' | 'overlap' | 'send' | 'failed' {
     if (this.#theirs || this.#autosave.isStopped() || this.#autosave.isSaving()) return 'failed';
     this.#pull();
@@ -1690,11 +1703,12 @@ export class DraftSession {
           ? null
           : kept.seq !== null && through >= kept.seq
             ? kept.typed
-            : through === kept.baseSeq
+            : through === kept.baseSeq && !doubt
               ? kept.base
               : null;
       if (!base) return 'overlap';
     } else {
+      if (kept && doubt) return 'overlap';
       base = kept?.base ?? basedOn;
     }
     if (!base) return 'failed';
@@ -1911,6 +1925,8 @@ export class DraftSession {
     // One in flight kept the document as it was then: this one keeps it as it is now.
     if (this.#keeping) return this.#keeping.then(() => this.#keepNow(participant));
     const run = (async () => {
+      // Its typing held for Merge… is kept already, as the view has it: never the document over it.
+      if (this.#keptHeld.has(participant)) return false;
       const putBack = participant.putBack();
       if (!putBack.ours || !putBack.outside) return false;
       // Nothing of the person's, typed or put in: nothing to keep.
@@ -1934,6 +1950,7 @@ export class DraftSession {
           region: this.#tableRegion,
           payload: putBack.ours,
           live: liveKept(putBack, putBack.ours, putBack.outside),
+          liveInDoubt: putBack.uncertain,
         });
         this.#kept = { version, participant, state };
         this.#keptFresh = this.#participant === participant;
@@ -1947,6 +1964,42 @@ export class DraftSession {
     this.#keeping = run;
     return run;
   }
+
+  /**
+   * Keep the text held for **Merge…** after `participant`'s provisional
+   * document left (section 5.10) on this device, stopped as a conflict, as
+   * the person's change beside the base kept for it: what the view shows,
+   * typing since the session left included (#1202). One that can't be kept,
+   * as when another window saved into the page's change meanwhile, stays
+   * held in memory as it is.
+   */
+  async #keepHeld(participant: LiveParticipant) {
+    const live = this.#keptLive;
+    if (!this.#ports.keep || !live) return;
+    // No keep of the document starts from here on, and those under way go
+    // first, as each waits for the one before it: one sent beside this
+    // would be refused as another window's, or keep less than this does.
+    this.#keptHeld.add(participant);
+    while (this.#keeping) await this.#keeping.catch(() => false);
+    // An edit the editor hasn't reported yet, as the visual editor's, typed as the head was read.
+    this.#pull();
+    try {
+      await this.#ports.keep({
+        basedOn: participant.startedFrom,
+        stopped: true,
+        region: this.#tableRegion,
+        payload: this.#current(),
+        live,
+        ...doubtOf(live),
+      });
+    } catch {
+      // Held in memory still.
+    }
+  }
+
+  // The participants whose typing held for Merge… `#keepHeld` keeps (#1202),
+  // held weakly: one gone, its document goes too.
+  readonly #keptHeld = new WeakSet<LiveParticipant>();
 
   // Show the shared document as it is now; `show` puts its text in the editor too.
   /**
@@ -2222,7 +2275,12 @@ export class DraftSession {
         this.#region = null;
         this.#theirs = settled.base?.revisionId ?? participant.status().head;
         this.#set({ ...this.#content, links: this.#table() });
-        if (this.#theirs) this.#autosave.hold(() => this.#current());
+        if (this.#theirs) {
+          this.#autosave.hold(() => this.#current());
+          // Kept on this device too, stopped for Merge…, so a tab closed
+          // meanwhile loses none of it (#1202).
+          await this.#keepHeld(participant);
+        }
         return false;
       }
       const base = saveOver
@@ -2520,9 +2578,20 @@ export class DraftSession {
 // How long a tab online keeps the page's queue held while it tries to join again.
 const HOLD_FOR_REJOIN_MS = 120_000;
 
+// Whether the base of each `KeptLive` made here may count another's text as
+// the person's (`PutBack.uncertain`, #1100). One read from the queue isn't
+// here: what the queue holds beside it stays as it is (#1199).
+const inDoubt = new WeakMap<KeptLive, boolean>();
+
+/** A save's `liveInDoubt` for `live`: none for one this app didn't make here. */
+const doubtOf = (live: KeptLive | null) => {
+  const doubt = live ? inDoubt.get(live) : undefined;
+  return doubt === undefined ? {} : { liveInDoubt: doubt };
+};
+
 /** What is kept beside a change made from a session's document, as `putBack` gives it. */
 function liveKept(putBack: PutBack, typed: PagePayload, base: PagePayload): KeptLive {
-  return {
+  const live: KeptLive = {
     base,
     typed,
     sessionId: putBack.sessionId,
@@ -2531,6 +2600,8 @@ function liveKept(putBack: PutBack, typed: PagePayload, base: PagePayload): Kept
     seq: putBack.unsealed ? null : putBack.seq,
     putIn: null,
   };
+  inDoubt.set(live, putBack.uncertain);
+  return live;
 }
 
 /**

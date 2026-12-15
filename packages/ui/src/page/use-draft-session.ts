@@ -206,6 +206,7 @@ export function appPorts(
     waitingChange: () => drafts.waitingChange(),
     keep: (input) => drafts.keep(input),
     entryNow: () => drafts.entryNow(),
+    inDoubt: (entry) => drafts.inDoubt(entry),
     markPutIn: (version, live) => drafts.markPutIn(version, live),
     seen: () => drafts.seen(),
     withdraw: (version) => drafts.withdraw(version),

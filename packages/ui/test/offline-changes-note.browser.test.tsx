@@ -8,6 +8,12 @@ import { queueQuery } from '../src/data/offline-changes.ts';
 import { spaceOrderQuery } from '../src/data/queries.ts';
 import { OfflineChangesNote } from '../src/shell/offline-changes-note.tsx';
 
+// A page's link, drawn with no router: these tests press only the note's buttons.
+vi.mock('@tanstack/react-router', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-router')>()),
+  Link: ({ children }: { children: React.ReactNode }) => <a href="#page">{children}</a>,
+}));
+
 // A publish made offline that stopped: OK only, as sent again it would stop
 // again, unless its draft as it stood waits still, with what was typed after
 // behind it: then Try again sends both in order (#1117).
@@ -15,9 +21,12 @@ import { OfflineChangesNote } from '../src/shell/offline-changes-note.tsx';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 let unmount: (() => void) | null = null;
+// The person's home space, where Save as a new page in my space puts a page, if the order is loaded.
+let homeId: string | null = null;
 afterEach(() => {
   unmount?.();
   unmount = null;
+  homeId = null;
   document.body.replaceChildren();
 });
 
@@ -54,7 +63,10 @@ async function show(entry: queueOperations.QueuedPublish, ...others: queueOperat
   const ctx = { keptContent: { queue } } as unknown as ClientContext;
   const queryClient = new QueryClient();
   queryClient.setQueryData(queueQuery(ctx).queryKey, [...others, entry]);
-  queryClient.setQueryData(spaceOrderQuery(ctx).queryKey, null as never);
+  queryClient.setQueryData(
+    spaceOrderQuery(ctx).queryKey,
+    (homeId ? { homeId, spaceIds: [homeId] } : null) as never,
+  );
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -157,3 +169,35 @@ it('reads the queue afresh when Try again finds the publish changed meanwhile', 
   await press('Try again');
   await expect.poll(() => read.mock.calls.length).toBeGreaterThan(0);
 });
+
+// A page's change stopped as a conflict: Try again only for one made with
+// no live session. Typing from a session, its base kept beside it, waits
+// for Merge…, which the page's link opens, or goes into a page of its own,
+// as the page may be gone or out of reach since (#1200).
+for (const fromSession of [false, true]) {
+  it(`offers ${fromSession ? 'no Try again for typing from a live session' : 'Try again'} where a page’s change stopped as a conflict`, async () => {
+    const stopped = change({ kind: 'conflict' }) as queueOperations.QueuedPage;
+    const entry = fromSession
+      ? {
+          ...stopped,
+          live: {
+            base: stopped.payload,
+            typed: stopped.payload,
+            sessionId: 'session-1',
+            joinId: 'join-1',
+            baseSeq: 0,
+            seq: 1,
+            putIn: null,
+          },
+        }
+      : stopped;
+    homeId = 'space-home';
+    const { queue, buttons } = await show(entry as unknown as queueOperations.QueuedPublish);
+    expect(buttons()).toEqual(
+      fromSession
+        ? ['Save as a new page in my space', 'Copy text', 'Discard']
+        : ['Try again', 'Copy text', 'Discard'],
+    );
+    expect(queue.retry).not.toHaveBeenCalled();
+  });
+}

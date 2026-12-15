@@ -84,6 +84,8 @@ class FakeParticipant {
   uncertain = false;
   /** The draft head, for putting typing back onto it. */
   head: { revisionId: RevisionId; payload: PagePayload } | null = null;
+  /** The draft head can't be read, as offline. */
+  headGone = false;
   /**
    * A commit's save lands, and the session stops: once its change was sent
    * (`sent`, which went in); with it in this document but sent to nobody
@@ -273,6 +275,7 @@ class FakeParticipant {
     return { joinId: this.ownJoin, seq: 9 };
   }
   async headDraft() {
+    if (this.headGone) return null;
     return this.head ?? { revisionId: R0, payload: this.base };
   }
 
@@ -324,6 +327,7 @@ function session(
     duringJoin,
     targets,
     readsLinks = false,
+    inDoubt = false,
     placed = () => 0,
   }: {
     waiting?: boolean;
@@ -341,6 +345,8 @@ function session(
     targets?: readonly PageId[];
     /** Read the draft's links as the app does; by default it has none, and opening trims its table. */
     readsLinks?: boolean;
+    /** The base kept beside that change may count another's text as the person's (#1199). */
+    inDoubt?: boolean;
     /** What each join says it placed of an old join's messages, asked as it joins. */
     placed?: () => number | null;
   } = {},
@@ -350,7 +356,7 @@ function session(
   const joins: FakeParticipant[] = [];
   // What each join opened on.
   const openings: { revisionId: RevisionId; payload: PagePayload }[] = [];
-  const kept: { payload: PagePayload; live: KeptLive; basedOn: RevisionId }[] = [];
+  const kept: Parameters<NonNullable<DraftPorts['keep']>>[0][] = [];
   const withdrawn: number[] = [];
   // Files let go of, by ID.
   const letGo: string[] = [];
@@ -358,6 +364,10 @@ function session(
   let held = 0;
   let joinable = true;
   let saving: Promise<void> | null = null;
+  // Keeps wait for this; one sent while another waits is recorded (`keptTogether`).
+  let keeping: Promise<void> | null = null;
+  let keepsInFlight = 0;
+  let keptTogether = false;
   let reading: Promise<void> | null = null;
   // Saves go into this device's queue while offline, and land from there.
   let offline = false;
@@ -437,6 +447,7 @@ function session(
       waiting || entry ? { version: entry?.version ?? 1, head: R0, payload } : null,
     ...(entry && {
       entryNow: async () => entry,
+      inDoubt: async () => inDoubt,
       async markPutIn(version, live) {
         marked.push({ version, putIn: live.putIn });
       },
@@ -453,8 +464,15 @@ function session(
       return landed ? { payload: landed, region: OWNER_REGION } : null;
     },
     async keep(input) {
+      keepsInFlight++;
+      if (keepsInFlight > 1) keptTogether = true;
       kept.push(input);
-      return 40 + kept.length;
+      const version = 40 + kept.length;
+      await keeping;
+      // Answered a few turns later, as the device's storage answers.
+      for (let turn = 0; turn < 5; turn++) await Promise.resolve();
+      keepsInFlight--;
+      return version;
     },
     async withdraw(version) {
       withdrawn.push(version);
@@ -505,6 +523,8 @@ function session(
     held: () => held,
     noJoining: () => (joinable = false),
     offline: () => (offline = true),
+    /** The save that went into this device's queue, if one waits there. */
+    queued: () => queued,
     /**
      * Back online, the queue sends the change waiting here, its picks
      * written into its table as a save writes them, and it lands as `revisionId`.
@@ -548,6 +568,17 @@ function session(
         release();
       };
     },
+    /** Keeps wait until the function this returns lets them go. */
+    holdKeeps: () => {
+      let release = () => {};
+      keeping = new Promise((resolve) => (release = resolve));
+      return () => {
+        keeping = null;
+        release();
+      };
+    },
+    /** Whether a keep was sent while another still waited, as the queue refuses one. */
+    keptTogether: () => keptTogether,
     /** Saves wait for the answer until the function this returns lets them go. */
     holdSaves: () => {
       let release = () => {};
@@ -1495,6 +1526,128 @@ describe('putting typing back from a live session', () => {
       }
     });
   }
+
+  for (const uncertain of [false, true]) {
+    it(`says whether the base kept beside its typing may count another’s text as the person’s, ${uncertain ? 'in doubt' : 'not in doubt'} (#1199)`, async () => {
+      const s = session(page('A'));
+      await s.draft.joinLive();
+      const live = s.joins[0];
+      if (!live) throw new Error('not joined');
+      live.uncertain = uncertain;
+      s.type('A, mine');
+      // Kept on this device while in the session, as before a lock.
+      expect(await s.draft.keepOnDevice()).toBe(true);
+      expect(s.kept.at(-1)?.liveInDoubt).toBe(uncertain);
+      // Ended offline, its document at the head: saved whole there, into the queue.
+      s.offline();
+      live.end({ kind: 'ended', reason: 'access' });
+      await pass(10);
+      await s.draft.flush();
+      expect(s.queued()).toMatchObject({ basedOn: R0, payload: { markdown: 'A, mine' } });
+      expect(s.queued()?.live?.base.markdown).toBe('A');
+      expect(s.queued()?.liveInDoubt).toBe(uncertain);
+    });
+  }
+
+  for (const same of [false, true]) {
+    for (const inDoubt of [false, true]) {
+      it(`joins ${same ? 'the same session' : 'another session'} with a change waiting here, ${inDoubt ? 'Merge… when its kept base is in doubt' : 'putting it in by block'} (#1199)`, async () => {
+        const opened = page('A\n\nB, mine');
+        const waiting = waitingEntry(opened, page('A\n\nB'));
+        // Of the same session, its typing waited unsealed: the base is what that join placed.
+        const entry: QueuedPage = same
+          ? {
+              ...waiting,
+              live: { ...waiting.live!, sessionId: LiveSessionId.parse('session-1'), seq: null },
+            }
+          : waiting;
+        const { draft, joins } = session(opened, page('A\n\nB\n\nC'), { entry, inDoubt });
+        await draft.joinLive();
+        await pass(10);
+        if (inDoubt) {
+          expect(joins[0]?.closed).toBe(true);
+          expect(joins[0]?.typed).toBe(false);
+          expect(draft.snapshot().status).toBe('conflict');
+          const versions = await draft.mergeVersions();
+          expect(versions?.basePayload?.markdown).toBe('A\n\nB');
+          expect(versions?.yours.markdown).toBe('A\n\nB, mine');
+        } else {
+          expect(joins[0]?.closed).toBe(false);
+          expect(joins[0]?.document.text('body').toJSON()).toBe('A\n\nB, mine\n\nC');
+        }
+      });
+    }
+  }
+
+  it('keeps typing it holds for Merge… on this device, stopped, when the head can’t be read (#1202)', async () => {
+    const opened = page('A\n\nB');
+    const { draft, joins, kept, saves, surface, type } = session(opened);
+    await draft.joinLive();
+    const live = joins[0];
+    if (!live) throw new Error('not joined');
+    type('A\n\nB, mine');
+    live.headGone = true;
+    // The head is read slowly, and the editor hasn't reported what was typed meanwhile.
+    let read = () => {};
+    live.settling = new Promise((resolve) => (read = resolve));
+    live.settled = {
+      base: { revisionId: R0, payload: opened },
+      payload: live.currentPayload(),
+      saved: false,
+      mine: true,
+      provisional: true,
+      atHead: false,
+    };
+    live.end({ kind: 'stopped', why: 'it can’t take part', saveOver: null, rejoin: false });
+    await pass(10);
+    surface.text = 'A\n\nB, mine, late';
+    read();
+    await pass(10);
+    expect(draft.snapshot().status).toBe('conflict');
+    expect(saves).toHaveLength(0);
+    // Never sent until the person merges it, beside the base Merge… starts from.
+    expect(kept.at(-1)).toMatchObject({
+      basedOn: R0,
+      stopped: true,
+      payload: { markdown: 'A\n\nB, mine, late' },
+    });
+    expect(kept.at(-1)?.live.base.markdown).toBe('A\n\nB');
+    expect((await draft.mergeVersions())?.yours.markdown).toBe('A\n\nB, mine, late');
+  });
+
+  it('keeps typing held for Merge… after the keeps under way, and none of the document after it (#1202)', async () => {
+    const opened = page('A\n\nB');
+    const s = session(opened);
+    await s.draft.joinLive();
+    const live = s.joins[0];
+    if (!live) throw new Error('not joined');
+    const release = s.holdKeeps();
+    s.type('A\n\nB, mine');
+    // Two keeps of the document, the second waiting for the first.
+    void s.draft.keepOnDevice();
+    s.type('A\n\nB, mine now');
+    void s.draft.keepOnDevice();
+    live.headGone = true;
+    live.settled = {
+      base: { revisionId: R0, payload: opened },
+      payload: live.currentPayload(),
+      saved: false,
+      mine: true,
+      provisional: true,
+      atHead: false,
+    };
+    live.end({ kind: 'stopped', why: 'it can’t take part', saveOver: null, rejoin: false });
+    await pass(10);
+    s.surface.text = 'A\n\nB, mine now, late';
+    release();
+    await pass(10);
+    await pass(10);
+    expect(s.keptTogether()).toBe(false);
+    expect(s.kept.at(-1)).toMatchObject({
+      stopped: true,
+      payload: { markdown: 'A\n\nB, mine now, late' },
+    });
+  });
 
   it('puts typing done while leaving back with the rest, in one save (#661)', async () => {
     const opened = page('A\n\nB');

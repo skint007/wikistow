@@ -29,6 +29,7 @@ import {
   type KeptStore,
   type PrivateIdentity,
 } from '../src/index.ts';
+import { JoinId, LiveSessionId } from '@wikistow/contracts';
 
 type KeptTree = keptOperations.KeptTree;
 type OpenedRevision = pageOperations.OpenedRevision;
@@ -442,6 +443,80 @@ describe('after replacing keys (section 4.6)', () => {
     expect(await under(first, [])).toBe(false);
     expect(await under(second, [])).toBe(false);
   });
+  for (const interrupted of [false, true]) {
+    it(`moves what marks a queued change’s base in doubt with the change${interrupted ? ', through a run that stopped and a keep made meanwhile' : ''} (#1199)`, async () => {
+      const store = memoryKeptStore();
+      const id = IdentityId.parse('kept-person');
+      const first = generateIdentity({ kind: 'human', id });
+      const second = generateIdentity({ kind: 'human', id, keyVersion: 2 });
+      const installationId = InstallationId.parse('kept-installation');
+      const before = await keptOperations.KeptContent.open(store, {
+        identity: first,
+        installationId,
+      });
+      await before.keepList({ spaces: [], order: { homeId: null, spaceIds: [] }, shared: [] });
+      const page = { spaceId: newId(SpaceId), pageId: newId(PageId) };
+      const basedOn = newId(RevisionId);
+      const payload = newPayload({ title: 'Typed live', markdown: 'Mine' });
+      const live = (seq: number) => ({
+        base: newPayload({ title: 'Typed live', markdown: '' }),
+        typed: payload,
+        sessionId: LiveSessionId.parse('session-1'),
+        joinId: JoinId.parse('join-1'),
+        baseSeq: 0,
+        seq,
+        putIn: null,
+      });
+      const seen = await before.queue.saveDraft({
+        page,
+        basedOn,
+        region: null,
+        payload,
+        seen: null,
+        live: live(2),
+        liveInDoubt: true,
+      });
+      const again = () =>
+        keptOperations.sealKeptAgain(store, { identity: second, installationId, retired: [first] });
+      if (interrupted) {
+        // The first run stops as it writes the change under the new key.
+        const write = store.queue.write.bind(store.queue);
+        store.queue.write = async (name, bytes) => {
+          if (name.startsWith('e')) throw new Error('No room');
+          return write(name, bytes);
+        };
+        await expect(again()).rejects.toThrow('No room');
+        store.queue.write = write;
+        // A tab still under the earlier key keeps another base in doubt.
+        await before.queue.saveDraft({
+          page,
+          basedOn,
+          region: null,
+          payload,
+          seen,
+          live: live(3),
+          liveInDoubt: true,
+        });
+      }
+      await again();
+      const after = await keptOperations.KeptContent.open(store, {
+        identity: second,
+        installationId,
+      });
+      const moved = await after.queue.entryNow(page.pageId);
+      expect(moved?.live?.seq).toBe(interrupted ? 3 : 2);
+      expect(await after.queue.inDoubt(moved!)).toBe(true);
+      // Nothing of it stays under the earlier key.
+      expect(
+        await keptOperations.keptUnderEarlierKeys(store, {
+          identity: second,
+          installationId,
+          retired: [first],
+        }),
+      ).toBe(false);
+    });
+  }
+
   it('moves a file two queued changes name once, with both changes', async () => {
     const store = memoryKeptStore();
     const id = IdentityId.parse('kept-person');
