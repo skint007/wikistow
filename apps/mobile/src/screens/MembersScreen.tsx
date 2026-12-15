@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IdentityId, Person } from '@wikistow/client';
 import { accessOf, peopleIn, type Access } from '@wikistow/client/sharing-model';
 import type { FolderId, ShareId, SpaceId } from '@wikistow/contracts';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { isolated, shown as shownName } from '../pages';
 import {
@@ -29,6 +29,7 @@ import {
   SmallButton,
   Status,
   styles,
+  ToTop,
   useAction,
   useGroups,
   useHolding,
@@ -77,6 +78,8 @@ export function MembersScreen({ route, navigation, tools }: Props) {
   const standing = useOwnerStanding(tools, spaceId, tree.data);
   const owner = standing === 'owner';
   const keys = useSpaceKeys(tools, spaceId, owner);
+  // The owner check's own read, whose failure says why owner actions wait.
+  const ownerCheck = useSpaceKeys(tools, spaceId, tree.data?.space?.role === 'owner');
   const shares = useShares(tools, spaceId, owner);
   const groups = useGroups(tools, spaceId, owner);
   const owners = keys.data?.listed.map((o) => o.identity.id) ?? [];
@@ -92,9 +95,8 @@ export function MembersScreen({ route, navigation, tools }: Props) {
   const person = usePeople(tools, [...owners, ...memberIds, ...agentPeople]);
   const hold = useHoldOpen();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const { panel, review } = useKeyReview(tools, spaceId, hold, () =>
-    scroll.current?.scrollTo({ y: 0, animated: false }),
-  );
+  const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
+  const { panel, review } = useKeyReview(tools, spaceId, hold, toTop);
   const [sheetElement, sheet] = useSheet(words);
   const [doing, setDoing] = useState<Doing | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -367,27 +369,34 @@ export function MembersScreen({ route, navigation, tools }: Props) {
   return (
     <>
       {sheetElement}
-      <ScrollView
-        ref={scroll}
-        testID="members"
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={styles.screen}
-        keyboardShouldPersistTaps="handled"
-      >
-        <OfflineNote />
-        {panel}
-        {/* Kept under the key-change warning, so what was being done survives it. */}
-        <View style={[styles.stack, panel !== null && { display: 'none' }]}>
-          <Line muted>{filled(w.membersAbout, { name: named(spaceName) })}</Line>
-          {standing === null && tree.data && <Line muted>{w.ownersOnly}</Line>}
-          {standing === 'unconfirmed' && <Note>{w.confirmFirst}</Note>}
-          {owner && failed && <Problem>{sharingMessage(w, failed, library.sharing)}</Problem>}
-          {!owner && standing !== null && standing !== 'unconfirmed' && online && (
-            <Working label={w.loading} />
-          )}
-          {owner && body()}
-        </View>
-      </ScrollView>
+      <ToTop value={toTop}>
+        <ScrollView
+          ref={scroll}
+          testID="members"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={styles.screen}
+          keyboardShouldPersistTaps="handled"
+        >
+          <OfflineNote />
+          {panel}
+          {/* Kept under the key-change warning, so what was being done survives it. */}
+          <View style={[styles.stack, panel !== null && { display: 'none' }]}>
+            <Line muted>{filled(w.membersAbout, { name: named(spaceName) })}</Line>
+            {standing === null && tree.data && <Line muted>{w.ownersOnly}</Line>}
+            {standing === 'unconfirmed' &&
+              (ownerCheck.error ? (
+                <Problem>{sharingMessage(w, ownerCheck.error, library.sharing)}</Problem>
+              ) : (
+                <Note>{w.confirmFirst}</Note>
+              ))}
+            {owner && failed && <Problem>{sharingMessage(w, failed, library.sharing)}</Problem>}
+            {!owner && standing !== null && standing !== 'unconfirmed' && online && (
+              <Working label={w.loading} />
+            )}
+            {owner && body()}
+          </View>
+        </ScrollView>
+      </ToTop>
     </>
   );
 }

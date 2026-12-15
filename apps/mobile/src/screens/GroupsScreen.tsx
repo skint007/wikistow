@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { groupOperations, IdentityId, Person } from '@wikistow/client';
 import { accessOf, peopleIn } from '@wikistow/client/sharing-model';
 import type { FolderId, GroupId, ShareId, SpaceId } from '@wikistow/contracts';
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { AGENT_ID } from '@wikistow/contracts';
@@ -36,6 +36,7 @@ import {
   SmallButton,
   Status,
   styles,
+  ToTop,
   useAction,
   useGroups,
   useHolding,
@@ -64,9 +65,13 @@ function useOwnerGate(tools: PagesTools, spaceId: SpaceId) {
   useSignedOutOn(tools, tree.error);
   const standing = useOwnerStanding(tools, spaceId, tree.data);
   const owner = standing === 'owner';
+  // The owner check's own read, whose failure says why owner actions wait.
+  const check = useSpaceKeys(tools, spaceId, tree.data?.space?.role === 'owner');
   const gate: ReactNode =
     standing === null && tree.data ? (
       <Line muted>{w.groupsOwnersOnly}</Line>
+    ) : standing === 'unconfirmed' && check.error ? (
+      <Problem>{sharingMessage(w, check.error, tools.library.sharing)}</Problem>
     ) : standing === 'unconfirmed' ? (
       <Note>{w.groupsConfirmFirst}</Note>
     ) : !owner && online ? (
@@ -260,9 +265,8 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
   ]);
   const hold = useHoldOpen();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const { panel, review } = useKeyReview(tools, spaceId, hold, () =>
-    scroll.current?.scrollTo({ y: 0, animated: false }),
-  );
+  const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
+  const { panel, review } = useKeyReview(tools, spaceId, hold, toTop);
   const [sheetElement, sheet] = useSheet(words);
   const [doing, setDoing] = useState<Doing | null>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -457,36 +461,38 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
       keyboardVerticalOffset={headerHeight}
     >
       {sheetElement}
-      <ScrollView
-        ref={scroll}
-        testID="group"
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={styles.screen}
-        keyboardShouldPersistTaps="handled"
-      >
-        <OfflineNote />
-        {panel}
-        <View style={[styles.stack, panel !== null && { display: 'none' }]}>
-          <Line muted>{w.groupAbout}</Line>
-          {gate}
-          {owner && groups.error && (
-            <Problem>{sharingMessage(w, groups.error, library.sharing)}</Problem>
-          )}
-          {owner && groups.data && !group && !deleted && <Line muted>{w.groupGone}</Line>}
-          {done && <Status testID="group-done">{done}</Status>}
-          {deleted && (
-            <View style={styles.buttons}>
-              <Button
-                testID="group-back"
-                quiet
-                label={w.backToGroups}
-                onPress={() => navigation.goBack()}
-              />
-            </View>
-          )}
-          {owner && group && !deleted && body()}
-        </View>
-      </ScrollView>
+      <ToTop value={toTop}>
+        <ScrollView
+          ref={scroll}
+          testID="group"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={styles.screen}
+          keyboardShouldPersistTaps="handled"
+        >
+          <OfflineNote />
+          {panel}
+          <View style={[styles.stack, panel !== null && { display: 'none' }]}>
+            <Line muted>{w.groupAbout}</Line>
+            {gate}
+            {owner && groups.error && (
+              <Problem>{sharingMessage(w, groups.error, library.sharing)}</Problem>
+            )}
+            {owner && groups.data && !group && !deleted && <Line muted>{w.groupGone}</Line>}
+            {done && <Status testID="group-done">{done}</Status>}
+            {deleted && (
+              <View style={styles.buttons}>
+                <Button
+                  testID="group-back"
+                  quiet
+                  label={w.backToGroups}
+                  onPress={() => navigation.goBack()}
+                />
+              </View>
+            )}
+            {owner && group && !deleted && body()}
+          </View>
+        </ScrollView>
+      </ToTop>
     </KeyboardAvoidingView>
   );
 }
