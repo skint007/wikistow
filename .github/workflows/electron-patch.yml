@@ -21,8 +21,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # For scripts/board.ts, which names the release the issue goes in.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
       # The same check as release.yml's verify. One open issue at a time,
-      # found by its title, so a later patch doesn't open another.
+      # found by its title, so a later patch doesn't open another. It goes in
+      # the next release, as `board add` would file it, so `board check`
+      # finds it with an area and a release.
       - env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -40,7 +46,8 @@ jobs:
             echo "An open issue already asks for it"
             exit 0
           fi
-          gh issue create --title "$TITLE" --body "$(cat <<EOF
+          release=$(node --input-type=module -e "import { openRelease, nextRelease } from './scripts/board.ts'; console.log(openRelease(nextRelease()))" | tail -n 1)
+          gh issue create --title "$TITLE" --label "area: release" --milestone "$release" --body "$(cat <<EOF
           \`apps/desktop/package.json\` pins Electron $pinned, but $newest is out. The .deb and .rpm bundle it, so their users get the new patch only with a WikiStow release.
 
           Raise it with \`pnpm -C apps/desktop add -DE electron@$newest\`, check [its release notes](https://releases.electronjs.org/release/v$newest) for security fixes, and release if it has any ([releasing](https://github.com/$GH_REPO/blob/main/docs/releasing.md#the-deb-and-rpm)). A newer patch may be out by then: raise it to the newest.
