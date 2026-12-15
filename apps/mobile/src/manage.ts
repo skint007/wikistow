@@ -158,8 +158,26 @@ export const crossesShare = (tree: Tree, node: Node, parentId: string | null): b
 export function moveDestinations(
   tree: Tree,
   node: Node,
-  { owner, stopped = new Set() }: { owner: boolean; stopped?: ReadonlySet<string> },
+  options: { owner: boolean; stopped?: ReadonlySet<string> },
 ): Destination[] {
+  return [...destinationsOf(tree, node, options)].sort((a, b) =>
+    a.path.join('\u0000').localeCompare(b.path.join('\u0000')),
+  );
+}
+
+/** Whether `node` can move anywhere by `moveDestinations`, stopping at the first place found. */
+export const canMove = (
+  tree: Tree,
+  node: Node,
+  options: { owner: boolean; stopped?: ReadonlySet<string> },
+): boolean => !destinationsOf(tree, node, options).next().done;
+
+/** The places `moveDestinations` lists, unsorted, one at a time. */
+function* destinationsOf(
+  tree: Tree,
+  node: Node,
+  { owner, stopped = new Set() }: { owner: boolean; stopped?: ReadonlySet<string> },
+): Generator<Destination> {
   const under = node.kind === 'folder' ? foldersUnder(tree, node.id) : new Set<string>();
   const holdsShare = tree.shares.some((share) => share.rootId !== null && under.has(share.rootId));
   const here = coveringShare(tree, node.kind === 'folder' ? node.id : node.parentId);
@@ -172,26 +190,22 @@ export function moveDestinations(
     ...(spaceName !== null ? [null] : []),
     ...tree.folders.map((folder) => folder.id as FolderId),
   ];
-  return candidates
-    .filter((parentId) => {
-      if (parentId === node.parentId || (parentId !== null && under.has(parentId))) return false;
-      if (parentId !== null && stopped.has(parentId)) return false;
-      if (!editsAt(tree, parentId)) return false;
-      if (holdsShare && coveringShare(tree, parentId) !== null) return false;
-      if (!owner && !(here !== null && coveringShare(tree, parentId)?.shareId === here.shareId)) {
-        return false;
-      }
-      return !crossesShare(tree, node, parentId);
-    })
-    .flatMap((parentId) => {
-      const names = upFrom(tree, parentId).reverse().map(nameOf);
-      // A folder under one whose name didn't open has no path to show.
-      if (names.some((name) => name === null)) return [];
-      // Someone who holds only folders sees them from the shared folder down.
-      const path = [...(spaceName !== null ? [spaceName] : []), ...(names as string[])].map(shown);
-      return path.length > 0 ? [{ parentId, path }] : [];
-    })
-    .sort((a, b) => a.path.join('\u0000').localeCompare(b.path.join('\u0000')));
+  for (const parentId of candidates) {
+    if (parentId === node.parentId || (parentId !== null && under.has(parentId))) continue;
+    if (parentId !== null && stopped.has(parentId)) continue;
+    if (!editsAt(tree, parentId)) continue;
+    if (holdsShare && coveringShare(tree, parentId) !== null) continue;
+    if (!owner && !(here !== null && coveringShare(tree, parentId)?.shareId === here.shareId)) {
+      continue;
+    }
+    if (crossesShare(tree, node, parentId)) continue;
+    const names = upFrom(tree, parentId).reverse().map(nameOf);
+    // A folder under one whose name didn't open has no path to show.
+    if (names.some((name) => name === null)) continue;
+    // Someone who holds only folders sees them from the shared folder down.
+    const path = [...(spaceName !== null ? [spaceName] : []), ...(names as string[])].map(shown);
+    if (path.length > 0) yield { parentId, path };
+  }
 }
 
 /**
@@ -310,14 +324,17 @@ export function offeredFor(
   const edits = editsAt(tree, folder ? node.id : node.parentId);
   if (folder && edits && named) add('rename');
   if (folder && ordersAt(tree, node.id) && hasOwnOrder(inside)) {
-    add('sortByName', offline ? 'needsConnection' : self === 'made' ? 'sendsFirst' : null);
+    // What waits here for the folder, as a reorder (kept under the folder's
+    // ID, `writePositions`), goes first: a sort on the server before it
+    // would see the old order put back as it lands.
+    add('sortByName', offline ? 'needsConnection' : self !== 'none' ? 'sendsFirst' : null);
   }
   if (ordersAt(tree, node.parentId)) {
     const held = self === 'made' ? 'sendsFirst' : null;
     if (canStep(children, waiting, node.id, -1)) add('moveUp', held);
     if (canStep(children, waiting, node.id, 1)) add('moveDown', held);
   }
-  if (edits && moveDestinations(tree, node, { owner, stopped }).length > 0) add('move');
+  if (edits && canMove(tree, node, { owner, stopped })) add('move');
   // As the web's folder menu: it needs the server, and opens the folder's Share screen.
   if (folder && sharer) add('share', offline ? 'needsConnection' : null);
   if (edits && deleter) add('delete');
