@@ -154,6 +154,14 @@ const put = () => {
   if (top === null) return;
   window.scrollTo({ top, behavior: 'instant' });
   putAt = window.scrollY;
+  // What it falls back to, worked out again where the page now has it: a
+  // place read to keeps its block; one sent to keeps its heading.
+  const y = window.scrollY;
+  const before = place;
+  place = before.went
+    ? { ...before, top: y }
+    : { ...placeAt(y, marked(), null), block: before.block ?? null };
+  if (placed) telling ??= setTimeout(tell, 150);
 };
 
 /** Where the person is, worked out from the window, and told the app at most every 150 ms. */
