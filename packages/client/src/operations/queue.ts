@@ -632,10 +632,10 @@ export async function sealQueueAgain(
         // Its region too, with one kept under `to` since: a session there,
         // or a tab still under `from`, may each have kept another for it.
         if (made) await keepMadeInAgain(store, to, made, { merge: true });
-        await store.queue.remove([name]);
+        // With its entry, so a run that stops leaves neither behind.
+        await store.queue.remove(made ? [name, made.old] : [name]);
         for (const old of named) moved.add(old);
         if (doubt) moved.add(doubt.old);
-        if (made) moved.add(made.old);
       }
       continue;
     }
@@ -653,10 +653,9 @@ export async function sealQueueAgain(
     if (made) await keepMadeInAgain(store, to, made, { merge: false });
     await store.queue.write(renamed, to.seal(renamed, plaintext));
     // Each change goes from the old key as soon as it is copied, so a run
-    // that stops leaves at most this one under both.
-    await store.queue.remove([name]);
+    // that stops leaves at most this one under both, its region with it.
+    await store.queue.remove(made ? [name, made.old] : [name]);
     if (doubt) moved.add(doubt.old);
-    if (made) moved.add(made.old);
   }
   if (moved.size > 0) await store.queue.remove([...moved]);
   // Files held for what outlives a session (`hold`), which no change names
