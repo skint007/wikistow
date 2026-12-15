@@ -411,10 +411,12 @@ export function SignedInTabs({
   // The session's diagram frame, which goes with the tabs, and what it drew.
   const diagrams = useMemo(() => new Diagrams(), []);
   useEffect(() => () => diagrams.end(), [diagrams]);
-  // The files decrypted for the share sheet go as a session starts and ends (#1319).
+  // The files decrypted for the share sheet go as a session starts and
+  // ends (#1319), but for the one handed out last, which its app may still
+  // be reading as the vault locks behind the share sheet.
   useEffect(() => {
     forgetOpenedFiles();
-    return forgetOpenedFiles;
+    return () => forgetOpenedFiles({ keepHandedOut: true });
   }, []);
   const pages = useMemo<PagesTools>(
     () => ({

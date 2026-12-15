@@ -11,8 +11,8 @@
 /** A file of a page as the sheet opens it: its name and what it is. */
 export type SheetFile = { id: string; name: string; blobHash: string };
 
-/** A decrypted file written for the share sheet, which `remove` deletes. */
-export type Written = { uri: string; remove: () => void };
+/** A decrypted file written for the share sheet, in a folder of its own, which `remove` deletes. */
+export type Written = { uri: string; folder: string; remove: () => void };
 
 /** What the sheet shows: the file it names, and how far it is. */
 export type SheetState<F extends SheetFile = SheetFile> = {
@@ -99,13 +99,13 @@ export class FileSheet<F extends SheetFile> {
       this.#written = written;
       this.#set({ id, file, state: 'ready' });
     } catch (error) {
-      if (!this.#open(id)) return;
+      // The session ended, whether or not the sheet is still open: signed out, as anywhere.
       if (operations.signedOut(error)) {
-        this.close();
+        if (this.#open(id)) this.close();
         operations.signOut();
         return;
       }
-      this.#set({ id, file, state: 'failed' });
+      if (this.#open(id)) this.#set({ id, file, state: 'failed' });
     }
   }
 

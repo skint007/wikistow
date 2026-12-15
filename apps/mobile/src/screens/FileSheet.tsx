@@ -39,13 +39,39 @@ import type { PagesTools } from './PagesTab';
 const opened = () => new Directory(Paths.cache, 'opened-files');
 
 /**
- * Every decrypted file given to the share sheet, gone: when the next is
- * opened, and when a session ends or starts, so one left by an app closed
- * meanwhile goes too.
+ * The folder of the file handed to the share sheet last, while its app may
+ * still read it: as the vault locks when the person leaves for the share
+ * sheet, the session's end leaves it, for the next open or session to delete.
  */
-export function forgetOpenedFiles(): void {
+let handedOut: string | null = null;
+
+/** Whether two addresses of a folder are the same, one written with its last slash and one without. */
+const same = (a: string, b: string) => a.replace(/\/$/, '') === b.replace(/\/$/, '');
+
+/**
+ * Every decrypted file given to the share sheet, gone: when the next is
+ * opened, and when a session starts, so one left by an app closed
+ * meanwhile goes too. As a session ends (`keepHandedOut`), all but the one
+ * handed out last, which the app it went to may still be reading: on
+ * Android the share sheet is another app's screen, and leaving for it can
+ * lock the vault.
+ */
+export function forgetOpenedFiles({ keepHandedOut = false } = {}): void {
+  const root = opened();
+  if (keepHandedOut && handedOut) {
+    try {
+      for (const each of root.exists ? root.list() : []) {
+        if (same(each.uri, handedOut)) continue;
+        each.delete();
+      }
+    } catch {
+      // Nothing there, or the cache already cleared.
+    }
+    return;
+  }
+  handedOut = null;
   // And what the share sheet staged of one on iOS, a copy under another name.
-  for (const folder of [opened(), new Directory(Paths.cache, 'expo-sharing-tmp')]) {
+  for (const folder of [root, new Directory(Paths.cache, 'expo-sharing-tmp')]) {
     try {
       if (folder.exists) folder.delete();
     } catch {
@@ -71,6 +97,10 @@ export function useFileSheet(
   shown: ShownFiles | null,
 ): { open: (id: string) => void; sheet: ReactNode } {
   const { ctx, library, words } = tools;
+  // Read as each file is: the tools change as the connection comes and
+  // goes, which mustn't close a sheet open on the same page.
+  const now = useRef(tools);
+  now.current = tools;
   const spaceId = shown?.spaceId ?? null;
   const pageId = shown?.pageId ?? null;
   const audience = shown?.audience ?? null;
@@ -80,7 +110,7 @@ export function useFileSheet(
     () =>
       new FileSheet<AttachmentRef>({
         readable: async (file) => {
-          const online = tools.connection.get().online && !ctx.unconfirmed;
+          const online = now.current.connection.get().online && !ctx.unconfirmed;
           if (online || ctx.keptContent?.hasBlob(file.blobHash)) return true;
           // Offline, one waiting in the queue with a change of this person's.
           const queued = (await ctx.keptContent?.queue.held([file]).catch(() => [])) ?? [];
@@ -100,27 +130,34 @@ export function useFileSheet(
         forget: forgetOpenedFiles,
         write: async (file, bytes) => {
           const folder = new Directory(opened(), library.editing.newRevisionId());
-          folder.create({ intermediates: true, idempotent: true });
-          const written = new File(folder, fileName(file.name));
-          written.create();
-          await written.write(bytes);
-          return {
-            uri: written.uri,
-            remove: () => {
-              try {
-                folder.delete();
-              } catch {
-                // Gone already.
-              }
-            },
+          const remove = () => {
+            try {
+              if (folder.exists) folder.delete();
+            } catch {
+              // Gone already.
+            }
           };
+          try {
+            folder.create({ intermediates: true, idempotent: true });
+            const written = new File(folder, fileName(file.name));
+            written.create();
+            await written.write(bytes);
+            return { uri: written.uri, folder: folder.uri, remove };
+          } catch (error) {
+            // Nothing half written stays, as when the phone's storage is full.
+            remove();
+            throw error;
+          }
         },
         signedOut: (error) => error instanceof ApiError && error.code === 'unauthenticated',
-        signOut: tools.signedOut,
+        signOut: () => now.current.signedOut(),
       }),
-    [spaceId, pageId, audience, ctx, library, tools],
+    [spaceId, pageId, audience, ctx, library],
   );
   const state = useSyncExternalStore(sheet.subscribe, sheet.get);
+  // The page's files as shown now, which a file handed out must still be among.
+  const filesNow = useRef(files);
+  filesNow.current = files;
   // The file Share… was tapped for, handed out once this sheet has gone.
   const handing = useRef<{ written: Written; file: AttachmentRef } | null>(null);
   // Closed, and what it decrypted deleted, as the screen goes, or another page's sheet takes its place.
@@ -158,6 +195,14 @@ export function useFileSheet(
     const given = handing.current;
     handing.current = null;
     if (!given) return;
+    // Taken out of the page as the sheet went (iOS hands out once it is
+    // dismissed): let go, as an open sheet is.
+    const { id, blobHash } = given.file;
+    if (!filesNow.current?.some((file) => file.id === id && file.blobHash === blobHash)) {
+      given.written.remove();
+      return;
+    }
+    handedOut = given.written.folder;
     // On iOS the type goes by the file's name: a type given there makes the
     // share sheet stage a copy of its own under another name.
     Sharing.shareAsync(given.written.uri, {

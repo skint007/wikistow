@@ -35,7 +35,7 @@ function sheetWith(over: Partial<SheetOperations<SheetFile>> = {}) {
     write: async (file) => {
       const uri = `file:///cache/opened-files/${file.name}`;
       disk.add(uri);
-      return { uri, remove: () => disk.delete(uri) };
+      return { uri, folder: uri, remove: () => disk.delete(uri) };
     },
     signedOut: (error) => error === 'unauthenticated',
     signOut: () => {
@@ -122,7 +122,7 @@ describe('a file’s sheet', () => {
         const uri = `file:///cache/opened-files/${file.name}`;
         disk.add(uri);
         await written.promise;
-        return { uri, remove: () => disk.delete(uri) };
+        return { uri, folder: uri, remove: () => disk.delete(uri) };
       },
     });
     sheet.open(NOTES);
@@ -168,5 +168,16 @@ describe('a file’s sheet', () => {
     await settle();
     expect(sheet.get()).toBeNull();
     expect(signedOut()).toBe(1);
+  });
+
+  it('signs out where the session ended, though the sheet closed while the file was read', async () => {
+    const { sheet, reads, signedOut } = sheetWith();
+    sheet.open(NOTES);
+    await settle();
+    sheet.close();
+    reads[0]!.bytes.reject('unauthenticated');
+    await settle();
+    expect(signedOut()).toBe(1);
+    expect(sheet.get()).toBeNull();
   });
 });
