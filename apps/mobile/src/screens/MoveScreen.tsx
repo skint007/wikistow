@@ -3,7 +3,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@wikistow/client/api';
 import type { SpaceId } from '@wikistow/contracts';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   crossesShare,
@@ -36,7 +36,9 @@ import {
   running,
   Stopped,
   unreadableOf,
+  type Running,
 } from './node-actions';
+import { showNotice } from './Notice';
 import { Button, Problem } from './parts';
 import {
   queueQuery,
@@ -294,22 +296,67 @@ export function MoveScreen({ route, navigation, tools }: Props) {
     }
   };
 
+  // While a move worked out first, or a copy, runs on this screen: how far
+  // it has got, and Stop while it still stops.
+  const [progress, setProgress] = useState<{ text: string; stop: (() => void) | null } | null>(
+    null,
+  );
+  const mounted = useRef(true);
+  // What the notice says if the person leaves while it runs: it goes on behind.
+  const going = useRef<string | null>(null);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+      if (going.current !== null) showNotice({ ctx, message: going.current, running: true });
+    },
+    [ctx],
+  );
+
   /**
-   * Move or Copy closes this screen at once, back to where it was opened,
-   * and the move or copy goes on behind it, as the web's quiet moves do:
-   * the notice says how it's going, then where it went, with Undo, or what
-   * went wrong, which stays until dismissed. Nothing then hangs on this
-   * screen staying open or in front.
+   * How a move or copy that runs on this screen tells how it goes, as the
+   * web's dialog does: how far it has got here, with Stop where `stop` is
+   * given, until its finish is sent. Then the screen goes, and the notice
+   * says how it went. Left meanwhile, it goes on behind, the notice saying
+   * so, without Stop, as the web's quiet moves.
+   */
+  const onScreen = (message: string, stop: (() => void) | null): Running => {
+    going.current = message;
+    setProgress({ text: message, stop });
+    return {
+      progress: (text, stoppable = true) => {
+        if (mounted.current) setProgress({ text, stop: stoppable ? stop : null });
+      },
+      finish: (next) => {
+        going.current = null;
+        showNotice(next);
+        if (mounted.current) leave();
+      },
+    };
+  };
+
+  /**
+   * Move or Copy. A move that keeps who can read it closes this screen at
+   * once, and goes on behind it, as the phone's moves did before: the
+   * notice says it is moving, then where it went, with Undo. A move across
+   * a share's edge, a copy and a move into another space, which take a
+   * while, run here, as the web's dialog runs them, saying how far they
+   * have got, a copy with Stop; then the screen goes, and the notice says
+   * where it went, with Undo, or what went wrong.
    */
   const go = () => {
     if (!ready || !place || !source) return;
     setBusy(true);
     const here = { tools, queries, tree: source, entries };
     const name = isolated(shown(current ?? acting.name));
-    leave();
     if (within) {
       const where = placeText(words, place, thisName, true);
-      const notice = running(tools, filled(words.manage.moving, { name }));
+      const moving = filled(words.manage.moving, { name });
+      let notice: Running;
+      if (crosses) notice = onScreen(moving, null);
+      else {
+        leave();
+        notice = running(tools, moving);
+      }
       void moveTo(here, acting, place, where, { shown: movesShown, notice }).catch(
         (error: unknown) => {
           const text = moveFailureText(tools, error, acting.kind);
@@ -321,8 +368,7 @@ export function MoveScreen({ route, navigation, tools }: Props) {
     }
     if (!copyShown || !dest || !chosenSpace) return;
     const stop = new AbortController();
-    const notice = running(
-      tools,
+    const notice = onScreen(
       filled(copy ? words.moves.copying : words.manage.moving, { name }),
       () => stop.abort(),
     );
@@ -348,7 +394,10 @@ export function MoveScreen({ route, navigation, tools }: Props) {
         return;
       }
       const text = copyFailureText(tools, error, copy);
-      if (text === null) return tools.signedOut();
+      if (text === null) {
+        going.current = null;
+        return tools.signedOut();
+      }
       const refused = error instanceof library.manage.PagesRefused ? error : null;
       const list = refused
         ? `${refused.reason === 'published-elsewhere' ? words.moves.toDetach : words.moves.nothingToCopy}: ${refused.pageIds
@@ -475,6 +524,7 @@ export function MoveScreen({ route, navigation, tools }: Props) {
                     onPress={() => {
                       setPicked(key);
                       setLostPick(false);
+                      setSpaceLost(false);
                     }}
                     style={({ pressed }) => [
                       styles.row,
@@ -527,6 +577,24 @@ export function MoveScreen({ route, navigation, tools }: Props) {
           }}
         />
       )}
+      {progress && (
+        <View style={styles.note}>
+          <Text testID="move-progress" accessibilityRole="text" style={styles.progress}>
+            {progress.text}
+          </Text>
+          {progress.stop && (
+            <Button
+              testID="move-stop"
+              quiet
+              label={words.moves.stop}
+              onPress={() => {
+                progress.stop?.();
+                setProgress({ text: progress.text, stop: null });
+              }}
+            />
+          )}
+        </View>
+      )}
       <Button
         testID="move-confirm"
         label={copy ? words.moves.buttonCopy : words.moves.buttonMove}
@@ -543,6 +611,7 @@ const styles = StyleSheet.create({
   hint: { fontSize: 14, lineHeight: 20, color: colors.muted },
   label: { fontSize: 13, fontWeight: '600', color: colors.muted, marginTop: space.small },
   note: { gap: space.small },
+  progress: { fontSize: 15, fontWeight: '600', color: colors.foreground },
   line: { fontSize: 14, lineHeight: 20, color: colors.foreground },
   group: {
     backgroundColor: colors.card,

@@ -18,7 +18,7 @@ import { chosenText, saidText, unreadableText, type Chosen } from '../moves';
 import { isolated, shown as shownText, type Tree } from '../pages';
 import { unreadableIn } from '../sharing';
 import { filled } from '../words';
-import { showNotice, showRunning, type Notice } from './Notice';
+import { showNotice, type Notice } from './Notice';
 import { inTrash } from './TrashScreen';
 import { live, reloaded, treeChanged, type PagesTools } from './PagesTab';
 
@@ -230,31 +230,21 @@ export async function sortByName(
 }
 
 /**
- * A notice for a move or copy that runs behind its screen, as the web's
- * quiet moves (`useQuietMove`): it says how far it has got, comes back
- * when a later notice it was covered by goes, so Stop stays in reach, and
- * then says how it went, over whatever took its place, so nothing is missed.
+ * How a move or copy tells how it goes: how far it has got, where the
+ * Move screen still shows it, and then how it went, in a notice, which is
+ * said over whatever notice is shown then, so nothing is missed.
  */
 export type Running = {
-  /** How far it has got, in the notice, if it is still the one shown; without Stop once it no longer stops. */
+  /** How far it has got; `stoppable` false once it no longer stops, as its finish is sent. */
   progress(message: string, stoppable?: boolean): void;
-  /** How it went: in place of the running notice, or of whatever took its place. */
+  /** How it went. */
   finish(next: Notice): void;
 };
 
-/** Show a running notice saying `message`, with Stop where `stop` is given. */
-export function running(tools: PagesTools, message: string, stop?: () => void): Running {
-  const said = (text: string, stoppable: boolean): Notice => ({
-    ctx: tools.ctx,
-    message: text,
-    running: true,
-    ...(stoppable && stop && { stop }),
-  });
-  const notice = showRunning(said(message, true));
-  return {
-    progress: (text, stoppable = true) => notice.update(said(text, stoppable)),
-    finish: (next) => notice.finish(next),
-  };
+/** A move that goes on behind its screen, as the web's quiet moves: a running notice, then how it went. */
+export function running(tools: PagesTools, message: string): Running {
+  showNotice({ ctx: tools.ctx, message, running: true });
+  return { progress: () => {}, finish: (next) => showNotice(next) };
 }
 
 /** A move across a share's edge would give access to items this app can't read: nothing moved. */
@@ -310,7 +300,7 @@ export function copyFailureText(
  * after what waits, offline, while it has a change waiting, or into a
  * folder made offline; otherwise on the server. One across a shared
  * folder's edge goes as `shown` worked it out, the preview whose notes the
- * person saw, rewrapping keys, the notice saying how far it has got. Any
+ * person saw, rewrapping keys, `notice` saying how far it has got. Any
  * other is worked out now (`previewMove`), and one that crosses after all,
  * which the tree didn't show, is `Changed`: its notes come first. So is
  * one moved meanwhile from where the tree shows it. A notice says where it
@@ -448,8 +438,9 @@ export class Stopped extends Error {}
 /**
  * Copy to…, or Move to… into another space (the web's `ConfirmCopy`): the
  * copy or move as `preview` worked it out, whose notes the person saw,
- * sealed again for where it goes and sent, the notice saying how far it
- * has got, with Stop until its finish is sent (`Stopped`). Then the notice
+ * sealed again for where it goes and sent, `notice` saying how far it has
+ * got, and `signal` stopping it until its finish is sent (`Stopped`). Then
+ * the notice
  * says where it went, with Undo where the person owns that space, as only
  * its owners delete things there or move them out (ADR 0007, decision 2):
  * a copy goes to the trash, and a move goes back where it was. A failure is
