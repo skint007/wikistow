@@ -1,6 +1,7 @@
 import sodium from 'libsodium-wrappers-sumo';
 import { beforeAll, describe, expect, it, vi } from 'vite-plus/test';
 import {
+  accountPage,
   base64url,
   endUnused,
   isReturnLink,
@@ -134,7 +135,9 @@ describe('signIn', () => {
     expect(redeemed?.method).toBe('POST');
     // The server refuses a redeem that names an origin: only an app redeems.
     expect(redeemed?.headers.get('origin')).toBeNull();
-    const body = (await redeemed?.json()) as { code: string; verifier: string };
+    const body = (await redeemed?.json()) as { code: string; verifier: string; device: string };
+    // A phone's session, which Settings lists as one (#1264).
+    expect(body.device).toBe('phone');
     expect(body.code).toBe(CODE);
     // The verifier the server is sent is the one whose hash the browser carried.
     expect(challengeOf(body.verifier)).toBe(page.searchParams.get('challenge'));
@@ -528,5 +531,45 @@ describe('endUnused', () => {
     const using = tools();
     endUnused(Promise.reject(new Error('lost')), using.send);
     expect(await signIn(SERVER, using)).toMatchObject({ ok: true });
+  });
+});
+
+describe('accountPage', () => {
+  it('opens the server’s own page once the address is a WikiStow server’s', async () => {
+    const using = tools();
+    expect(await accountPage('wiki.example.com', 'register', using.send)).toEqual({
+      ok: true,
+      url: `${SERVER}/register`,
+    });
+    expect(await accountPage(SERVER, 'forgot', using.send)).toEqual({
+      ok: true,
+      url: `${SERVER}/forgot-password`,
+    });
+    // It asked the server who it is, as signing in does, and nothing else.
+    expect(using.seen.requests.map((request) => new URL(request.url).pathname)).toEqual([
+      '/api/installation',
+      '/api/installation',
+    ]);
+  });
+
+  it('says what is wrong with the address, as signing in says it', async () => {
+    expect(await accountPage('', 'register', tools().send)).toEqual({
+      ok: false,
+      problem: { why: 'address' },
+    });
+    expect(await accountPage(SERVER, 'forgot', tools({ installation: 'down' }).send)).toEqual({
+      ok: false,
+      problem: { why: 'unreachable', server: SERVER },
+    });
+    expect(
+      await accountPage(
+        SERVER,
+        'register',
+        tools({ installation: { origin: 'https://other.example.com' } }).send,
+      ),
+    ).toEqual({
+      ok: false,
+      problem: { why: 'otherAddress', address: 'https://other.example.com' },
+    });
   });
 });

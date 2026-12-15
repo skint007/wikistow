@@ -7,6 +7,7 @@ The app for Android and iOS is being built (#1013). It isn't released. What is i
 - [Run it](#run-it)
 - [Signing in](#signing-in)
 - [Unlocking](#unlocking)
+- [Sign-in settings](#sign-in-settings)
 - [The Pages tab](#the-pages-tab)
 - [The trash](#the-trash)
 - [Reading a page](#reading-a-page)
@@ -77,7 +78,9 @@ A sign-in can be given up from the app at any point. Given up after the code has
 
 A sign-in given up in the app can leave its page open: the app can't close Android's tab, and the page can be moved to the person's browser. So the verifier of a sign-in that got no code is carried on to the next sign-in to the same server, while the app stays open: approving on either page then signs the app in, where a fresh verifier would make the earlier page's code fail the newer sign-in. A verifier is dropped the moment a code is sent with it.
 
-The server doesn't know a phone from a computer yet: its sign-in page and Settings call the phone "the desktop app".
+The app tells the server it is a phone when it trades the code (`device: 'phone'`), so the server keeps its session as a phone's (`kind` `phone`), and Settings → Sign-in → **Desktop and phone apps**, on the web and on the phone, lists it as a phone. A server older than that ignores the field and keeps a computer's. The browser's page that approves the sign-in still says "the desktop app".
+
+The sign-in screen also opens the server's own pages for what the app doesn't do itself, **Create an account** and **Forgot password?**, in the phone's browser, once the address typed is checked as signing in checks it (`accountPage`).
 
 The checking of an address, the reading of the link and the trading of the code are the desktop app's own code, shared from `packages/client/src/app-sign-in.ts`. `src/device.ts` is the only file that names the phone's browser and store, so the rest runs in Node's tests.
 
@@ -108,6 +111,21 @@ An account with no vault yet is told to set it up in the browser, with a button 
 iOS asks once before an app first uses Face ID, with the line in `app.config.js`, in English whatever the phone's language: the app has no translated `InfoPlist` strings yet.
 
 On the emulator, a fingerprint needs a PIN first: `adb shell locksettings set-pin 1234`, then Settings' fingerprint setup (`adb shell am start -a android.settings.FINGERPRINT_ENROLL`), touching the sensor with `adb emu finger touch 1` and lifting with `adb emu finger remove 1`. Another finger number enrolls another finger.
+
+## Sign-in settings
+
+Under You, **Sign-in** has what the web's Settings → Sign-in has (`src/screens/SignInSettings.tsx`, `src/account-security.ts`), each a row that opens in place. Each asks the server, so each says it needs a connection while the phone is offline.
+
+- **Password.** The current password and the new one twice, checked as the web checks them (12 to 256 characters). Changing it signs every other device out.
+- **Two-factor sign-in.** Set up, new backup codes, or turned off, each with the password, as on the web. Setting up offers the setup link to the phone's authenticator app (**Open in authenticator app**), or its key to type there, rather than the web's QR code, which a phone can't scan on itself; the first good code turns it on and shows the backup codes, which the app keeps only while You is shown.
+- **Passkeys.** Listed and removed here. Adding one opens the web's Settings in the browser: a passkey belongs to the server's address, which an app can use only for domains fixed when it was built, as the desktop app says. The list loads again when the person comes back to the app.
+- **Desktop and phone apps.** Each app signed in to the account, as a computer or a phone, with **Sign out** for each but this phone, which says so: Sign out under You signs it out, with its questions about what isn't sent yet.
+
+Two-factor's changes, and adding a passkey on the web, need a recent sign-in. The server says so, and the app asks for the password, and a code where two-factor is on, as the web's **Confirm it's you** does (`POST /api/me/reauth`), then tries once more. What is typed there is held only until it is sent.
+
+**The session a change gives.** A password change, and two-factor turned on or off, end the session they were sent with and answer with a new one, in the answer's cookie, as they do for a browser tab. The phone takes that cookie in place of its own (`SessionSwaps.replacing`): into the very session every request reads as it goes, so the vault stays open and nothing loads again, and into the secure store in place of the old one. One the phone can't keep is still used while the app runs, and the app says it will ask to sign in at the next start; the old one goes from the store, as the server ended it. Such changes go one at a time, each sent with the cookie the one before left, so a slow answer never brings back a session a later change ended. Writing the new session to the store and a sign-out's clearing of it take turns too: a new session that comes once the phone has begun signing out is ended on the server and never taken, not even into memory. A request that went with a cookie a change ended is refused for want of a session, having done nothing: it is sent again with the cookie as it is now, once no change is under way, each try judged by the cookie it went with, within the request's own deadline and at most three times (`sessionFetch`), so an editor's save meanwhile isn't taken for a sign-out. Each row allows one change at a time, however often it is closed and opened, and the lists load again from the server after a change, giving up a load from before it. Any other such refusal while a change is under way, or once one landed, makes the app ask the server who it is first, with the cookie as it is now, and only that answer signs it out. On iOS the answer's cookies come joined into one header, which the app reads by the cookie's name.
+
+The rows' forms are drawn only while their row is open, so what was typed in one goes when it closes, as on the web; a two-factor setup under way and new backup codes stay while You is shown. The section is drawn only while You is shown: another tab takes it away, with everything typed, a setup's key, new backup codes and a prompt still asking (which answers no), and nothing that answers after shows anywhere. Each row's changes go one at a time for as long as the account screen is, so the section drawn again joins one under way rather than starting another. The codes stay shown whatever loading the status again does. Offline, the rows say they need a connection and send nothing, as on the web. The You tab makes room for the keyboard itself (`YouScreen`, below its header), as the editor's screen does: on Android's edge-to-edge screens the window doesn't, and the field typed in would sit under the keyboard. The apps list loads again after each of these changes, as the other devices are signed out and this phone's session is new.
 
 ## The Pages tab
 

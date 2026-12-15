@@ -38,11 +38,11 @@ test('signs in through the browser and opens the vault in the app', async ({
   await window.evaluate(() => {
     location.assign('/settings/sign-in');
   });
-  await expect(window.getByRole('heading', { name: 'Desktop apps' })).toBeVisible();
+  await expect(window.getByRole('heading', { name: 'Desktop and phone apps' })).toBeVisible();
   await window.reload();
-  await expect(window.getByRole('heading', { name: 'Desktop apps' })).toHaveAccessibleDescription(
-    '1 signed in, including this app',
-  );
+  await expect(
+    window.getByRole('heading', { name: 'Desktop and phone apps' }),
+  ).toHaveAccessibleDescription('1 signed in, including this app');
 });
 
 test('opens with a damaged settings file', async () => {

@@ -470,7 +470,7 @@ const desktopSessionsQuery = {
   queryFn: () => api.call(desktopRoutes.listDesktopSessions),
 };
 
-/** How many desktop apps are signed in, with Review opening the list to sign each out. */
+/** How many desktop and phone apps are signed in, with Review opening the list to sign each out. */
 export function DesktopApps() {
   const { t } = useT('settings');
   const settingText = useSettingsText().setting;
@@ -532,15 +532,23 @@ function DesktopSessions({ sessions }: { sessions: desktopRoutes.DesktopSession[
         {sessions.map((session) => (
           <li key={session.id} className="flex items-center justify-between gap-3 text-sm">
             <span>
+              {/* A computer's or a phone's, as the app said when it signed in;
+                  a server older than phones says nothing, and means a computer. */}
               {session.current ? (
                 <Trans
                   t={t}
-                  i18nKey="signIn.desktop.signedInHere"
+                  i18nKey={
+                    session.device === 'phone'
+                      ? 'signIn.desktop.phoneHere'
+                      : 'signIn.desktop.computerHere'
+                  }
                   values={{ day: day(session.createdAt) }}
                   components={{ here: <strong /> }}
                 />
               ) : (
-                t('signIn.desktop.signedIn', { day: day(session.createdAt) })
+                t(session.device === 'phone' ? 'signIn.desktop.phone' : 'signIn.desktop.computer', {
+                  day: day(session.createdAt),
+                })
               )}
             </span>
             <Button

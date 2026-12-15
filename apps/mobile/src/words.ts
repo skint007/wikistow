@@ -72,6 +72,8 @@ export function wordsFor(language: string): Words {
     reader: { ...en.reader, ...catalog.reader },
     trash: { ...en.trash, ...catalog.trash },
     pageView: { ...en.pageView, ...catalog.pageView },
+    security: { ...en.security, ...catalog.security },
+    authErrors: { ...en.authErrors, ...catalog.authErrors },
   };
 }
 

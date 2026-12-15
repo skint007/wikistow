@@ -10,7 +10,10 @@ import {
   signingOut,
   startingSession,
   type SecretText,
+  type Session,
+  followCookie,
   sessionFetch,
+  storeTurns,
   whoAmI,
 } from '../src/session.ts';
 
@@ -477,5 +480,219 @@ describe('signing out and starting with the note', () => {
     expect(await startingSession(secret, note, sha256, away)).toBeNull();
     expect(away.did).toMatchObject({ keys: 1, kept: 1 });
     expect(secret.text).toBeNull();
+  });
+});
+
+describe('a session whose cookie a change replaces (#1264)', () => {
+  /** A change under way that the test ends, as `SessionSwaps` tells it. */
+  function change() {
+    let pending = 0;
+    let waiting: (() => void)[] = [];
+    return {
+      busy: () => pending > 0,
+      settled: () =>
+        pending === 0 ? Promise.resolve() : new Promise<void>((resolve) => waiting.push(resolve)),
+      start: () => void (pending += 1),
+      end: () => {
+        pending -= 1;
+        for (const resolve of waiting) resolve();
+        waiting = [];
+      },
+    };
+  }
+
+  it('sends a request refused with the old cookie again with the new one', async () => {
+    const session: Session = { ...SESSION, cookie: 'better-auth.session_token=old' };
+    const changes = change();
+    followCookie(session, changes);
+    const sent: (string | null)[] = [];
+    const send: typeof fetch = async (_input, init) => {
+      const cookie = new Headers(init?.headers).get('cookie');
+      sent.push(cookie);
+      return cookie === 'better-auth.session_token=new'
+        ? Response.json({ saved: true })
+        : Response.json({ error: { code: 'unauthenticated' } }, { status: 401 });
+    };
+    changes.start();
+    const answering = sessionFetch(session, send)(`${SESSION.server}/api/x`, {
+      method: 'POST',
+      body: '{"a":1}',
+    });
+    // The change lands: the old session is gone, and the phone holds the new.
+    await Promise.resolve();
+    session.cookie = 'better-auth.session_token=new';
+    changes.end();
+    const answer = await answering;
+    expect(answer.status).toBe(200);
+    expect(sent).toEqual(['better-auth.session_token=old', 'better-auth.session_token=new']);
+  });
+
+  // Two-factor turned on, then the password changed, while a save waited.
+  it('judges each try by the cookie it went with, through change after change', async () => {
+    const session: Session = { ...SESSION, cookie: 'better-auth.session_token=one' };
+    const changes = change();
+    followCookie(session, changes);
+    const sent: (string | null)[] = [];
+    const send: typeof fetch = async (_input, init) => {
+      const cookie = new Headers(init?.headers).get('cookie');
+      sent.push(cookie);
+      // Each refusal comes as the next change ends the cookie it went with.
+      if (cookie === 'better-auth.session_token=one') {
+        session.cookie = 'better-auth.session_token=two';
+      } else if (cookie === 'better-auth.session_token=two') {
+        session.cookie = 'better-auth.session_token=three';
+      } else return Response.json({ saved: true });
+      return Response.json({ error: { code: 'unauthenticated' } }, { status: 401 });
+    };
+    const answer = await sessionFetch(session, send)(`${SESSION.server}/api/x`, {
+      method: 'POST',
+      body: '{}',
+    });
+    expect(answer.status).toBe(200);
+    expect(sent).toEqual([
+      'better-auth.session_token=one',
+      'better-auth.session_token=two',
+      'better-auth.session_token=three',
+    ]);
+  });
+
+  it('gives up waiting once the request’s own deadline has passed', async () => {
+    const session: Session = { ...SESSION, cookie: 'better-auth.session_token=old' };
+    const changes = change();
+    followCookie(session, changes);
+    const stop = new AbortController();
+    let sends = 0;
+    const send: typeof fetch = async () => {
+      sends += 1;
+      session.cookie = 'better-auth.session_token=new';
+      stop.abort();
+      return Response.json({ error: { code: 'unauthenticated' } }, { status: 401 });
+    };
+    const answer = await sessionFetch(session, send)(`${SESSION.server}/api/x`, {
+      signal: stop.signal,
+    });
+    expect(answer.status).toBe(401);
+    expect(sends).toBe(1);
+  });
+
+  it('stops waiting for a change once the request’s deadline passes', async () => {
+    const session: Session = { ...SESSION, cookie: 'better-auth.session_token=old' };
+    const changes = change();
+    followCookie(session, changes);
+    changes.start();
+    const stop = new AbortController();
+    const send: typeof fetch = async () =>
+      Response.json({ error: { code: 'unauthenticated' } }, { status: 401 });
+    const answering = sessionFetch(session, send)(`${SESSION.server}/api/me`, {
+      signal: stop.signal,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The change is still under way; the request's own deadline passes.
+    stop.abort();
+    expect((await answering).status).toBe(401);
+    changes.end();
+  });
+
+  it('passes on a refusal when the cookie it went with is still the one held', async () => {
+    const session: Session = { ...SESSION };
+    followCookie(session, change());
+    let sends = 0;
+    const send: typeof fetch = async () => {
+      sends += 1;
+      return Response.json({ error: { code: 'unauthenticated' } }, { status: 401 });
+    };
+    expect((await sessionFetch(session, send)(`${SESSION.server}/api/x`)).status).toBe(401);
+    expect(sends).toBe(1);
+  });
+
+  it('never sends the change’s own request again', async () => {
+    const session: Session = { ...SESSION, cookie: 'better-auth.session_token=old' };
+    const changes = change();
+    followCookie(session, changes);
+    changes.start();
+    let sends = 0;
+    const send: typeof fetch = async () => {
+      sends += 1;
+      session.cookie = 'better-auth.session_token=new';
+      return Response.json({ code: 'INVALID_PASSWORD' }, { status: 401 });
+    };
+    const answer = await sessionFetch(session, send, { replacing: true })(`${SESSION.server}/x`);
+    expect(answer.status).toBe(401);
+    expect(sends).toBe(1);
+  });
+});
+
+describe('the store’s turns (#1264)', () => {
+  const NEW = { ...SESSION, cookie: 'wikistow.session_token=new' };
+
+  it('keeps the session a change gave in place of the old', async () => {
+    const store = secret(JSON.stringify(SESSION));
+    const session = { ...SESSION };
+    await storeTurns(store, () => {}).keep(session, NEW, { ...SESSION });
+    expect(await keptSession(store)).toEqual(NEW);
+  });
+
+  it('keeps no new cookie once the phone began signing out, and ends it on the server', async () => {
+    const store = secret(JSON.stringify(SESSION));
+    const session = { ...SESSION };
+    const told: Session[] = [];
+    const turns = storeTurns(store, (ended) => told.push(ended));
+    const leaving = turns.leave(session, async () => {
+      await forgetSession(store, session);
+    });
+    // The change's answer comes once the sign-out began: not taken at all.
+    expect(turns.keep(session, NEW, { ...SESSION })).toBe('left');
+    await leaving;
+    expect(store.text).toBeNull();
+    expect(told).toEqual([NEW]);
+  });
+
+  it('lets a keep already under way finish before a sign-out clears the store', async () => {
+    const order: string[] = [];
+    let write: () => void = () => {};
+    const store: SecretText & { text: string | null } = {
+      text: JSON.stringify(SESSION),
+      read: async () => store.text,
+      write: (text) =>
+        new Promise<void>((resolve) => {
+          write = () => {
+            store.text = text;
+            order.push('kept');
+            resolve();
+          };
+        }),
+      clear: async () => {
+        store.text = null;
+        order.push('cleared');
+      },
+    };
+    const session = { ...SESSION };
+    const turns = storeTurns(store, () => {});
+    const keeping = turns.keep(session, NEW, { ...SESSION });
+    // The session's cookie is the new one by now, as `SessionSwaps` set it.
+    session.cookie = NEW.cookie;
+    const leaving = turns.leave(session, () => forgetSession(store, session));
+    await Promise.resolve();
+    write();
+    await keeping;
+    await leaving;
+    expect(order).toEqual(['kept', 'cleared']);
+    expect(store.text).toBeNull();
+  });
+
+  it('drops the old session from the store when the new one can’t be kept', async () => {
+    const store: SecretText & { text: string | null } = {
+      text: JSON.stringify(SESSION),
+      read: async () => store.text,
+      write: async (text) => {
+        if (text.includes('new')) throw new Error('full');
+        store.text = text;
+      },
+      clear: async () => void (store.text = null),
+    };
+    await expect(
+      storeTurns(store, () => {}).keep({ ...SESSION }, NEW, { ...SESSION }),
+    ).rejects.toThrow('full');
+    expect(await keptSession(store)).toBeNull();
   });
 });
