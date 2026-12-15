@@ -1043,61 +1043,66 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
 
   // While what the server allows opens; then its failure, if it fails, with
   // Try again. Moved, while the page where it is takes this one's place.
-  if ((gone && query.isFetching) || query.data?.kind === 'moved') return <Loading />;
+  // While what the server allows opens, the bar stays, Open in browser with it.
+  const reopening = (gone && query.isFetching) || query.data?.kind === 'moved';
   return (
     <View style={styles.grow}>
-      <Loaded query={query} hidden={gone}>
-        {(page) => (
-          <View style={styles.grow}>
-            <OfflineNote />
-            {page.kind === 'page' && page.onDevice && (
-              <Text testID="page-on-device" style={styles.onDevice}>
-                {words.edit.notSentYet}
-              </Text>
-            )}
-            {page.kind === 'page' && document !== null ? (
-              <WebView
-                key={drawn}
-                testID="page-body"
-                style={styles.reader}
-                source={{ html: document.html }}
-                // Every address goes through `follow`: the WebView opens one
-                // outside this list itself, before asking.
-                originWhitelist={['*']}
-                javaScriptEnabled={false}
-                onShouldStartLoadWithRequest={follow}
-                // Android lets a link load itself when the app is slow to say
-                // where it goes (250 ms): it fails, for want of a scheme the
-                // WebView knows, and the page is drawn again, `follow` still
-                // opening what it named.
-                onError={({ nativeEvent }) => {
-                  if (ownLink(nativeEvent.url)) setDrawn((count) => count + 1);
-                }}
-                setSupportMultipleWindows={false}
-                // iOS's own: Android's renderer refuses props it doesn't have.
-                {...(Platform.OS === 'ios' && {
-                  allowsLinkPreview: false,
-                  dataDetectorTypes: 'none' as const,
-                })}
-              />
-            ) : (
-              <ScrollView contentContainerStyle={styles.page}>
-                <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
-                  {shownEmoji ? `${shownEmoji} ${shownTitle}` : shownTitle}
+      {reopening ? (
+        <Loading />
+      ) : (
+        <Loaded query={query} hidden={gone}>
+          {(page) => (
+            <View style={styles.grow}>
+              <OfflineNote />
+              {page.kind === 'page' && page.onDevice && (
+                <Text testID="page-on-device" style={styles.onDevice}>
+                  {words.edit.notSentYet}
                 </Text>
-                <Text style={styles.hint}>
-                  {page.kind === 'newer' ? words.pages.newerFormat : words.pages.notPublished}
-                </Text>
-                <Button
-                  testID="page-open-browser"
-                  label={words.unlock.openBrowser}
-                  onPress={inBrowser}
+              )}
+              {page.kind === 'page' && document !== null ? (
+                <WebView
+                  key={drawn}
+                  testID="page-body"
+                  style={styles.reader}
+                  source={{ html: document.html }}
+                  // Every address goes through `follow`: the WebView opens one
+                  // outside this list itself, before asking.
+                  originWhitelist={['*']}
+                  javaScriptEnabled={false}
+                  onShouldStartLoadWithRequest={follow}
+                  // Android lets a link load itself when the app is slow to say
+                  // where it goes (250 ms): it fails, for want of a scheme the
+                  // WebView knows, and the page is drawn again, `follow` still
+                  // opening what it named.
+                  onError={({ nativeEvent }) => {
+                    if (ownLink(nativeEvent.url)) setDrawn((count) => count + 1);
+                  }}
+                  setSupportMultipleWindows={false}
+                  // iOS's own: Android's renderer refuses props it doesn't have.
+                  {...(Platform.OS === 'ios' && {
+                    allowsLinkPreview: false,
+                    dataDetectorTypes: 'none' as const,
+                  })}
                 />
-              </ScrollView>
-            )}
-          </View>
-        )}
-      </Loaded>
+              ) : (
+                <ScrollView contentContainerStyle={styles.page}>
+                  <Text testID="page-title" style={styles.pageTitle} accessibilityRole="header">
+                    {shownEmoji ? `${shownEmoji} ${shownTitle}` : shownTitle}
+                  </Text>
+                  <Text style={styles.hint}>
+                    {page.kind === 'newer' ? words.pages.newerFormat : words.pages.notPublished}
+                  </Text>
+                  <Button
+                    testID="page-open-browser"
+                    label={words.unlock.openBrowser}
+                    onPress={inBrowser}
+                  />
+                </ScrollView>
+              )}
+            </View>
+          )}
+        </Loaded>
+      )}
       {/* Under every state of the page, failed too: Open in browser always works. */}
       <PageBar actions={actions} words={words} />
     </View>
