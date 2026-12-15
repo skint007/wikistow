@@ -461,9 +461,16 @@ async function follow(
     const now = await unlock.anchor();
     if (now && lib.sameKeys(now.anchor, kept.anchor) && !now.successor) {
       const moved = { ...now, anchor: check.current, successor: null };
-      await unlock.keepAnchor(moved).catch(() => {});
-      await unlock.forgetSentRotation().catch(() => {});
-      return { kept: moved, reached: check.current };
+      // What was sent is forgotten only once the anchor holds the new keys:
+      // failing that, the next check still knows the statement as its own.
+      const keptMoved = await unlock.keepAnchor(moved).then(
+        () => true,
+        () => false,
+      );
+      if (keptMoved) {
+        await unlock.forgetSentRotation().catch(() => {});
+        return { kept: moved, reached: check.current };
+      }
     }
   }
   if (check.kind === 'same') return { kept, reached: from };

@@ -495,7 +495,8 @@
     "notSent": "Hvelvet begynte å låses, så ingenting ble sendt. Prøv igjen: de samme nøklene sendes.",
     "lockedReplaced": "Nøklene dine er byttet ut. Lås opp med den nye passordfrasen.",
     "lockedReplaceUnknown": "Det kom ikke noe tydelig svar, så WikiStow vet ikke om nøklene dine ble byttet ut. Prøv den nye passordfrasen, så den gamle.",
-    "replacedNotOpened": "Nøklene dine er byttet ut, og den nye gjenopprettingsnøkkelen virker, men denne telefonen kunne ikke åpne det nye hvelvet. Lås det opp med den nye passordfrasen."
+    "replacedNotOpened": "Nøklene dine er byttet ut, og den nye gjenopprettingsnøkkelen virker, men denne telefonen kunne ikke åpne det nye hvelvet. Lås det opp med den nye passordfrasen.",
+    "stalePrepared": "Du har laget nyere nøkler siden, så ingenting ble sendt. Lukk dette og åpne det igjen."
   },
   "replacedKeys": {
     "name": "Personer som har byttet ut nøklene sine",

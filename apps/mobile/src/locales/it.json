@@ -495,7 +495,8 @@
     "notSent": "La cassaforte ha iniziato a bloccarsi, quindi non è stato inviato nulla. Riprova: vengono inviate le stesse chiavi.",
     "lockedReplaced": "Le tue chiavi sono state sostituite. Sblocca con la nuova passphrase.",
     "lockedReplaceUnknown": "Non c’è stata una risposta chiara, quindi WikiStow non sa se le tue chiavi sono state sostituite. Prova la nuova passphrase, poi quella vecchia.",
-    "replacedNotOpened": "Le tue chiavi sono state sostituite, e la nuova chiave di recupero funziona, ma questo telefono non è riuscito ad aprire la nuova cassaforte. Sbloccala con la nuova passphrase."
+    "replacedNotOpened": "Le tue chiavi sono state sostituite, e la nuova chiave di recupero funziona, ma questo telefono non è riuscito ad aprire la nuova cassaforte. Sbloccala con la nuova passphrase.",
+    "stalePrepared": "Da allora hai creato chiavi più nuove, quindi non è stato inviato nulla. Chiudi e riapri."
   },
   "replacedKeys": {
     "name": "Persone che hanno sostituito le chiavi",

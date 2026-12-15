@@ -60,7 +60,8 @@ export type RotationOutcome =
   /** It landed, but the new vault couldn't open here: the vault locked. */
   | { kind: 'notOpened' }
   /** Nothing was stored, and these keys are of no use now. */
-  | { kind: 'dropped'; why: 'locked' | 'exists' | 'refused'; error?: unknown }
+  /** Nothing was stored, and these keys are of no use now; `stale`: newer keys were made since. */
+  | { kind: 'dropped'; why: 'locked' | 'exists' | 'refused' | 'stale'; error?: unknown }
   /**
    * Not landed, or no clear answer: the same rotation is sent again.
    * `notSent`: nothing went, as while a lock held the changes.

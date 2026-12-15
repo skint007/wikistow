@@ -22,7 +22,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { openedName, shown } from '../pages';
+import { isolated, openedName, shown } from '../pages';
 import { groupsTyped, pickGroups, type RotationOutcome } from '../replace-keys';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
@@ -55,25 +55,36 @@ export function ReplaceKeysRow({
   const canRotate = installation.data?.identityRotation === true;
   // Past key version 1, the person replaced their keys: shown even with rotation off.
   const retired = rotation.vault.identity.public.keyVersion > 1;
-  const [shownNow, setShownNow] = useState(false);
-  if (!canRotate && !retired) return null;
+  // Open again on its end after the tabs started afresh on the new vault.
+  const [shownNow, setShownNow] = useState(() => {
+    const finished = rotation.finished();
+    return finished !== null && !finished.seen;
+  });
+  const close = () => {
+    const finished = rotation.finished();
+    if (finished) finished.seen = true;
+    setShownNow(false);
+  };
+  if (!canRotate && !retired && !shownNow) return null;
   return (
-    <SettingRow
-      name={w.name}
-      state={retired ? w.stateReplaced : w.stateReady}
-      testID="row-replace-keys"
-      openLabel={words.security.open}
-      closeLabel={words.security.close}
-    >
-      <Hint>{w.explanation}</Hint>
-      {!online && <Hint>{filled(words.vaultKeys.offline, { server })}</Hint>}
-      <Button
-        testID="replace-keys-start"
-        label={w.start}
-        // What it changes is the server's: offline it waits.
-        disabled={!online}
-        onPress={() => setShownNow(true)}
-      />
+    <>
+      <SettingRow
+        name={w.name}
+        state={retired ? w.stateReplaced : w.stateReady}
+        testID="row-replace-keys"
+        openLabel={words.security.open}
+        closeLabel={words.security.close}
+      >
+        <Hint>{w.explanation}</Hint>
+        {!online && <Hint>{filled(words.vaultKeys.offline, { server })}</Hint>}
+        <Button
+          testID="replace-keys-start"
+          label={w.start}
+          // What it changes is the server's: offline it waits.
+          disabled={!online}
+          onPress={() => setShownNow(true)}
+        />
+      </SettingRow>
       {shownNow && (
         <ReplaceKeysScreen
           words={words}
@@ -81,10 +92,10 @@ export function ReplaceKeysRow({
           canRotate={canRotate}
           openInBrowser={openInBrowser}
           server={server}
-          onClose={() => setShownNow(false)}
+          onClose={close}
         />
       )}
-    </SettingRow>
+    </>
   );
 }
 
@@ -92,8 +103,8 @@ type Step = 'choose' | 'save' | 'done';
 
 /** Where the screen starts: after a rotation that landed, on its end; with one held, on saving its key. */
 const stepOf = (rotation: RotationTools): Step => {
+  if (rotation.finished()) return 'done';
   const held = rotation.held();
-  if (held?.ended?.kind === 'done') return 'done';
   return held && held.ended === null ? 'save' : 'choose';
 };
 
@@ -151,7 +162,7 @@ function ReplaceKeysScreen({
           {step === 'done' ? (
             <Replaced
               words={words}
-              password={rotation.held()?.password ?? false}
+              password={rotation.finished()?.password ?? false}
               onClose={onClose}
               onBrowser={() => void openInBrowser(`${server}/settings/vault`).catch(() => {})}
             />
@@ -219,7 +230,7 @@ function useOwned(rotation: RotationTools, words: Words) {
           }
           const metadata = spaces.find((s) => s.id === space.spaceId)?.metadata ?? null;
           const name = (metadata && openedName(metadata)) ?? words.replaceKeys.aSpace;
-          return { ...space, name: shown(name), sharing };
+          return { ...space, name: isolated(shown(name)), sharing };
         }),
       );
     },
@@ -303,6 +314,9 @@ function Choose({
   const [accountPassword, setAccountPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // A preparation still running when this screen closes is kept by nobody.
+  const { cancelPreparing } = rotation;
+  useEffect(() => cancelPreparing, [cancelPreparing]);
 
   const toggle = (agentId: string, on: boolean) =>
     setKept((was) => {
@@ -365,7 +379,7 @@ function Choose({
                 key={agent.agentId}
                 testID={`keep-agent-${agent.agentId}`}
                 label={filled(w.agentsEnrolled, {
-                  name: shown(agent.name),
+                  name: isolated(shown(agent.name)),
                   day: dayOf(agent.enrolledAt),
                 })}
                 detail={agent.agentId}
@@ -381,7 +395,7 @@ function Choose({
                   <View key={agent.agentId}>
                     <Text style={styles.body}>
                       {filled(w.agentsEnrolled, {
-                        name: shown(agent.name),
+                        name: isolated(shown(agent.name)),
                         day: dayOf(agent.enrolledAt),
                       })}
                     </Text>
@@ -453,6 +467,7 @@ function outcomeText(words: Words, outcome: RotationOutcome): string {
   if (outcome.kind === 'dropped') {
     if (outcome.why === 'locked') return w.lockedMeanwhile;
     if (outcome.why === 'exists') return w.exists;
+    if (outcome.why === 'stale') return w.stalePrepared;
     return filled(w.refused, { error: securityMessage(words, outcome.error) });
   }
   if (outcome.kind === 'again') {
@@ -512,7 +527,7 @@ function SaveAndSend({
     setBusy(true);
     setProblem(null);
     try {
-      show(await rotation.send());
+      show(await rotation.send(held));
     } catch (error) {
       setBusy(false);
       setProblem(securityMessage(words, error));

@@ -495,7 +495,8 @@
     "notSent": "Seu cofre começou a ser trancado, então nada foi enviado. Tente de novo: as mesmas chaves são enviadas.",
     "lockedReplaced": "Suas chaves foram substituídas. Desbloqueie com sua nova frase secreta.",
     "lockedReplaceUnknown": "Não houve uma resposta clara, então o WikiStow não sabe se suas chaves foram substituídas. Tente sua nova frase secreta e depois a antiga.",
-    "replacedNotOpened": "Suas chaves foram substituídas, e sua nova chave de recuperação funciona, mas este celular não conseguiu abrir o novo cofre. Desbloqueie com sua nova frase secreta."
+    "replacedNotOpened": "Suas chaves foram substituídas, e sua nova chave de recuperação funciona, mas este celular não conseguiu abrir o novo cofre. Desbloqueie com sua nova frase secreta.",
+    "stalePrepared": "Desde então você fez chaves mais novas, então nada foi enviado. Feche e abra de novo."
   },
   "replacedKeys": {
     "name": "Pessoas que substituíram suas chaves",

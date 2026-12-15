@@ -495,7 +495,8 @@
     "notSent": "Dein Tresor wurde gerade gesperrt, daher wurde nichts gesendet. Versuche es erneut: Es werden dieselben Schlüssel gesendet.",
     "lockedReplaced": "Deine Schlüssel sind ersetzt. Entsperre mit deiner neuen Passphrase.",
     "lockedReplaceUnknown": "Es gab keine klare Antwort, daher kann WikiStow nicht sagen, ob deine Schlüssel ersetzt wurden. Versuche deine neue Passphrase, dann die alte.",
-    "replacedNotOpened": "Deine Schlüssel sind ersetzt, und dein neuer Wiederherstellungsschlüssel funktioniert, aber dieses Telefon konnte den neuen Tresor nicht öffnen. Entsperre ihn mit deiner neuen Passphrase."
+    "replacedNotOpened": "Deine Schlüssel sind ersetzt, und dein neuer Wiederherstellungsschlüssel funktioniert, aber dieses Telefon konnte den neuen Tresor nicht öffnen. Entsperre ihn mit deiner neuen Passphrase.",
+    "stalePrepared": "Du hast seitdem neuere Schlüssel erstellt, daher wurde nichts gesendet. Schließe dies und öffne es erneut."
   },
   "replacedKeys": {
     "name": "Personen, die ihre Schlüssel ersetzt haben",

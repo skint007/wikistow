@@ -13,7 +13,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { openedName, shown } from '../pages';
+import { isolated, openedName, shown } from '../pages';
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
@@ -31,10 +31,13 @@ export function personName(
   const { shared, private: own } = ctx.contacts.book.payloads;
   const pin = shared.contacts.find((contact) => contact.identity.id === id) ?? null;
   const label = pin ? pinLabel(pin, own.labels) : null;
-  if (label) return shown(label.name);
-  return filled(words.replacedKeys.unnamed, {
-    fingerprint: pin ? fingerprint(pin.identity).slice(0, 14) : id.slice(0, 14),
-  });
+  // Isolated, as every name set in a sentence (protocol section 3.3).
+  if (label) return isolated(shown(label.name));
+  return isolated(
+    filled(words.replacedKeys.unnamed, {
+      fingerprint: pin ? fingerprint(pin.identity).slice(0, 14) : id.slice(0, 14),
+    }),
+  );
 }
 
 /** The follows the person's record holds, read again every few seconds, as the web reads them. */
@@ -158,7 +161,12 @@ export function FollowDetails({
     try {
       const spaces = await client.declineFollow(ctx, follow);
       setWarnings(spaces);
-      await settle();
+      // What was opened under the key declined is read again under the
+      // changed pins, as the web's `refreshAccess`: the pages, trees,
+      // spaces and search, as the tabs load them.
+      ctx.revisions.clear();
+      await queries.cancelQueries();
+      await queries.invalidateQueries();
     } catch (error) {
       setProblem(securityMessage(words, error));
     } finally {
@@ -223,6 +231,14 @@ export function FollowDetails({
               disabled={busy}
               onPress={() => setStep('decline')}
             />
+            {/* Closing isn't seeing it: it stays to check. iOS has no Back for it. */}
+            <Button
+              testID="follow-close"
+              quiet
+              label={words.security.close}
+              disabled={busy}
+              onPress={onDone}
+            />
           </>
         ) : (
           <>
@@ -278,7 +294,7 @@ function DeclinedWarnings({
   const spaceName = (spaceId: string) => {
     const metadata = names.data?.find((space) => space.id === spaceId)?.metadata ?? null;
     const named = metadata && openedName(metadata);
-    return named ? shown(named) : w.unnamedSpace;
+    return named ? isolated(shown(named)) : w.unnamedSpace;
   };
   const whoText = (space: followOperations.DeclinedOwnerSpace) =>
     !space.known

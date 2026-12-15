@@ -495,7 +495,8 @@
     "notSent": "Your vault began to lock, so nothing was sent. Try again: the same keys are sent.",
     "lockedReplaced": "Your keys are replaced. Unlock with your new passphrase.",
     "lockedReplaceUnknown": "There was no clear answer, so WikiStow can’t tell whether your keys were replaced. Try your new passphrase, then your old one.",
-    "replacedNotOpened": "Your keys are replaced, and your new recovery key works, but this phone couldn’t open the new vault. Unlock it with your new passphrase."
+    "replacedNotOpened": "Your keys are replaced, and your new recovery key works, but this phone couldn’t open the new vault. Unlock it with your new passphrase.",
+    "stalePrepared": "You made newer keys since these, so nothing was sent. Close this and open it again."
   },
   "replacedKeys": {
     "name": "People who replaced their keys",

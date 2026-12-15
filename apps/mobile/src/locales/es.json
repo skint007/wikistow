@@ -495,7 +495,8 @@
     "notSent": "Tu bóveda empezó a bloquearse, así que no se envió nada. Inténtalo de nuevo: se envían las mismas claves.",
     "lockedReplaced": "Tus claves están reemplazadas. Desbloquea con tu nueva frase de contraseña.",
     "lockedReplaceUnknown": "No hubo una respuesta clara, así que WikiStow no puede saber si tus claves se reemplazaron. Prueba tu nueva frase de contraseña y luego la anterior.",
-    "replacedNotOpened": "Tus claves están reemplazadas y tu nueva clave de recuperación funciona, pero este teléfono no pudo abrir la bóveda nueva. Desbloquéala con tu nueva frase de contraseña."
+    "replacedNotOpened": "Tus claves están reemplazadas y tu nueva clave de recuperación funciona, pero este teléfono no pudo abrir la bóveda nueva. Desbloquéala con tu nueva frase de contraseña.",
+    "stalePrepared": "Desde entonces hiciste claves más nuevas, así que no se envió nada. Cierra esto y ábrelo de nuevo."
   },
   "replacedKeys": {
     "name": "Personas que reemplazaron sus claves",

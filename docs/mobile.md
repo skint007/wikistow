@@ -145,6 +145,9 @@ Recovery opens only from the server's own wrapper and session (`open(..., { serv
      - the new wrapper is kept for unlocking offline;
      - the new vault's session opens in the old one's place (`openRotated`), under the same key changes, so a lock waiting for the rotation locks the new vault and says the keys were replaced.
    - **If the new vault can't open,** the phone locks: the old keys open nothing the server takes now.
+   - **The send is only the rotation the screen shows.** A preparation whose screen closed before it finished is dropped, so its keys are never sent behind a recovery key nobody saw.
+   - **A recent sign-in the server asks for is asked between tries, outside the key changes,** so a lock meanwhile goes ahead and closes the prompt.
+   - **Before the old session closes,** what an editor holds is saved, or kept to copy (`keepEditsBeforeLock`). The tabs then start afresh on the new vault, on You, where the screen opens again to say how it went. The keys and recovery key it held go once it landed, and Sign out or leaving zeroes a rotation's prepared keys, as it does the open vault's.
 
 The phone doesn't yet move the person's shared folders to the new keys, nor copy a space they own alone. It says so, and opens Settings → Vault and keys in the browser for it.
 
@@ -155,7 +158,8 @@ The phone doesn't yet move the person's shared folders to the new keys, nor copy
 **Details** shows the key the person had for them and the new one, by fingerprint:
 - **OK** marks the follow seen.
 - **Not them?** asks first, then declines the new key (`declineFollow`). It then names each space where an owner accepted that key, who accepted it, and what the person can do. The space's people open in the browser, as the phone has no members screen yet.
-- Back closes the details without marking anything.
+- Close, or Back, closes the details without marking anything.
+- A decline clears the revisions read and loads the tabs' lists again, so nothing shows under the key declined.
 - People are named by their label in the person's own record, else by fingerprint.
 
 ## Sign-in settings
