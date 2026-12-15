@@ -13,6 +13,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useReducer,
   useRef,
   useSyncExternalStore,
   type ComponentRef,
@@ -96,6 +97,8 @@ export function useReadingTicks({
   ready: () => void;
   notices: string[];
   stop: (cancel: () => Promise<unknown>) => Promise<unknown>;
+  /** Whether the draft shown waits for what was ticked to be saved first. */
+  savingFirst: boolean;
 } {
   const { ctx, library, words } = tools;
   const { reading } = library;
@@ -239,10 +242,25 @@ export function useReadingTicks({
   /** Cancel `cancel`, the page's Publish its ticks queued (`PageTicks.stop`). */
   const stop = useCallback(
     (cancel: () => Promise<unknown>) =>
-      ticks.stop(cancel, () => reloadPage(queries, spaceId, pageId)),
+      ticks.stop(cancel, () => loadedAgain(queries, spaceId, pageId)),
     [ticks, queries, spaceId, pageId],
   );
-  return { tap, ready, notices, stop };
+  // Turning to the draft saves what waits first: the draft, and what can
+  // be done to it, wait until that's done, as the web's page waits.
+  const [, flushed] = useReducer((n: number) => n + 1, 0);
+  const earlier = reading.pageFlushing(pageId);
+  useEffect(() => {
+    let live = true;
+    void earlier?.then(() => live && flushed());
+    return () => {
+      live = false;
+    };
+  }, [earlier]);
+  const savingFirst =
+    shown !== null &&
+    shown.audience !== 'published' &&
+    (earlier !== undefined || state.saving || (state.changes.length > 0 && state.error === null));
+  return { tap, ready, notices, stop, savingFirst };
 }
 
 /**
@@ -278,4 +296,37 @@ function reloadPage(
 ): Promise<unknown> {
   const queryKey = ['page', spaceId, pageId];
   return queries.cancelQueries({ queryKey }).then(() => queries.refetchQueries({ queryKey }));
+}
+
+/**
+ * Once the page has loaded again, successfully, after a Cancel: a load
+ * still running from before is given up, and the next that succeeds is
+ * one asked since. A failed load keeps waiting, for the next that
+ * succeeds, as the page is opened or pulled again.
+ */
+function loadedAgain(
+  queries: ReturnType<typeof useQueryClient>,
+  spaceId: SpaceId,
+  pageId: PageId,
+): Promise<void> {
+  const queryKey = ['page', spaceId, pageId];
+  return queries.cancelQueries({ queryKey }).then(
+    () =>
+      new Promise<void>((resolve) => {
+        const ends = queries.getQueryCache().subscribe((event) => {
+          const [kind, space, page] = event.query.queryKey as unknown[];
+          if (
+            event.type === 'updated' &&
+            event.action.type === 'success' &&
+            kind === 'page' &&
+            space === spaceId &&
+            page === pageId
+          ) {
+            ends();
+            resolve();
+          }
+        });
+        void queries.refetchQueries({ queryKey });
+      }),
+  );
 }

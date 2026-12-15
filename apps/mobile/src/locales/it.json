@@ -848,6 +848,7 @@
     "leftOutElsewhere": "La pagina è stata modificata altrove nel frattempo.",
     "leftOutWaiting": "Un’altra modifica a questa pagina è in attesa di essere inviata da questo dispositivo.",
     "noDraft": "Questa pagina non ha una bozza da modificare.",
-    "noPublication": "Questa pagina non ha una pubblicazione da modificare."
+    "noPublication": "Questa pagina non ha una pubblicazione da modificare.",
+    "savingFirst": "Salvataggio delle modifiche prima che si apra la bozza…"
   }
 }

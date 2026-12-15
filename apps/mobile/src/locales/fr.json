@@ -848,6 +848,7 @@
     "leftOutElsewhere": "La page a été modifiée ailleurs entre-temps.",
     "leftOutWaiting": "Une autre modification de cette page attend d’être envoyée depuis cet appareil.",
     "noDraft": "Cette page n’a pas de brouillon à modifier.",
-    "noPublication": "Cette page n’a pas de publication à modifier."
+    "noPublication": "Cette page n’a pas de publication à modifier.",
+    "savingFirst": "Enregistrement de vos modifications avant l’ouverture du brouillon…"
   }
 }

@@ -848,6 +848,7 @@
     "leftOutElsewhere": "The page was changed elsewhere meanwhile.",
     "leftOutWaiting": "Another change to this page waits to be sent from this device.",
     "noDraft": "This page has no draft to change.",
-    "noPublication": "This page has no publication to change."
+    "noPublication": "This page has no publication to change.",
+    "savingFirst": "Saving your changes before the draft opens…"
   }
 }

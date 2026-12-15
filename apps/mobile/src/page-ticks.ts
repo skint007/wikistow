@@ -137,9 +137,10 @@ export class PageTicks<Now> {
     this.#focused = visit;
     const { saving, changes, last, error } = this.queue.get();
     if (!saving && changes.length === 0) {
-      // Said as one from before (`told`), which turning to the draft keeps
-      // (`forget`) until a flush starts, as the web's `leftOutcome` is.
-      this.queue.forget();
+      // Said once more as one from before (`told`), which turning to the
+      // draft keeps (`forget`) until a flush starts, as the web's
+      // `leftOutcome` is; what was said on a visit before, not again.
+      this.queue.forget({ told: true });
       if (this.#unseen && (last !== null || error !== null)) this.queue.told({ last, error });
     }
     this.#unseen = false;
@@ -211,7 +212,8 @@ export class PageTicks<Now> {
    * before it is never saved after it, one a flush under way kept in the
    * queue included, what waits goes, and the Publish is cancelled in turn
    * with the page's flushes, after one under way, which may queue it again
-   * just before (#695). Then `reloaded` loads the page again.
+   * just before (#695). Ticks are held until `reloaded` settles: once the
+   * page has loaded again, successfully.
    */
   stop<T>(cancel: () => Promise<T>, reloaded: () => Promise<unknown>): Promise<T> {
     this.#cancelledAt = ++clock;
@@ -219,14 +221,31 @@ export class PageTicks<Now> {
     // No tick is taken until the page has loaded again after it, which no
     // longer shows what was ticked as waiting: one taken meanwhile would go
     // on top of what's left, and queue the Publish again.
+    // Until then, every change in the queue was made before it: once the
+    // flush under way has settled, those go, and what their failure said.
     this.#hold(1);
     const cancelled = this.#reading.inTurn(this.#pageId, cancel);
     void cancelled
       .catch(() => {})
-      .then(reloaded)
-      .catch(() => {})
-      .finally(() => this.#hold(-1));
+      .then(() => {
+        this.#dropCancelled();
+        // Released only once the page has loaded again, a failed load not.
+        return reloaded();
+      })
+      .then(
+        () => {
+          this.#dropCancelled();
+          this.#hold(-1);
+        },
+        () => this.#hold(-1),
+      );
     return cancelled;
+  }
+
+  #dropCancelled() {
+    if (this.queue.get().saving) return;
+    this.queue.discard();
+    this.queue.forget();
   }
 
   #hold(by: number) {

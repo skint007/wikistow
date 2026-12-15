@@ -624,11 +624,14 @@ export class ReadingQueue {
   /**
    * Forget how this visit's last flush went, so the page says only what
    * comes next. How one before it went (`told`) stays, as the person who
-   * comes back to the page's draft at once still needs to hear it.
+   * comes back to the page's draft at once still needs to hear it, unless
+   * `told` is set: a queue that outlasts its views forgets that too, once
+   * it has been said.
    */
-  forget() {
+  forget({ told = false }: { told?: boolean } = {}) {
     if (this.#state.last !== null || this.#state.error !== null)
       this.#set({ last: null, error: null });
+    if (told && this.#state.before !== null) this.#set({ before: null });
   }
 }
 

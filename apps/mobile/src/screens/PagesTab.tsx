@@ -1759,7 +1759,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   });
   const headings = document?.headings ?? [];
   const pageActions = [
-    ...actions,
+    // None on a draft that waits for what was ticked to be saved first.
+    ...(ticks.savingFirst ? [] : actions),
     // Only with the reader's own script, which goes to a heading and finds.
     !!script &&
       headings.length > 0 && {
@@ -1890,7 +1891,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     words={words}
                   />
                 )}
-                {page.kind === 'page' && document !== null && script === null ? (
+                {ticks.savingFirst ? (
+                  <Text testID="ticks-saving-first" style={styles.hint}>
+                    {words.reading.savingFirst}
+                  </Text>
+                ) : page.kind === 'page' && document !== null && script === null ? (
                   <Loading />
                 ) : page.kind === 'page' && document !== null && script !== null ? (
                   <WebView

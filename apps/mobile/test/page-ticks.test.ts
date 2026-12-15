@@ -328,3 +328,47 @@ describe('round 1 cases', () => {
     forgetPageTicks();
   });
 });
+
+describe('round 2 cases', () => {
+  it('drops a tick whose save failed under way as Cancel settles, and what it said', async () => {
+    const { ticks, state, holdFlushes } = page('page-s1');
+    const visit: Visit = {};
+    ticks.view(visit, 'published');
+    ticks.focus(visit);
+    state.failing = true;
+    ticks.queue.add(sow, made());
+    const letGo = holdFlushes();
+    const first = ticks.queue.flush();
+    await letGo.started;
+    let reload = () => {};
+    const reloading = new Promise<void>((resolve) => (reload = resolve));
+    const cancelled = ticks.stop(
+      async () => 'gone',
+      () => reloading,
+    );
+    letGo();
+    await first;
+    await cancelled;
+    reload();
+    await reloading;
+    await ticks.queue.flush();
+    expect(ticks.queue.get().changes).toHaveLength(0);
+    expect(ticks.queue.get().error).toBeNull();
+    ticks.forget();
+  });
+
+  it('says an outcome from out of sight on one visit, not on every one after', async () => {
+    const { ticks } = page('page-s2');
+    const visit: Visit = {};
+    ticks.view(visit, 'published');
+    ticks.focus(visit);
+    ticks.queue.add(sow, made());
+    await ticks.blur(visit);
+    ticks.focus(visit);
+    expect(ticks.queue.get().before?.last?.outcome).toBe('published');
+    await ticks.blur(visit);
+    ticks.focus(visit);
+    expect(ticks.queue.get().before).toBeNull();
+    ticks.forget();
+  });
+});

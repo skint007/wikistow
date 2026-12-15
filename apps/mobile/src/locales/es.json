@@ -848,6 +848,7 @@
     "leftOutElsewhere": "La página se cambió en otro lugar mientras tanto.",
     "leftOutWaiting": "Otro cambio en esta página espera a enviarse desde este dispositivo.",
     "noDraft": "Esta página no tiene borrador que cambiar.",
-    "noPublication": "Esta página no tiene publicación que cambiar."
+    "noPublication": "Esta página no tiene publicación que cambiar.",
+    "savingFirst": "Guardando tus cambios antes de abrir el borrador…"
   }
 }

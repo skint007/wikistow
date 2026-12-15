@@ -848,6 +848,7 @@
     "leftOutElsewhere": "Siden ble endret et annet sted i mellomtiden.",
     "leftOutWaiting": "En annen endring på denne siden venter på å bli sendt fra denne enheten.",
     "noDraft": "Denne siden har ikke noe utkast å endre.",
-    "noPublication": "Denne siden har ingen publisering å endre."
+    "noPublication": "Denne siden har ingen publisering å endre.",
+    "savingFirst": "Lagrer endringene dine før utkastet åpnes…"
   }
 }

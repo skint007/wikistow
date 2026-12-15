@@ -848,6 +848,7 @@
     "leftOutElsewhere": "Die Seite wurde inzwischen anderswo geändert.",
     "leftOutWaiting": "Eine andere Änderung an dieser Seite wartet darauf, von diesem Gerät gesendet zu werden.",
     "noDraft": "Diese Seite hat keinen Entwurf, der geändert werden kann.",
-    "noPublication": "Diese Seite hat keine Veröffentlichung, die geändert werden kann."
+    "noPublication": "Diese Seite hat keine Veröffentlichung, die geändert werden kann.",
+    "savingFirst": "Deine Änderungen werden gespeichert, bevor der Entwurf öffnet…"
   }
 }

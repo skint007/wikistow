@@ -848,6 +848,7 @@
     "leftOutElsewhere": "此期间页面已在别处被更改。",
     "leftOutWaiting": "此页面的另一项更改正等待从此设备发送。",
     "noDraft": "此页面没有可更改的草稿。",
-    "noPublication": "此页面没有可更改的发布。"
+    "noPublication": "此页面没有可更改的发布。",
+    "savingFirst": "正在保存你的更改，然后打开草稿…"
   }
 }
