@@ -46,6 +46,8 @@ import { NewTab, openMade } from './NewTab';
 import { PhoneIndex } from './page-index';
 import { Diagrams } from '../diagrams';
 import { DiagramFrameView } from './DiagramFrameView';
+import { PhonePlugins, type PluginTools } from '../plugins';
+import { pluginFrameText } from './page-plugins';
 import { WaitingChanges } from './WaitingChanges';
 import { KeepForOffline } from './KeepForOffline';
 import { ShowPropertiesCard } from './ShowPropertiesCard';
@@ -349,7 +351,7 @@ export function SignedInTabs({
   you,
   notice,
 }: {
-  pages: Omit<PagesTools, 'keepSpace' | 'index' | 'diagrams'>;
+  pages: Omit<PagesTools, 'keepSpace' | 'index' | 'diagrams' | 'plugins'>;
   following: Following;
   you: ReactNode;
   /** Shown over the tabs, with their access refresh (`AccessChanged`), as a decline's owed warnings. */
@@ -442,6 +444,15 @@ export function SignedInTabs({
   // The session's diagram frame, which goes with the tabs, and what it drew.
   const diagrams = useMemo(() => new Diagrams(), []);
   useEffect(() => () => diagrams.end(), [diagrams]);
+  // The session's plugins (#1270), listed and read with the session, which go with the tabs.
+  const pluginTools = useRef<PluginTools>({
+    ctx: given.ctx,
+    server: given.server,
+    fetch: following.fetch,
+  });
+  pluginTools.current = { ctx: given.ctx, server: given.server, fetch: following.fetch };
+  const plugins = useMemo(() => new PhonePlugins(() => pluginTools.current, pluginFrameText), []);
+  useEffect(() => () => plugins.end(), [plugins]);
   // The files decrypted for the share sheet go as a session starts and
   // ends (#1319), but for the one handed out last, which its app may still
   // be reading as the vault locks behind the share sheet.
@@ -454,6 +465,7 @@ export function SignedInTabs({
       ...given,
       index,
       diagrams,
+      plugins,
       keepSpace: (spaceId) => keeper.changed(given.ctx, [spaceId]),
       onKept: (listener) => {
         kept.add(listener);
@@ -478,7 +490,7 @@ export function SignedInTabs({
           .catch(() => {});
       },
     }),
-    [given, keeper, kept, index, diagrams],
+    [given, keeper, kept, index, diagrams, plugins],
   );
   indexTools.current = pages;
   // Chosen under You: kept on the phone, and what's kept follows at once.

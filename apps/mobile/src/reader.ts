@@ -237,6 +237,8 @@ export type ReadPage = {
    * (`data-quote-source`), as the web's reader marks it.
    */
   sources: string[];
+  /** The inline code plugins claim (`plugin:<id>/<type> …`), as written, by its place in `sources`. */
+  claimed: ReadonlyMap<number, string>;
   mark: string;
 };
 
@@ -323,6 +325,7 @@ export function readPage(
   // its value, as the web's reader draws `PropertyReferenceView`. Without
   // recursion: a page can nest deeper than the stack.
   const references: ReadPage['references'] = [];
+  const claimed = new Map<number, string>();
   const marking: unknown[] = [read];
   for (let node = marking.pop(); node; node = marking.pop()) {
     const each = node as { type?: string; value?: string; data?: object; children?: unknown[] };
@@ -338,6 +341,7 @@ export function readPage(
         };
       } else if (lib.claimedInline(each.value)) {
         // Code a plugin claims reads as its source, as the web's reader reads it.
+        claimed.set(sources.length, each.value);
         const held = asSource(lib.ownSource.inlineCode(each.value), [
           element('code', {}, [text(each.value.replace(/\r?\n|\r/g, ' '))]),
         ]);
@@ -367,7 +371,7 @@ export function readPage(
     }
     if (each.children) stack.push(...[...each.children].reverse());
   }
-  return { tree, box, data, references, images, wikilinks, sources, mark };
+  return { tree, box, data, references, images, wikilinks, sources, claimed, mark };
 }
 
 /**
@@ -583,7 +587,44 @@ export type PageDocument = {
   codes: string[];
   parts: Part[];
   partHtml: (part: Part, state: PartState) => string;
+  /**
+   * What a running plugin may draw (#1270): each code block with a
+   * language, and each span a plugin claims, by its element's ID, which
+   * the reader's plugins draw beside (`reader-plugins.ts`).
+   */
+  plugins: PluginParts;
 };
+
+/** The code a plugin may draw in a page, by its elements' IDs (`PageDocument.plugins`). */
+export type PluginParts = {
+  blocks: { id: string; language: string; source: string }[];
+  spans: { id: string; code: string }[];
+};
+
+/**
+ * The hash of a plugin frame's one inline script (`FRAME_BOOT` in
+ * `apps/mobile-editor/src/plugins/frames.ts`), which the reader's policy
+ * runs, and nothing else inline: a test checks it against the script.
+ */
+export const FRAME_BOOT_HASH = 'sha256-ASN4JaasavfZjFa9xjE3hqUJ9P2uAHYVD+08sVplUlc=';
+
+/**
+ * The reader's policy: nothing loads, and no script of the page's runs. The
+ * reader's own script is the app's, given outside it. A plugin's frame,
+ * made by the reader's plugins, inherits it: its bootstrap runs by its hash,
+ * and what that loads from `blob:` (#1270).
+ */
+export const READER_POLICY = [
+  "default-src 'none'",
+  'img-src data:',
+  "style-src 'unsafe-inline'",
+  `script-src '${FRAME_BOOT_HASH}' blob:`,
+  'worker-src blob: data:',
+  // A plugin's own fonts, inlined, as its frame's policy allows them.
+  'font-src data:',
+  "form-action 'none'",
+  "frame-src 'none'",
+].join('; ');
 
 const escape = (value: string) =>
   value.replace(
@@ -617,6 +658,7 @@ export function pageDocument(
   const named = new Set<string>();
   const { words } = input;
   const parts: Part[] = [];
+  const plugins: PluginParts = { blocks: [], spans: [] };
   const partId = () => `${read.mark}-part-${parts.length}`;
   const codes: string[] = [];
   const headings: PageDocument['headings'] = [];
@@ -837,7 +879,15 @@ export function pageDocument(
         typeof marked === 'string' &&
         marked.startsWith(`${read.mark}-q`)
       ) {
-        const source = read.sources[Number(marked.slice(read.mark.length + 2))];
+        const at = Number(marked.slice(read.mark.length + 2));
+        const source = read.sources[at];
+        const code = read.claimed.get(at);
+        if (source !== undefined && code !== undefined) {
+          // A plugin may draw it beside: marked, for the reader's plugins.
+          const id = `${read.mark}-plugin-i${plugins.spans.length}`;
+          plugins.spans.push({ id, code });
+          return element('span', { id, [QUOTE_SOURCE]: source }, walk(node.children, inLink));
+        }
         if (source !== undefined) {
           return element('span', { [QUOTE_SOURCE]: source }, walk(node.children, inLink));
         }
@@ -908,12 +958,17 @@ export function pageDocument(
         const written = textOf(node);
         const copy = codes.push(written) - 1;
         const block = codeBlock({ ...node, children: walk(node.children, inLink) }, language, copy);
+        // Any language, a bare one too, may be a running plugin's (`fences`): marked, for the reader's plugins.
+        const id = language === null ? null : `${read.mark}-plugin-b${plugins.blocks.length}`;
+        if (id !== null && language !== null)
+          plugins.blocks.push({ id, language, source: written });
+        const marked = id === null ? {} : { id };
         // A block a plugin claims reads as its fence, whether its plugin runs or not.
         if (language !== null && lib.claimedBlock(language)) {
           const own = { [QUOTE_SOURCE]: lib.ownSource.fence(language, written), [QUOTE_BLOCK]: '' };
-          return { ...block, properties: { ...block.properties, ...own } };
+          return { ...block, properties: { ...block.properties, ...own, ...marked } };
         }
-        return block;
+        return { ...block, properties: { ...block.properties, ...marked } };
       }
       const children = walk(node.children, inLink);
       // A heading with its ID, which the contents list; not the reader's hidden Footnotes one.
@@ -1187,7 +1242,8 @@ export function pageDocument(
     partHtml,
     codes,
     headings,
-    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${read.mark}"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; form-action 'none'; frame-src 'none'"><style>${STYLE}</style></head><body>${heading}${properties}<article data-quote-root>${html}</article><div id="${linkedFrom.id}" class="part"></div>${files}</body></html>`,
+    plugins,
+    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${read.mark}"><meta http-equiv="Content-Security-Policy" content="${READER_POLICY}"><style>${STYLE}</style></head><body>${heading}${properties}<article data-quote-root>${html}</article><div id="${linkedFrom.id}" class="part"></div>${files}</body></html>`,
     outside,
   };
 }

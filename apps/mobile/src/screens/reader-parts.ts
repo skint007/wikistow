@@ -246,6 +246,13 @@ export function usePartsIn(
    * (`selection`, `passages`, `passage`).
    */
   heard: {
+    /**
+     * The read the page was drawn from (`<meta name="wikistow-read">`), which
+     * its own script says with each message: only its own are heard. Nothing
+     * else knows it, not a plugin's frame in the page, whose messages the
+     * WebView hands on as the page's (#1270).
+     */
+    read?: string | null;
     ready?: () => void;
     found?: (found: { count: number; current: number | null }) => void;
     said?: (message: { type: string } & Record<string, unknown>) => void;
@@ -282,7 +289,13 @@ export function usePartsIn(
       } catch {
         return;
       }
-      const said = message as { type?: unknown; count?: unknown; current?: unknown } | null;
+      const said = message as {
+        type?: unknown;
+        count?: unknown;
+        current?: unknown;
+        read?: unknown;
+      } | null;
+      if (told.current.read !== undefined && said?.read !== told.current.read) return;
       if (said?.type === 'found' && typeof said.count === 'number') {
         const current = typeof said.current === 'number' ? said.current : null;
         told.current.found?.({ count: said.count, current });

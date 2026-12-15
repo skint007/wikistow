@@ -63,7 +63,8 @@ import {
   readImages,
 } from '../pages';
 import { colors, space } from '../theme';
-import { filled, type Words } from '../words';
+import { catalogFor, filled, type Words } from '../words';
+import { phoneLanguage } from '../device';
 import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
@@ -100,7 +101,9 @@ import {
 } from '../reader';
 import type { PhoneIndex } from './page-index';
 import type { Diagrams } from '../diagrams';
+import type { PhonePlugins } from '../plugins';
 import { usePartsIn, useReaderParts, useReaderScript } from './reader-parts';
+import { useReaderPlugins, type ReaderShown } from './reader-plugins';
 import { ContentsSheet, FindBar, type Found } from './PageFind';
 import { ORDER } from '../page-actions';
 import { useFileSheet } from './FileSheet';
@@ -136,6 +139,8 @@ export type PagesTools = {
   index: PhoneIndex;
   /** The session's diagram frame (`Diagrams`), which the reader and the editor draw in. */
   diagrams: Diagrams;
+  /** The session's plugins (`PhonePlugins`, #1270), which the reader and the editor run. */
+  plugins?: PhonePlugins;
   /** The signed-in person's name, as a template's `{{me}}` fills in (#1240). */
   accountName: string;
 };
@@ -1728,8 +1733,42 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       `window.wikistowFind && window.wikistowFind(${JSON.stringify(text)}); true;`,
     );
   };
+  // Its plugins (#1270): given once the page's own script is there. Each
+  // document loaded says so once, and is counted: what was given one is
+  // never taken as given the next, whatever it holds.
+  const [loads, setLoads] = useState(0);
+  const readerShown = useMemo<ReaderShown | null>(
+    () =>
+      opened?.kind === 'page' && document
+        ? {
+            page: { spaceId: pageSpace, pageId },
+            version: opened.audience,
+            revision: opened.version.revisionId,
+            // None, not an empty set, for a block that doesn't read, as the SDK says.
+            properties: opened.read.box?.kind === 'text' ? null : opened.read.data,
+            parts: document.plugins,
+            language: catalogFor(phoneLanguage()),
+          }
+        : null,
+    [opened, document, pageSpace, pageId],
+  );
+  const { heard: pluginHeard, given: pluginsIn } = useReaderPlugins(tools.plugins, {
+    view: body,
+    shown: readerShown,
+    doc: document && loads > 0 ? loads : null,
+    open: (page) =>
+      navigation.push('Page', {
+        spaceId: page.spaceId as SpaceId,
+        pageId: page.pageId as PageId,
+        title: '',
+        emoji: null,
+        ...(page.version && { view: page.version }),
+      }),
+  });
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
+    read: opened?.kind === 'page' ? opened.read.mark : null,
     ready: () => {
+      setLoads((count) => count + 1);
       // A page drawn afresh has no highlights: what the find bar holds is found again.
       setFound(null);
       if (findTextNow.current) findIn(findTextNow.current);
@@ -1737,7 +1776,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       comments.drawn();
     },
     found: setFound,
-    said: comments.said,
+    said: (message) => {
+      // A link tapped in a page given plugins (`follow`).
+      if (message.type === 'link') {
+        if (typeof message['href'] === 'string' && pluginsIn())
+          follow({ url: message['href'] } as Parameters<typeof follow>[0], true);
+        return;
+      }
+      if (!pluginHeard(message)) comments.said(message);
+    },
   });
   const headings = document?.headings ?? [];
   const pageActions = [
@@ -1765,11 +1812,20 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   /** Where a tap in the page goes: only the page itself loads in the WebView. */
   const follow = (
     request: Parameters<NonNullable<WebViewProps['onShouldStartLoadWithRequest']>>[0],
+    /** Tapped in the page itself, as its plugins' script says (`link`). */
+    tapped = false,
   ): boolean => {
     const { url } = request;
+    // A plugin's frame loading its own document (#1270); nothing else of a
+    // frame's goes anywhere. iOS says which frame asks; Android doesn't.
+    if (request.isTopFrame === false) return url === 'about:srcdoc' || url === 'about:blank';
     if (url === 'about:blank' || url.startsWith('about:blank#') || url.startsWith('data:')) {
       return true;
     }
+    // A page given plugins takes its own links' taps as messages, which only
+    // its own script can send: Android hands a frame's navigations here as
+    // the page's, and a plugin mustn't follow the page's links.
+    if (pluginsIn() && !tapped) return false;
     // A tag's search, a code block's Copy (`reader-links.ts`).
     if (
       followReaderLink(url, {
