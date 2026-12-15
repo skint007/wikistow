@@ -22,8 +22,9 @@ export const sessions = pgTable(
     authenticatedAt: timestamptz(),
     /**
      * `desktop` for a session the desktop app redeemed from a browser handoff
-     * (`accounts/desktop.ts`), listed and revoked on its own in Settings.
-     * Every other session is `browser`.
+     * (`accounts/desktop.ts`), and `phone` for one the phone app redeemed the
+     * same way: both listed and revoked on their own in Settings. Every other
+     * session is `browser`.
      */
     kind: text().notNull().default('browser'),
     userId: uuid()
@@ -33,6 +34,6 @@ export const sessions = pgTable(
   },
   (table) => [
     index('sessions_user_id_idx').on(table.userId),
-    check('sessions_kind', sql`${table.kind} in ('browser', 'desktop')`),
+    check('sessions_kind', sql`${table.kind} in ('browser', 'desktop', 'phone')`),
   ],
 );

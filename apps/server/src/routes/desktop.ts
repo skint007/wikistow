@@ -53,11 +53,12 @@ export function mountDesktopRoutes(routes: Routes, { db, auth }: { db: Database;
         throw new ApiError('account-suspended', 'This account is suspended');
       }
       const context = await auth.$context;
-      // `overrideAll`, or the field's default would win over `kind`.
+      // `overrideAll`, or the field's default would win over `kind`. A phone
+      // says it is one, so Settings can tell it from a computer.
       const session = await context.internalAdapter.createSession(
         approved.userId,
         false,
-        { kind: 'desktop' },
+        { kind: body.device === 'phone' ? 'phone' : 'desktop' },
         true,
       );
       // The approving session may have ended while this one was made: a
@@ -79,6 +80,7 @@ export function mountDesktopRoutes(routes: Routes, { db, auth }: { db: Database;
       createdAt: session.createdAt.toISOString(),
       expiresAt: session.expiresAt.toISOString(),
       current: session.id === principal.sessionId,
+      device: session.kind === 'phone' ? ('phone' as const) : ('computer' as const),
     })),
   }));
 

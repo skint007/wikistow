@@ -96,9 +96,9 @@
       "open": "Manage passkeys"
     },
     "desktop-apps": {
-      "name": "Desktop apps",
-      "explanation": "Computers signed in with the WikiStow desktop app. Signing one out here ends its session there.",
-      "words": "devices sessions"
+      "name": "Desktop and phone apps",
+      "explanation": "Computers and phones signed in with a WikiStow app. Signing one out here ends its session there.",
+      "words": "devices sessions mobile computer"
     },
     "lock-when-idle": {
       "name": "Lock when idle",
@@ -366,9 +366,11 @@
       "countHere_one": "{{number}} signed in, including this app",
       "countHere_other": "{{number}} signed in, including this app",
       "review": "Review",
-      "empty": "No desktop app is signed in.",
-      "signedIn": "Signed in {{day}}",
-      "signedInHere": "Signed in {{day}}<here> (this app)</here>",
+      "empty": "No desktop or phone app is signed in.",
+      "computer": "Computer, signed in {{day}}",
+      "phone": "Phone, signed in {{day}}",
+      "computerHere": "Computer, signed in {{day}}<here> (this app)</here>",
+      "phoneHere": "Phone, signed in {{day}}<here> (this app)</here>",
       "signOut": "Sign out"
     }
   },

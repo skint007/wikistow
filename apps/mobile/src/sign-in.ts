@@ -123,6 +123,32 @@ function problemOf(error: unknown, server: string): Problem {
   return reasons[error.code] ?? { why: 'failed' };
 }
 
+/** The server's own pages for what signing in in the app doesn't do (#1264). */
+export const ACCOUNT_PAGES = { register: '/register', forgot: '/forgot-password' } as const;
+
+/**
+ * The address of the server's page to make an account, or to reset a
+ * forgotten password, once what was typed is checked as signing in checks
+ * it; or why not. The page opens in the browser, which signs in on it.
+ */
+export async function accountPage(
+  typed: string,
+  page: keyof typeof ACCOUNT_PAGES,
+  send: typeof fetch,
+  waitMs = SERVER_WAIT_MS,
+): Promise<{ ok: true; url: string } | { ok: false; problem: Problem }> {
+  const server = typedAddress(typed);
+  if (!server) return { ok: false, problem: { why: 'address' } };
+  try {
+    await checkServer(server, (input, init) =>
+      send(input, { ...init, signal: AbortSignal.timeout(waitMs) }),
+    );
+  } catch (error) {
+    return { ok: false, problem: problemOf(error, server) };
+  }
+  return { ok: true, url: `${server}${ACCOUNT_PAGES[page]}` };
+}
+
 /** The ending of sessions nobody will use (`endUnused`), settled when none is under way. */
 let ending: Promise<void> = Promise.resolve();
 
@@ -233,7 +259,8 @@ export async function signIn(
   // the app hears of it. So giving up doesn't stop this request: the app
   // stops waiting for it, and ends the session its answer brings, since
   // nobody is going to use it.
-  const trading = redeem(server, code, verifier, limited);
+  // A phone, so the server's list of apps signed in says so (#1264).
+  const trading = redeem(server, code, verifier, limited, 'phone');
   const traded = await Promise.race([
     trading.then(
       (cookie) => ({ cookie }),

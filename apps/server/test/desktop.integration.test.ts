@@ -18,8 +18,10 @@ beforeAll(async () => {
 afterAll(() => t.drop());
 
 const redeem = (code: string, verifier: string) => redeemOn(t, code, verifier);
-const desktopCookie = (person: { browser: Browser }) => desktopCookieOn(t, person);
-const asDesktop = (cookie: string, path: string) => asDesktopOn(t, cookie, path);
+const desktopCookie = (person: { browser: Browser }, device?: 'phone') =>
+  desktopCookieOn(t, person, device);
+const asDesktop = (cookie: string, path: string, init?: RequestInit) =>
+  asDesktopOn(t, cookie, path, init);
 
 describe('desktop sign-in', () => {
   it('redeems a code once, for a desktop session that is never a recent sign-in', async () => {
@@ -52,28 +54,32 @@ describe('desktop sign-in', () => {
 });
 
 // The desktop app keeps whatever cookie the server sets next, so the
-// session a password change makes for it must stay a desktop session.
-it('keeps a desktop session one when a password change replaces it', async () => {
-  const person = await signedInPerson(t);
-  const cookie = await desktopCookie(person);
-  const changed = await t.app.request('/api/auth/change-password', {
-    method: 'POST',
-    headers: { cookie, origin: ORIGIN, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      currentPassword: PASSWORD,
-      newPassword: 'a different long passphrase',
-      revokeOtherSessions: true,
-    }),
+// session a password change makes for it must stay a desktop session, and
+// the phone's a phone's.
+for (const device of [undefined, 'phone'] as const) {
+  const kind = device ?? 'desktop';
+  it(`keeps a ${kind} session one when a password change replaces it`, async () => {
+    const person = await signedInPerson(t);
+    const cookie = await desktopCookie(person, device);
+    const changed = await t.app.request('/api/auth/change-password', {
+      method: 'POST',
+      headers: { cookie, origin: ORIGIN, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        currentPassword: PASSWORD,
+        newPassword: 'a different long passphrase',
+        revokeOtherSessions: true,
+      }),
+    });
+    expect(changed.status).toBe(200);
+    const kinds = await t.db
+      .select({ kind: schema.sessions.kind })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.userId, person.id));
+    expect(kinds).toEqual([{ kind }]);
+    const next = changed.headers.getSetCookie()[0]?.split(';')[0] ?? '';
+    expect((await asDesktop(next, '/api/me')).status).toBe(200);
   });
-  expect(changed.status).toBe(200);
-  const kinds = await t.db
-    .select({ kind: schema.sessions.kind })
-    .from(schema.sessions)
-    .where(eq(schema.sessions.userId, person.id));
-  expect(kinds).toEqual([{ kind: 'desktop' }]);
-  const next = changed.headers.getSetCookie()[0]?.split(';')[0] ?? '';
-  expect((await asDesktop(next, '/api/me')).status).toBe(200);
-});
+}
 
 describe('desktop sessions in Settings', () => {
   it('lists and revokes a desktop app without signing the browser out', async () => {
@@ -96,6 +102,47 @@ describe('desktop sessions in Settings', () => {
     expect(revoked.status).toBe(200);
     expect((await asDesktop(cookie, '/api/me')).status).toBe(401);
     expect((await person.browser.request('/api/me')).status).toBe(200);
+  });
+
+  // The phone says it is one when it redeems (#1264); the desktop app says nothing.
+  it('tells a phone from a computer, and signs a phone out as it does a computer', async () => {
+    const person = await signedInPerson(t);
+    const computer = await desktopCookie(person);
+    const phone = await desktopCookie(person, 'phone');
+
+    const listed = await asDesktop(phone, '/api/me/desktop-sessions');
+    const { sessions } = (await listed.json()) as {
+      sessions: { id: string; current: boolean; device: string }[];
+    };
+    // Newest first: the phone signed in second.
+    expect(sessions.map(({ current, device }) => ({ current, device }))).toEqual([
+      { current: true, device: 'phone' },
+      { current: false, device: 'computer' },
+    ]);
+    const kinds = await t.db
+      .select({ kind: schema.sessions.kind })
+      .from(schema.sessions)
+      .where(eq(schema.sessions.userId, person.id));
+    expect(kinds.map((row) => row.kind).sort()).toEqual(['browser', 'desktop', 'phone']);
+
+    const revoked = await asDesktop(computer, `/api/me/desktop-sessions/${sessions[0]?.id}`, {
+      method: 'DELETE',
+    });
+    expect(revoked.status).toBe(200);
+    expect((await asDesktop(phone, '/api/me')).status).toBe(401);
+    expect((await asDesktop(computer, '/api/me')).status).toBe(200);
+  });
+
+  it('takes only the kinds of device it knows', async () => {
+    const person = await signedInPerson(t);
+    const { verifier, challenge } = pkce();
+    const code = await approve(person, challenge);
+    const res = await t.app.request('/api/desktop/sessions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code, verifier, device: 'browser' }),
+    });
+    expect(res.status).toBe(400);
   });
 
   it('ends desktop sessions, and codes not yet redeemed, on a password reset', async () => {

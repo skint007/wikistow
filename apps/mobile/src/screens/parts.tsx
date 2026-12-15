@@ -18,8 +18,11 @@ export function Button({
   busy = false,
   disabled = false,
   testID,
+  accessibilityLabel,
 }: {
   label: string;
+  /** What a screen reader says, where the label alone doesn't say which. */
+  accessibilityLabel?: string;
   onPress: () => void;
   /** A second choice beside the main one. */
   quiet?: boolean;
@@ -33,6 +36,7 @@ export function Button({
   return (
     <Pressable
       accessibilityRole="button"
+      {...(accessibilityLabel && { accessibilityLabel })}
       accessibilityState={{ busy, disabled: off }}
       disabled={off}
       onPress={onPress}

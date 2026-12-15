@@ -18,18 +18,25 @@ export async function approve(person: { browser: Browser }, challenge: string): 
   return ((await res.json()) as { code: string }).code;
 }
 
-/** The desktop app's request: no Origin, no cookies of its own. */
-export const redeem = (t: TestApp, code: string, verifier: string) =>
+/**
+ * The desktop app's request: no Origin, no cookies of its own. The phone
+ * app's is the same, saying it is a phone (`device`).
+ */
+export const redeem = (t: TestApp, code: string, verifier: string, device?: 'phone' | 'computer') =>
   t.app.request('/api/desktop/sessions', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ code, verifier }),
+    body: JSON.stringify({ code, verifier, ...(device && { device }) }),
   });
 
-/** The cookie of a new desktop session for `person`, as the app keeps it. */
-export async function desktopCookie(t: TestApp, person: { browser: Browser }): Promise<string> {
+/** The cookie of a new desktop session for `person`, as the app keeps it, or a phone's. */
+export async function desktopCookie(
+  t: TestApp,
+  person: { browser: Browser },
+  device?: 'phone',
+): Promise<string> {
   const { verifier, challenge } = pkce();
-  const res = await redeem(t, await approve(person, challenge), verifier);
+  const res = await redeem(t, await approve(person, challenge), verifier, device);
   expect(res.status).toBe(200);
   return ((await res.json()) as { cookie: string }).cookie;
 }

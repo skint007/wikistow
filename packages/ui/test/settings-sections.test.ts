@@ -63,7 +63,7 @@ describe('the sections of Settings', () => {
       'Password',
       'Two-factor sign-in',
       'Passkeys',
-      'Desktop apps',
+      'Desktop and phone apps',
     ]);
     expect(names('vault')).toEqual([
       'Lock when idle',

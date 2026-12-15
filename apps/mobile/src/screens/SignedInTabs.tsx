@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { useHeaderHeight } from '@react-navigation/elements';
 import {
   DefaultTheme,
   NavigationContainer,
@@ -17,7 +18,14 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import { Alert, AppState, ScrollView, StyleSheet } from 'react-native';
+import {
+  Alert,
+  AppState,
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+} from 'react-native';
 import { changeResolved } from '../access';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { colors, space } from '../theme';
@@ -525,7 +533,7 @@ export function SignedInTabs({
             }}
           >
             {() => (
-              <ScrollView testID="you" contentContainerStyle={styles.you}>
+              <YouScreen>
                 <WaitingChanges tools={pages} />
                 <ShowPropertiesCard words={pages.words} />
                 <KeepForOffline
@@ -535,7 +543,7 @@ export function SignedInTabs({
                   progress={progress}
                 />
                 {you}
-              </ScrollView>
+              </YouScreen>
             )}
           </Tab.Screen>
         </Tab.Navigator>
@@ -567,6 +575,31 @@ export function SignedInTabs({
   );
 }
 
+/**
+ * The You tab: its settings' fields are typed in, so the keyboard takes its
+ * room from the tab, below the header, which the window doesn't give on its
+ * own on Android's edge-to-edge screens; the field typed in stays in view.
+ */
+function YouScreen({ children }: { children: ReactNode }) {
+  const headerHeight = useHeaderHeight();
+  return (
+    <KeyboardAvoidingView
+      style={styles.fill}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={headerHeight}
+    >
+      <ScrollView
+        testID="you"
+        contentContainerStyle={styles.you}
+        keyboardShouldPersistTaps="handled"
+      >
+        {children}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
 const styles = StyleSheet.create({
   you: { padding: space.edge, gap: space.medium },
+  fill: { flex: 1 },
 });

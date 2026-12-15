@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput } from 'react-native';
 import type { Session } from '../session';
-import { endUnused, EXAMPLE_ADDRESS, isReturnLink, signIn, type SignInTools } from '../sign-in';
+import {
+  accountPage,
+  endUnused,
+  EXAMPLE_ADDRESS,
+  isReturnLink,
+  signIn,
+  type SignInTools,
+} from '../sign-in';
 import { colors, space } from '../theme';
 import { isolated, shown } from '../pages';
 import { filled, problemText, type Words } from '../words';
@@ -22,6 +29,7 @@ export function SignInScreen({
   onLink,
   keptFor,
   notSent = false,
+  openInBrowser,
 }: {
   words: Words;
   tools: SignInTools;
@@ -40,6 +48,8 @@ export function SignInScreen({
   keptFor?: string;
   /** Whether changes made offline wait among them, not yet sent, which go too. */
   notSent?: boolean;
+  /** Opens a page in the phone's browser. */
+  openInBrowser: (url: string) => Promise<void>;
 }) {
   const [address, setAddress] = useState('');
   const [waiting, setWaiting] = useState(false);
@@ -62,7 +72,8 @@ export function SignInScreen({
   );
 
   const start = async () => {
-    if (attempt.current) return;
+    // Not while an account page's check is under way: it would open over this sign-in.
+    if (attempt.current || openingNow.current) return;
     const mine = new AbortController();
     attempt.current = mine;
     setWaiting(true);
@@ -85,6 +96,25 @@ export function SignInScreen({
       attempt.current = null;
       setWaiting(false);
       setKeeping(false);
+    }
+  };
+
+  // The server's page to make an account, or reset a password, which signing
+  // in here doesn't do (#1264): the address typed is checked first.
+  const [opening, setOpening] = useState<'register' | 'forgot' | null>(null);
+  const openingNow = useRef(false);
+  const openPage = async (page: 'register' | 'forgot') => {
+    if (openingNow.current || attempt.current) return;
+    openingNow.current = true;
+    setOpening(page);
+    setProblem(undefined);
+    try {
+      const found = await accountPage(address, page, tools.send);
+      if (found.ok) await openInBrowser(found.url).catch(() => setProblem({ why: 'browser' }));
+      else setProblem(found.problem);
+    } finally {
+      openingNow.current = false;
+      setOpening(null);
     }
   };
 
@@ -133,7 +163,24 @@ export function SignInScreen({
             )}
           </>
         ) : (
-          <Text style={styles.hint}>{words.signIn.after}</Text>
+          <>
+            <Text style={styles.hint}>{words.signIn.after}</Text>
+            <Text style={styles.hint}>{words.security.accountPagesHint}</Text>
+            <Button
+              testID="create-account"
+              quiet
+              label={words.security.createAccount}
+              busy={opening === 'register'}
+              onPress={() => void openPage('register')}
+            />
+            <Button
+              testID="forgot-password"
+              quiet
+              label={words.security.forgotPassword}
+              busy={opening === 'forgot'}
+              onPress={() => void openPage('forgot')}
+            />
+          </>
         )}
         {keptFor && (
           <Text testID="kept-for" style={styles.hint}>
