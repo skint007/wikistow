@@ -309,7 +309,10 @@ export function AccountScreen({
   const lockedScreen = (vaultCard: ReactNode) => (
     <KeyboardAvoidingView
       style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      // Android 15 draws edge to edge, and the window no longer shrinks for
+      // the keyboard: without its height here, the recovery forms' buttons
+      // sit under it, out of reach of the scroll.
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
       <Centered>
         <Wordmark />
