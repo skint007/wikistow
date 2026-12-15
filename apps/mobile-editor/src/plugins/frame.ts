@@ -121,7 +121,9 @@ function keep<V>(map: Map<string, V>, key: string, value: V, counted: string): D
   current.set(counted, token);
   map.set(key, value);
   registered();
-  late?.();
+  // Draw a view waiting for this registration only after `register()` has
+  // returned, so the plugin holds its disposer before its view runs.
+  if (late) queueMicrotask(late);
   return () => {
     if (current.get(counted) !== token) return;
     current.delete(counted);
