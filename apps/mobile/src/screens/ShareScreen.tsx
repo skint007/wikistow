@@ -47,6 +47,7 @@ import {
 } from '../sharing';
 import { colors } from '../theme';
 import { filled, type Words } from '../words';
+import { showFollow } from './FollowNotice';
 import { GiveTo } from './GiveAccess';
 import { ConfirmFirst } from './OwnerConfirm';
 import { Button, Problem } from './parts';
@@ -763,6 +764,9 @@ function AccessPanel({
       await finish(message);
     });
 
+  // People this phone followed to a new key that nobody confirmed or declined yet.
+  const followed = new Set(library.owner.followsOf(ctx).map((entry) => entry.from.identity.id));
+
   // Someone listed above the key version of their row here replaced their keys.
   const replacedKeys = (who: Person) => {
     const row = share.members.find((m) => m.identityId === who.id);
@@ -1030,6 +1034,14 @@ function AccessPanel({
                     warn
                     label={w.keyChanged}
                     onPress={() => void reviewKey(who)}
+                  />
+                )}
+                {followed.has(p.identityId) && !keyChanged && (
+                  // Their details again, both keys, with Not them? (#1262).
+                  <SmallButton
+                    testID={`access-replaced-${p.identityId}`}
+                    label={words.ownerWork.replaced}
+                    onPress={() => showFollow(p.identityId)}
                   />
                 )}
                 {p.waiting && !keyChanged && (

@@ -50,7 +50,7 @@ export function personName(
 
 /** The follows the person's record holds, read again every few seconds, as the web reads them. */
 const FOLLOWS = ['follows'];
-const followsQuery = ({ ctx, client }: RotationTools) => ({
+export const followsQuery = ({ ctx, client }: RotationTools) => ({
   queryKey: FOLLOWS,
   queryFn: () => client.followsOf(ctx),
   // What lookups follow lands in the session's record as it goes.
@@ -471,6 +471,7 @@ export function OwedDeclineNotice({
   confirmed,
   openInBrowser,
   server,
+  onShowing,
 }: {
   words: Words;
   ctx: ClientContext;
@@ -480,8 +481,18 @@ export function OwedDeclineNotice({
   confirmed: boolean;
   openInBrowser: (url: string) => Promise<void>;
   server: string;
+  /**
+   * Hears whether warnings show, or may yet: until the owed ones are looked
+   * at, and while one shows, so another notice waits for them (#1262).
+   */
+  onShowing?: (showing: boolean) => void;
 }) {
   const [showing, setShowing] = useState<OwedDecline | null>(null);
+  // Whether the owed declines were looked at and none is left to show.
+  const [looked, setLooked] = useState(false);
+  useEffect(() => {
+    onShowing?.(showing !== null || !looked);
+  }, [showing, looked, onShowing]);
   const insets = useSafeAreaInsets();
   const accessChanged = useAccessChanged();
   const { owed, account } = declined;
@@ -508,7 +519,11 @@ export function OwedDeclineNotice({
         handled.current.add(each.keyHash);
         await owed.seen(account, each).catch(() => {});
       }
-      if (over || !show) return;
+      if (over) return;
+      if (!show) {
+        setLooked(true);
+        return;
+      }
       // Landed, perhaps with its answer lost in an unlock before: what was
       // read under the key declined, as by an index built offline, goes as
       // after any decline.

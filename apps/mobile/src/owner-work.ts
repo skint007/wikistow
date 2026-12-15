@@ -6,6 +6,7 @@
 // phone's words. Types only from the client library: its calls come from
 // `library.owner`, loaded once libsodium is ready (`device.ts`).
 import type {
+  FollowedEntry,
   followOperations,
   groupOperations,
   ownerOperations,
@@ -13,6 +14,7 @@ import type {
   rotatedShareOperations,
   sharingOperations,
 } from '@wikistow/client';
+import { followKey } from '@wikistow/client/sharing-model';
 import type { Tree } from './pages';
 import { named, shareNameById } from './sharing';
 import { filled, type Words } from './words';
@@ -85,3 +87,16 @@ export type FinishingPlans = readonly rotatedShareOperations.Finishing[];
 export const finishingRotations = (
   finishing: FinishingPlans,
 ): sharingOperations.PlannedRotation[] => finishing.flatMap(({ rotations }) => rotations);
+
+/**
+ * Which follow the notice shows next: one asked for again, else the first
+ * nobody has seen that wasn't put away in this session.
+ */
+export const nextFollow = (
+  follows: readonly FollowedEntry[] | undefined,
+  again: string | null,
+  closed: ReadonlySet<string>,
+): FollowedEntry | null =>
+  follows?.find((entry) => entry.from.identity.id === again) ??
+  follows?.find((entry) => !entry.seen && !closed.has(followKey(entry))) ??
+  null;

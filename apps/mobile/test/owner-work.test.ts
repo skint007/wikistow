@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   finishingLabel,
   finishingRotations,
+  nextFollow,
   waitingShareLine,
   workList,
 } from '../src/owner-work.ts';
@@ -71,5 +72,25 @@ describe('Give access', () => {
 describe('finishing a rotation', () => {
   it('names each folder by its space', () => {
     expect(finishingLabel(words.ownerWork, 'Home', 'Notes')).toBe('Home: Notes');
+  });
+});
+
+describe('the notice of keys replaced', () => {
+  const follow = (id: string, hash: string, seen = false) =>
+    ({ from: { identity: { id } }, to: { keyHash: hash }, seen }) as never;
+  const sam = follow('sam', 'k2');
+  const ash = follow('ash', 'k3', true);
+
+  it('shows the first follow nobody has seen', () => {
+    expect(nextFollow([ash, sam], null, new Set())).toBe(sam);
+    expect(nextFollow([ash], null, new Set())).toBeNull();
+    expect(nextFollow(undefined, null, new Set())).toBeNull();
+  });
+
+  it('leaves one put away in this session until asked for again', () => {
+    expect(nextFollow([sam], null, new Set(['sam k2']))).toBeNull();
+    expect(nextFollow([sam], 'sam', new Set(['sam k2']))).toBe(sam);
+    // Seen already, it still shows when asked for.
+    expect(nextFollow([ash, sam], 'ash', new Set())).toBe(ash);
   });
 });
