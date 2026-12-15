@@ -447,24 +447,7 @@ function ChooseTemplate({
     () => (listed ? templatesOf(listed, library.templates, words.pages.untitled) : null),
     [listed, library, words],
   );
-  // A template the server took away from what the list shows of it, as its
-  // form found (`takenAway`), refused or moved to reader while the list
-  // names it by its draft, isn't listed until the tree has loaded again
-  // since: its name may be the draft's.
-  useSyncExternalStore(onWithdrawn, withdrawnCount);
-  const seen = useRef(new Map<string, number>());
-  const hidden = (each: Template) => {
-    const taken = takenAway(tools.ctx, each.pageId);
-    if (!taken || !(taken.refused || each.draft)) return false;
-    const key = `${each.pageId}:${taken.at}`;
-    if (!seen.current.has(key)) seen.current.set(key, tree.dataUpdatedAt);
-    return tree.dataUpdatedAt <= (seen.current.get(key) ?? 0);
-  };
-  const templates = listedTemplates?.filter((each) => !hidden(each)) ?? null;
-  const hiding = (listedTemplates?.length ?? 0) !== (templates?.length ?? 0);
-  useEffect(() => {
-    if (hiding) void tree.refetch();
-  }, [hiding, tree]);
+  const templates = listedTemplates;
   // The first listed is picked once, when the list first shows; after that
   // only the person picks. One that goes is let go, never replaced by another,
   // as a template made elsewhere meanwhile would take the place of theirs.
@@ -578,7 +561,16 @@ async function readTemplate(
 }
 
 /** The template read for this form, under the page's key, as the reader's load: the space's changes read it again. */
-const templateKey = (spaceId: SpaceId, pageId: PageId) => ['page', spaceId, pageId, 'template'];
+const templateKey = (spaceId: SpaceId, template: Template) => [
+  'page',
+  spaceId,
+  template.pageId,
+  'template',
+  // Read again whenever the tree lists another version of it, as after a
+  // move to reader it lists the publication: what was read of the draft
+  // isn't shown for it, even where nothing said the draft was taken away.
+  template.head,
+];
 
 /**
  * The picked template's fields and the new page's title, as the web's: read
@@ -605,7 +597,7 @@ function FillTemplate({
   const spaceId = place.spaceId as SpaceId;
   const reachable = useSyncExternalStore(tools.connection.subscribe, () => live(tools));
   const read = useQuery({
-    queryKey: templateKey(spaceId, template.pageId),
+    queryKey: templateKey(spaceId, template),
     queryFn: ({ signal }) => readTemplate(tools, spaceId, template.pageId, signal),
     // From the server, as on the web: the tab offers templates online only.
     enabled: reachable,
