@@ -182,5 +182,33 @@
   },
   "pageActions": {
     "menu": "페이지 작업"
+  },
+  "trash": {
+    "title": "휴지통",
+    "kept": "각 항목은 {{days}}일 후에 영구 삭제됩니다.",
+    "isEmpty": "휴지통이 비어 있습니다.",
+    "empty": "휴지통 비우기",
+    "restore": "복원",
+    "deleteForGood": "영구 삭제",
+    "aFolder": "폴더",
+    "aPage": "페이지",
+    "deletedBy": "{{date}}에 {{name}} 님이 삭제했습니다. {{until}}까지 보관됩니다.",
+    "deletedOn": "{{date}}에 삭제되었습니다. {{until}}까지 보관됩니다.",
+    "restored": "“{{title}}”을(를) 복원했습니다.",
+    "restoredUntitled": "항목을 복원했습니다.",
+    "purged": "“{{title}}”을(를) 영구 삭제했습니다.",
+    "purgedUntitled": "항목을 영구 삭제했습니다.",
+    "purgeTitle": "“{{name}}”을(를) 영구 삭제할까요?",
+    "purgeTitleUntitled": "이 항목을 영구 삭제할까요?",
+    "emptySpaceTitle": "“{{name}}”의 휴지통을 비울까요?",
+    "purgeBody": "그 안에 있던 모든 것, 모든 버전과 첨부 파일과 함께 삭제됩니다. 되돌릴 수 없습니다.",
+    "emptyBody": "그 안의 모든 것이 모든 버전과 첨부 파일과 함께 삭제됩니다. 되돌릴 수 없습니다.",
+    "restoreFolderFirst": "먼저 “{{title}}”을(를) 복원하세요. 이 항목이 있던 공유 폴더가 그 안에 있었습니다.",
+    "restoreFolderFirstUntitled": "먼저 그 폴더를 복원하세요. 이 항목이 있던 공유 폴더가 그 안에 있었습니다.",
+    "regionChanged": "삭제된 뒤로 원래 위치를 볼 수 있는 사람이 바뀌어서 그곳으로 되돌릴 수 없습니다.",
+    "emptied": "휴지통을 비웠습니다.",
+    "failed": "작업하지 못했습니다. 다시 시도하세요.",
+    "notFound": "여기 있던 항목이 삭제되었거나 더 이상 볼 수 없습니다.",
+    "forbidden": "여기서 그 작업을 할 권한이 없습니다."
   }
 }

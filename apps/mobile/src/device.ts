@@ -147,6 +147,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
   await ready;
   const client = await import('@wikistow/client');
   const { PageId, RevisionId, pageRoutes } = await import('@wikistow/contracts');
+  const { trashOperations } = client;
   const { keptOperations } = client;
   // The trees the keeper lists, marked with when, so an answer of the
   // server's since holds against one listed before it (`access.ts`).
@@ -233,6 +234,13 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     draftLinkTargets: client.draftLinkTargets,
     resolveWikilinks: client.resolveWikilinks,
     writableInLink: client.writableInLink,
+    trash: {
+      load: trashOperations.loadTrash,
+      restore: trashOperations.restoreTrash,
+      purge: trashOperations.purgeTrash,
+      empty: trashOperations.emptyTrash,
+      days: pageRoutes.TRASH_DAYS,
+    },
   };
 }
 

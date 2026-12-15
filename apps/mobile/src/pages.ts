@@ -11,6 +11,7 @@ import type {
   searchOperations,
   sharingOperations,
   spaceOperations,
+  trashOperations,
   watchTreeChanges,
 } from '@wikistow/client';
 import type { ReaderLibrary } from './reader';
@@ -100,6 +101,15 @@ export interface PagesLibrary {
   resolveWikilinks: typeof import('@wikistow/client').resolveWikilinks;
   /** Whether a title can be written as a link's target, as Create page asks. */
   writableInLink: typeof import('@wikistow/client').writableInLink;
+  /** The trash of the spaces this person owns (protocol section 10), as the web's Trash reads and empties it. */
+  trash: {
+    load: typeof trashOperations.loadTrash;
+    restore: typeof trashOperations.restoreTrash;
+    purge: typeof trashOperations.purgeTrash;
+    empty: typeof trashOperations.emptyTrash;
+    /** How long something stays in the trash (`TRASH_DAYS`). */
+    days: number;
+  };
 }
 
 /**

@@ -87,9 +87,9 @@ export function useConfirm(words: Words): [ReactNode, Ask] {
     >
       <View style={styles.backdrop}>
         <View style={styles.sheet} testID="confirm">
-          <Text style={styles.sheetTitle}>{asking?.title}</Text>
-          {/* However long the files it names: the choices stay in reach. */}
-          <ScrollView style={styles.sheetText}>
+          {/* However long the names or files it holds: the choices stay in reach. */}
+          <ScrollView style={styles.sheetText} contentContainerStyle={styles.sheetLines}>
+            <Text style={styles.sheetTitle}>{asking?.title}</Text>
             <Text style={styles.detail}>{asking?.message}</Text>
           </ScrollView>
           <View style={styles.actions}>
@@ -292,4 +292,5 @@ const styles = StyleSheet.create({
   },
   sheetTitle: { fontSize: 17, fontWeight: '700', color: colors.foreground },
   sheetText: { flexGrow: 0, flexShrink: 1 },
+  sheetLines: { gap: space.medium },
 });
