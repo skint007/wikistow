@@ -1,4 +1,4 @@
-import type { FolderId, SpaceId } from '@wikistow/contracts';
+import type { SpaceId } from '@wikistow/contracts';
 import { File } from 'expo-file-system';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -13,94 +13,15 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { isolated, openedName, shown } from '../pages';
-import { sharePlaces, sharedTitle, type SharePlace } from '../share';
+import { isolated, shown } from '../pages';
+import { sharedTitle, type SharePlace } from '../share';
 import { saveShare, signedOutError, type Outcome } from '../share-save';
 import { heldShare, type HeldShare } from '../shares-in';
-import { noWord } from '../connection';
 import { colors, space } from '../theme';
-import { filled, type Words } from '../words';
+import { filled } from '../words';
 import { Button } from './parts';
 import { live, type PagesTools } from './PagesTab';
-import { homeSpace } from './WaitingChanges';
-
-const placeKey = (place: { spaceId: string; folderId: string | null }) =>
-  `${place.spaceId}/${place.folderId ?? ''}`;
-
-/** A place's names as one line, each shown safely (`shown`). */
-const pathText = (place: SharePlace, words: Words) =>
-  place.path.length > 0 ? place.path.map(shown).join(' / ') : words.pages.space;
-
-/**
- * Every place the person can make pages, as the web's clipper offers them
- * (`sharePlaces`), the home space's first, then the other spaces' in the
- * Pages tab's order, then those shared with them. Online and confirmed,
- * from the server; else, or where it doesn't answer, as kept. A space of
- * their own whose tree the phone doesn't keep offers its top, if they
- * write there, and the server checks it once sent, as the clipper does.
- */
-async function loadPlaces(
-  tools: PagesTools,
-): Promise<{ places: SharePlace[]; home: SpaceId | null }> {
-  const { ctx, library } = tools;
-  const online = live(tools);
-  const fromServer = async <T,>(read: () => Promise<T>): Promise<T | null> =>
-    online
-      ? read().catch((error: unknown) => {
-          if (signedOutError(error)) throw error;
-          return null;
-        })
-      : null;
-  let kept: ReturnType<typeof library.keptSpaceList> | null;
-  try {
-    kept = library.keptSpaceList(ctx);
-  } catch {
-    kept = null;
-  }
-  const spaces = (await fromServer(() => library.loadSpaces(ctx))) ?? kept?.spaces ?? [];
-  const shared = (await fromServer(() => library.sharedWithMe(ctx))) ?? kept?.shared ?? [];
-  const home = (await homeSpace(tools)) as SpaceId | null;
-  const ids = [
-    ...new Set<SpaceId>([
-      ...(home ? [home] : []),
-      ...spaces.map((each) => each.id),
-      ...shared.map((item) => item.share.spaceId),
-    ]),
-  ];
-  const lists = await Promise.all(
-    ids.map(async (spaceId): Promise<SharePlace[]> => {
-      // What the server says of the space stands: only with no answer from
-      // it is what's kept read, whose roles may be older.
-      let tree: Awaited<ReturnType<typeof library.loadStructure>> | null = null;
-      if (online) {
-        try {
-          tree = await library.loadStructure(ctx, spaceId);
-        } catch (error) {
-          if (signedOutError(error)) throw error;
-          if (!noWord(error)) return [];
-        }
-      }
-      tree ??= await library.keptTree(ctx, spaceId).catch(() => null);
-      if (!tree) {
-        const own = spaces.find((each) => each.id === spaceId);
-        const name = own ? openedName(own.metadata) : null;
-        return own && name !== null && (own.role === 'editor' || own.role === 'owner')
-          ? [{ spaceId, folderId: null, path: [name] }]
-          : [];
-      }
-      return sharePlaces(spaceId, {
-        space: tree.space && { role: tree.space.role, name: openedName(tree.space.metadata) },
-        shares: tree.shares,
-        folders: tree.folders.map((folder) => ({
-          id: folder.id as FolderId,
-          parentId: folder.parentId as FolderId | null,
-          name: openedName(folder.metadata),
-        })),
-      });
-    }),
-  );
-  return { places: lists.flat(), home };
-}
+import { loadPlaces, pathText, placeKey } from './places';
 
 type Said = { title: string; notes: string[]; open: { spaceId: SpaceId; pageId: string } | null };
 

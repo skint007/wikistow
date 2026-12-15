@@ -156,10 +156,13 @@ async function prepare(
   // A change waiting on this phone is what the draft is here: edits go on
   // in it, as the web's draft view opens one, until it is sent.
   const entry = await ctx.keptContent?.queue.entryNow(pageId);
-  const waiting = entry?.basedOn ? entry : null;
+  // A page made on this phone and not sent yet is its change: its first
+  // draft is the one it will be made with (`newPage`), as the web edits it.
+  const head = entry?.basedOn ?? entry?.newPage?.revisionId ?? null;
+  const waiting = entry && head ? entry : null;
   let base: EditBase;
-  if (waiting?.basedOn) {
-    base = { revisionId: waiting.basedOn, region: waiting.region, payload: waiting.payload };
+  if (waiting && head) {
+    base = { revisionId: head, region: waiting.region, payload: waiting.payload };
   } else {
     // From the server, not what's kept: the draft edits build on is the
     // newest. Offline, the draft kept, whose saves go into the queue.

@@ -207,5 +207,28 @@
     "failed": "Non è stato possibile. Riprova.",
     "notFound": "Qualcosa qui è stato rimosso, oppure non puoi più vederlo.",
     "forbidden": "Non hai il permesso di farlo qui."
+  },
+  "newTab": {
+    "tab": "Nuovo",
+    "newPage": "Nuova pagina",
+    "newFolder": "Nuova cartella",
+    "newFromTemplate": "Nuova pagina da modello…",
+    "where": "Dove",
+    "title": "Titolo",
+    "name": "Nome",
+    "pageNote": "Inizia come bozza privata. Pubblicala quando è pronta.",
+    "folderNote": "Il nome, l’emoji, l’icona o l’immagine e il colore sono cifrati.",
+    "templateNote": "Inizia come bozza privata, con i campi del modello compilati.",
+    "savedHere": "Offline, viene salvato su questo dispositivo e inviato quando torni online.",
+    "pageSubmit": "Crea pagina",
+    "folderSubmit": "Crea cartella",
+    "template": "Modello",
+    "noTemplates": "Qui non ci sono ancora modelli. Ogni pagina in una cartella chiamata Templates è un modello. Scrivi {{Name}} dove va chiesto un valore.",
+    "templateEmpty": "Questo modello non ha ancora niente da copiare.",
+    "templateNewer": "Una versione più recente di WikiStow ha salvato questo modello. Aggiorna l’app per usarlo.",
+    "loadFailed": "Impossibile caricare il modello.",
+    "needsConnection": "Serve la connessione",
+    "leaveEditor": "Stai modificando una pagina. Esci prima dall’editor, poi crea il nuovo elemento.",
+    "failed": "Non è stato possibile crearlo. Riprova."
   }
 }

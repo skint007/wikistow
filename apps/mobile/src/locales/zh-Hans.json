@@ -207,5 +207,28 @@
     "failed": "操作未成功。请重试。",
     "notFound": "这里的某些内容已被移除，或者你已无法查看。",
     "forbidden": "你没有在这里执行此操作的权限。"
+  },
+  "newTab": {
+    "tab": "新建",
+    "newPage": "新建页面",
+    "newFolder": "新建文件夹",
+    "newFromTemplate": "从模板新建页面…",
+    "where": "位置",
+    "title": "标题",
+    "name": "名称",
+    "pageNote": "它会先作为私人草稿。准备好后再发布。",
+    "folderNote": "它的名称、表情符号、图标或图片以及颜色都会被加密。",
+    "templateNote": "它会先作为私人草稿，并填好模板的字段。",
+    "savedHere": "离线时，它会保存在此设备上，等你恢复在线后再发送。",
+    "pageSubmit": "创建页面",
+    "folderSubmit": "创建文件夹",
+    "template": "模板",
+    "noTemplates": "这里还没有模板。名为 Templates 的文件夹中的任何页面都是模板。在需要询问值的地方写 {{Name}}。",
+    "templateEmpty": "此模板还没有可复制的内容。",
+    "templateNewer": "更新版本的 WikiStow 保存了此模板。请更新应用后再使用。",
+    "loadFailed": "无法加载模板。",
+    "needsConnection": "需要联网",
+    "leaveEditor": "你正在编辑一个页面。请先退出编辑器，再新建。",
+    "failed": "无法创建。请重试。"
   }
 }

@@ -86,6 +86,8 @@ export type PagesTools = {
   onKept?: (listener: () => void) => () => void;
   /** A page was opened here: kept, where the phone keeps only the pages opened on it. */
   pageOpened?: (page: { spaceId: SpaceId; pageId: PageId }) => void;
+  /** The signed-in person's name, as a template's `{{me}}` fills in. */
+  accountName: string;
 };
 
 /** Online, and the session confirmed: what reads and writes the server go by. */
@@ -445,18 +447,26 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
 
 /**
  * A space's tree: one load a space, which its folders' screens and its
- * pages' share. Offline, the space's kept pages only.
+ * pages' share. Offline, the space's kept pages only. With the changes
+ * waiting on this phone, as the web's tree shows them (`withQueued`):
+ * folders and pages made offline, and what was renamed, moved or deleted.
  */
-const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
+export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
   queryKey: ['tree', spaceId],
-  queryFn: () =>
-    orKept(
-      live(tools),
-      () => tools.library.loadTree(tools.ctx, spaceId),
-      () => tools.library.keptTree(tools.ctx, spaceId),
-      tools.library,
-      lostSince(tools.connection),
-    ),
+  queryFn: async () => {
+    const [tree, entries] = await Promise.all([
+      orKept(
+        live(tools),
+        () => tools.library.loadTree(tools.ctx, spaceId),
+        () => tools.library.keptTree(tools.ctx, spaceId),
+        tools.library,
+        lostSince(tools.connection),
+      ),
+      // A queue that can't be read shows the tree as the server has it.
+      tools.ctx.keptContent?.queue.entries().catch(() => []) ?? Promise.resolve([]),
+    ]);
+    return tools.library.withQueued(tree, spaceId, entries);
+  },
 });
 
 function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Tree'>) {
@@ -633,10 +643,22 @@ async function pageInfo(
   pageId: PageId,
   signal?: AbortSignal,
 ): Promise<
-  | { kind: 'info'; info: ReturnType<PagesLibrary['keptPageInfo']>; served: boolean; asked: number }
+  | {
+      kind: 'info';
+      info: ReturnType<PagesLibrary['keptPageInfo']>;
+      served: boolean;
+      asked: number;
+      /** Made on this phone and not sent yet: its info is its change's (`queuedPageInfo`). */
+      made: boolean;
+    }
   | { kind: 'moved'; spaceId: SpaceId; pageId: PageId }
 > {
   const { ctx, library } = tools;
+  // Made on this phone, offline or with no answer, and not made on the
+  // server yet: what it is comes from its change, as the web's page reads it.
+  const entry = await ctx.keptContent?.queue.entry(pageId).catch(() => null);
+  const made = entry?.kind === 'page' ? library.queuedPageInfo(entry) : null;
+  if (made) return { kind: 'info', info: made, served: false, asked: tick(), made: true };
   const online = live(tools);
   const denied = deniedIn(ctx);
   let info;
@@ -738,7 +760,7 @@ async function pageInfo(
     }
     if (changed) tools.keepSpace(info.spaceId);
   }
-  return { kind: 'info', info, served, asked };
+  return { kind: 'info', info, served, asked, made: false };
 }
 
 /**
@@ -794,7 +816,7 @@ async function openPage(
   const online = live(tools);
   const found = await pageInfo(tools, spaceId, pageId, signal);
   if (found.kind === 'moved') return found;
-  const { info, served, asked } = found;
+  const { info, served, asked, made } = found;
   // In another space than the link named, as one from before the page
   // moved: opened there, before its version loads, so the screen follows
   // that space's changes.
@@ -892,7 +914,8 @@ async function openPage(
       : payload.extensions,
     // As the server said just now, or, offline, as what's kept says: the
     // draft is edited from what's kept, and saved into the queue.
-    editable: (served || !online) && info.role !== 'reader' && draft !== null,
+    // A page made on this phone is this person's to edit until it is sent.
+    editable: (served || !online || made) && info.role !== 'reader' && draft !== null,
     onDevice: waiting !== null,
   };
 }

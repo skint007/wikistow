@@ -207,5 +207,28 @@
     "failed": "Das hat nicht geklappt. Versuche es noch einmal.",
     "notFound": "Etwas hier wurde entfernt, oder du kannst es nicht mehr sehen.",
     "forbidden": "Dazu hast du hier keine Berechtigung."
+  },
+  "newTab": {
+    "tab": "Neu",
+    "newPage": "Neue Seite",
+    "newFolder": "Neuer Ordner",
+    "newFromTemplate": "Neue Seite aus Vorlage…",
+    "where": "Wohin",
+    "title": "Titel",
+    "name": "Name",
+    "pageNote": "Sie beginnt als privater Entwurf. Veröffentliche sie, wenn sie fertig ist.",
+    "folderNote": "Name, Emoji, Symbol oder Bild und Farbe sind verschlüsselt.",
+    "templateNote": "Sie beginnt als privater Entwurf, mit ausgefüllten Feldern der Vorlage.",
+    "savedHere": "Offline wird es auf diesem Gerät gespeichert und gesendet, sobald du wieder online bist.",
+    "pageSubmit": "Seite erstellen",
+    "folderSubmit": "Ordner erstellen",
+    "template": "Vorlage",
+    "noTemplates": "Hier gibt es noch keine Vorlagen. Jede Seite in einem Ordner namens „Templates“ ist eine. Schreibe {{Name}} dort, wo ein Wert abgefragt werden soll.",
+    "templateEmpty": "Diese Vorlage hat noch nichts zum Kopieren.",
+    "templateNewer": "Eine neuere Version von WikiStow hat diese Vorlage gespeichert. Aktualisiere die App, um sie zu verwenden.",
+    "loadFailed": "Die Vorlage konnte nicht geladen werden.",
+    "needsConnection": "Braucht die Verbindung",
+    "leaveEditor": "Du bearbeitest gerade eine Seite. Verlasse zuerst den Editor und erstelle dann etwas Neues.",
+    "failed": "Das konnte nicht erstellt werden. Versuche es noch einmal."
   }
 }

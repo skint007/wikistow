@@ -207,5 +207,28 @@
     "failed": "Det gikk ikke. Prøv igjen.",
     "notFound": "Noe her er fjernet, eller du kan ikke lenger se det.",
     "forbidden": "Du har ikke tillatelse til å gjøre det her."
+  },
+  "newTab": {
+    "tab": "Ny",
+    "newPage": "Ny side",
+    "newFolder": "Ny mappe",
+    "newFromTemplate": "Ny side fra mal…",
+    "where": "Hvor",
+    "title": "Tittel",
+    "name": "Navn",
+    "pageNote": "Den starter som et privat utkast. Publiser den når den er klar.",
+    "folderNote": "Navnet, emojien, ikonet eller bildet og fargen krypteres.",
+    "templateNote": "Den starter som et privat utkast, med malens felt fylt ut.",
+    "savedHere": "Frakoblet lagres det på denne enheten og sendes når du er tilkoblet igjen.",
+    "pageSubmit": "Opprett side",
+    "folderSubmit": "Opprett mappe",
+    "template": "Mal",
+    "noTemplates": "Det finnes ingen maler her ennå. Alle sider i en mappe som heter Templates, er maler. Skriv {{Name}} der en verdi skal etterspørres.",
+    "templateEmpty": "Denne malen har ingenting å kopiere ennå.",
+    "templateNewer": "En nyere versjon av WikiStow lagret denne malen. Oppdater appen for å bruke den.",
+    "loadFailed": "Kunne ikke laste inn malen.",
+    "needsConnection": "Trenger tilkobling",
+    "leaveEditor": "Du redigerer en side. Gå ut av redigeringen først, og lag så det nye.",
+    "failed": "Det kunne ikke lages. Prøv igjen."
   }
 }

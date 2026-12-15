@@ -110,6 +110,21 @@ export interface PagesLibrary {
     /** How long something stays in the trash (`TRASH_DAYS`). */
     days: number;
   };
+  /**
+   * A space's tree with the changes waiting on this phone (ADR 0009,
+   * decision 7), as the web's tree shows them: folders and pages made
+   * offline, renamed, moved or deleted (`withQueued`).
+   */
+  withQueued: typeof queueOperations.withQueued;
+  /** What a page made offline says of itself until it is made (`queuedPageInfo`). */
+  queuedPageInfo: typeof queueOperations.queuedPageInfo;
+  /** New page from template, as the web's makes one (#1240). */
+  templates: {
+    templatesIn: typeof import('@wikistow/client').templatesIn;
+    templateFields: typeof import('@wikistow/client').templateFields;
+    fillTemplate: typeof import('@wikistow/client').fillTemplate;
+    createFromTemplate: typeof pageOperations.createFromTemplate;
+  };
 }
 
 /**

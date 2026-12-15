@@ -9,6 +9,7 @@ The app for Android and iOS is being built (#1013). It isn't released. What is i
 - [Unlocking](#unlocking)
 - [The Pages tab](#the-pages-tab)
 - [The trash](#the-trash)
+- [The New tab](#the-new-tab)
 - [Reading a page](#reading-a-page)
 - [Editing a page](#editing-a-page)
 - [Searching](#searching)
@@ -109,9 +110,9 @@ On the emulator, a fingerprint needs a PIN first: `adb shell locksettings set-pi
 
 ## The Pages tab
 
-Once the vault is open, the app is tabs at the bottom, as Scott chose on #1013: **Pages**, **Search** and **You** for now (`src/screens/SignedInTabs.tsx`). New comes with its step, so no tab is there with nothing in it. **You** holds what the signed-in screen showed: the account, the vault's switch and **Lock vault**, the server and **Sign out**; with **Changes made offline** while any wait, and **Keep for offline** with the app's version (`KeepForOffline.tsx`).
+Once the vault is open, the app is tabs at the bottom, as Scott chose on #1013: **Pages**, **Search**, **New** and **You** (`src/screens/SignedInTabs.tsx`). **You** holds what the signed-in screen showed: the account, the vault's switch and **Lock vault**, the server and **Sign out**; with **Changes made offline** while any wait, and **Keep for offline** with the app's version (`KeepForOffline.tsx`).
 
-**Pages** (`src/screens/PagesTab.tsx`) lists the spaces in the order the server gives them, the home space first, then **Shared with me**, as the web's page of that name lists it: each shared space or folder by its own name, with who shared it. A space or shared folder opens to its folders and pages, a folder to its own, each level in the web's order (`childrenInOrder`): a folder's own order where it has one, otherwise by name, folders first. Back is the system's. A page opens to the reader ([Reading a page](#reading-a-page)).
+**Pages** (`src/screens/PagesTab.tsx`) lists the spaces in the order the server gives them, the home space first, then **Shared with me**, as the web's page of that name lists it: each shared space or folder by its own name, with who shared it. A space or shared folder opens to its folders and pages, a folder to its own, each level in the web's order (`childrenInOrder`): a folder's own order where it has one, otherwise by name, folders first. The tree shows the changes waiting on this phone, as the web's does (`withQueued`): folders and pages made offline, under their parents, and what was renamed, moved or deleted. Back is the system's. A page opens to the reader ([Reading a page](#reading-a-page)).
 
 What the rows say comes from `src/pages.ts`, which runs in Node's tests: names with their control and invisible characters shown as `[U+…]` (protocol section 3.3, as the web's `plainText`, and the soft hyphen too), a name put into a sentence isolated so its direction can't carry into the words around it (as the web's `<bdi>`), a folder without an emoji as ⭐, a space without one by its initials, and the web's words where a name doesn't open ("Space", "Unreadable folder", "Untitled"). Rows are ordered by the names as written, as on the web, and shown after. Someone who reads a shared folder sees its published pages only, as on the web: the tree comes from the same client library call (`loadTree`).
 
@@ -122,6 +123,10 @@ Once the vault is open, each request waits up to 30 seconds for its answer's hea
 ## The trash
 
 A space's owner reaches its trash from the trash button at the top of the space's tree (`src/screens/TrashScreen.tsx`, #1242), as the web's Trash shows each space the person owns (protocol section 10): what was deleted there, newest first, each with who deleted it and when, and until when it is kept (30 days, `TRASH_DAYS`), in the web's words (`src/trash.ts`). **Restore** puts an item back where it was, or at the top of the space or of its shared folder if that folder is in the trash too; one that can't go back says why, as the web says it: the folder that held its shared folder, to restore first, or that who can see where it was changed since. A refusal says what the web says: gone from the trash, as when another owner restored it, or not this person's to do. **Delete for good** and **Empty trash**, for the space's whole trash, ask first. Empty is the server's, as the web's, for everything in the space's trash. Each action is sent only while the server can be reached; a question answered once the phone went offline sends nothing, and says so. One action runs at a time in the session, a screen opened again while one still goes included, and the trash and the space's tree load again after each, the phone keeping the space afresh. The trash loads again too when the server says the space's tree changed. The trash is the server's, kept nowhere on the phone, so offline it says the server can't be reached, with **Try again**. Someone who isn't the space's owner has no trash there, as on the web.
+
+## The New tab
+
+**New** (`src/screens/NewTab.tsx`, #1240) makes what the web's sidebar makes: **New page**, **New folder** and **New page from template…**. Each asks where it goes, among every place the person can make pages, as the share sheet offers them (`src/screens/places.ts`, after the web's `copyDestinations`), with folders made on this phone and not sent yet, the home space's top chosen first; then its title, or name. A page or folder goes through the client library's page writer, as the web's do (`createPageWriter`): online to the server, and offline, with no answer, or into a folder made offline, onto this phone's queue, to be made on the server once it answers, under the IDs it was first sent with, so one whose answer was lost isn't made twice. A page made opens in the editor, over the Pages tab's spaces; a folder, its tree. A folder gets the web's look for a new one (⭐ on blue). **New page from template…** lists the space's templates, the pages in a folder named Templates, by their folders and title (`src/new-page.ts`, `templatesIn`), reads the one picked afresh, its draft, or for a reader its publication, and asks for its fields: the title follows the template's, filled in, until the person types one, as on the web (`templateFields`, `fillTemplate`, `{{me}}` being the account's name). It copies what the server has, so it needs the connection, as on the web. While an editor is open, nothing is made: one editor at a time is open, and the person is asked to leave it first.
 
 ## Reading a page
 
@@ -149,7 +154,7 @@ On Android, the WebView's iOS-only props (`allowsLinkPreview`, `dataDetectorType
 
 **Links.** After `[[`, the editor offers the pages a link here may name, as the web works them out for the draft's title (`draftLinkTargets`), and **Create page** for a title no page has. The app makes that page next to this one (`pageOperations.createPage`), under IDs it keeps until the page is made, so one whose answer was lost is refused as made rather than made twice; it then loads the space's tree again, and the link just written means the new page, as on the web. A page that can't be made says so. A link several pages have the title of shows the web's mark, which opens its chooser in the editor; the page picked there, or in the list after `[[`, is sent with every save (`linkChoices`) until a saved link table holds it, as the web's session sends it, and saved with the text unchanged too.
 
-**Not yet on the phone.** New pages and folders made offline, and moves, have no screens on the phone yet.
+**A page made on this phone.** Until it is sent, a page made offline, or whose answer was lost ([The New tab](#the-new-tab)), is its change in the queue: the page and the editor open it from there (`queuedPageInfo`), its first draft being the one it will be made with, and edits go on in that change until it is sent.
 
 ## Searching
 

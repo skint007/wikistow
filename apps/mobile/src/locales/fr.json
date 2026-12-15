@@ -207,5 +207,28 @@
     "failed": "Cela n’a pas fonctionné. Réessayez.",
     "notFound": "Un élément ici a été supprimé, ou vous ne pouvez plus le voir.",
     "forbidden": "Vous n’avez pas l’autorisation de faire cela ici."
+  },
+  "newTab": {
+    "tab": "Nouveau",
+    "newPage": "Nouvelle page",
+    "newFolder": "Nouveau dossier",
+    "newFromTemplate": "Nouvelle page depuis un modèle…",
+    "where": "Emplacement",
+    "title": "Titre",
+    "name": "Nom",
+    "pageNote": "Elle commence comme un brouillon privé. Publiez-la quand elle est prête.",
+    "folderNote": "Son nom, son emoji, son icône ou image, et sa couleur sont chiffrés.",
+    "templateNote": "Elle commence comme un brouillon privé, avec les champs du modèle remplis.",
+    "savedHere": "Hors ligne, c’est enregistré sur cet appareil et envoyé dès que vous êtes de nouveau en ligne.",
+    "pageSubmit": "Créer la page",
+    "folderSubmit": "Créer le dossier",
+    "template": "Modèle",
+    "noTemplates": "Il n’y a pas encore de modèle ici. Toute page d’un dossier nommé Templates en est un. Écrivez {{Name}} là où une valeur doit être demandée.",
+    "templateEmpty": "Ce modèle n’a encore rien à copier.",
+    "templateNewer": "Une version plus récente de WikiStow a enregistré ce modèle. Mettez l’app à jour pour l’utiliser.",
+    "loadFailed": "Impossible de charger le modèle.",
+    "needsConnection": "Nécessite la connexion",
+    "leaveEditor": "Vous modifiez une page. Quittez d’abord l’éditeur, puis créez le nouvel élément.",
+    "failed": "Impossible de le créer. Réessayez."
   }
 }

@@ -207,5 +207,28 @@
     "failed": "No se pudo hacer. Inténtalo de nuevo.",
     "notFound": "Algo de aquí se eliminó, o ya no puedes verlo.",
     "forbidden": "No tienes permiso para hacer eso aquí."
+  },
+  "newTab": {
+    "tab": "Nuevo",
+    "newPage": "Nueva página",
+    "newFolder": "Nueva carpeta",
+    "newFromTemplate": "Nueva página desde plantilla…",
+    "where": "Dónde",
+    "title": "Título",
+    "name": "Nombre",
+    "pageNote": "Empieza como un borrador privado. Publícala cuando esté lista.",
+    "folderNote": "Su nombre, emoji, icono o imagen y color se cifran.",
+    "templateNote": "Empieza como un borrador privado, con los campos de la plantilla rellenados.",
+    "savedHere": "Sin conexión, se guarda en este dispositivo y se envía cuando vuelvas a estar en línea.",
+    "pageSubmit": "Crear página",
+    "folderSubmit": "Crear carpeta",
+    "template": "Plantilla",
+    "noTemplates": "Aún no hay plantillas aquí. Cualquier página en una carpeta llamada Templates es una. Escribe {{Name}} donde haya que pedir un valor.",
+    "templateEmpty": "Esta plantilla aún no tiene nada que copiar.",
+    "templateNewer": "Una versión más nueva de WikiStow guardó esta plantilla. Actualiza la app para usarla.",
+    "loadFailed": "No se pudo cargar la plantilla.",
+    "needsConnection": "Necesita conexión",
+    "leaveEditor": "Estás editando una página. Sal primero del editor y luego crea lo nuevo.",
+    "failed": "No se pudo crear. Inténtalo de nuevo."
   }
 }

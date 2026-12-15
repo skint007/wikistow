@@ -241,6 +241,14 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       empty: trashOperations.emptyTrash,
       days: pageRoutes.TRASH_DAYS,
     },
+    withQueued: client.queueOperations.withQueued,
+    queuedPageInfo: client.queueOperations.queuedPageInfo,
+    templates: {
+      templatesIn: client.templatesIn,
+      templateFields: client.templateFields,
+      fillTemplate: client.fillTemplate,
+      createFromTemplate: client.pageOperations.createFromTemplate,
+    },
   };
 }
 

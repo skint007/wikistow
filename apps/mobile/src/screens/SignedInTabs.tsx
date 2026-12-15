@@ -26,6 +26,7 @@ import { sendLaterDeadline } from '@wikistow/client/send-later';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import { checkOpenPage, PagesTab, type PagesParams, type PagesTools } from './PagesTab';
 import { SearchTab } from './SearchTab';
+import { NewTab } from './NewTab';
 import { WaitingChanges } from './WaitingChanges';
 import { KeepForOffline } from './KeepForOffline';
 import { ShareSheet } from './ShareSheet';
@@ -186,9 +187,13 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
   useEffect(() => {
     if (!queue) return;
     return queue.subscribe((event) => {
-      // Saved into a change waiting: the page, which shows it, loads again.
+      // Saved into a change waiting: the page, which shows it, loads again,
+      // and the tree too for a page made here, which is listed by it.
       if (event.kind === 'saved') {
         void queries.invalidateQueries({ queryKey: ['page', event.entry.spaceId] });
+        if (event.entry.newPage) {
+          void queries.invalidateQueries({ queryKey: ['tree', event.entry.spaceId] });
+        }
         return;
       }
       // Resolved: what was kept for it of a page taken away goes (`changeResolved`).
@@ -256,6 +261,7 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
 type TabParams = {
   Pages: NavigatorScreenParams<PagesParams> | undefined;
   Search: undefined;
+  New: undefined;
   You: undefined;
 };
 
@@ -275,7 +281,7 @@ const THEME: Theme = {
 
 /**
  * The app once the vault is open: tabs at the bottom (#1013, Navigation B),
- * Pages, Search and You for now; New comes with its step. Everything
+ * Pages, Search, New (#1240) and You. Everything
  * loaded is held for this open vault only: locking draws the locked screen
  * in its place, and the cache of what was loaded is emptied.
  */
@@ -476,6 +482,45 @@ export function SignedInTabs({
             }}
           >
             {({ navigation }) => <SearchTab tools={pages} navigation={navigation} />}
+          </Tab.Screen>
+          <Tab.Screen
+            name="New"
+            options={{
+              title: words.newTab.tab,
+              tabBarButtonTestID: 'tab-new',
+              tabBarIcon: ({ color, size, focused }) => (
+                <Ionicons
+                  name={focused ? 'add-circle' : 'add-circle-outline'}
+                  size={size}
+                  color={color}
+                />
+              ),
+            }}
+          >
+            {({ navigation }) => (
+              <NewTab
+                tools={pages}
+                // What was made opens over the Pages tab's spaces: a page in
+                // its editor, a folder in its tree.
+                opened={(made) =>
+                  made.kind === 'page'
+                    ? navigation.navigate('Pages', {
+                        screen: 'Edit',
+                        params: { spaceId: made.spaceId, pageId: made.pageId },
+                        initial: false,
+                      })
+                    : navigation.navigate('Pages', {
+                        screen: 'Tree',
+                        params: {
+                          spaceId: made.spaceId,
+                          folderId: made.folderId,
+                          title: made.name,
+                        },
+                        initial: false,
+                      })
+                }
+              />
+            )}
           </Tab.Screen>
           <Tab.Screen
             name="You"
