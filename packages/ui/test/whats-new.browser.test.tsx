@@ -5,8 +5,12 @@ import { page, userEvent } from 'vite-plus/test/browser/context';
 import changelog from '../../../CHANGELOG.md?raw';
 import { Combobox } from '../src/components/ui/combobox.tsx';
 import { i18n } from '../src/i18n/index.ts';
-import { parseChangelog } from '../src/whats-new/changelog.ts';
-import { highlightParts, matchingHighlights, searchWords } from '../src/whats-new/search.ts';
+import {
+  highlightParts,
+  matchingHighlights,
+  parseChangelog,
+  searchWords,
+} from '@wikistow/client/whats-new';
 // As the app lays it out, so the list is as tall as it would be.
 import '../src/styles/app.css';
 

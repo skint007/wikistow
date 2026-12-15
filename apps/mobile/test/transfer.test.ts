@@ -1,0 +1,281 @@
+import type { ImportFile, importOperations, ImportSource } from '@wikistow/client';
+import { describe, expect, it } from 'vite-plus/test';
+import {
+  doneStatus,
+  exportSummary,
+  exportToFile,
+  foundStatus,
+  ImportFlow,
+  MAX_IMPORT_BYTES,
+  type ImportOperations,
+  type Picked,
+} from '../src/transfer.ts';
+import { wordsFor } from '../src/words.ts';
+
+const words = wordsFor('en');
+
+const source = (notes: number, extra: Partial<ImportSource> = {}): ImportSource =>
+  ({
+    format: 'obsidian',
+    notes: Array.from({ length: notes }, (_, i) => ({ key: `n${i}` })),
+    folders: [],
+    files: new Map(),
+    encrypted: 0,
+    ...extra,
+  }) as unknown as ImportSource;
+
+const summary = (pages: number): importOperations.ImportSummary => ({
+  folders: 1,
+  pages: Array.from({ length: pages }, (_, i) => ({
+    path: `p${i}.md`,
+    pageId: `p${i}` as never,
+    title: 'T',
+  })),
+  existing: 0,
+  attachments: 0,
+  unresolved: [],
+  skipped: [],
+  encrypted: 0,
+});
+
+class Stopped extends Error {
+  readonly unfinished: number;
+  constructor(unfinished: number) {
+    super('Import stopped');
+    this.unfinished = unfinished;
+  }
+}
+
+/** Something that settles when told to, as a picker or a request does. */
+function later<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((yes, no) => {
+    resolve = yes;
+    reject = no;
+  });
+  return { promise, resolve, reject };
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+/** A flow whose operations a test sets, each by default as a phone would answer. */
+function flowWith(given: Partial<ImportOperations> = {}) {
+  const signedOut: string[] = [];
+  const operations: ImportOperations = {
+    pick: async () => ({ size: 10, bytes: async () => new Uint8Array(10) }),
+    archiveFiles: () => [{ path: 'a.md', size: 1, read: async () => new Uint8Array() }],
+    importFromOf: async () => 'obsidian',
+    readImport: async () => source(2),
+    importNotes: async () => summary(2),
+    stoppedWith: (error) => (error instanceof Stopped ? error.unfinished : null),
+    failure: (error) =>
+      error instanceof Error && error.message === 'signed out' ? null : 'It failed.',
+    signOut: () => signedOut.push('out'),
+    ...given,
+  };
+  return { flow: new ImportFlow(operations, words), signedOut };
+}
+
+describe('the import’s steps', () => {
+  it('reads the chosen file, says what it found, then imports it', async () => {
+    const { flow } = flowWith();
+    await flow.choose();
+    expect(flow.get().stage.kind).toBe('found');
+    await flow.start();
+    const { stage } = flow.get();
+    expect(stage.kind === 'done' && stage.summary.pages.length).toBe(2);
+  });
+
+  it('stays as it was when nothing is chosen, and opens one picker at a time', async () => {
+    const picking = later<Picked | null>();
+    let picks = 0;
+    const { flow } = flowWith({
+      pick: () => {
+        picks++;
+        return picking.promise;
+      },
+    });
+    const first = flow.choose();
+    // Busy while the picker is up: a second press opens no other.
+    expect(flow.busy).toBe(true);
+    await flow.choose();
+    expect(picks).toBe(1);
+    picking.resolve(null);
+    await first;
+    expect(flow.get()).toEqual({ stage: { kind: 'choose' }, error: null });
+  });
+
+  it('refuses a file too large for a phone before reading it', async () => {
+    let read = false;
+    const { flow } = flowWith({
+      pick: async () => ({
+        size: MAX_IMPORT_BYTES + 1,
+        bytes: async () => {
+          read = true;
+          return new Uint8Array();
+        },
+      }),
+    });
+    await flow.choose();
+    expect(flow.get()).toEqual({ stage: { kind: 'choose' }, error: words.transfer.tooLarge });
+    expect(read).toBe(false);
+  });
+
+  it('asks which app files came from when they don’t say, and reads them as that', async () => {
+    const froms: string[] = [];
+    const { flow } = flowWith({
+      importFromOf: async () => null,
+      readImport: async (_files: readonly ImportFile[], from) => {
+        froms.push(from);
+        return source(1, { format: 'jex' });
+      },
+    });
+    await flow.choose();
+    expect(flow.get().stage.kind).toBe('ask');
+    await flow.from('joplin');
+    expect(froms).toEqual(['joplin']);
+    expect(flow.get().stage.kind).toBe('found');
+  });
+
+  it('says so when the files hold no notes, and lets another be chosen', async () => {
+    const { flow } = flowWith({ readImport: async () => source(0) });
+    await flow.choose();
+    expect(flow.get()).toEqual({ stage: { kind: 'choose' }, error: words.transfer.noObsidian });
+  });
+
+  it('asks before stopping; stopped, it says what is left, and Import finishes it', async () => {
+    const running = later<importOperations.ImportSummary>();
+    let tell: ((progress: importOperations.ImportProgress) => void) | null = null;
+    let runs = 0;
+    const { flow } = flowWith({
+      importNotes: (_source, onProgress, signal) => {
+        runs++;
+        if (runs > 1) return Promise.resolve(summary(3));
+        tell = onProgress;
+        signal.addEventListener('abort', () => running.reject(new Stopped(3)));
+        return running.promise;
+      },
+    });
+    await flow.choose();
+    const started = flow.start();
+    flow.ask();
+    // Progress moves on under the question, which stays.
+    tell!({ phase: 'pages', done: 1, total: 5 });
+    expect(flow.get().stage).toEqual({
+      kind: 'importing',
+      progress: { phase: 'pages', done: 1, total: 5 },
+      stop: 'asking',
+    });
+    flow.keepGoing();
+    expect(flow.get().stage).toEqual({
+      kind: 'importing',
+      progress: { phase: 'pages', done: 1, total: 5 },
+    });
+    flow.ask();
+    flow.stopNow();
+    await started;
+    const stage = flow.get().stage;
+    expect(stage.kind).toBe('found');
+    expect(stage.kind === 'found' && stage.stopped).toContain('Pages still empty drafts: 3.');
+    await flow.start();
+    expect(flow.get().stage.kind).toBe('done');
+  });
+
+  it('says what failed and that importing again finishes it; signs out once the session ended', async () => {
+    const { flow } = flowWith({ importNotes: async () => Promise.reject(new Error('boom')) });
+    await flow.choose();
+    await flow.start();
+    expect(flow.get().stage.kind).toBe('found');
+    expect(flow.get().error).toBe(
+      'It failed. Import again to finish: what is already there stays.',
+    );
+
+    const out = flowWith({ importNotes: async () => Promise.reject(new Error('signed out')) });
+    await out.flow.choose();
+    await out.flow.start();
+    expect(out.signedOut).toEqual(['out']);
+  });
+
+  it('stops, and says nothing more, once the screen has gone', async () => {
+    let aborted = false;
+    const running = later<importOperations.ImportSummary>();
+    const { flow } = flowWith({
+      importNotes: (_source, _onProgress, signal) => {
+        signal.addEventListener('abort', () => {
+          aborted = true;
+          running.reject(new Stopped(1));
+        });
+        return running.promise;
+      },
+    });
+    await flow.choose();
+    const started = flow.start();
+    const before = flow.get();
+    flow.close();
+    await started;
+    await settle();
+    expect(aborted).toBe(true);
+    expect(flow.get()).toBe(before);
+  });
+});
+
+describe('what the import says', () => {
+  it('counts what it found, and what it made, in the phone’s words', () => {
+    expect(foundStatus(words, source(1200, { encrypted: 2 }))).toBe(
+      'Found an Obsidian vault. Notes: 1,200. Folders: 0. Other files: 0. Items still encrypted, which can’t be imported: 2.',
+    );
+    expect(doneStatus(words, { ...summary(3), existing: 1 })).toBe(
+      'Imported. Pages: 3. Folders: 1. Attachments: 0. Pages already imported, and left as they were: 1.',
+    );
+  });
+});
+
+describe('the export’s zip', () => {
+  const sink = () => {
+    const done: string[] = [];
+    return {
+      done,
+      open: () => ({
+        write: (chunk: Uint8Array) => done.push(`write ${chunk.length}`),
+        close: () => done.push('close'),
+        remove: () => done.push('remove'),
+      }),
+    };
+  };
+  const exported = { pages: [], attachments: [], skipped: [], unread: [], wikilinks: 0 };
+
+  it('is whole once written, and gone, half written, when the export fails or stops', async () => {
+    const ok = sink();
+    const { summary: made } = await exportToFile(ok.open, async (out) => {
+      out(new Uint8Array(3));
+      return exported;
+    });
+    expect(made).toBe(exported);
+    expect(ok.done).toEqual(['write 3', 'close']);
+
+    const failed = sink();
+    const stop = new Error('Export stopped');
+    await expect(
+      exportToFile(failed.open, async (out) => {
+        out(new Uint8Array(2));
+        throw stop;
+      }),
+    ).rejects.toBe(stop);
+    expect(failed.done).toEqual(['write 2', 'close', 'remove']);
+  });
+
+  it('says what it left out, and nothing when it left nothing', () => {
+    expect(exportSummary(words, exported)).toBeNull();
+    const page = { spaceId: 's' as never, pageId: 'p' as never };
+    expect(
+      exportSummary(words, {
+        skipped: [page, { ...page, attachmentId: 'a', path: 'x', reason: 'missing' }],
+        unread: [],
+        wikilinks: 2,
+      }),
+    ).toBe(
+      'The zip is ready. Pages left out, as they couldn’t be opened: 1. Attachments left out, as they couldn’t be downloaded: 1. Links that stay wikilinks, such as page embeds and links to pages that aren’t exported: 2.',
+    );
+  });
+});

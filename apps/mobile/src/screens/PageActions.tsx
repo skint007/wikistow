@@ -72,6 +72,7 @@ export function usePageActions(shown: PageShown): (PageAction | null)[] {
     useShareLink(shown),
     useUnpublish(shown),
     ...usePageManage(shown),
+    useExport(shown),
     useInBrowser(shown),
   ];
 }
@@ -508,6 +509,29 @@ function useEdit({ tools, navigation, page, opened }: PageShown): PageAction | n
       navigation.setParams({ view: 'draft' });
       navigation.push('Edit', page);
     },
+  };
+}
+
+/**
+ * Export…, in the menu, for anyone the page opened for (#1273): the page
+ * alone as a zip of Markdown with its attachments, as the web's tree
+ * exports a folder, on its own screen (`ExportScreen`). It needs the server.
+ */
+function useExport({ tools, navigation, page, opened, title, live }: PageShown): PageAction | null {
+  if (!opened) return null;
+  return {
+    id: 'export',
+    label: tools.words.transfer.exportAction,
+    icon: 'download-outline',
+    place: 'menu',
+    order: ORDER.export,
+    waits: live() ? null : tools.words.pagePublish.needsConnection,
+    run: () =>
+      navigation.push('Export', {
+        spaceId: page.spaceId,
+        pageId: page.pageId,
+        name: title || tools.words.pages.untitled,
+      }),
   };
 }
 

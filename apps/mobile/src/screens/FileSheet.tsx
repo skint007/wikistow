@@ -29,6 +29,7 @@ import {
   View,
 } from 'react-native';
 import { FileSheet, type Written } from '../file-sheet';
+import type { ExportSink } from '../transfer';
 import { fileName } from '../reader';
 import { colors, space } from '../theme';
 import { filled } from '../words';
@@ -57,12 +58,20 @@ const same = (a: string, b: string) => a.replace(/\/$/, '') === b.replace(/\/$/,
  * Android the share sheet is another app's screen, and leaving for it can
  * lock the vault.
  */
-export function forgetOpenedFiles({ keepHandedOut = false } = {}): void {
+export function forgetOpenedFiles({
+  keepHandedOut = false,
+  keep,
+}: {
+  keepHandedOut?: boolean;
+  /** One folder to keep, as an export's zip about to be handed out (`shareWritten`). */
+  keep?: string;
+} = {}): void {
   const root = opened();
-  if (keepHandedOut && handedOut) {
+  const kept = keep ?? (keepHandedOut ? handedOut : null);
+  if (kept) {
     try {
       for (const each of root.exists ? root.list() : []) {
-        if (same(each.uri, handedOut)) continue;
+        if (same(each.uri, kept)) continue;
         each.delete();
       }
     } catch {
@@ -78,6 +87,63 @@ export function forgetOpenedFiles({ keepHandedOut = false } = {}): void {
     } catch {
       // Nothing there, or the cache already cleared.
     }
+  }
+}
+
+/**
+ * A file named `name` in a folder of its own, `id`, among the session's
+ * decrypted files, written a chunk at a time, as an export's zip is for the
+ * share sheet (#1273). It goes as they do (`forgetOpenedFiles`); `remove`
+ * deletes it sooner.
+ */
+export function openForSharing(id: string, name: string): ExportSink & { written: Written } {
+  const folder = new Directory(opened(), id);
+  const remove = () => {
+    try {
+      if (folder.exists) folder.delete();
+    } catch {
+      // Gone already.
+    }
+  };
+  try {
+    folder.create({ intermediates: true, idempotent: true });
+    const file = new File(folder, name);
+    file.create();
+    const handle = file.open();
+    return {
+      write: (chunk) => handle.writeBytesSync(chunk),
+      close: () => handle.close(),
+      remove,
+      written: { uri: file.uri, folder: folder.uri, remove },
+    };
+  } catch (error) {
+    remove();
+    throw error;
+  }
+}
+
+/**
+ * `written` handed to the phone's share sheet: kept while the app it goes
+ * to may read it, as a file's from the reader is. Not handed out, it is
+ * deleted, and this throws.
+ */
+export async function shareWritten(
+  written: Written,
+  { mimeType, title }: { mimeType: string; title: string },
+): Promise<void> {
+  // What was handed out before goes, as when the reader opens the next file.
+  forgetOpenedFiles({ keep: written.folder });
+  handedOut = written.folder;
+  try {
+    // On iOS the type goes by the file's name, as `useFileSheet` hands one out.
+    await Sharing.shareAsync(written.uri, {
+      ...(Platform.OS !== 'ios' && { mimeType }),
+      dialogTitle: title,
+    });
+  } catch (error) {
+    if (handedOut !== null && same(handedOut, written.folder)) handedOut = null;
+    written.remove();
+    throw error;
   }
 }
 

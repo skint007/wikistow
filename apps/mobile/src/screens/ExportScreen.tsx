@@ -1,0 +1,223 @@
+// Export… for a space, a folder or a page (#1273), as the web's export
+// dialog (`export-dialog.tsx`): the pages the person can read there as a
+// zip of Markdown files, links as wikilinks or, switched on, Markdown
+// links, handed to the phone's share sheet. It shows how far it has got,
+// and stops if the person leaves. The zip is written a chunk at a time to
+// the session's decrypted files (`openForSharing`), and goes as they do.
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type { exportOperations } from '@wikistow/client';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { isolated, shown } from '../pages';
+import { colors, space } from '../theme';
+import { exportStatus, exportSummary, exportToFile } from '../transfer';
+import { filled } from '../words';
+import type { Written } from '../file-sheet';
+import { openForSharing, shareWritten } from './FileSheet';
+import { failureText } from './node-actions';
+import { live, type PagesParams, type PagesTools } from './PagesTab';
+import { Button, Problem } from './parts';
+
+type Props = NativeStackScreenProps<PagesParams, 'Export'> & { tools: PagesTools };
+
+/** An export past what a zip, or the phone, can hold. */
+class TooLarge extends Error {}
+
+export function ExportScreen({ route, navigation, tools }: Props) {
+  const { words, library, ctx } = tools;
+  const { spaceId, folderId, pageId, name } = route.params;
+  const online = useSyncExternalStore(tools.connection.subscribe, () => live(tools));
+  // Off by default: wikilinks, which Obsidian reads.
+  const [markdownLinks, setMarkdownLinks] = useState(false);
+  const [progress, setProgress] = useState<exportOperations.ExportProgress | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  // The zip made, and what it left out, until the person leaves.
+  const [made, setMade] = useState<{ written: Written; left: string | null } | null>(null);
+  const [sharing, setSharing] = useState(false);
+  const running = useRef<AbortController | null>(null);
+  const gone = useRef(false);
+  // The zip given to the share sheet, which keeps it while its app may read it.
+  const handed = useRef(false);
+  const madeNow = useRef(made);
+  madeNow.current = made;
+  useEffect(() => {
+    navigation.setOptions({
+      title: filled(words.transfer.exportTitle, { name: isolated(shown(name)) }),
+    });
+  }, [navigation, words, name]);
+  // Leaving stops the export, and a zip not handed out goes.
+  useEffect(
+    () => () => {
+      gone.current = true;
+      running.current?.abort();
+      if (madeNow.current && !handed.current) madeNow.current.written.remove();
+    },
+    [],
+  );
+
+  const share = async (written: Written, leave: boolean) => {
+    setSharing(true);
+    setProblem(null);
+    handed.current = true;
+    try {
+      await shareWritten(written, {
+        mimeType: 'application/zip',
+        title: filled(words.transfer.exportTitle, { name: shown(name) }),
+      });
+      if (leave && !gone.current) navigation.goBack();
+    } catch {
+      // Not handed out, it is gone: Export makes it again.
+      handed.current = false;
+      if (gone.current) return;
+      setMade(null);
+      setProblem(words.transfer.shareFailed);
+    } finally {
+      if (!gone.current) setSharing(false);
+    }
+  };
+
+  const start = async () => {
+    if (running.current || !live(tools)) return;
+    const controller = new AbortController();
+    running.current = controller;
+    setProblem(null);
+    setMade(null);
+    handed.current = false;
+    setProgress({ phase: 'pages', done: 0, total: 0 });
+    const scope = pageId ? { spaceId, pageId } : folderId ? { spaceId, folderId } : { spaceId };
+    const file = `${library.transfer.safeName(name, { fallback: words.transfer.fileName }).stem}.zip`;
+    try {
+      const { sink, summary } = await exportToFile(
+        () => openForSharing(library.editing.newRevisionId(), file),
+        (out) =>
+          library.transfer.zipExport(ctx, scope, {
+            out,
+            tooLarge: () => new TooLarge(),
+            links: markdownLinks ? 'markdown' : 'wiki',
+            signal: controller.signal,
+            // What is left running once it has finished says nothing more.
+            onProgress: (next) => {
+              if (!controller.signal.aborted && !gone.current) setProgress(next);
+            },
+          }),
+      );
+      if (gone.current) {
+        sink.remove();
+        return;
+      }
+      const left = exportSummary(words, summary);
+      setMade({ written: sink.written, left });
+      // Straight to the share sheet, as the web's downloads at once; with
+      // nothing to say, the screen goes once it has been handed out.
+      void share(sink.written, left === null);
+    } catch (error) {
+      if (gone.current || controller.signal.aborted) return;
+      if (error instanceof library.transfer.ExportAbandoned) return;
+      if (error instanceof TooLarge) {
+        setProblem(words.transfer.exportTooLarge);
+        return;
+      }
+      const text = failureText(tools, error);
+      if (text === null) tools.signedOut();
+      else setProblem(text);
+    } finally {
+      // Stop what is left running: once one download fails the export, the others.
+      controller.abort();
+      if (running.current === controller) running.current = null;
+      if (!gone.current) setProgress(null);
+    }
+  };
+
+  const busy = progress !== null;
+  const about = pageId ? words.transfer.exportPageAbout : words.transfer.exportAbout;
+  return (
+    <ScrollView testID="export-screen" contentContainerStyle={styles.screen}>
+      <Text style={styles.note}>{about}</Text>
+      <View style={styles.switchRow}>
+        <View style={styles.grow}>
+          <Text style={styles.strong} nativeID="export-markdown-links">
+            {words.transfer.markdownLinks}
+          </Text>
+          <Text style={styles.note}>{words.transfer.markdownLinksAbout}</Text>
+        </View>
+        <Switch
+          testID="export-markdown-links"
+          accessibilityLabel={words.transfer.markdownLinks}
+          accessibilityHint={words.transfer.markdownLinksAbout}
+          value={markdownLinks}
+          disabled={busy || made !== null}
+          onValueChange={setMarkdownLinks}
+          trackColor={{ true: colors.primary }}
+        />
+      </View>
+      <Text style={styles.note}>{words.transfer.unencrypted}</Text>
+      {progress !== null && (
+        <View style={styles.progress}>
+          <Text style={styles.strong} accessibilityLiveRegion="polite" testID="export-status">
+            {exportStatus(words, progress)}
+          </Text>
+          <Bar done={progress.done} total={progress.total} />
+        </View>
+      )}
+      {made !== null && (
+        <Text style={styles.strong} accessibilityLiveRegion="polite" testID="export-made">
+          {made.left ?? words.transfer.exportReady}
+        </Text>
+      )}
+      {problem && <Problem>{problem}</Problem>}
+      {!online && made === null && !busy && (
+        <Text style={styles.note}>{words.manage.needsConnection}</Text>
+      )}
+      <View style={styles.actions}>
+        <Button
+          quiet
+          testID="export-cancel"
+          label={made !== null ? words.transfer.close : words.transfer.cancel}
+          onPress={() => navigation.goBack()}
+        />
+        {made !== null ? (
+          <Button
+            testID="export-share"
+            busy={sharing}
+            label={words.files.share}
+            onPress={() => void share(made.written, false)}
+          />
+        ) : (
+          <Button
+            testID="export-start"
+            busy={busy}
+            disabled={!online}
+            label={busy ? words.transfer.exporting : words.transfer.export}
+            onPress={() => void start()}
+          />
+        )}
+      </View>
+    </ScrollView>
+  );
+}
+
+/** How far it has got, as the web's progress bar. */
+export function Bar({ done, total }: { done: number; total: number }) {
+  const part = total > 0 ? Math.min(1, done / total) : 0;
+  return (
+    <View
+      style={styles.track}
+      accessibilityRole="progressbar"
+      accessibilityValue={{ min: 0, max: total, now: done }}
+    >
+      <View style={[styles.fill, { width: `${part * 100}%` }]} />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  screen: { padding: space.edge, gap: space.medium },
+  note: { fontSize: 15, lineHeight: 21, color: colors.muted },
+  strong: { fontSize: 15, lineHeight: 21, fontWeight: '700', color: colors.foreground },
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
+  grow: { flex: 1, gap: 2 },
+  progress: { gap: space.small },
+  track: { height: 8, borderRadius: 4, backgroundColor: colors.border, overflow: 'hidden' },
+  fill: { height: '100%', borderRadius: 4, backgroundColor: colors.primary },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space.small },
+});

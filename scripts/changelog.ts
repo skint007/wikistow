@@ -18,7 +18,7 @@ import {
   REPOSITORY,
   type Changelog,
   type Release,
-} from '../packages/ui/src/whats-new/changelog.ts';
+} from '../packages/client/src/whats-new/changelog.ts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const [command, argument] = process.argv.slice(2);

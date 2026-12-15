@@ -47,6 +47,7 @@ import { PhoneIndex } from './page-index';
 import { Diagrams } from '../diagrams';
 import { DiagramFrameView } from './DiagramFrameView';
 import { WaitingChanges } from './WaitingChanges';
+import { WhatsNewRow } from './WhatsNew';
 import { KeepForOffline } from './KeepForOffline';
 import { ShowPropertiesCard } from './ShowPropertiesCard';
 import { ShareSheet } from './ShareSheet';
@@ -644,6 +645,7 @@ export function SignedInTabs({
                     choose={chooseKeep}
                     progress={progress}
                   />
+                  <WhatsNewRow words={pages.words} openInBrowser={pages.openInBrowser} />
                   {you}
                 </YouScreen>
               )}
