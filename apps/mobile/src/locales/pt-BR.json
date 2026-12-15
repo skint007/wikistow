@@ -179,5 +179,31 @@
     "nowhere": "Não há nenhum lugar onde você possa adicionar páginas.",
     "tooLong": "Isto é longo demais para uma página.",
     "stays": "“{{title}}” talvez já esteja em {{path}}, com o que foi salvo dela. Exclua-a lá se não quiser."
+  },
+  "trash": {
+    "title": "Lixeira",
+    "kept": "Cada item é apagado para sempre depois de {{days}} dias.",
+    "isEmpty": "A lixeira está vazia.",
+    "empty": "Esvaziar lixeira",
+    "restore": "Restaurar",
+    "deleteForGood": "Apagar para sempre",
+    "aFolder": "Uma pasta",
+    "aPage": "Uma página",
+    "deletedBy": "Apagado por {{name}} em {{date}}. Mantido até {{until}}.",
+    "deletedOn": "Apagado em {{date}}. Mantido até {{until}}.",
+    "restored": "“{{title}}” restaurado.",
+    "restoredUntitled": "Item restaurado.",
+    "purged": "“{{title}}” apagado para sempre.",
+    "purgedUntitled": "Item apagado para sempre.",
+    "purgeTitle": "Apagar “{{name}}” para sempre?",
+    "purgeTitleUntitled": "Apagar este item para sempre?",
+    "emptySpaceTitle": "Esvaziar a lixeira de “{{name}}”?",
+    "purgeBody": "Será apagado com tudo o que havia nele, cada versão e cada anexo. Isso não pode ser desfeito.",
+    "emptyBody": "Tudo o que há nela será apagado, com cada versão e cada anexo. Isso não pode ser desfeito.",
+    "restoreFolderFirst": "Restaure primeiro “{{title}}”: ela continha a pasta compartilhada onde isto estava.",
+    "restoreFolderFirstUntitled": "Restaure primeiro aquela pasta: ela continha a pasta compartilhada onde isto estava.",
+    "regionChanged": "Quem pode ver onde estava mudou desde que foi apagado, então não pode voltar para lá.",
+    "emptied": "Lixeira esvaziada.",
+    "failed": "Não deu certo. Tente de novo."
   }
 }

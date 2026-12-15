@@ -179,5 +179,31 @@
     "nowhere": "Du kannst nirgends Seiten hinzufügen.",
     "tooLong": "Das ist zu lang für eine Seite.",
     "stays": "„{{title}}“ ist vielleicht schon in {{path}}, mit dem, was davon gespeichert wurde. Lösche es dort, wenn du es nicht brauchst."
+  },
+  "trash": {
+    "title": "Papierkorb",
+    "kept": "Jedes Element wird nach {{days}} Tagen endgültig gelöscht.",
+    "isEmpty": "Der Papierkorb ist leer.",
+    "empty": "Papierkorb leeren",
+    "restore": "Wiederherstellen",
+    "deleteForGood": "Endgültig löschen",
+    "aFolder": "Ein Ordner",
+    "aPage": "Eine Seite",
+    "deletedBy": "Gelöscht von {{name}} am {{date}}. Aufbewahrt bis {{until}}.",
+    "deletedOn": "Gelöscht am {{date}}. Aufbewahrt bis {{until}}.",
+    "restored": "„{{title}}“ wiederhergestellt.",
+    "restoredUntitled": "Element wiederhergestellt.",
+    "purged": "„{{title}}“ endgültig gelöscht.",
+    "purgedUntitled": "Element endgültig gelöscht.",
+    "purgeTitle": "„{{name}}“ endgültig löschen?",
+    "purgeTitleUntitled": "Dieses Element endgültig löschen?",
+    "emptySpaceTitle": "Papierkorb von „{{name}}“ leeren?",
+    "purgeBody": "Es wird mit allem gelöscht, was darin war, mit jeder Version und jedem Anhang. Das kann nicht rückgängig gemacht werden.",
+    "emptyBody": "Alles darin wird gelöscht, mit jeder Version und jedem Anhang. Das kann nicht rückgängig gemacht werden.",
+    "restoreFolderFirst": "Stelle zuerst „{{title}}“ wieder her: Darin lag der geteilte Ordner, in dem das hier war.",
+    "restoreFolderFirstUntitled": "Stelle zuerst diesen Ordner wieder her: Darin lag der geteilte Ordner, in dem das hier war.",
+    "regionChanged": "Wer sehen kann, wo es war, hat sich geändert, seit es gelöscht wurde, daher kann es nicht dorthin zurück.",
+    "emptied": "Papierkorb geleert.",
+    "failed": "Das hat nicht geklappt. Versuche es noch einmal."
   }
 }

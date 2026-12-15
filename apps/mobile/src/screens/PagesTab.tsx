@@ -49,6 +49,7 @@ import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
+import { TrashScreen } from './TrashScreen';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import { onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
@@ -104,6 +105,8 @@ export type PagesParams = {
   Tree: { spaceId: SpaceId; folderId: FolderId | null; title: string };
   Page: { spaceId: SpaceId; pageId: PageId; title: string; emoji: string | null };
   Edit: { spaceId: SpaceId; pageId: PageId };
+  /** A space's trash, for its owner (#1242); `title` is the space's name. */
+  Trash: { spaceId: SpaceId; title: string };
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
@@ -139,6 +142,9 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         <Stack.Screen name="Edit">
           {(props) => <EditScreen {...props} tools={tools} pageInfo={pageInfo} />}
         </Stack.Screen>
+        <Stack.Screen name="Trash" options={{ title: tools.words.trash.title }}>
+          {(props) => <TrashScreen {...props} tools={tools} />}
+        </Stack.Screen>
       </Stack.Navigator>
     </Tools>
   );
@@ -163,7 +169,7 @@ const lostSince = (connection: Connection) => {
 };
 
 /** `askingFirst`, and whether it is asking: a pull's spinner stays while the server is asked. */
-function useAskingFirst(connection: Connection) {
+export function useAskingFirst(connection: Connection) {
   const [asking, setAsking] = useState(false);
   const ask = useCallback(
     async (load: () => void) => {
@@ -255,7 +261,7 @@ function whenOf(at: Date): string {
  * Offline: that what's shown is what the phone kept, as of when the server
  * last answered, or the phone last kept it, and Try again.
  */
-function OfflineNote({ retry = true }: { retry?: boolean }) {
+export function OfflineNote({ retry = true }: { retry?: boolean }) {
   const { ctx, words, connection, confirmed } = useTools();
   const state = useSyncExternalStore(connection.subscribe, connection.get);
   if (state.online && confirmed) return null;
@@ -298,7 +304,7 @@ function Loading() {
  * refresh that fails keeps the list, and says so above it. A signed-out
  * answer ends the session, and nothing loaded is shown meanwhile.
  */
-function Loaded<T>({
+export function Loaded<T>({
   query,
   children,
   hidden = false,
@@ -465,9 +471,27 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   );
   // The name as the tree now has it, which may have changed since the row was tapped.
   const name = query.data ? placeName(query.data, folderId, unnamedIn(words)) : null;
+  // The space's trash, at its top, for its owner, who alone has one (#1242).
+  const owner = folderId === null && shownData(query)?.space?.role === 'owner';
   useEffect(() => {
-    navigation.setOptions({ title: name ?? route.params.title });
-  }, [name, route.params.title, navigation]);
+    const title = name ?? route.params.title;
+    navigation.setOptions({
+      title,
+      headerRight: owner
+        ? () => (
+            <Pressable
+              testID="tree-trash"
+              accessibilityRole="button"
+              accessibilityLabel={words.trash.title}
+              onPress={() => navigation.push('Trash', { spaceId, title })}
+              hitSlop={12}
+            >
+              <Ionicons name="trash-outline" size={22} color={colors.primary} />
+            </Pressable>
+          )
+        : () => null,
+    });
+  }, [name, route.params.title, navigation, owner, spaceId, words]);
   return (
     <Loaded query={query}>
       {() => (
@@ -1119,7 +1143,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
  * Android the scroll view puts itself inside its refresh control, as the
  * control's child, and a control that dropped it would show no list at all.
  */
-function Refresh({
+export function Refresh({
   refreshing,
   refresh,
   ...given

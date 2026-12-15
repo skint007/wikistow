@@ -16,6 +16,7 @@ export function Button({
   onPress,
   quiet = false,
   busy = false,
+  disabled = false,
   testID,
 }: {
   label: string;
@@ -24,19 +25,22 @@ export function Button({
   quiet?: boolean;
   /** Shown working, and not pressed twice. */
   busy?: boolean;
+  /** Not pressed for now, as while another button's work runs. */
+  disabled?: boolean;
   testID?: string;
 }) {
+  const off = busy || disabled;
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityState={{ busy, disabled: busy }}
-      disabled={busy}
+      accessibilityState={{ busy, disabled: off }}
+      disabled={off}
       onPress={onPress}
       testID={testID}
       style={({ pressed }) => [
         styles.button,
         quiet ? styles.quiet : styles.main,
-        (pressed || busy) && styles.dimmed,
+        (pressed || off) && styles.dimmed,
       ]}
     >
       {busy && <ActivityIndicator color={quiet ? colors.foreground : colors.onPrimary} />}

@@ -179,5 +179,31 @@
     "nowhere": "Vous ne pouvez ajouter de pages nulle part.",
     "tooLong": "C’est trop long pour une seule page.",
     "stays": "« {{title}} » est peut-être déjà dans {{path}}, avec ce qui en a été enregistré. Supprimez-la là-bas si vous n’en voulez pas."
+  },
+  "trash": {
+    "title": "Corbeille",
+    "kept": "Chaque élément est supprimé définitivement après {{days}} jours.",
+    "isEmpty": "La corbeille est vide.",
+    "empty": "Vider la corbeille",
+    "restore": "Restaurer",
+    "deleteForGood": "Supprimer définitivement",
+    "aFolder": "Un dossier",
+    "aPage": "Une page",
+    "deletedBy": "Supprimé par {{name}} le {{date}}. Conservé jusqu’au {{until}}.",
+    "deletedOn": "Supprimé le {{date}}. Conservé jusqu’au {{until}}.",
+    "restored": "« {{title}} » restauré.",
+    "restoredUntitled": "Élément restauré.",
+    "purged": "« {{title}} » supprimé définitivement.",
+    "purgedUntitled": "Élément supprimé définitivement.",
+    "purgeTitle": "Supprimer « {{name}} » définitivement ?",
+    "purgeTitleUntitled": "Supprimer cet élément définitivement ?",
+    "emptySpaceTitle": "Vider la corbeille de « {{name}} » ?",
+    "purgeBody": "Il est supprimé avec tout ce qu’il contenait, chaque version et chaque pièce jointe. C’est irréversible.",
+    "emptyBody": "Tout ce qu’elle contient est supprimé, avec chaque version et chaque pièce jointe. C’est irréversible.",
+    "restoreFolderFirst": "Restaurez d’abord « {{title}} » : il contenait le dossier partagé où se trouvait cet élément.",
+    "restoreFolderFirstUntitled": "Restaurez d’abord ce dossier : il contenait le dossier partagé où se trouvait cet élément.",
+    "regionChanged": "Les personnes qui peuvent voir son ancien emplacement ont changé depuis sa suppression, il ne peut donc pas y retourner.",
+    "emptied": "Corbeille vidée.",
+    "failed": "Cela n’a pas fonctionné. Réessayez."
   }
 }

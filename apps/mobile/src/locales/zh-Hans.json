@@ -179,5 +179,31 @@
     "nowhere": "没有你可以添加页面的位置。",
     "tooLong": "内容太长，无法放在一个页面中。",
     "stays": "“{{title}}”可能已在 {{path}} 中，包含已保存的内容。如果不需要，请在那里删除它。"
+  },
+  "trash": {
+    "title": "回收站",
+    "kept": "每一项会在 {{days}} 天后被永久删除。",
+    "isEmpty": "回收站是空的。",
+    "empty": "清空回收站",
+    "restore": "恢复",
+    "deleteForGood": "永久删除",
+    "aFolder": "一个文件夹",
+    "aPage": "一个页面",
+    "deletedBy": "由 {{name}} 于 {{date}} 删除。保留至 {{until}}。",
+    "deletedOn": "于 {{date}} 删除。保留至 {{until}}。",
+    "restored": "已恢复“{{title}}”。",
+    "restoredUntitled": "已恢复该项。",
+    "purged": "已永久删除“{{title}}”。",
+    "purgedUntitled": "已永久删除该项。",
+    "purgeTitle": "要永久删除“{{name}}”吗？",
+    "purgeTitleUntitled": "要永久删除此项吗？",
+    "emptySpaceTitle": "要清空“{{name}}”的回收站吗？",
+    "purgeBody": "它会连同其中的所有内容、每个版本和附件一起删除。此操作无法撤消。",
+    "emptyBody": "其中的所有内容都会删除，包括每个版本和附件。此操作无法撤消。",
+    "restoreFolderFirst": "请先恢复“{{title}}”：此项原来所在的共享文件夹就在它里面。",
+    "restoreFolderFirstUntitled": "请先恢复那个文件夹：此项原来所在的共享文件夹就在它里面。",
+    "regionChanged": "自删除以来，能看到其原位置的人已经变了，所以无法放回那里。",
+    "emptied": "已清空回收站。",
+    "failed": "操作未成功。请重试。"
   }
 }

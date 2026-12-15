@@ -179,5 +179,31 @@
     "nowhere": "Non c’è nessun posto in cui puoi aggiungere pagine.",
     "tooLong": "È troppo lungo per una sola pagina.",
     "stays": "«{{title}}» potrebbe essere già in {{path}}, con ciò che ne è stato salvato. Eliminala lì se non ti serve."
+  },
+  "trash": {
+    "title": "Cestino",
+    "kept": "Ogni elemento viene eliminato per sempre dopo {{days}} giorni.",
+    "isEmpty": "Il cestino è vuoto.",
+    "empty": "Svuota cestino",
+    "restore": "Ripristina",
+    "deleteForGood": "Elimina per sempre",
+    "aFolder": "Una cartella",
+    "aPage": "Una pagina",
+    "deletedBy": "Eliminato da {{name}} il {{date}}. Conservato fino al {{until}}.",
+    "deletedOn": "Eliminato il {{date}}. Conservato fino al {{until}}.",
+    "restored": "«{{title}}» ripristinato.",
+    "restoredUntitled": "Elemento ripristinato.",
+    "purged": "«{{title}}» eliminato per sempre.",
+    "purgedUntitled": "Elemento eliminato per sempre.",
+    "purgeTitle": "Eliminare «{{name}}» per sempre?",
+    "purgeTitleUntitled": "Eliminare questo elemento per sempre?",
+    "emptySpaceTitle": "Svuotare il cestino di «{{name}}»?",
+    "purgeBody": "Viene eliminato con tutto ciò che conteneva, ogni versione e ogni allegato. Non si può annullare.",
+    "emptyBody": "Tutto ciò che contiene viene eliminato, con ogni versione e ogni allegato. Non si può annullare.",
+    "restoreFolderFirst": "Ripristina prima «{{title}}»: conteneva la cartella condivisa in cui si trovava questo elemento.",
+    "restoreFolderFirstUntitled": "Ripristina prima quella cartella: conteneva la cartella condivisa in cui si trovava questo elemento.",
+    "regionChanged": "Chi può vedere dove si trovava è cambiato da quando è stato eliminato, quindi non può tornare lì.",
+    "emptied": "Cestino svuotato.",
+    "failed": "Non è stato possibile. Riprova."
   }
 }
