@@ -15,6 +15,7 @@ import {
 } from '@tanstack/react-router';
 import '@wikistow/ui/styles.css';
 import './keyboard.css';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { imageUrl, listen, send, upload, type IndexOpening, type Opening } from './bridge';
@@ -281,8 +282,17 @@ const router = createRouter({
 
 const root = document.getElementById('root');
 if (!root) throw new Error('missing #root');
+// What the UI's drawing keeps as queries, as the web app's: a diagram drawn
+// (`page/diagram.tsx`), kept while the editor is open. Nothing here asks
+// the server, so nothing is tried again.
+const queries = new QueryClient({
+  defaultOptions: { queries: { retry: false, networkMode: 'always' } },
+});
+
 createRoot(root).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <QueryClientProvider client={queries}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
   </StrictMode>,
 );
