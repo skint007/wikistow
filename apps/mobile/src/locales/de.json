@@ -1537,6 +1537,9 @@
     "aiFailureModelUnknown": "Der Anbieter bietet dieses Modell nicht an.",
     "aiFailureRateLimited": "Der Anbieter ist ausgelastet oder begrenzt Anfragen. Versuch es in einer Minute noch einmal.",
     "aiFailureUnavailable": "Vom Anbieter kam keine Antwort. Prüfe die Basis-URL.",
-    "aiFailureFailed": "Der Anbieter konnte nicht antworten."
+    "aiFailureFailed": "Der Anbieter konnte nicht antworten.",
+    "errorInvitationNotFound": "Dieser Einladungslink ist ungültig.",
+    "errorInvitationExists": "Für diese Adresse gibt es schon eine offene Einladung.",
+    "errorMailOff": "Dieser Server kann noch keine E-Mails senden, deshalb wurde nichts gesendet. Die Verwaltung kann E-Mail unter {{administration}} → {{adminSettings}} einrichten."
   }
 }

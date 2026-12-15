@@ -1537,6 +1537,9 @@
     "aiFailureModelUnknown": "Il provider non offre quel modello.",
     "aiFailureRateLimited": "Il provider è occupato o sta limitando le richieste. Riprova tra un minuto.",
     "aiFailureUnavailable": "Nessuna risposta dal provider. Controlla l’URL di base.",
-    "aiFailureFailed": "Il provider non è riuscito a rispondere."
+    "aiFailureFailed": "Il provider non è riuscito a rispondere.",
+    "errorInvitationNotFound": "Questo link di invito non è valido.",
+    "errorInvitationExists": "Questo indirizzo ha già un invito in sospeso.",
+    "errorMailOff": "Questo server non può ancora inviare email, quindi non è stato inviato nulla. Il suo amministratore può configurare la posta in {{administration}} → {{adminSettings}}."
   }
 }

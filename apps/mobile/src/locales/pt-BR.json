@@ -1537,6 +1537,9 @@
     "aiFailureModelUnknown": "O provedor não oferece esse modelo.",
     "aiFailureRateLimited": "O provedor está ocupado ou limitando solicitações. Tente de novo em um minuto.",
     "aiFailureUnavailable": "Não veio resposta do provedor. Confira a URL base.",
-    "aiFailureFailed": "O provedor não conseguiu responder."
+    "aiFailureFailed": "O provedor não conseguiu responder.",
+    "errorInvitationNotFound": "Este link de convite não é válido.",
+    "errorInvitationExists": "Esse endereço já tem um convite pendente.",
+    "errorMailOff": "Este servidor ainda não consegue enviar e-mails, então nada foi enviado. O administrador pode configurar o e-mail em {{administration}} → {{adminSettings}}."
   }
 }

@@ -111,7 +111,10 @@ describe('accountMarks', () => {
 
 describe('invitationEmail', () => {
   it('takes an empty address as a link anyone can use, and refuses what is not one', () => {
-    expect(invitationEmail('  ')).toBe('');
+    expect(invitationEmail('')).toBe('');
+    // As the web's form: spaces alone are no address, and no empty one either.
+    expect(invitationEmail('  ')).toBeNull();
+    expect(invitationEmail('a..b@example.com')).toBeNull();
     expect(invitationEmail(' sam@example.com ')).toBe('sam@example.com');
     expect(invitationEmail('sam')).toBeNull();
     expect(invitationEmail('sam@example')).toBeNull();
@@ -207,6 +210,12 @@ describe('messages', () => {
       adminMessage(words, new ApiError(400, 'mail-failed', 'The mail server refused the login.')),
     ).toBe('The mail server refused the login.');
     expect(adminMessage(words, new Error('boom'))).toBe(words.authErrors.generic);
+    expect(adminMessage(words, new ApiError(409, 'invitation-exists', 'x'))).toBe(
+      w.errorInvitationExists,
+    );
+    expect(adminMessage(words, new ApiError(503, 'mail-off', 'x'))).toBe(
+      'This server can’t send email yet, so nothing was sent. Its administrator can set up mail in Administration → Settings.',
+    );
   });
 
   it("adds the provider's own words to a failed check", () => {

@@ -3,8 +3,19 @@
 // fields, as the web's `admin/fields.tsx` has them.
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { ApiError } from '@wikistow/client/api';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
+import { useHeaderHeight } from '@react-navigation/elements';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { adminApi, adminMessage, type AdminApi, type Secret } from '../admin';
 import { colors, space } from '../theme';
 import { filled } from '../words';
@@ -26,6 +37,33 @@ export function useSignedOutOn(tools: YouTools, error: unknown) {
   useEffect(() => {
     if (out) recheck();
   }, [out, recheck]);
+}
+
+/**
+ * An admin screen: drawn only while it is shown, as the sign-in settings
+ * are, so another tab takes it away with what was typed, a sign-in prompt
+ * still asking (which answers no) and whatever answers after, and coming
+ * back reads its lists afresh. It makes room for the keyboard below its
+ * header, which Android's edge-to-edge window doesn't on its own.
+ */
+export function AdminScreen({ testID, children }: { testID: string; children: () => ReactNode }) {
+  const focused = useIsFocused();
+  const headerHeight = useHeaderHeight();
+  return (
+    <KeyboardAvoidingView
+      style={styles.fill}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={headerHeight}
+    >
+      <ScrollView
+        contentContainerStyle={styles.screen}
+        keyboardShouldPersistTaps="handled"
+        testID={testID}
+      >
+        {focused ? children() : null}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
 }
 
 /** An admin read: asked afresh each time its screen shows, as the web's pages read on opening. */
@@ -83,10 +121,13 @@ export function useAdminAction(tools: YouTools) {
   const { words, security } = tools;
   /**
    * Runs `work`; what it answers is the notice to show, a problem to show
-   * though it went through (`{ problem }`), or null for none. True if it went through.
+   * though it went through (`{ problem }`), or null for none. True if it
+   * went through. `after` runs once it is settled, sign-in asked for or
+   * not, as the web's mutations load their lists again when they settle.
    */
   const run = async (
     work: () => Promise<string | { problem: string } | null>,
+    after?: () => Promise<unknown>,
   ): Promise<boolean> => {
     if (running.current) return false;
     if (!security.online) {
@@ -116,10 +157,13 @@ export function useAdminAction(tools: YouTools) {
       if (mounted.current) setMessage({ tone: 'error', text: adminMessage(words, caught) });
       return false;
     } finally {
+      await after?.().catch(() => {});
       running.current = false;
       if (mounted.current) setBusy(false);
     }
   };
+  /** Whether the screen that started the work is still shown. */
+  const alive = useCallback(() => mounted.current, []);
   const shown = message && (
     <View testID={message.tone === 'error' ? 'admin-error' : 'admin-notice'}>
       {message.tone === 'error' ? (
@@ -129,7 +173,7 @@ export function useAdminAction(tools: YouTools) {
       )}
     </View>
   );
-  return { busy, run, message: shown, setMessage, prompt };
+  return { busy, run, alive, message: shown, setMessage, prompt };
 }
 
 /** A card of settings, as the web's admin cards: a title, what it's for, then its fields. */
@@ -291,6 +335,7 @@ export function SecretField({
 }
 
 export const styles = StyleSheet.create({
+  fill: { flex: 1 },
   screen: { padding: space.edge, gap: space.medium, paddingBottom: space.large * 2 },
   middle: { padding: space.large, gap: space.medium, alignItems: 'center' },
   card: {

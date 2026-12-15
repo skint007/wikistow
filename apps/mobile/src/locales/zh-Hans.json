@@ -1537,6 +1537,9 @@
     "aiFailureModelUnknown": "提供商不提供该模型。",
     "aiFailureRateLimited": "提供商繁忙或正在限制请求。请一分钟后重试。",
     "aiFailureUnavailable": "无法从提供商获得回应。请检查基础 URL。",
-    "aiFailureFailed": "提供商无法回应。"
+    "aiFailureFailed": "提供商无法回应。",
+    "errorInvitationNotFound": "此邀请链接无效。",
+    "errorInvitationExists": "该地址已有一个待处理的邀请。",
+    "errorMailOff": "此服务器还无法发送电子邮件，因此没有发送任何内容。管理员可以在“{{administration}} → {{adminSettings}}”中设置邮件。"
   }
 }

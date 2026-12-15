@@ -1537,6 +1537,9 @@
     "aiFailureModelUnknown": "Le fournisseur ne propose pas ce modèle.",
     "aiFailureRateLimited": "Le fournisseur est occupé ou limite les requêtes. Réessayez dans une minute.",
     "aiFailureUnavailable": "Aucune réponse du fournisseur. Vérifiez l’URL de base.",
-    "aiFailureFailed": "Le fournisseur n’a pas pu répondre."
+    "aiFailureFailed": "Le fournisseur n’a pas pu répondre.",
+    "errorInvitationNotFound": "Ce lien d’invitation n’est pas valide.",
+    "errorInvitationExists": "Cette adresse a déjà une invitation en attente.",
+    "errorMailOff": "Ce serveur ne peut pas encore envoyer d’e-mails : rien n’a été envoyé. Son administrateur peut configurer l’e-mail dans {{administration}} → {{adminSettings}}."
   }
 }

@@ -5,7 +5,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { adminRoutes, type aiRoutes } from '@wikistow/contracts';
 import { useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
 import {
   adminMessage,
   aiFailure,
@@ -26,6 +26,7 @@ import { colors, space } from '../theme';
 import { filled } from '../words';
 import {
   AdminLoaded,
+  AdminScreen,
   Card,
   Choices,
   FromEnvironment,
@@ -56,16 +57,18 @@ const BASE_URLS: Record<aiRoutes.AiStyle, string> = {
 };
 
 export function AdminSettingsScreen({ tools }: { tools: YouTools }) {
+  return (
+    <AdminScreen testID="admin-settings-screen">{() => <Settings tools={tools} />}</AdminScreen>
+  );
+}
+
+function Settings({ tools }: { tools: YouTools }) {
   const api = useAdminApi(tools);
   const settings = useAdminQuery(tools, ['settings'], () => api.call(adminRoutes.getSettings));
   const ai = useAdminQuery(tools, ['ai-settings'], () => api.call(adminRoutes.getAiSettings));
   const mail = useAdminQuery(tools, ['mail-settings'], () => api.call(adminRoutes.getMailSettings));
   return (
-    <ScrollView
-      contentContainerStyle={parts.screen}
-      keyboardShouldPersistTaps="handled"
-      testID="admin-settings-screen"
-    >
+    <>
       <AdminLoaded tools={tools} query={settings}>
         {({ publicRegistration }) => <Registration tools={tools} open={publicRegistration} />}
       </AdminLoaded>
@@ -75,7 +78,7 @@ export function AdminSettingsScreen({ tools }: { tools: YouTools }) {
       <AdminLoaded tools={tools} query={mail}>
         {(loaded) => <MailSettings tools={tools} mail={loaded} />}
       </AdminLoaded>
-    </ScrollView>
+    </>
   );
 }
 
@@ -85,17 +88,16 @@ function Registration({ tools, open }: { tools: YouTools; open: boolean }) {
   const queries = useQueryClient();
   const { busy, run, message, prompt } = useAdminAction(tools);
   const change = (next: boolean) =>
-    void run(async () => {
-      try {
+    void run(
+      async () => {
         const saved = await api.call(adminRoutes.updateSettings, {
           body: { publicRegistration: next },
         });
         queries.setQueryData(['admin', 'settings'], saved);
         return null;
-      } finally {
-        await queries.invalidateQueries({ queryKey: ['admin', 'settings'] });
-      }
-    });
+      },
+      () => queries.invalidateQueries({ queryKey: ['admin', 'settings'] }),
+    );
   return (
     <Card title={w.registrationTitle} note={w.registrationDescription} testID="admin-registration">
       <View style={styles.switchRow}>
@@ -132,6 +134,9 @@ function AiSettings({ tools, ai }: { tools: YouTools; ai: Ai }) {
   const [apiKey, setApiKey] = useState<Secret>(secretFrom(ai.apiKeySaved));
   const [model, setModel] = useState(ai.model ?? '');
   const [modelFocused, setModelFocused] = useState(false);
+  // What was typed since the field was tapped, which the list is matched by,
+  // as the web's combobox starts each time with the whole list.
+  const [modelFilter, setModelFilter] = useState('');
   const [maxOutputTokens, setMaxOutputTokens] = useState(String(ai.maxOutputTokens ?? ''));
   const [requestsPerMinute, setRequestsPerMinute] = useState(String(ai.requestsPerMinute ?? ''));
   const badUrl = urlInvalid(baseUrl);
@@ -169,7 +174,7 @@ function AiSettings({ tools, ai }: { tools: YouTools; ai: Ai }) {
         : !canList
           ? w.aiChooseToList
           : w.aiToolCalls;
-  const matches = modelFocused && listing?.ok ? modelsMatching(listing.models, model, 8) : [];
+  const matches = modelFocused && listing?.ok ? modelsMatching(listing.models, modelFilter, 8) : [];
 
   const save = () =>
     void run(async () => {
@@ -236,9 +241,13 @@ function AiSettings({ tools, ai }: { tools: YouTools; ai: Ai }) {
             testID="ai-model"
             label={w.aiModel}
             value={model}
-            onChangeText={setModel}
+            onChangeText={(text) => {
+              setModel(text);
+              setModelFilter(text);
+            }}
             editable={!busy}
             onFocus={() => {
+              setModelFilter('');
               setModelFocused(true);
               listModels();
             }}

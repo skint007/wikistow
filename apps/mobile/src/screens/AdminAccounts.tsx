@@ -5,7 +5,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { adminRoutes } from '@wikistow/contracts';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   accountActions,
   accountMarks,
@@ -18,6 +18,7 @@ import { colors, space } from '../theme';
 import { filled } from '../words';
 import {
   AdminLoaded,
+  AdminScreen,
   styles as parts,
   useAdminAction,
   useAdminApi,
@@ -28,6 +29,12 @@ import { useSheet } from './sharing-parts';
 import type { YouTools } from './YouTab';
 
 export function AdminAccountsScreen({ tools }: { tools: YouTools }) {
+  return (
+    <AdminScreen testID="admin-accounts-screen">{() => <Accounts tools={tools} />}</AdminScreen>
+  );
+}
+
+function Accounts({ tools }: { tools: YouTools }) {
   const { words } = tools;
   const w = words.admin;
   const api = useAdminApi(tools);
@@ -37,14 +44,13 @@ export function AdminAccountsScreen({ tools }: { tools: YouTools }) {
   const [sheet, choose] = useSheet(words);
 
   const act = (action: AccountAction) =>
-    void run(async () => {
-      try {
+    void run(
+      async () => {
         await action.run(api);
         return action.done;
-      } finally {
-        await queries.invalidateQueries({ queryKey: ['admin', 'accounts'] });
-      }
-    });
+      },
+      () => queries.invalidateQueries({ queryKey: ['admin', 'accounts'] }),
+    );
 
   const offer = (account: AdminAccount) =>
     choose(
@@ -64,7 +70,7 @@ export function AdminAccountsScreen({ tools }: { tools: YouTools }) {
     );
 
   return (
-    <ScrollView contentContainerStyle={parts.screen} testID="admin-accounts-screen">
+    <>
       {message}
       <AdminLoaded tools={tools} query={query}>
         {({ accounts }) => (
@@ -85,7 +91,7 @@ export function AdminAccountsScreen({ tools }: { tools: YouTools }) {
       </AdminLoaded>
       {sheet}
       {prompt}
-    </ScrollView>
+    </>
   );
 }
 

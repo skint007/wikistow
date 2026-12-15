@@ -1537,6 +1537,9 @@
     "aiFailureModelUnknown": "Leverandøren tilbyr ikke den modellen.",
     "aiFailureRateLimited": "Leverandøren er opptatt eller begrenser forespørsler. Prøv igjen om ett minutt.",
     "aiFailureUnavailable": "Fikk ikke svar fra leverandøren. Sjekk grunnadressen.",
-    "aiFailureFailed": "Leverandøren kunne ikke svare."
+    "aiFailureFailed": "Leverandøren kunne ikke svare.",
+    "errorInvitationNotFound": "Denne invitasjonslenken er ikke gyldig.",
+    "errorInvitationExists": "Den adressen har allerede en ventende invitasjon.",
+    "errorMailOff": "Denne serveren kan ikke sende e-post ennå, så ingenting ble sendt. Administratoren kan sette opp e-post under {{administration}} → {{adminSettings}}."
   }
 }

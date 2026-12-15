@@ -4,7 +4,7 @@
 // admin route needs an administrator, and each that changes something a
 // recent sign-in (`reauth-required`, which `useReauth` answers).
 import { createApiClient, ApiError } from '@wikistow/client/api';
-import { adminRoutes, type aiRoutes } from '@wikistow/contracts';
+import { accountRoutes, adminRoutes, type aiRoutes } from '@wikistow/contracts';
 import type { z } from 'zod';
 import { shown } from './pages';
 import { sessionFetch, type Session } from './session';
@@ -43,7 +43,12 @@ type AdminWords = Words['admin'];
  */
 export function adminMessage(words: Words, error: unknown): string {
   if (error instanceof ApiError) {
-    if (error.code === 'forbidden') return words.admin.forbidden;
+    const w = words.admin;
+    if (error.code === 'forbidden') return w.forbidden;
+    if (error.code === 'invitation-exists') return w.errorInvitationExists;
+    if (error.code === 'invitation-not-found') return w.errorInvitationNotFound;
+    if (error.code === 'mail-off')
+      return filled(w.errorMailOff, { administration: w.title, adminSettings: w.settings });
     const known = (words.authErrors as Record<string, string | undefined>)[error.code];
     if (known) return known;
     // Only WikiStow's own answers carry a message meant for people.
@@ -138,14 +143,14 @@ export function accountMarks(w: AdminWords, account: AdminAccount): string[] {
 }
 
 /**
- * An invitation's address as typed: empty for a link anyone can use, or
- * one that looks like an address (the server checks it again). Null when
- * it isn't one.
+ * An invitation's address as typed, checked as the web's form checks it:
+ * nothing at all for a link anyone can use, or an address by the server's
+ * own rule. Null when it is neither, as for spaces alone.
  */
 export function invitationEmail(typed: string): string | null {
+  if (typed === '') return '';
   const email = typed.trim();
-  if (email === '') return '';
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null;
+  return accountRoutes.Email.safeParse(email).success ? email : null;
 }
 
 /** A saved secret stays unless it's replaced or removed, as the web's admin fields. */

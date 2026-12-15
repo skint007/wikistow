@@ -1537,6 +1537,9 @@
     "aiFailureModelUnknown": "The provider doesn’t offer that model.",
     "aiFailureRateLimited": "The provider is busy or limiting requests. Try again in a minute.",
     "aiFailureUnavailable": "Couldn’t get an answer from the provider. Check the base URL.",
-    "aiFailureFailed": "The provider couldn’t answer."
+    "aiFailureFailed": "The provider couldn’t answer.",
+    "errorInvitationNotFound": "This invitation link is not valid.",
+    "errorInvitationExists": "That address already has a pending invitation.",
+    "errorMailOff": "This server can’t send email yet, so nothing was sent. Its administrator can set up mail in {{administration}} → {{adminSettings}}."
   }
 }

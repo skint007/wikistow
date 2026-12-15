@@ -5,13 +5,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { adminRoutes } from '@wikistow/contracts';
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, StyleSheet, Text, View } from 'react-native';
 import { invitationEmail, type Invitation } from '../admin';
 import { shown } from '../pages';
 import { colors, space } from '../theme';
 import { filled } from '../words';
 import {
   AdminLoaded,
+  AdminScreen,
   Card,
   Choices,
   styles as parts,
@@ -30,11 +31,19 @@ type Role = 'user' | 'admin';
 const copy = (text: string) => Clipboard.setStringAsync(text).then(Boolean, () => false);
 
 export function AdminInvitationsScreen({ tools }: { tools: YouTools }) {
+  return (
+    <AdminScreen testID="admin-invitations-screen">
+      {() => <Invitations tools={tools} />}
+    </AdminScreen>
+  );
+}
+
+function Invitations({ tools }: { tools: YouTools }) {
   const w = tools.words.admin;
   const api = useAdminApi(tools);
   const queries = useQueryClient();
   const query = useAdminQuery(tools, ['invitations'], () => api.call(adminRoutes.listInvitations));
-  const { busy, run, message, setMessage, prompt } = useAdminAction(tools);
+  const { busy, run, alive, message, setMessage, prompt } = useAdminAction(tools);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('user');
   const [tried, setTried] = useState(false);
@@ -48,58 +57,45 @@ export function AdminInvitationsScreen({ tools }: { tools: YouTools }) {
     if (typed === null) return;
     void run(async () => {
       setLink(null);
-      try {
-        const made = await api.call(adminRoutes.createInvitation, {
-          body: { email: typed || null, role },
-        });
-        setLink(made.link);
-        setEmail('');
-        setRole('user');
-        setTried(false);
-        return typed ? filled(w.sent, { email: shown(typed) }) : w.created;
-      } finally {
-        await refresh();
-      }
-    });
+      const made = await api.call(adminRoutes.createInvitation, {
+        body: { email: typed || null, role },
+      });
+      setLink(made.link);
+      setEmail('');
+      setRole('user');
+      setTried(false);
+      return typed ? filled(w.sent, { email: shown(typed) }) : w.created;
+    }, refresh);
   };
 
   const resend = (invitation: Invitation) =>
     void run(async () => {
-      try {
-        const sent = await api.call(adminRoutes.resendInvitation, {
-          params: { id: invitation.id },
-        });
-        setLink(sent.link);
-        return w.replaced;
-      } finally {
-        await refresh();
-      }
-    });
+      const sent = await api.call(adminRoutes.resendInvitation, {
+        params: { id: invitation.id },
+      });
+      setLink(sent.link);
+      return w.replaced;
+    }, refresh);
 
   // Tokens are kept only as hashes, so copying a link means making a new one.
   const copyNew = (invitation: Invitation) =>
     void run(async () => {
-      try {
-        const made = await api.call(adminRoutes.newInvitationLink, {
-          params: { id: invitation.id },
-        });
-        setLink(made.link);
-        // Shown either way, so it can be copied from below.
-        return (await copy(made.link)) ? w.newCopied : { problem: w.newNotCopied };
-      } finally {
-        await refresh();
-      }
-    });
+      const made = await api.call(adminRoutes.newInvitationLink, {
+        params: { id: invitation.id },
+      });
+      setLink(made.link);
+      // Not once the screen has gone: the link would land on the clipboard
+      // with nothing to say so, perhaps after the vault locked.
+      if (!alive()) return null;
+      // Shown either way, so it can be copied from below.
+      return (await copy(made.link)) ? w.newCopied : { problem: w.newNotCopied };
+    }, refresh);
 
   const withdraw = (invitation: Invitation) =>
     void run(async () => {
-      try {
-        await api.call(adminRoutes.revokeInvitation, { params: { id: invitation.id } });
-        return w.withdrawn;
-      } finally {
-        await refresh();
-      }
-    });
+      await api.call(adminRoutes.revokeInvitation, { params: { id: invitation.id } });
+      return w.withdrawn;
+    }, refresh);
 
   const askCopyNew = (invitation: Invitation) =>
     Alert.alert(
@@ -112,11 +108,7 @@ export function AdminInvitationsScreen({ tools }: { tools: YouTools }) {
     );
 
   return (
-    <ScrollView
-      contentContainerStyle={parts.screen}
-      keyboardShouldPersistTaps="handled"
-      testID="admin-invitations-screen"
-    >
+    <>
       <Card title={w.inviteTitle} note={w.inviteDescription}>
         <LabelledField
           testID="invite-email"
@@ -214,7 +206,7 @@ export function AdminInvitationsScreen({ tools }: { tools: YouTools }) {
         </AdminLoaded>
       </Card>
       {prompt}
-    </ScrollView>
+    </>
   );
 }
 

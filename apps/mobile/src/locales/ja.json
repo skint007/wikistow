@@ -1537,6 +1537,9 @@
     "aiFailureModelUnknown": "プロバイダーはそのモデルを提供していません。",
     "aiFailureRateLimited": "プロバイダーが混雑しているか、リクエストを制限しています。1 分後にもう一度お試しください。",
     "aiFailureUnavailable": "プロバイダーから応答がありませんでした。ベース URL を確認してください。",
-    "aiFailureFailed": "プロバイダーが応答できませんでした。"
+    "aiFailureFailed": "プロバイダーが応答できませんでした。",
+    "errorInvitationNotFound": "この招待リンクは無効です。",
+    "errorInvitationExists": "そのアドレスには未処理の招待がすでにあります。",
+    "errorMailOff": "このサーバーはまだメールを送信できないため、何も送信されませんでした。管理者が「{{administration}} → {{adminSettings}}」でメールを設定できます。"
   }
 }
