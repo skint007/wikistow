@@ -87,12 +87,20 @@ export function useFolderView(
   const [saves] = useState(
     () =>
       new lib.CellSaves({
-        save: ({ pageId, ...input }) =>
-          lib.setDraftProperty(tools.ctx, {
+        save: async ({ pageId, ...input }) => {
+          // Read afresh as it writes: a change to the page waiting here would
+          // land after this one, against what it replaced. One that can't be
+          // read fails the save (`waitingNow`), never counting as none.
+          const waiting = await tools.ctx.keptContent?.queue.waitingNow(pageId);
+          if (waiting && waiting.length > 0) {
+            return { ok: false, reason: tools.words.manage.sendsFirst };
+          }
+          return lib.setDraftProperty(tools.ctx, {
             page: { spaceId, pageId },
             ...input,
             read: library.readWikilinksHere,
-          }),
+          });
+        },
         // The page and the index read the draft written, or as it is now.
         saved: () => changed(queries, spaceId),
         failed: () => changed(queries, spaceId),
@@ -171,7 +179,12 @@ type Editing = {
   column: Column;
   shownAt: RevisionId;
   held: RowVersion | null;
+  /** What's typed in its field, kept here so nothing hides it away. */
+  typed?: string;
 };
+
+/** Why a value can't be changed here now. */
+type Held = 'offline' | 'waiting' | 'readOnly';
 
 /**
  * The pages directly in the folder as a table, from the session's index
@@ -231,13 +244,18 @@ export function FolderTable({
   const pagesHere = tree.pages.filter((page) => page.parentId === folderId).length;
   // An editor's values change in place: only on a draft, online, and with
   // nothing of the page waiting on this phone, which would land after.
-  const editable = (entry: IndexedEntry) =>
-    canEdit &&
-    online &&
-    // What waits here known: a queue that can't be read changes nothing.
-    queue.data !== undefined &&
-    (tree.pages.find((page) => page.id === entry.pageId)?.draftHead ?? null) !== null &&
-    waitingFor(queue.data ?? [], entry.pageId) === 'none';
+  // From the tree, not the index, which can leave a page out for a moment
+  // while it catches up with a save.
+  const why = (pageId: PageId): Held | null =>
+    !online
+      ? 'offline'
+      : // What waits here known: a queue that can't be read changes nothing.
+        queue.data === undefined || waitingFor(queue.data, pageId) !== 'none'
+        ? 'waiting'
+        : canEdit && (tree.pages.find((page) => page.id === pageId)?.draftHead ?? null) !== null
+          ? null
+          : 'readOnly';
+  const editable = (entry: IndexedEntry) => why(entry.pageId) === null;
   const open = (row: TableRow, column: Column) => {
     const { entry } = row;
     const own = state.own.get(entry.pageId);
@@ -258,21 +276,16 @@ export function FolderTable({
     });
   };
 
-  // A sheet goes once its page leaves the table, as when it is taken away,
-  // and once its value can't be changed here, unless it says why a save
-  // failed, which it shows until dismissed.
-  const editingEntry =
-    editing && entries ? entries.find((each) => each.pageId === editing.pageId) : undefined;
-  const shut =
+  // A sheet goes once the tree no longer lists its page in the folder, as
+  // when it is deleted, moved or taken away; otherwise it stays, its value
+  // to change only while it can be changed here (`sheetNow`).
+  const inFolder =
     editing !== null &&
-    sheetNow(
-      entries === null ? undefined : editingEntry !== undefined,
-      editingEntry !== undefined && editable(editingEntry),
-      saves.problem(editing.pageId, editing.column.key) !== undefined,
-    ) === 'closed';
+    tree.pages.some((page) => page.id === editing.pageId && page.parentId === folderId);
+  const sheet = editing ? sheetNow(inFolder, why(editing.pageId) === null) : 'closed';
   useEffect(() => {
-    if (shut) setEditing(null);
-  }, [shut]);
+    if (sheet === 'closed') setEditing(null);
+  }, [sheet]);
 
   if (indexing?.state === 'failed') {
     return (
@@ -293,7 +306,6 @@ export function FolderTable({
   if (entries.length === 0) {
     return <Text style={styles.empty}>{pagesHere > 0 ? words.noneOpened : words.empty}</Text>;
   }
-  const editRow = editing ? rows.find((row) => row.entry.pageId === editing.pageId) : undefined;
   return (
     <View style={styles.wrap}>
       {columns.length > 0 && (
@@ -346,12 +358,13 @@ export function FolderTable({
           ))}
         </Sheet>
       )}
-      {editing && editRow && (
+      {editing && sheet !== 'closed' && (
         <CellSheet
           tools={tools}
           spaceId={spaceId}
           editing={editing}
-          editable={editable(editRow.entry)}
+          held={why(editing.pageId)}
+          typed={(typed) => setEditing({ ...editing, typed })}
           saves={saves}
           close={() => setEditing(null)}
           openDraft={() => {
@@ -475,6 +488,14 @@ function Table({
                     page: isolated(title),
                   });
                   const value = text === null ? words.emptyValue : shown(text);
+                  const problemText =
+                    said === undefined
+                      ? null
+                      : said.kind === 'conflict'
+                        ? words.conflict
+                        : filled(words.notSaved, { message: said.message });
+                  // A save that failed is read out with the value, as it shows.
+                  const spoken = `${label}: ${value}${problemText ? `. ${problemText}` : ''}`;
                   const content = (
                     <>
                       <Text
@@ -483,11 +504,9 @@ function Table({
                       >
                         {text === null ? '–' : shown(text)}
                       </Text>
-                      {said && (
+                      {problemText && (
                         <Text style={styles.cellProblem} numberOfLines={1}>
-                          {said.kind === 'conflict'
-                            ? words.conflict
-                            : filled(words.notSaved, { message: said.message })}
+                          {problemText}
                         </Text>
                       )}
                     </>
@@ -497,7 +516,7 @@ function Table({
                       key={column.key}
                       testID={`folder-cell-${entry.pageId}-${column.key}`}
                       accessibilityRole="button"
-                      accessibilityLabel={`${label}: ${value}`}
+                      accessibilityLabel={spoken}
                       onPress={() => openCell(row, column)}
                       style={({ pressed }) => [
                         styles.cell,
@@ -512,7 +531,7 @@ function Table({
                       key={column.key}
                       testID={`folder-cell-${entry.pageId}-${column.key}`}
                       accessible
-                      accessibilityLabel={`${label}: ${value}`}
+                      accessibilityLabel={spoken}
                       style={[styles.cell, styles.valueCell]}
                     >
                       {content}
@@ -539,7 +558,8 @@ function CellSheet({
   tools,
   spaceId,
   editing,
-  editable,
+  held: why,
+  typed,
   saves,
   close,
   openDraft,
@@ -548,10 +568,13 @@ function CellSheet({
   spaceId: SpaceId;
   editing: Editing;
   /**
-   * Whether its value can be changed here now. Once it can't, as offline,
-   * the sheet only says why the last save failed, until dismissed.
+   * Why its value can't be changed here now, or null when it can. While it
+   * can't, as offline, the sheet says why, and keeps what's typed for when
+   * it can again.
    */
-  editable: boolean;
+  held: Held | null;
+  /** Keeps what's typed in its field (`Editing.typed`). */
+  typed: (text: string) => void;
   saves: CellSaves;
   close: () => void;
   openDraft: () => void;
@@ -559,6 +582,7 @@ function CellSheet({
   const { library, words: all } = tools;
   const lib = library.folderTable;
   const words = all.folderTable;
+  const editable = why === null;
   const state = useSyncExternalStore(saves.subscribe, () => saves.state);
   const { pageId, column } = editing;
   // The draft the cell showed when tapped, read once, unless this view's own
@@ -604,8 +628,16 @@ function CellSheet({
       value,
     });
   };
+  // Text has Save and Cancel; a second Done beside them would drop what's typed.
+  const texting = editable && editor?.kind === 'text';
   return (
-    <Sheet title={label} close={words.done} onClose={close} testID="folder-cell-sheet" typed>
+    <Sheet
+      title={label}
+      {...(!texting && { close: words.done })}
+      onClose={close}
+      testID="folder-cell-sheet"
+      typed
+    >
       {problem && (
         <View style={styles.problem}>
           <Problem>
@@ -625,7 +657,15 @@ function CellSheet({
           </View>
         </View>
       )}
-      {!editable ? null : read.isError ? (
+      {!editable ? (
+        <Text style={styles.muted} testID="folder-cell-held">
+          {why === 'offline'
+            ? all.manage.needsConnection
+            : why === 'waiting'
+              ? all.manage.sendsFirst
+              : words.cantChange}
+        </Text>
+      ) : read.isError ? (
         <Problem>{read.error instanceof Error ? read.error.message : all.pages.failed}</Problem>
       ) : editor === null ? (
         <ActivityIndicator color={colors.primary} />
@@ -653,10 +693,11 @@ function CellSheet({
         />
       ) : (
         <TextField
-          // Mounted once for the sheet: what's typed stays, whatever lands meanwhile.
           tools={tools}
           label={label}
-          text={editor.text}
+          // What's typed, kept with the sheet, else the value as read.
+          text={editing.typed ?? editor.text}
+          onText={typed}
           save={(typed) => {
             const next = lib.typedValue(typed, editor.property.value);
             if (!lib.sameValue(next, editor.property.value)) set(next);
@@ -674,24 +715,26 @@ function TextField({
   tools,
   label,
   text,
+  onText,
   save,
   cancel,
 }: {
   tools: PagesTools;
   label: string;
   text: string;
+  onText: (text: string) => void;
   save: (typed: string) => void;
   cancel: () => void;
 }) {
   const words = tools.words.folderTable;
-  const [typed, setTyped] = useState(text);
+  const typed = text;
   return (
     <View style={styles.fields}>
       <TextInput
         testID="folder-cell-field"
         style={styles.field}
         value={typed}
-        onChangeText={setTyped}
+        onChangeText={onText}
         accessibilityLabel={label}
         autoFocus
         autoCapitalize="none"

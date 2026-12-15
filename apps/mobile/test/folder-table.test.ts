@@ -103,16 +103,13 @@ describe('a table cell’s sheet', () => {
   const page =
     '---\nstatus: tried\nvegan: true\ntags: [soup, quick]\nnotes: |\n  two\n  lines\n---\nBody\n';
 
-  it('closes once its page leaves the table, or can’t be changed here and has nothing to say', () => {
-    expect(sheetNow(true, true, false)).toBe('edit');
-    expect(sheetNow(true, true, true)).toBe('edit');
-    // Offline, or access gone: only why the last save failed, until dismissed.
-    expect(sheetNow(true, false, true)).toBe('problem');
-    expect(sheetNow(true, false, false)).toBe('closed');
-    // Taken away, or moved out of the folder.
-    expect(sheetNow(false, true, true)).toBe('closed');
-    // The index not read yet: as it is.
-    expect(sheetNow(undefined, false, false)).toBe('as-is');
+  it('closes once the tree no longer lists its page in the folder, and otherwise stays', () => {
+    expect(sheetNow(true, true)).toBe('edit');
+    // Offline, a change waiting, or access gone: why, and what's typed stays.
+    expect(sheetNow(true, false)).toBe('held');
+    // Deleted, moved, or taken away.
+    expect(sheetNow(false, true)).toBe('closed');
+    expect(sheetNow(false, false)).toBe('closed');
   });
 
   it('changes text, a checkbox or a list, as the web’s cell does', () => {
