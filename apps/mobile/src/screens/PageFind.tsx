@@ -1,5 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import type { PageDocument } from '../reader';
 import { colors, space } from '../theme';
@@ -78,18 +78,20 @@ export function ContentsSheet({
  */
 export function FindBar({
   found,
+  text,
   find,
   step,
   close,
   words,
 }: {
   found: Found | null;
+  /** What it holds, kept by the page, so a page drawn afresh shows what it finds. */
+  text: string;
   find: (text: string) => void;
   step: (by: 1 | -1) => void;
   close: () => void;
   words: Words;
 }) {
-  const [text, setText] = useState('');
   const none = !found || found.count === 0;
   const said =
     text === '' || !found
@@ -109,10 +111,7 @@ export function FindBar({
         testID="find-field"
         style={styles.field}
         value={text}
-        onChangeText={(next) => {
-          setText(next);
-          find(next);
-        }}
+        onChangeText={find}
         onSubmitEditing={() => step(1)}
         submitBehavior="submit"
         placeholder={words.reader.find}

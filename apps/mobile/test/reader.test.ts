@@ -657,6 +657,32 @@ describe('finding your way around a page', () => {
     ]);
   });
 
+  it('lists a heading as the page shows it, its references’ values in', () => {
+    const doc = render('---\nservings: 4\n---\n## Serves `=servings`');
+    expect(doc.headings.map(({ text }) => text)).toEqual(['Serves 4']);
+  });
+
+  it('opens a restored draft as the draft, without a draft mark', () => {
+    const doc = render('Body.');
+    const part = doc.parts.find((each) => each.kind === 'linkedFrom');
+    if (!part) throw new Error('no Linked from');
+    const listed = doc.partHtml(part, {
+      kind: 'linkedFrom',
+      pages: [
+        {
+          pageId: 'page-plan',
+          title: 'Plan',
+          folders: [],
+          draft: true,
+          restored: true,
+          unpublished: false,
+        },
+      ],
+    });
+    expect(listed).toContain('href="wikistow-page:space-1/page-plan?view=draft"');
+    expect(listed).not.toContain('status-pill');
+  });
+
   it('opens a draft that links here as the draft, and reads back the view a link asks for', () => {
     expect(pageLink('wikistow-page:space-1/page-plan?view=draft#x')).toEqual({
       spaceId: 'space-1',

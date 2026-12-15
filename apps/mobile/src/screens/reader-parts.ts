@@ -57,14 +57,19 @@ export function useReaderScript(): string | null {
   useEffect(() => {
     let gone = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let tries = 0;
     const read = () =>
       void loadScript().then(
         (text) => {
           if (!gone) setScript(text);
         },
-        // Read again a moment later: the page waits for it, as its parts do.
+        // Read again a moment later, a few times; then the page opens
+        // without it, as its static document, with none of its parts.
         () => {
-          if (!gone) timer = setTimeout(read, 1_000);
+          if (gone) return;
+          tries += 1;
+          if (tries < 3) timer = setTimeout(read, 1_000);
+          else setScript('');
         },
       );
     read();
@@ -168,7 +173,8 @@ export function useReaderParts(
             pageId: entry.pageId,
             title: entry.title,
             folders: entry.path.slice(entry.path.length - entry.folderIds.length),
-            draft: entry.draft && entry.restored !== true,
+            draft: entry.draft,
+            restored: entry.restored === true,
             unpublished: entry.unpublished,
           }))
       : [];
@@ -236,6 +242,8 @@ export function usePartsIn(
   heard: {
     ready?: () => void;
     found?: (found: { count: number; current: number | null }) => void;
+    /** The person touched the page, as to scroll it. */
+    touched?: () => void;
   } = {},
 ): { onMessage: (event: WebViewMessageEvent) => void } {
   const told = useRef(heard);
@@ -273,6 +281,10 @@ export function usePartsIn(
       if (said?.type === 'found' && typeof said.count === 'number') {
         const current = typeof said.current === 'number' ? said.current : null;
         told.current.found?.({ count: said.count, current });
+        return;
+      }
+      if (said?.type === 'touched') {
+        told.current.touched?.();
         return;
       }
       if (said?.type !== 'ready') return;

@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { useHeaderHeight } from '@react-navigation/elements';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import type { ClientContext } from '@wikistow/client';
 import {
@@ -26,6 +27,7 @@ import {
 } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Platform,
   Pressable,
   RefreshControl,
@@ -1272,15 +1274,23 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       `window.wikistowScroll && window.wikistowScroll(${JSON.stringify(id)}); true;`,
     );
   // The heading a link named, gone to once the page first shows.
+  // Kept through the first loads of the page, as its wikilinks resolve and it
+  // is drawn again, until the person touches the page (`touched`) or goes
+  // elsewhere in it.
   const headingFirst = useRef(route.params.heading ?? null);
+  const headerHeight = useHeaderHeight();
   // Find on page, and the page's contents, from the page's menu.
   const [finding, setFinding] = useState(false);
   const [found, setFound] = useState<Found | null>(null);
   const [contents, setContents] = useState(false);
-  // What the find bar holds, which a page drawn afresh finds again.
-  const findText = useRef<string | null>(null);
+  // What the find bar holds, shown there and found again when the page is
+  // drawn afresh, a version switched to included.
+  const [findText, setFindText] = useState('');
+  const findTextNow = useRef('');
+  findTextNow.current = findText;
   const findIn = (text: string | null) => {
-    findText.current = text;
+    setFindText(text ?? '');
+    findTextNow.current = text ?? '';
     body.current?.injectJavaScript(
       `window.wikistowFind && window.wikistowFind(${JSON.stringify(text)}); true;`,
     );
@@ -1288,13 +1298,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
     ready: () => {
       const heading = headingFirst.current;
-      headingFirst.current = null;
       if (heading) scrollTo(heading);
       // A page drawn afresh has no highlights: what the find bar holds is found again.
       setFound(null);
-      if (findText.current) findIn(findText.current);
+      if (findTextNow.current) findIn(findTextNow.current);
     },
     found: setFound,
+    touched: () => {
+      headingFirst.current = null;
+    },
   });
   const headings = document?.headings ?? [];
   const pageActions = [
@@ -1369,7 +1381,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // While what the server allows opens, the bar stays, Open in browser with it.
   const reopening = (gone && query.isFetching) || query.data?.kind === 'moved';
   return (
-    <View style={styles.grow}>
+    // The keyboard Find on page brings shrinks the page, so no match hides behind it.
+    <KeyboardAvoidingView
+      style={styles.grow}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={headerHeight}
+    >
       {reopening ? (
         <Loading />
       ) : (
@@ -1393,6 +1410,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                 {finding && page.kind === 'page' && (
                   <FindBar
                     found={found}
+                    text={findText}
                     find={(text) => findIn(text)}
                     step={(by) =>
                       body.current?.injectJavaScript(
@@ -1468,7 +1486,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         go={scrollTo}
         words={words}
       />
-    </View>
+    </KeyboardAvoidingView>
   );
 }
 

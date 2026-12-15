@@ -51,8 +51,15 @@ reader.wikistowCopied = (at, said) => {
   );
 };
 
-/** Go to the element `id` names, a heading or an anchor, at the top of the window. */
-const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ block: 'start' });
+/**
+ * Go to the element `id` names, a heading or an anchor, at the top of the
+ * window: by its ID, else as the reader names a heading (`heading-…`), so
+ * `#dates` finds `## Dates`.
+ */
+const scrollTo = (id: string) =>
+  (document.getElementById(id) ?? document.getElementById(`heading-${id}`))?.scrollIntoView({
+    block: 'start',
+  });
 reader.wikistowScroll = scrollTo;
 
 // A link to a heading of this page (`#dates`) goes there, which the
@@ -92,5 +99,11 @@ reader.wikistowFind = (text) => {
   session.search({ text, matchCase: false });
 };
 reader.wikistowFindStep = (by) => session?.step(by);
+
+// The person's first touch, from which a heading the page opened at is theirs to leave.
+document.addEventListener('touchstart', () => post({ type: 'touched' }), {
+  once: true,
+  passive: true,
+});
 
 post({ type: 'ready' });

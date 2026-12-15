@@ -487,8 +487,10 @@ export type LinkingPage = {
   title: string;
   /** The folders it is in, by name, outermost first; null for one whose name doesn't open. */
   folders: readonly (string | null)[];
-  /** A draft readers don't see, or a copy unpublished where it is, as the web marks them. */
+  /** A draft readers don't see, which opens as that draft, or a copy unpublished where it is. */
   draft: boolean;
+  /** Only with `draft`: the publication restored, shown without a draft mark (#978). */
+  restored?: boolean;
   unpublished: boolean;
 };
 
@@ -774,17 +776,6 @@ export function pageDocument(
               ]),
         ]);
       }
-      // A heading with its ID, which the contents list; not the reader's hidden Footnotes one.
-      const level = /^h([1-6])$/.exec(node.tagName)?.[1];
-      const headingId = node.properties['id'];
-      const names = node.properties['className'];
-      if (
-        level &&
-        typeof headingId === 'string' &&
-        !(Array.isArray(names) && names.map(String).includes('sr-only'))
-      ) {
-        headings.push({ id: headingId, text: allText(node).trim(), level: Number(level) });
-      }
       // A code block, not the page's own `<pre>` with no code in it, as the web's reader reads them.
       const hasCode = node.children.some(
         (child) => child.type === 'element' && child.tagName === 'code',
@@ -794,6 +785,22 @@ export function pageDocument(
         return codeBlock({ ...node, children: walk(node.children, inLink) }, language, copy);
       }
       const children = walk(node.children, inLink);
+      // A heading with its ID, which the contents list; not the reader's hidden Footnotes one.
+      const level = /^h([1-6])$/.exec(node.tagName)?.[1];
+      const headingId = node.properties['id'];
+      const names = node.properties['className'];
+      if (
+        level &&
+        typeof headingId === 'string' &&
+        !(Array.isArray(names) && names.map(String).includes('sr-only'))
+      ) {
+        headings.push({
+          id: headingId,
+          // As the page shows it: its references' values, its links' titles now.
+          text: allText({ ...node, children }).trim(),
+          level: Number(level),
+        });
+      }
       const alert = alertType(node);
       if (alert) {
         const title = element('p', { className: ['markdown-alert-title'] }, [
@@ -956,11 +963,11 @@ export function pageDocument(
           { href: pageHref(input.spaceId, page.pageId, '', page.draft), className: ['page'] },
           [text(page.title.trim() ? page.title : words.untitled)],
         ),
-        ...(page.draft || page.unpublished
+        ...((page.draft && !page.restored) || page.unpublished
           ? [
               text(' '),
               element('span', { className: ['status-pill'] }, [
-                text(page.draft ? words.parts.draft : words.parts.unpublished),
+                text(page.draft && !page.restored ? words.parts.draft : words.parts.unpublished),
               ]),
             ]
           : []),
