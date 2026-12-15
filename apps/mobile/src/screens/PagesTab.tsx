@@ -808,6 +808,8 @@ export type PageState = {
   heads: PageHeads;
   /** For an unpublished copy (`isUnpublishedCopy`), the newest version in its history. */
   lastPublished: string | null;
+  /** The older published version shown, as History listed it just now; null for the latest. */
+  olderShown: RevisionId | null;
 };
 
 type Opened =
@@ -1133,14 +1135,23 @@ async function openPage(
     : waiting
       ? { ...heads, draftChanges: true, draftRestored: false }
       : heads;
-  const lastPublished =
-    online && isUnpublishedCopy(viewer, shownHeads)
-      ? ((await library.loadHistory(ctx, ref))[0]?.revisionId ?? null)
+  // An older version asked for, as History shows it, needs History now:
+  // the server lists what this person may see of it, as after a downgrade
+  // or an unpublish since it was chosen. Otherwise, or offline, or if
+  // History can't be read, the latest. An unpublished copy's editors read
+  // its last publication there, as before.
+  const copy = online && isUnpublishedCopy(viewer, shownHeads);
+  const history = copy
+    ? await library.loadHistory(ctx, ref)
+    : online && served && rev && view !== 'draft'
+      ? await library.loadHistory(ctx, ref).catch(() => null)
       : null;
+  const lastPublished = copy ? (history?.[0]?.revisionId ?? null) : null;
+  const listed = rev && history?.some((version) => version.revisionId === rev) ? rev : undefined;
   const model = pageView({
     viewer,
     heads: shownHeads,
-    requested: { view, rev },
+    requested: { view, ...(listed && { rev: listed }) },
     lastPublished,
     say: () => '',
   });
@@ -1158,6 +1169,7 @@ async function openPage(
     viewer,
     heads: shownHeads,
     lastPublished,
+    olderShown: model.older && listed ? listed : null,
   };
   // The draft here is the change waiting, if one does (ADR 0009, decision 7).
   const onDevice = audience === 'draft' && waiting !== null;
@@ -1270,18 +1282,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const tools = useTools();
   const { library, words, server, openInBrowser } = tools;
   const { spaceId, pageId, title, emoji, view, moved } = route.params;
-  // An older version from History, which the draft view never shows, held
-  // to the access it was chosen with: once that changes, as to reader, the
-  // latest shows, as History lists what this person may see now.
-  const access = accessNow(takenAway(tools.ctx, pageId));
-  const asked = route.params.rev;
-  const chosen = useRef<{ rev: RevisionId; access: string } | null>(null);
-  if (!asked) chosen.current = null;
-  else if (chosen.current?.rev !== asked) chosen.current = { rev: asked, access };
-  const rev = view === 'draft' || chosen.current?.access !== access ? undefined : asked;
-  useEffect(() => {
-    if (asked && rev === undefined && view !== 'draft') navigation.setParams({ rev: undefined });
-  }, [asked, rev, view, navigation]);
+  // An older version from History, which the draft view never shows. It
+  // shows only while History lists it for this person (`openPage`).
+  const rev = view === 'draft' ? undefined : route.params.rev;
   // Under its space, so the space's changes load it again (`useFollowing`).
   const key = ['page', spaceId, pageId, view ?? null, rev ?? null];
   const query = useQuery({
@@ -1462,7 +1465,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // History and Discard changes, in sheets bound to the page and its access
   // as they open: either changing closes them (`usePageSheet`). Access as
   // it changes (`accessNow`), so a reader's History stays as pages load.
-  const sheet = usePageSheet([pageId, access].join(':'));
+  const sheet = usePageSheet([pageId, accessNow(taken)].join(':'));
   const actions = usePageActions({
     tools,
     navigation,
@@ -1499,7 +1502,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             viewer: notesOf.viewer,
             heads: notesOf.heads,
             view: notesOf.audience,
-            rev: notesOf.audience === 'published' ? (rev ?? null) : null,
+            rev: notesOf.olderShown,
             lastPublished: notesOf.lastPublished,
             agentEdit: notesOf.info.agentEdit,
             waiting: notesOf.waiting,
@@ -1740,7 +1743,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         navigation={navigation}
         page={{ spaceId: pageSpace, pageId }}
         opened={openedState}
-        showing={openedState?.audience === 'published' ? (rev ?? null) : null}
+        showing={openedState?.olderShown ?? null}
         live={() => live(tools)}
         when={(iso) => whenOf(new Date(iso))}
       />

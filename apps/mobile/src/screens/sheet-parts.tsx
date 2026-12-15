@@ -170,6 +170,7 @@ const styles = StyleSheet.create({
   body: { gap: space.small + 4, paddingHorizontal: space.edge, paddingBottom: space.medium },
   footer: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'flex-end',
     gap: space.small,
     paddingHorizontal: space.edge,

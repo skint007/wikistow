@@ -146,11 +146,12 @@ export function HistorySheet({
       onClose={onClose}
       held={restoring !== null}
       testID="history-sheet"
+      // Below what scrolls, so a restore's outcome shows whichever version it was.
+      footer={error ? <Problem>{error}</Problem> : undefined}
     >
       <Text style={sheetStyles.note}>
         {canRestore ? said.descriptionRestore : said.description}
       </Text>
-      {error && <Problem>{error}</Problem>}
       {canRestore && waits && <Text style={sheetStyles.strong}>{waits}</Text>}
       {unpublished && shown.length > 0 && (
         <Text style={sheetStyles.strong}>{said.unpublished}</Text>
