@@ -3,7 +3,8 @@ import * as reading from '@wikistow/client/reading-changes';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   boxesOf,
-  idle,
+  madeNow,
+  ticksCancelled,
   queueShown,
   readingSettled,
   shownByTicks,
@@ -229,6 +230,31 @@ describe('a flush of what was ticked', () => {
   });
 });
 
+describe('a Cancel of the Publish ticks queued', () => {
+  it('leaves out every tick made before it, from any queue, and none made after', async () => {
+    const at = server(TEXT);
+    const page = { spaceId: 'space-1', pageId: 'page-c' } as FlushSteps['page'];
+    const flush = flushOf({
+      ctx: {} as FlushSteps['ctx'],
+      page,
+      title: () => 'Jobs',
+      library: at.library,
+      reading,
+      online: () => true,
+      heads: () => undefined,
+      words,
+      refreshed: async () => {},
+    });
+    const sow = { kind: 'task' as const, offset: SOW, line: 'sow peas', checked: true };
+    const before = madeNow({ version: 1, publishedOn: 'p1' });
+    ticksCancelled('page-c');
+    expect(await flush([sow], [before])).toEqual({ outcome: 'unchanged', dropped: [] });
+    expect(at.calls).toEqual([]);
+    const after = madeNow({ version: 1, publishedOn: 'p1' });
+    expect((await flush([sow], [after])).outcome).toBe('published');
+  });
+});
+
 describe('a page whose text differs only in its boxes', () => {
   it('is told apart from one that differs in anything else', () => {
     const ticked = TEXT.replace('- [ ] sow', '- [x] sow');
@@ -271,21 +297,6 @@ describe('what the editor and Cancel wait for', () => {
     expect(queue.get().changes).toEqual([]);
     expect(queue.get().error).not.toBeNull();
     ends();
-  });
-
-  it('leaves nothing for a tick made during a save to publish again (Cancel)', async () => {
-    const { queue, flushes } = held();
-    queue.add(sow);
-    void queue.flush();
-    await new Promise((done) => setTimeout(done, 0));
-    // A tick while the first saves: kept, its timer running.
-    queue.add({ ...sow, checked: false });
-    const stopped = idle(queue);
-    flushes[0]!.settle(true);
-    await stopped;
-    expect(queue.get().changes).toEqual([]);
-    expect(queue.busy()).toBe(false);
-    expect(flushes).toHaveLength(1);
   });
 });
 

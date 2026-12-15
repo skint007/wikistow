@@ -31,7 +31,7 @@ import {
   type Tapped,
 } from '../reading-ticks';
 import { settleBeforeLeaving } from '../unsaved';
-import { idle, queueShown, readingSettled, shownByTicks } from '../reading-ticks';
+import { madeNow, queueShown, shownByTicks, ticksCancelled } from '../reading-ticks';
 import type { PageState, PagesTools } from './PagesTab';
 
 /** The page shown, as ticks need it: its version, who is looking, its text and the read it was drawn from. */
@@ -78,13 +78,15 @@ export function useReadingTicks({
   tap: (tap: Tapped) => void;
   ready: () => void;
   notices: string[];
-  stop: () => Promise<void>;
+  stop: (cancel: () => Promise<unknown>) => Promise<unknown>;
 } {
   const { ctx, library, words } = tools;
   const { reading } = library;
   const queries = useQueryClient();
-  const now = useRef({ tools, shown, title });
-  now.current = { tools, shown, title };
+  const now = useRef({ tools, shown, title, heads: shown?.info.heads, page: pageId as string });
+  const lastHeads =
+    shown?.info.heads ?? (now.current.page === pageId ? now.current.heads : undefined);
+  now.current = { tools, shown, title, heads: lastHeads, page: pageId };
   const { queue, shownHere } = useMemo(() => {
     const page = { spaceId, pageId };
     let left = false;
@@ -96,7 +98,8 @@ export function useReadingTicks({
       reading,
       online: () => now.current.tools.connection.get().online && !ctx.unconfirmed,
       // As the server last gave them, not as a change waiting here shows them.
-      heads: () => now.current.shown?.info.heads,
+      // As the page last showed them, while its next view loads.
+      heads: () => now.current.shown?.info.heads ?? now.current.heads,
       words,
       // The page and its space loaded again, the new version shown, before the flush settles.
       refreshed: () =>
@@ -160,24 +163,19 @@ export function useReadingTicks({
   }, [reading, queue, navigation, pageId]);
 
   const state = useSyncExternalStore(queue.subscribe, queue.get);
-  // Changes that failed to save don't wait to go in under the draft the
-  // person now edits, which they would overwrite: the page said why, as
-  // the web's (`failedBeforeDraft`).
-  const failedBeforeDraft =
-    shown !== null &&
-    shown.audience !== 'published' &&
-    !state.saving &&
-    state.error !== null &&
-    state.changes.length > 0;
-  useEffect(() => {
-    if (failedBeforeDraft) queue.discard();
-  }, [failedBeforeDraft, queue]);
   // Only on the publication, as the web makes them (`readingRights`);
   // turning to the draft saves what waits at once, as the web's does.
   const latest = shown?.audience === 'published';
   const onPage = shown !== null;
   useEffect(() => {
-    if (onPage && !latest) void reading.holding(queue.flush());
+    if (!onPage || latest) return;
+    // Then what failed to save doesn't wait to go in under the draft the
+    // person now edits, which it would overwrite: the page said why, as
+    // the web's (`failedBeforeDraft`).
+    void reading.holding(queue.flush()).then(() => {
+      const { saving, error, changes } = queue.get();
+      if (!saving && error !== null && changes.length > 0) queue.discard();
+    });
   }, [onPage, latest, reading, queue]);
   const made = useMemo(
     () => (latest ? state.changes.map(({ change }) => change) : []),
@@ -248,10 +246,10 @@ export function useReadingTicks({
       reading,
     );
     if (result.kind === 'change') {
-      queue.add(result.change as ReadingChange, {
-        version: shown.ticked?.version ?? null,
-        publishedOn: shown.revision,
-      });
+      queue.add(
+        result.change as ReadingChange,
+        madeNow({ version: shown.ticked?.version ?? null, publishedOn: shown.revision }),
+      );
       return;
     }
     // Left as the page shows it, and why, where there's a reason to give.
@@ -261,14 +259,19 @@ export function useReadingTicks({
 
   const notices = readingNotices(state, !online, words, (error) => publishMessage(words, error));
   /**
-   * What waits here dropped, and a flush under way settled, as before a
-   * Publish its ticks queued is cancelled: a tick saved after would queue
-   * its publish again (#695).
+   * Cancel `cancel`, the page's Publish its ticks queued: what was ticked
+   * before it never saved after it, by any queue of the page, a visit's
+   * left behind included (`ticksCancelled`), and what waits here dropped;
+   * the Publish cancelled in turn with the page's flushes, after one under
+   * way, which may queue it again just before (#695).
    */
-  const stop = useCallback(async () => {
-    await idle(queue);
-    await readingSettled(pageId, reading, { flush: false });
-    await idle(queue);
-  }, [queue, reading, pageId]);
+  const stop = useCallback(
+    (cancel: () => Promise<unknown>) => {
+      ticksCancelled(pageId);
+      queue.discard();
+      return reading.inTurn(pageId, cancel);
+    },
+    [queue, reading, pageId],
+  );
   return { tap, ready, notices, stop };
 }
