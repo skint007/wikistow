@@ -62,6 +62,24 @@ export type PluginSet = { runtime: string; plugins: PhonePlugin[] };
 /** What the page asks of the app for a plugin, which answers or refuses as the web's host would. */
 export type AppCalls = (pluginId: string, call: string, args: unknown[]) => Promise<unknown>;
 
+// The web's script runner (`script-worker.ts`) uses `Promise.withResolvers`,
+// which WebViews on iOS before 17.4 lack.
+if (typeof Promise.withResolvers !== 'function') {
+  Object.defineProperty(Promise, 'withResolvers', {
+    configurable: true,
+    writable: true,
+    value<T>() {
+      let resolve!: (value: T | PromiseLike<T>) => void;
+      let reject!: (reason?: unknown) => void;
+      const promise = new Promise<T>((yes, no) => {
+        resolve = yes;
+        reject = no;
+      });
+      return { promise, resolve, reject };
+    },
+  });
+}
+
 /** How long a page waits for a plugin to start before it shows its page and draws on. */
 const START_MS = 5_000;
 

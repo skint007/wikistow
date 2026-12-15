@@ -314,6 +314,9 @@ function viewOf(drawing: NonNullable<FrameStart['draw']>): View<never> | undefin
   }
 }
 
+/** Whether this view frame has drawn its view. */
+let viewDrawn = false;
+
 /** Whether the view is being drawn: setters called then do nothing, as on the web (`drawBlock`). */
 let drawingNow = false;
 /** The drawn view's setter, which goes to the page unless called as it is drawn. */
@@ -379,6 +382,7 @@ function draw(start: FrameStart) {
     const view = viewOf(drawing);
     if (!view || shown) return;
     shown = true;
+    viewDrawn = true;
     late = null;
     drawingNow = true;
     try {
@@ -436,6 +440,9 @@ async function start(given: FrameStart) {
     document.head.append(style);
   }
   const host = hostFor(given);
+  // A view is drawn as soon as the plugin registers it, whatever the rest of
+  // its `activate` does after, as the web keeps what it registered.
+  if (given.role === 'view') draw(given);
   try {
     const url = URL.createObjectURL(new Blob([given.code], { type: 'text/javascript' }));
     const module: unknown = await import(/* @vite-ignore */ url);
@@ -450,12 +457,12 @@ async function start(given: FrameStart) {
       throw new Error('Its ui file defines no plugin');
     await (definition.activate as (host: AppHost) => unknown)(host);
   } catch (error) {
-    post({ type: 'startFailed', message: failed(error) });
+    // A view drawn already stands, as its registration does on the web.
+    if (!viewDrawn) post({ type: 'startFailed', message: failed(error) });
     return;
   }
   post({ type: 'started' });
   if (given.role === 'home') registered();
-  else draw(given);
 }
 
 async function runCommand(id: number, commandId: string, page: HandleData) {

@@ -30,7 +30,7 @@ const FRAME_POLICY = [
 
 /** Its document: transparent, no margin, a view's root in a line of text for a span. */
 const frameDocument = (look: string) =>
-  `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}${look}#view.inline{display:inline-block;width:max-content}</style></head><body><script>${FRAME_BOOT}</script></body></html>`;
+  `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}${look}#view{display:flow-root}#view.inline{display:inline-block;width:max-content}</style></head><body><script>${FRAME_BOOT}</script></body></html>`;
 
 /** What a frame is told, and how it ends. */
 export type Frame = {
