@@ -5,7 +5,7 @@ import type { ClientContext } from '@wikistow/client';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import { useMemo, useState, useSyncExternalStore } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { isolated } from '../pages';
+import { isolated, placeName, type Tree } from '../pages';
 import { colors, space } from '../theme';
 import { doneText, refusalText, trashRows, type TrashRow } from '../trash';
 import { filled } from '../words';
@@ -78,6 +78,11 @@ export function TrashScreen({ route, tools }: Props) {
   const { spaceId, title } = route.params;
   const queries = useQueryClient();
   const query = useQuery(trashQuery(tools));
+  const unnamed = {
+    space: words.pages.space,
+    folder: words.pages.unreadableFolder,
+    page: words.pages.untitled,
+  };
   const [asking, ask] = useAskingFirst(tools.connection);
   const [confirm, confirmed] = useConfirm(words);
   // One action at a time in the session, as the web's buttons wait for each.
@@ -148,7 +153,10 @@ export function TrashScreen({ route, tools }: Props) {
   };
 
   const empty = async () => {
-    const question = filled(words.trash.emptySpaceTitle, { name: isolated(title) });
+    // The space as its tree names it now, as another owner may have renamed it.
+    const tree = queries.getQueryData<Tree>(['tree', spaceId]);
+    const name = (tree && placeName(tree, null, unnamed)) ?? title;
+    const question = filled(words.trash.emptySpaceTitle, { name: isolated(name) });
     if (!(await confirmed(question, words.trash.emptyBody, words.trash.deleteForGood))) return;
     // The server's Empty, as the web's, for everything in the space's trash (#1288).
     await act({ action: 'empty', spaceId }, async () => {
