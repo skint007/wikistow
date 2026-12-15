@@ -20,7 +20,7 @@ import {
   type Access,
 } from '@wikistow/client/sharing-model';
 import type { FolderId, GroupId, ShareId, SpaceId } from '@wikistow/contracts';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -67,8 +67,10 @@ import {
   SmallButton,
   Status,
   styles,
+  describer,
   useAction,
   useGroups,
+  useHolding,
   useHoldOpen,
   useKeyReview,
   useLive,
@@ -125,15 +127,14 @@ export function ShareScreen({ route, navigation, tools }: Props) {
   const [ended, setEnded] = useState<{ message: string; alone: boolean; shareId: ShareId } | null>(
     null,
   );
-  const { panel, review } = useKeyReview(tools, spaceId);
+  // Held open while a share, rotation, ending, grant or key decision is sent.
+  const onBusy = useHoldOpen();
+  const { panel, review } = useKeyReview(tools, spaceId, onBusy);
   const [sheetElement, sheet] = useSheet(words);
-  const [busy, setBusy] = useState(false);
-  const onBusy = useCallback((now: boolean) => setBusy(now), []);
-  useHoldOpen(navigation, busy);
   const name = shareName(w, tree.data, shown);
   useEffect(() => {
-    navigation.setOptions({ title: filled(w.shareTitle, { name: shownName(name) }) });
-  }, [navigation, w, name]);
+    navigation.setOptions({ title: shareTitle(words, name) });
+  }, [navigation, words, name]);
 
   const failed = tree.error ?? shares.error ?? keys.error;
   const owners = keys.data?.listed.map((o) => o.identity.id) ?? [];
@@ -145,6 +146,8 @@ export function ShareScreen({ route, navigation, tools }: Props) {
   const body = () => {
     if (standing === null && tree.data) return <Line muted>{w.ownersOnly}</Line>;
     if (standing === 'unconfirmed') return <Note>{w.confirmFirst}</Note>;
+    // Still being checked, as with no answer from the server: nothing to change yet.
+    if (!owner) return online ? <Working label={w.loading} /> : null;
     if (failed && owner) {
       return <Problem>{sharingMessage(w, failed, tools.library.sharing)}</Problem>;
     }
@@ -293,16 +296,14 @@ function GroupPeople({ tools, spaceId, group }: Here & { group: groupOperations.
   useEffect(() => {
     void groups.refetch();
   }, []);
-  const person = usePeople(
-    tools,
-    peopleIn(group).map((m) => m.identity.id),
-  );
+  const describe = describer(tools);
+  // Each as the refreshed group lists them, at the key it lists them with.
   const members = peopleIn(groups.data?.groups.find((g) => g.groupId === group.groupId) ?? group);
   if (members.length === 0) return <Line muted>{words.sharing.emptyGroup}</Line>;
   return (
     <View>
       {members.map((member) => {
-        const who = person(member.identity.id);
+        const who = describe(member.identity.id, member);
         const waits = needsKeyReview(who);
         return (
           <PersonRow
@@ -330,7 +331,7 @@ function ConfirmShare({
   const w = words.sharing;
   const queries = useQueryClient();
   const { busy, error, run } = useAction(tools);
-  useEffect(() => onBusy(busy), [busy, onBusy]);
+  useHolding(onBusy, busy);
   const [records, setRecords] = useState<number | null>(null);
   const online = useLive(tools);
   // Looked over afresh every time: it is what the owner confirms.
@@ -528,7 +529,7 @@ function AccessPanel({
   // The group change the owner confirmed last, for saying what it did.
   const sent = useRef<GroupChange | null>(null);
   const { busy, error, setError, run } = useAction(tools);
-  useEffect(() => onBusy(busy), [busy, onBusy]);
+  useHolding(onBusy, busy);
   const label = shareName(w, tree, share.rootId);
   const folder = named(label);
 
@@ -925,7 +926,7 @@ function AccessPanel({
                     testID={`access-group-choice-${group.groupId}`}
                     words={words}
                     sheet={sheet}
-                    label={filled(w.accessFor, { name: shownName(name) })}
+                    label={filled(w.accessFor, { name: named(name) })}
                     value={accessOf(held)}
                     disabled={busy}
                     onChange={(to) => void changeGroup(group.groupId, accessOf(held), to)}
@@ -933,7 +934,7 @@ function AccessPanel({
                   <SmallButton
                     testID={`access-group-more-${group.groupId}`}
                     label="…"
-                    accessibilityLabel={filled(w.moreFor, { name: shownName(name) })}
+                    accessibilityLabel={filled(w.moreFor, { name: named(name) })}
                     disabled={busy}
                     onPress={() =>
                       sheet(shownName(name), [
@@ -961,7 +962,7 @@ function AccessPanel({
                 words={words}
                 person={who}
                 testID={`access-person-${p.identityId}`}
-                detail={`${shownName(sourcesText(w, state, p.sources))}${
+                detail={`${sourcesText(w, state, p.sources)}${
                   p.waiting ? ` · ${w.waitingMark}` : ''
                 }`}
               >
@@ -978,7 +979,7 @@ function AccessPanel({
                     testID={`access-choice-${p.identityId}`}
                     words={words}
                     sheet={sheet}
-                    label={filled(w.accessFor, { name: shownName(who.name) })}
+                    label={filled(w.accessFor, { name: named(who.name) })}
                     value={accessOf(direct)}
                     // Changing it would seal their keys: Give access shows what it gives first.
                     disabled={busy || p.waiting}
@@ -990,7 +991,7 @@ function AccessPanel({
                 <SmallButton
                   testID={`access-more-${p.identityId}`}
                   label="…"
-                  accessibilityLabel={filled(w.moreFor, { name: shownName(who.name) })}
+                  accessibilityLabel={filled(w.moreFor, { name: named(who.name) })}
                   disabled={busy}
                   onPress={() =>
                     sheet(shownName(who.name), [
@@ -1114,11 +1115,11 @@ export function StopSharing({
   const unreadable = (nodeId: string) => {
     const page = tree?.pages.find((p) => p.id === nodeId);
     if (page)
-      return filled(w.stopUnreadablePage, { title: shownName(page.title ?? words.pages.untitled) });
+      return filled(w.stopUnreadablePage, { title: named(page.title || words.pages.untitled) });
     const folderNode = tree?.folders.find((f) => f.id === nodeId);
     return folderNode
       ? filled(w.stopUnreadableFolder, {
-          name: shownName(
+          name: named(
             folderNode.metadata?.opened.kind === 'current'
               ? folderNode.metadata.opened.metadata.name
               : w.unnamedFolder,
@@ -1128,7 +1129,7 @@ export function StopSharing({
   };
   const say = (caught: unknown) => endingMessage(w, caught, lib, unreadable);
   const { busy, error, setError, run } = useAction(tools, say);
-  useEffect(() => onBusy(busy), [busy, onBusy]);
+  useHolding(onBusy, busy);
   const [records, setRecords] = useState<number | null>(null);
   const groups = useGroups(tools, spaceId, true);
   // Worked out afresh each time: it is what the owner confirms.
@@ -1226,7 +1227,7 @@ export function StopSharing({
 
 /** The words a sharing screen's title is said in, for the Tree and page screens. */
 export const shareTitle = (words: Words, name: string) =>
-  filled(words.sharing.shareTitle, { name: shownName(name) });
+  filled(words.sharing.shareTitle, { name: named(name) });
 
 /**
  * Where a page or folder is shared from (#1260), as the web's Share

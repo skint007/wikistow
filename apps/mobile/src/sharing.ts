@@ -171,6 +171,23 @@ const STOPPED = [
   'malformed',
 ] as const;
 
+// What this app stopped of what the server sent, as any owner write meets
+// it (the web's `stopMessage`), beyond the sharing ones above.
+const CRYPTO = [
+  'unaccepted-owner',
+  'key-version',
+  'region-mismatch',
+  'untrusted-sealer',
+  'missing-key',
+  'unsupported-format',
+  'decrypt-failed',
+  'bad-signature',
+  'hash-mismatch',
+  'key-commitment',
+  'wrong-recipient',
+  'unknown-identity',
+] as const;
+
 const camel = (code: string) => code.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
 
 const isIn = <T extends string>(list: readonly T[], code: string): code is T =>
@@ -189,6 +206,9 @@ export function sharingMessage(words: SharingWords, error: unknown, refusals: Re
   }
   if (error instanceof refusals.CryptoError && isIn(STOPPED, error.code)) {
     return words[`stopped${capital(camel(error.code))}` as keyof SharingWords] ?? words.failed;
+  }
+  if (error instanceof refusals.CryptoError && isIn(CRYPTO, error.code)) {
+    return words[`crypto${capital(camel(error.code))}` as keyof SharingWords] ?? words.failed;
   }
   return words.failed;
 }

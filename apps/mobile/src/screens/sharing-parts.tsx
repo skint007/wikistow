@@ -4,7 +4,7 @@
 // confirmation, and the access choice. Each works its change out with the
 // client's own operations, and sends nothing until the owner confirms.
 import { Ionicons } from '@expo/vector-icons';
-import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { usePreventRemove } from '@react-navigation/native';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type {
   DirectoryEntry,
@@ -60,7 +60,7 @@ import {
 import { colors, space } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
-import { live, type PagesParams, type PagesTools } from './PagesTab';
+import { live, type PagesTools } from './PagesTab';
 import { LabelledField } from './settings-parts';
 
 type SharingWords = Words['sharing'];
@@ -222,21 +222,24 @@ export function useAction(tools: PagesTools, message?: (error: unknown) => strin
 
 /**
  * The screen stays while work runs that the owner was told to keep open,
- * as the web's dialog holds open: going back waits until it is done.
+ * as the web's dialog holds open: going back, by the header, the system's
+ * back or a swipe, waits until it is done. `hold` is what each part tells
+ * (`useHolding`), counted, so a part gone while busy lets go with it.
  */
-export function useHoldOpen<R extends keyof PagesParams>(
-  navigation: NativeStackNavigationProp<PagesParams, R>,
-  busy: boolean,
-) {
-  const holding = useRef(busy);
-  holding.current = busy;
-  useEffect(
-    () =>
-      navigation.addListener('beforeRemove', (event) => {
-        if (holding.current) event.preventDefault();
-      }),
-    [navigation],
-  );
+export function useHoldOpen() {
+  const [holds, setHolds] = useState(0);
+  usePreventRemove(holds > 0, () => {});
+  const hold = useCallback((on: boolean) => setHolds((n) => Math.max(0, n + (on ? 1 : -1))), []);
+  return hold;
+}
+
+/** Hold the screen open while `busy` (`useHoldOpen`), letting go when done or gone. */
+export function useHolding(hold: ((on: boolean) => void) | undefined, busy: boolean) {
+  useEffect(() => {
+    if (!busy || !hold) return;
+    hold(true);
+    return () => hold(false);
+  }, [busy, hold]);
 }
 
 /** A choice in a sheet: its label, and what it does once the sheet has gone. */
@@ -492,7 +495,7 @@ export const needsKeyReview = needsReview;
  * the owner confirms their new key; declining keeps it out for good, and
  * "Not now" decides nothing. Leaving the screen decides nothing either.
  */
-export function useKeyReview(tools: PagesTools, spaceId: SpaceId) {
+export function useKeyReview(tools: PagesTools, spaceId: SpaceId, hold?: (on: boolean) => void) {
   const [pending, setPending] = useState<{
     person: Person;
     resolve: (outcome: KeyOutcome) => void;
@@ -520,7 +523,13 @@ export function useKeyReview(tools: PagesTools, spaceId: SpaceId) {
     setPending(null);
   };
   const panel = pending && (
-    <KeyChangePanel tools={tools} spaceId={spaceId} person={pending.person} onClose={close} />
+    <KeyChangePanel
+      tools={tools}
+      spaceId={spaceId}
+      person={pending.person}
+      onClose={close}
+      hold={hold}
+    />
   );
   return { panel, review };
 }
@@ -530,16 +539,19 @@ function KeyChangePanel({
   spaceId,
   person,
   onClose,
+  hold,
 }: {
   tools: PagesTools;
   spaceId: SpaceId;
   person: Person;
   onClose: (outcome: KeyOutcome) => void;
+  hold: ((on: boolean) => void) | undefined;
 }) {
   const { words, library, ctx } = tools;
   const w = words.sharing;
   const queries = useQueryClient();
   const { busy, error, run } = useAction(tools);
+  useHolding(hold, busy);
   const { entry } = person;
   const declined = person.status === 'declined';
   const decide = (outcome: 'confirmed' | 'declined') =>
@@ -1015,7 +1027,7 @@ export function RotationConfirm<T>({
   const [notice, setNotice] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const { busy, error, run } = useAction(tools);
-  useEffect(() => onBusy?.(busy), [busy, onBusy]);
+  useHolding(onBusy, busy);
   const remake = (next: string | null) =>
     run(async () => {
       setMade({ value: await make() });
@@ -1118,7 +1130,7 @@ export function GrantConfirm({
   const [notice, setNotice] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const { busy, error, run } = useAction(tools);
-  useEffect(() => onBusy?.(busy), [busy, onBusy]);
+  useHolding(onBusy, busy);
   useEffect(() => {
     void run(async () => setChange(await make()));
   }, []);

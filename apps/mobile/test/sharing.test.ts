@@ -93,6 +93,13 @@ describe('sharingMessage', () => {
     ]) {
       expect(sharingMessage(words, new CryptoError(code), refusals)).not.toBe(words.failed);
     }
+    // As any owner write meets it, in the web's `stopMessage` words.
+    expect(sharingMessage(words, new CryptoError('unaccepted-owner'), refusals)).toBe(
+      words.cryptoUnacceptedOwner,
+    );
+    expect(sharingMessage(words, new CryptoError('key-version'), refusals)).toBe(
+      words.cryptoKeyVersion,
+    );
     expect(sharingMessage(words, new CryptoError('something-else'), refusals)).toBe(words.failed);
     expect(sharingMessage(words, new UnreadableComment(true), refusals)).toBe(words.commentNewer);
     expect(sharingMessage(words, new UnreadableComment(false), refusals)).toBe(words.commentBroken);
