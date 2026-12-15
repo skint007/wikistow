@@ -38,6 +38,8 @@ describe('a file’s name on the phone', () => {
     expect(fileName('../notes/plan.pdf')).toBe('__notes_plan.pdf');
     expect(fileName('a\u0000b:c.txt')).toBe('a_b_c.txt');
     expect(fileName('   ')).toBe('file');
+    expect(fileName('  .. ')).toBe('file');
+    expect(fileName('\uD800.pdf')).toBe('\uFFFD.pdf');
     expect(fileName(`${'x'.repeat(200)}.pdf`)).toHaveLength(120);
     expect(fileName(`${'x'.repeat(200)}.pdf`).endsWith('.pdf')).toBe(true);
     // Counted in bytes, as the phone's files are named.

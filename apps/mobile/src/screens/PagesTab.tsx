@@ -65,6 +65,7 @@ import { pageNotes } from '../page-notes';
 import { usePageActions } from './PageActions';
 import { TrashScreen } from './TrashScreen';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
+import { sessionLocked } from '../unlock';
 import { onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
   linkedPages,
@@ -1031,6 +1032,31 @@ async function openPage(
   };
 }
 
+/**
+ * Whether what the server took away (`taken`) hides `data`, the page as
+ * shown, asked for at `asked`: a refusal hides the page; a move to reader
+ * its draft, and an editor's view of the publication too, with the
+ * switch, notes and actions only an editor has, until what the server
+ * allows a reader opens. What was asked of the page since, as a file,
+ * goes by the same rule from when it was asked.
+ */
+function goneSince(
+  taken: ReturnType<typeof takenAway>,
+  data: Opened | undefined,
+  asked: number | undefined,
+): boolean {
+  return (
+    data !== undefined &&
+    data.kind !== 'moved' &&
+    asked !== undefined &&
+    taken !== undefined &&
+    taken.at > asked &&
+    (taken.refused ||
+      (stateOf(data)?.audience ?? 'published') === 'draft' ||
+      (stateOf(data)?.viewer.role ?? 'reader') !== 'reader')
+  );
+}
+
 /** A page with no link table. */
 const NO_TABLE: ReadonlyMap<string, string> = new Map();
 
@@ -1064,17 +1090,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // drawn, the cached copy included, until a newer one has opened.
   const taken = takenAway(tools.ctx, pageId);
   const data = query.data;
-  const gone =
-    data !== undefined &&
-    data.kind !== 'moved' &&
-    taken !== undefined &&
-    taken.at > data.asked &&
-    // A refusal hides the page; a move to reader its draft, and an editor's
-    // view of the publication too, with the switch, notes and actions
-    // only an editor has, until what the server allows a reader opens.
-    (taken.refused ||
-      (stateOf(data)?.audience ?? 'published') === 'draft' ||
-      (stateOf(data)?.viewer.role ?? 'reader') !== 'reader');
+  const gone = goneSince(taken, data, data?.kind === 'moved' ? undefined : data?.asked);
   const refusedHere = taken?.refused === true && query.data?.kind !== 'page';
   // As the reader shows it (`shownData`): not a load the phone can no longer show, as offline before it was kept.
   const opened = gone ? undefined : shownData(query);
@@ -1256,14 +1272,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     },
     [],
   );
-  const stillShown = (audience: 'draft' | 'published') => {
+  // By the same rule as `gone`, from the moment the file was asked for, and
+  // the session not locked, which is told at once (`sessionLocked`).
+  const stillShown = (shownThen: Opened) => {
     const asked = tick();
-    return () => {
-      const away = takenAway(tools.ctx, pageId);
-      return (
-        shownHere.current && !(away && away.at > asked && (away.refused || audience === 'draft'))
-      );
-    };
+    return () =>
+      shownHere.current &&
+      !sessionLocked(tools.ctx) &&
+      !goneSince(takenAway(tools.ctx, pageId), shownThen, asked);
   };
 
   // Drawn afresh after a link loaded itself (`onError`).
@@ -1289,7 +1305,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           pageId,
           audience: page.audience,
           files: page.files,
-          still: stillShown(page.audience),
+          still: stillShown(page),
         },
         codes: document?.codes ?? [],
         search: (query) =>

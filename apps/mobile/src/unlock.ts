@@ -325,8 +325,15 @@ export function zeroVault(vault: UnlockedVault): void {
   }
 }
 
+/** The sessions locked: told at once, before the screens over them have gone. */
+const lockedSessions = new WeakSet<ClientContext>();
+
+/** Whether `ctx` was locked (`lock`), which nothing may hand out what it read after. */
+export const sessionLocked = (ctx: ClientContext): boolean => lockedSessions.has(ctx);
+
 /** Close the session and zero the keys: what locking does. */
 export function lock(unlocked: Unlocked, library: VaultLibrary): void {
+  lockedSessions.add(unlocked.ctx);
   unlocked.ended.abort(new DOMException('The vault was locked', 'AbortError'));
   library.closeSession(unlocked.ctx);
   zeroVault(unlocked.vault);

@@ -585,6 +585,12 @@ describe('the reader’s details', () => {
     );
   });
 
+  it('shows a tag that isn’t whole text as a pill, and draws the page all the same', () => {
+    const { html } = render('---\ntags: ["\\uD800", soup]\n---\nBody.');
+    expect(html).toContain('<span class="pill">');
+    expect(html).toContain(`href="wikistow-search:${encodeURIComponent('tag:soup')}"`);
+  });
+
   it('opens the box from the start where Show properties is on', () => {
     const { html } = render(ROWS, { showProperties: true });
     expect(html).toContain('<details class="properties" aria-label="Properties" open>');

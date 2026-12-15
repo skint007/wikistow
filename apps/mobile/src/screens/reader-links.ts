@@ -9,7 +9,7 @@ import * as Clipboard from 'expo-clipboard';
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import type { RefObject, ComponentRef } from 'react';
-import { Alert } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import type { WebView } from 'react-native-webview';
 import { copyLink, fileLink, fileName, searchLink } from '../reader';
 import { filled } from '../words';
@@ -25,11 +25,13 @@ const opened = () => new Directory(Paths.cache, 'opened-files');
  * closed while one was out.
  */
 export function forgetOpenedFiles(): void {
-  try {
-    const folder = opened();
-    if (folder.exists) folder.delete();
-  } catch {
-    // Nothing there, or the cache already cleared.
+  // And what the share sheet staged of one on iOS, a copy under another name.
+  for (const folder of [opened(), new Directory(Paths.cache, 'expo-sharing-tmp')]) {
+    try {
+      if (folder.exists) folder.delete();
+    } catch {
+      // Nothing there, or the cache already cleared.
+    }
   }
 }
 
@@ -93,8 +95,10 @@ async function openFile(tools: PagesTools, page: Shown, attachment: AttachmentRe
     forgetOpenedFiles();
     return;
   }
+  // On iOS the type goes by the file's name: a type given there makes the
+  // sheet stage a copy of its own under another name.
   await Sharing.shareAsync(file.uri, {
-    mimeType: attachment.mediaType,
+    ...(Platform.OS !== 'ios' && { mimeType: attachment.mediaType }),
     dialogTitle: attachment.name,
   }).catch(() => say(words.reader.fileFailed));
 }

@@ -118,17 +118,56 @@ export function fileLink(url: string): string | null {
 
 /** A file's name as the phone can write it: no folders, nothing hidden, not too long. */
 export function fileName(name: string): string {
-  const plain = Array.from(name, (char) =>
+  const chars = Array.from(whole(name), (char) =>
     char.charCodeAt(0) < 0x20 || '/\\:*?"<>|'.includes(char) ? '_' : char,
-  )
-    .join('')
-    .replace(/^\.+/, '_')
-    .trim();
-  // At most 120 bytes as UTF-8, under every system's 255, its end (the extension) kept.
+  );
+  // At most 120 bytes as UTF-8, under every system's 255, its end (the
+  // extension) kept; then trimmed, with no dot to start it.
   const encoder = new TextEncoder();
-  let kept = plain || 'file';
-  while (encoder.encode(kept).length > 120) kept = Array.from(kept).slice(1).join('');
-  return kept;
+  let bytes = 0;
+  let from = chars.length;
+  while (from > 0) {
+    const size = encoder.encode(chars[from - 1]).length;
+    if (bytes + size > 120) break;
+    bytes += size;
+    from -= 1;
+  }
+  const kept = chars.slice(from).join('').trim().replace(/^\.+/, '_');
+  return kept === '' || kept === '_' ? 'file' : kept;
+}
+
+/** Whether `text` is whole text: no lone surrogate, which `encodeURIComponent` refuses. */
+export function wellFormed(text: string): boolean {
+  for (let at = 0; at < text.length; at += 1) {
+    const unit = text.charCodeAt(at);
+    if (unit >= 0xd800 && unit <= 0xdbff) {
+      const next = text.charCodeAt(at + 1);
+      if (!(next >= 0xdc00 && next <= 0xdfff)) return false;
+      at += 1;
+    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** `text` with each lone surrogate a replacement character, as text is written out. */
+export function whole(text: string): string {
+  if (wellFormed(text)) return text;
+  let out = '';
+  for (let at = 0; at < text.length; at += 1) {
+    const unit = text.charCodeAt(at);
+    const next = text.charCodeAt(at + 1);
+    if (unit >= 0xd800 && unit <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) {
+      out += text.slice(at, at + 2);
+      at += 1;
+    } else if (unit >= 0xd800 && unit <= 0xdfff) {
+      out += '�';
+    } else {
+      out += text.charAt(at);
+    }
+  }
+  return out;
 }
 
 /** The code a Copy link in the document copies, by its place in `codes`, if it is one. */
@@ -602,7 +641,8 @@ export function pageDocument(
   const tagSearch = (item: PropertyValue): string | null => {
     if (item === null || Array.isArray(item)) return null;
     const query = lib.searchFilter('tag', String(item as PropertyScalar));
-    return query ? `${SEARCH_SCHEME}${encodeURIComponent(query)}` : null;
+    // A tag that isn't whole text (a lone surrogate) is a pill, not a link.
+    return query && wellFormed(query) ? `${SEARCH_SCHEME}${encodeURIComponent(query)}` : null;
   };
   // Another page's value: that page's link resolves by title, as its table isn't this one's.
   const otherScope = valueScope(input.pageId, new Map());
@@ -878,7 +918,7 @@ export function pageDocument(
         element(
           'img',
           {
-            src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(state.svg)}`,
+            src: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(whole(state.svg))}`,
             alt: words.parts.diagramAlt,
           },
           [],
