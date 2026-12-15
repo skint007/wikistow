@@ -120,7 +120,12 @@ export function PendingOwnerWork({
     tools,
     spaces.flatMap((s) => s.addAgain.map((o) => o.identity.id)),
   );
-  if (dismissed || (spaces.length === 0 && unchecked === 0 && toFinish === 0)) return null;
+  if (
+    dismissed ||
+    (spaces.length === 0 && unchecked === 0 && toFinish === 0 && !finishing.isError)
+  ) {
+    return null;
+  }
   return (
     <View
       style={[styles.note, { marginBottom: 12 }]}
@@ -141,6 +146,17 @@ export function PendingOwnerWork({
             onPress={() => setDismissed(true)}
           />
         </View>
+        {finishing.isError && (
+          // Not counted: Finish works it out again, as does Try again.
+          <View style={styles.buttons}>
+            <Text style={[styles.line, { flex: 1 }]}>{w.afterFailedCheck}</Text>
+            <SmallButton
+              testID="owner-work-finish-again"
+              label={w.tryAgain}
+              onPress={() => void finishing.refetch()}
+            />
+          </View>
+        )}
         {toFinish > 0 && (
           <View style={styles.buttons}>
             <Text style={[styles.line, { flex: 1 }]}>
@@ -177,13 +193,14 @@ export function PendingOwnerWork({
               {(addAgain.length > 0 || kinds.includes('give-access')) && (
                 <View style={styles.buttons}>
                   {addAgain.map((owner) => {
+                    // As this person's contacts name them (section 8.2).
                     const who = person(owner.identity.id);
                     return (
                       <SmallButton
                         key={owner.identity.id}
                         testID={`owner-work-add-again-${owner.identity.id}`}
                         label={filled(w.addAgainNamed, {
-                          name: named(who.entry ? who.name : owner.name),
+                          name: named(who.name),
                         })}
                         onPress={() =>
                           navigation.push('Members', {

@@ -2,18 +2,25 @@
 // (#1262), as the web's `FollowNotice` (`packages/ui/src/sharing/
 // follow-notice.tsx`, protocol section 8.4): the phone followed a chain of
 // statements, signed with the key it had, to their new key, unchecked. It
-// shows the key they had and the new one (`FollowDetails`, #1265), once on
-// every device, until the person says OK, or **Not them?**, which declines
-// the new key. Closing it otherwise puts it away until the vault next opens.
-// Shown again from where the person appears (`showFollow`).
+// says so over the tabs, once on every device, until the person says OK in
+// its details (`FollowDetails`, #1265: the key they had and the new one, and
+// **Not them?**, which declines the new key). Put away, it comes back when
+// the vault next opens. Shown again from where the person appears
+// (`showFollow`). A banner rather than a sheet of its own: iOS shows one
+// sheet at a time, and refuses one that opens by itself over another (as a
+// page's menu), so the details open only when asked for.
 import type { FollowedEntry, IdentityId } from '@wikistow/client';
 import { nextFollow } from '../owner-work';
 import { followKey } from '@wikistow/client/sharing-model';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Platform } from 'react-native';
-import type { Words } from '../words';
-import { FollowDetails, followsQuery, OwedDeclineNotice } from './ReplacedKeys';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { colors, space } from '../theme';
+import { filled, type Words } from '../words';
+import { Button } from './parts';
+import { FollowDetails, followsQuery, OwedDeclineNotice, personName } from './ReplacedKeys';
 import type { RotationTools } from './VaultPanel';
 
 // The follow someone asked to see again, from where that person appears.
@@ -40,54 +47,74 @@ export function FollowNotice({
 }: {
   words: Words;
   rotation: RotationTools;
-  /** Another notice shows: this waits, as iOS shows one sheet at a time. */
+  /** A decline's owed warnings show, or may yet: this waits for them. */
   held: boolean;
   openInBrowser: (url: string) => Promise<void>;
   server: string;
 }) {
+  const { ctx, client } = rotation;
+  const insets = useSafeAreaInsets();
   const { data: follows } = useQuery(followsQuery(rotation));
   const again = useSyncExternalStore(subscribe, () => asked);
-  // The follow on screen stays there, through a decline that takes it out
-  // of the record, until the person closes it.
+  // The details on screen stay there, through a decline that takes the
+  // follow out of the record, until the person closes them.
   const [open, setOpen] = useState<FollowedEntry | null>(null);
   // Notices put away in this session, until the record says they were seen;
   // one closed without OK comes back once the vault opens again.
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-  // iOS: put away, and still leaving the screen. The next is shown only
-  // once it has gone, as iOS won't show a sheet while another leaves.
-  const [leaving, setLeaving] = useState(false);
-  const next = nextFollow(follows, again, closed);
+  // Asked for from where the person appears: their details, at once.
   useEffect(() => {
-    if (!open && !held && next) setOpen(next);
-  }, [open, held, next]);
-  const gone = () => {
-    setLeaving(false);
-    setOpen(null);
-  };
-  // Asked for someone the record no longer follows: nothing to show again.
-  useEffect(() => {
-    if (again && follows && !follows.some((entry) => entry.from.identity.id === again)) {
-      setAsked(null);
-    }
+    if (!again || !follows) return;
+    const entry = nextFollow(follows, again, new Set());
+    if (entry && entry.from.identity.id === again) setOpen((now) => now ?? entry);
+    setAsked(null);
   }, [again, follows]);
-  if (!open) return null;
+  const close = (entry: FollowedEntry) =>
+    setClosed((before) => new Set(before).add(followKey(entry)));
+  if (open) {
+    return (
+      <FollowDetails
+        key={followKey(open)}
+        words={words}
+        rotation={rotation}
+        follow={open}
+        openInBrowser={openInBrowser}
+        server={server}
+        onDone={() => {
+          close(open);
+          setOpen(null);
+        }}
+      />
+    );
+  }
+  const next = held ? null : nextFollow(follows, null, closed);
+  if (!next) return null;
+  const name = personName(client, ctx, next.from.identity.id, words);
   return (
-    <FollowDetails
-      key={followKey(open)}
-      words={words}
-      rotation={rotation}
-      follow={open}
-      openInBrowser={openInBrowser}
-      server={server}
-      onDone={() => {
-        setClosed((before) => new Set(before).add(followKey(open)));
-        setAsked(null);
-        if (Platform.OS === 'ios') setLeaving(true);
-        else gone();
-      }}
-      visible={!leaving}
-      onDismissed={gone}
-    />
+    <View
+      testID="follow-notice"
+      style={[styles.bar, { top: insets.top + space.small }]}
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+    >
+      <Ionicons name="key-outline" size={20} color={colors.primary} />
+      <Text style={styles.text}>{filled(words.replacedKeys.title, { name })}</Text>
+      <Button
+        testID="follow-notice-details"
+        quiet
+        label={words.replacedKeys.details}
+        onPress={() => setOpen(next)}
+      />
+      <Pressable
+        testID="follow-notice-dismiss"
+        accessibilityRole="button"
+        accessibilityLabel={words.ownerWork.dismiss}
+        onPress={() => close(next)}
+        hitSlop={12}
+      >
+        <Ionicons name="close" size={20} color={colors.muted} />
+      </Pressable>
+    </View>
   );
 }
 
@@ -131,3 +158,25 @@ export function KeyNotices({
     </>
   );
 }
+
+const styles = StyleSheet.create({
+  bar: {
+    position: 'absolute',
+    left: space.medium,
+    right: space.medium,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.small,
+    padding: space.medium,
+    backgroundColor: colors.card,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    elevation: 4,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+  },
+  text: { flex: 1, fontSize: 15, fontWeight: '600', color: colors.foreground },
+});

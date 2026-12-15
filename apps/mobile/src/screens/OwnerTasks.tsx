@@ -236,8 +236,8 @@ export function AddAgain({
   const w = words.ownerWork;
   const queries = useQueryClient();
   const person = usePeople(tools, [owner.identity.id]);
-  const who = person(owner.identity.id);
-  const name = who.entry ? who.name : owner.name;
+  // As this person's contacts name them, even before the directory answers (section 8.2).
+  const name = person(owner.identity.id).name;
   // A folder still at keys only their old key made can't be passed on to
   // their new key: their own app moves it when they finish (section 4.6).
   const { busy, error, run } = useAction(tools, (caught) =>

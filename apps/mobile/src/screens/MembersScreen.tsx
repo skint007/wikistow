@@ -18,6 +18,7 @@ import { filled } from '../words';
 import { Button, Problem } from './parts';
 import { OfflineNote, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
 import { ConfirmFirst } from './OwnerConfirm';
+import { ownerWorkChanged } from './PendingOwnerWork';
 import { AddAgain, OwnerTasks, RenewKeys, RotateKeys } from './OwnerTasks';
 import { shareTitle, StopSharing } from './ShareScreen';
 import {
@@ -473,6 +474,21 @@ export function MembersScreen({ route, navigation, tools }: Props) {
           {/* Kept under the key-change warning, so what was being done survives it. */}
           <View style={[styles.stack, panel !== null && { display: 'none' }]}>
             <Line muted>{filled(w.membersAbout, { name: named(spaceName) })}</Line>
+            {/* The space's tree, which says who owns it: loading, or why it didn't, as when opened from Waiting for you. */}
+            {!tree.data && !tree.error && <Working label={w.loading} />}
+            {!tree.data && tree.error && (
+              <>
+                <Problem>{sharingMessage(w, tree.error, library.sharing)}</Problem>
+                <View style={styles.buttons}>
+                  <Button
+                    testID="members-again"
+                    label={words.ownerWork.tryAgain}
+                    busy={tree.isFetching}
+                    onPress={() => void tree.refetch()}
+                  />
+                </View>
+              </>
+            )}
             {standing === null && tree.data && <Line muted>{w.ownersOnly}</Line>}
             {standing === 'unconfirmed' && (
               <ConfirmFirst
@@ -649,6 +665,9 @@ function RemoveOwner({
   const leaving = ownerId === ctx.identity.public.id;
   const who = person(ownerId);
   const { ticks, onTick, chosen } = useTicks(tools);
+  // However it ended, as a removal that stopped halfway: the owner work is
+  // worked out again, as the web's when its dialog closes.
+  useEffect(() => () => void ownerWorkChanged(queries), [queries]);
   return (
     <View style={styles.stack}>
       {retry && <Heading>{words.ownerWork.finishRemovingTitle}</Heading>}

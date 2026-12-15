@@ -1021,14 +1021,13 @@
     "beforeUnchecked": "This app couldn’t check who else owns {{spaces}}. If you own one alone, its people open nothing new there after this; if you own it with others, another owner adds you again.",
     "retry": "Try again",
     "aSpace": "A space",
-    "stateReplaced": "Your keys were replaced. Finish moving what you share to the new ones in your browser.",
-    "finishInBrowser": "Until you finish, people you share with use your earlier keys. This phone can’t move your shared folders yet: open WikiStow in your browser, and go to Settings, then Vault and keys.",
+    "finishInBrowser": "To share a space you own alone again, copy it into a new space in your browser: open WikiStow there, and go to Settings, then Vault and keys.",
     "notSent": "Your vault began to lock, so nothing was sent. Try again: the same keys are sent.",
     "lockedReplaced": "Your keys are replaced, and your other devices are signed out. Unlock with your new passphrase. The first unlock with your new keys needs a connection.",
     "lockedReplaceUnknown": "There was no clear answer, so WikiStow can’t tell whether your keys were replaced. Try your new passphrase, then your old one.",
     "stalePrepared": "You made newer keys since these, so nothing was sent. Close this and open it again.",
     "notKept": "This phone couldn’t note the new keys before sending them, so nothing was sent. Try again.",
-    "browserNote": "On this phone, moving your shared folders to the new keys, and copying a space you own alone, are done in your browser afterwards.",
+    "browserNote": "On this phone, copying a space you own alone is done in your browser afterwards.",
     "replacedPassword": "Your keys are replaced, and your other devices are signed out. Unlock with your new passphrase, then change the password you sign in with, under Sign-in on You. The first unlock with your new keys needs a connection."
   },
   "replacedKeys": {
@@ -1135,6 +1134,13 @@
     "confirm": "Confirm",
     "tryAgain": "Try again",
     "confirmAdder": "Confirm who added you",
+    "stateUnfinished": "Your keys were replaced. Moving what you share to the new keys isn’t finished: until it is, people you share with use your earlier keys.",
+    "stateFinished": "Your keys were replaced, and your shared folders use the new ones.",
+    "afterChecking": "Checking your shared folders…",
+    "afterFailedCheck": "This app couldn’t check your shared folders.",
+    "afterFinish": "Move them to your new keys",
+    "afterDone": "Your shared folders use your new keys.",
+    "afterFailed": "This app couldn’t work out new keys for some of them. It tries again each time you unlock.",
     "toFinish": "Your new keys: shared folders that still use keys your old key opens: {{count}}.",
     "unchecked": "Spaces that couldn’t be checked: {{count}}. Try opening them again later."
   }

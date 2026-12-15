@@ -130,8 +130,6 @@ export function FollowDetails({
   openInBrowser,
   server,
   onDone,
-  visible = true,
-  onDismissed,
 }: {
   words: Words;
   rotation: RotationTools;
@@ -139,10 +137,6 @@ export function FollowDetails({
   openInBrowser: (url: string) => Promise<void>;
   server: string;
   onDone: () => void;
-  /** False while it goes, before it is taken away (#1262). */
-  visible?: boolean;
-  /** iOS: it has gone from the screen, so another sheet can be shown. */
-  onDismissed?: () => void;
 }) {
   const w = words.replacedKeys;
   const { ctx, client, declined } = rotation;
@@ -216,10 +210,9 @@ export function FollowDetails({
 
   return (
     <Modal
-      visible={visible}
+      visible
       animationType="slide"
       statusBarTranslucent
-      {...(onDismissed && { onDismiss: onDismissed })}
       // Back closes it, as the web's close button does: not seen, so it stays to check.
       onRequestClose={() => {
         if (!busy && declinedNow === null) done();
@@ -497,11 +490,9 @@ export function OwedDeclineNotice({
   const [showing, setShowing] = useState<OwedDecline | null>(null);
   // Whether the owed declines were looked at and none is left to show.
   const [looked, setLooked] = useState(false);
-  // iOS: put away, and still leaving the screen; another sheet waits for it to go.
-  const [leaving, setLeaving] = useState(false);
   useEffect(() => {
-    onShowing?.(showing !== null || leaving || !looked);
-  }, [showing, leaving, looked, onShowing]);
+    onShowing?.(showing !== null || !looked);
+  }, [showing, looked, onShowing]);
   const insets = useSafeAreaInsets();
   const accessChanged = useAccessChanged();
   const { owed, account } = declined;
@@ -548,21 +539,10 @@ export function OwedDeclineNotice({
   const finish = (seen: boolean) => {
     handled.current.add(showing.keyHash);
     if (seen) void owed.seen(account, showing).catch(() => {});
-    // iOS: it stays until the sheet has gone, so the next waits (`onShowing`).
-    if (Platform.OS === 'ios') setLeaving(true);
-    else setShowing(null);
+    setShowing(null);
   };
   return (
-    <Modal
-      visible={!leaving}
-      animationType="slide"
-      statusBarTranslucent
-      onRequestClose={() => {}}
-      onDismiss={() => {
-        setLeaving(false);
-        setShowing(null);
-      }}
-    >
+    <Modal visible animationType="slide" statusBarTranslucent onRequestClose={() => {}}>
       <ScrollView
         testID="owed-decline"
         style={styles.screen}

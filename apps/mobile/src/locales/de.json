@@ -1021,14 +1021,13 @@
     "beforeUnchecked": "Diese App konnte nicht prüfen, wem {{spaces}} sonst noch gehört. Gehört dir einer allein, öffnen seine Personen danach dort nichts Neues; gehört er dir mit anderen, fügt dich ein anderer Eigentümer wieder hinzu.",
     "retry": "Erneut versuchen",
     "aSpace": "Ein Bereich",
-    "stateReplaced": "Deine Schlüssel wurden ersetzt. Stelle das, was du teilst, im Browser auf die neuen um.",
-    "finishInBrowser": "Bis du fertig bist, verwenden Personen, mit denen du teilst, deine früheren Schlüssel. Dieses Telefon kann deine geteilten Ordner noch nicht umstellen: Öffne WikiStow im Browser und gehe zu Einstellungen, dann Tresor und Schlüssel.",
+    "finishInBrowser": "Um einen Bereich, der nur dir gehört, wieder zu teilen, kopierst du ihn im Browser in einen neuen Bereich: Öffne WikiStow dort und gehe zu Einstellungen, dann Tresor und Schlüssel.",
     "notSent": "Dein Tresor wurde gerade gesperrt, daher wurde nichts gesendet. Versuche es erneut: Es werden dieselben Schlüssel gesendet.",
     "lockedReplaced": "Deine Schlüssel sind ersetzt, und deine anderen Geräte sind abgemeldet. Entsperre mit deiner neuen Passphrase. Das erste Entsperren mit deinen neuen Schlüsseln braucht eine Verbindung.",
     "lockedReplaceUnknown": "Es gab keine klare Antwort, daher kann WikiStow nicht sagen, ob deine Schlüssel ersetzt wurden. Versuche deine neue Passphrase, dann die alte.",
     "stalePrepared": "Du hast seitdem neuere Schlüssel erstellt, daher wurde nichts gesendet. Schließe dies und öffne es erneut.",
     "notKept": "Dieses Telefon konnte die neuen Schlüssel vor dem Senden nicht vermerken, daher wurde nichts gesendet. Versuche es erneut.",
-    "browserNote": "Auf diesem Telefon stellst du deine geteilten Ordner danach im Browser auf die neuen Schlüssel um, und dort kopierst du auch einen Bereich, der nur dir gehört.",
+    "browserNote": "Auf diesem Telefon kopierst du einen Bereich, der nur dir gehört, danach im Browser.",
     "replacedPassword": "Deine Schlüssel sind ersetzt, und deine anderen Geräte sind abgemeldet. Entsperre mit deiner neuen Passphrase und ändere dann dein Anmeldepasswort unter Du, Anmeldung. Das erste Entsperren mit deinen neuen Schlüsseln braucht eine Verbindung."
   },
   "replacedKeys": {
@@ -1135,6 +1134,13 @@
     "confirm": "Bestätigen",
     "tryAgain": "Erneut versuchen",
     "confirmAdder": "Bestätige, wer dich hinzugefügt hat",
+    "stateUnfinished": "Deine Schlüssel wurden ersetzt. Das Umstellen dessen, was du teilst, auf die neuen Schlüssel ist nicht fertig: Bis dahin verwenden Personen, mit denen du teilst, deine früheren Schlüssel.",
+    "stateFinished": "Deine Schlüssel wurden ersetzt, und deine geteilten Ordner verwenden die neuen.",
+    "afterChecking": "Deine geteilten Ordner werden geprüft…",
+    "afterFailedCheck": "Diese App konnte deine geteilten Ordner nicht prüfen.",
+    "afterFinish": "Auf deine neuen Schlüssel umstellen",
+    "afterDone": "Deine geteilten Ordner verwenden deine neuen Schlüssel.",
+    "afterFailed": "Diese App konnte für einige davon keine neuen Schlüssel ermitteln. Sie versucht es bei jedem Entsperren erneut.",
     "toFinish": "Deine neuen Schlüssel: freigegebene Ordner, die noch Schlüssel nutzen, die dein alter Schlüssel öffnet: {{count}}.",
     "unchecked": "Bereiche, die nicht geprüft werden konnten: {{count}}. Versuch später, sie erneut zu öffnen."
   }

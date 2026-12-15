@@ -1048,7 +1048,8 @@ function AccessPanel({
                   <SmallButton
                     testID={`access-give-${p.identityId}`}
                     label={replacedKeys(who) ? words.ownerWork.rotateAndGive : words.ownerWork.give}
-                    disabled={busy}
+                    // Not until the directory lists them, as their key is what's sealed to.
+                    disabled={busy || !who.entry}
                     onPress={() => giveAccess(who)}
                   />
                 )}

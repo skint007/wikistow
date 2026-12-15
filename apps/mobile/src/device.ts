@@ -178,6 +178,7 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
       listAgents: client.agentOperations.listAgents,
       readContacts: client.contactsOperations.readContacts,
       ownedSpaces: client.rotatedShareOperations.ownedSpaces,
+      planFinishing: client.rotatedShareOperations.planFinishing,
       listShares: client.sharingOperations.listShares,
       loadSpaces: client.spaceOperations.loadSpaces,
       followsOf: client.followOperations.followsOf,

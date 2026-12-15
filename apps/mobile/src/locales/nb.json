@@ -1021,14 +1021,13 @@
     "beforeUnchecked": "Denne appen kunne ikke sjekke hvem andre som eier {{spaces}}. Eier du ett alene, åpner personene der ikke noe nytt etter dette; eier du det sammen med andre, legger en annen eier deg til igjen.",
     "retry": "Prøv igjen",
     "aSpace": "Et område",
-    "stateReplaced": "Nøklene dine er byttet ut. Fullfør flyttingen av det du deler til de nye i nettleseren.",
-    "finishInBrowser": "Til du er ferdig, bruker de du deler med, de tidligere nøklene dine. Denne telefonen kan ikke flytte de delte mappene dine ennå: åpne WikiStow i nettleseren, og gå til Innstillinger og så Hvelv og nøkler.",
+    "finishInBrowser": "For å dele et område bare du eier igjen, kopierer du det til et nytt område i nettleseren: åpne WikiStow der, og gå til Innstillinger og så Hvelv og nøkler.",
     "notSent": "Hvelvet begynte å låses, så ingenting ble sendt. Prøv igjen: de samme nøklene sendes.",
     "lockedReplaced": "Nøklene dine er byttet ut, og de andre enhetene dine er logget av. Lås opp med den nye passordfrasen. Den første opplåsingen med de nye nøklene trenger tilkobling.",
     "lockedReplaceUnknown": "Det kom ikke noe tydelig svar, så WikiStow vet ikke om nøklene dine ble byttet ut. Prøv den nye passordfrasen, så den gamle.",
     "stalePrepared": "Du har laget nyere nøkler siden, så ingenting ble sendt. Lukk dette og åpne det igjen.",
     "notKept": "Denne telefonen kunne ikke notere de nye nøklene før de ble sendt, så ingenting ble sendt. Prøv igjen.",
-    "browserNote": "På denne telefonen flytter du de delte mappene dine til de nye nøklene, og kopierer et område bare du eier, i nettleseren etterpå.",
+    "browserNote": "På denne telefonen kopierer du et område bare du eier, i nettleseren etterpå.",
     "replacedPassword": "Nøklene dine er byttet ut, og de andre enhetene dine er logget av. Lås opp med den nye passordfrasen, og endre så passordet du logger på med, under Deg, Pålogging. Den første opplåsingen med de nye nøklene trenger tilkobling."
   },
   "replacedKeys": {
@@ -1135,6 +1134,13 @@
     "confirm": "Bekreft",
     "tryAgain": "Prøv igjen",
     "confirmAdder": "Bekreft hvem som la deg til",
+    "stateUnfinished": "Nøklene dine er byttet ut. Flyttingen av det du deler til de nye nøklene er ikke ferdig: til den er det, bruker de du deler med, de tidligere nøklene dine.",
+    "stateFinished": "Nøklene dine er byttet ut, og de delte mappene dine bruker de nye.",
+    "afterChecking": "Sjekker de delte mappene dine …",
+    "afterFailedCheck": "Denne appen kunne ikke sjekke de delte mappene dine.",
+    "afterFinish": "Flytt dem til de nye nøklene dine",
+    "afterDone": "De delte mappene dine bruker de nye nøklene dine.",
+    "afterFailed": "Denne appen kunne ikke finne nye nøkler for noen av dem. Den prøver igjen hver gang du låser opp.",
     "toFinish": "De nye nøklene dine: delte mapper som fortsatt bruker nøkler den gamle nøkkelen din åpner: {{count}}.",
     "unchecked": "Områder som ikke kunne sjekkes: {{count}}. Prøv å åpne dem igjen senere."
   }

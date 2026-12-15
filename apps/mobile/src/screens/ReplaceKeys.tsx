@@ -29,6 +29,8 @@ import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { dayOf, Hint, LabelledField, SettingRow } from './settings-parts';
 import { securityMessage } from './SignInSettings';
+import { AfterRotation, useFinishing } from './AfterRotation';
+import { leftToFinish } from '@wikistow/client/sharing-model';
 import type { RotationTools } from './VaultPanel';
 
 /** The Replace my keys row, where the server lets people replace their keys, or the person did. */
@@ -57,18 +59,27 @@ export function ReplaceKeysRow({
   const retired = rotation.vault.identity.public.keyVersion > 1;
   const [shownNow, setShownNow] = useState(false);
   const close = () => setShownNow(false);
+  // What is left of moving the shares to the new keys (#1262).
+  const left = leftToFinish(useFinishing(rotation, online).data);
   if (!canRotate && !retired) return null;
   return (
     <>
       <SettingRow
         name={w.name}
-        state={retired ? w.stateReplaced : w.stateReady}
+        state={
+          retired
+            ? left === 0
+              ? words.ownerWork.stateFinished
+              : words.ownerWork.stateUnfinished
+            : w.stateReady
+        }
         testID="row-replace-keys"
         openLabel={words.security.open}
         closeLabel={words.security.close}
       >
         <Hint>{w.explanation}</Hint>
         {!online && <Hint>{filled(words.vaultKeys.offline, { server })}</Hint>}
+        <AfterRotation words={words} rotation={rotation} online={online} />
         <Button
           testID="replace-keys-start"
           label={w.start}
@@ -184,7 +195,7 @@ function ReplaceKeysScreen({
   );
 }
 
-/** Shared folders still at the earlier keys are moved in the browser, for now. */
+/** A space owned alone is copied in the browser, for now; the shares move on the phone (#1262). */
 function FinishInBrowser({ words, onBrowser }: { words: Words; onBrowser: () => void }) {
   return (
     <View style={styles.block}>

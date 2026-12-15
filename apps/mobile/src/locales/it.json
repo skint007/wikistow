@@ -1021,14 +1021,13 @@
     "beforeUnchecked": "Questa app non è riuscita a controllare chi altro è proprietario di {{spaces}}. Se ne sei l’unico proprietario, le sue persone dopo questo non apriranno nulla di nuovo lì; se lo sei con altri, un altro proprietario ti aggiunge di nuovo.",
     "retry": "Riprova",
     "aSpace": "Uno spazio",
-    "stateReplaced": "Le tue chiavi sono state sostituite. Completa il passaggio di ciò che condividi alle nuove nel browser.",
-    "finishInBrowser": "Finché non hai finito, le persone con cui condividi usano le tue chiavi precedenti. Questo telefono non può ancora spostare le tue cartelle condivise: apri WikiStow nel browser e vai in Impostazioni, poi Cassaforte e chiavi.",
+    "finishInBrowser": "Per condividere di nuovo uno spazio che possiedi da solo, copialo in un nuovo spazio dal browser: apri WikiStow lì e vai in Impostazioni, poi Cassaforte e chiavi.",
     "notSent": "La cassaforte ha iniziato a bloccarsi, quindi non è stato inviato nulla. Riprova: vengono inviate le stesse chiavi.",
     "lockedReplaced": "Le tue chiavi sono state sostituite, e gli altri dispositivi sono stati disconnessi. Sblocca con la nuova passphrase. Il primo sblocco con le nuove chiavi richiede una connessione.",
     "lockedReplaceUnknown": "Non c’è stata una risposta chiara, quindi WikiStow non sa se le tue chiavi sono state sostituite. Prova la nuova passphrase, poi quella vecchia.",
     "stalePrepared": "Da allora hai creato chiavi più nuove, quindi non è stato inviato nulla. Chiudi e riapri.",
     "notKept": "Questo telefono non è riuscito ad annotare le nuove chiavi prima di inviarle, quindi non è stato inviato nulla. Riprova.",
-    "browserNote": "Su questo telefono, il passaggio delle cartelle condivise alle nuove chiavi e la copia di uno spazio che possiedi da solo si fanno dopo nel browser.",
+    "browserNote": "Su questo telefono, la copia di uno spazio che possiedi da solo si fa dopo nel browser.",
     "replacedPassword": "Le tue chiavi sono state sostituite, e gli altri dispositivi sono stati disconnessi. Sblocca con la nuova passphrase, poi cambia la password di accesso in Tu, Accesso. Il primo sblocco con le nuove chiavi richiede una connessione."
   },
   "replacedKeys": {
@@ -1135,6 +1134,13 @@
     "confirm": "Conferma",
     "tryAgain": "Riprova",
     "confirmAdder": "Conferma chi ti ha aggiunto",
+    "stateUnfinished": "Le tue chiavi sono state sostituite. Il passaggio di ciò che condividi alle nuove chiavi non è finito: fino ad allora, le persone con cui condividi usano le tue chiavi precedenti.",
+    "stateFinished": "Le tue chiavi sono state sostituite, e le cartelle condivise usano quelle nuove.",
+    "afterChecking": "Controllo delle cartelle condivise…",
+    "afterFailedCheck": "Questa app non è riuscita a controllare le tue cartelle condivise.",
+    "afterFinish": "Passale alle nuove chiavi",
+    "afterDone": "Le tue cartelle condivise usano le nuove chiavi.",
+    "afterFailed": "Questa app non è riuscita a calcolare nuove chiavi per alcune. Riprova a ogni sblocco.",
     "toFinish": "Le tue nuove chiavi: cartelle condivise che usano ancora chiavi che la tua vecchia chiave apre: {{count}}.",
     "unchecked": "Spazi che non è stato possibile verificare: {{count}}. Prova a riaprirli più tardi."
   }

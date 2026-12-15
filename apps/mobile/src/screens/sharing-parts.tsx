@@ -219,6 +219,9 @@ export async function refreshAccess(
 ) {
   tools.ctx.revisions.clear();
   if (spaceId) tools.keepSpace(spaceId);
+  // A read of the tree's owner check under way began before the change: given
+  // up, so its answer doesn't count as fresh (`useOwnerActs`).
+  await queries.cancelQueries({ queryKey: ['adder-to-confirm'] });
   await Promise.all([
     // Not the server's list of people, which a change of access leaves as it
     // is, and which the web keeps its minute, as the server limits its reads.

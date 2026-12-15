@@ -1021,14 +1021,13 @@
     "beforeUnchecked": "Esta app no pudo comprobar quién más es propietario de {{spaces}}. Si eres el único propietario de uno, sus personas no abrirán nada nuevo ahí después de esto; si lo compartes con otros propietarios, otro te volverá a añadir.",
     "retry": "Reintentar",
     "aSpace": "Un espacio",
-    "stateReplaced": "Tus claves se reemplazaron. Termina de pasar lo que compartes a las nuevas en tu navegador.",
-    "finishInBrowser": "Hasta que termines, las personas con quienes compartes usan tus claves anteriores. Este teléfono aún no puede pasar tus carpetas compartidas: abre WikiStow en tu navegador y ve a Ajustes y luego a Bóveda y claves.",
+    "finishInBrowser": "Para volver a compartir un espacio que solo es tuyo, cópialo en un espacio nuevo desde tu navegador: abre WikiStow allí y ve a Ajustes y luego a Bóveda y claves.",
     "notSent": "Tu bóveda empezó a bloquearse, así que no se envió nada. Inténtalo de nuevo: se envían las mismas claves.",
     "lockedReplaced": "Tus claves están reemplazadas y tus otros dispositivos han cerrado sesión. Desbloquea con tu nueva frase de contraseña. El primer desbloqueo con tus nuevas claves necesita conexión.",
     "lockedReplaceUnknown": "No hubo una respuesta clara, así que WikiStow no puede saber si tus claves se reemplazaron. Prueba tu nueva frase de contraseña y luego la anterior.",
     "stalePrepared": "Desde entonces hiciste claves más nuevas, así que no se envió nada. Cierra esto y ábrelo de nuevo.",
     "notKept": "Este teléfono no pudo anotar las nuevas claves antes de enviarlas, así que no se envió nada. Inténtalo de nuevo.",
-    "browserNote": "En este teléfono, pasar tus carpetas compartidas a las nuevas claves y copiar un espacio que solo es tuyo se hace después en tu navegador.",
+    "browserNote": "En este teléfono, copiar un espacio que solo es tuyo se hace después en tu navegador.",
     "replacedPassword": "Tus claves están reemplazadas y tus otros dispositivos han cerrado sesión. Desbloquea con tu nueva frase de contraseña y luego cambia la contraseña con la que inicias sesión, en Tú, Inicio de sesión. El primer desbloqueo con tus nuevas claves necesita conexión."
   },
   "replacedKeys": {
@@ -1135,6 +1134,13 @@
     "confirm": "Confirmar",
     "tryAgain": "Reintentar",
     "confirmAdder": "Confirma quién te añadió",
+    "stateUnfinished": "Tus claves se reemplazaron. El paso de lo que compartes a las nuevas claves no ha terminado: hasta entonces, las personas con quienes compartes usan tus claves anteriores.",
+    "stateFinished": "Tus claves se reemplazaron y tus carpetas compartidas usan las nuevas.",
+    "afterChecking": "Comprobando tus carpetas compartidas…",
+    "afterFailedCheck": "Esta app no pudo comprobar tus carpetas compartidas.",
+    "afterFinish": "Pasarlas a tus claves nuevas",
+    "afterDone": "Tus carpetas compartidas usan tus claves nuevas.",
+    "afterFailed": "Esta app no pudo calcular claves nuevas para algunas. Lo vuelve a intentar cada vez que desbloqueas.",
     "toFinish": "Tus claves nuevas: carpetas compartidas que aún usan claves que abre tu clave antigua: {{count}}.",
     "unchecked": "Espacios que no se pudieron comprobar: {{count}}. Intenta abrirlos de nuevo más tarde."
   }
