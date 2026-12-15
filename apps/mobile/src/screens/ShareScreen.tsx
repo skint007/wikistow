@@ -20,7 +20,7 @@ import {
   type Access,
 } from '@wikistow/client/sharing-model';
 import type { FolderId, GroupId, ShareId, SpaceId } from '@wikistow/contracts';
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -67,6 +67,7 @@ import {
   SmallButton,
   Status,
   styles,
+  ToTop,
   describer,
   useAction,
   useGroups,
@@ -121,6 +122,8 @@ export function ShareScreen({ route, navigation, tools }: Props) {
   const online = useLive(tools);
   const standing = useOwnerStanding(tools, spaceId, tree.data);
   const owner = standing === 'owner';
+  // The owner check's own read, whose failure says why owner actions wait.
+  const ownerCheck = useSpaceKeys(tools, spaceId, tree.data?.space?.role === 'owner');
   const shares = useShares(tools, spaceId, owner);
   const keys = useSpaceKeys(tools, spaceId, owner);
   // The folder shown: a folder inside a share switches to that share.
@@ -133,9 +136,8 @@ export function ShareScreen({ route, navigation, tools }: Props) {
   // Held open while a share, rotation, ending, grant or key decision is sent.
   const onBusy = useHoldOpen();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
-  const { panel, review } = useKeyReview(tools, spaceId, onBusy, () =>
-    scroll.current?.scrollTo({ y: 0, animated: false }),
-  );
+  const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
+  const { panel, review } = useKeyReview(tools, spaceId, onBusy, toTop);
   const [sheetElement, sheet] = useSheet(words);
   const name = shareName(w, tree.data, shown);
   useEffect(() => {
@@ -151,6 +153,9 @@ export function ShareScreen({ route, navigation, tools }: Props) {
 
   const body = () => {
     if (standing === null && tree.data) return <Line muted>{w.ownersOnly}</Line>;
+    // A check that failed is said as it failed, not as an adder to confirm.
+    if (standing === 'unconfirmed' && ownerCheck.error)
+      return <Problem>{sharingMessage(w, ownerCheck.error, tools.library.sharing)}</Problem>;
     if (standing === 'unconfirmed') return <Note>{w.confirmFirst}</Note>;
     // Still being checked, as with no answer from the server: nothing to change yet.
     if (!owner) return online ? <Working label={w.loading} /> : null;
@@ -225,27 +230,29 @@ export function ShareScreen({ route, navigation, tools }: Props) {
       keyboardVerticalOffset={headerHeight}
     >
       {sheetElement}
-      <ScrollView
-        ref={scroll}
-        testID="share"
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={styles.screen}
-        keyboardShouldPersistTaps="handled"
-      >
-        <OfflineNote />
-        {panel}
-        {/* Kept under the key-change warning, so what was being done survives it. */}
-        <View style={[styles.stack, panel !== null && { display: 'none' }]}>
-          <Line muted>{shown === null ? w.aboutSpace : w.aboutFolder}</Line>
-          {ended && (ended.alone || target?.kind !== 'shared') && (
-            <Status testID="share-ended">{ended.message}</Status>
-          )}
-          {/* Until the list drops the ended share, the folder still looks held by it. */}
-          {!ended?.alone &&
-            !(ended && live?.some((share) => share.shareId === ended.shareId)) &&
-            body()}
-        </View>
-      </ScrollView>
+      <ToTop value={toTop}>
+        <ScrollView
+          ref={scroll}
+          testID="share"
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={styles.screen}
+          keyboardShouldPersistTaps="handled"
+        >
+          <OfflineNote />
+          {panel}
+          {/* Kept under the key-change warning, so what was being done survives it. */}
+          <View style={[styles.stack, panel !== null && { display: 'none' }]}>
+            <Line muted>{shown === null ? w.aboutSpace : w.aboutFolder}</Line>
+            {ended && (ended.alone || target?.kind !== 'shared') && (
+              <Status testID="share-ended">{ended.message}</Status>
+            )}
+            {/* Until the list drops the ended share, the folder still looks held by it. */}
+            {!ended?.alone &&
+              !(ended && live?.some((share) => share.shareId === ended.shareId)) &&
+              body()}
+          </View>
+        </ScrollView>
+      </ToTop>
     </KeyboardAvoidingView>
   );
 }
@@ -1131,7 +1138,9 @@ export function StopSharing({
   const unreadable = (nodeId: string) => {
     const page = tree?.pages.find((p) => p.id === nodeId);
     if (page)
-      return filled(w.stopUnreadablePage, { title: named(page.title || words.pages.untitled) });
+      return filled(w.stopUnreadablePage, {
+        title: named(page.title?.trim() ? page.title : words.pages.untitled),
+      });
     const folderNode = tree?.folders.find((f) => f.id === nodeId);
     return folderNode
       ? filled(w.stopUnreadableFolder, {
@@ -1160,7 +1169,8 @@ export function StopSharing({
   const name = shareName(w, tree, rootId);
   const space = rootId === null;
   const title = (pageId: string) =>
-    tree?.pages.find((p) => p.id === pageId)?.title || words.pages.untitled;
+    // Untitled, as the tree says a title of only spaces.
+    tree?.pages.find((p) => p.id === pageId)?.title?.trim() || words.pages.untitled;
 
   const stop = (shown: endingOperations.EndingPreview) =>
     run(async () => {

@@ -270,7 +270,7 @@ export function previewRows(
         key: p.id,
         depth,
         kind: 'page',
-        name: p.title === null ? null : p.title || untitled,
+        name: p.title === null ? null : p.title.trim() ? p.title : untitled,
       });
     }
   };

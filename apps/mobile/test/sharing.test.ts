@@ -136,7 +136,7 @@ describe('previewRows', () => {
         ] as never,
         pages: [
           { id: 'p1', parentId: 'beds', title: 'Tomatoes' },
-          { id: 'p2', parentId: 'root', title: '' },
+          { id: 'p2', parentId: 'root', title: '  ' },
           { id: 'p3', parentId: 'root', title: null },
         ] as never,
       },

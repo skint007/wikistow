@@ -26,6 +26,8 @@ import {
   type OwnerStanding,
 } from '@wikistow/client/sharing-model';
 import {
+  createContext,
+  use,
   useCallback,
   useEffect,
   useRef,
@@ -202,11 +204,16 @@ export function usePeople(tools: PagesTools, ids: readonly string[]) {
 export async function refreshAccess(queries: QueryClient, tools: PagesTools, spaceId: SpaceId) {
   tools.ctx.revisions.clear();
   tools.keepSpace(spaceId);
-  await Promise.all(
-    [['sharing'], ['tree'], ['spaces'], ['shared'], ['page']].map((queryKey) =>
+  await Promise.all([
+    // Not the server's list of people, which a change of access leaves as it
+    // is, and which the web keeps its minute, as the server limits its reads.
+    queries.invalidateQueries({
+      predicate: ({ queryKey }) => queryKey[0] === 'sharing' && queryKey[1] !== 'server-people',
+    }),
+    ...[['tree'], ['spaces'], ['shared'], ['page']].map((queryKey) =>
       queries.invalidateQueries({ queryKey }),
     ),
-  );
+  ]);
 }
 
 /**
@@ -273,6 +280,38 @@ export function useHolding(hold: ((on: boolean) => void) | undefined, busy: bool
     hold(true);
     return () => hold(false);
   }, [busy, hold]);
+}
+
+/**
+ * Brings the screen's top into view, where a sharing step's notices show,
+ * as when access changed meanwhile and the plan was worked out again.
+ */
+export const ToTop = createContext<(() => void) | null>(null);
+
+/**
+ * A notice that replaced what was being looked over: brought into view,
+ * with screen-reader focus, as the web's dialog shows it at its top.
+ */
+function Noticed({ notice }: { notice: string | null }) {
+  const toTop = use(ToTop);
+  const line = useRef<ComponentRef<typeof Text>>(null);
+  useEffect(() => {
+    if (!notice) return;
+    toTop?.();
+    const node = line.current && findNodeHandle(line.current);
+    if (node) AccessibilityInfo.setAccessibilityFocus(node);
+  }, [notice, toTop]);
+  if (!notice) return null;
+  return (
+    <Text
+      ref={line}
+      style={[styles.line, styles.bold]}
+      accessibilityRole="alert"
+      accessibilityLiveRegion="polite"
+    >
+      {notice}
+    </Text>
+  );
 }
 
 /** A choice in a sheet: its label, and what it does once the sheet has gone. */
@@ -1113,7 +1152,7 @@ export function RotationConfirm<T>({
     <View style={styles.stack} testID="rotation-confirm">
       {title ? <Heading>{title}</Heading> : null}
       {intro ? <Line>{intro}</Line> : null}
-      {notice && <Status>{notice}</Status>}
+      <Noticed notice={notice} />
       {!made && !error && <Working label={w.rotationWorking} />}
       {made && summary?.(made.value)}
       {made && plans.length === 0 && <Line muted>{none}</Line>}
@@ -1208,7 +1247,7 @@ export function GrantConfirm({
   return (
     <View style={styles.stack} testID="grant-confirm">
       <Heading>{title}</Heading>
-      {notice && <Status>{notice}</Status>}
+      <Noticed notice={notice} />
       {!change && !error && <Working label={w.grantWorking} />}
       {change && review(change)}
       {change && change.seals.length > 0 && <Note>{w.groupsHistory}</Note>}
