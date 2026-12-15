@@ -3,6 +3,7 @@
 // shows. Kept apart from the screens, so it runs in Node's tests.
 import type {
   ClientContext,
+  copyOperations,
   keptOperations,
   moveOperations,
   movedOperations,
@@ -170,6 +171,18 @@ export interface PagesLibrary {
     previewMove: typeof moveOperations.previewMove;
     /** Make a move worked out by `previewMove`. */
     moveNode: typeof moveOperations.moveNode;
+    /** A copy, or a move into another space, worked out (`copyOperations.previewCopy`), for Copy to… and Move to…. */
+    previewCopy: typeof copyOperations.previewCopy;
+    /** Make a copy or move worked out by `previewCopy`. */
+    makeCopy: typeof copyOperations.makeCopy;
+    /** `makeCopy` stopped before its finish was sent: nothing was made. */
+    CopyStopped: typeof copyOperations.CopyStopped;
+    /** What a failed `makeCopy` means to the person (`FinishUnknown`, `PagesRefused`). */
+    copyFailure: typeof import('@wikistow/client').copyFailure;
+    PagesRefused: typeof import('@wikistow/client').PagesRefused;
+    /** What a failed move, copy, or move into another space says, as the web's (`move-messages.ts`). */
+    moveSaid: typeof import('@wikistow/client').moveSaid;
+    copySaid: typeof import('@wikistow/client').copySaid;
     /** Write positions in a folder, or at the top (`orderOperations.arrange`). */
     arrange: typeof orderOperations.arrange;
     sortByName: typeof orderOperations.sortByName;

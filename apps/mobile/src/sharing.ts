@@ -252,7 +252,10 @@ export function endingMessage(
 }
 
 /** Folders with a name this app couldn't open, and pages with no title it could read. */
-export const unreadableIn = ({ folders, pages }: sharingOperations.SharePreview) =>
+export const unreadableIn = ({
+  folders,
+  pages,
+}: Pick<sharingOperations.SharePreview, 'folders' | 'pages'>) =>
   folders.filter((f) => nameOf(f.metadata) === null).length +
   pages.filter((p) => p.title === null).length;
 
