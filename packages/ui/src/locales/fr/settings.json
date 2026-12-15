@@ -110,9 +110,9 @@
       "open": "Gérer les clés d’accès"
     },
     "desktop-apps": {
-      "name": "Applications de bureau",
-      "explanation": "Les ordinateurs connectés avec l’application de bureau WikiStow. En déconnecter un ici met fin à sa session là-bas.",
-      "words": "appareils sessions"
+      "name": "Applications de bureau et de téléphone",
+      "explanation": "Les ordinateurs et téléphones connectés avec une application WikiStow. En déconnecter un ici met fin à sa session là-bas.",
+      "words": "appareils sessions mobile ordinateur"
     },
     "lock-when-idle": {
       "name": "Verrouiller en cas d’inactivité",
@@ -371,9 +371,11 @@
       "countHere_one": "{{number}} connectée, dont cette application",
       "countHere_other": "{{number}} connectées, dont cette application",
       "review": "Examiner",
-      "empty": "Aucune application de bureau n’est connectée.",
-      "signedIn": "Connectée le {{day}}",
-      "signedInHere": "Connectée le {{day}}<here> (cette application)</here>",
+      "empty": "Aucune application de bureau ou de téléphone n’est connectée.",
+      "computer": "Ordinateur, connecté le {{day}}",
+      "phone": "Téléphone, connecté le {{day}}",
+      "computerHere": "Ordinateur, connecté le {{day}}<here> (cette application)</here>",
+      "phoneHere": "Téléphone, connecté le {{day}}<here> (cette application)</here>",
       "signOut": "Déconnecter",
       "count_many": "{{number}} connectées",
       "countHere_many": "{{number}} connectées, dont cette application"

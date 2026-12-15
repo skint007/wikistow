@@ -12,7 +12,7 @@ const SECTIONS = [
   {
     link: 'Sign-in',
     path: '/settings/sign-in',
-    rows: ['Password', 'Two-factor sign-in', 'Passkeys', 'Desktop apps'],
+    rows: ['Password', 'Two-factor sign-in', 'Passkeys', 'Desktop and phone apps'],
   },
   {
     link: 'Vault and keys',

@@ -110,9 +110,9 @@
       "open": "패스키 관리"
     },
     "desktop-apps": {
-      "name": "데스크톱 앱",
-      "explanation": "WikiStow 데스크톱 앱으로 로그인한 컴퓨터입니다. 여기서 로그아웃하면 해당 컴퓨터의 세션이 끝납니다.",
-      "words": "기기 세션"
+      "name": "데스크톱 앱과 휴대폰 앱",
+      "explanation": "WikiStow 앱으로 로그인한 컴퓨터와 휴대폰입니다. 여기서 로그아웃하면 해당 기기의 세션이 끝납니다.",
+      "words": "기기 세션 모바일"
     },
     "lock-when-idle": {
       "name": "사용하지 않을 때 잠금",
@@ -359,9 +359,11 @@
       "count_other": "{{number}}대 로그인됨",
       "countHere_other": "이 앱을 포함해 {{number}}대 로그인됨",
       "review": "검토",
-      "empty": "로그인된 데스크톱 앱이 없습니다.",
-      "signedIn": "{{day}}에 로그인",
-      "signedInHere": "{{day}}에 로그인<here> (이 앱)</here>",
+      "empty": "로그인된 데스크톱 앱이나 휴대폰 앱이 없습니다.",
+      "computer": "컴퓨터, {{day}}에 로그인",
+      "phone": "휴대폰, {{day}}에 로그인",
+      "computerHere": "컴퓨터, {{day}}에 로그인<here> (이 앱)</here>",
+      "phoneHere": "휴대폰, {{day}}에 로그인<here> (이 앱)</here>",
       "signOut": "로그아웃"
     }
   },

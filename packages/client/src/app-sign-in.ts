@@ -106,12 +106,14 @@ export async function checkServer(origin: string, send: typeof fetch = fetch): P
 /**
  * Trade a code and its verifier for the session cookie. Null when the server
  * doesn't know the pair: a code that expired, or one made for another app.
+ * The phone app says it is one (`device`), so Settings tells it from a computer.
  */
 export async function redeem(
   origin: string,
   code: string,
   verifier: string,
   send: typeof fetch = fetch,
+  device?: desktopRoutes.AppDevice,
 ): Promise<string | null> {
   const route = desktopRoutes.redeemHandoff;
   const unreachable = new SignInError(
@@ -121,7 +123,7 @@ export async function redeem(
   const answer = await send(`${origin}${route.path}`, {
     method: route.method,
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ code, verifier }),
+    body: JSON.stringify({ code, verifier, ...(device && { device }) }),
     redirect: 'error',
   }).catch(() => {
     throw unreachable;

@@ -110,9 +110,9 @@
       "open": "Administrer tilgangsnøkler"
     },
     "desktop-apps": {
-      "name": "Skrivebordsapper",
-      "explanation": "Datamaskiner som er logget på med WikiStow-skrivebordsappen. Logger du av en her, avsluttes økten der.",
-      "words": "enheter økter"
+      "name": "Skrivebords- og telefonapper",
+      "explanation": "Datamaskiner og telefoner som er logget på med en WikiStow-app. Logger du av en her, avsluttes økten der.",
+      "words": "enheter økter mobil"
     },
     "lock-when-idle": {
       "name": "Lås ved inaktivitet",
@@ -366,9 +366,11 @@
       "countHere_one": "{{number}} pålogget, medregnet denne appen",
       "countHere_other": "{{number}} pålogget, medregnet denne appen",
       "review": "Gå gjennom",
-      "empty": "Ingen skrivebordsapp er pålogget.",
-      "signedIn": "Pålogget {{day}}",
-      "signedInHere": "Pålogget {{day}}<here> (denne appen)</here>",
+      "empty": "Ingen skrivebords- eller telefonapp er pålogget.",
+      "computer": "Datamaskin, pålogget {{day}}",
+      "phone": "Telefon, pålogget {{day}}",
+      "computerHere": "Datamaskin, pålogget {{day}}<here> (denne appen)</here>",
+      "phoneHere": "Telefon, pålogget {{day}}<here> (denne appen)</here>",
       "signOut": "Logg av"
     }
   },

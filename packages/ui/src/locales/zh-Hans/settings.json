@@ -110,9 +110,9 @@
       "open": "管理通行密钥"
     },
     "desktop-apps": {
-      "name": "桌面应用",
-      "explanation": "已登录 WikiStow 桌面应用的电脑。在这里让某台电脑退出，会结束它那边的会话。",
-      "words": "设备 会话"
+      "name": "桌面应用和手机应用",
+      "explanation": "已登录 WikiStow 应用的电脑和手机。在这里让某台设备退出，会结束它那边的会话。",
+      "words": "设备 会话 移动"
     },
     "lock-when-idle": {
       "name": "闲置时锁定",
@@ -359,9 +359,11 @@
       "count_other": "{{number}} 台已登录",
       "countHere_other": "{{number}} 台已登录，包括此应用",
       "review": "查看",
-      "empty": "没有已登录的桌面应用。",
-      "signedIn": "登录于 {{day}}",
-      "signedInHere": "登录于 {{day}}<here>（此应用）</here>",
+      "empty": "没有已登录的桌面应用或手机应用。",
+      "computer": "电脑，登录于 {{day}}",
+      "phone": "手机，登录于 {{day}}",
+      "computerHere": "电脑，登录于 {{day}}<here>（此应用）</here>",
+      "phoneHere": "手机，登录于 {{day}}<here>（此应用）</here>",
       "signOut": "退出登录"
     }
   },

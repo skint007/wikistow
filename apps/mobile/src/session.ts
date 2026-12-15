@@ -324,20 +324,133 @@ export async function finishLeftOver(
 }
 
 /**
+ * The secure store's session, written and cleared one at a time, so a new
+ * session a change on the server gave (`keep`, #1264) and a sign-out's
+ * clearing (`leave`) never overlap, and neither undoes the other. Once the
+ * phone begins leaving a session, a new cookie for it is never kept: it is
+ * ended on the server (`tellServer`) instead.
+ */
+export function storeTurns(secret: SecretText, tellServer: (session: Session) => void) {
+  let turn: Promise<unknown> = Promise.resolve();
+  const left = new WeakSet<Session>();
+  const inTurn = <T>(run: () => Promise<T>): Promise<T> => {
+    const next = turn.then(run, run);
+    turn = next.catch(() => {});
+    return next;
+  };
+  return {
+    /**
+     * Keep `next`, the session a change gave in place of `session`'s cookie
+     * `before`. Failing, `before` goes from the store too, as the server
+     * ended it, and the next start asks to sign in.
+     */
+    keep: (session: Session, next: Session, before: Session): Promise<void> | 'left' => {
+      // Decided as it comes, before anything takes the new cookie: one that
+      // came before the sign-out began is kept, and the sign-out's clearing,
+      // in turn after it, clears it. One after is never taken at all.
+      if (left.has(session)) {
+        tellServer(next);
+        return 'left';
+      }
+      return inTurn(async () => {
+        try {
+          await keepSession(secret, next);
+        } catch (error) {
+          await forgetSession(secret, before).catch(() => false);
+          throw error;
+        }
+      });
+    },
+    /** Leave `session`: from now on no new cookie for it is kept, and `clear` runs in turn. */
+    leave: <T>(session: Session, clear: () => Promise<T>): Promise<T> => {
+      left.add(session);
+      return inTurn(clear);
+    },
+  };
+}
+
+/**
+ * A session whose cookie a change on the server can replace, as a password
+ * change does (`SessionSwaps` in `account-security.ts`): whether one is
+ * under way, and when none is.
+ */
+export interface CookieChanges {
+  busy(): boolean;
+  settled(): Promise<void>;
+}
+
+const changing = new WeakMap<Session, CookieChanges>();
+
+/** From now on, `session`'s requests allow for its cookie being replaced (`sessionFetch`). */
+export function followCookie(session: Session, changes: CookieChanges): void {
+  changing.set(session, changes);
+}
+
+/**
  * `fetch` for the session's server, signed in as the session. It sends the
  * cookie itself and the server's own address as `Origin`: the server refuses
  * a cookie without one, and any origin but its own. The phone's own cookie
  * store is left out of it (`credentials`), so the only session sent is this
  * one. A redirect is an error: it could carry the cookie to another server.
+ *
+ * The cookie is read as each request goes. A request refused for want of a
+ * session (401, which the server answers having done nothing) whose cookie
+ * was replaced meanwhile (`followCookie`) is sent again with the new one,
+ * once no change is under way, each try judged by the cookie it went with,
+ * so nothing that was under way then takes a change for a sign-out. Within
+ * the request's own deadline (its signal), and at most a few times. Not a
+ * body that is a stream, which can't be read twice; nor with `replacing`, for
+ * a change's own request.
  */
-export function sessionFetch(session: Session, send: typeof fetch = fetch): typeof fetch {
-  return (input, init) => {
+export function sessionFetch(
+  session: Session,
+  send: typeof fetch = fetch,
+  { replacing = false }: { replacing?: boolean } = {},
+): typeof fetch {
+  type Input = Parameters<typeof send>[0];
+  const once = (input: Input, init: RequestInit | undefined, cookie: string) => {
     const headers = new Headers(init?.headers);
     headers.set('origin', session.server);
-    headers.set('cookie', session.cookie);
+    headers.set('cookie', cookie);
     return send(input, { ...init, headers, credentials: 'omit', redirect: 'error' });
   };
+  return async (input, init) => {
+    let used = session.cookie;
+    let answer = await once(input as Input, init, used);
+    const changes = replacing ? undefined : changing.get(session);
+    if (!changes || isStream(init?.body)) return answer;
+    for (let tries = 0; answer.status === 401 && tries < CHANGED_TRIES; tries += 1) {
+      // Waited for no longer than the request's own deadline allows.
+      if (changes.busy()) await untilAborted(changes.settled(), init?.signal);
+      if (session.cookie === used || init?.signal?.aborted) return answer;
+      // The refused answer's body is left unread: drop it.
+      void answer.body?.cancel().catch(() => {});
+      used = session.cookie;
+      answer = await once(input as Input, init, used);
+    }
+    return answer;
+  };
 }
+
+/** `wait`, or until `signal` aborts, whichever is first. */
+function untilAborted(wait: Promise<void>, signal: AbortSignal | null | undefined): Promise<void> {
+  if (!signal) return wait;
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const done = () => {
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    signal.addEventListener('abort', done);
+    void wait.then(done);
+  });
+}
+
+/** How many times a request goes again with a cookie replaced under it: a change needs one each. */
+const CHANGED_TRIES = 3;
+
+const isStream = (body: unknown) =>
+  typeof ReadableStream !== 'undefined' && body instanceof ReadableStream;
 
 /** Whose account a session is. */
 export interface Account {

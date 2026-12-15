@@ -1,6 +1,6 @@
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import {
   closeBrowser,
@@ -34,6 +34,7 @@ import {
   type Leaving,
   SERVER_WAIT_MS,
   startingSession,
+  storeTurns,
   type Session,
 } from './src/session';
 import { isReturnLink } from './src/sign-in';
@@ -52,10 +53,12 @@ type Showing =
   | { screen: 'checks'; run: number }
   /** `notice` says why the person is asked to sign in, when there is a reason. */
   | { screen: 'sign-in'; notice?: 'signedOut' | 'expired'; keptFor?: string; notSent?: boolean }
-  | { screen: 'account'; session: Session };
+  /** `id` names the screen: a session whose cookie the server replaced is still the same one. */
+  | { screen: 'account'; session: Session; id: number };
 
 export default function App() {
   const [showing, setShowing] = useState<Showing>({ screen: 'starting' });
+  const screens = useRef(0);
   const words = useMemo(() => wordsFor(phoneLanguage()), []);
   const vault = useMemo<VaultTools>(
     () => ({
@@ -107,7 +110,7 @@ export default function App() {
       // A sign-out's delete of what was kept that didn't finish, first.
       await kept.finishClearing();
       const session = await startingSession(sessionSecret, note, sha256, leaving);
-      if (session) return show({ screen: 'account', session });
+      if (session) return show({ screen: 'account', session, id: ++screens.current });
       const keptFor = (await kept.whose())?.name;
       // Changes made offline among them, which signing in as someone else
       // deletes too (ADR 0009, decision 10): one that can't be counted warns.
@@ -134,9 +137,17 @@ export default function App() {
       if (!(await finishLeftOver(note, leaving))) throw new Error('A sign-out isn’t finished');
       await keepSession(sessionSecret, session);
       // From the sign-in screen only: the checks may have been opened meanwhile.
-      setShowing((now) => (now.screen === 'sign-in' ? { screen: 'account', session } : now));
+      setShowing((now) =>
+        now.screen === 'sign-in' ? { screen: 'account', session, id: ++screens.current } : now,
+      );
     },
     [note, leaving],
+  );
+
+  // The secure store's session, written and cleared one at a time (#1264).
+  const turns = useMemo(
+    () => storeTurns(sessionSecret, (session) => leaving.tellServer(session)),
+    [leaving],
   );
 
   /** The account screen's session is over: forgets it, then asks to sign in. */
@@ -148,7 +159,13 @@ export default function App() {
       // clearing can wait behind an open Face ID prompt, and an app closed
       // meanwhile, or a store that wouldn't clear, finishes the sign-out at
       // the next start (`endSession`, `startingSession`).
-      await endSession(sessionSecret, note, session, sha256, leaving, byServer);
+      // Noted at once, before the turn, which can wait on a store write.
+      // From now on no new cookie for it is kept, and its clearing waits
+      // for one being kept now, which it then clears.
+      noteSigningOut(note, session, sha256, byServer);
+      await turns.leave(session, () =>
+        endSession(sessionSecret, note, session, sha256, leaving, byServer),
+      );
       const keptFor = (await kept.whose())?.name;
       const notSent = keptFor ? (await kept.changesNotSent()) !== 0 : false;
       setShowing((now) =>
@@ -162,7 +179,7 @@ export default function App() {
           : now,
       );
     },
-    [note, leaving],
+    [note, leaving, turns],
   );
 
   return (
@@ -180,6 +197,7 @@ export default function App() {
           keep={keep}
           closeBrowser={closeBrowser}
           onLink={onLink}
+          openInBrowser={openInBrowser}
           {...(showing.notice && { notice: { why: showing.notice } })}
           {...(showing.keptFor && { keptFor: showing.keptFor })}
           {...(showing.notSent && { notSent: true })}
@@ -188,7 +206,7 @@ export default function App() {
       {showing.screen === 'account' && (
         <AccountScreen
           // A new session is a new screen: nothing of the last one's carries over.
-          key={showing.session.cookie}
+          key={showing.id}
           words={words}
           session={showing.session}
           send={send}
@@ -198,6 +216,7 @@ export default function App() {
           vault={vault}
           pagesLibrary={pagesLibrary}
           kept={kept}
+          keepSwapped={turns.keep}
         />
       )}
       {/* Over everything: what couldn't be saved, until copied or discarded. */}

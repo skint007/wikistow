@@ -110,9 +110,9 @@
       "open": "Gestionar llaves de acceso"
     },
     "desktop-apps": {
-      "name": "Apps de escritorio",
-      "explanation": "Ordenadores con sesión iniciada en la app de escritorio de WikiStow. Cerrar la sesión de uno aquí la termina allí.",
-      "words": "dispositivos sesiones"
+      "name": "Apps de escritorio y de teléfono",
+      "explanation": "Ordenadores y teléfonos con sesión iniciada en una app de WikiStow. Cerrar la sesión de uno aquí la termina allí.",
+      "words": "dispositivos sesiones móvil ordenador"
     },
     "lock-when-idle": {
       "name": "Bloquear por inactividad",
@@ -373,9 +373,11 @@
       "countHere_many": "{{number}} con sesión iniciada, incluida esta app",
       "countHere_other": "{{number}} con sesión iniciada, incluida esta app",
       "review": "Revisar",
-      "empty": "Ninguna app de escritorio tiene la sesión iniciada.",
-      "signedIn": "Sesión iniciada el {{day}}",
-      "signedInHere": "Sesión iniciada el {{day}}<here> (esta app)</here>",
+      "empty": "Ninguna app de escritorio ni de teléfono tiene la sesión iniciada.",
+      "computer": "Ordenador, sesión iniciada el {{day}}",
+      "phone": "Teléfono, sesión iniciada el {{day}}",
+      "computerHere": "Ordenador, sesión iniciada el {{day}}<here> (esta app)</here>",
+      "phoneHere": "Teléfono, sesión iniciada el {{day}}<here> (esta app)</here>",
       "signOut": "Cerrar sesión"
     }
   },

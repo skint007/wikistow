@@ -426,7 +426,7 @@ export function createAuth({
       deferSessionRefresh: true,
       additionalFields: {
         authenticatedAt: { type: 'date', input: false, required: false },
-        // `desktop` only for sessions redeemed from a desktop handoff (routes/desktop.ts).
+        // `desktop` and `phone` only for sessions redeemed from an app's handoff (routes/desktop.ts).
         kind: { type: 'string', input: false, required: true, defaultValue: 'browser' },
       },
     },
@@ -521,13 +521,13 @@ export function createAuth({
             const signedIn = ctx != null && SIGN_IN_PATHS.has(ctx.path);
             // A session made to replace the current one (a password change,
             // two-factor set up or turned off) keeps its kind, so a desktop
-            // app stays one.
+            // or phone app stays one.
             const replaced: unknown = ctx?.context.session?.session.kind;
             return {
               data: {
                 ...session,
                 authenticatedAt: signedIn ? new Date() : null,
-                ...(replaced === 'desktop' && { kind: 'desktop' }),
+                ...((replaced === 'desktop' || replaced === 'phone') && { kind: replaced }),
               },
             };
           },

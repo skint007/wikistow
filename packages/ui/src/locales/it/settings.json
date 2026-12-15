@@ -110,9 +110,9 @@
       "open": "Gestisci le passkey"
     },
     "desktop-apps": {
-      "name": "App desktop",
-      "explanation": "I computer collegati con l’app desktop di WikiStow. Disconnetterne uno qui termina la sua sessione lì.",
-      "words": "dispositivi sessioni"
+      "name": "App desktop e per telefono",
+      "explanation": "I computer e i telefoni collegati con un’app di WikiStow. Disconnetterne uno qui termina la sua sessione lì.",
+      "words": "dispositivi sessioni cellulare mobile"
     },
     "lock-when-idle": {
       "name": "Blocca se inattivo",
@@ -373,9 +373,11 @@
       "countHere_many": "{{number}} collegate, compresa questa app",
       "countHere_other": "{{number}} collegate, compresa questa app",
       "review": "Controlla",
-      "empty": "Nessuna app desktop è collegata.",
-      "signedIn": "Collegata il {{day}}",
-      "signedInHere": "Collegata il {{day}}<here> (questa app)</here>",
+      "empty": "Nessuna app desktop o per telefono è collegata.",
+      "computer": "Computer, collegato il {{day}}",
+      "phone": "Telefono, collegato il {{day}}",
+      "computerHere": "Computer, collegato il {{day}}<here> (questa app)</here>",
+      "phoneHere": "Telefono, collegato il {{day}}<here> (questa app)</here>",
       "signOut": "Disconnetti"
     }
   },

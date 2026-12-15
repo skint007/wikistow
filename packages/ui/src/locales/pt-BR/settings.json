@@ -110,9 +110,9 @@
       "open": "Gerenciar chaves de acesso"
     },
     "desktop-apps": {
-      "name": "Apps para computador",
-      "explanation": "Computadores conectados com o app para computador do WikiStow. Desconectar um aqui encerra a sessão dele lá.",
-      "words": "dispositivos sessões"
+      "name": "Apps para computador e celular",
+      "explanation": "Computadores e celulares conectados com um app do WikiStow. Desconectar um aqui encerra a sessão dele lá.",
+      "words": "dispositivos sessões telefone computador"
     },
     "lock-when-idle": {
       "name": "Bloquear quando inativo",
@@ -373,9 +373,11 @@
       "countHere_many": "{{number}} conectados, incluindo este app",
       "countHere_other": "{{number}} conectados, incluindo este app",
       "review": "Revisar",
-      "empty": "Nenhum app para computador está conectado.",
-      "signedIn": "Conectado em {{day}}",
-      "signedInHere": "Conectado em {{day}}<here> (este app)</here>",
+      "empty": "Nenhum app para computador ou celular está conectado.",
+      "computer": "Computador, conectado em {{day}}",
+      "phone": "Celular, conectado em {{day}}",
+      "computerHere": "Computador, conectado em {{day}}<here> (este app)</here>",
+      "phoneHere": "Celular, conectado em {{day}}<here> (este app)</here>",
       "signOut": "Desconectar"
     }
   },

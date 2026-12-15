@@ -1,5 +1,13 @@
 import { signOutSession } from '@wikistow/client/app-sign-in';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -8,6 +16,7 @@ import {
   Text,
   View,
 } from 'react-native';
+import { securityTurns, SessionSwaps } from '../account-security';
 import { Connection } from '../connection';
 import type { PhoneKept } from '../kept';
 import type { PagesLibrary } from '../pages';
@@ -18,6 +27,7 @@ import { askToDrop } from './ask-to-drop';
 import { rescueEdits, settleEdits } from '../unsaved';
 import { Button, Centered, Problem, Wordmark } from './parts';
 import { SignedInTabs } from './SignedInTabs';
+import { SignInSettings } from './SignInSettings';
 import { VaultPanel, type VaultTools } from './VaultPanel';
 
 /**
@@ -49,6 +59,7 @@ export function AccountScreen({
   vault,
   pagesLibrary,
   kept,
+  keepSwapped,
 }: {
   words: Words;
   session: Session;
@@ -68,6 +79,11 @@ export function AccountScreen({
   pagesLibrary: () => Promise<PagesLibrary>;
   /** What the phone keeps for offline use. */
   kept: PhoneKept;
+  /**
+   * Keeps the session a change on the server gave in place of this one (a
+   * password change, two-factor turned on or off). Throws if it couldn't.
+   */
+  keepSwapped: (session: Session, next: Session, before: Session) => Promise<void> | 'left';
 }) {
   const [who, setWho] = useState<Who | null>(null);
   // Whether the server answers, for this session: told by every request.
@@ -95,6 +111,23 @@ export function AccountScreen({
     [],
   );
 
+  // A password change, or two-factor turned on or off, gives this phone a
+  // new session in place of the old, which every request then sends. The
+  // account check runs again once it is kept, so what opens offline is
+  // kept for the new one (`keepMe`).
+  const askAgain = useRef(() => {});
+  const swaps = useMemo(
+    () =>
+      new SessionSwaps(session, (next, before) => {
+        const keeping = keepSwapped(session, next, before);
+        return keeping === 'left' ? keeping : keeping.finally(() => askAgain.current());
+      }),
+    [session, keepSwapped],
+  );
+  const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
+  // The sign-in settings' changes, one at a time, for as long as this screen is.
+  const turns = useMemo(() => securityTurns(), []);
+
   const leave = useCallback(
     (byServer: boolean) => {
       if (over.current) return;
@@ -109,13 +142,21 @@ export function AccountScreen({
   // short read), then the phone signs out at once; the text is offered to
   // copy over whatever shows next (`RecoveryScreen`).
   const rescuing = useRef(false);
-  const serverLeave = useCallback(() => {
+  const leaveForGood = useCallback(() => {
     if (over.current || rescuing.current) return;
     rescuing.current = true;
     // Noted first: the editor's read can wait, as for timers paused in the background.
     noteSignedOut();
     void rescueEdits().finally(() => leave(true));
   }, [leave, noteSignedOut]);
+  // A refusal heard while the session may have been replaced under the
+  // request (`swaps.unsure`) may be the old cookie's: the server is asked
+  // again, with the cookie as it is now, once no change is under way.
+  const serverLeave = useCallback(() => {
+    if (over.current || rescuing.current) return;
+    if (swaps.unsure()) void swaps.settled().then(() => askAgain.current());
+    else leaveForGood();
+  }, [swaps, leaveForGood]);
 
   // Counts the questions put to the server, so that only the newest one's
   // answer is shown: an older one can come in later, as when it timed out.
@@ -138,11 +179,16 @@ export function AccountScreen({
       // And the connection's period: a check from before the app came back
       // online by another request says nothing of the server now.
       const period = connection.now();
+      // The cookie asked with: one replaced meanwhile says nothing of the new.
+      const asking = session.cookie;
       const found = await whoAmI(session, send);
       // The server's word that the session ended stands, whatever newer
       // check is still waiting for its answer.
       if (found.state === 'signed-out') {
-        if (!over.current) serverLeave();
+        if (over.current) return true;
+        if (swaps.busy() || session.cookie !== asking)
+          void swaps.settled().then(() => askAgain.current());
+        else leaveForGood();
         return true;
       }
       if (over.current || mine !== asked.current) return found.state !== 'unreachable';
@@ -174,8 +220,9 @@ export function AccountScreen({
       setWho((shown) => (quietly && shown ? shown : (offline ?? found)));
       return false;
     },
-    [session, send, leave, kept, connection],
+    [session, send, kept, connection, swaps, leaveForGood],
   );
+  askAgain.current = () => void ask(true);
 
   const recheck = useCallback(() => void ask(true), [ask]);
 
@@ -329,6 +376,20 @@ export function AccountScreen({
                 <>
                   {accountCard}
                   {vaultCard}
+                  <SignInSettings
+                    tools={{
+                      words,
+                      session,
+                      send,
+                      swaps,
+                      turns,
+                      openInBrowser: vault.openInBrowser,
+                      // A session opened offline sends nothing until it is
+                      // confirmed, as the other tabs wait for both.
+                      online: online && open.confirmed,
+                      recheck,
+                    }}
+                  />
                   {serverCard}
                   {signOutButton}
                 </>

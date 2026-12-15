@@ -110,9 +110,9 @@
       "open": "Passkeys verwalten"
     },
     "desktop-apps": {
-      "name": "Desktop-Apps",
-      "explanation": "Computer, die mit der WikiStow-Desktop-App angemeldet sind. Wenn du einen hier abmeldest, endet dort seine Sitzung.",
-      "words": "geräte sitzungen"
+      "name": "Desktop- und Telefon-Apps",
+      "explanation": "Computer und Telefone, die mit einer WikiStow-App angemeldet sind. Wenn du eines hier abmeldest, endet dort seine Sitzung.",
+      "words": "Geräte Sitzungen Handy Mobil"
     },
     "lock-when-idle": {
       "name": "Bei Inaktivität sperren",
@@ -366,9 +366,11 @@
       "countHere_one": "{{number}} angemeldet, einschließlich dieser App",
       "countHere_other": "{{number}} angemeldet, einschließlich dieser App",
       "review": "Prüfen",
-      "empty": "Keine Desktop-App ist angemeldet.",
-      "signedIn": "Angemeldet am {{day}}",
-      "signedInHere": "Angemeldet am {{day}}<here> (diese App)</here>",
+      "empty": "Keine Desktop- oder Telefon-App ist angemeldet.",
+      "computer": "Computer, angemeldet am {{day}}",
+      "phone": "Telefon, angemeldet am {{day}}",
+      "computerHere": "Computer, angemeldet am {{day}}<here> (diese App)</here>",
+      "phoneHere": "Telefon, angemeldet am {{day}}<here> (diese App)</here>",
       "signOut": "Abmelden"
     }
   },
