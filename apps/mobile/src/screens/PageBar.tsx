@@ -11,7 +11,9 @@ import {
   Text,
   View,
 } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
 import { arranged, type PageAction } from '../page-actions';
+import { useNoticeLift } from './Notice';
 import { colors, space } from '../theme';
 import type { Words } from '../words';
 
@@ -43,6 +45,10 @@ export function PageBar({
   scope: string;
 }) {
   const { bar, menu } = arranged(actions);
+  // The notice above the tab bar sits above this bar while its page is in front.
+  const focused = useIsFocused();
+  const [height, setHeight] = useState(0);
+  useNoticeLift(height, focused);
   // As they are now, for a choice run once the sheet has gone.
   const now = useRef({ menu, scope });
   now.current = { menu, scope };
@@ -68,7 +74,11 @@ export function PageBar({
   }, [hasMenu]);
   if (bar.length === 0 && !hasMenu) return null;
   return (
-    <View style={styles.bar} testID="page-bar">
+    <View
+      style={styles.bar}
+      testID="page-bar"
+      onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
+    >
       {bar.map((action) => (
         <Pressable
           key={action.id}

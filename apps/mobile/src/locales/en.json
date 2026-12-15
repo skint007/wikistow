@@ -573,5 +573,26 @@
     "madeIn": "It was made. Leave the page you’re editing to open it.",
     "mayBeMade": "It may have been made, with what of it could be saved. Look in {{place}} before you try again.",
     "placeChanged": "Where it goes changed since you chose it. Choose where it goes again."
+  },
+  "pageRename": {
+    "title": "Rename “{{name}}”",
+    "label": "Title",
+    "save": "Save",
+    "renamed": "Page renamed",
+    "done": "Done",
+    "stale": "Someone is changing this page right now, so nothing changed. Save again to rename it.",
+    "uncertain": "The new title may be in the draft, and may not be published. Open the page to see. {{error}}",
+    "noQueue": "This device keeps no changes, so renaming needs the connection.",
+    "noDraft": "This page has no draft to rename.",
+    "beforePublishes": "Renaming publishes the page, so its readers see the new title.",
+    "beforeDraftChanges": "The draft has changes nobody has published yet, so the new title goes into the draft. Readers see it once someone publishes the draft.",
+    "beforeDraftRestored": "The draft was restored, and this app can’t confirm it matches what readers see, so the new title goes into the draft. Readers see it once someone publishes the draft.",
+    "beforeUnpublished": "This page isn’t published, so the new title goes into its draft.",
+    "beforePublicLink": "This page has a public link, so the new title goes into the draft. Publish it in the browser, which updates the public page too.",
+    "afterPublished": "Nothing else in the draft was waiting to be published by then, so the rename published the page.",
+    "afterTitleUnpublished": "The draft has this title already, but it isn’t published. Publish the draft to show it to readers.",
+    "afterChangedMeanwhile": "Someone changed the page meanwhile, so the new title went into the draft only. Publish the draft to show it to readers.",
+    "afterPublicLink": "This page has a public link now, so the new title went into the draft only. Publish it in the browser.",
+    "afterUnpublished": "This page isn’t published now, so the new title went into its draft."
   }
 }

@@ -1,0 +1,238 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { FolderId, SpaceId } from '@wikistow/contracts';
+import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import {
+  deleteKind,
+  hasOwnOrder,
+  nodeName,
+  offeredFor,
+  ordersAt,
+  stoppedFolders,
+  waitingFor,
+  type Action,
+  type Offered,
+} from '../manage';
+import { shownChildren, type Tree, type Unnamed } from '../pages';
+import * as act from './node-actions';
+import { NodeSheet } from './NodeSheet';
+import { queueQuery, shownData, treeOptions, useOwnerActs, type PagesTools } from './PagesTab';
+
+/** What a sheet acts on: a page or folder of the tree, or the top of the space (#1300). */
+export type Target = { kind: 'node'; acting: act.Acting } | { kind: 'top'; spaceId: SpaceId };
+
+const unnamedIn = (tools: PagesTools): Unnamed => ({
+  space: tools.words.pages.space,
+  folder: tools.words.pages.unreadableFolder,
+  page: tools.words.pages.untitled,
+});
+
+/** The node a target names, as the tree lists it now; null for the top, undefined once it lists it no more. */
+function nodeOf(tree: Tree, target: Target) {
+  if (target.kind === 'top') return null;
+  const { acting } = target;
+  return acting.kind === 'folder'
+    ? tree.folders.find((each) => each.id === acting.id)
+    : tree.pages.find((each) => each.id === acting.id);
+}
+
+/**
+ * What the person may do to pages and folders of a space now, by the web's
+ * rules (`offeredFor`), from the space's tree as the tree screen shows it
+ * and what waits on this phone: for the tree's rows (#1241), the folder a
+ * tree screen shows and the top of the space (#1300), and a page's menu.
+ */
+export function useManage(tools: PagesTools, spaceId: SpaceId) {
+  const query = useQuery(treeOptions(tools, spaceId));
+  const queue = useQuery(queueQuery(tools));
+  const tree = shownData(query);
+  const owner = useOwnerActs(tools, spaceId, tree?.space?.role === 'owner');
+  const online = useSyncExternalStore(
+    tools.connection.subscribe,
+    () => tools.connection.get().online,
+  );
+  const offline = !(online && tools.confirmed);
+  const entries = queue.data ?? [];
+  // Worked out once for each target while the tree, the queue and who acts
+  // here stay as they are: a page's screen asks on every render, and Move
+  // to… weighs every folder of the space.
+  const cache = useMemo(() => new Map<string, Offered[]>(), [tree, queue.data, owner, offline]);
+  /** What the sheet for `target` offers, in the web's order; none while the tree isn't shown. */
+  const offersFor = (target: Target): Offered[] => {
+    const key = target.kind === 'top' ? 'top' : `${target.acting.kind}:${target.acting.id}`;
+    const known = cache.get(key);
+    if (known) return known;
+    const found = workOut(target);
+    cache.set(key, found);
+    return found;
+  };
+  const workOut = (target: Target): Offered[] => {
+    if (!tree) return [];
+    const unnamed = unnamedIn(tools);
+    if (target.kind === 'top') {
+      // The space's header offers Sort by name, as the web's does, where the
+      // top has an order of its own; it needs the server.
+      const top = shownChildren(tree, null, tools.library, unnamed);
+      return ordersAt(tree, null) && hasOwnOrder(top)
+        ? [
+            {
+              action: 'sortByName',
+              // A reorder of the top waiting here goes first: sorted on the
+              // server before it, it would put the old order back on landing.
+              held: offline
+                ? 'needsConnection'
+                : entries.some(
+                      (entry) =>
+                        entry.kind === 'order' &&
+                        entry.spaceId === spaceId &&
+                        (entry as { parentId?: string | null }).parentId === null,
+                    )
+                  ? 'sendsFirst'
+                  : null,
+            },
+          ]
+        : [];
+    }
+    const node = nodeOf(tree, target);
+    if (!node) return [];
+    const { acting } = target;
+    const named =
+      acting.kind === 'folder' && 'metadata' in node && node.metadata?.opened.kind === 'current';
+    return offeredFor(
+      tree,
+      { id: acting.id, kind: acting.kind, parentId: node.parentId },
+      {
+        children: shownChildren(tree, node.parentId, tools.library, unnamed),
+        inside:
+          acting.kind === 'folder'
+            ? shownChildren(tree, acting.id as FolderId, tools.library, unnamed)
+            : [],
+        waiting: (id) => waitingFor(entries, id),
+        offline,
+        // Delete only once what waits here is known: it decides what goes for good.
+        deleter: owner && queue.data !== undefined,
+        owner,
+        stopped: stoppedFolders(entries),
+        named,
+      },
+    );
+  };
+  return { tree, entries, offline, offersFor, signedOutBy: query.error };
+}
+
+/**
+ * The sheet of actions for `target` (`NodeSheet`), as a long press on a
+ * row, the tree screen's "…" (#1300) or a page's menu opens it: worked out
+ * from the tree as it is now, closing once the tree lists it no more. Each
+ * action runs on the node as the tree has it now, where it is now.
+ */
+export function ManageSheet({
+  tools,
+  target,
+  close,
+  moveTo,
+  done,
+}: {
+  tools: PagesTools;
+  target: Target;
+  close: () => void;
+  /** Move to… opens its screen for the node, as the tree lists it now. */
+  moveTo: (acting: act.Acting) => void;
+  /** An action ran to its end, as a Delete, which the screen may follow by leaving. */
+  done?: (action: Exclude<Action, 'move'>) => void;
+}) {
+  const spaceId = target.kind === 'top' ? target.spaceId : target.acting.spaceId;
+  const queries = useQueryClient();
+  const { tree, entries, offline, offersFor } = useManage(tools, spaceId);
+  const node = tree ? nodeOf(tree, target) : undefined;
+  // Gone from the tree, as deleted elsewhere, or the tree no longer shown,
+  // as a space unavailable offline: its sheet goes too, and doesn't come
+  // back by itself.
+  const gone = tree === undefined || node === undefined;
+  useEffect(() => {
+    if (gone) close();
+  }, [gone, close]);
+  if (!tree || node === undefined) return null;
+  const unnamed = unnamedIn(tools);
+  const spaceName =
+    tree.space?.metadata?.opened.kind === 'current'
+      ? tree.space.metadata.opened.metadata.name
+      : tools.words.pages.space;
+  // As the tree has it now: its place, and its name.
+  const acting: act.Acting =
+    target.kind === 'top'
+      ? {
+          spaceId,
+          id: spaceId as unknown as FolderId,
+          kind: 'folder',
+          name: spaceName,
+          parentId: null,
+        }
+      : {
+          ...target.acting,
+          parentId: node?.parentId ?? null,
+          name: nodeName(tree, target.acting, unnamed) ?? target.acting.name,
+        };
+  const here = { tools, queries, tree, entries };
+  const folderName =
+    target.kind === 'node' &&
+    node !== null &&
+    'metadata' in node &&
+    node.metadata?.opened.kind === 'current'
+      ? node.metadata.opened.metadata.name
+      : null;
+  const run = async (action: Exclude<Action, 'move'>, typed?: string) => {
+    switch (action) {
+      case 'rename':
+        await act.renameFolder(here, acting, typed ?? '');
+        break;
+      case 'delete':
+        await act.deleteNode(here, acting);
+        break;
+      case 'sortByName': {
+        const folderId = target.kind === 'top' ? null : (acting.id as FolderId);
+        await act.sortByName(
+          here,
+          acting,
+          folderId,
+          shownChildren(tree, folderId, tools.library, unnamed),
+        );
+        break;
+      }
+      case 'moveUp':
+      case 'moveDown':
+        await act.step(
+          here,
+          acting,
+          shownChildren(tree, acting.parentId, tools.library, unnamed),
+          action === 'moveUp' ? -1 : 1,
+        );
+        break;
+    }
+    done?.(action);
+  };
+  return (
+    <NodeSheet
+      key={target.kind === 'top' ? `top-${spaceId}` : acting.id}
+      tools={tools}
+      acting={acting}
+      offline={offline}
+      deleteKind={async () =>
+        deleteKind(
+          tree,
+          acting,
+          (await tools.ctx.keptContent?.queue.entries()) ?? [],
+          tools.library.manage.droppedOnDelete,
+        )
+      }
+      folderName={folderName}
+      currentName={acting.name}
+      offered={offersFor(target)}
+      run={run}
+      moveTo={() => {
+        close();
+        moveTo(acting);
+      }}
+      close={close}
+    />
+  );
+}

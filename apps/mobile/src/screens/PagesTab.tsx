@@ -50,7 +50,6 @@ import {
   openedName,
   shown,
   nodeRows,
-  shownChildren,
   orKept,
   pageAddress,
   placeName,
@@ -78,18 +77,11 @@ import { usePageActions } from './PageActions';
 import { PageSheets, usePageSheet } from './PageSheets';
 import { TrashScreen } from './TrashScreen';
 import { MoveScreen } from './MoveScreen';
-import { NodeSheet } from './NodeSheet';
+import { RenamePageScreen } from './RenamePageScreen';
+import { ManageSheet, useManage, type Target } from './ManageSheet';
 import { NoticeBar } from './Notice';
-import * as act from './node-actions';
+import type * as act from './node-actions';
 import { noAnswer as noServerAnswer } from '@wikistow/client/api';
-import {
-  deleteKind,
-  nodeName,
-  offeredFor,
-  stoppedFolders,
-  waitingFor,
-  type Action,
-} from '../manage';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import { accessNow, onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
@@ -169,8 +161,10 @@ export type PagesParams = {
   Edit: { spaceId: SpaceId; pageId: PageId };
   /** A space's trash, for its owner (#1242); `title` is the space's name. */
   Trash: { spaceId: SpaceId; title: string };
-  /** Move to… for a page or folder (#1241), from its sheet in the tree. */
+  /** Move to… for a page or folder (#1241), from its sheet in the tree or a page's menu. */
   Move: act.Acting;
+  /** A page's Rename… (#1241), from its menu; `title` is the page's as shown. */
+  Rename: { spaceId: SpaceId; pageId: PageId; title: string };
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
@@ -211,6 +205,9 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         </Stack.Screen>
         <Stack.Screen name="Move">
           {(props) => <MoveScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="Rename">
+          {(props) => <RenamePageScreen {...props} tools={tools} pageInfo={pageInfo} />}
         </Stack.Screen>
       </Stack.Navigator>
       <NoticeBar ctx={tools.ctx} words={tools.words} />
@@ -640,16 +637,29 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const { spaceId, folderId } = route.params;
   const [asking, ask] = useAskingFirst(tools.connection);
   const query = useQuery(treeOptions(tools, spaceId));
-  const queries = useQueryClient();
-  const queue = useQuery(queueQuery(tools));
-  const online = useSyncExternalStore(
-    tools.connection.subscribe,
-    () => tools.connection.get().online,
-  );
-  const offline = !(online && tools.confirmed);
-  // The page or folder whose sheet is open, from a long press on its row (#1241).
-  const [acting, setActing] = useState<act.Acting | null>(null);
-  const actsAsOwner = useOwnerActs(tools, spaceId, shownData(query)?.space?.role === 'owner');
+  // The page or folder whose sheet is open, from a long press on its row
+  // (#1241), or the folder shown here, or the top, from the header's "…" (#1300).
+  const [target, setTarget] = useState<Target | null>(null);
+  const closeSheet = useCallback(() => setTarget(null), []);
+  const manage = useManage(tools, spaceId);
+  // The folder shown here, or the top of the space, as its "…" acts on it.
+  const shownFolder = shownData(query)?.folders.find((each) => each.id === folderId);
+  const headerTarget: Target | null =
+    folderId === null
+      ? { kind: 'top', spaceId }
+      : shownFolder
+        ? {
+            kind: 'node',
+            acting: {
+              spaceId,
+              id: folderId,
+              kind: 'folder',
+              name: route.params.title,
+              parentId: shownFolder.parentId,
+            },
+          }
+        : null;
+  const headerOffers = headerTarget ? manage.offersFor(headerTarget).length > 0 : false;
   const rows = useMemo(
     () => (query.data ? nodeRows(query.data, folderId, library, unnamedIn(words)) : []),
     [query.data, folderId, library, words],
@@ -658,25 +668,45 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const name = query.data ? placeName(query.data, folderId, unnamedIn(words)) : null;
   // The space's trash, at its top, for its owner, who alone has one (#1242).
   const owner = folderId === null && shownData(query)?.space?.role === 'owner';
+  const headerNow = useRef(headerTarget);
+  headerNow.current = headerTarget;
   useEffect(() => {
     const title = name ?? route.params.title;
     navigation.setOptions({
       title,
-      headerRight: owner
-        ? () => (
-            <Pressable
-              testID="tree-trash"
-              accessibilityRole="button"
-              accessibilityLabel={words.trash.title}
-              onPress={() => navigation.push('Trash', { spaceId, title })}
-              hitSlop={12}
-            >
-              <Ionicons name="trash-outline" size={22} color={colors.primary} />
-            </Pressable>
-          )
-        : () => null,
+      headerRight:
+        owner || headerOffers
+          ? () => (
+              <View style={styles.headerActions}>
+                {owner && (
+                  <Pressable
+                    testID="tree-trash"
+                    accessibilityRole="button"
+                    accessibilityLabel={words.trash.title}
+                    onPress={() => navigation.push('Trash', { spaceId, title })}
+                    hitSlop={12}
+                  >
+                    <Ionicons name="trash-outline" size={22} color={colors.primary} />
+                  </Pressable>
+                )}
+                {headerOffers && (
+                  <Pressable
+                    testID="tree-actions"
+                    accessibilityRole="button"
+                    accessibilityLabel={filled(words.manage.actionsFor, {
+                      name: isolated(shown(title)),
+                    })}
+                    onPress={() => setTarget(headerNow.current)}
+                    hitSlop={12}
+                  >
+                    <Ionicons name="ellipsis-horizontal" size={22} color={colors.primary} />
+                  </Pressable>
+                )}
+              </View>
+            )
+          : () => null,
     });
-  }, [name, route.params.title, navigation, owner, spaceId, words]);
+  }, [name, route.params.title, navigation, owner, headerOffers, spaceId, words]);
   const list = (
     <Loaded query={query}>
       {() => (
@@ -705,12 +735,15 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                 last={index === rows.length - 1}
                 actionsLabel={filled(words.manage.actionsFor, { name: isolated(row.name) })}
                 onLongPress={() =>
-                  setActing({
-                    spaceId,
-                    id: row.id,
-                    kind: row.kind,
-                    name: row.name,
-                    parentId: folderId,
+                  setTarget({
+                    kind: 'node',
+                    acting: {
+                      spaceId,
+                      id: row.id,
+                      kind: row.kind,
+                      name: row.name,
+                      parentId: folderId,
+                    },
                   })
                 }
                 onPress={() =>
@@ -730,90 +763,26 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       )}
     </Loaded>
   );
-  const tree = shownData(query);
-  // Gone from the tree, as deleted elsewhere: its sheet goes too, and doesn't
-  // come back by itself if the item does.
-  const listed =
-    acting === null ||
-    (tree !== undefined &&
-      (acting.kind === 'folder' ? tree.folders : tree.pages).some((each) => each.id === acting.id));
-  useEffect(() => {
-    if (!listed) setActing(null);
-  }, [listed]);
-  const node =
-    acting && tree
-      ? acting.kind === 'folder'
-        ? tree.folders.find((each) => each.id === acting.id)
-        : tree.pages.find((each) => each.id === acting.id)
-      : undefined;
-  const sheet =
-    acting && tree && node ? (
-      <NodeSheet
-        key={acting.id}
-        tools={tools}
-        acting={acting}
-        offline={offline}
-        deleteKind={async () =>
-          deleteKind(
-            tree,
-            acting,
-            (await tools.ctx.keptContent?.queue.entries()) ?? [],
-            library.manage.droppedOnDelete,
-          )
-        }
-        folderName={
-          acting.kind === 'folder' && 'metadata' in node && node.metadata?.opened.kind === 'current'
-            ? node.metadata.opened.metadata.name
-            : null
-        }
-        currentName={nodeName(tree, acting, unnamedIn(words)) ?? acting.name}
-        offered={offeredFor(tree, acting, {
-          children: shownChildren(tree, folderId, library, unnamedIn(words)),
-          inside:
-            acting.kind === 'folder'
-              ? shownChildren(tree, acting.id as FolderId, library, unnamedIn(words))
-              : [],
-          waiting: (id) => waitingFor(queue.data ?? [], id),
-          offline,
-          // Delete only once what waits here is known: it decides what goes for good.
-          deleter: actsAsOwner && queue.data !== undefined,
-          owner: actsAsOwner,
-          stopped: stoppedFolders(queue.data ?? []),
-          named:
-            acting.kind === 'folder' &&
-            'metadata' in node &&
-            node.metadata?.opened.kind === 'current',
-        })}
-        run={(action: Exclude<Action, 'move'>, typed?: string) => {
-          const here = { tools, queries, tree, entries: queue.data ?? [] };
-          switch (action) {
-            case 'rename':
-              return act.renameFolder(here, acting, typed ?? '');
-            case 'delete':
-              return act.deleteNode(here, acting);
-            case 'sortByName':
-              return act.sortByName(
-                here,
-                acting,
-                shownChildren(tree, acting.id as FolderId, library, unnamedIn(words)),
-              );
-            case 'moveUp':
-            case 'moveDown':
-              return act.step(
-                here,
-                acting,
-                shownChildren(tree, folderId, library, unnamedIn(words)),
-                action === 'moveUp' ? -1 : 1,
-              );
+  const sheet = target ? (
+    <ManageSheet
+      tools={tools}
+      target={target}
+      close={closeSheet}
+      moveTo={(acting) => navigation.push('Move', acting)}
+      // The folder shown here deleted from its own "…": back to where it was.
+      done={(action) => {
+        if (action === 'delete' && target.kind === 'node' && target.acting.id === folderId) {
+          // Only this folder's screen, wherever the stack is now: one opened
+          // meanwhile stays where it is.
+          const state = navigation.getState();
+          const routes = state.routes.filter((each) => each.key !== route.key);
+          if (routes.length < state.routes.length) {
+            navigation.reset({ ...state, routes, index: routes.length - 1 });
           }
-        }}
-        moveTo={() => {
-          setActing(null);
-          navigation.push('Move', acting);
-        }}
-        close={() => setActing(null)}
-      />
-    ) : null;
+        }
+      }}
+    />
+  ) : null;
   return (
     <>
       {list}
@@ -1909,6 +1878,7 @@ function NodeItem({
 }
 
 const styles = StyleSheet.create({
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: 20 },
   failed: { gap: space.small, padding: space.medium },
   offline: {
     gap: space.small,

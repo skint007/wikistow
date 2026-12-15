@@ -573,5 +573,26 @@
     "madeIn": "Es wurde erstellt. Verlasse die Seite, die du bearbeitest, um es zu öffnen.",
     "mayBeMade": "Es wurde vielleicht schon erstellt, mit dem, was davon gespeichert werden konnte. Sieh in {{place}} nach, bevor du es noch einmal versuchst.",
     "placeChanged": "Der Ort hat sich geändert, seit du ihn gewählt hast. Wähle erneut, wohin es kommt."
+  },
+  "pageRename": {
+    "title": "„{{name}}“ umbenennen",
+    "label": "Titel",
+    "save": "Speichern",
+    "renamed": "Seite umbenannt",
+    "done": "Fertig",
+    "stale": "Jemand ändert diese Seite gerade, deshalb wurde nichts geändert. Speichere noch einmal, um sie umzubenennen.",
+    "uncertain": "Der neue Titel ist vielleicht im Entwurf und vielleicht nicht veröffentlicht. Öffne die Seite, um nachzusehen. {{error}}",
+    "noQueue": "Dieses Gerät behält keine Änderungen, deshalb braucht Umbenennen die Verbindung.",
+    "noDraft": "Diese Seite hat keinen Entwurf zum Umbenennen.",
+    "beforePublishes": "Umbenennen veröffentlicht die Seite, sodass ihre Leser den neuen Titel sehen.",
+    "beforeDraftChanges": "Der Entwurf hat Änderungen, die noch niemand veröffentlicht hat, daher kommt der neue Titel in den Entwurf. Leser sehen ihn, sobald jemand den Entwurf veröffentlicht.",
+    "beforeDraftRestored": "Der Entwurf wurde wiederhergestellt, und diese App kann nicht bestätigen, dass er dem entspricht, was Leser sehen, daher kommt der neue Titel in den Entwurf. Leser sehen ihn, sobald jemand den Entwurf veröffentlicht.",
+    "beforeUnpublished": "Diese Seite ist nicht veröffentlicht, daher kommt der neue Titel in ihren Entwurf.",
+    "beforePublicLink": "Diese Seite hat einen öffentlichen Link, daher kommt der neue Titel in den Entwurf. Veröffentliche sie im Browser, das aktualisiert auch die öffentliche Seite.",
+    "afterPublished": "Bis dahin wartete nichts anderes im Entwurf auf die Veröffentlichung, daher hat das Umbenennen die Seite veröffentlicht.",
+    "afterTitleUnpublished": "Der Entwurf hat diesen Titel schon, aber er ist nicht veröffentlicht. Veröffentliche den Entwurf, um ihn den Lesern zu zeigen.",
+    "afterChangedMeanwhile": "Jemand hat die Seite inzwischen geändert, daher ist der neue Titel nur in den Entwurf gekommen. Veröffentliche den Entwurf, um ihn den Lesern zu zeigen.",
+    "afterPublicLink": "Diese Seite hat jetzt einen öffentlichen Link, daher kam der neue Titel nur in den Entwurf. Veröffentliche sie im Browser.",
+    "afterUnpublished": "Diese Seite ist jetzt nicht veröffentlicht, daher ist der neue Titel in ihren Entwurf gekommen."
   }
 }

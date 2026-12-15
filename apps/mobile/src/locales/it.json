@@ -573,5 +573,26 @@
     "madeIn": "È stato creato. Esci dalla pagina che stai modificando per aprirlo.",
     "mayBeMade": "Potrebbe essere stato creato, con ciò che è stato possibile salvare. Controlla in {{place}} prima di riprovare.",
     "placeChanged": "La posizione è cambiata da quando l’hai scelta. Scegli di nuovo dove metterlo."
+  },
+  "pageRename": {
+    "title": "Rinomina «{{name}}»",
+    "label": "Titolo",
+    "save": "Salva",
+    "renamed": "Pagina rinominata",
+    "done": "Fatto",
+    "stale": "Qualcuno sta modificando questa pagina in questo momento, quindi non è cambiato nulla. Salva di nuovo per rinominarla.",
+    "uncertain": "Il nuovo titolo potrebbe essere nella bozza e potrebbe non essere pubblicato. Apri la pagina per controllare. {{error}}",
+    "noQueue": "Questo dispositivo non conserva modifiche, quindi per rinominare serve la connessione.",
+    "noDraft": "Questa pagina non ha una bozza da rinominare.",
+    "beforePublishes": "Rinominare pubblica la pagina, così i suoi lettori vedono il nuovo titolo.",
+    "beforeDraftChanges": "La bozza ha modifiche che nessuno ha ancora pubblicato, quindi il nuovo titolo va nella bozza. I lettori lo vedranno quando qualcuno pubblicherà la bozza.",
+    "beforeDraftRestored": "La bozza è stata ripristinata, e questa app non può confermare che corrisponda a ciò che vedono i lettori, quindi il nuovo titolo va nella bozza. I lettori lo vedranno quando qualcuno pubblicherà la bozza.",
+    "beforeUnpublished": "Questa pagina non è pubblicata, quindi il nuovo titolo va nella sua bozza.",
+    "beforePublicLink": "Questa pagina ha un link pubblico, quindi il nuovo titolo va nella bozza. Pubblicala nel browser, che aggiorna anche la pagina pubblica.",
+    "afterPublished": "A quel punto nient’altro nella bozza era in attesa di pubblicazione, quindi la rinomina ha pubblicato la pagina.",
+    "afterTitleUnpublished": "La bozza ha già questo titolo, ma non è pubblicata. Pubblica la bozza per mostrarlo ai lettori.",
+    "afterChangedMeanwhile": "Qualcuno ha modificato la pagina nel frattempo, quindi il nuovo titolo è finito solo nella bozza. Pubblica la bozza per mostrarlo ai lettori.",
+    "afterPublicLink": "Questa pagina ora ha un link pubblico, quindi il nuovo titolo è andato solo nella bozza. Pubblicala nel browser.",
+    "afterUnpublished": "Questa pagina ora non è pubblicata, quindi il nuovo titolo è finito nella sua bozza."
   }
 }

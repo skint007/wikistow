@@ -315,6 +315,17 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       fillTemplate: client.fillTemplate,
       createFromTemplate: client.pageOperations.createFromTemplate,
     },
+    rename: {
+      renamePage: client.renamePage,
+      operations: client.renameOperations,
+      onDevice: client.renameOnDevice,
+      draftOnly: client.draftOnly,
+      renamedReason: client.renamedReason,
+      titleOf: client.titleOf,
+      NoDraftToRename: client.NoDraftToRename,
+      RenameSendsFirst: client.RenameSendsFirst,
+      RenameNeedsQueue: client.RenameNeedsQueue,
+    },
   };
 }
 

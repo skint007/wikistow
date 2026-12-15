@@ -573,5 +573,26 @@
     "madeIn": "Se creó. Sal de la página que estás editando para abrirlo.",
     "mayBeMade": "Puede que ya se haya creado, con lo que se pudo guardar. Mira en {{place}} antes de volver a intentarlo.",
     "placeChanged": "El lugar cambió desde que lo elegiste. Vuelve a elegir dónde va."
+  },
+  "pageRename": {
+    "title": "Cambiar nombre de «{{name}}»",
+    "label": "Título",
+    "save": "Guardar",
+    "renamed": "Página renombrada",
+    "done": "Listo",
+    "stale": "Alguien está cambiando esta página ahora mismo, así que no se cambió nada. Vuelve a guardar para cambiarle el nombre.",
+    "uncertain": "Puede que el nuevo título esté en el borrador y que no esté publicado. Abre la página para comprobarlo. {{error}}",
+    "noQueue": "Este dispositivo no guarda cambios, así que cambiar el nombre necesita conexión.",
+    "noDraft": "Esta página no tiene un borrador al que cambiar el nombre.",
+    "beforePublishes": "Cambiar el nombre publica la página, así que sus lectores ven el nuevo título.",
+    "beforeDraftChanges": "El borrador tiene cambios que nadie ha publicado aún, así que el nuevo título va al borrador. Los lectores lo ven cuando alguien publica el borrador.",
+    "beforeDraftRestored": "El borrador se restauró, y esta app no puede confirmar que coincide con lo que ven los lectores, así que el nuevo título va al borrador. Los lectores lo ven cuando alguien publica el borrador.",
+    "beforeUnpublished": "Esta página no está publicada, así que el nuevo título va a su borrador.",
+    "beforePublicLink": "Esta página tiene un enlace público, así que el nuevo título va al borrador. Publícala en el navegador, que también actualiza la página pública.",
+    "afterPublished": "Para entonces no había nada más en el borrador esperando a publicarse, así que el cambio de nombre publicó la página.",
+    "afterTitleUnpublished": "El borrador ya tiene este título, pero no está publicado. Publica el borrador para mostrarlo a los lectores.",
+    "afterChangedMeanwhile": "Alguien cambió la página mientras tanto, así que el nuevo título fue solo al borrador. Publica el borrador para mostrarlo a los lectores.",
+    "afterPublicLink": "Esta página tiene ahora un enlace público, así que el nuevo título fue solo al borrador. Publícala en el navegador.",
+    "afterUnpublished": "Esta página no está publicada ahora, así que el nuevo título fue a su borrador."
   }
 }

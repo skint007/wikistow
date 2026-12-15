@@ -573,5 +573,26 @@
     "madeIn": "Foi criado. Saia da página que você está editando para abri-lo.",
     "mayBeMade": "Talvez já tenha sido criado, com o que foi possível salvar. Veja em {{place}} antes de tentar de novo.",
     "placeChanged": "O local mudou desde que você o escolheu. Escolha de novo onde colocar."
+  },
+  "pageRename": {
+    "title": "Renomear “{{name}}”",
+    "label": "Título",
+    "save": "Salvar",
+    "renamed": "Página renomeada",
+    "done": "Pronto",
+    "stale": "Alguém está alterando esta página agora, então nada foi alterado. Salve de novo para renomeá-la.",
+    "uncertain": "O novo título pode estar no rascunho e pode não estar publicado. Abra a página para ver. {{error}}",
+    "noQueue": "Este dispositivo não guarda alterações, então renomear precisa de conexão.",
+    "noDraft": "Esta página não tem rascunho para renomear.",
+    "beforePublishes": "Renomear publica a página, então os leitores dela veem o novo título.",
+    "beforeDraftChanges": "O rascunho tem alterações que ninguém publicou ainda, então o novo título vai para o rascunho. Os leitores o veem quando alguém publicar o rascunho.",
+    "beforeDraftRestored": "O rascunho foi restaurado, e este app não consegue confirmar que corresponde ao que os leitores veem, então o novo título vai para o rascunho. Os leitores o veem quando alguém publicar o rascunho.",
+    "beforeUnpublished": "Esta página não está publicada, então o novo título vai para o rascunho dela.",
+    "beforePublicLink": "Esta página tem um link público, então o novo título vai para o rascunho. Publique-a no navegador, que também atualiza a página pública.",
+    "afterPublished": "Nada mais no rascunho estava esperando para ser publicado naquele momento, então a renomeação publicou a página.",
+    "afterTitleUnpublished": "O rascunho já tem este título, mas ele não está publicado. Publique o rascunho para mostrá-lo aos leitores.",
+    "afterChangedMeanwhile": "Alguém alterou a página nesse meio-tempo, então o novo título foi só para o rascunho. Publique o rascunho para mostrá-lo aos leitores.",
+    "afterPublicLink": "Esta página agora tem um link público, então o novo título foi só para o rascunho. Publique-a no navegador.",
+    "afterUnpublished": "Esta página não está publicada agora, então o novo título foi para o rascunho dela."
   }
 }

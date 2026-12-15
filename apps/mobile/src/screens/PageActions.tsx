@@ -18,6 +18,7 @@ import { filled } from '../words';
 import type { PageState, PagesParams, PagesTools } from './PagesTab';
 import type { SheetName } from './PageSheets';
 import type { Ask } from './WaitingChanges';
+import { usePageManage } from './page-manage';
 
 /**
  * The page as its actions see it: the screen's tools, where it is, and
@@ -57,6 +58,7 @@ export function usePageActions(shown: PageShown): (PageAction | null)[] {
     usePublish(shown),
     useDiscard(shown),
     useUnpublish(shown),
+    ...usePageManage(shown),
     useInBrowser(shown),
   ];
 }

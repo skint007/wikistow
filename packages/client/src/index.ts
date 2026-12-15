@@ -39,6 +39,7 @@ export * from './draft-discard.ts';
 export * from './draft-restore.ts';
 export * from './draft-writers.ts';
 export * from './page-view.ts';
+export * from './page-rename.ts';
 export * from './payload.ts';
 export * from './positions.ts';
 export * from './plugin-approvals.ts';
