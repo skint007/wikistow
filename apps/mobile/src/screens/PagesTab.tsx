@@ -17,7 +17,7 @@ import {
   type Viewer,
 } from '@wikistow/client/page-view';
 import { ApiError, noAnswer } from '@wikistow/client/api';
-import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
+import type { FolderId, GroupId, PageId, SpaceId } from '@wikistow/contracts';
 import {
   createContext,
   use,
@@ -91,6 +91,8 @@ import {
   type Action,
 } from '../manage';
 import { ShareScreen, ShareTreeButton, shareTitle } from './ShareScreen';
+import { MembersScreen } from './MembersScreen';
+import { GroupScreen, GroupsScreen } from './GroupsScreen';
 import { useOwnerStanding } from './sharing-parts';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import { accessNow, onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
@@ -175,6 +177,12 @@ export type PagesParams = {
   Move: act.Acting;
   /** Share… for a folder, or the whole space for a null root, for its owners (#1260). */
   Share: { spaceId: SpaceId; rootId: FolderId | null; title: string };
+  /** Members and owners of a space, for its owners (#1261). */
+  Members: { spaceId: SpaceId };
+  /** A space's groups, for its owners (#1261). */
+  Groups: { spaceId: SpaceId };
+  /** One of a space's groups, for its owners (#1261). */
+  Group: { spaceId: SpaceId; groupId: GroupId };
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
@@ -218,6 +226,15 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         </Stack.Screen>
         <Stack.Screen name="Share" options={({ route }) => ({ title: route.params.title })}>
           {(props) => <ShareScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="Members" options={{ title: tools.words.sharing.membersTitle }}>
+          {(props) => <MembersScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="Groups" options={{ title: tools.words.sharing.groupsTitle }}>
+          {(props) => <GroupsScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="Group" options={{ title: tools.words.sharing.groupTitle }}>
+          {(props) => <GroupScreen {...props} tools={tools} />}
         </Stack.Screen>
       </Stack.Navigator>
       <NoticeBar ctx={tools.ctx} words={tools.words} />
@@ -682,6 +699,18 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               navigation.push('Share', { spaceId, rootId, title: shareTitle })
             }
           />
+          {/* Members and owners, at the space's top, as the web's space menu (#1261). */}
+          {folderId === null && standing === 'owner' && (
+            <Pressable
+              testID="tree-members"
+              accessibilityRole="button"
+              accessibilityLabel={words.sharing.membersButton}
+              onPress={() => navigation.push('Members', { spaceId })}
+              hitSlop={12}
+            >
+              <Ionicons name="people-outline" size={22} color={colors.primary} />
+            </Pressable>
+          )}
           {owner && (
             <Pressable
               testID="tree-trash"
@@ -696,7 +725,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         </View>
       ),
     });
-  }, [name, route.params.title, navigation, owner, spaceId, folderId, words, tools]);
+  }, [name, route.params.title, navigation, owner, spaceId, folderId, words, tools, standing]);
   const list = (
     <Loaded query={query}>
       {() => (

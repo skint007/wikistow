@@ -1,0 +1,655 @@
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { IdentityId, Person } from '@wikistow/client';
+import { accessOf, peopleIn, type Access } from '@wikistow/client/sharing-model';
+import type { FolderId, ShareId, SpaceId } from '@wikistow/contracts';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { ScrollView, Text, View } from 'react-native';
+import { isolated, shown as shownName } from '../pages';
+import {
+  accessLabel,
+  groupName,
+  named,
+  shareName,
+  shareNameById,
+  sharingMessage,
+} from '../sharing';
+import { filled } from '../words';
+import { Button, Problem } from './parts';
+import { OfflineNote, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
+import { shareTitle, StopSharing } from './ShareScreen';
+import {
+  Heading,
+  Line,
+  Note,
+  PersonFinder,
+  PersonRow,
+  refreshAccess,
+  RotationConfirm,
+  SmallButton,
+  Status,
+  styles,
+  useAction,
+  useGroups,
+  useHolding,
+  useHoldOpen,
+  useKeyReview,
+  useLive,
+  useOwnerStanding,
+  usePeople,
+  useShares,
+  useSheet,
+  useSignedOutOn,
+  useSpaceKeys,
+  useTicks,
+  Working,
+  type Found,
+  type KeyOutcome,
+} from './sharing-parts';
+
+type Props = NativeStackScreenProps<PagesParams, 'Members'> & { tools: PagesTools };
+
+/** What the owner is doing on the screen, shown in place of the lists until done. */
+type Doing =
+  | { kind: 'add' }
+  | { kind: 'transfer' }
+  /** Remove an owner, this person included. */
+  | { kind: 'remove'; ownerId: IdentityId }
+  | { kind: 'stop'; shareId: ShareId; rootId: FolderId | null }
+  | { kind: 'everywhere'; identityId: IdentityId };
+
+/**
+ * Members and owners of a space, for its owners (#1261), as the web's
+ * Members page (`members.tsx`) and its owner dialog (`owner-dialog.tsx`):
+ * the owners, with Add co-owner, Transfer, Leave and Remove; each shared
+ * folder and who has it, with Manage and Stop sharing; and the people with
+ * access, with Remove from every folder. Each change says what it gives or
+ * takes away first, and every key rotation shows who keeps access. Groups
+ * are a screen of their own. It needs the server.
+ */
+export function MembersScreen({ route, navigation, tools }: Props) {
+  const { words, ctx, library } = tools;
+  const w = words.sharing;
+  const { spaceId } = route.params;
+  const online = useLive(tools);
+  const tree = useQuery(treeOptions(tools, spaceId));
+  useSignedOutOn(tools, tree.error);
+  const standing = useOwnerStanding(tools, spaceId, tree.data);
+  const owner = standing === 'owner';
+  const keys = useSpaceKeys(tools, spaceId, owner);
+  const shares = useShares(tools, spaceId, owner);
+  const groups = useGroups(tools, spaceId, owner);
+  const owners = keys.data?.listed.map((o) => o.identity.id) ?? [];
+  const memberIds = [
+    ...(shares.data?.flatMap((s) => s.members.map((m) => m.identityId)) ?? []),
+    // People there only through groups, who may hold no keys yet.
+    ...(groups.data?.groups.flatMap((g) =>
+      g.shares.length > 0 ? peopleIn(g).map((m) => m.identity.id) : [],
+    ) ?? []),
+  ];
+  const agentPeople =
+    shares.data?.flatMap((s) => [...s.agents, ...s.formerAgents].map((a) => a.personId)) ?? [];
+  const person = usePeople(tools, [...owners, ...memberIds, ...agentPeople]);
+  const hold = useHoldOpen();
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const { panel, review } = useKeyReview(tools, spaceId, hold, () =>
+    scroll.current?.scrollTo({ y: 0, animated: false }),
+  );
+  const [sheetElement, sheet] = useSheet(words);
+  const [doing, setDoing] = useState<Doing | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+  const self = ctx.identity.public.id;
+  const failed = keys.error ?? shares.error;
+  const spaceName = shareName(w, tree.data, null);
+  useEffect(() => {
+    navigation.setOptions({ title: w.membersTitle });
+  }, [navigation, w]);
+
+  const act = (next: Doing) => {
+    setDone(null);
+    setDoing(next);
+  };
+  const finish = (message: string | null) => {
+    setDoing(null);
+    setDone(message);
+  };
+  const here = { tools, spaceId, tree: tree.data, review, sheet, onBusy: hold };
+
+  // Each person's effective access in a share, through groups too, once the groups list has it.
+  type Share = NonNullable<typeof shares.data>[number];
+  const accessIn = (share: Share): { identityId: string; access: Access; waiting: boolean }[] => {
+    const state = groups.data;
+    if (state?.shares.some((s) => s.shareId === share.shareId)) {
+      return library.sharing.shareAccess(state, share.shareId).people.map((p) => ({
+        identityId: p.identityId,
+        access: accessOf(p.access),
+        waiting: p.waiting,
+      }));
+    }
+    return share.members.map((m) => ({
+      identityId: m.identityId,
+      access: accessOf(m),
+      waiting: false,
+    }));
+  };
+  const agentName = (agent: { agentId: string; name: string }) =>
+    library.agentLabelName(agent.agentId, ctx.contacts.book.payloads.shared.agents) ??
+    filled(w.agentQuoted, { name: shownName(agent.name) });
+
+  const body = () => {
+    if (doing?.kind === 'add' || doing?.kind === 'transfer') {
+      return (
+        <AddOwner
+          {...here}
+          transfer={doing.kind === 'transfer'}
+          ownerIds={new Set(owners)}
+          onClose={finish}
+          onLeft={() => navigation.popToTop()}
+        />
+      );
+    }
+    if (doing?.kind === 'remove') {
+      return (
+        <RemoveOwner
+          {...here}
+          ownerId={doing.ownerId}
+          owners={owners}
+          onClose={finish}
+          onLeft={() => navigation.popToTop()}
+        />
+      );
+    }
+    if (doing?.kind === 'stop') {
+      return (
+        <StopSharing
+          {...here}
+          shareId={doing.shareId}
+          rootId={doing.rootId}
+          onCancel={() => setDoing(null)}
+          onEnded={finish}
+        />
+      );
+    }
+    if (doing?.kind === 'everywhere') {
+      return (
+        <RemoveEverywhere
+          {...here}
+          identityId={doing.identityId}
+          name={person(doing.identityId).name}
+          ownerIds={new Set(owners)}
+          onClose={finish}
+        />
+      );
+    }
+    return (
+      <>
+        {owner && (
+          <View style={styles.buttons}>
+            <Button
+              testID="members-groups"
+              quiet
+              label={w.groupsTitle}
+              onPress={() => navigation.push('Groups', { spaceId })}
+            />
+          </View>
+        )}
+        {done && <Status testID="members-done">{done}</Status>}
+        {owner && keys.data && (
+          <View style={styles.stack}>
+            <Heading>{w.owners}</Heading>
+            <View style={styles.buttons}>
+              <Button
+                testID="members-add-owner"
+                quiet
+                label={w.addCoOwner}
+                onPress={() => act({ kind: 'add' })}
+              />
+              <Button
+                testID="members-transfer"
+                quiet
+                label={w.transfer}
+                onPress={() => act({ kind: 'transfer' })}
+              />
+            </View>
+            {owners.map((id) => (
+              <PersonRow key={id} words={words} person={person(id)} testID={`owner-${id}`}>
+                {(id !== self || owners.length > 1) && (
+                  <SmallButton
+                    testID={`owner-remove-${id}`}
+                    label={id === self ? w.leave : w.removeOwnerButton}
+                    onPress={() => act({ kind: 'remove', ownerId: id as IdentityId })}
+                  />
+                )}
+              </PersonRow>
+            ))}
+          </View>
+        )}
+        {owner && shares.data && (
+          <View style={styles.stack}>
+            <Heading>{w.sharedFolders}</Heading>
+            {shares.data.length === 0 && (
+              <>
+                <Line muted>{w.nothingShared}</Line>
+                {/* Not a space whose own name failed its checks: nothing can be shared under it. */}
+                {tree.data?.space?.metadata && (
+                  <View style={styles.buttons}>
+                    <Button
+                      testID="members-share-space"
+                      quiet
+                      label={w.shareSpace}
+                      onPress={() =>
+                        navigation.push('Share', {
+                          spaceId,
+                          rootId: null,
+                          title: shareTitle(words, spaceName),
+                        })
+                      }
+                    />
+                  </View>
+                )}
+              </>
+            )}
+            {shares.data.map((share) => {
+              const label = shareName(w, tree.data, share.rootId);
+              const people = accessIn(share);
+              const held = groups.data?.groups.flatMap((group) => {
+                const access = group.shares.find((s) => s.shareId === share.shareId);
+                return access ? [{ group, access }] : [];
+              });
+              return (
+                <View
+                  key={share.shareId}
+                  style={styles.note}
+                  testID={`members-share-${share.shareId}`}
+                >
+                  <View style={styles.row}>
+                    <View style={styles.rowText}>
+                      <Text style={styles.name} numberOfLines={2}>
+                        {`${named(label)}${share.rootId === null ? ` ${w.wholeSpace}` : ''}`}
+                      </Text>
+                    </View>
+                    <View style={styles.controls}>
+                      <SmallButton
+                        testID={`members-manage-${share.shareId}`}
+                        label={w.manage}
+                        onPress={() =>
+                          navigation.push('Share', {
+                            spaceId,
+                            rootId: share.rootId as FolderId | null,
+                            title: shareTitle(words, label),
+                          })
+                        }
+                      />
+                      <SmallButton
+                        testID={`members-more-${share.shareId}`}
+                        label="…"
+                        accessibilityLabel={filled(w.moreFor, { name: named(label) })}
+                        onPress={() =>
+                          sheet(named(label), [
+                            {
+                              id: 'stop',
+                              label: share.rootId === null ? w.stopSpace : w.stop,
+                              destructive: true,
+                              run: () =>
+                                act({
+                                  kind: 'stop',
+                                  shareId: share.shareId,
+                                  rootId: share.rootId as FolderId | null,
+                                }),
+                            },
+                          ])
+                        }
+                      />
+                    </View>
+                  </View>
+                  {held?.map(({ group, access }) => (
+                    <View key={group.groupId} style={styles.buttons}>
+                      <Text style={[styles.line, { flex: 1 }]} numberOfLines={1}>
+                        {`${named(groupName(w, group))} ${w.groupMark}`}
+                      </Text>
+                      <Text style={styles.muted}>{accessLabel(w, accessOf(access))}</Text>
+                    </View>
+                  ))}
+                  {people.map(({ identityId, access, waiting }) => (
+                    <View key={identityId} style={styles.buttons}>
+                      <Text style={[styles.line, { flex: 1 }]} numberOfLines={1}>
+                        {`${named(person(identityId).name)}${waiting ? ` ${w.waitingForKeys}` : ''}`}
+                      </Text>
+                      <Text style={styles.muted}>{accessLabel(w, access)}</Text>
+                    </View>
+                  ))}
+                  {people.length === 0 && share.agents.length === 0 && !held?.length && (
+                    <Line muted>{w.onlyOwners}</Line>
+                  )}
+                  {share.agents.map((agent) => {
+                    const who = person(agent.personId);
+                    return (
+                      <View key={agent.agentId} style={styles.buttons}>
+                        <Text style={[styles.line, { flex: 1 }]} numberOfLines={2}>
+                          {`🤖 ${isolated(agentName(agent))} ${
+                            who.self ? w.viaYou : filled(w.viaPerson, { name: named(who.name) })
+                          }`}
+                        </Text>
+                        <Text style={styles.muted}>{accessLabel(w, accessOf(agent))}</Text>
+                      </View>
+                    );
+                  })}
+                  {share.formerAgents.length > 0 && (
+                    <Line muted>
+                      {share.formerAgents.length === 1
+                        ? w.formerAgentOne
+                        : filled(w.formerAgentsMany, { count: String(share.formerAgents.length) })}
+                    </Line>
+                  )}
+                </View>
+              );
+            })}
+          </View>
+        )}
+        {owner && memberIds.length > 0 && (
+          <View style={styles.stack}>
+            <Heading>{w.people}</Heading>
+            {[...new Set(memberIds)].map((id) => (
+              <PersonRow key={id} words={words} person={person(id)} testID={`member-${id}`}>
+                <SmallButton
+                  testID={`member-everywhere-${id}`}
+                  label={w.removeFromEveryShort}
+                  onPress={() => act({ kind: 'everywhere', identityId: id as IdentityId })}
+                />
+              </PersonRow>
+            ))}
+          </View>
+        )}
+      </>
+    );
+  };
+
+  return (
+    <>
+      {sheetElement}
+      <ScrollView
+        ref={scroll}
+        testID="members"
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={styles.screen}
+        keyboardShouldPersistTaps="handled"
+      >
+        <OfflineNote />
+        {panel}
+        {/* Kept under the key-change warning, so what was being done survives it. */}
+        <View style={[styles.stack, panel !== null && { display: 'none' }]}>
+          <Line muted>{filled(w.membersAbout, { name: named(spaceName) })}</Line>
+          {standing === null && tree.data && <Line muted>{w.ownersOnly}</Line>}
+          {standing === 'unconfirmed' && <Note>{w.confirmFirst}</Note>}
+          {owner && failed && <Problem>{sharingMessage(w, failed, library.sharing)}</Problem>}
+          {!owner && standing !== null && standing !== 'unconfirmed' && online && (
+            <Working label={w.loading} />
+          )}
+          {owner && body()}
+        </View>
+      </ScrollView>
+    </>
+  );
+}
+
+/** What the owner's parts of the screen take. */
+type Here = {
+  tools: PagesTools;
+  spaceId: SpaceId;
+  tree: Parameters<typeof shareName>[1];
+  review: (person: Person) => Promise<KeyOutcome>;
+  sheet: ReturnType<typeof useSheet>[1];
+  onBusy: (busy: boolean) => void;
+};
+
+/**
+ * Add a co-owner, or hand the space over: add them, then leave, as the
+ * web's `AddOwner`. Leaving is a removal like any other, so the owner sees
+ * who keeps each share before it is sent; if they stop there, the new
+ * owner stays added.
+ */
+function AddOwner({
+  transfer,
+  ownerIds,
+  onClose,
+  onLeft,
+  ...here
+}: Here & {
+  transfer: boolean;
+  ownerIds: ReadonlySet<string>;
+  onClose: (message: string | null) => void;
+  onLeft: () => void;
+}) {
+  const { tools, spaceId, review, sheet, onBusy } = here;
+  const { words, ctx, library } = tools;
+  const w = words.sharing;
+  const queries = useQueryClient();
+  const [found, setFound] = useState<Found | null>(null);
+  const [added, setAdded] = useState(false);
+  const [records, setRecords] = useState<number | null>(null);
+  const { busy, error, run } = useAction(tools);
+  useHolding(onBusy, busy);
+  if (!found) {
+    return (
+      <View style={styles.stack} testID="add-owner">
+        <Heading>{transfer ? w.titleTransfer : w.titleAddOwner}</Heading>
+        <Line muted>{w.aboutAddOwner}</Line>
+        <PersonFinder
+          tools={tools}
+          sheet={sheet}
+          withAccess={false}
+          submitLabel={w.next}
+          review={review}
+          exclude={(person) =>
+            ownerIds.has(person.id) ? filled(w.ownerAlready, { name: named(person.name) }) : null
+          }
+          onFound={setFound}
+        />
+        <View style={styles.buttons}>
+          <Button testID="add-owner-cancel" quiet label={w.cancel} onPress={() => onClose(null)} />
+        </View>
+      </View>
+    );
+  }
+  const { person } = found;
+  const values = { name: named(person.name), email: named(person.email ?? '') };
+  if (added) {
+    return (
+      <RemoveOwner
+        {...here}
+        ownerId={ctx.identity.public.id as IdentityId}
+        owners={[...ownerIds, person.id]}
+        intro={filled(w.ownerNow, values)}
+        cancelLabel={w.stayOwner}
+        onClose={onClose}
+        onLeft={onLeft}
+      />
+    );
+  }
+  const go = () =>
+    run(async () => {
+      setRecords(0);
+      try {
+        await library.sharing.addCoOwner(ctx, {
+          spaceId,
+          person: person.entry,
+          onProgress: ({ records: done }) => setRecords(done),
+        });
+      } finally {
+        setRecords(null);
+      }
+      await refreshAccess(queries, tools, spaceId);
+      if (transfer) setAdded(true);
+      else onClose(null);
+    });
+  return (
+    <View style={styles.stack} testID="add-owner-confirm">
+      <Heading>{transfer ? w.titleTransfer : w.titleAddOwner}</Heading>
+      <Line>
+        {filled(
+          transfer ? (person.email ? w.handEmail : w.hand) : person.email ? w.makeEmail : w.make,
+          values,
+        )}
+      </Line>
+      <Note>
+        {[
+          filled(w.everyKey, values),
+          w.canShareOwner,
+          w.confirmFirstTime,
+          ...(transfer ? [filled(w.thenLeave, values)] : []),
+        ]
+          .map((line) => `• ${line}`)
+          .join('\n')}
+      </Note>
+      {records !== null && <Status>{filled(w.sealingProgress, { count: String(records) })}</Status>}
+      {error && <Problem>{error}</Problem>}
+      <View style={styles.buttons}>
+        <Button
+          testID="add-owner-go"
+          busy={busy}
+          label={transfer ? w.addThenLeave : w.makeOwner}
+          onPress={() => void go()}
+        />
+        <Button
+          testID="add-owner-back"
+          quiet
+          disabled={busy}
+          label={w.back}
+          onPress={() => setFound(null)}
+        />
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Remove an owner, this person included (Leave), as the web's
+ * `RemoveOwner`: every shared folder gets new keys without them, shown
+ * first with who keeps each. Members only a rotated owner's earlier key
+ * gave access are kept where the owner ticks them (section 4.6).
+ */
+function RemoveOwner({
+  ownerId,
+  owners,
+  intro,
+  cancelLabel,
+  onClose,
+  onLeft,
+  ...here
+}: Here & {
+  ownerId: IdentityId;
+  owners: readonly string[];
+  intro?: string;
+  cancelLabel?: string;
+  onClose: (message: string | null) => void;
+  onLeft: () => void;
+}) {
+  const { tools, spaceId, tree, review, onBusy } = here;
+  const { words, ctx, library } = tools;
+  const w = words.sharing;
+  const lib = library.sharing;
+  const queries = useQueryClient();
+  const person = usePeople(tools, [ownerId]);
+  const leaving = ownerId === ctx.identity.public.id;
+  const who = person(ownerId);
+  const { ticks, onTick, chosen } = useTicks(tools);
+  return (
+    <RotationConfirm
+      tools={tools}
+      spaceId={spaceId}
+      title={
+        leaving
+          ? intro
+            ? w.leaveQuestion
+            : w.whoKeeps
+          : filled(w.removeOwnerQuestion, { name: named(who.name) })
+      }
+      intro={
+        intro ?? (leaving ? w.leaveIntro : filled(w.removeOwnerIntro, { name: named(who.name) }))
+      }
+      confirmLabel={leaving ? w.leave : w.removeOwner}
+      {...(cancelLabel ? { cancelLabel } : {})}
+      none={w.removeOwnerNone}
+      confirmNone
+      make={() => lib.planOwnerRemoval(ctx, { spaceId, ownerId })}
+      plansOf={(removal) =>
+        removal.rotations.map(({ plan }) => ({ label: shareNameById(w, tree, plan.shareId), plan }))
+      }
+      apply={async (confirmed) => {
+        const tick = chosen(confirmed.rotations);
+        // Worked out again first, so a share that changed since stops here,
+        // before the removal's contacts write.
+        const rotations = await lib.withTicks(
+          confirmed.rotations,
+          tick,
+          async (again) =>
+            (await lib.planOwnerRemoval(ctx, { spaceId, ownerId, tick: again })).rotations,
+          { always: true },
+        );
+        await lib.applyOwnerRemoval(ctx, { ...confirmed, rotations: [...rotations], tick });
+      }}
+      ticks={ticks}
+      onTick={onTick}
+      ownerIds={new Set(owners.filter((id) => id !== ownerId))}
+      review={review}
+      onCancel={() => onClose(null)}
+      onDone={async () => {
+        await refreshAccess(queries, tools, spaceId);
+        if (leaving) onLeft();
+        else onClose(null);
+      }}
+      onBusy={onBusy}
+    />
+  );
+}
+
+/**
+ * "Remove from every folder in this space", as the web's
+ * `RemoveEverywhereDialog`: one request, with a rotation of each share
+ * they hold keys in, that also takes them out of its groups.
+ */
+function RemoveEverywhere({
+  identityId,
+  name,
+  ownerIds,
+  onClose,
+  ...here
+}: Here & {
+  identityId: IdentityId;
+  name: string;
+  ownerIds: ReadonlySet<string>;
+  onClose: (message: string | null) => void;
+}) {
+  const { tools, spaceId, tree, review, onBusy } = here;
+  const { words, ctx, library } = tools;
+  const w = words.sharing;
+  const queries = useQueryClient();
+  return (
+    <View style={styles.stack}>
+      <Heading>{filled(w.removeEverywhereTitle, { name: named(name) })}</Heading>
+      <Line muted>{w.removeEverywhereAbout}</Line>
+      <RotationConfirm
+        tools={tools}
+        spaceId={spaceId}
+        title={w.whoKeeps}
+        confirmLabel={w.removeEverywhere}
+        none={filled(w.notInAnyShare, { name: named(name) })}
+        // Someone only in groups, holding no keys, still leaves them.
+        confirmNone
+        make={() => library.sharing.planRemovalEverywhere(ctx, { spaceId, identityId })}
+        plansOf={({ rotations }) =>
+          rotations.map(({ plan }) => ({ label: shareNameById(w, tree, plan.shareId), plan }))
+        }
+        apply={(change) => library.sharing.applyGroupChange(ctx, change)}
+        ownerIds={ownerIds}
+        review={review}
+        onCancel={() => onClose(null)}
+        onDone={async () => {
+          await refreshAccess(queries, tools, spaceId);
+          onClose(null);
+        }}
+        onBusy={onBusy}
+      />
+    </View>
+  );
+}
