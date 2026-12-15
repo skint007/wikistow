@@ -154,13 +154,13 @@ const put = () => {
   if (top === null) return;
   window.scrollTo({ top, behavior: 'instant' });
   putAt = window.scrollY;
-  // What it falls back to, worked out again where the page now has it: a
-  // place read to keeps its block; one sent to keeps its heading.
+  // Only where the window got exactly there is the place worked out again
+  // from what the page now has, so what it falls back to holds in a newer
+  // version: one a page too short for it yet couldn't reach stays as asked.
+  // A place sent to keeps its heading, with where it landed.
   const y = window.scrollY;
-  const before = place;
-  place = before.went
-    ? { ...before, top: y }
-    : { ...placeAt(y, marked(), null), block: before.block ?? null };
+  if (Math.abs(y - top) >= 1) return;
+  place = place.went ? { ...place, top: y } : placeAt(y, marked(), blockAt(y));
   if (placed) telling ??= setTimeout(tell, 150);
 };
 
@@ -212,9 +212,11 @@ reader.wikistowPlace = (given, count) => {
   place = isPlace(given) ? given : null;
   if (Number.isInteger(count)) asked = count as number;
   placed = true;
+  // Sent to a heading not yet landed at: where it lands is said at once,
+  // for a page drawn again without it.
+  const landing = place?.went === true && place.top === undefined;
   put();
-  // Sent to a heading: where it landed too, for a page drawn again without it.
-  if (place?.went && place.top === undefined) {
+  if (landing && place) {
     place = { ...place, top: window.scrollY };
     tell();
   }
