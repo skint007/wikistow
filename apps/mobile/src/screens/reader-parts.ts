@@ -30,7 +30,8 @@ import type { PagesTools } from './PagesTab';
  * The page itself runs none: its policy allows no script, and what it
  * holds is sanitized. This puts each part the app sends in its place
  * (`wikistowParts`), as HTML the app made from the page's own tree and
- * values, and says when it's there to take them.
+ * values, marks a Copy that copied (`wikistowCopied`), and says when it's
+ * there to take them.
  */
 export const READER_SCRIPT = `(function () {
   window.wikistowParts = function (parts) {
@@ -38,6 +39,18 @@ export const READER_SCRIPT = `(function () {
       var at = document.getElementById(id);
       if (at) at.innerHTML = parts[id];
     }
+  };
+  // A code block's Copy says it copied, for a moment, as the web's does.
+  window.wikistowCopied = function (at, said) {
+    var link = document.querySelector('a.copy[href="wikistow-copy:' + Number(at) + '"]');
+    if (!link) return;
+    var was = link.getAttribute('data-said') || link.textContent;
+    link.setAttribute('data-said', was);
+    link.textContent = said;
+    clearTimeout(link.wikistowTimer);
+    link.wikistowTimer = setTimeout(function () {
+      link.textContent = was;
+    }, 1500);
   };
   window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'ready' }));
 })();

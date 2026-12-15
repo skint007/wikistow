@@ -79,6 +79,8 @@ import {
 import type { PhoneIndex } from './page-index';
 import type { Diagrams } from '../diagrams';
 import { READER_SCRIPT, usePartsIn, useReaderParts } from './reader-parts';
+import { followReaderLink } from './reader-links';
+import { useShowProperties } from './ShowPropertiesCard';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
 export type PagesTools = {
@@ -1026,6 +1028,30 @@ async function openPage(
   };
 }
 
+/**
+ * Whether what the server took away (`taken`) hides `data`, the page as
+ * shown, asked for at `asked`: a refusal hides the page; a move to reader
+ * its draft, and an editor's view of the publication too, with the
+ * switch, notes and actions only an editor has, until what the server
+ * allows a reader opens.
+ */
+function goneSince(
+  taken: ReturnType<typeof takenAway>,
+  data: Opened | undefined,
+  asked: number | undefined,
+): boolean {
+  return (
+    data !== undefined &&
+    data.kind !== 'moved' &&
+    asked !== undefined &&
+    taken !== undefined &&
+    taken.at > asked &&
+    (taken.refused ||
+      (stateOf(data)?.audience ?? 'published') === 'draft' ||
+      (stateOf(data)?.viewer.role ?? 'reader') !== 'reader')
+  );
+}
+
 /** A page with no link table. */
 const NO_TABLE: ReadonlyMap<string, string> = new Map();
 
@@ -1059,17 +1085,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // drawn, the cached copy included, until a newer one has opened.
   const taken = takenAway(tools.ctx, pageId);
   const data = query.data;
-  const gone =
-    data !== undefined &&
-    data.kind !== 'moved' &&
-    taken !== undefined &&
-    taken.at > data.asked &&
-    // A refusal hides the page; a move to reader its draft, and an editor's
-    // view of the publication too, with the switch, notes and actions
-    // only an editor has, until what the server allows a reader opens.
-    (taken.refused ||
-      (stateOf(data)?.audience ?? 'published') === 'draft' ||
-      (stateOf(data)?.viewer.role ?? 'reader') !== 'reader');
+  const gone = goneSince(taken, data, data?.kind === 'moved' ? undefined : data?.asked);
   const refusedHere = taken?.refused === true && query.data?.kind !== 'page';
   // As the reader shows it (`shownData`): not a load the phone can no longer show, as offline before it was kept.
   const opened = gone ? undefined : shownData(query);
@@ -1135,6 +1151,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [opened, library],
   );
   const shownTitle = opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : title;
+  const showProperties = useShowProperties();
   // As the tree lists it now; the row's, until it has.
   const listed = tree.data?.pages.find((page) => page.id === pageId);
   const shownEmoji = listed ? listed.emoji : emoji;
@@ -1154,6 +1171,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               attachments: opened.attachments,
               pages,
               table,
+              showProperties,
               words: {
                 imageNotLoaded: words.pages.imageNotLoaded,
                 properties: words.pages.properties,
@@ -1172,7 +1190,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             library.reader,
           )
         : null,
-    [opened, server, shownTitle, shownEmoji, linked, pages, table, words, library],
+    [opened, server, shownTitle, shownEmoji, linked, pages, table, showProperties, words, library],
   );
   // Its diagrams, query tables and references to other pages, put in once worked out.
   const parts = useReaderParts(tools, {
@@ -1251,6 +1269,18 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     const { url } = request;
     if (url === 'about:blank' || url.startsWith('about:blank#') || url.startsWith('data:')) {
       return true;
+    }
+    // A tag's search, a code block's Copy (`reader-links.ts`).
+    if (
+      followReaderLink(url, {
+        tools,
+        view: body,
+        codes: document?.codes ?? [],
+        search: (query) =>
+          navigation.getParent()?.navigate('Search', { query, asked: Date.now() } as never),
+      })
+    ) {
+      return false;
     }
     const link = pageLink(url);
     if (link) {

@@ -249,7 +249,15 @@
     "queryNone": "일치하는 페이지가 없습니다.",
     "queryTotal": "나열된 페이지: {{count}}",
     "queryFirst": "페이지 {{count}}개 중 {{shown}}개 표시.",
-    "referenceHint": "{{key}} · 속성"
+    "referenceHint": "{{key}} · 속성",
+    "propertiesCount": "속성 · {{count}}",
+    "propertiesAsText": "속성 (텍스트)",
+    "propertiesWhy": "텍스트로 표시됨: {{reason}}",
+    "showMore": "{{count}}개 더 보기",
+    "copyCode": "코드 복사",
+    "copied": "복사됨",
+    "showProperties": "속성 표시",
+    "showPropertiesState": "페이지 속성을 한 줄로 접지 않고 펼쳐서 표시합니다"
   },
   "security": {
     "title": "로그인",

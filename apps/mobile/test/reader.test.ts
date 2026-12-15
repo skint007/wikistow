@@ -16,6 +16,9 @@ import {
   propertyText,
   QUERY_LANGUAGE,
   queryDateText,
+  readProperties,
+  searchFilter,
+  tagProperties,
   resolveLinked,
   runPageQuery,
   searchOperations,
@@ -39,6 +42,8 @@ import {
   OUT_SCHEME,
   ownLink,
   pageHref,
+  copyLink,
+  searchLink,
   outsideLink,
   pageDocument,
   pageLink,
@@ -75,6 +80,9 @@ const lib: ReaderLibrary = {
   QUERY_LANGUAGE,
   DIAGRAM_LANGUAGE,
   SYNTAX,
+  readProperties,
+  tagProperties,
+  searchFilter,
   parsePageQuery,
   runPageQuery,
   nameOf: searchOperations.nameOf,
@@ -108,6 +116,11 @@ const read = (markdown: string) => readPage(markdown, [PHOTO, NOTES, MAP], lib);
 const PART_WORDS: PartWords = {
   empty: 'Empty',
   referenceHint: '{{key}} · property',
+  propertiesCount: 'Properties · {{count}}',
+  propertiesAsText: 'Properties (as text)',
+  propertiesWhy: 'Shown as text: {{reason}}',
+  showMore: 'Show {{count}} more',
+  copyCode: 'Copy code',
   diagramAlt: 'Diagram',
   diagramDrawing: 'Drawing diagram…',
   diagramFailed: 'This diagram couldn’t be drawn.',
@@ -151,8 +164,12 @@ const input = (
   },
   pages: linkablePages(TREE),
   table: new Map(),
+  showProperties: false,
   ...over,
 });
+
+/** The page's body in `html`, without its title, Properties and files. */
+const article = (html: string) => html.slice(html.indexOf('<article>'), html.indexOf('</article>'));
 
 const render = (markdown: string, over: Partial<DocumentInput> = {}) => {
   const page = read(markdown);
@@ -228,12 +245,15 @@ describe('the reader', () => {
 
   it('shows the properties its frontmatter holds above the body, and not as text in it', () => {
     const page = read('---\nstatus: draft\ntags: [a, b]\n---\nBody text.');
-    expect(page.properties).toEqual([
-      { key: 'status', value: 'draft' },
-      { key: 'tags', value: 'a, b' },
-    ]);
+    expect(page.box).toEqual({
+      kind: 'rows',
+      properties: [
+        { key: 'status', type: 'text', value: 'draft' },
+        { key: 'tags', type: 'list', value: ['a', 'b'] },
+      ],
+    });
     const { html } = pageDocument(page, input(page), lib);
-    expect(html).toContain('<dt>status</dt><dd>draft</dd>');
+    expect(html).toContain('<dt>Status</dt><dd><span class="text">draft</span></dd>');
     expect(html).not.toContain('<hr');
   });
 
@@ -369,7 +389,7 @@ describe('the reader', () => {
     // No address and no anchor: plain text, not a link to the page itself.
     const plain = render('Before <a href="">Plain</a> after').html;
     expect(plain).toContain('Before Plain after');
-    expect(plain).not.toMatch(/<a /);
+    expect(article(plain)).not.toMatch(/<a /);
   });
 
   it('knows its own links from any other address', () => {
@@ -407,7 +427,7 @@ describe('the parts the page fills in', () => {
     expect(html).toContain(
       '<span class="reference" aria-description="goes_with · property">Seed list</span>',
     );
-    expect(html).not.toContain('class="chip"');
+    expect(article(html)).not.toContain('class="chip"');
   });
 
   it('never takes the page’s own HTML for a reference, whatever it marks', () => {
@@ -534,5 +554,80 @@ describe('the parts the page fills in', () => {
     expect(new Set(ids).size).toBe(3);
     for (const id of ids) expect(doc.html.split(`id="${id}"`).length).toBe(2);
     expect(ids.every((id) => id.startsWith(read('x').mark.slice(0, 2)))).toBe(true);
+  });
+});
+
+describe('the reader’s details', () => {
+  const ROWS =
+    '---\nstatus: draft\ntags: [soup, "#winter", ""]\ndone: true\ndue: 2026-12-15\nsite: https://example.com/\nwith: "[[Seed list]]"\nseventh: 7\n---\nBody.';
+
+  it('shows the Properties box as one line, opening to each value as its type shows it', () => {
+    const { html } = render(ROWS);
+    expect(html).toContain(
+      '<details class="properties" aria-label="Properties"><summary>Properties · 7</summary>',
+    );
+    expect(html).toContain(
+      '<dt>Done</dt><dd><input type="checkbox" checked disabled aria-label="Done"></dd>',
+    );
+    expect(html).toContain('<dt>Due</dt><dd><time datetime="2026-12-15">');
+    expect(html).toMatch(
+      /<dt>Site<\/dt><dd><a href="wikistow-out:\d+" class="url">https:\/\/example.com\/<\/a><\/dd>/,
+    );
+    expect(html).toContain('<a href="wikistow-page:space-1/page-seeds" class="chip">Seed list</a>');
+    // The first six, then the rest behind Show 1 more.
+    expect(html).toContain(
+      '<details class="more"><summary>Show 1 more</summary><dl><div class="row"><dt>Seventh</dt>',
+    );
+  });
+
+  it('shows a tag that isn’t whole text as a pill, and draws the page all the same', () => {
+    const { html } = render('---\ntags: ["\\uD800", soup]\n---\nBody.');
+    expect(html).toContain('<span class="pill">');
+    expect(html).toContain(`href="wikistow-search:${encodeURIComponent('tag:soup')}"`);
+  });
+
+  it('opens the box from the start where Show properties is on', () => {
+    const { html } = render(ROWS, { showProperties: true });
+    expect(html).toContain('<details class="properties" aria-label="Properties" open>');
+  });
+
+  it('makes each tag a link to its search, and leaves what isn’t one a pill', () => {
+    const { html } = render(ROWS);
+    expect(html).toContain(
+      `<a href="wikistow-search:${encodeURIComponent('tag:soup')}" class="pill tag">soup</a>`,
+    );
+    expect(html).toContain(
+      `<a href="wikistow-search:${encodeURIComponent('tag:#winter')}" class="pill tag">#winter</a>`,
+    );
+    expect(html).toContain('<span class="pill"></span>');
+    expect(searchLink(`wikistow-search:${encodeURIComponent('tag:soup')}`)).toBe('tag:soup');
+    expect(searchLink('wikistow-search:%E0')).toBeNull();
+  });
+
+  it('shows a block that doesn’t read as properties as its text, and why', () => {
+    const page = read('---\n: [nope\n---\nBody.');
+    expect(page.box?.kind).toBe('text');
+    const { html } = pageDocument(page, input(page), lib);
+    expect(html).toContain(
+      '<summary>Properties (as text)</summary><pre>: [nope</pre><p class="note">Shown as text: ',
+    );
+  });
+
+  it('gives each code block a Copy of its code as written, a diagram’s too', () => {
+    const doc = render('```js\nconst peas = 12;\n```\n\n```\nplain\n```\n\n```mermaid\nA-->B\n```');
+    expect(doc.codes).toEqual(['const peas = 12;', 'plain', 'A-->B']);
+    expect(doc.html).toContain(
+      '<div class="code-language"><span>js</span><a href="wikistow-copy:0"',
+    );
+    expect(doc.html).toContain('<span>text</span><a href="wikistow-copy:1"');
+    expect(doc.html).toContain('<span>mermaid</span><a href="wikistow-copy:2"');
+    expect(copyLink('wikistow-copy:1', doc.codes)).toEqual({ at: 1, code: 'plain' });
+    expect(copyLink('wikistow-copy:9', doc.codes)).toBeNull();
+    expect(copyLink('wikistow-copy:x', doc.codes)).toBeNull();
+    // The page's own `<pre>` with no code in it is left as written, as on the web.
+    const raw = render('<pre>first<br>second</pre>');
+    expect(raw.codes).toEqual([]);
+    expect(raw.html).not.toContain('class="copy"');
+    for (const own of ['wikistow-search:a', 'wikistow-copy:0']) expect(ownLink(own)).toBe(true);
   });
 });
