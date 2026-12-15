@@ -492,9 +492,11 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
   const places = placesOf(tr);
   const { maps } = places?.mapping ?? tr.mapping;
   let [from, to] = [selection.from, selection.to];
+  const known = numbering();
   if (selection instanceof AllSelection) {
-    if (!maps.slice(step).some(putsIn)) return new AllSelection(tr.doc);
-    [from, to] = textSpan(tr.docs[step] ?? tr.doc);
+    const before = tr.docs[step] ?? tr.doc;
+    if (takenOnly(before, tr.doc, known)) return new AllSelection(tr.doc);
+    [from, to] = textSpan(before);
   }
   // What it covered, as text: the whole page's, its first text to its last.
   const was = [from, to] as const;
@@ -503,7 +505,6 @@ function keptText(selection: Selection, tr: Transaction, step = 0): Selection | 
   let ends: readonly [boolean, boolean] = [false, false];
   // Whether another put text at its start, or its end (`inward`).
   let [atStart, atEnd] = [false, false];
-  const known = numbering();
   for (let k = step; k < maps.length; k++) {
     // In a textblock split, its text found more than once: which is the
     // person's can't be told for certain, so a place at its start.
@@ -585,11 +586,39 @@ function inlineIn(doc: Node, from: number, to: number): boolean {
   return found;
 }
 
-/** Whether `map` puts anything in, not only takes out. */
-function putsIn(map: StepMap): boolean {
-  let put = false;
-  map.forEach((_from, _to, start, end) => (put ||= end > start));
-  return put;
+/**
+ * Whether `after` is `before` with only some of it taken out: blocks
+ * whole, or text, marks and all, from textblocks otherwise the same, each
+ * compared only where they differ. One edit over two paragraphs, a letter
+ * taken from each, as another's source editor makes with two cursors, is
+ * still only taken out. Anything else, or anything it can't tell so, is
+ * something put in (#1222).
+ */
+function takenOnly(before: Node, after: Node, known: Numbering): boolean {
+  if (before === after || before.eq(after)) return true;
+  if (!before.sameMarkup(after)) return false;
+  if (before.isTextblock) {
+    const [mine, now] = [
+      unitsIn(before, 0, before.content.size, known),
+      unitsIn(after, 0, after.content.size, known),
+    ];
+    // Each of `now` in order in `mine`.
+    let k = 0;
+    for (const unit of mine) if (unit === now[k]) k++;
+    return k === now.length;
+  }
+  let [first, end, endAfter] = [0, before.childCount, after.childCount];
+  while (first < endAfter && first < end && before.child(first).eq(after.child(first))) first++;
+  while (end > first && endAfter > first && before.child(end - 1).eq(after.child(endAfter - 1))) {
+    end--;
+    endAfter--;
+  }
+  // Whole blocks taken out between, or as many each changed inside.
+  if (endAfter === first) return true;
+  if (end - first !== endAfter - first) return false;
+  for (let i = first; i < end; i++)
+    if (!takenOnly(before.child(i), after.child(i), known)) return false;
+  return true;
 }
 
 /** From `doc`'s first place in text to its last; with no text, all of it. */

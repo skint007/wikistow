@@ -2197,13 +2197,20 @@ describe('the visual surface', () => {
             expect(m.handle.read()).toBe('yMine and Mine\n');
           });
 
-          it('still selects the whole page once another only took out of it', async () => {
-            const { m, view } = await all('Mine\n\nMore\n');
-            await take(m, 'Mine\n');
-            expect(view.state.selection).toBeInstanceOf(AllSelection);
-            await type('y');
-            expect(m.handle.read()).toBe('y\n');
-          });
+          it.each([
+            ['a paragraph', 'Mine\n'],
+            // One edit over both, as two cursors in the source editor make it.
+            ['a letter from each paragraph', 'Min\n\nMor\n'],
+          ])(
+            'still selects the whole page once another only took out %s',
+            async (_what, theirs) => {
+              const { m, view } = await all('Mine\n\nMore\n');
+              await take(m, theirs);
+              expect(view.state.selection).toBeInstanceOf(AllSelection);
+              await type('y');
+              expect(m.handle.read()).toBe('y\n');
+            },
+          );
         });
 
         describe('undone, once another put a paragraph in beside it (#1168)', () => {
