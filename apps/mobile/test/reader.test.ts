@@ -624,6 +624,10 @@ describe('the reader’s details', () => {
     expect(copyLink('wikistow-copy:1', doc.codes)).toEqual({ at: 1, code: 'plain' });
     expect(copyLink('wikistow-copy:9', doc.codes)).toBeNull();
     expect(copyLink('wikistow-copy:x', doc.codes)).toBeNull();
+    // The page's own `<pre>` with no code in it is left as written, as on the web.
+    const raw = render('<pre>first<br>second</pre>');
+    expect(raw.codes).toEqual([]);
+    expect(raw.html).not.toContain('class="copy"');
     for (const own of ['wikistow-search:a', 'wikistow-copy:0']) expect(ownLink(own)).toBe(true);
   });
 });

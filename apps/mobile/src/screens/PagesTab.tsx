@@ -1033,8 +1033,7 @@ async function openPage(
  * shown, asked for at `asked`: a refusal hides the page; a move to reader
  * its draft, and an editor's view of the publication too, with the
  * switch, notes and actions only an editor has, until what the server
- * allows a reader opens. What was asked of the page since, as a file,
- * goes by the same rule from when it was asked.
+ * allows a reader opens.
  */
 function goneSince(
   taken: ReturnType<typeof takenAway>,

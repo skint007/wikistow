@@ -746,7 +746,11 @@ export function pageDocument(
               ]),
         ]);
       }
-      if (node.tagName === 'pre') {
+      // A code block, not the page's own `<pre>` with no code in it, as the web's reader reads them.
+      const hasCode = node.children.some(
+        (child) => child.type === 'element' && child.tagName === 'code',
+      );
+      if (node.tagName === 'pre' && hasCode) {
         const copy = codes.push(textOf(node)) - 1;
         return codeBlock({ ...node, children: walk(node.children, inLink) }, language, copy);
       }
