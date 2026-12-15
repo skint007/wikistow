@@ -827,5 +827,27 @@
     "close": "Fechar",
     "notKept": "“{{name}}” não está guardado neste celular. Abra quando estiver online.",
     "failed": "Não foi possível abrir “{{name}}”."
+  },
+  "reading": {
+    "hintCopy": "Esta página é uma cópia de outra página, então não pode ser alterada aqui",
+    "hintOlder": "Esta é uma versão anterior. Abra a mais recente para marcar isto",
+    "hintPinned": "Abra a versão mais recente para marcar isto",
+    "hintCantPublish": "Abra o rascunho para marcar isto: você não pode publicar esta página",
+    "hintPublicLink": "Esta página tem um link público: abra o rascunho para alterá-la",
+    "hintDraftChanges": "Abra o rascunho para marcar isto: ele tem alterações não publicadas",
+    "hintDraftRestored": "Abra o rascunho para marcar isto: ele foi restaurado, e este app não consegue confirmar que corresponde ao que os leitores veem",
+    "sendsFirst": "Aguarda o envio da sua alteração feita offline",
+    "cantChange": "Não foi possível alterar {{key}}: {{reason}}",
+    "savingHere": "Salvando suas alterações neste dispositivo…",
+    "publishing": "Publicando suas alterações…",
+    "published": "Suas alterações foram publicadas.",
+    "failed": "Não foi possível salvar sua alteração: {{reason}}",
+    "inDraftPublicLink": "Esta página tem um link público, então sua alteração foi para o rascunho: publique-o de lá.",
+    "inDraft": "Sua alteração foi para o rascunho: publique-o para mostrá-la.",
+    "leftOut": "Uma alteração ficou de fora. {{reason}}",
+    "leftOutElsewhere": "A página foi alterada em outro lugar nesse meio-tempo.",
+    "leftOutWaiting": "Outra alteração nesta página está esperando para ser enviada deste dispositivo.",
+    "noDraft": "Esta página não tem rascunho para alterar.",
+    "noPublication": "Esta página não tem publicação para alterar."
   }
 }

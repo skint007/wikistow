@@ -827,5 +827,27 @@
     "close": "Schließen",
     "notKept": "„{{name}}“ ist nicht auf diesem Telefon gespeichert. Öffne die Datei, sobald du online bist.",
     "failed": "„{{name}}“ konnte nicht geöffnet werden."
+  },
+  "reading": {
+    "hintCopy": "Diese Seite ist eine Kopie einer anderen Seite und kann hier nicht geändert werden",
+    "hintOlder": "Das ist eine ältere Version. Öffne die neueste, um dies abzuhaken",
+    "hintPinned": "Öffne die neueste Version, um dies abzuhaken",
+    "hintCantPublish": "Öffne den Entwurf, um dies abzuhaken: Du kannst diese Seite nicht veröffentlichen",
+    "hintPublicLink": "Diese Seite hat einen öffentlichen Link: Öffne den Entwurf, um sie zu ändern",
+    "hintDraftChanges": "Öffne den Entwurf, um dies abzuhaken: Er hat unveröffentlichte Änderungen",
+    "hintDraftRestored": "Öffne den Entwurf, um dies abzuhaken: Er wurde wiederhergestellt, und diese App kann nicht bestätigen, dass er dem entspricht, was Leser sehen",
+    "sendsFirst": "Wartet, bis deine Offline-Änderung gesendet ist",
+    "cantChange": "{{key}} konnte nicht geändert werden: {{reason}}",
+    "savingHere": "Deine Änderungen werden auf diesem Gerät gespeichert…",
+    "publishing": "Deine Änderungen werden veröffentlicht…",
+    "published": "Deine Änderungen sind veröffentlicht.",
+    "failed": "Deine Änderung konnte nicht gespeichert werden: {{reason}}",
+    "inDraftPublicLink": "Diese Seite hat einen öffentlichen Link, daher ist deine Änderung in den Entwurf gegangen: Veröffentliche ihn von dort.",
+    "inDraft": "Deine Änderung ist in den Entwurf gegangen: Veröffentliche ihn, um sie zu zeigen.",
+    "leftOut": "Eine Änderung wurde ausgelassen. {{reason}}",
+    "leftOutElsewhere": "Die Seite wurde inzwischen anderswo geändert.",
+    "leftOutWaiting": "Eine andere Änderung an dieser Seite wartet darauf, von diesem Gerät gesendet zu werden.",
+    "noDraft": "Diese Seite hat keinen Entwurf, der geändert werden kann.",
+    "noPublication": "Diese Seite hat keine Veröffentlichung, die geändert werden kann."
   }
 }

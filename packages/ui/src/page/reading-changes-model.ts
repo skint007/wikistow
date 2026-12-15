@@ -2,6 +2,8 @@ import {
   applyChange as applyChangeIn,
   applyChanges as applyChangesIn,
   flushChanges as flushChangesIn,
+  readingRights as readingRightsIn,
+  type ReadingRights,
   type Flushed,
   type FlushOperations,
   type ReadingChange,
@@ -46,59 +48,20 @@ export {
 // What this file says is the `page` catalog's `reading.*`, in the language shown.
 const say = i18n.getFixedT(null, 'page', 'reading');
 
-/**
- * Who may make changes while reading, or why not: `hint` says it beside a
- * checkbox that can't be ticked, and is null where nothing needs saying.
- */
-export type ReadingRights = { allowed: true } | { allowed: false; hint: string | null };
+export type { ReadingRights };
 
 /** The hint on a page with a public link, which a change made while reading would end. */
 export const publicLinkHint = () => say('hint.publicLink');
 
 /**
- * Rights refused with the hint `key`, read in the language shown each time
- * it's drawn, so rights kept across a change of language say it in the new one.
- */
-const hinted = (
-  key:
-    | 'copy'
-    | 'older'
-    | 'pinned'
-    | 'cantPublish'
-    | 'publicLink'
-    | 'draftChanges'
-    | 'draftRestored',
-): ReadingRights => ({
-  allowed: false,
-  get hint() {
-    return say(`hint.${key}`);
-  },
-});
-
-/**
- * Whether `viewer` may change the page while reading the version
- * `revision` of `view`: an editor who can publish, on the latest
- * publication of a page with a draft, while the draft has no changes
- * (`draftChanges`, even where a discard left it as the publication), and
- * the page has no public link (`publicLink`, null until that's
- * known). A version its address names (`?rev=`, `pinned`) isn't the latest
- * even when it is now, as it stays that one once a tick publishes. Each
- * publish ends a public page's copy, which Publish asks about first (ADR
- * 0005), so a tick there would end it without asking. Readers are told
- * nothing, as nothing would let them. A tick publishes: `offline` it waits
- * on this device, as an offline draft and its publish, and while another
- * change made offline waits (`waiting`), it waits as `availability` says
- * (ADR 0009, decisions 7 and 8; #695).
+ * Whether `viewer` may change the page while reading it (the client's
+ * `readingRights`): while another change made offline waits (`waiting`),
+ * as `availability` says, each hint in the language shown when it's drawn.
  */
 export function readingRights({
-  viewer,
-  heads,
-  view,
-  revision,
-  pinned = false,
-  publicLink,
   offline = false,
   waiting = 'none',
+  ...rest
 }: {
   viewer: Viewer;
   heads: PageHeads;
@@ -109,21 +72,12 @@ export function readingRights({
   offline?: boolean;
   waiting?: Waiting;
 }): ReadingRights {
-  if (view !== 'published' || viewer.role === 'reader') return { allowed: false, hint: null };
-  const now = availability('tick', { offline, waiting });
-  if (!now.allowed) return now;
-  if (heads.draftHead === null) return hinted('copy');
-  if (revision !== heads.publishedHead) return hinted('older');
-  if (pinned) return hinted('pinned');
-  if (!viewer.canPublish) return hinted('cantPublish');
-  // Offline, links not known are checked as the publish is sent, as a publish waiting is (#331).
-  if (publicLink === null && !offline) return { allowed: false, hint: null };
-  if (publicLink) return hinted('publicLink');
-  // Refused on `draftChanges` alone, as a tick would publish the whole
-  // draft; `draftRestored` only says why without claiming changes the page
-  // no longer shows after a discard (#978).
-  if (heads.draftChanges) return hinted(heads.draftRestored ? 'draftRestored' : 'draftChanges');
-  return { allowed: true };
+  return readingRightsIn({
+    ...rest,
+    offline,
+    available: availability('tick', { offline, waiting }),
+    hint: (key) => say(`hint.${key}`),
+  });
 }
 
 /** What the changes say, in the language shown when said. */

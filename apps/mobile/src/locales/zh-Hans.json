@@ -827,5 +827,27 @@
     "close": "关闭",
     "notKept": "“{{name}}”没有保存在这部手机上。请在联网时打开。",
     "failed": "无法打开“{{name}}”。"
+  },
+  "reading": {
+    "hintCopy": "此页面是另一个页面的副本，因此无法在这里更改",
+    "hintOlder": "这是较早的版本。请打开最新版本后勾选",
+    "hintPinned": "请打开最新版本后勾选",
+    "hintCantPublish": "请打开草稿后勾选：你无法发布此页面",
+    "hintPublicLink": "此页面有公开链接：请打开草稿进行更改",
+    "hintDraftChanges": "请打开草稿后勾选：它有未发布的更改",
+    "hintDraftRestored": "请打开草稿后勾选：它是恢复的版本，本应用无法确认它与读者看到的内容一致",
+    "sendsFirst": "等待你离线时的更改发送完成",
+    "cantChange": "无法更改 {{key}}：{{reason}}",
+    "savingHere": "正在将你的更改保存到此设备…",
+    "publishing": "正在发布你的更改…",
+    "published": "你的更改已发布。",
+    "failed": "无法保存你的更改：{{reason}}",
+    "inDraftPublicLink": "此页面有公开链接，因此你的更改已进入草稿：请从草稿发布。",
+    "inDraft": "你的更改已进入草稿：发布草稿后才会显示。",
+    "leftOut": "有一项更改被略过。{{reason}}",
+    "leftOutElsewhere": "此期间页面已在别处被更改。",
+    "leftOutWaiting": "此页面的另一项更改正等待从此设备发送。",
+    "noDraft": "此页面没有可更改的草稿。",
+    "noPublication": "此页面没有可更改的发布。"
   }
 }

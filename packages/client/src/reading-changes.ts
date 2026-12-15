@@ -30,7 +30,10 @@ import type { RevisionId } from '@wikistow/contracts';
 import type { OfflineQueue } from './operations/queue.ts';
 import type { PageRef } from './operations/pages.ts';
 import { paced, type Pace, type Paced } from './paced.ts';
-import type { PageHeads } from './page-view.ts';
+
+// What the phone's reader reads a tick by, beside the rest.
+export { taskAt, taskIndex } from './markdown/tasks.ts';
+import type { PageHeads, View, Viewer } from './page-view.ts';
 import { revisePayload, type OpenedPayload, type PagePayload } from './payload.ts';
 import type { Region } from './regions.ts';
 
@@ -98,6 +101,82 @@ export function leftOut(change: ReadingChange, reason: string | (() => string)):
       return reason();
     },
   };
+}
+
+/**
+ * Who may make changes while reading, or why not: `hint` says it beside a
+ * checkbox that can't be ticked, and is null where nothing needs saying.
+ */
+export type ReadingRights = { allowed: true } | { allowed: false; hint: string | null };
+
+/** Why a change can't be made while reading, each said in the app's words (`readingRights`). */
+export type RightsHint =
+  | 'copy'
+  | 'older'
+  | 'pinned'
+  | 'cantPublish'
+  | 'publicLink'
+  | 'draftChanges'
+  | 'draftRestored';
+
+/**
+ * Whether `viewer` may change the page while reading the version
+ * `revision` of `view`: an editor who can publish, on the latest
+ * publication of a page with a draft, while the draft has no changes
+ * (`draftChanges`, even where a discard left it as the publication), and
+ * the page has no public link (`publicLink`, null until that's
+ * known). A version its address names (`?rev=`, `pinned`) isn't the latest
+ * even when it is now, as it stays that one once a tick publishes. Each
+ * publish ends a public page's copy, which Publish asks about first (ADR
+ * 0005), so a tick there would end it without asking. Readers are told
+ * nothing, as nothing would let them. A tick publishes: `offline` it waits
+ * on this device, as an offline draft and its publish, and while another
+ * change made offline waits it waits, as the app's `available` says
+ * (ADR 0009, decisions 7 and 8; #695). Each hint is `hint`'s, read in the
+ * app's language each time it's said.
+ */
+export function readingRights({
+  viewer,
+  heads,
+  view,
+  revision,
+  pinned = false,
+  publicLink,
+  offline = false,
+  available,
+  hint,
+}: {
+  viewer: Viewer;
+  heads: Pick<PageHeads, 'draftHead' | 'publishedHead' | 'draftChanges' | 'draftRestored'>;
+  view: View;
+  revision: string;
+  pinned?: boolean;
+  publicLink: boolean | null;
+  offline?: boolean;
+  /** Whether a tick can be made now, with what's waiting on the device and offline or not. */
+  available: ReadingRights;
+  hint: (key: RightsHint) => string;
+}): ReadingRights {
+  if (view !== 'published' || viewer.role === 'reader') return { allowed: false, hint: null };
+  if (!available.allowed) return available;
+  const hinted = (key: RightsHint): ReadingRights => ({
+    allowed: false,
+    get hint() {
+      return hint(key);
+    },
+  });
+  if (heads.draftHead === null) return hinted('copy');
+  if (revision !== heads.publishedHead) return hinted('older');
+  if (pinned) return hinted('pinned');
+  if (!viewer.canPublish) return hinted('cantPublish');
+  // Offline, links not known are checked as the publish is sent, as a publish waiting is (#331).
+  if (publicLink === null && !offline) return { allowed: false, hint: null };
+  if (publicLink) return hinted('publicLink');
+  // Refused on `draftChanges` alone, as a tick would publish the whole
+  // draft; `draftRestored` only says why without claiming changes the page
+  // no longer shows after a discard (#978).
+  if (heads.draftChanges) return hinted(heads.draftRestored ? 'draftRestored' : 'draftChanges');
+  return { allowed: true };
 }
 
 /**
@@ -257,6 +336,25 @@ function sameTicks(before: string, after: string): boolean {
     const was = before[i];
     const is = after[i];
     if (was !== is && !((was === 'X' && is === 'x') || (was === 'x' && is === 'X'))) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether `after` is `before` with only tasks' boxes ticked or unticked:
+ * the same length, and every character that differs one of `before`'s
+ * task boxes (`taskIndex`, parsed once for each text). A reader drawn from
+ * `before` shows `after` by its boxes alone.
+ */
+export function onlyBoxesDiffer(before: string, after: string): boolean {
+  if (before.length !== after.length) return false;
+  if (before === after) return true;
+  let marks: Set<number> | null = null;
+  for (let at = 0; at < before.length; at++) {
+    if (before[at] === after[at]) continue;
+    if (!BOX_MARKS.has(before[at]!) || !BOX_MARKS.has(after[at]!)) return false;
+    marks ??= new Set([...taskIndex(before).values()].map((item) => item.mark));
+    if (!marks.has(at)) return false;
   }
   return true;
 }

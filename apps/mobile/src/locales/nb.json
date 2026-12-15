@@ -827,5 +827,27 @@
     "close": "Lukk",
     "notKept": "«{{name}}» er ikke lagret på denne telefonen. Åpne den når du er på nett.",
     "failed": "Kunne ikke åpne «{{name}}»."
+  },
+  "reading": {
+    "hintCopy": "Denne siden er en kopi av en annen side, så den kan ikke endres her",
+    "hintOlder": "Dette er en eldre versjon. Åpne den nyeste for å krysse av dette",
+    "hintPinned": "Åpne den nyeste versjonen for å krysse av dette",
+    "hintCantPublish": "Åpne utkastet for å krysse av dette: Du kan ikke publisere denne siden",
+    "hintPublicLink": "Denne siden har en offentlig lenke: Åpne utkastet for å endre den",
+    "hintDraftChanges": "Åpne utkastet for å krysse av dette: Det har upubliserte endringer",
+    "hintDraftRestored": "Åpne utkastet for å krysse av dette: Det ble gjenopprettet, og denne appen kan ikke bekrefte at det samsvarer med det leserne ser",
+    "sendsFirst": "Venter til endringen du gjorde frakoblet er sendt",
+    "cantChange": "{{key}} kunne ikke endres: {{reason}}",
+    "savingHere": "Lagrer endringene dine på denne enheten …",
+    "publishing": "Publiserer endringene dine …",
+    "published": "Endringene dine er publisert.",
+    "failed": "Kunne ikke lagre endringen din: {{reason}}",
+    "inDraftPublicLink": "Denne siden har en offentlig lenke, så endringen din gikk inn i utkastet: Publiser den derfra.",
+    "inDraft": "Endringen din gikk inn i utkastet: Publiser det for å vise den.",
+    "leftOut": "En endring ble utelatt. {{reason}}",
+    "leftOutElsewhere": "Siden ble endret et annet sted i mellomtiden.",
+    "leftOutWaiting": "En annen endring på denne siden venter på å bli sendt fra denne enheten.",
+    "noDraft": "Denne siden har ikke noe utkast å endre.",
+    "noPublication": "Denne siden har ingen publisering å endre."
   }
 }

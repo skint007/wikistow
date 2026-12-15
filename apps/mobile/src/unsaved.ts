@@ -20,6 +20,23 @@ export type OpenEditor = {
  */
 let open: readonly OpenEditor[] = [];
 
+/**
+ * Work that saves before lock and sign-out take the session away, as a
+ * reader's ticks waiting to be saved (#1251): each resolves once done,
+ * saved or not.
+ */
+let settling: readonly (() => Promise<unknown>)[] = [];
+
+/** `settle` runs, and is waited for, before lock and sign-out. Returns its end. */
+export function settleBeforeLeaving(settle: () => Promise<unknown>): () => void {
+  settling = [...settling, settle];
+  return () => {
+    settling = settling.filter((each) => each !== settle);
+  };
+}
+
+const settleWork = () => Promise.allSettled(settling.map((settle) => settle()));
+
 /** Whether an editor is open now, as Search asks before opening another page. */
 export const editorOpen = (): boolean => open.length > 0;
 
@@ -46,6 +63,7 @@ export async function settleEdits(
    */
   andThen: () => Promise<boolean> = async () => true,
 ): Promise<boolean> {
+  await settleWork();
   const editors = open;
   if (editors.length === 0) return andThen();
   await Promise.all(editors.map((editor) => editor.settle()));
@@ -70,6 +88,7 @@ export async function settleEdits(
  * (`rescueEdits`), nothing asked.
  */
 export async function keepEditsBeforeLock(): Promise<void> {
+  await settleWork();
   await Promise.all(
     open.map(async (editor) => {
       await editor.settle();
