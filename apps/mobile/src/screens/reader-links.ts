@@ -38,7 +38,16 @@ type Shown = {
   pageId: string;
   audience: 'draft' | 'published';
   files: readonly AttachmentRef[];
+  /**
+   * Whether the page is still shown as it was when the file was asked for:
+   * the screen there, the session open, and nothing taken away since. A
+   * file whose page is no longer is let go, said nothing of.
+   */
+  still: () => boolean;
 };
+
+/** A file being opened: one at a time, until its sheet has closed. */
+let opening = false;
 
 /**
  * Decrypt `attachment` of the page and hand it to the share sheet. Offline,
@@ -46,19 +55,29 @@ type Shown = {
  */
 async function openFile(tools: PagesTools, page: Shown, attachment: AttachmentRef) {
   const { ctx, library, words } = tools;
+  const say = (said: string) => {
+    if (page.still()) Alert.alert(filled(said, { name: attachment.name }));
+  };
   const online = tools.connection.get().online && !ctx.unconfirmed;
+  // Offline, one kept on the phone, or waiting in its queue with a change.
   if (!online && !ctx.keptContent?.hasBlob(attachment.blobHash)) {
-    Alert.alert(filled(words.reader.fileNotKept, { name: attachment.name }));
-    return;
+    const queued = (await ctx.keptContent?.queue.held([attachment]).catch(() => [])) ?? [];
+    if (!queued.some((ref) => ref.blobHash === attachment.blobHash)) {
+      say(words.reader.fileNotKept);
+      return;
+    }
   }
-  let file: File;
+  let file: File | null = null;
   try {
+    // Opened, so kept for offline, as the web marks a file opened (ADR 0009).
     const bytes = await library.readAttachment(
       ctx,
       { spaceId: page.spaceId as never, pageId: page.pageId as never },
       page.audience,
       attachment,
+      { opened: true },
     );
+    if (!page.still()) return;
     forgetOpenedFiles();
     const folder = new Directory(opened(), library.editing.newRevisionId());
     folder.create({ intermediates: true, idempotent: true });
@@ -66,13 +85,18 @@ async function openFile(tools: PagesTools, page: Shown, attachment: AttachmentRe
     file.create();
     await file.write(bytes);
   } catch {
-    Alert.alert(filled(words.reader.fileFailed, { name: attachment.name }));
+    say(words.reader.fileFailed);
+    return;
+  }
+  // Taken away, or locked, while it was written: not handed out.
+  if (!page.still()) {
+    forgetOpenedFiles();
     return;
   }
   await Sharing.shareAsync(file.uri, {
     mimeType: attachment.mediaType,
     dialogTitle: attachment.name,
-  }).catch(() => Alert.alert(filled(words.reader.fileFailed, { name: attachment.name })));
+  }).catch(() => say(words.reader.fileFailed));
 }
 
 /**
@@ -116,7 +140,12 @@ export function followReaderLink(
   const id = fileLink(url);
   if (id !== null) {
     const attachment = page?.files.find((file) => file.id === id);
-    if (page && attachment) void openFile(tools, page, attachment);
+    if (page && attachment && !opening) {
+      opening = true;
+      void openFile(tools, page, attachment).finally(() => {
+        opening = false;
+      });
+    }
     return true;
   }
   return false;

@@ -40,5 +40,9 @@ describe('a file’s name on the phone', () => {
     expect(fileName('   ')).toBe('file');
     expect(fileName(`${'x'.repeat(200)}.pdf`)).toHaveLength(120);
     expect(fileName(`${'x'.repeat(200)}.pdf`).endsWith('.pdf')).toBe(true);
+    // Counted in bytes, as the phone's files are named.
+    const wide = fileName(`${'計'.repeat(100)}.pdf`);
+    expect(new TextEncoder().encode(wide).length).toBeLessThanOrEqual(120);
+    expect(wide.endsWith('計.pdf')).toBe(true);
   });
 });

@@ -124,7 +124,11 @@ export function fileName(name: string): string {
     .join('')
     .replace(/^\.+/, '_')
     .trim();
-  return (plain || 'file').slice(-120);
+  // At most 120 bytes as UTF-8, under every system's 255, its end (the extension) kept.
+  const encoder = new TextEncoder();
+  let kept = plain || 'file';
+  while (encoder.encode(kept).length > 120) kept = Array.from(kept).slice(1).join('');
+  return kept;
 }
 
 /** The code a Copy link in the document copies, by its place in `codes`, if it is one. */

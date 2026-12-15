@@ -1247,6 +1247,25 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [notesOf, tools.ctx, library, words, moved, tree.data],
   );
 
+  // Whether the page is still shown as when something was asked of it now:
+  // the screen there, and nothing taken away since, as `gone` judges.
+  const shownHere = useRef(true);
+  useEffect(
+    () => () => {
+      shownHere.current = false;
+    },
+    [],
+  );
+  const stillShown = (audience: 'draft' | 'published') => {
+    const asked = tick();
+    return () => {
+      const away = takenAway(tools.ctx, pageId);
+      return (
+        shownHere.current && !(away && away.at > asked && (away.refused || audience === 'draft'))
+      );
+    };
+  };
+
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
   const body = useRef<ComponentRef<typeof WebView>>(null);
@@ -1265,7 +1284,13 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       followReaderLink(url, {
         tools,
         view: body,
-        page: page && { spaceId: page.spaceId, pageId, audience: page.audience, files: page.files },
+        page: page && {
+          spaceId: page.spaceId,
+          pageId,
+          audience: page.audience,
+          files: page.files,
+          still: stillShown(page.audience),
+        },
         codes: document?.codes ?? [],
         search: (query) =>
           navigation.getParent()?.navigate('Search', { query, asked: Date.now() } as never),
