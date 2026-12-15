@@ -78,10 +78,13 @@ export function wordsFor(language: string): Words {
     pagePublish: { ...en.pagePublish, ...catalog.pagePublish },
     pageHistory: { ...en.pageHistory, ...catalog.pageHistory },
     pageDiscard: { ...en.pageDiscard, ...catalog.pageDiscard },
+    pageDetach: { ...en.pageDetach, ...catalog.pageDetach },
     security: { ...en.security, ...catalog.security },
     authErrors: { ...en.authErrors, ...catalog.authErrors },
     merge: { ...en.merge, ...catalog.merge },
     vaultKeys: { ...en.vaultKeys, ...catalog.vaultKeys },
+    replaceKeys: { ...en.replaceKeys, ...catalog.replaceKeys },
+    replacedKeys: { ...en.replacedKeys, ...catalog.replacedKeys },
     files: { ...en.files, ...catalog.files },
     ownerWork: { ...en.ownerWork, ...catalog.ownerWork },
   };

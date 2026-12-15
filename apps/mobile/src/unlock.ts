@@ -9,7 +9,15 @@
 // keeps (`KeptForUnlock`), as in tests, the keys are taken on the server's
 // word, as a browser that keeps nothing takes them (A15).
 import type {
+  agentOperations,
   changeVaultPassphrase,
+  contactsOperations,
+  fingerprint,
+  followOperations,
+  pinLabel,
+  rotatedShareOperations,
+  sharingOperations,
+  spaceOperations,
   ClientContext,
   confirmNewPassphrase,
   confirmSession,
@@ -101,6 +109,24 @@ export interface KeysLibrary {
   confirmNewPassphrase: typeof confirmNewPassphrase;
   /** The shortest passphrase taken. */
   minPassphrase: number;
+  /** Replace my keys (#1265 part 2). */
+  prepareRotation: typeof replaceKeysOperations.prepareRotation;
+  sendRotation: typeof replaceKeysOperations.sendRotation;
+  rotationLanded: typeof replaceKeysOperations.rotationLanded;
+  rotationHash: typeof replaceKeysOperations.rotationHash;
+  keepableAgents: typeof replaceKeysOperations.keepableAgents;
+  listAgents: typeof agentOperations.listAgents;
+  readContacts: typeof contactsOperations.readContacts;
+  ownedSpaces: typeof rotatedShareOperations.ownedSpaces;
+  listShares: typeof sharingOperations.listShares;
+  loadSpaces: typeof spaceOperations.loadSpaces;
+  /** People who replaced their keys. */
+  followsOf: typeof followOperations.followsOf;
+  seeFollow: typeof followOperations.seeFollow;
+  declineFollow: typeof followOperations.declineFollow;
+  declinedOwnerSpaces: typeof followOperations.declinedOwnerSpaces;
+  fingerprint: typeof fingerprint;
+  pinLabel: typeof pinLabel;
 }
 
 /** The client library's calls for keeping and unlocking offline. */
@@ -425,8 +451,27 @@ async function follow(
   kept: NonNullable<Awaited<ReturnType<ReturnType<typeof keptUnlock>['anchor']>>>,
 ): Promise<Followed> {
   const from = kept.successor ?? kept.anchor;
-  const check = await lib.checkKeys(api, from);
+  // A rotation this phone sent, with no answer kept yet (`keepSentRotation`):
+  // its statement, if the server shows it, is the person's own.
+  const sent = await unlock.sentRotation().catch(() => null);
+  const check = await lib.checkKeys(api, from, { sent: sent?.statementHash ?? null });
   if (check.kind === 'substituted') return 'substituted';
+  if (check.kind === 'replaced' && check.own && !kept.successor) {
+    // This phone's own rotation, landed while the app that sent it closed:
+    // the anchor moves as if it had answered, and the new passphrase opens.
+    const now = await unlock.anchor();
+    if (now && lib.sameKeys(now.anchor, kept.anchor) && !now.successor) {
+      const moved = { ...now, anchor: check.current, successor: null };
+      // What was sent is forgotten only once the anchor holds the new keys:
+      // failing that, the next check still knows the statement as its own.
+      // Not kept: no answer here. The statement stays noted, and the next
+      // check takes it as the phone's own again; it is never noted as
+      // someone else's successor.
+      await unlock.keepAnchor(moved);
+      await unlock.forgetSentRotation().catch(() => {});
+      return { kept: moved, reached: check.current };
+    }
+  }
   if (check.kind === 'same') return { kept, reached: from };
   const now = await unlock.anchor();
   const same =
@@ -491,6 +536,71 @@ export async function checkKept(
     // Without a clear answer, what the phone noted before stands.
     return before?.successor ? 'replaced' : null;
   }
+}
+
+/**
+ * Keep the hash of a rotation statement about to be sent, or forget it once
+ * there is a definite answer (#1265, as the web's `keepSentRotation`): an
+ * app closed in the middle of the send then knows the statement the server
+ * shows as this phone's own (`follow`), rather than asking who replaced the
+ * keys. Nothing where the phone keeps nothing.
+ */
+export async function keepSentRotation(
+  { library, kept }: { library: VaultLibrary; kept?: KeptForUnlock },
+  statementHash: string | null,
+): Promise<void> {
+  const keeping = keepingWith(library, kept);
+  if (!keeping) return;
+  const unlock = keeping.lib.keptUnlock(keeping.content);
+  if (statementHash === null) await unlock.forgetSentRotation();
+  else await unlock.keepSentRotation({ statementHash });
+}
+
+/**
+ * Take the keys a rotation of the person's keys made, which the server
+ * took (#1265), as the phone's own, as the web does after Replace my keys
+ * lands: they become the anchor, and only then is the statement sent
+ * forgotten; the wrapper the server serves now is kept for unlocking
+ * offline if it is the rotation's (`mine`). Run once the old vault has
+ * locked, so it needs only the new keys' public half: nothing of the old
+ * vault is open meanwhile. A step that fails leaves the next unlock to find
+ * the rotation as the phone's own, from the statement still noted (`follow`).
+ */
+export async function keepRotated(
+  session: Session,
+  identity: PublicIdentity,
+  {
+    send,
+    library,
+    kept,
+    mine,
+    waitMs = UNLOCK_WAIT_MS,
+  }: {
+    send: typeof fetch;
+    library: VaultLibrary;
+    kept?: KeptForUnlock;
+    /** Whether a wrapper served is the rotation's own. */
+    mine: (wrapper: Wrapper) => boolean;
+    waitMs?: number;
+  },
+): Promise<void> {
+  const keeping = keepingWith(library, kept);
+  if (!keeping) return;
+  const anchored = await keepAnchor(keeping, identity).then(
+    () => true,
+    () => false,
+  );
+  if (anchored)
+    await keeping.lib
+      .keptUnlock(keeping.content)
+      .forgetSentRotation()
+      .catch(() => {});
+  const giveUp = AbortSignal.timeout(waitMs);
+  const served = await apiFor(session, send, () => giveUp)
+    .call(vaultRoutes.getVault)
+    .catch(() => null);
+  if (served && mine(served.wrapper))
+    await keeping.lib.keepWrapper(keeping.content, served).catch(() => {});
 }
 
 /** The keys noted as replacing the anchor's (`checkKept`), which "I did this" approves; null for none. */

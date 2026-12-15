@@ -97,6 +97,36 @@ export function publishMessage(words: Words, error: unknown): string {
 }
 
 /** Why Unpublish failed, as the web's unpublish dialog says it (`unpublishMessage`). */
+/**
+ * What a failed detach says, as the web's `detachMessage`: the server's
+ * refusals in its words, else that something went wrong.
+ */
+export function detachMessage(words: Words, error: unknown): string {
+  if (error instanceof NeedsConnection) return words.pagePublish.needsConnection;
+  const said = words.pageDetach;
+  switch (codeOf(error)) {
+    case 'stale-head':
+      return said.stale;
+    case 'permission-version':
+      return said.permission;
+    case 'forbidden':
+      return said.forbidden;
+    case 'not-found':
+      return said.gone;
+    // No answer: as the web says it.
+    case 'network':
+      return words.sharing.refusedNetwork;
+    // Answered, but in a way that can't be read: it may have gone through.
+    case 'unreadable-response':
+      return said.unclear;
+    // Its files are sealed again for the draft, which may not fit.
+    case 'storage-full':
+      return words.pagePublish.storageFull;
+    default:
+      return words.pagePublish.generic;
+  }
+}
+
 export function unpublishMessage(words: Words, error: unknown): string {
   const said = words.pagePublish;
   if (error instanceof NeedsConnection) return said.needsConnection;

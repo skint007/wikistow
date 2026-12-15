@@ -12,6 +12,7 @@ import { AppState, Platform } from 'react-native';
 import { accessOf, listedNow } from './access';
 import { phoneKept, type PlainFolder, type PhoneFolders } from './kept';
 import { sessionTag, type PlainNote, type SecretText } from './session';
+import { OwedDeclines } from './declined';
 import type { SignInTools } from './sign-in';
 import { js, ready, sodium } from './sodium';
 import type { PagesLibrary } from './pages';
@@ -76,6 +77,9 @@ export const keepChoice = secretText('wikistow.keep.every');
 
 /** How the vault locks by itself, when idle and on leaving the app (`vault-keys.ts`). */
 export const autoLockChoice = secretText('wikistow.vault.autoLock');
+
+/** The warnings a decline of someone's new key still owes (`declined.ts`), kept with the account. */
+export const owedDeclines = new OwedDeclines(secretText('wikistow.vault.declined'));
 
 /**
  * **Show properties**, as chosen on this phone (`show-properties.ts`): `'1'`
@@ -166,6 +170,22 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
       changeVaultPassphrase: client.changeVaultPassphrase,
       confirmNewPassphrase: client.confirmNewPassphrase,
       minPassphrase: client.MIN_PASSPHRASE,
+      prepareRotation: client.replaceKeysOperations.prepareRotation,
+      sendRotation: client.replaceKeysOperations.sendRotation,
+      rotationLanded: client.replaceKeysOperations.rotationLanded,
+      rotationHash: client.replaceKeysOperations.rotationHash,
+      keepableAgents: client.replaceKeysOperations.keepableAgents,
+      listAgents: client.agentOperations.listAgents,
+      readContacts: client.contactsOperations.readContacts,
+      ownedSpaces: client.rotatedShareOperations.ownedSpaces,
+      listShares: client.sharingOperations.listShares,
+      loadSpaces: client.spaceOperations.loadSpaces,
+      followsOf: client.followOperations.followsOf,
+      seeFollow: client.followOperations.seeFollow,
+      declineFollow: client.followOperations.declineFollow,
+      declinedOwnerSpaces: client.followOperations.declinedOwnerSpaces,
+      fingerprint: client.fingerprint,
+      pinLabel: client.pinLabel,
     },
   };
 }
@@ -237,6 +257,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     agentLabelName: client.agentLabelName,
     publishPage: client.pageOperations.publishPage,
     unpublishPage: client.pageOperations.unpublishPage,
+    detachPublication: client.publicationOperations.detachPublication,
     publicLinks: client.publicLinkOperations.list,
     keptPageInfo: keptOperations.keptPageInfo,
     openRevisionOf: client.pageOperations.openRevisionOf,
