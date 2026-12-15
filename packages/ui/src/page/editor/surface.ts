@@ -170,6 +170,13 @@ export type EditorSurfaceProps = {
    * block. None outside one.
    */
   live?: LiveSource | null | undefined;
+  /**
+   * Told of work it starts that changes its text only once it's done, as
+   * the visual editor's check of a long paste or drop before it goes in:
+   * the promise settles once it's over, whether or not anything went in.
+   * The page editor counts it (`pending`, `settled`).
+   */
+  onWork?: ((work: Promise<unknown>) => void) | undefined;
   ref?: Ref<EditorSurfaceHandle>;
 };
 
@@ -197,6 +204,15 @@ export type EditorSurfaceHandle = {
   take?(markdown: string): boolean | Promise<boolean>;
   /** In a live session, whether others' changes wait to be shown: only the visual editor's ever do. */
   behind?(): boolean;
+  /**
+   * The page editor's: whether work is under way that changes its text
+   * only once it's done, which `read()` doesn't hold yet and `replace`
+   * would lose: a long paste or drop the visual editor checks before it goes
+   * in, or files being added before their links go in.
+   */
+  pending?(): boolean;
+  /** The page editor's: settles once no such work is under way, what starts meanwhile included. */
+  settled?(): Promise<void>;
   /** Focus it. The source surface puts its cursor `at` that offset in `read()`'s text. */
   focus(at?: number): void;
   /** Where the cursor is, as an offset in `read()`'s text; null if it can't tell. */

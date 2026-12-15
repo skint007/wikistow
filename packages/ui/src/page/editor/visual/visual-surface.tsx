@@ -271,6 +271,7 @@ function Surface({
   onCantShow,
   onCanShow,
   onBehind,
+  onWork,
   ref,
 }: VisualSurfaceProps) {
   const nodes = use(loadSyntaxNodes());
@@ -292,6 +293,7 @@ function Surface({
     onCantShow,
     onCanShow,
     onBehind,
+    onWork,
   });
   useLayoutEffect(() => {
     latest.current = {
@@ -311,6 +313,7 @@ function Surface({
       onCantShow,
       onCanShow,
       onBehind,
+      onWork,
     };
   });
   // The runtime of the place it is drawn in, if any, for the editor's whole life.
@@ -859,6 +862,7 @@ function Surface({
             if (live) inserting.current = insert;
             else if (inserting.current === insert) inserting.current = null;
           },
+          () => latest.current.onWork,
         ),
         ...changeRules,
         unshownFootnotes,
