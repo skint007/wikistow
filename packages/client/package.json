@@ -23,6 +23,7 @@
     "./plugin-catalog": "./src/plugin-catalog.ts",
     "./reader": "./src/reader/index.ts",
     "./reader/math": "./src/reader/math.ts",
+    "./reading-changes": "./src/reading-changes.ts",
     "./restore": "./src/restore.ts",
     "./send-later": "./src/send-later.ts",
     "./testing": "./test/support/testing.ts"
