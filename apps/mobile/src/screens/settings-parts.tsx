@@ -4,7 +4,7 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from 'react-native';
 import { noteActivity } from '../activity';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 
 /** A group of settings under its title, as the web's Settings sections. */
 export function SettingsSection({
@@ -18,6 +18,7 @@ export function SettingsSection({
   children: ReactNode;
   testID?: string;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.section} testID={testID}>
       <Text style={styles.sectionTitle} accessibilityRole="header">
@@ -52,6 +53,7 @@ export function SettingRow({
   open?: boolean;
   setOpen?: (open: boolean) => void;
 }) {
+  const styles = useStyles();
   const [own, setOwn] = useState(false);
   const open = given ?? own;
   const setOpen = setGiven ?? setOwn;
@@ -94,6 +96,8 @@ export function LabelledField({
   problem,
   ...input
 }: { label: string; problem?: string | null } & TextInputProps) {
+  const colors = useColors();
+  const styles = useStyles();
   const { onChangeText } = input;
   return (
     <View style={styles.field}>
@@ -122,6 +126,7 @@ export function LabelledField({
 
 /** A quiet line under a setting. */
 export function Hint({ children, testID }: { children: ReactNode; testID?: string }) {
+  const styles = useStyles();
   return (
     <Text style={styles.hint} testID={testID}>
       {children}
@@ -131,6 +136,7 @@ export function Hint({ children, testID }: { children: ReactNode; testID?: strin
 
 /** A notice that something worked. */
 export function Notice({ children, testID }: { children: ReactNode; testID?: string }) {
+  const styles = useStyles();
   return (
     <Text
       style={styles.notice}
@@ -154,7 +160,7 @@ export function dayOf(iso: string): string {
   }
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   section: { gap: space.small },
   sectionTitle: { fontSize: 20, fontWeight: '800', color: colors.foreground },
   rows: {
@@ -192,4 +198,4 @@ const styles = StyleSheet.create({
   hint: { fontSize: 15, lineHeight: 21, color: colors.muted },
   problem: { color: colors.problem, fontSize: 14, lineHeight: 20 },
   notice: { color: colors.foreground, fontSize: 15, lineHeight: 21, fontWeight: '600' },
-});
+}));

@@ -45,7 +45,7 @@ import {
   sourcesText,
   unreadableIn,
 } from '../sharing';
-import { colors } from '../theme';
+import { useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { OfflineNote, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
@@ -66,7 +66,7 @@ import {
   RotationConfirm,
   SmallButton,
   Status,
-  styles,
+  useStyles,
   ToTop,
   describer,
   useAction,
@@ -114,6 +114,7 @@ type Here = {
  * don't nest, so that one stops being shared first. It needs the server.
  */
 export function ShareScreen({ route, navigation, tools }: Props) {
+  const styles = useStyles();
   const { words } = tools;
   const w = words.sharing;
   const { spaceId, rootId } = route.params;
@@ -306,6 +307,7 @@ function FirstShare({
 
 /** A group's people as the preview lists them, each marked if they would wait for keys. */
 function GroupPeople({ tools, spaceId, group }: Here & { group: groupOperations.Group }) {
+  const styles = useStyles();
   const { words } = tools;
   // Loaded again as it shows, since sharing seals to the group's people as they are then:
   // afresh with `useSharingQuery`, and only online.
@@ -340,6 +342,8 @@ function ConfirmShare({
   onBack,
   ...here
 }: Here & { rootId: FolderId | null; chosen: Chosen; onBack: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { tools, spaceId, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;
@@ -527,6 +531,7 @@ function AccessPanel({
   onEnded,
   ...here
 }: Here & { share: ListedShare; owners: readonly string[]; onEnded: (message: string) => void }) {
+  const styles = useStyles();
   const { tools, spaceId, tree, review, sheet, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;
@@ -1131,6 +1136,7 @@ export function StopSharing({
   onEnded: (message: string) => void;
   heading?: boolean;
 }) {
+  const styles = useStyles();
   const { tools, spaceId, tree, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;
@@ -1307,6 +1313,8 @@ export function ShareTreeButton({
   folderId: FolderId | null;
   onShare: (rootId: FolderId | null, title: string) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const root = useShareRoot(tools, spaceId, folderId, { covering: false });
   const online = useLive(tools);
   if (!root) return null;
@@ -1347,6 +1355,7 @@ function AgentRow({
   person: Person;
   children: ReactNode;
 }) {
+  const styles = useStyles();
   const w = words.sharing;
   return (
     <View style={styles.row}>

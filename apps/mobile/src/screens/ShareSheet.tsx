@@ -7,7 +7,6 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   TextInput,
   View,
@@ -17,7 +16,7 @@ import { isolated, shown } from '../pages';
 import { sharedTitle, type SharePlace } from '../share';
 import { saveShare, signedOutError, type Outcome } from '../share-save';
 import { heldShare, type HeldShare } from '../shares-in';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { Button } from './parts';
 import { live, type PagesTools } from './PagesTab';
@@ -48,6 +47,8 @@ export function ShareSheet({
   /** The page made, to open. */
   opened: (page: { spaceId: SpaceId; pageId: string; title: string }) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { words, ctx } = tools;
   const { shared, progress } = share;
   const insets = useSafeAreaInsets();
@@ -358,7 +359,7 @@ export function ShareSheet({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   screen: { flex: 1, backgroundColor: colors.background },
   body: { paddingHorizontal: space.edge, gap: space.medium },
   heading: { fontSize: 22, fontWeight: '800', color: colors.foreground },
@@ -387,4 +388,4 @@ const styles = StyleSheet.create({
   chosen: { borderColor: colors.primary, borderWidth: 2 },
   placeName: { fontSize: 15, fontWeight: '600', color: colors.foreground },
   result: { gap: space.medium, paddingTop: space.large },
-});
+}));

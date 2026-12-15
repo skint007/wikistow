@@ -19,10 +19,10 @@ import {
   type OwedDeclines,
 } from '../declined';
 import { useAccessChanged } from './access-changed';
-import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isolated, openedName, shown } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { Hint, SettingRow } from './settings-parts';
@@ -69,6 +69,7 @@ export function ReplacedKeysRow({
   openInBrowser: (url: string) => Promise<void>;
   server: string;
 }) {
+  const styles = useStyles();
   const w = words.replacedKeys;
   const { ctx, client } = rotation;
   const { data: follows } = useQuery(followsQuery(rotation));
@@ -138,6 +139,7 @@ export function FollowDetails({
   server: string;
   onDone: () => void;
 }) {
+  const styles = useStyles();
   const w = words.replacedKeys;
   const { ctx, client, declined } = rotation;
   const { fingerprint } = client;
@@ -384,6 +386,7 @@ function DeclinedWarnings({
   /** Closed before they could be read: still owed, for the next unlock. */
   onLater: () => void;
 }) {
+  const styles = useStyles();
   const w = words.replacedKeys;
   const { spaces, failed, retry } = useDeclinedSpaces(ctx, client, id, found);
   const names = useSpaceNames(ctx, client, (spaces?.length ?? 0) > 0);
@@ -481,6 +484,7 @@ export function OwedDeclineNotice({
   openInBrowser: (url: string) => Promise<void>;
   server: string;
 }) {
+  const styles = useStyles();
   const [showing, setShowing] = useState<OwedDecline | null>(null);
   const insets = useSafeAreaInsets();
   const accessChanged = useAccessChanged();
@@ -553,7 +557,7 @@ export function OwedDeclineNotice({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   screen: { flex: 1, backgroundColor: colors.background },
   inside: { paddingHorizontal: space.edge, gap: space.medium },
   title: { color: colors.foreground, fontSize: 22, fontWeight: '700' },
@@ -575,4 +579,4 @@ const styles = StyleSheet.create({
   list: { gap: space.small },
   person: { flexDirection: 'row', alignItems: 'center', gap: space.small },
   personName: { flex: 1, fontSize: 15, color: colors.foreground },
-});
+}));

@@ -16,7 +16,6 @@ import {
   Modal,
   Platform,
   ScrollView,
-  StyleSheet,
   Switch,
   Text,
   View,
@@ -24,7 +23,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isolated, openedName, shown } from '../pages';
 import { groupsTyped, pickGroups, type RotationOutcome } from '../replace-keys';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { dayOf, Hint, LabelledField, SettingRow } from './settings-parts';
@@ -115,6 +114,7 @@ function ReplaceKeysScreen({
   server: string;
   onClose: () => void;
 }) {
+  const styles = useStyles();
   const w = words.replaceKeys;
   const insets = useSafeAreaInsets();
   const [step, setStep] = useState<Step>(() => stepOf(rotation));
@@ -186,6 +186,7 @@ function ReplaceKeysScreen({
 
 /** Shared folders still at the earlier keys are moved in the browser, for now. */
 function FinishInBrowser({ words, onBrowser }: { words: Words; onBrowser: () => void }) {
+  const styles = useStyles();
   return (
     <View style={styles.block}>
       <Text style={styles.body}>{words.replaceKeys.finishInBrowser}</Text>
@@ -236,6 +237,7 @@ const listed = (spaces: readonly OwnedNamed[]) => spaces.map((space) => space.na
  * own a space alone nobody can, and its members open nothing new.
  */
 function SpacesBefore({ words, rotation }: { words: Words; rotation: RotationTools }) {
+  const styles = useStyles();
   const w = words.replaceKeys;
   const owned = useOwned(rotation, words);
   if (owned.isPending) return <Hint>{w.beforeChecking}</Hint>;
@@ -277,6 +279,7 @@ function Choose({
   rotation: RotationTools;
   onPrepared: () => void;
 }) {
+  const styles = useStyles();
   const w = words.replaceKeys;
   const v = words.vaultKeys;
   const { ctx, client } = rotation;
@@ -479,6 +482,7 @@ function SaveAndSend({
   rotation: RotationTools;
   onRestart: () => void;
 }) {
+  const styles = useStyles();
   const w = words.replaceKeys;
   const [held] = useState(() => rotation.held());
   const groups = held?.prepared.recoveryKey.split('-') ?? [];
@@ -577,6 +581,8 @@ function Toggle({
   onChange: (on: boolean) => void;
   testID: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.toggle}>
       <View style={styles.toggleText}>
@@ -602,7 +608,7 @@ function Toggle({
 
 const mono = Platform.select({ ios: 'Menlo', default: 'monospace' });
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   screen: { flex: 1, backgroundColor: colors.background },
   inside: { paddingHorizontal: space.edge, gap: space.medium },
   header: { flexDirection: 'row', alignItems: 'center', gap: space.small },
@@ -615,4 +621,4 @@ const styles = StyleSheet.create({
   keyText: { fontSize: 16, lineHeight: 24, color: colors.foreground, fontFamily: mono },
   toggle: { flexDirection: 'row', alignItems: 'center', gap: space.small },
   toggleText: { flex: 1, gap: 2 },
-});
+}));

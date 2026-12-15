@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, StyleSheet, Text, TextInput } from 'react-native';
+import { KeyboardAvoidingView, Platform, Text, TextInput } from 'react-native';
 import type { Session } from '../session';
 import {
   accountPage,
@@ -9,7 +9,7 @@ import {
   signIn,
   type SignInTools,
 } from '../sign-in';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { isolated, shown } from '../pages';
 import { filled, problemText, type Words } from '../words';
 import { Button, Centered, Problem, Wordmark } from './parts';
@@ -51,6 +51,8 @@ export function SignInScreen({
   /** Opens a page in the phone's browser. */
   openInBrowser: (url: string) => Promise<void>;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [address, setAddress] = useState('');
   const [waiting, setWaiting] = useState(false);
   // The moment between the server's answer and the phone having kept it.
@@ -197,7 +199,7 @@ export function SignInScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   screen: { flex: 1, backgroundColor: colors.background },
   title: { fontSize: 20, fontWeight: '800', color: colors.foreground, textAlign: 'center' },
   hint: { fontSize: 15, lineHeight: 21, color: colors.muted, textAlign: 'center' },
@@ -212,4 +214,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.medium,
     fontSize: 16,
   },
-});
+}));
