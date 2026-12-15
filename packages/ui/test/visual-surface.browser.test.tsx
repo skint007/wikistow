@@ -2008,10 +2008,13 @@ describe('the visual surface', () => {
           const long = 'x'.repeat(1_100);
           paste(m, { 'text/plain': long });
           await take(m, 'A\n\n---\n\nC\n');
+          // None of its text left: a place at its start, after `A` (#1223).
+          expect(view.state.selection.empty).toBe(true);
+          expect(view.state.selection.$from.parent.textContent).toBe('A');
           await take(m, '---\n');
-          // After the rule, as the cursor is.
-          expect(view.state.selection.head).toBe(view.state.doc.content.size);
-          await expect.poll(() => m.handle.read()).toBe(`---\n\n${long}\n`);
+          // Before the rule, as the cursor is.
+          expect(view.state.selection.head).toBe(0);
+          await expect.poll(() => m.handle.read()).toBe(`${long}\n\n---\n`);
         });
 
         it('still selects a rule undo puts back, with no text on the page (#1176)', async () => {
