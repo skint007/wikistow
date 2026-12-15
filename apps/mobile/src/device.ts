@@ -166,6 +166,10 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
       changeVaultPassphrase: client.changeVaultPassphrase,
       confirmNewPassphrase: client.confirmNewPassphrase,
       minPassphrase: client.MIN_PASSPHRASE,
+      prepareRotation: client.replaceKeysOperations.prepareRotation,
+      sendRotation: client.replaceKeysOperations.sendRotation,
+      rotationLanded: client.replaceKeysOperations.rotationLanded,
+      rotationHash: client.replaceKeysOperations.rotationHash,
     },
   };
 }

@@ -18,6 +18,8 @@ import type { SecretText } from '../src/session.ts';
 import {
   checkKept,
   forget,
+  keepSentRotation,
+  openRotated,
   keptKeysNews,
   keyChanges,
   lock,
@@ -984,6 +986,59 @@ describe('opening with what the phone kept', () => {
     substituted = true;
     const result = await open(SESSION, passphrase(), { send: server().send, library: lib, kept });
     expect(result).toEqual({ ok: false, problem: 'keysRollback' });
+  });
+
+  it('takes a rotation it sent, which landed while the app was closed, as its own', async () => {
+    const newer = {
+      ...generateIdentity({ kind: 'human', id: IdentityId.parse('person') }).public,
+      keyVersion: 2,
+    };
+    let replaced = false;
+    const { lib, kept } = keeping({
+      keysCheck: async (_api, _from, options) =>
+        replaced
+          ? { kind: 'replaced', current: newer, own: options?.sent === 'statement' }
+          : { kind: 'same' },
+    });
+    const tools = { send: server().send, library: lib, kept };
+    await open(SESSION, passphrase(), tools);
+    await keepSentRotation(tools, 'statement');
+    replaced = true;
+    // Not asked who replaced the keys: the anchor moves to them, and what was sent is forgotten.
+    expect(await checkKept(SESSION, tools)).toBe('same');
+    const anchor = await keptUnlock(kept.content).anchor();
+    expect(anchor?.anchor).toEqual(newer);
+    expect(anchor?.successor).toBeNull();
+    expect(await keptUnlock(kept.content).sentRotation()).toBeNull();
+    // Someone else's rotation is still asked about.
+    await keepSentRotation(tools, null);
+    const other = keeping({
+      keysCheck: async () => ({ kind: 'replaced', current: newer, own: false }),
+    });
+    await open(SESSION, passphrase(), { ...tools, library: other.lib, kept: other.kept });
+    expect(
+      await checkKept(SESSION, { ...tools, library: other.lib, kept: other.kept }),
+    ).toBe('replaced');
+  });
+
+  it('opens the vault a rotation made as the phone’s own, only from its own wrapper', async () => {
+    const { lib, kept, started } = keeping();
+    const vault = await inlineVaultCrypto.unlock({ wrapper, secret: passphrase() });
+    await expect(
+      openRotated(SESSION, vault, { send: server().send, library: lib, kept, mine: () => false }),
+    ).rejects.toThrow();
+    expect(started.online).toBe(0);
+    const opened = await openRotated(SESSION, vault, {
+      send: server().send,
+      library: lib,
+      kept,
+      mine: () => true,
+    });
+    expect(opened.version).toBe(3);
+    expect(opened.keptAt).toBeNull();
+    expect(started.online).toBe(1);
+    expect((await keptUnlock(kept.content).anchor())?.anchor).toEqual(vault.identity.public);
+    expect((await keptUnlock(kept.content).vault())?.version).toBe(3);
   });
 
   it('asks the directory from the successor noted, so a newer chain must run through it', async () => {

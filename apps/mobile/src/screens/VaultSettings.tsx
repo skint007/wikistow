@@ -12,6 +12,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { PassphraseForm } from './VaultForms';
 import { reloadApps } from './SignInSettings';
+import { ReplaceKeysRow } from './ReplaceKeys';
+import { ReplacedKeysRow } from './ReplacedKeys';
 import { Problem } from './parts';
 import { Hint, SettingRow, SettingsSection } from './settings-parts';
 
@@ -30,11 +32,13 @@ function VaultSection({
   keys,
   online,
   server,
+  openInBrowser,
 }: {
   words: Words;
   keys: VaultKeysTools;
   online: boolean;
   server: string;
+  openInBrowser: (url: string) => Promise<void>;
 }) {
   const w = words.vaultKeys;
   const { lockChoice } = keys;
@@ -124,6 +128,19 @@ function VaultSection({
           sending={sending}
         />
       </SettingRow>
+      <ReplaceKeysRow
+        words={words}
+        rotation={keys.rotation}
+        online={online}
+        openInBrowser={openInBrowser}
+        server={server}
+      />
+      <ReplacedKeysRow
+        words={words}
+        ctx={keys.rotation.ctx}
+        openInBrowser={openInBrowser}
+        server={server}
+      />
     </SettingsSection>
   );
 }

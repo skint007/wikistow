@@ -1,5 +1,12 @@
-import type { ClientContext, PassphraseFields, PublicIdentity } from '@wikistow/client';
+import type {
+  ClientContext,
+  PassphraseFields,
+  PublicIdentity,
+  replaceKeysOperations,
+  UnlockedVault,
+} from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import { vaultRoutes } from '@wikistow/contracts';
 import {
   useCallback,
   useEffect,
@@ -34,7 +41,10 @@ import {
   openRemembered,
   remember,
   rememberedFor,
+  keepSentRotation,
+  openRotated,
   servedVault,
+  zeroVault,
   type KeptForUnlock,
   type KeyStores,
   type Marker,
@@ -70,10 +80,20 @@ import { askToDrop } from './ask-to-drop';
 import { keepEditsBeforeLock, settleEdits } from '../unsaved';
 import { Hint, Notice as NoticeLine } from './settings-parts';
 import { onActivity } from '../activity';
+import { HeldRotation, sameKeyring, type RotationOutcome } from '../replace-keys';
+
+type PreparedRotation = replaceKeysOperations.PreparedRotation;
 import { Button, Problem } from './parts';
 
 /** What a passphrase change came to (`changeOpenPassphrase`), which a lock waiting for it says. */
 type ChangeOutcome = 'changed' | 'changedForgot' | 'unknown' | 'unknownForgot';
+
+/**
+ * What any key change came to, as a lock waiting for it says: a passphrase
+ * change's, or a rotation's (Replace my keys) once it landed (`replaced`),
+ * may have (`replaceUnknown`), or changed nothing (`nothing`).
+ */
+type KeyOutcome = ChangeOutcome | 'replaced' | 'replaceUnknown' | 'nothing';
 
 // Sessions being confirmed, so each is confirmed once at a time.
 const confirming = new WeakSet<ClientContext>();
@@ -110,6 +130,11 @@ type Notice =
   /** Locked once a passphrase change ended: it changed, or may have. */
   | 'lockedChanged'
   | 'lockedUnknown'
+  /** Locked once Replace my keys ended: the keys were replaced, or may have been. */
+  | 'lockedReplaced'
+  | 'lockedReplaceUnknown'
+  /** The keys were replaced, but the new vault couldn't open here. */
+  | 'replacedNotOpened'
   | 'failed';
 
 type State =
@@ -191,6 +216,31 @@ export interface VaultKeysTools {
   passphrase: Sending;
   /** Counts the changes that landed or may have: the apps signed in load again. */
   landed: number;
+  /** Replace my keys (#1265 part 2), on the vault open now. */
+  rotation: RotationTools;
+}
+
+/** What Replace my keys does with the open vault (`VaultPanel`). */
+export interface RotationTools {
+  ctx: ClientContext;
+  vault: UnlockedVault;
+  /**
+   * Make a rotation, held until it is sent: the new passphrase checked as a
+   * passphrase change's is, then refused if it opens the vault now. Answers
+   * why nothing was made, or null once one is held.
+   */
+  prepare: (input: {
+    fields: PassphraseFields;
+    keep: readonly string[];
+    shown: { live: readonly string[]; keepable: readonly string[] };
+    password: boolean;
+  }) => Promise<string | null>;
+  /** The rotation held, if any: its recovery key, and whether it was sent or ended. */
+  held: () => HeldRotation<PreparedRotation> | null;
+  /** Send the rotation held, or join the send under way. */
+  send: () => Promise<RotationOutcome>;
+  /** Drop a rotation held that nothing was sent for, to start again. */
+  restart: () => void;
 }
 
 /**
@@ -270,7 +320,12 @@ export function VaultPanel({
   // Lock, pressed, waiting for what is under way.
   const [lockingByHand, setLockingByHand] = useState(false);
   // The open vault's key changes, which a lock holds and waits for (`KeyChanges`).
-  const changes = useRef<KeyChanges<ChangeOutcome> | null>(null);
+  const changes = useRef<KeyChanges<KeyOutcome> | null>(null);
+  // A rotation made here and not yet answered (Replace my keys): held with
+  // the open vault, so the screen closed and opened again sends the same one.
+  const heldRotation = useRef<HeldRotation<PreparedRotation> | null>(null);
+  // Counts preparations, so only the latest is kept.
+  const preparing = useRef(0);
   const lockChoiceNow = useRef(lockChoice);
   lockChoiceNow.current = lockChoice;
   // The vault's requests tell the connection whether the server answers.
@@ -530,6 +585,9 @@ export function VaultPanel({
    * still being asked for (which answers no), the key changes, and the locks.
    */
   const dropKeys = useCallback(() => {
+    // A rotation not yet answered goes with the keys: the next one is made afresh.
+    if (heldRotation.current) zeroVault(heldRotation.current.prepared.vault);
+    heldRotation.current = null;
     cancelReauth();
     changes.current?.close();
     changes.current = null;
@@ -762,7 +820,7 @@ export function VaultPanel({
         // Locked, or locked and opened again, since it began: nothing is
         // sent for a vault the person didn't change it for.
         if (gone.current || !owner || unlocked.current !== open) throw new LockedMeanwhile();
-        return owner.send(async (writing) => {
+        return owner.send(async (writing): Promise<ChangeOutcome> => {
           const sent = await sendPassphraseChange(
             open.ctx.api,
             (tracked) =>
@@ -968,7 +1026,9 @@ export function VaultPanel({
       const outcome = (await held.settled) ?? owner.waited();
       const go = await settle().catch(() => false);
       // Locked meanwhile some other way, or gone: nothing more is this lock's.
-      if (gone.current || unlocked.current !== open) {
+      // A rotation that landed meanwhile opened its new vault under the same
+      // changes: that one locks.
+      if (gone.current || changes.current !== owner) {
         held.release();
         return unlocked.current === null;
       }
@@ -981,12 +1041,176 @@ export function VaultPanel({
           ? 'lockedChanged'
           : outcome === 'unknown' || outcome === 'unknownForgot'
             ? 'lockedUnknown'
-            : undefined;
+            : outcome === 'replaced'
+              ? 'lockedReplaced'
+              : outcome === 'replaceUnknown'
+                ? 'lockedReplaceUnknown'
+                : undefined;
       await lockNow(notice ? { notice } : {});
       return true;
     },
     [lockNow],
   );
+
+  /**
+   * Replace my keys: make a rotation for the open vault (#1265 part 2), as
+   * the web's Choose step does. Nothing is sent: the person saves the new
+   * recovery key first.
+   */
+  const prepareRotation: RotationTools['prepare'] = async ({ fields, keep, shown, password }) => {
+    const open = unlocked.current;
+    if (!open) return words.vaultKeys.locked;
+    if (open.ctx.unconfirmed) return filled(words.vaultKeys.offline, { server: session.server });
+    const sending = () => {
+      const held = heldRotation.current;
+      return held !== null && (held.running !== null || held.sent) && held.ended === null;
+    };
+    if (sending()) return words.replaceKeys.alreadySent;
+    // Numbered first, so only the latest preparation is kept.
+    const mine = ++preparing.current;
+    try {
+      const { lib, keys } = await keysLibrary();
+      const value = await checked(fields);
+      if ('problem' in value) return value.problem;
+      // A new vault under the passphrase it has now would open to whoever knows it.
+      const { wrapper } = await open.ctx.api.call(vaultRoutes.getVault);
+      const reused = await lib.crypto
+        .unlock({ wrapper, secret: { kind: 'passphrase', passphrase: value.value } })
+        .then(
+          (opened) => {
+            zeroVault(opened);
+            return true;
+          },
+          (error: unknown) => {
+            // Only a passphrase that doesn't open it is new; any other failure stops here.
+            if (error instanceof Error && 'code' in error && error.code === 'decrypt-failed')
+              return false;
+            throw error;
+          },
+        );
+      if (reused) return words.replaceKeys.reused;
+      if (unlocked.current !== open || mine !== preparing.current) return null;
+      const prepared = await keys.prepareRotation(open.ctx, {
+        vault: open.vault,
+        crypto: lib.crypto,
+        passphrase: value.value,
+        keep: [...keep],
+        shown: { live: [...shown.live], keepable: [...shown.keepable] },
+      });
+      // Locked meanwhile, or another preparation started since: this one
+      // goes. Nor ever over a rotation being sent, or sent with no answer.
+      if (unlocked.current !== open || mine !== preparing.current || sending()) {
+        zeroVault(prepared.vault);
+        return sending() ? words.replaceKeys.alreadySent : null;
+      }
+      if (heldRotation.current) zeroVault(heldRotation.current.prepared.vault);
+      heldRotation.current = new HeldRotation(prepared, password);
+      return null;
+    } catch (error) {
+      if (error instanceof ApiError && error.code === 'stale-head')
+        return words.replaceKeys.listChanged;
+      if (
+        error instanceof Error &&
+        'code' in error &&
+        error.code === 'malformed' &&
+        error.message.includes('agent')
+      )
+        return words.replaceKeys.agentRevoked;
+      return vaultText(error);
+    }
+  };
+
+  /**
+   * The new vault a rotation made, opened in the old one's place under the
+   * same key changes, so a lock waiting for the rotation locks this one.
+   * The old session closes and its keys are zeroed.
+   */
+  const swapVault = (opened: Unlocked) => {
+    const before = unlocked.current;
+    step.current += 1;
+    unlocked.current = opened;
+    if (before && library.current) lock(before, library.current);
+    approved.current = null;
+    setKeysOpen(opened);
+    setState({ kind: 'open', remembered: false, busy: false });
+  };
+
+  /**
+   * Send the rotation held, through the open vault's key changes: a lock
+   * or Sign out waits for it, and nothing goes once one began. Once it
+   * landed, the phone keeps the new keys as its own and opens the new vault;
+   * failing that, it locks, as the old keys open nothing the server takes.
+   */
+  const sendHeldRotation = async (): Promise<RotationOutcome> => {
+    const held = heldRotation.current;
+    const open = unlocked.current;
+    const owner = changes.current;
+    if (!held || !open || !owner) return { kind: 'dropped', why: 'locked' };
+    if (held.running) return held.running;
+    const { lib, keys } = await keysLibrary();
+    const { prepared } = held;
+    const notSent = (error: unknown) => error instanceof LockedMeanwhile;
+    // Set inside the send, which a closure can't narrow.
+    const result: { outcome: RotationOutcome | null } = { outcome: null };
+    try {
+      await owner.send(async (writing): Promise<KeyOutcome> => {
+        const outcome = await held.send({
+          statementHash: keys.rotationHash(prepared.request.rotation),
+          keepSent: (hash) =>
+            keepSentRotation(
+              { library: lib, ...(keptNow.current && { kept: keptNow.current() }) },
+              hash,
+            ),
+          send: () =>
+            withReauth(() => {
+              // Locked, signed out of, or another vault open since: nothing goes.
+              if (gone.current || leaving() || unlocked.current !== open)
+                throw new LockedMeanwhile();
+              writing();
+              return keys.sendRotation(open.ctx.api, prepared);
+            }),
+          // Refused before it went because the vault locked: nothing was stored.
+          isLocked: (error) => notSent(error) && unlocked.current !== open,
+          landed: () => keys.rotationLanded(open.ctx.api, prepared),
+          open: async () => {
+            if (gone.current || leaving()) throw new Error('Left before the new vault opened');
+            // The old vault key opens nothing served now: a remembered one goes.
+            await forgetRemembered();
+            const opened = await openRotated(session, prepared.vault, {
+              send,
+              library: lib,
+              ...(keptNow.current && { kept: keptNow.current() }),
+              link: connection,
+              mine: (wrapper) => sameKeyring(wrapper, prepared.request.wrapper),
+            });
+            if (gone.current || changes.current !== owner) {
+              lock(opened, lib);
+              throw new Error('Locked before the new vault opened');
+            }
+            swapVault(opened);
+          },
+          lock: () => lockNow({ notice: 'replacedNotOpened' }),
+          drop: () => {
+            zeroVault(prepared.vault);
+            if (heldRotation.current === held) heldRotation.current = null;
+          },
+        });
+        result.outcome = outcome;
+        return outcome.kind === 'done'
+          ? 'replaced'
+          : outcome.kind === 'again' && held.sent
+            ? 'replaceUnknown'
+            : 'nothing';
+      });
+    } catch (error) {
+      // Refused before it began, as while a lock or Sign out holds the changes.
+      if (!notSent(error)) throw error;
+      return unlocked.current === open
+        ? { kind: 'again', why: 'notSent' }
+        : { kind: 'dropped', why: 'locked' };
+    }
+    return result.outcome ?? { kind: 'dropped', why: 'locked' };
+  };
 
   /** Choose how the vault locks by itself; kept on the phone. */
   const chooseLock = useCallback(
@@ -1042,6 +1266,12 @@ export function VaultPanel({
       return filled(words.unlock[notice], { check: checkName });
     if (notice === 'didIt') return words.unlock.didItNote;
     if (notice === 'lockedChanged' || notice === 'lockedUnknown') return words.vaultKeys[notice];
+    if (
+      notice === 'lockedReplaced' ||
+      notice === 'lockedReplaceUnknown' ||
+      notice === 'replacedNotOpened'
+    )
+      return words.replaceKeys[notice];
     if (notice === 'keptRefused')
       return filled(words.unlock.keptRefused, { day: keptAt ? dayOf(keptAt) : '' });
     return words.unlock[notice];
@@ -1193,7 +1423,25 @@ export function VaultPanel({
         ctx: open.ctx,
         fetch: open.fetch,
         confirmed: !open.ctx.unconfirmed,
-        keys: { lockChoice, chooseLock, passphrase: changingPassphrase, landed },
+        keys: {
+          lockChoice,
+          chooseLock,
+          passphrase: changingPassphrase,
+          landed,
+          rotation: {
+            ctx: open.ctx,
+            vault: open.vault,
+            prepare: prepareRotation,
+            held: () => heldRotation.current,
+            send: sendHeldRotation,
+            restart: () => {
+              const held = heldRotation.current;
+              if (!held || held.sent || held.running) return;
+              zeroVault(held.prepared.vault);
+              heldRotation.current = null;
+            },
+          },
+        },
       },
       <View style={styles.card}>
         <Text testID="vault-open" style={styles.title}>

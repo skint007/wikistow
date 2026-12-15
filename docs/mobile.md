@@ -130,6 +130,34 @@ One owner holds each change (`KeyChanges` in `src/vault-keys.ts`), and its write
 
 Recovery opens only from the server's own wrapper and session (`open(..., { serverOnly: true })`): with no answer nothing opens, never the wrapper kept for unlocking offline, and the keys are still judged against those the phone last unlocked with. It stays on the new passphrase until one is changed. A passphrase typed on the locked screen goes as soon as the screen moves on, to recovery or anywhere else, and Use your recovery key waits for an unlock under way.
 
+### Replace my keys
+
+**Replace my keys** (`src/screens/ReplaceKeys.tsx`, `src/replace-keys.ts`) makes new identity keys at the next key version, a new vault, passphrase and recovery key, and keeps the agents the person ticks, as the web's Settings row does (protocol section 4.6). It shows where the server takes it (`identityRotation` in `GET /api/installation`) or once the person replaced their keys, and needs the connection. It runs on a screen of its own that only Close closes.
+
+1. **Choose.** It names the spaces the person owns before anything is made, and what a rotation does there (`ownedSpaces`). It lists the agents to keep, with every other agent named as revoked, and the box to change the password too. The new passphrase is checked as a passphrase change's is, and refused if it opens the vault now. `prepareRotation` makes everything on the phone and sends nothing.
+2. **Save.** The new recovery key is shown, and two of its groups, picked at random, are typed back.
+3. **Send.** The rotation is held by the vault panel, not the screen: closing the screen, or a lost answer, sends the same one again, never new keys with a recovery key nobody saved. Its hash is kept before it goes (`keepSentRotation`), so an app closed mid-send later takes the statement the server shows as the phone's own, rather than asking who replaced the keys.
+   - **The send goes through the open vault's key changes** (`KeyChanges`), as a passphrase change does. A lock or Sign out waits for it, and nothing goes once one began.
+   - **A refusal or an unclear answer** asks the server whether it landed (`rotationLanded`) before anything is dropped. Only one of the rotation's own refusals drops the keys.
+   - **Once it landed:**
+     - the key remembered behind the finger is forgotten;
+     - the new keys become the phone's anchor;
+     - the new wrapper is kept for unlocking offline;
+     - the new vault's session opens in the old one's place (`openRotated`), under the same key changes, so a lock waiting for the rotation locks the new vault and says the keys were replaced.
+   - **If the new vault can't open,** the phone locks: the old keys open nothing the server takes now.
+
+The phone doesn't yet move the person's shared folders to the new keys, nor copy a space they own alone. It says so, and opens Settings → Vault and keys in the browser for it.
+
+### People who replaced their keys
+
+**People who replaced their keys** (`src/screens/ReplacedKeys.tsx`) lists the people the app followed to a new key that nobody has confirmed or declined yet (`followsOf`, read again every few seconds, as the web reads it). It has no row while there are none.
+
+**Details** shows the key the person had for them and the new one, by fingerprint:
+- **OK** marks the follow seen.
+- **Not them?** asks first, then declines the new key (`declineFollow`). It then names each space where an owner accepted that key, who accepted it, and what the person can do. The space's people open in the browser, as the phone has no members screen yet.
+- Back closes the details without marking anything.
+- People are named by their label in the person's own record, else by fingerprint.
+
 ## Sign-in settings
 
 Under You, **Sign-in** has what the web's Settings → Sign-in has (`src/screens/SignInSettings.tsx`, `src/account-security.ts`), each a row that opens in place. Each asks the server, so each says it needs a connection while the phone is offline.
