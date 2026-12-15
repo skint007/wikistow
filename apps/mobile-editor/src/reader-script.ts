@@ -79,13 +79,25 @@ const read = () => document.body.dataset['read'] ?? '';
 /** Where `element` is, from the top of the page. */
 const topOf = (element: Element) => element.getBoundingClientRect().top + window.scrollY;
 
-/** Each element with an ID, in the page's order, where it is from the top of the page. */
+/** Whether `element` shows: not inside a closed section, but for its summary. */
+const shows = (element: Element) => {
+  for (let at = element.closest('details:not([open])'); at;) {
+    const summary = at.querySelector(':scope > summary');
+    if (!summary?.contains(element)) return false;
+    at = at.parentElement?.closest('details:not([open])') ?? null;
+  }
+  return element.getClientRects().length > 0;
+};
+
+/** Each element with an ID that shows, in the page's order, where it is from the top of the page. */
 const marked = (): Marked[] =>
-  Array.from(document.body.querySelectorAll('[id]'), (each) => ({
-    id: each.id,
-    top: topOf(each),
-    heading: /^H[1-6]$/.test(each.tagName),
-  }));
+  Array.from(document.body.querySelectorAll('[id]'))
+    .filter(shows)
+    .map((each) => ({
+      id: each.id,
+      top: topOf(each),
+      heading: /^H[1-6]$/.test(each.tagName),
+    }));
 
 /** The element being read at `y`, by its path from the body: each child holding `y`, as deep as one does. */
 const blockAt = (y: number): Block | null => {
@@ -93,6 +105,7 @@ const blockAt = (y: number): Block | null => {
   let at: Element = document.body;
   for (let depth = 0; depth < 24; depth += 1) {
     let found: Element | null = null;
+    let next: { child: Element; index: number } | null = null;
     let index = 0;
     for (const child of Array.from(at.children)) {
       const box = child.getBoundingClientRect();
@@ -101,9 +114,14 @@ const blockAt = (y: number): Block | null => {
         found = child;
         break;
       }
+      // In the gap between two blocks: the one after it, above which the window's top is.
+      if (box.height > 0 && top > y && !next) next = { child, index };
       index += 1;
     }
-    if (!found) break;
+    if (!found) {
+      if (next) path.push({ index: next.index, offset: y - topOf(next.child) });
+      break;
+    }
     path.push({ index, offset: y - topOf(found) });
     at = found;
   }
@@ -117,26 +135,40 @@ const alongPath = (path: readonly Step[], depth: number): Element | null => {
   return at;
 };
 
-/** `element` shown, though a section the page closed again holds it. */
+/**
+ * `element` shown, though a closed section holds it: only for a heading the
+ * person was sent to (`Place.went`), never one the window merely passed.
+ */
 const opened = (element: Element) => {
-  for (let at = element.closest('details:not([open])'); at; at = at.closest('details:not([open])'))
+  for (let at = element.parentElement?.closest('details:not([open])'); at;) {
     (at as HTMLDetailsElement).open = true;
+    at = at.parentElement?.closest('details:not([open])');
+  }
   return element;
 };
+
+/** The heading a closed section was opened for, in this document. */
+let openedFor: Element | null = null;
 
 /** The window where `place` says, if the page has it. */
 const put = () => {
   if (!place) return;
+  const went = place.went === true;
   const top = placeTop(place, {
     id: (id) => {
       const found = named(id);
-      return found ? topOf(opened(found)) : null;
+      // Once in this document: a section the person closes again stays closed.
+      if (found && went && place?.near && named(place.near.id) === found && openedFor !== found) {
+        openedFor = found;
+        opened(found);
+      }
+      return found && shows(found) ? topOf(found) : null;
     },
     block: ({ read: from, path }) =>
       from === read()
         ? pathTop(path, (depth) => {
             const found = alongPath(path, depth);
-            return found ? topOf(opened(found)) : null;
+            return found && shows(found) ? topOf(found) : null;
           })
         : null,
   });
@@ -194,6 +226,11 @@ reader.wikistowPlace = (given, count) => {
   if (Number.isInteger(count)) asked = count as number;
   placed = true;
   put();
+  // Sent to a heading: where it landed too, for a page drawn again without it.
+  if (place?.went && place.top === undefined) {
+    place = { ...place, top: window.scrollY };
+    tell();
+  }
 };
 
 const copied = new Map<Element, ReturnType<typeof setTimeout>>();

@@ -18,6 +18,8 @@
  * `near`, and the offset it landed at once there.
  */
 export type Place = {
+  /** Sent to `near` by a link or the contents, rather than read to: a closed section holding it opens. */
+  went?: boolean;
   block?: Block | null;
   near: Anchor | null;
   heading?: Anchor | null;
@@ -40,6 +42,7 @@ export type Marked = { id: string; top: number; heading: boolean };
  * drawn again without that element. `heading` for an element that is one.
  */
 export const goneTo = (was: Place | null, id: string, heading: boolean): Place => ({
+  went: true,
   near: { id, offset: 0 },
   heading: heading ? { id, offset: 0 } : (was?.heading ?? null),
   ...(was?.top !== undefined && { top: was.top }),
@@ -114,7 +117,7 @@ export function pathTop(
 /** Whether `value` is a place, as the app hands one back to the page. */
 export function isPlace(value: unknown): value is Place {
   if (typeof value !== 'object' || value === null) return false;
-  const { near, heading, top, block } = value as Record<string, unknown>;
+  const { near, heading, top, block, went } = value as Record<string, unknown>;
   const anchor = (each: unknown) =>
     each === null ||
     each === undefined ||
@@ -136,6 +139,7 @@ export function isPlace(value: unknown): value is Place {
           Number.isFinite(step.offset),
       ));
   return (
+    (went === undefined || typeof went === 'boolean') &&
     anchor(near) &&
     anchor(heading) &&
     steps(block) &&

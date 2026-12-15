@@ -109,6 +109,7 @@ describe('goneTo', () => {
   it('goes to a heading, keeping where the page was behind it', () => {
     const was = placeAt(700, page);
     expect(goneTo(was, 'heading-dates', true)).toEqual({
+      went: true,
       near: { id: 'heading-dates', offset: 0 },
       heading: { id: 'heading-dates', offset: 0 },
       top: 700,

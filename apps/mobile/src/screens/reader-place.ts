@@ -14,6 +14,7 @@ import type { WebView } from 'react-native-webview';
  * and how far below their tops the window is; `top` the window's offset.
  */
 type Place = {
+  went?: boolean;
   block?: unknown;
   near?: { id: string; offset: number } | null;
   heading?: { id: string; offset: number } | null;
@@ -23,6 +24,7 @@ type Place = {
 /** The place at the heading `id`, where the page opens at it, or goes to it, as the script's `goneTo`. */
 function goneTo(was: Place | null, id: string): Place {
   return {
+    went: true,
     near: { id, offset: 0 },
     heading: was?.heading ?? null,
     ...(was?.top !== undefined && { top: was.top }),
@@ -63,6 +65,8 @@ export function useReaderPlace(
     const before = asked.current;
     if (before.pageId === pageId && before.heading === heading) return;
     asked.current = { pageId, heading };
+    // The same page without a heading, as from Search: the person stays where they are.
+    if (before.pageId === pageId && !heading) return;
     place.current = heading ? goneTo(null, heading) : null;
     sent.current += 1;
     if (before.pageId !== pageId) shown.current = null;
