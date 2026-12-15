@@ -1,0 +1,82 @@
+import { describe, expect, it } from 'vite-plus/test';
+import { declineLanded, OwedDeclines } from '../src/declined.ts';
+import type { SecretText } from '../src/session.ts';
+
+/** A store in memory, which can be told to fail its writes. */
+function store() {
+  let text: string | null = null;
+  let failing = false;
+  const secret: SecretText = {
+    read: async () => text,
+    write: async (next) => {
+      if (failing) throw new Error('Storage full');
+      text = next;
+    },
+    clear: async () => {
+      text = null;
+    },
+  };
+  return {
+    secret,
+    fail: (on: boolean) => {
+      failing = on;
+    },
+    set: (next: string) => {
+      text = next;
+    },
+  };
+}
+
+const ME = { server: 'https://wiki.example', accountId: 'me' };
+const OTHER = { server: 'https://wiki.example', accountId: 'other' };
+
+describe('the warnings a decline owes', () => {
+  it('stays owed through a restart until it is seen', async () => {
+    const kept = store();
+    await new OwedDeclines(kept.secret).note(ME, { id: 'alice', keyHash: 'k2' });
+    // As after a lock and a restart: read afresh.
+    const again = new OwedDeclines(kept.secret);
+    expect(await again.owed(ME)).toEqual([{ id: 'alice', keyHash: 'k2' }]);
+    await again.seen(ME, { keyHash: 'k2' });
+    expect(await again.owed(ME)).toEqual([]);
+  });
+
+  it('is the account’s own: another account signed in sees none', async () => {
+    const kept = store();
+    const owed = new OwedDeclines(kept.secret);
+    await owed.note(ME, { id: 'alice', keyHash: 'k2' });
+    expect(await owed.owed(OTHER)).toEqual([]);
+    expect(await owed.owed({ ...ME, server: 'https://other.example' })).toEqual([]);
+  });
+
+  it('notes each key once, in order, one write after another', async () => {
+    const kept = store();
+    const owed = new OwedDeclines(kept.secret);
+    await Promise.all([
+      owed.note(ME, { id: 'alice', keyHash: 'k2' }),
+      owed.note(ME, { id: 'bob', keyHash: 'b5' }),
+      owed.note(ME, { id: 'alice', keyHash: 'k2' }),
+    ]);
+    expect(await owed.owed(ME)).toEqual([
+      { id: 'bob', keyHash: 'b5' },
+      { id: 'alice', keyHash: 'k2' },
+    ]);
+  });
+
+  it('reads nothing owed from what doesn’t parse, and a failed write leaves the next one be', async () => {
+    const kept = store();
+    kept.set('not json');
+    const owed = new OwedDeclines(kept.secret);
+    expect(await owed.owed(ME)).toEqual([]);
+    kept.fail(true);
+    await expect(owed.note(ME, { id: 'alice', keyHash: 'k2' })).rejects.toThrow('Storage full');
+    kept.fail(false);
+    await owed.note(ME, { id: 'bob', keyHash: 'b5' });
+    expect(await owed.owed(ME)).toEqual([{ id: 'bob', keyHash: 'b5' }]);
+  });
+
+  it('counts as landed only where the record removed the key declined', () => {
+    expect(declineLanded([{ keyHash: 'k1' }, { keyHash: 'k2' }], { keyHash: 'k2' })).toBe(true);
+    expect(declineLanded([{ keyHash: 'k1' }], { keyHash: 'k2' })).toBe(false);
+  });
+});

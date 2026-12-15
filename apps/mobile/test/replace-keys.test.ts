@@ -3,10 +3,12 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   definitelyRefused,
   groupsTyped,
+  finishLanded,
   HeldRotation,
   pickGroups,
   sameKeyring,
   sendRotation,
+  type LandedSteps,
   type RotationSteps,
 } from '../src/replace-keys.ts';
 import { LockedMeanwhile } from '../src/vault-keys.ts';
@@ -23,8 +25,7 @@ function steps(over: Partial<RotationSteps> = {}) {
       done.push('landed?');
       return false;
     },
-    open: async () => void done.push('open'),
-    lock: async () => void done.push('lock'),
+    finish: async () => void done.push('finish'),
     drop: () => void done.push('drop'),
     ...over,
   };
@@ -32,10 +33,10 @@ function steps(over: Partial<RotationSteps> = {}) {
 }
 
 describe('sending a rotation', () => {
-  it('keeps its statement as sent before it goes, then opens the new vault', async () => {
+  it('keeps its statement as sent before it goes, then finishes', async () => {
     const { all, done } = steps();
     expect(await sendRotation(all)).toEqual({ kind: 'done' });
-    expect(done).toEqual(['keep sent hash', 'send', 'open']);
+    expect(done).toEqual(['keep sent hash', 'send', 'finish']);
   });
 
   it('sends nothing when the phone can’t note the statement first', async () => {
@@ -46,13 +47,13 @@ describe('sending a rotation', () => {
     expect(done).not.toContain('send');
   });
 
-  it('opens the new vault when a lost answer turns out to have landed', async () => {
+  it('finishes when a lost answer turns out to have landed', async () => {
     const { all, done } = steps({
       send: () => Promise.reject(new ApiError(0, 'network', 'No answer')),
       landed: async () => true,
     });
     expect(await sendRotation(all)).toEqual({ kind: 'done' });
-    expect(done).toEqual(['keep sent hash', 'open']);
+    expect(done).toEqual(['keep sent hash', 'finish']);
   });
 
   it('sends the same again when there was no clear answer, dropping nothing', async () => {
@@ -94,12 +95,50 @@ describe('sending a rotation', () => {
     expect(done).not.toContain('landed?');
   });
 
-  it('locks when it landed but the new vault couldn’t open', async () => {
-    const { all, done } = steps({
-      open: () => Promise.reject(new Error('No session')),
+  it('counts as landed whatever finishing came to', async () => {
+    const { all } = steps({ finish: () => Promise.reject(new Error('No session')) });
+    expect(await sendRotation(all)).toEqual({ kind: 'done' });
+  });
+});
+
+describe('after a rotation landed', () => {
+  /** The landed steps, noting each, with whether the old vault is open then. */
+  function landed(over: Partial<LandedSteps> = {}) {
+    const done: string[] = [];
+    let open = true;
+    let remembering = true;
+    const all: LandedSteps = {
+      closeOld: async () => {
+        remembering = false;
+        done.push('close');
+      },
+      keepEdits: async () => void done.push(remembering ? 'edits, remembering' : 'edits'),
+      lock: async (after) => {
+        open = false;
+        done.push('lock');
+        await after();
+        done.push('ask passphrase');
+      },
+      keepRotated: async () => void done.push(open ? 'anchor, old open' : 'anchor'),
+      ...over,
+    };
+    return { all, done };
+  }
+
+  it('closes the old vault at once, then saves edits, locks, and only then takes the new keys', async () => {
+    const { all, done } = landed();
+    await finishLanded(all);
+    expect(done).toEqual(['close', 'edits', 'lock', 'anchor', 'ask passphrase']);
+  });
+
+  it('still locks when a step before fails, and asks for the passphrase when keeping the keys fails', async () => {
+    const { all, done } = landed({
+      closeOld: () => Promise.reject(new Error('Keystore')),
+      keepEdits: () => Promise.reject(new Error('Editor')),
+      keepRotated: () => Promise.reject(new Error('Storage full')),
     });
-    expect(await sendRotation(all)).toEqual({ kind: 'notOpened' });
-    expect(done).toContain('lock');
+    await finishLanded(all);
+    expect(done).toEqual(['lock', 'ask passphrase']);
   });
 });
 

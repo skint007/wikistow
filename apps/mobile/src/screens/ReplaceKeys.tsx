@@ -455,7 +455,6 @@ function Choose({
 /** What a send's end says, when it isn't done. */
 function outcomeText(words: Words, outcome: RotationOutcome): string {
   const w = words.replaceKeys;
-  if (outcome.kind === 'notOpened') return words.replaceKeys.replacedNotOpened;
   if (outcome.kind === 'dropped') {
     if (outcome.why === 'locked') return w.lockedMeanwhile;
     if (outcome.why === 'exists') return w.exists;

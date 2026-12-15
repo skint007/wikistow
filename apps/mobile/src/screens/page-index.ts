@@ -226,6 +226,9 @@ export class PhoneIndex {
         },
       )
       .finally(() => {
+        // Given up by a reset, which started over without it.
+        if (this.#building !== stop) return;
+        this.#building = null;
         this.#running = false;
         if (stop.signal.aborted || !this.#again) return;
         this.#again = false;
@@ -287,6 +290,27 @@ export class PhoneIndex {
       if (held.refused) return false;
       return !doc.draft && doc.revisionId === held.publishedHead;
     };
+  }
+
+  /**
+   * Whom the phone trusts changed, as after declining someone's new key
+   * (#1332): nothing built before holds. A build under way is given up, the
+   * index shown and the pages the next build would take again (`#last`)
+   * go, and it is built afresh now if wanted, otherwise when next wanted,
+   * as the web's `refreshAccess` resets its index.
+   */
+  reset() {
+    if (this.#ended) return;
+    this.#building?.abort();
+    this.#building = null;
+    this.#running = false;
+    this.#again = false;
+    this.#last = null;
+    this.#stale = true;
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    this.#set({ ...this.#shown, indexing: null });
+    if (this.#wanted > 0) this.build();
   }
 
   /** Ended with the session: a build running is given up, and nothing changes it after. */

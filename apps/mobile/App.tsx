@@ -11,6 +11,7 @@ import {
   onReturn,
   openedBy,
   openInBrowser,
+  owedDeclines,
   pagesLibrary,
   phoneCheck,
   phoneLanguage,
@@ -69,6 +70,7 @@ export default function App() {
       check: phoneCheck,
       openInBrowser,
       autoLock: autoLockChoice,
+      declined: owedDeclines,
     }),
     [words],
   );

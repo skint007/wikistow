@@ -124,6 +124,7 @@ export interface KeysLibrary {
   followsOf: typeof followOperations.followsOf;
   seeFollow: typeof followOperations.seeFollow;
   declineFollow: typeof followOperations.declineFollow;
+  declinedOwnerSpaces: typeof followOperations.declinedOwnerSpaces;
   fingerprint: typeof fingerprint;
   pinLabel: typeof pinLabel;
 }
@@ -560,14 +561,14 @@ export async function keepSentRotation(
  * took (#1265), as the phone's own, as the web does after Replace my keys
  * lands: they become the anchor, and only then is the statement sent
  * forgotten; the wrapper the server serves now is kept for unlocking
- * offline if it is the rotation's (`mine`). The phone then locks, and the
- * new passphrase opens the new vault. Nothing here is needed for that: a
- * step that fails leaves the next unlock to find the rotation as the
- * phone's own, from the statement still noted (`follow`).
+ * offline if it is the rotation's (`mine`). Run once the old vault has
+ * locked, so it needs only the new keys' public half: nothing of the old
+ * vault is open meanwhile. A step that fails leaves the next unlock to find
+ * the rotation as the phone's own, from the statement still noted (`follow`).
  */
 export async function keepRotated(
   session: Session,
-  vault: UnlockedVault,
+  identity: PublicIdentity,
   {
     send,
     library,
@@ -585,7 +586,7 @@ export async function keepRotated(
 ): Promise<void> {
   const keeping = keepingWith(library, kept);
   if (!keeping) return;
-  const anchored = await keepAnchor(keeping, vault.identity.public).then(
+  const anchored = await keepAnchor(keeping, identity).then(
     () => true,
     () => false,
   );

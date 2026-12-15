@@ -55,11 +55,8 @@ export const sameKeyring = (
 
 /** How sending a held rotation ended. */
 export type RotationOutcome =
-  /** It landed, and the new vault is open. */
+  /** It landed: the old vault locked, and the new passphrase opens the new one. */
   | { kind: 'done' }
-  /** It landed, but the new vault couldn't open here: the vault locked. */
-  | { kind: 'notOpened' }
-  /** Nothing was stored, and these keys are of no use now. */
   /** Nothing was stored, and these keys are of no use now; `stale`: newer keys were made since. */
   | { kind: 'dropped'; why: 'locked' | 'exists' | 'refused' | 'stale'; error?: unknown }
   /**
@@ -83,10 +80,12 @@ export interface RotationSteps {
   isLocked(error: unknown): boolean;
   /** Whether the server holds this rotation's own statement. */
   landed(): Promise<boolean>;
-  /** What follows a rotation that landed: the new vault opened in the old one's place. */
-  open(): Promise<void>;
-  /** The new vault couldn't open: lock, as the old keys open nothing the server takes now. */
-  lock(): Promise<void>;
+  /**
+   * What follows a rotation that landed: the old vault locks, as it opens
+   * nothing the server takes now, and the phone takes the new keys as its
+   * own. Whatever fails there, it landed.
+   */
+  finish(): Promise<void>;
   /** Zero the keys prepared: nothing was stored. */
   drop(): void;
 }
@@ -95,8 +94,7 @@ export interface RotationSteps {
  * Send a held rotation and finish, as the web's `sendAndFinish`: kept as
  * sent before it goes, so the phone knows its own statement later. A
  * refusal or an unclear answer asks the server whether it landed before
- * anything is dropped. Once it landed, the new vault opens; failing that,
- * the vault locks.
+ * anything is dropped. Once it landed, the old vault locks (`finish`).
  */
 export async function sendRotation(steps: RotationSteps): Promise<RotationOutcome> {
   // Not sent unless noted: a lost answer would leave nothing to know it by.
@@ -126,13 +124,37 @@ export async function sendRotation(steps: RotationSteps): Promise<RotationOutcom
       };
     }
   }
-  try {
-    await steps.open();
-    return { kind: 'done' };
-  } catch {
-    await steps.lock().catch(() => {});
-    return { kind: 'notOpened' };
-  }
+  await steps.finish().catch(() => {});
+  return { kind: 'done' };
+}
+
+/** What follows a rotation that landed, so its order can be tested apart from the phone. */
+export interface LandedSteps {
+  /**
+   * Close the old vault to every change but the lock, at once: nothing
+   * remembers its key behind the face or finger from now on, and a key
+   * remembered, or being remembered, is forgotten.
+   */
+  closeOld(): Promise<void>;
+  /** Save what an editor holds, or keep it to copy, as before any lock. */
+  keepEdits(): Promise<void>;
+  /** Lock the old vault, zeroing its keys, running `after` once they are gone and before the passphrase is asked for. */
+  lock(after: () => Promise<void>): Promise<void>;
+  /** Take the new keys as the phone's own (`keepRotated`): only their public half is needed. */
+  keepRotated(): Promise<void>;
+}
+
+/**
+ * After a rotation landed: the old vault is closed to everything but the
+ * lock the moment it lands, then locks once what an editor holds is saved,
+ * and only then does the phone take the new keys as its own, so nothing of
+ * the old vault is open while it does (#1265). Each step goes on whatever
+ * the one before came to: it landed.
+ */
+export async function finishLanded(steps: LandedSteps): Promise<void> {
+  await steps.closeOld().catch(() => {});
+  await steps.keepEdits().catch(() => {});
+  await steps.lock(() => steps.keepRotated().catch(() => {}));
 }
 
 /**

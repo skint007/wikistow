@@ -81,10 +81,12 @@ import { askToDrop } from './ask-to-drop';
 import { keepEditsBeforeLock, settleEdits } from '../unsaved';
 import { Hint, Notice as NoticeLine } from './settings-parts';
 import { onActivity } from '../activity';
-import { HeldRotation, sameKeyring, type RotationOutcome } from '../replace-keys';
+import { finishLanded, HeldRotation, sameKeyring, type RotationOutcome } from '../replace-keys';
 
 type PreparedRotation = replaceKeysOperations.PreparedRotation;
 import { Button, Problem } from './parts';
+import type { DeclineAccount, OwedDeclines } from '../declined';
+import { OwedDeclineNotice } from './ReplacedKeys';
 
 /** What a passphrase change came to (`changeOpenPassphrase`), which a lock waiting for it says. */
 type ChangeOutcome = 'changed' | 'changedForgot' | 'unknown' | 'unknownForgot';
@@ -112,6 +114,8 @@ export interface VaultTools {
   openInBrowser: (url: string) => Promise<void>;
   /** Where the phone keeps how the vault locks by itself (`vault-keys.ts`). */
   autoLock: SecretText;
+  /** The warnings a decline of someone's new key still owes (`declined.ts`). */
+  declined: OwedDeclines;
 }
 
 /** Something said above the passphrase, or under an open vault. */
@@ -136,8 +140,6 @@ type Notice =
   | 'lockedReplaceUnknown'
   /** Locked once Replace my keys landed, the person having asked to change their password too. */
   | 'replacedPassword'
-  /** The keys were replaced, but the phone couldn't take them as its own here. */
-  | 'replacedNotOpened'
   | 'failed';
 
 type State =
@@ -254,6 +256,8 @@ export interface RotationTools {
   screenShown: (shown: boolean) => void;
   /** Drop a rotation held that nothing was sent for, to start again. */
   restart: () => void;
+  /** The warnings a decline owes, kept with the account until seen. */
+  declined: { owed: OwedDeclines; account: DeclineAccount };
 }
 
 /**
@@ -347,6 +351,9 @@ export function VaultPanel({
   const heldRotation = useRef<HeldRotation<PreparedRotation> | null>(null);
   // Counts preparations, so only the latest is kept.
   const preparing = useRef(0);
+  // The open vault a rotation landed on, from the moment it landed until it
+  // locks: its key is never remembered again (`finishLanded`).
+  const landedOn = useRef<Unlocked | null>(null);
   const lockChoiceNow = useRef(lockChoice);
   lockChoiceNow.current = lockChoice;
   // The vault's requests tell the connection whether the server answers.
@@ -616,6 +623,7 @@ export function VaultPanel({
 
   const dropKeys = useCallback(() => {
     dropRotation();
+    landedOn.current = null;
     cancelReauth();
     changes.current?.close();
     changes.current = null;
@@ -740,6 +748,8 @@ export function VaultPanel({
   const setRemembered = async (on: boolean) => {
     // A tap that comes in as the account is left keeps nothing.
     if (state.kind !== 'open' || state.busy || !unlocked.current || leaving()) return;
+    // A rotation landed: the old vault key is remembered nowhere again.
+    if (landedOn.current === unlocked.current) return;
     const mine = ++step.current;
     const since = keyChanges(tools.stores);
     // What a passphrase change came to stays said on the card.
@@ -1207,25 +1217,40 @@ export function VaultPanel({
             // Refused before it went because the vault locked: nothing was stored.
             isLocked: (error) => notSent(error) && unlocked.current !== open,
             landed: () => keys.rotationLanded(open.ctx.api, prepared),
-            // Landed: the phone takes the new keys as its own, as the web
-            // does after it lands, then locks through the ordinary lock, so
-            // the new passphrase opens the new vault afresh. What an editor
-            // holds is saved, or kept to copy, before the old session goes.
-            open: async () => {
-              // The old vault key opens nothing served now: a remembered one goes.
-              await forgetRemembered();
-              await keepRotated(session, prepared.vault, {
-                send,
-                library: lib,
-                ...(keptNow.current && { kept: keptNow.current() }),
-                mine: (wrapper) => sameKeyring(wrapper, prepared.request.wrapper),
+            // Landed: the old vault opens nothing the server takes now. It
+            // closes to everything but the lock at once, locks once what an
+            // editor holds is saved, and only then does the phone take the
+            // new keys as its own, from their public half, as the web does
+            // after it lands. The new passphrase then opens the new vault.
+            finish: () => {
+              const identity = prepared.vault.identity.public;
+              const sentWrapper = prepared.request.wrapper;
+              const kept = keptNow.current?.();
+              return finishLanded({
+                closeOld: async () => {
+                  // Nothing remembers the old vault key from here, and one
+                  // remembered, or being remembered, is forgotten.
+                  landedOn.current = open;
+                  setState((now) => (now.kind === 'open' ? { ...now, busy: true } : now));
+                  await forgetRemembered();
+                },
+                keepEdits: keepEditsBeforeLock,
+                lock: (after) =>
+                  lockNow({
+                    notice: held.password ? 'replacedPassword' : 'lockedReplaced',
+                    first: after,
+                  }),
+                keepRotated: async () => {
+                  // Signed out meanwhile: what's kept is no longer this session's.
+                  if (gone.current || leaving()) return;
+                  await keepRotated(session, identity, {
+                    send,
+                    library: lib,
+                    ...(kept && { kept }),
+                    mine: (wrapper) => sameKeyring(wrapper, sentWrapper),
+                  });
+                },
               });
-              await keepEditsBeforeLock();
-              await lockNow({ notice: held.password ? 'replacedPassword' : 'lockedReplaced' });
-            },
-            lock: async () => {
-              await keepEditsBeforeLock();
-              await lockNow({ notice: 'replacedNotOpened' });
             },
             drop: () => {
               zeroVault(prepared.vault);
@@ -1323,8 +1348,7 @@ export function VaultPanel({
     if (
       notice === 'lockedReplaced' ||
       notice === 'replacedPassword' ||
-      notice === 'lockedReplaceUnknown' ||
-      notice === 'replacedNotOpened'
+      notice === 'lockedReplaceUnknown'
     )
       return words.replaceKeys[notice];
     if (notice === 'keptRefused')
@@ -1473,6 +1497,10 @@ export function VaultPanel({
     // Open with no vault held is only ever the moment Lock takes it.
     if (!unlocked.current) return checking();
     const open = unlocked.current;
+    const declined = {
+      owed: tools.declined,
+      account: { server: session.server, accountId },
+    };
     const opened = frame.open(
       {
         ctx: open.ctx,
@@ -1500,6 +1528,7 @@ export function VaultPanel({
               zeroVault(held.prepared.vault);
               heldRotation.current = null;
             },
+            declined,
           },
         },
       },
@@ -1519,7 +1548,7 @@ export function VaultPanel({
             testID="remember-open"
             label={filled(words.unlock.remember, { check: checkName })}
             value={state.remembered}
-            disabled={state.busy}
+            disabled={state.busy || landedOn.current === open}
             onChange={(on) => void setRemembered(on)}
           />
         )}
@@ -1551,6 +1580,18 @@ export function VaultPanel({
         }}
       >
         {opened}
+        {/* A decline's warnings that a lock dropped: shown again once the server answers. */}
+        {library.current?.keys && (
+          <OwedDeclineNotice
+            words={words}
+            ctx={open.ctx}
+            client={library.current.keys}
+            declined={declined}
+            confirmed={!open.ctx.unconfirmed}
+            openInBrowser={tools.openInBrowser}
+            server={session.server}
+          />
+        )}
       </View>
     );
   }

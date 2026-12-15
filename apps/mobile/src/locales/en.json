@@ -599,13 +599,12 @@
     "stateReplaced": "Your keys were replaced. Finish moving what you share to the new ones in your browser.",
     "finishInBrowser": "Until you finish, people you share with use your earlier keys. This phone can’t move your shared folders yet: open WikiStow in your browser, and go to Settings, then Vault and keys.",
     "notSent": "Your vault began to lock, so nothing was sent. Try again: the same keys are sent.",
-    "lockedReplaced": "Your keys are replaced, and your other devices are signed out. Unlock with your new passphrase.",
+    "lockedReplaced": "Your keys are replaced, and your other devices are signed out. Unlock with your new passphrase. The first unlock with your new keys needs a connection.",
     "lockedReplaceUnknown": "There was no clear answer, so WikiStow can’t tell whether your keys were replaced. Try your new passphrase, then your old one.",
-    "replacedNotOpened": "Your keys are replaced, and your new recovery key works, but this phone couldn’t open the new vault. Unlock it with your new passphrase.",
     "stalePrepared": "You made newer keys since these, so nothing was sent. Close this and open it again.",
     "notKept": "This phone couldn’t note the new keys before sending them, so nothing was sent. Try again.",
     "browserNote": "On this phone, moving your shared folders to the new keys, and copying a space you own alone, are done in your browser afterwards.",
-    "replacedPassword": "Your keys are replaced, and your other devices are signed out. Unlock with your new passphrase, then change the password you sign in with, under Sign-in on You."
+    "replacedPassword": "Your keys are replaced, and your other devices are signed out. Unlock with your new passphrase, then change the password you sign in with, under Sign-in on You. The first unlock with your new keys needs a connection."
   },
   "replacedKeys": {
     "name": "People who replaced their keys",
@@ -624,6 +623,7 @@
     "decline": "Decline new key",
     "declinedTitle": "You declined {{name}}’s new key",
     "declinedAbout": "This app shares nothing new with either of their keys now.",
+    "declinedChecking": "Checking the spaces where an owner accepted that key…",
     "declinedAboutSpaces": "This app shares nothing new with either of their keys now. But in the spaces below an owner accepted the key you declined, so it may read what anyone saves there, until an owner removes that person. People and owners it brought in, whom other owners accepted, may stay.",
     "unnamedSpace": "A space this app can’t name",
     "unknownAdder": "The server didn’t say which owner accepted it; try again later to see.",

@@ -10,7 +10,14 @@ import type { ClientContext, FollowedEntry, followOperations, IdentityId } from 
 import type { KeysLibrary } from '../unlock';
 import type { RotationTools } from './VaultPanel';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import {
+  declineLanded,
+  type DeclineAccount,
+  type OwedDecline,
+  type OwedDeclines,
+} from '../declined';
+import { useAccessChanged } from './access-changed';
 import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isolated, openedName, shown } from '../pages';
@@ -131,19 +138,34 @@ export function FollowDetails({
   onDone: () => void;
 }) {
   const w = words.replacedKeys;
-  const { ctx, client } = rotation;
+  const { ctx, client, declined } = rotation;
   const { fingerprint } = client;
   const insets = useSafeAreaInsets();
   const queries = useQueryClient();
+  const accessChanged = useAccessChanged();
   const [step, setStep] = useState<'notice' | 'decline'>('notice');
-  const [warnings, setWarnings] = useState<followOperations.DeclinedOwnerSpace[] | null>(null);
+  // Once declined: the warnings, as the decline's reads found them (null to read them again).
+  const [declinedNow, setDeclinedNow] = useState<{
+    spaces: followOperations.DeclinedOwnerSpace[] | null;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const done = onDone;
   const id = follow.from.identity.id;
   const name = personName(client, ctx, id, words);
   const current = ctx.trust.pinOf(id)?.identity ?? null;
+  const owed: OwedDecline = { id, keyHash: follow.to.keyHash };
   const settle = () => queries.invalidateQueries({ queryKey: FOLLOWS });
+  // What was opened under the key declined is read again under the changed
+  // pins, as the web's `refreshAccess`: the revisions, Search's index, what's
+  // kept, and the tabs' lists.
+  const refresh = () => {
+    if (accessChanged) accessChanged();
+    else {
+      ctx.revisions.clear();
+      void queries.cancelQueries().then(() => queries.invalidateQueries());
+    }
+  };
 
   // OK is seeing it; only closing isn't.
   const ok = () => {
@@ -159,17 +181,20 @@ export function FollowDetails({
     if (busy) return;
     setBusy(true);
     setProblem(null);
+    // Owed with the account before it goes: a lock while the warnings are
+    // read, or shown, leaves them to the next unlock (`OwedDeclineNotice`).
+    await declined.owed.note(declined.account, owed).catch(() => {});
     try {
       const spaces = await client.declineFollow(ctx, follow);
-      setWarnings(spaces);
-      // What was opened under the key declined is read again under the
-      // changed pins, as the web's `refreshAccess`: the pages, trees,
-      // spaces and search, as the tabs load them.
-      ctx.revisions.clear();
-      await queries.cancelQueries();
-      await queries.invalidateQueries();
+      refresh();
+      setDeclinedNow({ spaces });
     } catch (error) {
-      setProblem(securityMessage(words, error));
+      // The decline's write landed, and only reading the spaces failed:
+      // declined all the same, so the warnings are read again.
+      if (declineLanded(ctx.contacts.book.payloads.shared.removed, owed)) {
+        refresh();
+        setDeclinedNow({ spaces: null });
+      } else setProblem(securityMessage(words, error));
     } finally {
       setBusy(false);
     }
@@ -182,7 +207,7 @@ export function FollowDetails({
       statusBarTranslucent
       // Back closes it, as the web's close button does: not seen, so it stays to check.
       onRequestClose={() => {
-        if (!busy) done();
+        if (!busy && declinedNow === null) done();
       }}
     >
       <ScrollView
@@ -193,15 +218,21 @@ export function FollowDetails({
           { paddingTop: insets.top + space.medium, paddingBottom: insets.bottom + space.large },
         ]}
       >
-        {warnings !== null ? (
+        {declinedNow !== null ? (
           <DeclinedWarnings
             words={words}
-            rotation={rotation}
+            ctx={ctx}
+            client={client}
+            id={id}
             name={name}
-            spaces={warnings}
+            found={declinedNow.spaces}
             openInBrowser={openInBrowser}
             server={server}
-            onDone={done}
+            onDone={() => {
+              void declined.owed.seen(declined.account, owed).catch(() => {});
+              done();
+            }}
+            onLater={done}
           />
         ) : step === 'notice' ? (
           <>
@@ -268,32 +299,88 @@ export function FollowDetails({
   );
 }
 
+/**
+ * The spaces where an owner accepted a key the person declined, read again
+ * when not given (`found`), as after a lock: the warnings a decline owes.
+ */
+function useDeclinedSpaces(
+  ctx: ClientContext,
+  client: KeysLibrary,
+  id: string,
+  found: followOperations.DeclinedOwnerSpace[] | null,
+) {
+  const [spaces, setSpaces] = useState(found);
+  const [failed, setFailed] = useState<unknown>(null);
+  const [tries, setTries] = useState(0);
+  useEffect(() => {
+    if (spaces !== null) return;
+    let over = false;
+    setFailed(null);
+    client.declinedOwnerSpaces(ctx, id as IdentityId).then(
+      (read) => {
+        if (!over) setSpaces(read);
+      },
+      (error: unknown) => {
+        if (!over) setFailed(error);
+      },
+    );
+    return () => {
+      over = true;
+    };
+  }, [ctx, client, id, spaces, tries]);
+  return { spaces, failed, retry: () => setTries((count) => count + 1) };
+}
+
+/** The spaces' names, for the warnings: read once, without them a space is named as unknown. */
+function useSpaceNames(ctx: ClientContext, client: KeysLibrary, wanted: boolean) {
+  const [spaces, setSpaces] = useState<Awaited<ReturnType<KeysLibrary['loadSpaces']>> | null>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    let over = false;
+    client.loadSpaces(ctx).then(
+      (read) => {
+        if (!over) setSpaces(read);
+      },
+      () => {},
+    );
+    return () => {
+      over = true;
+    };
+  }, [ctx, client, wanted]);
+  return spaces;
+}
+
 function DeclinedWarnings({
   words,
-  rotation,
+  ctx,
+  client,
+  id,
   name,
-  spaces,
+  found,
   openInBrowser,
   server,
   onDone,
+  onLater,
 }: {
   words: Words;
-  rotation: RotationTools;
+  ctx: ClientContext;
+  client: KeysLibrary;
+  id: string;
   name: string;
-  spaces: readonly followOperations.DeclinedOwnerSpace[];
+  /** The spaces, as the decline read them; null to read them now. */
+  found: followOperations.DeclinedOwnerSpace[] | null;
   openInBrowser: (url: string) => Promise<void>;
   server: string;
+  /** The person saw them: nothing is owed any more. */
   onDone: () => void;
+  /** Closed before they could be read: still owed, for the next unlock. */
+  onLater: () => void;
 }) {
   const w = words.replacedKeys;
-  const { ctx, client } = rotation;
-  const names = useQuery({
-    queryKey: ['declined', 'space-names'],
-    queryFn: () => client.loadSpaces(ctx),
-    enabled: spaces.length > 0,
-  });
+  const { spaces, failed, retry } = useDeclinedSpaces(ctx, client, id, found);
+  const names = useSpaceNames(ctx, client, (spaces?.length ?? 0) > 0);
   const spaceName = (spaceId: string) => {
-    const metadata = names.data?.find((space) => space.id === spaceId)?.metadata ?? null;
+    const metadata = names?.find((space) => space.id === spaceId)?.metadata ?? null;
     const named = metadata && openedName(metadata);
     return named ? isolated(shown(named)) : w.unnamedSpace;
   };
@@ -323,25 +410,124 @@ function DeclinedWarnings({
       <Text style={styles.title} accessibilityRole="header">
         {filled(w.declinedTitle, { name })}
       </Text>
-      <Text style={styles.body}>{spaces.length > 0 ? w.declinedAboutSpaces : w.declinedAbout}</Text>
-      {spaces.map((space) => (
-        <View key={space.spaceId} style={styles.space}>
-          <Text style={styles.label}>{spaceName(space.spaceId)}</Text>
-          <Text style={styles.body}>{`${whoText(space)} ${whatText(space)}`}</Text>
-          {space.owner !== false && space.stillOwner !== false && (
-            // The space's people aren't on the phone yet (#1261): in the browser.
-            <Button
-              quiet
-              label={w.openPeople}
-              onPress={() =>
-                void openInBrowser(`${server}/s/${space.spaceId}/members`).catch(() => {})
-              }
-            />
-          )}
-        </View>
-      ))}
-      <Button testID="follow-done" label={w.done} onPress={onDone} />
+      {spaces === null ? (
+        failed !== null ? (
+          <>
+            <Problem>{securityMessage(words, failed)}</Problem>
+            <Button testID="declined-retry" quiet label={words.replaceKeys.retry} onPress={retry} />
+          </>
+        ) : (
+          <Hint>{w.declinedChecking}</Hint>
+        )
+      ) : (
+        <>
+          <Text style={styles.body}>
+            {spaces.length > 0 ? w.declinedAboutSpaces : w.declinedAbout}
+          </Text>
+          {spaces.map((space) => (
+            <View key={space.spaceId} style={styles.space}>
+              <Text style={styles.label}>{spaceName(space.spaceId)}</Text>
+              <Text style={styles.body}>{`${whoText(space)} ${whatText(space)}`}</Text>
+              {space.owner !== false && space.stillOwner !== false && (
+                // The space's people aren't on the phone yet (#1261): in the browser.
+                <Button
+                  quiet
+                  label={w.openPeople}
+                  onPress={() =>
+                    void openInBrowser(`${server}/s/${space.spaceId}/members`).catch(() => {})
+                  }
+                />
+              )}
+            </View>
+          ))}
+        </>
+      )}
+      {/* Seen only once they could be read: until then they stay owed. */}
+      <Button testID="follow-done" label={w.done} onPress={spaces === null ? onLater : onDone} />
     </>
+  );
+}
+
+/**
+ * The warnings a decline still owes, as after a lock dropped them (#1265):
+ * shown once the vault is open again and the server answers, one decline
+ * at a time, built again from the record. A decline the record doesn't
+ * hold never landed, and is dropped quietly: its person is still listed
+ * to check.
+ */
+export function OwedDeclineNotice({
+  words,
+  ctx,
+  client,
+  declined,
+  confirmed,
+  openInBrowser,
+  server,
+}: {
+  words: Words;
+  ctx: ClientContext;
+  client: KeysLibrary;
+  declined: { owed: OwedDeclines; account: DeclineAccount };
+  /** Whether the session is confirmed: offline, nothing is read yet. */
+  confirmed: boolean;
+  openInBrowser: (url: string) => Promise<void>;
+  server: string;
+}) {
+  const [showing, setShowing] = useState<OwedDecline | null>(null);
+  // Read once for each open vault, once it is confirmed.
+  const [looked, setLooked] = useState(0);
+  const insets = useSafeAreaInsets();
+  const { owed, account } = declined;
+  useEffect(() => {
+    if (!confirmed) return;
+    let over = false;
+    void (async () => {
+      const all = await owed.owed(account).catch(() => [] as OwedDecline[]);
+      const { removed } = ctx.contacts.book.payloads.shared;
+      for (const each of all) {
+        if (over) return;
+        if (declineLanded(removed, each)) return setShowing(each);
+        await owed.seen(account, each).catch(() => {});
+      }
+    })();
+    return () => {
+      over = true;
+    };
+    // `account` is made afresh on each draw, with the same values.
+  }, [ctx, owed, account.server, account.accountId, confirmed, looked]);
+  if (!showing) return null;
+  const next = () => {
+    const seen = showing;
+    setShowing(null);
+    void owed
+      .seen(account, seen)
+      .catch(() => {})
+      .then(() => setLooked((count) => count + 1));
+  };
+  return (
+    <Modal visible animationType="slide" statusBarTranslucent onRequestClose={() => {}}>
+      <ScrollView
+        testID="owed-decline"
+        style={styles.screen}
+        contentContainerStyle={[
+          styles.inside,
+          { paddingTop: insets.top + space.medium, paddingBottom: insets.bottom + space.large },
+        ]}
+      >
+        <DeclinedWarnings
+          words={words}
+          ctx={ctx}
+          client={client}
+          id={showing.id}
+          name={personName(client, ctx, showing.id, words)}
+          found={null}
+          openInBrowser={openInBrowser}
+          server={server}
+          onDone={next}
+          onLater={() => setShowing(null)}
+        />
+      </ScrollView>
+    </Modal>
   );
 }
 

@@ -599,13 +599,12 @@
     "stateReplaced": "Tus claves se reemplazaron. Termina de pasar lo que compartes a las nuevas en tu navegador.",
     "finishInBrowser": "Hasta que termines, las personas con quienes compartes usan tus claves anteriores. Este teléfono aún no puede pasar tus carpetas compartidas: abre WikiStow en tu navegador y ve a Ajustes y luego a Bóveda y claves.",
     "notSent": "Tu bóveda empezó a bloquearse, así que no se envió nada. Inténtalo de nuevo: se envían las mismas claves.",
-    "lockedReplaced": "Tus claves están reemplazadas y tus otros dispositivos han cerrado sesión. Desbloquea con tu nueva frase de contraseña.",
+    "lockedReplaced": "Tus claves están reemplazadas y tus otros dispositivos han cerrado sesión. Desbloquea con tu nueva frase de contraseña. El primer desbloqueo con tus nuevas claves necesita conexión.",
     "lockedReplaceUnknown": "No hubo una respuesta clara, así que WikiStow no puede saber si tus claves se reemplazaron. Prueba tu nueva frase de contraseña y luego la anterior.",
-    "replacedNotOpened": "Tus claves están reemplazadas y tu nueva clave de recuperación funciona, pero este teléfono no pudo abrir la bóveda nueva. Desbloquéala con tu nueva frase de contraseña.",
     "stalePrepared": "Desde entonces hiciste claves más nuevas, así que no se envió nada. Cierra esto y ábrelo de nuevo.",
     "notKept": "Este teléfono no pudo anotar las nuevas claves antes de enviarlas, así que no se envió nada. Inténtalo de nuevo.",
     "browserNote": "En este teléfono, pasar tus carpetas compartidas a las nuevas claves y copiar un espacio que solo es tuyo se hace después en tu navegador.",
-    "replacedPassword": "Tus claves están reemplazadas y tus otros dispositivos han cerrado sesión. Desbloquea con tu nueva frase de contraseña y luego cambia la contraseña con la que inicias sesión, en Tú, Inicio de sesión."
+    "replacedPassword": "Tus claves están reemplazadas y tus otros dispositivos han cerrado sesión. Desbloquea con tu nueva frase de contraseña y luego cambia la contraseña con la que inicias sesión, en Tú, Inicio de sesión. El primer desbloqueo con tus nuevas claves necesita conexión."
   },
   "replacedKeys": {
     "name": "Personas que reemplazaron sus claves",
@@ -624,6 +623,7 @@
     "decline": "Rechazar clave nueva",
     "declinedTitle": "Rechazaste la nueva clave de {{name}}",
     "declinedAbout": "Ahora esta app no comparte nada nuevo con ninguna de sus claves.",
+    "declinedChecking": "Comprobando los espacios donde un propietario aceptó esa clave…",
     "declinedAboutSpaces": "Ahora esta app no comparte nada nuevo con ninguna de sus claves. Pero en los espacios de abajo un propietario aceptó la clave que rechazaste, así que quien tenga esa clave puede leer lo que cualquiera guarde allí hasta que un propietario quite a esa persona. Las personas y propietarios que entraron con esa clave, y que otros propietarios aceptaron, pueden quedarse.",
     "unnamedSpace": "Un espacio que esta app no puede nombrar",
     "unknownAdder": "El servidor no dijo qué propietario la aceptó; inténtalo más tarde para verlo.",

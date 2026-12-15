@@ -1027,12 +1027,10 @@ describe('opening with what the phone kept', () => {
     const tools = { send: server().send, library: lib, kept };
     await keepSentRotation(tools, 'statement');
     const newer = generateIdentity({ kind: 'human', id: IdentityId.parse('person') });
-    const vault = {
-      ...(await inlineVaultCrypto.unlock({ wrapper, secret: passphrase() })),
-      identity: { ...newer, public: { ...newer.public, keyVersion: 2 } },
-    };
-    await keepRotated(SESSION, vault, { ...tools, mine: () => false });
-    expect((await keptUnlock(kept.content).anchor())?.anchor).toEqual(vault.identity.public);
+    // Only the public half: the old vault, and the prepared one, are zeroed by then.
+    const identity = { ...newer.public, keyVersion: 2 };
+    await keepRotated(SESSION, identity, { ...tools, mine: () => false });
+    expect((await keptUnlock(kept.content).anchor())?.anchor).toEqual(identity);
     expect(await keptUnlock(kept.content).sentRotation()).toBeNull();
     // A wrapper that isn't the rotation's isn't kept over the one before.
     expect((await keptUnlock(kept.content).vault())?.version).toBe(3);
