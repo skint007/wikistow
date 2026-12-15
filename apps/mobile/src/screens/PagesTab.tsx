@@ -2,7 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
-import type { ClientContext } from '@wikistow/client';
+import type { AttachmentRef, ClientContext } from '@wikistow/client';
 import {
   isUnpublishedCopy,
   pageView,
@@ -79,6 +79,8 @@ import {
 import type { PhoneIndex } from './page-index';
 import type { Diagrams } from '../diagrams';
 import { READER_SCRIPT, usePartsIn, useReaderParts } from './reader-parts';
+import { followReaderLink } from './reader-links';
+import { useShowProperties } from './ShowPropertiesCard';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
 export type PagesTools = {
@@ -616,6 +618,8 @@ type Opened =
       source: { markdown: string; files: string };
       images: Map<string, string>;
       attachments: Listed[];
+      /** Its files as the version lists them, which a file's link decrypts (`reader-links.ts`). */
+      files: AttachmentRef[];
       /** The version's extensions, whose link table resolves its wikilinks. */
       extensions: Record<string, unknown>;
       /** Shown from this person's change waiting on this phone, not yet sent. */
@@ -1014,6 +1018,7 @@ async function openPage(
     source,
     images,
     attachments,
+    files: payload.attachments,
     // A waiting change's links mean the pages picked for them, as its editor shows them.
     extensions: onDevice
       ? withPicks(
@@ -1135,6 +1140,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [opened, library],
   );
   const shownTitle = opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : title;
+  const showProperties = useShowProperties();
   // As the tree lists it now; the row's, until it has.
   const listed = tree.data?.pages.find((page) => page.id === pageId);
   const shownEmoji = listed ? listed.emoji : emoji;
@@ -1154,6 +1160,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               attachments: opened.attachments,
               pages,
               table,
+              showProperties,
               words: {
                 imageNotLoaded: words.pages.imageNotLoaded,
                 properties: words.pages.properties,
@@ -1172,7 +1179,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             library.reader,
           )
         : null,
-    [opened, server, shownTitle, shownEmoji, linked, pages, table, words, library],
+    [opened, server, shownTitle, shownEmoji, linked, pages, table, showProperties, words, library],
   );
   // Its diagrams, query tables and references to other pages, put in once worked out.
   const parts = useReaderParts(tools, {
@@ -1251,6 +1258,20 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     const { url } = request;
     if (url === 'about:blank' || url.startsWith('about:blank#') || url.startsWith('data:')) {
       return true;
+    }
+    // A tag's search, a file, a code block's Copy (`reader-links.ts`).
+    const page = opened?.kind === 'page' ? opened : null;
+    if (
+      followReaderLink(url, {
+        tools,
+        view: body,
+        page: page && { spaceId: page.spaceId, pageId, audience: page.audience, files: page.files },
+        codes: document?.codes ?? [],
+        search: (query) =>
+          navigation.getParent()?.navigate('Search', { query, asked: Date.now() } as never),
+      })
+    ) {
+      return false;
     }
     const link = pageLink(url);
     if (link) {

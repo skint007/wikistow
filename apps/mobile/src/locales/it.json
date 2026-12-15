@@ -249,6 +249,16 @@
     "queryNone": "Nessuna pagina corrisponde.",
     "queryTotal": "Pagine elencate: {{count}}",
     "queryFirst": "Mostrate {{shown}} pagine su {{count}}.",
-    "referenceHint": "{{key}} · proprietà"
+    "referenceHint": "{{key}} · proprietà",
+    "propertiesCount": "Proprietà · {{count}}",
+    "propertiesAsText": "Proprietà (come testo)",
+    "propertiesWhy": "Mostrate come testo: {{reason}}",
+    "showMore": "Mostra altre {{count}}",
+    "copyCode": "Copia codice",
+    "copied": "Copiato",
+    "fileFailed": "Impossibile aprire «{{name}}».",
+    "fileNotKept": "«{{name}}» non è salvato su questo telefono. Aprilo quando sei online.",
+    "showProperties": "Mostra proprietà",
+    "showPropertiesState": "Mostra le proprietà di una pagina aperte, non ridotte a una riga"
   }
 }

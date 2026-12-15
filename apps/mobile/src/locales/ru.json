@@ -249,6 +249,16 @@
     "queryNone": "Подходящих страниц нет.",
     "queryTotal": "Страниц в списке: {{count}}",
     "queryFirst": "Показано страниц: {{shown}} из {{count}}.",
-    "referenceHint": "{{key}} · свойство"
+    "referenceHint": "{{key}} · свойство",
+    "propertiesCount": "Свойства · {{count}}",
+    "propertiesAsText": "Свойства (как текст)",
+    "propertiesWhy": "Показано как текст: {{reason}}",
+    "showMore": "Показать ещё {{count}}",
+    "copyCode": "Копировать код",
+    "copied": "Скопировано",
+    "fileFailed": "Не удалось открыть «{{name}}».",
+    "fileNotKept": "«{{name}}» не сохранён на этом телефоне. Откройте его, когда будете в сети.",
+    "showProperties": "Показывать свойства",
+    "showPropertiesState": "Свойства страницы открыты, а не свёрнуты в одну строку"
   }
 }

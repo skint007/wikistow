@@ -249,6 +249,16 @@
     "queryNone": "Ingen sider passer.",
     "queryTotal": "Sider i listen: {{count}}",
     "queryFirst": "Viser {{shown}} av {{count}} sider.",
-    "referenceHint": "{{key}} · egenskap"
+    "referenceHint": "{{key}} · egenskap",
+    "propertiesCount": "Egenskaper · {{count}}",
+    "propertiesAsText": "Egenskaper (som tekst)",
+    "propertiesWhy": "Vises som tekst: {{reason}}",
+    "showMore": "Vis {{count}} til",
+    "copyCode": "Kopier kode",
+    "copied": "Kopiert",
+    "fileFailed": "Kunne ikke åpne «{{name}}».",
+    "fileNotKept": "«{{name}}» er ikke lagret på denne telefonen. Åpne den når du er på nett.",
+    "showProperties": "Vis egenskaper",
+    "showPropertiesState": "Viser egenskapene til en side åpne, ikke slått sammen til én linje"
   }
 }
