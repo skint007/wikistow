@@ -32,6 +32,7 @@
     "./pictures": "./src/pictures.ts",
     "./reader": "./src/reader/index.ts",
     "./reader/math": "./src/reader/math.ts",
+    "./recovery-groups": "./src/recovery-groups.ts",
     "./reading-changes": "./src/reading-changes.ts",
     "./restore": "./src/restore.ts",
     "./sharing-model": "./src/sharing-model.ts",

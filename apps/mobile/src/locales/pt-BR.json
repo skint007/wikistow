@@ -698,6 +698,21 @@
     "lockedUnknown": "O servidor não respondeu, então o WikiStow não sabe se sua frase secreta mudou. Tente a nova e depois a antiga.",
     "notSent": "Seu cofre começou a ser trancado, então sua frase secreta não foi alterada. Tente novamente."
   },
+  "vaultSetup": {
+    "title": "Configure seu cofre",
+    "description": "Suas páginas são criptografadas neste dispositivo. Escolha uma frase secreta que não seja a senha da sua conta: o servidor nunca a vê, e ninguém pode redefini-la para você. A senha da sua conta é pedida para garantir que as duas sejam diferentes.",
+    "creating": "Criando suas chaves…",
+    "create": "Criar cofre",
+    "saveTitle": "Guarde sua chave de recuperação",
+    "saveDescription": "Se você esquecer sua frase secreta, esta chave é a única forma de voltar. Anote-a ou guarde-a em um gerenciador de senhas. Ela não será mostrada de novo.",
+    "confirmHint": "Para confirmar que você a guardou, digite dois de seus grupos.",
+    "group": "Grupo {{number}}",
+    "groupsDiffer": "Esses grupos não coincidem. Confira a chave que você guardou.",
+    "saved": "Eu guardei",
+    "setUp": "Seu cofre está configurado. Desbloqueie-o com sua nova frase secreta.",
+    "setUpElsewhere": "Enquanto isso, um cofre foi configurado para sua conta em outro dispositivo, então este não foi. Desbloqueie com a frase secreta daquele cofre.",
+    "spaceNotMade": "Seu primeiro espaço, {{name}}, ainda não foi criado."
+  },
   "newTab": {
     "tab": "Novo",
     "newPage": "Nova página",

@@ -698,6 +698,21 @@
     "lockedUnknown": "Serveren svarte ikke, så WikiStow vet ikke om passordfrasen ble endret. Prøv den nye, så den gamle.",
     "notSent": "Hvelvet begynte å låses, så passordfrasen ble ikke endret. Prøv igjen."
   },
+  "vaultSetup": {
+    "title": "Sett opp hvelvet ditt",
+    "description": "Sidene dine krypteres på denne enheten. Velg en passordfrase som ikke er kontopassordet ditt: Serveren ser den aldri, og ingen kan tilbakestille den for deg. Kontopassordet ditt blir spurt etter for å sikre at de to er forskjellige.",
+    "creating": "Lager nøklene dine…",
+    "create": "Opprett hvelv",
+    "saveTitle": "Lagre gjenopprettingsnøkkelen din",
+    "saveDescription": "Hvis du glemmer passordfrasen, er denne nøkkelen den eneste veien inn igjen. Skriv den ned eller lagre den i en passordbehandler. Den vises ikke igjen.",
+    "confirmHint": "Skriv inn to av gruppene for å bekrefte at du har lagret den.",
+    "group": "Gruppe {{number}}",
+    "groupsDiffer": "De gruppene stemmer ikke. Sjekk nøkkelen du lagret.",
+    "saved": "Jeg har lagret den",
+    "setUp": "Hvelvet ditt er satt opp. Lås det opp med den nye passordfrasen.",
+    "setUpElsewhere": "I mellomtiden ble det satt opp et hvelv for kontoen din på en annen enhet, så ikke dette. Lås opp med passordfrasen til det hvelvet.",
+    "spaceNotMade": "Det første området ditt, {{name}}, er ikke laget ennå."
+  },
   "newTab": {
     "tab": "Ny",
     "newPage": "Ny side",

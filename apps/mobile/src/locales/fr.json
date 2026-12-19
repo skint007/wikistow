@@ -698,6 +698,21 @@
     "lockedUnknown": "Le serveur n’a pas répondu, WikiStow ne peut donc pas savoir si votre phrase secrète a changé. Essayez la nouvelle, puis l’ancienne.",
     "notSent": "Votre coffre a commencé à se verrouiller, votre phrase secrète n’a donc pas changé. Réessayez."
   },
+  "vaultSetup": {
+    "title": "Configurer votre coffre",
+    "description": "Vos pages sont chiffrées sur cet appareil. Choisissez une phrase secrète différente du mot de passe de votre compte : le serveur ne la voit jamais, et personne ne peut la réinitialiser pour vous. Le mot de passe de votre compte est demandé pour vérifier que les deux diffèrent.",
+    "creating": "Création de vos clés…",
+    "create": "Créer le coffre",
+    "saveTitle": "Enregistrez votre clé de récupération",
+    "saveDescription": "Si vous oubliez votre phrase secrète, cette clé est le seul moyen de rentrer. Notez-la ou gardez-la dans un gestionnaire de mots de passe. Elle ne sera plus affichée.",
+    "confirmHint": "Pour confirmer que vous l’avez enregistrée, saisissez deux de ses groupes.",
+    "group": "Groupe {{number}}",
+    "groupsDiffer": "Ces groupes ne correspondent pas. Vérifiez la clé que vous avez enregistrée.",
+    "saved": "Je l’ai enregistrée",
+    "setUp": "Votre coffre est configuré. Déverrouillez-le avec votre nouvelle phrase secrète.",
+    "setUpElsewhere": "Entre-temps, un coffre a été configuré pour votre compte sur un autre appareil, donc pas celui-ci. Déverrouillez avec la phrase secrète de ce coffre.",
+    "spaceNotMade": "Votre premier espace, {{name}}, n’a pas encore été créé."
+  },
   "newTab": {
     "tab": "Nouveau",
     "newPage": "Nouvelle page",

@@ -28,20 +28,6 @@ export function definitelyRefused(error: unknown): error is ApiError {
   );
 }
 
-/** Two groups of the key, chosen at random, to type back as proof it was saved. */
-export function pickGroups(count: number, random: () => number = Math.random): [number, number] {
-  const first = Math.floor(random() * count);
-  const second = (first + 1 + Math.floor(random() * (count - 1))) % count;
-  return first < second ? [first, second] : [second, first];
-}
-
-/** Whether what was typed for `asked` is those groups of the key, spacing and capitals aside. */
-export const groupsTyped = (
-  groups: readonly string[],
-  asked: readonly number[],
-  typed: readonly string[],
-): boolean => asked.every((index, i) => (typed[i] ?? '').trim().toLowerCase() === groups[index]);
-
 /** Whether a wrapper served holds the keyring a rotation sent (`request.wrapper`). */
 export const sameKeyring = (
   served: { format: number },

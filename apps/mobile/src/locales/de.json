@@ -698,6 +698,21 @@
     "lockedUnknown": "Der Server hat nicht geantwortet, daher kann WikiStow nicht sagen, ob deine Passphrase geändert wurde. Versuche die neue, dann die alte.",
     "notSent": "Dein Tresor wurde gerade gesperrt, daher wurde deine Passphrase nicht geändert. Versuche es noch einmal."
   },
+  "vaultSetup": {
+    "title": "Tresor einrichten",
+    "description": "Deine Seiten werden auf diesem Gerät verschlüsselt. Wähle eine Passphrase, die nicht dein Kontopasswort ist: Der Server sieht sie nie, und niemand kann sie für dich zurücksetzen. Dein Kontopasswort wird abgefragt, um sicherzugehen, dass die beiden verschieden sind.",
+    "creating": "Deine Schlüssel werden erstellt…",
+    "create": "Tresor erstellen",
+    "saveTitle": "Wiederherstellungsschlüssel speichern",
+    "saveDescription": "Wenn du deine Passphrase vergisst, ist dieser Schlüssel der einzige Weg zurück. Schreib ihn auf oder speichere ihn in einem Passwort-Manager. Er wird nicht noch einmal angezeigt.",
+    "confirmHint": "Gib zwei seiner Gruppen ein, um zu bestätigen, dass du ihn gespeichert hast.",
+    "group": "Gruppe {{number}}",
+    "groupsDiffer": "Diese Gruppen stimmen nicht überein. Prüfe den Schlüssel, den du gespeichert hast.",
+    "saved": "Ich habe ihn gespeichert",
+    "setUp": "Dein Tresor ist eingerichtet. Entsperre ihn mit deiner neuen Passphrase.",
+    "setUpElsewhere": "Inzwischen wurde auf einem anderen Gerät ein Tresor für dein Konto eingerichtet, deshalb dieser nicht. Entsperre mit der Passphrase jenes Tresors.",
+    "spaceNotMade": "Dein erster Bereich, {{name}}, wurde noch nicht erstellt."
+  },
   "newTab": {
     "tab": "Neu",
     "newPage": "Neue Seite",

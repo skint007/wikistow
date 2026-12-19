@@ -285,6 +285,22 @@ describe('the vault', () => {
 });
 
 describe('spaces and folders', () => {
+  it('made under an ID chosen once, a retry answers duplicate and makes no second space', async () => {
+    const alice = await personWithVault(t);
+    const spaceId = newId(SpaceId);
+    expect(await spaceOperations.createSpace(alice.ctx, { name: 'Personal', spaceId })).toBe(
+      spaceId,
+    );
+    expect(
+      await rejection(spaceOperations.createSpace(alice.ctx, { name: 'Personal', spaceId })),
+    ).toBe('duplicate');
+    const spaces = await spaceOperations.loadSpaces(alice.ctx);
+    expect(spaces.filter((space) => space.id === spaceId)).toHaveLength(1);
+    expect(spaces.find((space) => space.id === spaceId)?.metadata?.opened).toMatchObject({
+      metadata: { name: 'Personal' },
+    });
+  });
+
   it('still list the other spaces, and its folders, when one space’s name fails its checks', async () => {
     const alice = await personWithVault(t);
     const good = await spaceOperations.createSpace(alice.ctx, { name: 'Good' });

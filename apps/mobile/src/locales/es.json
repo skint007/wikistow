@@ -698,6 +698,21 @@
     "lockedUnknown": "El servidor no respondió, así que WikiStow no puede saber si tu frase de contraseña cambió. Prueba la nueva y luego la anterior.",
     "notSent": "Tu bóveda empezó a bloquearse, así que tu frase de contraseña no cambió. Inténtalo de nuevo."
   },
+  "vaultSetup": {
+    "title": "Configura tu bóveda",
+    "description": "Tus páginas se cifran en este dispositivo. Elige una frase de contraseña que no sea la contraseña de tu cuenta: el servidor nunca la ve y nadie puede restablecerla por ti. Se te pide la contraseña de tu cuenta para asegurarse de que las dos son distintas.",
+    "creating": "Creando tus claves…",
+    "create": "Crear bóveda",
+    "saveTitle": "Guarda tu clave de recuperación",
+    "saveDescription": "Si olvidas tu frase de contraseña, esta clave es la única forma de volver a entrar. Anótala o guárdala en un gestor de contraseñas. No se volverá a mostrar.",
+    "confirmHint": "Para confirmar que la guardaste, escribe dos de sus grupos.",
+    "group": "Grupo {{number}}",
+    "groupsDiffer": "Esos grupos no coinciden. Revisa la clave que guardaste.",
+    "saved": "La he guardado",
+    "setUp": "Tu bóveda está configurada. Desbloquéala con tu nueva frase de contraseña.",
+    "setUpElsewhere": "Mientras tanto se configuró una bóveda para tu cuenta en otro dispositivo, así que esta no. Desbloquea con la frase de contraseña de esa bóveda.",
+    "spaceNotMade": "Tu primer espacio, {{name}}, aún no se ha creado."
+  },
   "newTab": {
     "tab": "Nuevo",
     "newPage": "Nueva página",

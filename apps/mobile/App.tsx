@@ -12,6 +12,7 @@ import {
 import {
   autoLockChoice,
   closeBrowser,
+  firstSpaceOwed,
   kept,
   keyStores,
   lookChoice,
@@ -98,6 +99,7 @@ export default function App() {
       check: phoneCheck,
       openInBrowser,
       autoLock: autoLockChoice,
+      firstSpace: firstSpaceOwed,
       declined: owedDeclines,
     }),
     [],

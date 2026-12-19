@@ -2,10 +2,8 @@ import { ApiError } from '@wikistow/client/api';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   definitelyRefused,
-  groupsTyped,
   finishLanded,
   HeldRotation,
-  pickGroups,
   sameKeyring,
   sendRotation,
   type LandedSteps,
@@ -175,20 +173,6 @@ describe('a rotation held', () => {
 });
 
 describe('the parts', () => {
-  it('asks for two different groups of the key, in order', () => {
-    for (const random of [0, 0.3, 0.6, 0.99]) {
-      const [first, second] = pickGroups(16, () => random);
-      expect(first).toBeLessThan(second);
-      expect(second).toBeLessThan(16);
-    }
-  });
-
-  it('takes the groups typed back, spacing and capitals aside', () => {
-    const groups = ['ab12', 'cd34', 'ef56'];
-    expect(groupsTyped(groups, [0, 2], [' AB12 ', 'ef56'])).toBe(true);
-    expect(groupsTyped(groups, [0, 2], ['ab12', 'cd34'])).toBe(false);
-  });
-
   it('tells the rotation’s own refusals from answers that say nothing of it', () => {
     expect(definitelyRefused(new ApiError(409, 'stale-head', 'x'))).toBe(true);
     expect(definitelyRefused(new ApiError(403, 'reauth-required', 'x'))).toBe(false);

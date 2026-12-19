@@ -15,6 +15,9 @@ import type {
   fingerprint,
   followOperations,
   pinLabel,
+  PreparedVault,
+  prepareVault,
+  registerVault,
   rotatedShareOperations,
   sharingOperations,
   spaceOperations,
@@ -29,6 +32,7 @@ import type {
   PublicIdentity,
   replaceKeysOperations,
   sameKeys,
+  SpaceId,
   UnlockedVault,
   VaultCrypto,
   VaultSecret,
@@ -101,6 +105,17 @@ export interface VaultLibrary {
   offline?: OfflineLibrary;
   /** Changing the vault's passphrase (#1265): absent in tests that don't. */
   keys?: KeysLibrary;
+  /** Setting up a vault (#1299): absent in tests that don't. */
+  setup?: SetupLibrary;
+}
+
+/** The client library's calls for setting up a vault, as the web's setup page makes them. */
+export interface SetupLibrary {
+  prepareVault: typeof prepareVault;
+  registerVault: typeof registerVault;
+  createSpace: typeof spaceOperations.createSpace;
+  /** An ID for the first space, chosen once, before anything is registered. */
+  newSpaceId: () => SpaceId;
 }
 
 /** The client library's calls for changing the vault's passphrase. */
@@ -359,6 +374,45 @@ export async function servedVault(
     return { ok: true, ...served };
   } catch (error) {
     return { ok: false, problem: giveUp.aborted ? 'unreachable' : problemOf(error) };
+  }
+}
+
+/** What registering a vault made on the phone came to (`registerPrepared`). */
+export type Registered =
+  | { kind: 'registered' }
+  /** Another vault was registered for the account meanwhile: this one wasn't, and is of no use. */
+  | { kind: 'exists' }
+  | { kind: 'signedOut' }
+  | { kind: 'unreachable' }
+  | { kind: 'failed'; error: unknown };
+
+/**
+ * Register a vault made on the phone (`prepareVault`), as the web's setup
+ * does once the recovery key is saved. Safe to repeat: the server takes the
+ * same vault again, so a lost answer is sent again with the same one.
+ */
+export async function registerPrepared(
+  session: Session,
+  prepared: PreparedVault,
+  {
+    send,
+    library,
+    waitMs = UNLOCK_WAIT_MS,
+  }: { send: typeof fetch; library: VaultLibrary; waitMs?: number },
+): Promise<Registered> {
+  if (!library.setup) return { kind: 'failed', error: new Error('This build makes no vaults') };
+  const giveUp = AbortSignal.timeout(waitMs);
+  try {
+    await library.setup.registerVault(
+      apiFor(session, send, () => giveUp),
+      prepared,
+    );
+    return { kind: 'registered' };
+  } catch (error) {
+    if (giveUp.aborted || noAnswer(error)) return { kind: 'unreachable' };
+    if (error instanceof ApiError && error.code === 'vault-exists') return { kind: 'exists' };
+    if (error instanceof ApiError && error.code === 'unauthenticated') return { kind: 'signedOut' };
+    return { kind: 'failed', error };
   }
 }
 
