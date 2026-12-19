@@ -220,6 +220,22 @@ function Editor({
     }),
   );
   const listed = useMemo(() => files.filter((ref) => !cover.includes(ref.id)), [files, cover]);
+  // The cover changed in the app's sheet: the panel follows at once, also
+  // for a change sent before the editor listened, as while its words loaded.
+  useEffect(() => {
+    const follow = (shown: unknown) =>
+      setCover(
+        coverFiles({
+          extensions: { [COVER_NAMESPACE]: shown } as PagePayload['extensions'],
+          attachments: filesNow.current,
+        }),
+      );
+    const early = takeEarlyCover();
+    if (early) follow(early.cover);
+    return listen((message) => {
+      if (message.type === 'cover') follow(message.cover);
+    });
+  }, []);
   const attachments = useMemo<AttachmentAssist>(
     () => ({ list: files, listed, url: (ref) => imageUrl(ref.id) }),
     [files, listed],
@@ -578,6 +594,22 @@ function takeEarlyMerge(): MergeMessage | null {
   mergesTaken = true;
   const early = earlyMerge;
   earlyMerge = null;
+  return early;
+}
+
+type CoverMessage = Extract<ToEditor, { type: 'cover' }>;
+
+// The cover as last changed in the app before the editor listened (#1244):
+// only the latest counts, as each says the whole cover.
+let earlyCover: CoverMessage | null = null;
+let coversTaken = false;
+listen((message) => {
+  if (message.type === 'cover' && !coversTaken) earlyCover = message;
+});
+function takeEarlyCover(): CoverMessage | null {
+  coversTaken = true;
+  const early = earlyCover;
+  earlyCover = null;
   return early;
 }
 

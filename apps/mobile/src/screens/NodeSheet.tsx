@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { nameOf, type Action, type Held, type Offered } from '../manage';
+import { nameOf, type Action, type Held, type Offered, type RunAction } from '../manage';
 import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
@@ -40,6 +40,8 @@ const label = (words: Words, action: Action, kind: 'folder' | 'page'): string =>
   switch (action) {
     case 'rename':
       return words.manage.rename;
+    case 'restyle':
+      return words.looks.folderLook;
     case 'sortByName':
       return words.manage.sortByName;
     case 'moveUp':
@@ -79,6 +81,7 @@ export function NodeSheet({
   run,
   moveTo,
   share,
+  restyle,
   close,
   extra = [],
 }: {
@@ -99,11 +102,13 @@ export function NodeSheet({
    */
   deleteKind: () => Promise<'trash' | 'made' | 'madeMoved'>;
   /** Run an action; it throws what went wrong. */
-  run: (action: Exclude<Action, 'move' | 'copy' | 'share'>, name?: string) => Promise<void>;
+  run: (action: RunAction, name?: string) => Promise<void>;
   /** Move to…, or Copy to… for `copy`, on their own screen. */
   moveTo: (copy: boolean) => void;
   /** Share… for a folder (#1260): its Share screen, as the web's folder menu opens it. */
   share: () => void;
+  /** Emoji and colour… for a folder (#1244): its own screen, as the web's folder menu opens its dialog. */
+  restyle: () => void;
   close: () => void;
 }) {
   const styles = useStyles();
@@ -130,7 +135,7 @@ export function NodeSheet({
     if (stale && !busy) close();
   }, [stale, busy, close]);
 
-  const go = async (action: Exclude<Action, 'move' | 'copy' | 'share'>, typed?: string) => {
+  const go = async (action: RunAction, typed?: string) => {
     if (busy || !allowed(action)) return;
     setBusy(true);
     setProblem(null);
@@ -150,6 +155,7 @@ export function NodeSheet({
   const pick = (action: Action) => {
     if (action === 'move' || action === 'copy') return moveTo(action === 'copy');
     if (action === 'share') return share();
+    if (action === 'restyle') return restyle();
     if (action === 'rename') {
       setName(folderName ?? '');
       return setStep('rename');

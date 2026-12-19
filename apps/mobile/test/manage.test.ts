@@ -291,9 +291,10 @@ describe('offeredFor', () => {
     named: true,
   };
 
-  it('offers a folder Rename, Move down, Move to, Copy to and Delete, in the web’s order', () => {
+  it('offers a folder Rename, Emoji and colour, Move down, Move to, Copy to and Delete, in the web’s order', () => {
     expect(offeredFor(home, at('a', 'folder'), base).map((each) => each.action)).toEqual([
       'rename',
+      'restyle',
       'moveDown',
       'move',
       'copy',
@@ -338,6 +339,7 @@ describe('offeredFor', () => {
     });
     expect(made.map((each) => [each.action, each.held])).toEqual([
       ['rename', null],
+      ['restyle', null],
       ['sortByName', 'sendsFirst'],
       ['move', null],
       ['copy', 'sendsFirst'],

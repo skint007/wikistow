@@ -16,7 +16,11 @@ function webTokens(palette: Palette): Map<string, string> {
   const block = new RegExp(`\\[data-theme="${palette}"\\]\\s*\\{([^}]*)\\}`).exec(css)?.[1];
   if (!block) throw new Error(`theme.css has no ${palette}`);
   return new Map(
-    [...block.matchAll(/--([\w-]+):\s*([^;]+);/g)].map((match) => [match[1]!, match[2]!.trim()]),
+    // A value over several lines, as `--cover`, compares as one.
+    [...block.matchAll(/--([\w-]+):\s*([^;]+);/g)].map((match) => [
+      match[1]!,
+      match[2]!.trim().replace(/\s+/g, ' '),
+    ]),
   );
 }
 

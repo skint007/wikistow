@@ -276,6 +276,7 @@ export const hasOwnOrder = (children: readonly Shown[]): boolean =>
 /** What the sheet offers, in the web's order; each only where the person may, and where it can run now. */
 export type Action =
   | 'rename'
+  | 'restyle'
   | 'sortByName'
   | 'moveUp'
   | 'moveDown'
@@ -284,13 +285,17 @@ export type Action =
   | 'share'
   | 'delete';
 
+/** The actions the sheet runs itself; the rest open a screen of their own. */
+export type RunAction = Exclude<Action, 'move' | 'copy' | 'share' | 'restyle'>;
+
 /** Why an action can't run now: it needs the server, or what waits here goes first. */
 export type Held = 'needsConnection' | 'sendsFirst';
 
 export type Offered = { action: Action; held: Held | null };
 
 /**
- * A row's actions (`tree-menus.tsx`): for a folder, Rename…, Sort by name
+ * A row's actions (`tree-menus.tsx`): for a folder, Rename…, Emoji and
+ * colour… (#1244), Sort by name
  * where it has an order of its own, Move up and Move down where it can go
  * that way, Move to…, Share… for an owner who may share (#1260), and
  * Delete folder; for a page, Move up, Move down,
@@ -331,7 +336,11 @@ export function offeredFor(
   const folder = node.kind === 'folder';
   // Edits to a folder are by the share covering it; a page's by where it sits.
   const edits = editsAt(tree, folder ? node.id : node.parentId);
-  if (folder && edits && named) add('rename');
+  if (folder && edits && named) {
+    add('rename');
+    // As the web's folder menu: on top of the folder's metadata, so only where its name opened.
+    add('restyle');
+  }
   if (folder && ordersAt(tree, node.id) && hasOwnOrder(inside)) {
     // What waits here for the folder, as a reorder (kept under the folder's
     // ID, `writePositions`), goes first: a sort on the server before it

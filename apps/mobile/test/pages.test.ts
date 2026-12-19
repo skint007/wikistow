@@ -171,11 +171,21 @@ describe('nodeRows', () => {
     ],
   });
 
+  // ⭐ on blue, for a folder whose metadata names no tint, as on the web.
+  const BLUE = 'blue';
+
   it('lists a level folders first, each by name, with their emoji or a star', () => {
     expect(nodeRows(listed, null, library, UNNAMED)).toEqual([
-      { kind: 'folder', id: 'f-plain', name: 'Archive', emoji: '⭐' },
-      { kind: 'folder', id: 'f-bad', name: 'Unreadable folder', emoji: '⚠️' },
-      { kind: 'folder', id: 'f-veg', name: 'Vegetables', emoji: '🥕' },
+      { kind: 'folder', id: 'f-plain', name: 'Archive', emoji: '⭐', tint: BLUE, image: null },
+      {
+        kind: 'folder',
+        id: 'f-bad',
+        name: 'Unreadable folder',
+        emoji: '⚠️',
+        tint: BLUE,
+        image: null,
+      },
+      { kind: 'folder', id: 'f-veg', name: 'Vegetables', emoji: '🥕', tint: BLUE, image: null },
       { kind: 'page', id: 'p-a', name: 'Asters', emoji: null },
       // Equal names go by ID.
       { kind: 'page', id: 'p-blank', name: 'Untitled', emoji: null },

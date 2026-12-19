@@ -16,12 +16,23 @@ export const BANNER_PRESETS = ['sunrise', 'ocean', 'meadow', 'lavender', 'dusk',
 export type BannerPreset = (typeof BANNER_PRESETS)[number];
 
 /**
+ * One emoji, near enough, for an engine without the `v` flag (Safari before
+ * 17, the phones' Hermes), which has the `u` flag's emoji properties: a
+ * keycap, a flag, a subdivision flag, or a pictograph with its variation
+ * selector or skin tone, joined to others by ZWJ. Looser than RGI's list,
+ * which only the `v` flag knows; an emoji it lets through that RGI doesn't
+ * shows as none where a stricter app reads it (`coverOf`).
+ */
+const NEAR_EMOJI = String.raw`^(?:[#*0-9]\uFE0F?\u20E3|\p{Regional_Indicator}{2}|\u{1F3F4}[\u{E0061}-\u{E007A}]+\u{E007F}|\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*)$`;
+
+/**
  * A test for one fully-qualified emoji as Unicode recommends it: a
  * pictograph, a flag, a keycap, a skin tone or tag sequence, or a ZWJ
  * sequence. Anything with marks stacked after it fails, so a page's emoji
  * stays inside its badge. The pattern needs the `v` flag, so it is built on
- * first use: a browser without it (Safari before 17) refuses every emoji
- * rather than failing to load.
+ * first use; an engine without it checks `NEAR_EMOJI` instead, as the
+ * phones must, to choose an emoji at all, and one without that refuses
+ * every emoji rather than failing to load.
  */
 export function emojiTest(
   make: (source: string, flags: string) => RegExp = RegExp,
@@ -32,7 +43,11 @@ export function emojiTest(
       try {
         pattern = make('^\\p{RGI_Emoji}$', 'v');
       } catch {
-        pattern = null;
+        try {
+          pattern = make(NEAR_EMOJI, 'u');
+        } catch {
+          pattern = null;
+        }
       }
     }
     return pattern?.test(text) ?? false;
