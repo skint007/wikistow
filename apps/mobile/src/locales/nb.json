@@ -2408,10 +2408,7 @@
     "refusedMoved": "Kunne ikke flyttes.",
     "refusedPublished": "Ble ikke publisert.",
     "refusedOrdered": "Ble ikke sortert.",
-    "renamed": "En mappe du endret frakoblet, ble endret av noen andre i mellomtiden. Hvilken skal bli?",
-    "yours": "Din: {{name}}",
-    "theirs": "Den andre: {{name}}",
-    "theirsUnknown": "Den andre",
+    "renamedDiscard": "En mappe du endret frakoblet, ble endret av noen andre i mellomtiden, så endringen din ble ikke lagret. Forkast den, og endre mappen på nytt hvis du fortsatt vil.",
     "kindFolder": "Ny mappe",
     "kindNewPage": "Ny side",
     "kindRename": "Gitt nytt navn",
@@ -2421,6 +2418,6 @@
     "kindPublish": "Publisert",
     "waitsFor": "Venter på «{{name}}», som ikke ble laget.",
     "discardFolderTitle": "Forkaste «{{name}}»?",
-    "discardFolder": "Det som ble laget i den på denne enheten, kan ikke gå dit da. Hver av dem stopper, og kan lagres som en ny side i ditt område eller forkastes."
+    "discardFolder": "Dette forkaster bare endringen av selve mappen. Det som ble laget i den på denne enheten, blir likevel sendt; finnes ikke mappen på serveren, stopper det, og kan lagres et annet sted eller forkastes."
   }
 }

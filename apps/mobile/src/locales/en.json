@@ -2408,10 +2408,7 @@
     "refusedMoved": "Couldn’t be moved.",
     "refusedPublished": "Wasn’t published.",
     "refusedOrdered": "Wasn’t put in order.",
-    "renamed": "A folder you changed offline was changed by someone else meanwhile. Which stays?",
-    "yours": "Yours: {{name}}",
-    "theirs": "Theirs: {{name}}",
-    "theirsUnknown": "Theirs",
+    "renamedDiscard": "A folder you changed offline was changed by someone else meanwhile, so your change wasn’t saved. Discard it, then change the folder again if you still want to.",
     "kindFolder": "New folder",
     "kindNewPage": "New page",
     "kindRename": "Renamed",
@@ -2421,6 +2418,6 @@
     "kindPublish": "Published",
     "waitsFor": "Waits for “{{name}}”, which wasn’t made.",
     "discardFolderTitle": "Discard “{{name}}”?",
-    "discardFolder": "Anything made in it on this device can’t go there then. Each one stops, to be saved as a new page in your space or discarded."
+    "discardFolder": "This drops only the folder’s own change. Anything made in it on this device is still sent; if the folder isn’t on the server, that stops, to be saved elsewhere or discarded."
   }
 }

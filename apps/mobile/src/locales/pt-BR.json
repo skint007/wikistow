@@ -2408,10 +2408,7 @@
     "refusedMoved": "Não foi possível mover.",
     "refusedPublished": "Não foi publicado.",
     "refusedOrdered": "Não foi ordenado.",
-    "renamed": "Uma pasta que você alterou offline foi alterada por outra pessoa nesse meio-tempo. Qual fica?",
-    "yours": "A sua: {{name}}",
-    "theirs": "A outra: {{name}}",
-    "theirsUnknown": "A outra",
+    "renamedDiscard": "Uma pasta que você alterou offline foi alterada por outra pessoa nesse meio-tempo, então sua alteração não foi salva. Descarte-a e altere a pasta de novo se ainda quiser.",
     "kindFolder": "Nova pasta",
     "kindNewPage": "Nova página",
     "kindRename": "Renomeada",
@@ -2421,6 +2418,6 @@
     "kindPublish": "Publicada",
     "waitsFor": "Aguarda “{{name}}”, que não foi criada.",
     "discardFolderTitle": "Descartar “{{name}}”?",
-    "discardFolder": "O que foi criado dentro dela neste dispositivo não poderá ir para lá. Cada item para, para ser salvo como nova página no seu espaço ou descartado."
+    "discardFolder": "Isso descarta só a alteração da própria pasta. O que foi criado dentro dela neste dispositivo ainda é enviado; se a pasta não estiver no servidor, isso para, para ser salvo em outro lugar ou descartado."
   }
 }

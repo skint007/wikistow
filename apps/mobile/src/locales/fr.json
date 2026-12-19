@@ -2408,10 +2408,7 @@
     "refusedMoved": "N’a pas pu être déplacé.",
     "refusedPublished": "N’a pas été publié.",
     "refusedOrdered": "N’a pas été remis en ordre.",
-    "renamed": "Un dossier que vous avez modifié hors ligne a été modifié par quelqu’un d’autre entre-temps. Lequel garder ?",
-    "yours": "Le vôtre : {{name}}",
-    "theirs": "L’autre : {{name}}",
-    "theirsUnknown": "L’autre",
+    "renamedDiscard": "Un dossier que vous avez modifié hors ligne a été modifié entre-temps par quelqu’un d’autre, votre modification n’a donc pas été enregistrée. Abandonnez-la, puis modifiez à nouveau le dossier si vous le souhaitez encore.",
     "kindFolder": "Nouveau dossier",
     "kindNewPage": "Nouvelle page",
     "kindRename": "Renommé",
@@ -2421,6 +2418,6 @@
     "kindPublish": "Publiée",
     "waitsFor": "Attend « {{name}} », qui n’a pas été créé.",
     "discardFolderTitle": "Abandonner « {{name}} » ?",
-    "discardFolder": "Ce qui a été créé dedans sur cet appareil ne pourra pas y aller. Chaque élément s’arrête, pour être enregistré comme nouvelle page dans votre espace ou abandonné."
+    "discardFolder": "Seule la modification du dossier lui-même est abandonnée. Ce qui a été créé dedans sur cet appareil est tout de même envoyé ; si le dossier n’est pas sur le serveur, cela s’arrête, pour être enregistré ailleurs ou abandonné."
   }
 }

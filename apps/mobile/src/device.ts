@@ -589,7 +589,6 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       publishTriedAgain: client.publishTriedAgain,
       REFUSED_KEY: client.REFUSED_KEY,
       stoppedAbove: client.stoppedAbove,
-      reviseMetadata: client.reviseMetadata,
     },
     templates: {
       templatesIn: client.templatesIn,

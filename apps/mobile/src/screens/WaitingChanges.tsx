@@ -1,15 +1,12 @@
-import type { NodeMetadata, queueOperations } from '@wikistow/client';
-import { useQuery } from '@tanstack/react-query';
+import type { queueOperations } from '@wikistow/client';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Share, Text, View } from 'react-native';
+import { Alert, Modal, ScrollView, Share, Text, View } from 'react-native';
 import { ApiError } from '@wikistow/client/api';
-import { DEFAULT_LOOK, storedImage } from '../looks';
 import { changeRows, pageFailureText, type ChangeRow, type Choice } from '../offline-changes';
 import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { Button } from './parts';
-import { FolderTile } from './LookScreens';
 import { live, type PagesTools } from './PagesTab';
 
 type QueueEntry = queueOperations.QueueEntry;
@@ -321,11 +318,7 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
       case 'discard':
         return void discard(entry);
       case 'ok':
-      case 'theirs':
         return dropped(queue.discard(key(entry)));
-      case 'yours':
-        // Drawn by `RenameChoice`, which knows theirs.
-        return undefined;
     }
   };
   return (
@@ -340,19 +333,15 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
           {row.waitsFor && <Text style={styles.detail}>{row.waitsFor}</Text>}
           {row.choices.length > 0 && (
             <View style={styles.actions}>
-              {row.entry.kind === 'rename' && row.choices.includes('yours') ? (
-                <RenameChoice tools={tools} entry={row.entry} theirs={() => act(row, 'theirs')} />
-              ) : (
-                row.choices.map((choice) => (
-                  <Button
-                    key={choice}
-                    testID={`change-${choice}-${row.entry.id}`}
-                    label={choiceLabel(words, choice)}
-                    quiet
-                    onPress={() => act(row, choice)}
-                  />
-                ))
-              )}
+              {row.choices.map((choice) => (
+                <Button
+                  key={choice}
+                  testID={`change-${choice}-${row.entry.id}`}
+                  label={choiceLabel(words, choice)}
+                  quiet
+                  onPress={() => act(row, choice)}
+                />
+              ))}
             </View>
           )}
         </View>
@@ -374,93 +363,8 @@ function choiceLabel(words: Words, choice: Choice): string {
       return words.edit.discard;
     case 'ok':
       return words.offlineChanges.ok;
-    case 'yours':
-    case 'theirs':
-      return words.offlineChanges.theirsUnknown;
   }
 }
-
-/**
- * A folder renamed here that someone changed meanwhile: both names, each
- * with its tile, as a change of emoji or colour alone shows too, and which
- * stays, as the web's note asks. Theirs is the folder as the server has it,
- * or as kept offline, without what waits here, so a delete of it waiting
- * behind this choice doesn't hide it; Yours sends the changes made here on
- * top of theirs (`renameOnTop`).
- */
-function RenameChoice({
-  tools,
-  entry,
-  theirs: keepTheirs,
-}: {
-  tools: PagesTools;
-  entry: queueOperations.QueuedRename;
-  theirs: () => void;
-}) {
-  const styles = useStyles();
-  const { words, ctx, library } = tools;
-  const { reviseMetadata } = library.offlineChanges;
-  const online = live(tools);
-  const served = useQuery({
-    queryKey: ['served-tree', entry.spaceId, online],
-    queryFn: () =>
-      online ? library.loadTree(ctx, entry.spaceId) : library.keptTree(ctx, entry.spaceId),
-    staleTime: 0,
-  });
-  const theirs = served.data?.folders.find((folder) => folder.id === entry.id)?.metadata;
-  const current = theirs?.opened.kind === 'current' ? theirs : null;
-  const theirsShown = current?.opened.kind === 'current' ? current.opened.metadata : null;
-  // As Yours sends it: the changes on top of theirs.
-  const mine = reviseMetadata(
-    theirsShown
-      ? { kind: 'current', metadata: theirsShown }
-      : { kind: 'current', metadata: entry.base.metadata },
-    entry.changes,
-  );
-  return (
-    <>
-      <Pressable
-        testID={`change-yours-${entry.id}`}
-        accessibilityRole="button"
-        accessibilityState={{ disabled: !current }}
-        disabled={!current}
-        onPress={() => {
-          if (!current) return;
-          void ctx.keptContent?.queue.renameOnTop(entry.id, current).catch(() => {});
-        }}
-        style={({ pressed }) => [styles.choice, pressed && styles.pressed, !current && styles.off]}
-      >
-        <Look metadata={mine} />
-        <Text style={styles.choiceText}>
-          {filled(words.offlineChanges.yours, { name: isolated(shown(mine.name)) })}
-        </Text>
-      </Pressable>
-      <Pressable
-        testID={`change-theirs-${entry.id}`}
-        accessibilityRole="button"
-        onPress={keepTheirs}
-        style={({ pressed }) => [styles.choice, pressed && styles.pressed]}
-      >
-        {theirsShown && <Look metadata={theirsShown} />}
-        <Text style={styles.choiceText}>
-          {theirsShown
-            ? filled(words.offlineChanges.theirs, { name: isolated(shown(theirsShown.name)) })
-            : words.offlineChanges.theirsUnknown}
-        </Text>
-      </Pressable>
-    </>
-  );
-}
-
-/** A folder's tile as the tree shows it: its own image, else its emoji, on its tint. */
-const Look = ({ metadata }: { metadata: NodeMetadata }) => (
-  <FolderTile
-    emoji={metadata.emoji ?? DEFAULT_LOOK.emoji}
-    tint={metadata.tint ?? DEFAULT_LOOK.tint}
-    image={storedImage(metadata)}
-    size={24}
-  />
-);
 
 const useStyles = themed((colors) => ({
   card: {
@@ -477,17 +381,6 @@ const useStyles = themed((colors) => ({
   detail: { fontSize: 13, color: colors.muted },
   stopped: { fontSize: 13, color: colors.problem },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small },
-  choice: {
-    minHeight: 44,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.small,
-    paddingHorizontal: space.small,
-    borderRadius: 8,
-  },
-  choiceText: { fontSize: 14, fontWeight: '600', color: colors.primary },
-  pressed: { backgroundColor: colors.background },
-  off: { opacity: 0.5 },
   backdrop: {
     flex: 1,
     justifyContent: 'center',

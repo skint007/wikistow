@@ -122,6 +122,29 @@ describe('changeRows', () => {
     expect(row([other('delete', REFUSED)], 'delete-1').choices).toEqual(['tryAgain', 'discard']);
   });
 
+  it('offers a rename someone else changed meanwhile only Discard, keeping theirs', () => {
+    const rename = {
+      kind: 'rename',
+      id: 'f9',
+      spaceId: 's1',
+      base: {
+        head: 'm',
+        metadata: { format: { major: 1, minor: 0 }, name: 'Old', extensions: {} },
+        region: { kind: 'owner' },
+      },
+      changes: { name: 'New' },
+      sending: null,
+      failure: { kind: 'conflict' },
+      at: 5,
+    } as unknown as Entry;
+    expect(row([rename], 'f9')).toMatchObject({
+      name: 'New',
+      kind: words.offlineChanges.kindRename,
+      said: words.offlineChanges.renamedDiscard,
+      choices: ['discard'],
+    });
+  });
+
   it('offers a stopped publish Try again only while what was typed after waits behind it', () => {
     const publish = other('publish', REFUSED, {
       id: 'p1',

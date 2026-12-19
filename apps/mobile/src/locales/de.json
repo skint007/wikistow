@@ -2408,10 +2408,7 @@
     "refusedMoved": "Konnte nicht verschoben werden.",
     "refusedPublished": "Wurde nicht veröffentlicht.",
     "refusedOrdered": "Wurde nicht geordnet.",
-    "renamed": "Ein Ordner, den du offline geändert hast, wurde inzwischen von jemand anderem geändert. Was bleibt?",
-    "yours": "Deins: {{name}}",
-    "theirs": "Das andere: {{name}}",
-    "theirsUnknown": "Das andere",
+    "renamedDiscard": "Ein Ordner, den du offline geändert hast, wurde inzwischen von jemand anderem geändert, deshalb wurde deine Änderung nicht gespeichert. Verwirf sie und ändere den Ordner erneut, wenn du das noch möchtest.",
     "kindFolder": "Neuer Ordner",
     "kindNewPage": "Neue Seite",
     "kindRename": "Umbenannt",
@@ -2421,6 +2418,6 @@
     "kindPublish": "Veröffentlicht",
     "waitsFor": "Wartet auf „{{name}}“, der nicht angelegt wurde.",
     "discardFolderTitle": "„{{name}}“ verwerfen?",
-    "discardFolder": "Was auf diesem Gerät darin angelegt wurde, kann dann nicht dorthin. Alles davon hält an und kann als neue Seite in deinem Bereich gespeichert oder verworfen werden."
+    "discardFolder": "Damit wird nur die Änderung am Ordner selbst verworfen. Was auf diesem Gerät darin angelegt wurde, wird trotzdem gesendet; gibt es den Ordner auf dem Server nicht, hält es an und kann anderswo gespeichert oder verworfen werden."
   }
 }

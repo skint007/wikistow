@@ -2408,10 +2408,7 @@
     "refusedMoved": "No se pudo mover.",
     "refusedPublished": "No se publicó.",
     "refusedOrdered": "No se ordenó.",
-    "renamed": "Una carpeta que cambiaste sin conexión la cambió otra persona mientras tanto. ¿Cuál se queda?",
-    "yours": "La tuya: {{name}}",
-    "theirs": "La otra: {{name}}",
-    "theirsUnknown": "La otra",
+    "renamedDiscard": "Otra persona cambió entretanto una carpeta que cambiaste sin conexión, así que tu cambio no se guardó. Descártalo y vuelve a cambiar la carpeta si aún quieres.",
     "kindFolder": "Carpeta nueva",
     "kindNewPage": "Página nueva",
     "kindRename": "Renombrada",
@@ -2421,6 +2418,6 @@
     "kindPublish": "Publicada",
     "waitsFor": "Espera a «{{name}}», que no se creó.",
     "discardFolderTitle": "¿Descartar «{{name}}»?",
-    "discardFolder": "Lo que se creó dentro en este dispositivo no podrá ir allí. Cada cosa se detiene, para guardarla como página nueva en tu espacio o descartarla."
+    "discardFolder": "Esto descarta solo el cambio de la propia carpeta. Lo que se creó dentro en este dispositivo se enviará igualmente; si la carpeta no está en el servidor, se detendrá, para guardarlo en otro lugar o descartarlo."
   }
 }

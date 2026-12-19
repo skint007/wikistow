@@ -31,10 +31,7 @@ export type Choice =
   /** Drop it, asked first. */
   | 'discard'
   /** Nothing left to save of it: told, it goes (`discard`). */
-  | 'ok'
-  /** A folder's rename someone else changed meanwhile: which stays. */
-  | 'yours'
-  | 'theirs';
+  | 'ok';
 
 export type ChangeRow = {
   /** Unique in the list: an item has at most one entry of each kind. */
@@ -94,7 +91,9 @@ function stoppedText(rules: OfflineRules, words: Words, entry: Entry): string {
   const { failure } = entry;
   if (entry.kind === 'page' && !entry.newPage) return pageFailureText(words, failure);
   if (failure?.kind === 'gone') return goneWords(words, goneKey(entry));
-  if (entry.kind === 'rename' && failure?.kind === 'conflict') return words.offlineChanges.renamed;
+  if (entry.kind === 'rename' && failure?.kind === 'conflict') {
+    return words.offlineChanges.renamedDiscard;
+  }
   const reason = failure?.kind === 'refused' ? failure.message : '';
   return `${refusedWords(words, REFUSED_KEY[entry.kind])} ${reason}`.trim();
 }
@@ -119,7 +118,9 @@ function choicesFor(rules: OfflineRules, entry: Entry, entries: readonly Entry[]
   }
   // One that waits may be on its way: it isn't dropped.
   if (!failure) return [];
-  if (entry.kind === 'rename' && failure.kind === 'conflict') return ['yours', 'theirs'];
+  // Someone else changed the folder meanwhile: theirs stays, and the
+  // person changes it again (the web's note also offers Yours, #1407).
+  if (entry.kind === 'rename' && failure.kind === 'conflict') return ['discard'];
   if (nothingLeft(entry)) {
     return [
       ...(entry.kind === 'publish' && publishTriedAgain(entry, entries)
