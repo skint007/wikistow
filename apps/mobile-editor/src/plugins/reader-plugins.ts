@@ -373,36 +373,52 @@ reader.wikistowPluginView = (next) => {
 // Drawn afresh for each input given; one worked out for inputs given before
 // is never drawn.
 let replaceGiven: ReplaceGiven | null = null;
-/** Each set of inputs given is numbered as it comes: one overtaken is never drawn. */
+/** The app's number for the latest inputs given. */
 let replaceGen = 0;
-/** What is drawn now (view, props as JSON), which an unchanged one isn't drawn again for. */
-let replaceDrawn: { view: unknown; props: string; shown: boolean } | null = null;
+/** What is drawn now: its view, props as JSON, the inputs' number it shows for, and whether it drew. */
+let replaceDrawn: { view: unknown; props: string; gen: number; shown: boolean } | null = null;
+/** Each draw, one after another: a slow check never lands after a newer one. */
+let replacing: Promise<void> = Promise.resolve();
 /** The replacing view last worked out for, drawn or declined: worked out again only for another. */
 let replaceFor: unknown = undefined;
 
-async function drawReplace(gen: number) {
+/** Tell the app what shows for the latest inputs: the plugin's view, or its own. */
+const sayReplace = (shown: boolean) =>
+  tell({ type: shown ? 'replaceShown' : 'replaceDeclined', gen: replaceGen });
+
+/** Draw what replaces the region now for the latest inputs, after any draw before it. */
+function redrawReplace() {
+  replacing = replacing.then(drawReplace).catch(() => {});
+}
+
+async function drawReplace() {
   const now = replaceGiven;
-  if (!now || gen !== replaceGen) return;
-  const replacing = phone.runtime.get().replaced[now.region];
-  replaceFor = replacing?.view ?? null;
-  const reach = replacing ? phone.runtime.pagesOf(replacing.pluginId) : null;
+  if (!now) return;
+  const gen = replaceGen;
+  const current = phone.runtime.get().replaced[now.region];
+  replaceFor = current?.view ?? null;
+  const reach = current ? phone.runtime.pagesOf(current.pluginId) : null;
   const props =
-    replacing && reach ? await searchResultsProps(reach, now.inputs).catch(() => null) : null;
-  if (gen !== replaceGen) return;
-  const decline = () => {
-    if (gen !== replaceGen) return;
+    current && reach ? await searchResultsProps(reach, now.inputs).catch(() => null) : null;
+  // Newer inputs, or another plugin replacing it, since: a later draw has them.
+  if (gen !== replaceGen || phone.runtime.get().replaced[now.region]?.view !== current?.view)
+    return;
+  if (!current || !props) {
     undrawView();
     replaceDrawn = null;
-    tell({ type: 'replaceDeclined', gen });
-  };
-  if (!replacing || !props) return decline();
+    sayReplace(false);
+    return;
+  }
   const key = JSON.stringify(props);
-  // The same view given the same: nothing to draw again, said shown again if it is.
-  if (replaceDrawn?.view === replacing.view && replaceDrawn.props === key) {
-    if (replaceDrawn.shown) tell({ type: 'replaceShown', gen });
+  // The same view given the same: kept, for these inputs now, shown if it drew.
+  if (replaceDrawn?.view === current.view && replaceDrawn.props === key) {
+    replaceDrawn.gen = gen;
+    sayReplace(replaceDrawn.shown);
     return;
   }
   undrawView();
+  // Nothing of this drawing shows yet: the app's own list shows meanwhile.
+  sayReplace(false);
   const place = document.getElementById('plugin-view') ?? document.body;
   const host = document.createElement('div');
   host.className = 'plugin-block';
@@ -412,36 +428,41 @@ async function drawReplace(gen: number) {
   const element = document.createElement('div');
   root.append(style, element);
   place.append(host);
-  // Said shown only once it drew something; failed, empty or late, the app's own shows.
-  const drawing = { view: replacing.view, props: key, shown: false };
+  const drawing = { view: current.view, props: key, gen, shown: false };
+  // Said only for the drawing that shows now, for the inputs it shows.
+  const said = (shown: boolean) => {
+    drawing.shown = shown;
+    if (replaceDrawn === drawing && drawing.gen === replaceGen) sayReplace(shown);
+  };
   hookView(element, {
-    drawn: () => {
-      drawing.shown = true;
-      if (replaceDrawn === drawing) tell({ type: 'replaceShown', gen: replaceGen });
+    drawn: () => said(true),
+    emptied: () => said(false),
+    failed: () => {
+      if (replaceDrawn !== drawing) return;
+      undrawView();
+      replaceDrawn = null;
+      if (drawing.gen === replaceGen) sayReplace(false);
     },
-    failed: decline,
   });
   replaceDrawn = drawing;
-  const cleanup = replacing.view(element, props);
-  viewDrawn = { view: replacing.view, host, cleanup };
+  const cleanup = current.view(element, props);
+  viewDrawn = { view: current.view, host, cleanup };
 }
 
 // The plugin replacing it changed, as one turned off or another starting: drawn again.
 phone.runtime.subscribe(() => {
   const now = replaceGiven;
   if (now && (phone.runtime.get().replaced[now.region]?.view ?? null) !== replaceFor)
-    void drawReplace(replaceGen);
+    redrawReplace();
 });
 
 reader.wikistowPluginReplace = (next) => {
   replaceGiven = next;
-  // Numbered by the app, which hears back which inputs a view shows for.
   replaceGen = next.gen;
-  const gen = next.gen;
   giving = giving.then(async () => {
-    if (gen !== replaceGen) return;
     await showLanguage(next.language as ShownLanguage).catch(() => {});
     await phone.set(next.set);
-    await drawReplace(gen);
+    redrawReplace();
+    await replacing;
   });
 };

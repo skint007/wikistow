@@ -82,14 +82,21 @@ if (typeof Promise.withResolvers !== 'function') {
 }
 
 /** What is told of a view drawn into an element (`hookView`): once it drew something, or failed. */
-const viewHooks = new WeakMap<HTMLElement, { drawn: () => void; failed: () => void }>();
+const viewHooks = new WeakMap<
+  HTMLElement,
+  { drawn: () => void; emptied?: () => void; failed: () => void }
+>();
 
 /**
  * Be told when the view about to be drawn into `element` has drawn
- * something (`drawn`), or failed, timed out included (`failed`): for a
- * place that shows its own part until a plugin's view does, as Search.
+ * something (`drawn`), is empty again (`emptied`), or failed, timed out
+ * included (`failed`): for a place that shows its own part while a
+ * plugin's view shows nothing, as Search.
  */
-export function hookView(element: HTMLElement, hooks: { drawn: () => void; failed: () => void }) {
+export function hookView(
+  element: HTMLElement,
+  hooks: { drawn: () => void; emptied?: () => void; failed: () => void },
+) {
   viewHooks.set(element, hooks);
 }
 
@@ -559,7 +566,8 @@ export function createPhoneRuntime({
             },
             // Drawn, once what it draws has some size: an empty one isn't.
             sized: (_width, height) => {
-              if (height <= 0) return;
+              // Empty again after it drew, as a list with nothing in it.
+              if (height <= 0) return viewHooks.get(element)?.emptied?.();
               clearTimeout(timer);
               viewHooks.get(element)?.drawn();
             },
