@@ -2397,7 +2397,6 @@
   "offlineChanges": {
     "ok": "OK",
     "goneNewPage": "Mappen dette ble laget i, ble slettet, eller du mistet tilgangen til den, mens du var frakoblet.",
-    "gonePage": "Denne siden ble slettet, eller du mistet tilgangen til den, mens du var frakoblet.",
     "goneFolder": "Mappen dette ble laget i, ble slettet, eller du mistet tilgangen til den, mens du var frakoblet.",
     "goneRename": "Denne mappen ble slettet, eller du mistet tilgangen til den, mens du var frakoblet, så den fikk ikke nytt navn.",
     "goneDelete": "Dette var allerede slettet, eller du mistet tilgangen til det.",
@@ -2412,12 +2411,13 @@
     "kindFolder": "Ny mappe",
     "kindNewPage": "Ny side",
     "kindRename": "Gitt nytt navn",
+    "kindLook": "Emoji eller farge endret",
     "kindDelete": "Slettet",
     "kindMove": "Flyttet",
     "kindOrder": "Ordnet",
     "kindPublish": "Publisert",
-    "waitsFor": "Venter på «{{name}}», som ikke ble laget.",
+    "waitsFor": "Venter på «{{name}}», der endringen stoppet.",
     "discardFolderTitle": "Forkaste «{{name}}»?",
-    "discardFolder": "Dette forkaster bare endringen av selve mappen. Det som ble laget i den på denne enheten, blir likevel sendt; finnes ikke mappen på serveren, stopper det, og kan lagres et annet sted eller forkastes."
+    "discardFolder": "Dette forkaster bare endringen av selve mappen. Sider som ble laget i den på denne enheten, blir værende; finnes ikke mappen på serveren, stopper hver av dem, og kan lagres som en ny side eller forkastes."
   }
 }

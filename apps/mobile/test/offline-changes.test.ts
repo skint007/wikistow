@@ -109,7 +109,7 @@ describe('changeRows', () => {
   it('says what waits behind a stopped folder', () => {
     const entries = [folder('f1', null, REFUSED), page('p1', { parentId: 'f1', made: true })];
     expect(row(entries, 'p1').waitsFor).toBe(
-      'Waits for “\u2068Folder f1\u2069”, which wasn’t made.',
+      'Waits for “\u2068Folder f1\u2069”, whose change stopped.',
     );
     expect(row(entries, 'f1').waitsFor).toBeNull();
   });
@@ -143,6 +143,31 @@ describe('changeRows', () => {
       said: words.offlineChanges.renamedDiscard,
       choices: ['discard'],
     });
+  });
+
+  it('says a change of a folder’s look alone as such, not as a rename', () => {
+    const look = {
+      kind: 'rename',
+      id: 'f8',
+      spaceId: 's1',
+      base: {
+        head: 'm',
+        metadata: { format: { major: 1, minor: 0 }, name: 'Garden', extensions: {} },
+        region: { kind: 'owner' },
+      },
+      changes: { emoji: '🌻', tint: 'yellow' },
+      sending: null,
+      failure: null,
+      at: 5,
+    } as unknown as Entry;
+    expect(row([look], 'f8')).toMatchObject({
+      name: 'Garden',
+      kind: words.offlineChanges.kindLook,
+    });
+  });
+
+  it('says a page the server has, gone, as its editor does', () => {
+    expect(row([page('p1', { failure: GONE })], 'p1').said).toBe(words.edit.goneWhileAway);
   });
 
   it('offers a stopped publish Try again only while what was typed after waits behind it', () => {

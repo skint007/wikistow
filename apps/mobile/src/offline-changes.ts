@@ -50,8 +50,13 @@ export type ChangeRow = {
 
 const capital = (key: string) => key[0]!.toUpperCase() + key.slice(1);
 
+// A page the server has, gone, is said as its editor says it (`pageFailureText`).
+type GoneWord = Exclude<GoneKey, 'page'>;
+
 const goneWords = (words: Words, key: GoneKey): string =>
-  words.offlineChanges[`gone${capital(key)}` as `gone${Capitalize<GoneKey>}`];
+  key === 'page'
+    ? words.edit.goneWhileAway
+    : words.offlineChanges[`gone${capital(key)}` as `gone${Capitalize<GoneWord>}`];
 
 const refusedWords = (words: Words, key: RefusedKey): string =>
   words.offlineChanges[`refused${capital(key)}` as `refused${Capitalize<RefusedKey>}`];
@@ -68,6 +73,10 @@ const KINDS = {
 /** What kind of change `entry` is, or null for a page's change, which its title says. */
 function kindOf(words: Words, entry: Entry): string | null {
   if (entry.kind === 'page') return entry.newPage ? words.offlineChanges.kindNewPage : null;
+  // A folder's look changed, its name not: not a rename to the person.
+  if (entry.kind === 'rename' && entry.changes.name === undefined) {
+    return words.offlineChanges.kindLook;
+  }
   return words.offlineChanges[KINDS[entry.kind]];
 }
 

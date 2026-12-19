@@ -2397,7 +2397,6 @@
   "offlineChanges": {
     "ok": "OK",
     "goneNewPage": "The folder this was made in was deleted, or you lost access to it, while you were offline.",
-    "gonePage": "This page was deleted, or you lost access to it, while you were offline.",
     "goneFolder": "The folder this was made in was deleted, or you lost access to it, while you were offline.",
     "goneRename": "This folder was deleted, or you lost access to it, while you were offline, so it wasn’t renamed.",
     "goneDelete": "This was deleted already, or you lost access to it.",
@@ -2412,12 +2411,13 @@
     "kindFolder": "New folder",
     "kindNewPage": "New page",
     "kindRename": "Renamed",
+    "kindLook": "Emoji or colour changed",
     "kindDelete": "Deleted",
     "kindMove": "Moved",
     "kindOrder": "Put in order",
     "kindPublish": "Published",
-    "waitsFor": "Waits for “{{name}}”, which wasn’t made.",
+    "waitsFor": "Waits for “{{name}}”, whose change stopped.",
     "discardFolderTitle": "Discard “{{name}}”?",
-    "discardFolder": "This drops only the folder’s own change. Anything made in it on this device is still sent; if the folder isn’t on the server, that stops, to be saved elsewhere or discarded."
+    "discardFolder": "This drops only the folder’s own change. Pages made in it on this device stay; if the folder isn’t on the server, each stops, to be saved as a new page or discarded."
   }
 }

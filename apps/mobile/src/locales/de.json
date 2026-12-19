@@ -2397,7 +2397,6 @@
   "offlineChanges": {
     "ok": "OK",
     "goneNewPage": "Der Ordner, in dem das erstellt wurde, wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst.",
-    "gonePage": "Diese Seite wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst.",
     "goneFolder": "Der Ordner, in dem das erstellt wurde, wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst.",
     "goneRename": "Dieser Ordner wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst, deshalb wurde er nicht umbenannt.",
     "goneDelete": "Das wurde schon gelöscht, oder du hast den Zugriff verloren.",
@@ -2412,12 +2411,13 @@
     "kindFolder": "Neuer Ordner",
     "kindNewPage": "Neue Seite",
     "kindRename": "Umbenannt",
+    "kindLook": "Emoji oder Farbe geändert",
     "kindDelete": "Gelöscht",
     "kindMove": "Verschoben",
     "kindOrder": "Neu angeordnet",
     "kindPublish": "Veröffentlicht",
-    "waitsFor": "Wartet auf „{{name}}“, der nicht angelegt wurde.",
+    "waitsFor": "Wartet auf „{{name}}“, dessen Änderung angehalten wurde.",
     "discardFolderTitle": "„{{name}}“ verwerfen?",
-    "discardFolder": "Damit wird nur die Änderung am Ordner selbst verworfen. Was auf diesem Gerät darin angelegt wurde, wird trotzdem gesendet; gibt es den Ordner auf dem Server nicht, hält es an und kann anderswo gespeichert oder verworfen werden."
+    "discardFolder": "Damit wird nur die Änderung am Ordner selbst verworfen. Seiten, die auf diesem Gerät darin angelegt wurden, bleiben; gibt es den Ordner auf dem Server nicht, hält jede an und kann als neue Seite gespeichert oder verworfen werden."
   }
 }

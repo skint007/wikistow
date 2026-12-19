@@ -2397,7 +2397,6 @@
   "offlineChanges": {
     "ok": "OK",
     "goneNewPage": "Le dossier où ceci a été créé a été supprimé, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne.",
-    "gonePage": "Cette page a été supprimée, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne.",
     "goneFolder": "Le dossier où ceci a été créé a été supprimé, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne.",
     "goneRename": "Ce dossier a été supprimé, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne : il n’a donc pas été renommé.",
     "goneDelete": "Ceci avait déjà été supprimé, ou vous y avez perdu l’accès.",
@@ -2412,12 +2411,13 @@
     "kindFolder": "Nouveau dossier",
     "kindNewPage": "Nouvelle page",
     "kindRename": "Renommé",
+    "kindLook": "Emoji ou couleur modifiés",
     "kindDelete": "Supprimé",
     "kindMove": "Déplacé",
     "kindOrder": "Remis en ordre",
     "kindPublish": "Publiée",
-    "waitsFor": "Attend « {{name}} », qui n’a pas été créé.",
+    "waitsFor": "Attend « {{name}} », dont la modification s’est arrêtée.",
     "discardFolderTitle": "Abandonner « {{name}} » ?",
-    "discardFolder": "Seule la modification du dossier lui-même est abandonnée. Ce qui a été créé dedans sur cet appareil est tout de même envoyé ; si le dossier n’est pas sur le serveur, cela s’arrête, pour être enregistré ailleurs ou abandonné."
+    "discardFolder": "Seule la modification du dossier lui-même est abandonnée. Les pages créées dedans sur cet appareil restent ; si le dossier n’est pas sur le serveur, chacune s’arrête, pour être enregistrée comme nouvelle page ou abandonnée."
   }
 }

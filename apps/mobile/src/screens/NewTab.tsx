@@ -245,18 +245,22 @@ function MakeForm({
     const mine = loads.current;
     const current = () => !gone.current && mine === loads.current;
     running.current = true;
+    // Changed while this load ran, as a folder made here that stopped: its
+    // answer, read before, is never shown; the load after it is.
+    let stale = false;
     void loadPlaces(toolsNow.current, { madeHere: making !== 'template' })
       .finally(() => {
         if (mine !== loads.current || gone.current) return;
         running.current = false;
         if (again.current) {
           again.current = false;
+          stale = true;
           setChanges((n) => n + 1);
         }
       })
       .then(
         ({ places: found, home }) => {
-          if (!current()) return;
+          if (!current() || stale) return;
           setPlaces(found);
           // Only the home space's top, the person's own: never another place,
           // as a shared folder others would read, without their choosing it.

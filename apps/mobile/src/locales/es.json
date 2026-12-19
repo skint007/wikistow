@@ -2397,7 +2397,6 @@
   "offlineChanges": {
     "ok": "Aceptar",
     "goneNewPage": "La carpeta donde se creó esto se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión.",
-    "gonePage": "Esta página se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión.",
     "goneFolder": "La carpeta donde se creó esto se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión.",
     "goneRename": "Esta carpeta se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión, así que no se le cambió el nombre.",
     "goneDelete": "Esto ya se había eliminado, o perdiste el acceso.",
@@ -2412,12 +2411,13 @@
     "kindFolder": "Carpeta nueva",
     "kindNewPage": "Página nueva",
     "kindRename": "Renombrada",
+    "kindLook": "Emoji o color cambiados",
     "kindDelete": "Eliminado",
     "kindMove": "Movido",
     "kindOrder": "Reordenado",
     "kindPublish": "Publicada",
-    "waitsFor": "Espera a «{{name}}», que no se creó.",
+    "waitsFor": "Espera a «{{name}}», cuyo cambio se detuvo.",
     "discardFolderTitle": "¿Descartar «{{name}}»?",
-    "discardFolder": "Esto descarta solo el cambio de la propia carpeta. Lo que se creó dentro en este dispositivo se enviará igualmente; si la carpeta no está en el servidor, se detendrá, para guardarlo en otro lugar o descartarlo."
+    "discardFolder": "Esto descarta solo el cambio de la propia carpeta. Las páginas creadas dentro en este dispositivo se quedan; si la carpeta no está en el servidor, cada una se detiene, para guardarla como página nueva o descartarla."
   }
 }

@@ -2397,7 +2397,6 @@
   "offlineChanges": {
     "ok": "OK",
     "goneNewPage": "A pasta onde isto foi criado foi apagada, ou você perdeu o acesso a ela, enquanto estava offline.",
-    "gonePage": "Esta página foi apagada, ou você perdeu o acesso a ela, enquanto estava offline.",
     "goneFolder": "A pasta onde isto foi criado foi apagada, ou você perdeu o acesso a ela, enquanto estava offline.",
     "goneRename": "Esta pasta foi apagada, ou você perdeu o acesso a ela, enquanto estava offline, então ela não foi renomeada.",
     "goneDelete": "Isto já tinha sido apagado, ou você perdeu o acesso.",
@@ -2412,12 +2411,13 @@
     "kindFolder": "Nova pasta",
     "kindNewPage": "Nova página",
     "kindRename": "Renomeada",
+    "kindLook": "Emoji ou cor alterados",
     "kindDelete": "Excluído",
     "kindMove": "Movido",
     "kindOrder": "Reordenado",
     "kindPublish": "Publicada",
-    "waitsFor": "Aguarda “{{name}}”, que não foi criada.",
+    "waitsFor": "Aguarda “{{name}}”, cuja alteração parou.",
     "discardFolderTitle": "Descartar “{{name}}”?",
-    "discardFolder": "Isso descarta só a alteração da própria pasta. O que foi criado dentro dela neste dispositivo ainda é enviado; se a pasta não estiver no servidor, isso para, para ser salvo em outro lugar ou descartado."
+    "discardFolder": "Isso descarta só a alteração da própria pasta. As páginas criadas dentro dela neste dispositivo continuam; se a pasta não estiver no servidor, cada uma para, para ser salva como nova página ou descartada."
   }
 }

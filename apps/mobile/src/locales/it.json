@@ -2397,7 +2397,6 @@
   "offlineChanges": {
     "ok": "OK",
     "goneNewPage": "La cartella in cui è stato creato è stata eliminata, oppure hai perso l’accesso, mentre eri offline.",
-    "gonePage": "Questa pagina è stata eliminata, oppure hai perso l’accesso, mentre eri offline.",
     "goneFolder": "La cartella in cui è stato creato è stata eliminata, oppure hai perso l’accesso, mentre eri offline.",
     "goneRename": "Questa cartella è stata eliminata, oppure hai perso l’accesso, mentre eri offline, quindi non è stata rinominata.",
     "goneDelete": "Era già stato eliminato, oppure hai perso l’accesso.",
@@ -2412,12 +2411,13 @@
     "kindFolder": "Nuova cartella",
     "kindNewPage": "Nuova pagina",
     "kindRename": "Rinominata",
+    "kindLook": "Emoji o colore cambiati",
     "kindDelete": "Eliminato",
     "kindMove": "Spostato",
     "kindOrder": "Riordinato",
     "kindPublish": "Pubblicata",
-    "waitsFor": "Attende «{{name}}», che non è stata creata.",
+    "waitsFor": "Attende «{{name}}», la cui modifica si è fermata.",
     "discardFolderTitle": "Scartare «{{name}}»?",
-    "discardFolder": "Viene scartata solo la modifica della cartella stessa. Ciò che è stato creato al suo interno su questo dispositivo viene comunque inviato; se la cartella non è sul server, si ferma, per essere salvato altrove o scartato."
+    "discardFolder": "Viene scartata solo la modifica della cartella stessa. Le pagine create al suo interno su questo dispositivo restano; se la cartella non è sul server, ognuna si ferma, per essere salvata come nuova pagina o scartata."
   }
 }
