@@ -62,7 +62,12 @@ function page(pageId: string) {
     },
     // Only flushes save, as the test calls them: no timer ever runs out.
     { quietMs: 3000, atMostMs: 15_000, clock: { now: () => 0, after: () => () => {} } },
+    // The clock the page's loads are asked on (`load`).
+    () => ++clock,
   );
+  let clock = 0;
+  /** A load of the page asked for now: when, as the page shown from it says. */
+  const load = () => ++clock;
   /** Flushes wait until let go; `started` settles once one is under way. */
   const holdFlushes = () => {
     let go = () => {};
@@ -88,7 +93,7 @@ function page(pageId: string) {
       if (started) resolve(started);
       else runStarted.push(resolve);
     });
-  return { ticks, saved, tried, state, holdFlushes, gate, nextRun };
+  return { ticks, saved, tried, state, holdFlushes, gate, nextRun, load };
 }
 
 describe('a page’s ticks, one queue for every visit', () => {
@@ -414,5 +419,143 @@ describe('round 4 cases', () => {
     await opening;
     expect(ticks.queue.get().changes.map(({ change }) => change)).toEqual([sow, water]);
     forgetPageTicks();
+  });
+});
+
+describe('Undo of what was ticked offline (#1385)', () => {
+  /** An Undo whose take the test answers: `took` once it is asked, `answer` to let it go. */
+  function heldUndo(ticks: PageTicks<unknown>) {
+    let answer: (error?: Error) => void = () => {};
+    let took = () => {};
+    const asked = new Promise<void>((resolve) => (took = resolve));
+    const undone = ticks.undo(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          took();
+          answer = (error) => (error ? reject(error) : resolve());
+        }),
+    );
+    return { undone, asked, answer: (error?: Error) => answer(error) };
+  }
+
+  it('takes no tick from Undo pressed until the page shows a load asked for after it', async () => {
+    const { ticks, saved, load } = page('page-x1');
+    const shown = load();
+    expect(ticks.add(sow, made(), shown)).toBe(true);
+    const undo = heldUndo(ticks);
+    expect(ticks.undoState().undoing).toBe(true);
+    // A tap while the Undo runs, attachments being read: not taken.
+    expect(ticks.add(water, made(), shown)).toBe(false);
+    // A load asked for while it runs still shows the draft it takes back.
+    const during = load();
+    await undo.asked;
+    undo.answer();
+    await undo.undone;
+    expect(ticks.undoState().undoing).toBe(false);
+    // The tick made before it went, unsaved; none since on the page as shown.
+    expect(ticks.queue.get().changes).toEqual([]);
+    expect(ticks.add(water, made(), shown)).toBe(false);
+    expect(ticks.add(water, made(), during)).toBe(false);
+    // Shown from a load asked for after it: ticks are taken again.
+    expect(ticks.add(water, made(), load())).toBe(true);
+    await ticks.queue.flush();
+    expect(saved).toEqual([['water']]);
+    ticks.forget();
+  });
+
+  it('starts no batch during an Undo, and the one waiting saves nothing made before it', async () => {
+    const { ticks, saved, tried, load } = page('page-x2');
+    ticks.add(sow, made(), load());
+    const undo = heldUndo(ticks);
+    // A leave flush, as the app goes to the background, waits for the Undo.
+    const leaving = ticks.leave();
+    await undo.asked;
+    expect(tried).toEqual([]);
+    undo.answer();
+    await undo.undone;
+    await leaving;
+    expect(tried).toEqual([]);
+    expect(saved).toEqual([]);
+    expect(ticks.queue.get().changes).toEqual([]);
+    ticks.forget();
+  });
+
+  it('runs after a flush under way, whose save it then takes back too', async () => {
+    const { ticks, saved, holdFlushes, load } = page('page-x3');
+    ticks.add(sow, made(), load());
+    const letGo = holdFlushes();
+    const flushing = ticks.queue.flush();
+    await letGo.started;
+    let sawSaved: string[][] = [];
+    const undone = ticks.undo(async () => {
+      sawSaved = saved.map((lines) => [...lines]);
+    });
+    letGo();
+    await flushing;
+    await undone;
+    // The Undo read the queue once the flush had saved into the draft.
+    expect(sawSaved).toEqual([['sow peas']]);
+    ticks.forget();
+  });
+
+  it('leaves every tick where the Undo is refused, and takes ticks again at once', async () => {
+    const { ticks, saved, load } = page('page-x4');
+    const shown = load();
+    ticks.add(sow, made(), shown);
+    const undo = heldUndo(ticks);
+    await undo.asked;
+    undo.answer(new ApiError(409, 'stale-head', 'changed'));
+    await expect(undo.undone).rejects.toThrow('changed');
+    expect(ticks.undoState().undoing).toBe(false);
+    expect(ticks.add(water, made(), shown)).toBe(true);
+    await ticks.queue.flush();
+    expect(saved).toEqual([['sow peas', 'water']]);
+    ticks.forget();
+  });
+
+  it('a batch that took a tick before the Undo leaves it out once the Undo took the draft back', async () => {
+    const { ticks, tried, gate, nextRun, load } = page('page-x5');
+    ticks.add(sow, made(), load());
+    // A batch that has the tick but waits behind another of the page's flushes.
+    gate(true);
+    const first = ticks.queue.flush();
+    const run = await nextRun();
+    // Undo pressed meanwhile; it takes its turn after the run under way.
+    const undone = ticks.undo(async () => {});
+    gate(false);
+    run();
+    await first;
+    await undone;
+    // The first run was under way before Undo; nothing was waiting after it.
+    expect(tried).toEqual([['sow peas']]);
+    expect(ticks.queue.get().changes).toEqual([]);
+    ticks.forget();
+  });
+
+  it('one Undo at a time; a second press while one runs is the same', async () => {
+    const { ticks, load } = page('page-x6');
+    ticks.add(sow, made(), load());
+    const undo = heldUndo(ticks);
+    let second = 0;
+    const again = ticks.undo(async () => {
+      second += 1;
+    });
+    await undo.asked;
+    undo.answer();
+    await Promise.all([undo.undone, again]);
+    expect(second).toBe(0);
+    ticks.forget();
+  });
+
+  it('says as the Undo starts and settles, to whoever follows it', async () => {
+    const { ticks, load } = page('page-x7');
+    ticks.add(sow, made(), load());
+    const seen: boolean[] = [];
+    const stop = ticks.subscribeUndo(() => seen.push(ticks.undoState().undoing));
+    await ticks.undo(async () => {});
+    stop();
+    expect(seen).toEqual([true, false]);
+    expect(ticks.undoState().undoneAt).toBeGreaterThan(0);
+    ticks.forget();
   });
 });

@@ -2383,17 +2383,23 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               notes={notes}
               when={(iso) => whenOf(new Date(iso))}
               onSwitch={(next) => navigation.setParams({ view: next })}
-              cancel={words.pagePublish.cancel}
+              cancel={tickedWaits ? words.reading.undo : words.pagePublish.cancel}
               // None while the draft waits for ticks to be saved first, as the
               // web's page shows none: a flush under way may queue it again.
-              // None on the publication for a Publish ticks queued, which
-              // more ticks go into: Cancel it from the draft (#1251).
+              // On the publication, a Publish ticks queued has Undo, which
+              // takes back their draft with it, as the web's (#1385): not
+              // while either is being sent, which may have landed already,
+              // nor during an Undo, until the page shows what it left.
               onCancelPublish={
-                ticks.savingFirst || tickedWaits
+                ticks.savingFirst
                   ? null
-                  : publishes.waiting
-                    ? () => letGo(publishes.waiting)
-                    : null
+                  : tickedWaits
+                    ? ticks.undoing || publishes.waiting?.sending || publishes.change?.sending
+                      ? null
+                      : ticks.undo
+                    : publishes.waiting
+                      ? () => letGo(publishes.waiting)
+                      : null
               }
               discard={words.edit.discard}
               onDiscardFailed={

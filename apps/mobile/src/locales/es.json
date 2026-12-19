@@ -2333,7 +2333,8 @@
     "noDraft": "Esta página no tiene borrador que cambiar.",
     "noPublication": "Esta página no tiene publicación que cambiar.",
     "savingFirst": "Guardando tus cambios antes de abrir el borrador…",
-    "tickedWaits": "Lo que marcaste espera a enviarse"
+    "tickedWaits": "Lo que marcaste espera a enviarse",
+    "undo": "Deshacer"
   },
   "pluginTrash": {
     "titleOne": "¿Mover una página a la papelera?",

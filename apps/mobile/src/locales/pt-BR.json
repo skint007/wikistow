@@ -2333,7 +2333,8 @@
     "noDraft": "Esta página não tem rascunho para alterar.",
     "noPublication": "Esta página não tem publicação para alterar.",
     "savingFirst": "Salvando suas alterações antes de abrir o rascunho…",
-    "tickedWaits": "O que você marcou aguarda envio"
+    "tickedWaits": "O que você marcou aguarda envio",
+    "undo": "Desfazer"
   },
   "pluginTrash": {
     "titleOne": "Mover uma página para a lixeira?",
