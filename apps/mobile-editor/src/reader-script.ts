@@ -8,8 +8,9 @@
 // From the app (`injectJavaScript`):
 //   wikistowParts({ id: html })   put each part, HTML the app made, in its place
 //   wikistowCopied(n, said)       a code block's Copy says it copied, a moment
-//   wikistowScroll(id)            go to the heading or anchor `id`, and stay
-//                                 there until the person touches the page
+//   wikistowScroll(id)            go to the heading or anchor `id`, the closed
+//                                 sections it is in opened, and stay there
+//                                 until the person touches the page
 //   wikistowTasks({ allowed, hint, boxes })
 //                                 each task's box as the page shows it now,
 //                                 by where its item starts (`data-task`),
@@ -35,6 +36,7 @@ import { findQuote, quoteAt, type QuoteText } from '@wikistow/client/passages';
 import { offsetsOf, pointAt, rangeOf, readOwnText, selectedIn } from '@/comments/own-text';
 import type { FindSession } from '@/page/find/findable';
 import { pageText } from '@/page/find/page-text';
+import { openSectionsAround } from './reader-sections';
 
 type Reader = {
   ReactNativeWebView?: { postMessage(text: string): void };
@@ -140,17 +142,24 @@ let holding: string | null = null;
 let saidLeft = false;
 
 /**
- * Go to the element `id` names, a heading or an anchor, at the top of the
- * window: by its ID, else as the reader names a heading (`heading-…`), so
- * `#dates` finds `## Dates`.
+ * The element `id` names, a heading or an anchor: by its ID, else as the
+ * reader names a heading (`heading-…`), so `#dates` finds `## Dates`.
  */
-const scrollTo = (id: string) =>
-  (document.getElementById(id) ?? document.getElementById(`heading-${id}`))?.scrollIntoView({
-    block: 'start',
-  });
+const named = (id: string) =>
+  document.getElementById(id) ?? document.getElementById(`heading-${id}`);
+/** Go to the element `id` names, at the top of the window. */
+const scrollTo = (id: string) => named(id)?.scrollIntoView({ block: 'start' });
+/**
+ * Send the person to `id` and hold them there: each closed section it is
+ * in opened first (#1338), each time they are sent, so a second link
+ * opens one they closed since. Holding there as the page changes size
+ * only scrolls (below), and never opens one.
+ */
 const goAndHold = (id: string) => {
   holding = id;
   saidLeft = false;
+  const element = named(id);
+  if (element) openSectionsAround<Element>(element);
   scrollTo(id);
 };
 reader.wikistowScroll = goAndHold;
