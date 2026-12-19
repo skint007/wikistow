@@ -55,8 +55,14 @@ export function versionActions(info: VersionInfo, listed: Listed): VersionAction
 
 /** The version opened, with what the page was to this person as it opened. */
 export type VersionOpened<Body> = {
-  /** When the page's info was asked for (`tick`): hidden once anything was taken away after. */
+  /** When the page's info was asked for (`tick`): hidden by what was taken away after (`versionGone`). */
   asked: number;
+  /**
+   * It opened for a reader. The server's every answer to a reader is noted
+   * as access held (`withdraw`), its own among them, so only a refusal
+   * hides a reader's version; an editor's goes with a move to reader too.
+   */
+  reader: boolean;
   seq: number;
   actions: VersionActions;
   /** The version as drawn; null for one a newer app saved, which this one can't show. */
@@ -116,6 +122,7 @@ export async function openVersion<Body>(
   const body = before ? before.body : await steps.body();
   return {
     asked: found.asked,
+    reader: found.info.role === 'reader',
     seq: listed.seq,
     actions: versionActions(found.info, listed),
     body,
@@ -123,11 +130,16 @@ export async function openVersion<Body>(
 }
 
 /**
- * Whether what the server took away (`taken`) since `asked` hides the
- * version shown: anything at all, as a move to reader can shorten the
- * History a reader is given. It is asked again before it shows.
+ * Whether what the server took away (`taken`) since the version `opened`
+ * was asked for hides it: a refusal; or, for one opened by an editor, a
+ * move to reader, which can shorten the History a reader is given. It is
+ * asked again before it shows.
  */
 export const versionGone = (
-  taken: { at: number } | undefined,
-  asked: number | undefined,
-): boolean => taken !== undefined && asked !== undefined && taken.at > asked;
+  taken: { at: number; refused: boolean } | undefined,
+  opened: Pick<VersionOpened<unknown>, 'asked' | 'reader'> | undefined,
+): boolean =>
+  taken !== undefined &&
+  opened !== undefined &&
+  taken.at > opened.asked &&
+  (taken.refused || !opened.reader);

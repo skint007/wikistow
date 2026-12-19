@@ -207,7 +207,8 @@ export function HistorySheet({
               <SmallButton
                 testID={`history-view-${seq}`}
                 label={isShowing(version, index) ? said.showing : said.view}
-                disabled={isShowing(version, index)}
+                // Not while a restore runs: the sheet stays for its outcome.
+                disabled={isShowing(version, index) || restoring !== null}
                 onPress={() => view(version, index)}
               />
               {canRestore && index > 0 && (

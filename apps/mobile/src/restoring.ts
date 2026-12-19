@@ -84,7 +84,11 @@ async function restoreOutside(
     basedOn,
     check,
     connection,
-  }: { basedOn?: RevisionId; check: () => Promise<void> } & Pick<RestoreSteps, 'connection'>,
+    stillOpen,
+  }: { basedOn?: RevisionId; check: () => Promise<void> } & Pick<
+    RestoreSteps,
+    'connection' | 'stillOpen'
+  >,
 ): Promise<void> {
   // Its own ID, which an answer lost on the way back is settled by.
   const revisionId = library.newRevisionId();
@@ -96,7 +100,12 @@ async function restoreOutside(
       library.restorePublished(ctx, page, publishedId, {
         revisionId,
         ...(basedOn && { basedOn }),
-        onSend,
+        // Once more as the save goes, after its preparation: a sheet or
+        // screen left meanwhile sends nothing.
+        onSend: (sent) => {
+          stillOpen();
+          onSend(sent);
+        },
       }),
     check,
   );
@@ -118,6 +127,7 @@ export async function restoreVersion(
 ): Promise<void> {
   await restoreOutside(ctx, library, page, revisionId, {
     connection: steps.connection,
+    stillOpen: steps.stillOpen,
     check: () => mayRestore(steps, words),
   });
 }
@@ -152,6 +162,7 @@ export async function discardChanges(
   await restoreOutside(ctx, library, page, publishedHead, {
     basedOn: draftHead,
     connection: steps.connection,
+    stillOpen: steps.stillOpen,
     check,
   });
 }

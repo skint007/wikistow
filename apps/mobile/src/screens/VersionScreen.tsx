@@ -15,6 +15,7 @@ import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from '
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { coverShown } from '../cover';
 import { shownImages } from '../page-images';
+import { filled } from '../words';
 import { doneOn, onRunning, runningChanges, runningOn, startOn } from '../page-running';
 import { pageAddress, shown } from '../pages';
 import {
@@ -35,6 +36,7 @@ import { useFileSheet } from './FileSheet';
 import {
   live,
   Loaded,
+  shownData,
   treeOptions,
   type PageInfoOf,
   type PagesParams,
@@ -122,7 +124,10 @@ export function VersionScreen({
   const query = useQuery({
     queryKey,
     queryFn: ({ signal, client }) => {
-      const before = client.getQueryData<VersionOpened<VersionBody>>(queryKey);
+      // Only as its last load left it: a load that failed since, as History
+      // no longer listing it, leaves nothing to keep, offline either.
+      const last = client.getQueryState<VersionOpened<VersionBody>>(queryKey);
+      const before = last?.status === 'success' ? last.data : undefined;
       return openVersion(
         { spaceId, revisionId },
         {
@@ -133,19 +138,26 @@ export function VersionScreen({
           offline: () => new library.NotKept(),
         },
         // Kept while nothing was taken away since: else read afresh.
-        before && !versionGone(takenAway(ctx, pageId), before.asked) ? before : undefined,
+        before && !versionGone(takenAway(ctx, pageId), before) ? before : undefined,
       );
     },
     gcTime: 0,
     retry: false,
   });
-  const gone = versionGone(taken, query.data?.asked);
-  // Asked again at once, before it shows again.
+  const gone = versionGone(taken, query.data);
+  // Asked again once, before it shows again; a refusal then stays, with Try again.
   const { refetch } = query;
   useEffect(() => {
     if (gone) void refetch();
-  }, [gone, taken?.at, refetch]);
-  const opened = gone ? undefined : query.data;
+  }, [gone, refetch]);
+  // As the page shows a load (`shownData`): not after a refusal, as History no longer listing it.
+  const opened = gone ? undefined : shownData(query);
+  // Its number as the server's History lists it now, which a change of role renumbers.
+  const seq = opened?.seq;
+  useEffect(() => {
+    if (seq !== undefined)
+      navigation.setOptions({ title: filled(said.version, { n: String(seq) }) });
+  }, [navigation, seq, said]);
   const body = opened?.body ?? null;
 
   const tree = useQuery(treeOptions(tools, spaceId));
@@ -274,8 +286,9 @@ export function VersionScreen({
       words,
     )
       .then(() => {
-        // The draft restored shows, as the web's does.
-        if (mounted.current) toPage('draft');
+        // The draft restored shows, as the web's does: only from this
+        // screen in front, never over a page opened from it meanwhile.
+        if (mounted.current && navigation.isFocused()) toPage('draft');
       })
       .catch((caught: unknown) => {
         if (mounted.current) setError(restoreMessage(words, library.restoring, caught));

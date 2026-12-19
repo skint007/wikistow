@@ -96,6 +96,7 @@ describe('opening a version', () => {
     const given = steps();
     await expect(openVersion(at, given)).resolves.toEqual({
       asked: 7,
+      reader: false,
       seq: 2,
       actions: { restore: true, latest: true },
       body: 'version 2',
@@ -171,6 +172,7 @@ describe('opening a version', () => {
     });
     await expect(openVersion(at, given, before)).resolves.toEqual({
       asked: 9,
+      reader: true,
       seq: 2,
       actions: { restore: false, latest: true },
       body: 'version 2',
@@ -190,10 +192,25 @@ describe('opening a version', () => {
 });
 
 describe('what the server took away since', () => {
-  it('hides the version asked for before it, whatever was taken', () => {
-    expect(versionGone({ at: 8 }, 7)).toBe(true);
-    expect(versionGone({ at: 7 }, 7)).toBe(false);
-    expect(versionGone(undefined, 7)).toBe(false);
-    expect(versionGone({ at: 8 }, undefined)).toBe(false);
+  const editors = { asked: 7, reader: false };
+  const readers = { asked: 7, reader: true };
+
+  it('hides a version after a refusal, whoever opened it', () => {
+    expect(versionGone({ at: 8, refused: true }, editors)).toBe(true);
+    expect(versionGone({ at: 8, refused: true }, readers)).toBe(true);
+  });
+
+  it('hides an editor’s version after a move to reader, whose History may be shorter', () => {
+    expect(versionGone({ at: 8, refused: false }, editors)).toBe(true);
+  });
+
+  it('keeps a reader’s, which every answer to a reader notes as held, its own too', () => {
+    expect(versionGone({ at: 8, refused: false }, readers)).toBe(false);
+  });
+
+  it('keeps what was asked for after it, or nothing opened', () => {
+    expect(versionGone({ at: 7, refused: true }, editors)).toBe(false);
+    expect(versionGone(undefined, editors)).toBe(false);
+    expect(versionGone({ at: 8, refused: true }, undefined)).toBe(false);
   });
 });
