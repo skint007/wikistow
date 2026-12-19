@@ -17,13 +17,17 @@
 //   wikistowRunCommand({ id, pluginId, commandId, shown: { version, revision } })
 //   wikistowPluginView({ set, language, pluginId, viewId }), in a plugin
 //   page's own document (`viewDocument`): its `app.view` drawn there.
+//   wikistowPluginReplace({ set, language, region, inputs }), in a document
+//   of its own too: the plugin replacing `search.results` drawn there, or
+//   the app told to show its own (`replaceDeclined`).
 // To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, call, args },
 // { type: 'commands', commands }, { type: 'commandDone', id, error? },
 // { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
+// { type: 'replaceShown' }, { type: 'replaceDeclined' },
 // each with the read the document was made from (`read`), as the reader's
 // script says it: only the page's own script knows it, never a frame.
 import css from './reader-plugins.css?inline';
-import { blockProperties } from '@wikistow/client/plugin-host';
+import { blockProperties, searchResultsProps } from '@wikistow/client/plugin-host';
 import { drawBlock, type BlockDrawing } from '@/plugins/block-drawing';
 import type { PluginBlock } from '@/plugins/runtime';
 import { i18n, showLanguage } from '@/i18n/i18n';
@@ -37,6 +41,7 @@ type Reader = {
   wikistowPlugins?: (given: Given) => void;
   wikistowPluginAnswer?: (answer: Answer) => void;
   wikistowPluginView?: (given: ViewGiven) => void;
+  wikistowPluginReplace?: (given: ReplaceGiven) => void;
   wikistowRunCommand?: (asked: {
     id: number;
     pluginId: string;
@@ -59,6 +64,17 @@ type Given = {
   blocks: { id: string; language: string; source: string }[];
   /** Each span a plugin claims (`plugin:<id>/<type> …`), by its element's ID. */
   spans: { id: string; code: string }[];
+};
+
+/** What the app gives a replaced region's document: the plugins, the region, what it is given. */
+type ReplaceGiven = {
+  set: PluginSet | null;
+  language: string;
+  region: 'search.results';
+  inputs: {
+    query: string;
+    results: { spaceId: string; pageId: string; title: string; draft: boolean }[];
+  };
 };
 
 /** What the app gives a plugin page's document: the plugins, and which view to draw. */
@@ -345,5 +361,61 @@ reader.wikistowPluginView = (next) => {
     await phone.set(next.set);
     viewStarted = true;
     drawView();
+  });
+};
+
+// A region a plugin replaces (`search.results`, #1270), in a document of its
+// own, as the web's `Replaceable` draws it: the plugin replacing it, given
+// what the app gives it only where it can read all of it, as the web works
+// it out (`searchResultsProps`); otherwise the app is told to show its own.
+// Drawn afresh for each input given; one worked out for inputs given before
+// is never drawn.
+let replaceGiven: ReplaceGiven | null = null;
+let replaceTurn = 0;
+/** The replacing view last worked out for, drawn or declined: worked out again only for another. */
+let replaceFor: unknown = undefined;
+
+async function drawReplace() {
+  const now = replaceGiven;
+  if (!now) return;
+  const turn = (replaceTurn += 1);
+  const replacing = phone.runtime.get().replaced[now.region];
+  replaceFor = replacing?.view ?? null;
+  const reach = replacing ? phone.runtime.pagesOf(replacing.pluginId) : null;
+  const props =
+    replacing && reach ? await searchResultsProps(reach, now.inputs).catch(() => null) : null;
+  if (turn !== replaceTurn) return;
+  undrawView();
+  if (!replacing || !props) {
+    tell({ type: 'replaceDeclined' });
+    return;
+  }
+  const place = document.getElementById('plugin-view') ?? document.body;
+  const host = document.createElement('div');
+  host.className = 'plugin-block';
+  const root = host.attachShadow({ mode: 'closed' });
+  const style = document.createElement('style');
+  style.textContent = css.replaceAll(':root', ':root, :host');
+  const element = document.createElement('div');
+  root.append(style, element);
+  place.append(host);
+  const cleanup = replacing.view(element, props);
+  viewDrawn = { view: replacing.view, host, cleanup };
+  tell({ type: 'replaceShown' });
+}
+
+// The plugin replacing it changed, as one turned off or another starting: drawn again.
+phone.runtime.subscribe(() => {
+  const now = replaceGiven;
+  if (now && (phone.runtime.get().replaced[now.region]?.view ?? null) !== replaceFor)
+    void drawReplace();
+});
+
+reader.wikistowPluginReplace = (next) => {
+  replaceGiven = next;
+  giving = giving.then(async () => {
+    await showLanguage(next.language as ShownLanguage).catch(() => {});
+    await phone.set(next.set);
+    await drawReplace();
   });
 };

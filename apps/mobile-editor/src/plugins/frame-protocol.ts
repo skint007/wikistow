@@ -49,7 +49,9 @@ export type Drawing =
       inline: boolean;
     }
   /** A plugin's own page (`app.view`): its view gets `openPage`, which asks the page. */
-  | { kind: 'appView'; id: string };
+  | { kind: 'appView'; id: string }
+  /** A region the plugin replaces (`search.results`), given what the app gives it: plain data. */
+  | { kind: 'replace'; region: string; props: unknown };
 
 /** What a frame starts with. */
 export type FrameStart = {

@@ -317,6 +317,8 @@ function viewOf(drawing: NonNullable<FrameStart['draw']>): View<never> | undefin
       return regions.get(`${drawing.region}:${drawing.id}`)?.view;
     case 'appView':
       return regions.get(`app.view:${drawing.id}`)?.view;
+    case 'replace':
+      return replaced.get(drawing.region)?.view;
   }
 }
 
@@ -386,6 +388,9 @@ function draw(start: FrameStart) {
             () => {},
           ),
       } satisfies AppViewProps;
+      break;
+    case 'replace':
+      props = drawing.props;
       break;
   }
   let shown = false;

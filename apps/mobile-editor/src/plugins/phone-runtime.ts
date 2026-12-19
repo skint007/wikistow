@@ -390,6 +390,15 @@ export function createPhoneRuntime({
             wanted.add(key);
             mirror(key, () => host.inline.register({ type, view: inlineView(type) }));
           }
+          for (const { region, id } of now.replaced) {
+            const key = `replace:${region}:${id}`;
+            wanted.add(key);
+            // Optional on older hosts' types; this runtime always has it.
+            mirror(key, () => {
+              if (!host.ui.replace) throw new PluginError('unsupported', 'No replacing here');
+              return host.ui.replace(region as never, { id, view: replaceView(region) } as never);
+            });
+          }
           for (const { region, id, title } of now.regions) {
             const key = `region:${region}:${id}`;
             wanted.add(key);
@@ -616,6 +625,22 @@ export function createPhoneRuntime({
               inline,
             );
           };
+
+        /**
+         * A region the plugin replaces (`search.results`), in a frame of its
+         * own that fills the window, given what the app gives it as plain data.
+         */
+        const replaceView =
+          (region: string): View<unknown> =>
+          (element, props) =>
+            viewIn(
+              element,
+              { kind: 'replace', region, props: JSON.parse(JSON.stringify(props ?? null)) },
+              () => null,
+              new Map(),
+              false,
+              { drawnWithin: PAGE_DRAWN_MS },
+            );
 
         /**
          * A plugin's own page (`app.view`), in a frame of its own, whose

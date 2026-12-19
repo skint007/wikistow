@@ -1,5 +1,5 @@
 import type { NavigationProp, ParamListBase } from '@react-navigation/native';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -16,6 +16,9 @@ import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import type { PagesTools } from './PagesTab';
+import type { PageId, SpaceId } from '@wikistow/contracts';
+import type { CallPlace } from '../plugins';
+import { PluginSurface, useReplacer } from './PluginSurface';
 import { editorOpen } from '../unsaved';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
@@ -93,7 +96,9 @@ export function SearchTab({
     if (indexing?.state !== 'ready' || looking) return [];
     return tagShortcuts(indexing.index, hints, tools.index.allowed(indexing));
   }, [indexing, looking, hints, withdrawals, keptRuns, tools.index]);
-  const open = (hit: Found) => {
+  const open = (
+    hit: Pick<Found, 'spaceId' | 'pageId' | 'inDraft'> & { title: { text: string } },
+  ) => {
     // One editor at a time: one open stays where it is, and is left first.
     if (editorOpen()) {
       navigation.navigate('Pages');
@@ -113,6 +118,74 @@ export function SearchTab({
       initial: false,
     });
   };
+
+  const list = (
+    <FlatList
+      testID="search-results"
+      data={results}
+      keyExtractor={(hit) => `${hit.spaceId}/${hit.pageId}`}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={styles.list}
+      ListEmptyComponent={<Text style={styles.hint}>{words.search.noMatch}</Text>}
+      renderItem={({ item: hit }) => (
+        <Pressable
+          testID={`found-${hit.pageId}`}
+          accessibilityRole="button"
+          onPress={() => open(hit)}
+          style={({ pressed }) => [styles.hit, pressed && styles.pressed]}
+        >
+          <MarkedText marked={hit.title} style={styles.title} />
+          <Text style={styles.place} numberOfLines={1}>
+            {hit.place}
+          </Text>
+          {(hit.draft || hit.unpublished) && (
+            <Text style={styles.status}>
+              {hit.draft ? words.search.draft : words.search.unpublished}
+            </Text>
+          )}
+          <Snippet hit={hit} />
+        </Pressable>
+      )}
+    />
+  );
+  // A running plugin that replaces the results (`search.results`, #1270).
+  const replacing = useReplacer(tools.plugins, 'search.results');
+  const replacer = replacing && tools.plugins ? { plugins: tools.plugins } : null;
+  // Whether its view says it shows, for what it was given last.
+  const [replaced, setReplaced] = useState(false);
+  const replacePayload = useMemo(
+    () => ({
+      region: 'search.results',
+      inputs: {
+        query,
+        results: results.map((hit) => ({
+          spaceId: hit.spaceId,
+          pageId: hit.pageId,
+          title: hit.title.text,
+          draft: hit.inDraft,
+        })),
+      },
+    }),
+    [query, results],
+  );
+  // What its calls are answered with: no page is shown here; a page it opens
+  // opens as a result does, in the Pages tab.
+  const openRef = useRef(open);
+  openRef.current = open;
+  const replacePlace = useMemo<CallPlace>(
+    () => ({
+      page: null,
+      read: () => Promise.reject(new Error('No page is shown here')),
+      open: (page) =>
+        openRef.current({
+          spaceId: page.spaceId as SpaceId,
+          pageId: page.pageId as PageId,
+          title: { text: '' },
+          inDraft: page.version === 'draft',
+        }),
+    }),
+    [],
+  );
 
   return (
     <View style={styles.screen}>
@@ -184,34 +257,27 @@ export function SearchTab({
             )}
           </ScrollView>
         )
+      ) : replacer ? (
+        // A plugin replaces the results (`search.results`, #1270): its view,
+        // once it says it shows, over the app's own list, which shows while
+        // it doesn't, as where it can't read every result.
+        <View style={styles.fill}>
+          <PluginSurface
+            plugins={replacer.plugins}
+            entry="wikistowPluginReplace"
+            payload={replacePayload}
+            place={replacePlace}
+            heard={(message) => {
+              if (message['type'] === 'replaceShown') setReplaced(true);
+              else if (message['type'] === 'replaceDeclined') setReplaced(false);
+            }}
+            failed={() => setReplaced(false)}
+            testID="search-replaced"
+          />
+          {!replaced && <View style={styles.over}>{list}</View>}
+        </View>
       ) : (
-        <FlatList
-          testID="search-results"
-          data={results}
-          keyExtractor={(hit) => `${hit.spaceId}/${hit.pageId}`}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.list}
-          ListEmptyComponent={<Text style={styles.hint}>{words.search.noMatch}</Text>}
-          renderItem={({ item: hit }) => (
-            <Pressable
-              testID={`found-${hit.pageId}`}
-              accessibilityRole="button"
-              onPress={() => open(hit)}
-              style={({ pressed }) => [styles.hit, pressed && styles.pressed]}
-            >
-              <MarkedText marked={hit.title} style={styles.title} />
-              <Text style={styles.place} numberOfLines={1}>
-                {hit.place}
-              </Text>
-              {(hit.draft || hit.unpublished) && (
-                <Text style={styles.status}>
-                  {hit.draft ? words.search.draft : words.search.unpublished}
-                </Text>
-              )}
-              <Snippet hit={hit} />
-            </Pressable>
-          )}
-        />
+        list
       )}
     </View>
   );
@@ -219,6 +285,15 @@ export function SearchTab({
 
 const useStyles = themed((colors) => ({
   screen: { flex: 1, backgroundColor: colors.background },
+  fill: { flex: 1 },
+  over: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: colors.background,
+  },
   field: {
     margin: space.medium,
     paddingHorizontal: space.medium,

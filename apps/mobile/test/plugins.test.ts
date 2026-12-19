@@ -6,6 +6,7 @@ import {
   PhonePlugins,
   PluginRefusal,
   refusalOf,
+  replacerOf,
   runsCode,
   runsOnPhone,
   type PluginPagesTools,
@@ -934,6 +935,23 @@ describe('the phone’s plugins', () => {
     expect(runsCode(set([{ ui: null, script: null }]))).toBe(false);
     expect(runsCode(set([{ ui: 'export default {}', script: null }]))).toBe(true);
     expect(runsCode(set([{ ui: null, script: 'register()' }]))).toBe(true);
+  });
+
+  it('finds the plugin replacing a region, unless the person keeps the app’s own there', () => {
+    const plugin = (id: string, replaces: string[] | undefined, ownParts: string[] = []) => ({
+      plugin: { manifest: { id, ...(replaces && { replaces }) }, ownParts },
+    });
+    const set = (plugins: object[]) => ({ runtime: '', plugins }) as never;
+    expect(replacerOf(set([plugin('a', undefined)]), 'search.results')).toBeNull();
+    expect(
+      replacerOf(
+        set([plugin('a', ['space.home']), plugin('b', ['search.results'])]),
+        'search.results',
+      )?.manifest.id,
+    ).toBe('b');
+    expect(
+      replacerOf(set([plugin('b', ['search.results'], ['search.results'])]), 'search.results'),
+    ).toBeNull();
   });
 
   it('takes the commands a page says its plugins registered only when well formed', () => {

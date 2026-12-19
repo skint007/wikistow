@@ -625,3 +625,15 @@ export function commandsOf(value: unknown): PluginCommand[] | null {
   }
   return list;
 }
+
+/**
+ * The plugin in `set` that replaces `region` (its manifest's `replaces`),
+ * in the order the plugins run, unless the person keeps the app's own part
+ * there (`ownParts`), as the web's runtime picks one: null for none.
+ */
+export function replacerOf(set: PluginSet, region: string): InstalledPlugin | null {
+  for (const { plugin } of set.plugins)
+    if (plugin.manifest.replaces?.includes(region as never) && !plugin.ownParts.includes(region))
+      return plugin;
+  return null;
+}
