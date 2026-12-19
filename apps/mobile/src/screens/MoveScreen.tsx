@@ -112,7 +112,7 @@ export function MoveScreen({ route, navigation, tools }: Props) {
   const queue = useQuery(queueQuery(tools));
   const entries = useMemo(() => queue.data ?? [], [queue.data]);
   const owner = useOwnerActs(tools, acting.spaceId, source?.space?.role === 'owner');
-  const spacesQuery = useQuery(spacesOptions(tools));
+  const spacesQuery = useQuery(spacesOptions(tools, queries));
   const sharedQuery = useQuery(sharedOptions(tools));
   const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
   const offline = !(online && tools.confirmed);
