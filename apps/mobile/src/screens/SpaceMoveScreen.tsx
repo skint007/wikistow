@@ -96,6 +96,7 @@ function SpaceMoveFlow({ route, navigation, tools }: Props) {
       : queue.data.some((entry) => entry.spaceId === spaceId)
         ? words.manage.sendsFirst
         : null;
+  const heldAgain = !offline && queue.isError ? () => void queue.refetch() : null;
 
   const [chosen, setChosen] = useState<Chosen | null>(null);
   type Step = 'choose' | 'name' | 'confirm' | 'moved';
@@ -144,6 +145,7 @@ function SpaceMoveFlow({ route, navigation, tools }: Props) {
               : (opened ?? words.replaceKeys.aSpace)
           }
           held={held}
+          heldAgain={heldAgain}
           onCancel={() => leave()}
           onMade={(made) => {
             // Kept while this screen is open, as the web's Settings keeps it:
@@ -161,6 +163,7 @@ function SpaceMoveFlow({ route, navigation, tools }: Props) {
           sourceFailed={sourceQuery.isError && !source}
           onSourceAgain={() => void sourceQuery.refetch()}
           held={held}
+          heldAgain={heldAgain}
           chosen={chosen}
           onChoose={(next) => {
             setChosen(next);
@@ -178,6 +181,8 @@ function SpaceMoveFlow({ route, navigation, tools }: Props) {
           copy={copy}
           chosen={chosen}
           held={held}
+          heldAgain={heldAgain}
+          entries={queue.data ?? []}
           onBack={alone ? null : () => setStep('choose')}
           onClose={() => leave()}
           onDone={(to, said) => {
@@ -203,6 +208,33 @@ function SpaceMoveFlow({ route, navigation, tools }: Props) {
         />
       )}
     </ScrollView>
+  );
+}
+
+/** Why it can't go now, with Look again where what waits on this phone couldn't be read. */
+function Held({
+  words,
+  text,
+  onAgain,
+}: {
+  words: Words;
+  text: string | null;
+  onAgain: (() => void) | null;
+}) {
+  const styles = useStyles();
+  if (text === null) return null;
+  return (
+    <View style={styles.note}>
+      <Text style={styles.hint}>{text}</Text>
+      {onAgain && (
+        <Button
+          testID="move-space-queue-again"
+          quiet
+          label={words.moves.lookAgain}
+          onPress={onAgain}
+        />
+      )}
+    </View>
   );
 }
 
@@ -233,6 +265,7 @@ function ChooseSpace({
   sourceFailed,
   onSourceAgain,
   held,
+  heldAgain,
   chosen,
   onChoose,
 }: {
@@ -242,6 +275,8 @@ function ChooseSpace({
   sourceFailed: boolean;
   onSourceAgain: () => void;
   held: string | null;
+  /** Reads what waits on this phone again, after that failed. */
+  heldAgain: (() => void) | null;
   /** Chosen before going Back. */
   chosen: Chosen | null;
   onChoose: (chosen: Chosen) => void;
@@ -383,7 +418,7 @@ function ChooseSpace({
         </>
       )}
       {lostPick && <Problem>{words.manage.placeGone}</Problem>}
-      {held && <Text style={styles.hint}>{held}</Text>}
+      <Held words={words} text={held} onAgain={heldAgain} />
       <Button
         testID="move-space-next"
         label={words.spaceMoves.next}
@@ -413,6 +448,8 @@ function ConfirmSpace({
   copy,
   chosen,
   held,
+  heldAgain,
+  entries,
   onBack,
   onClose,
   onDone,
@@ -426,6 +463,10 @@ function ConfirmSpace({
   copy: boolean;
   chosen: Chosen;
   held: string | null;
+  /** Reads what waits on this phone again, after that failed. */
+  heldAgain: (() => void) | null;
+  /** What waits on this phone, as the queue was last read. */
+  entries: Parameters<typeof copySpaceTo>[0]['entries'];
   /** Back to choosing; null where there is no choosing, as for a copy into a new space. */
   onBack: (() => void) | null;
   onClose: () => void;
@@ -519,17 +560,6 @@ function ConfirmSpace({
     setUnsure(false);
     setError(null);
     setBusy(true);
-    // What waits here, read again now: a change of this space made since goes first.
-    const waiting = await queries
-      .fetchQuery({ ...queueQuery(tools), staleTime: 0 })
-      .catch(() => null);
-    if (waiting === null || waiting.some((entry) => entry.spaceId === spaceId)) {
-      // Nothing was sent: the same preview may go once that is sent.
-      setSpent(null);
-      setBusy(false);
-      setError(waiting === null ? words.pages.failed : words.manage.sendsFirst);
-      return;
-    }
     const stop = new AbortController();
     const progress = runs.start(
       filled(copy ? words.moves.copying : words.manage.moving, { name: isolated(name) }),
@@ -540,7 +570,7 @@ function ConfirmSpace({
       place: placeWithSpace(chosen),
     });
     try {
-      await copySpaceTo({ tools, queries, entries: waiting }, confirmed, {
+      await copySpaceTo({ tools, queries, entries }, confirmed, {
         notice: { progress },
         signal: stop.signal,
       });
@@ -587,7 +617,7 @@ function ConfirmSpace({
       <Text testID="move-space-to" style={styles.to} accessibilityRole="header">
         {toText(words, chosen)}
       </Text>
-      {held && <Text style={styles.hint}>{held}</Text>}
+      <Held words={words} text={held} onAgain={heldAgain} />
       {held === null && preview.isFetching && (
         <Text style={styles.hint}>{words.moves.checking}</Text>
       )}
@@ -684,6 +714,7 @@ function NameNewSpace({
   tools,
   name,
   held,
+  heldAgain,
   onCancel,
   onMade,
 }: {
@@ -691,6 +722,8 @@ function NameNewSpace({
   /** The space's name as it opened, or "A space"; null until its tree is read. */
   name: string | null;
   held: string | null;
+  /** Reads what waits on this phone again, after that failed. */
+  heldAgain: (() => void) | null;
   onCancel: () => void;
   onMade: (made: Chosen) => void;
 }) {
@@ -738,7 +771,7 @@ function NameNewSpace({
         returnKeyType="done"
         onSubmitEditing={() => void make()}
       />
-      {held && <Text style={styles.hint}>{held}</Text>}
+      <Held words={words} text={held} onAgain={heldAgain} />
       {error && <Problem>{error}</Problem>}
       <Button
         testID="move-space-cancel"

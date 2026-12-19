@@ -589,9 +589,11 @@ export async function copySpaceTo(
       folder: words.pages.unreadableFolder,
       page: words.pages.untitled,
     };
-    const writes = library.manage.filling(
-      ordered(shownChildren(tree, parentId, library, unnamed), waiting),
-    );
+    // A reorder of it waiting on this phone isn't in the server's tree: listed as the server places them instead.
+    const reordering = waitingFor(here.entries, parentId ?? made.spaceId) !== 'none';
+    const writes = reordering
+      ? null
+      : library.manage.filling(ordered(shownChildren(tree, parentId, library, unnamed), waiting));
     if (writes) await writePositions({ ...here, tree }, made.spaceId, parentId, writes);
   } catch {
     // Listed by name there instead, as the web leaves it.
