@@ -36,6 +36,7 @@ vi.mock('@wikistow/client', async (original) => {
       setPluginEnabled: async (_ctx: unknown, id: string, on: boolean) => {
         state.enabled.push([id, on]);
       },
+      setPluginSettings: async () => {},
     },
   };
 });
@@ -468,6 +469,63 @@ describe('the phone’s plugins', () => {
         );
       for (let at = 0; at < 30; at += 1) expect(await save()).toBe('answered');
       expect(await save()).toBe('rate-limited');
+    } finally {
+      closeDraft();
+    }
+  });
+
+  it('counts its settings with its page writes, and refuses a change the editor can’t hold', async () => {
+    state.approvals = [
+      {
+        id: 'writer',
+        hash: HASH,
+        enabled: true,
+        access: [{ spaceId: SPACE, folderId: null, access: 'write' }],
+        ownParts: [],
+        settings: {},
+      },
+    ];
+    const { plugins } = session([
+      {
+        id: 'writer',
+        versions: [{ hash: HASH, manifest: manifest('writer', { access: 'write' }) }],
+      },
+    ]);
+    const revised: unknown[] = [];
+    const closeDraft = draftOpened({
+      page: { spaceId: SPACE, pageId: 'page-in' },
+      flush: async () => {},
+      revise: async (_base, changes) => {
+        revised.push(changes);
+        return 'rev-2';
+      },
+      gone: () => {},
+    });
+    try {
+      const page = { spaceId: SPACE, pageId: 'page-in' };
+      // A year as a title: refused before the editor gets it.
+      expect(
+        await refusal(
+          plugins.answer(
+            'writer',
+            'pages.saveDraft',
+            [page, { base: 'rev-1', title: 2026 }],
+            place,
+          ),
+        ),
+      ).toBe('invalid');
+      expect(revised).toEqual([]);
+      // 29 more writes this minute (the refused save counted one), then its settings: refused.
+      for (let at = 0; at < 29; at += 1)
+        await plugins.answer(
+          'writer',
+          'pages.saveDraft',
+          [page, { base: 'rev-1', markdown: 'x' }],
+          place,
+        );
+      expect(await refusal(plugins.answer('writer', 'settings.set', [{ a: 1 }], place))).toBe(
+        'rate-limited',
+      );
     } finally {
       closeDraft();
     }

@@ -926,7 +926,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           if (!live()) throw new PluginRefusal('unloaded', 'The plugin was turned off');
           // The editor's page it reads: one drawn afresh meanwhile never got its text.
           const drawnAt = renderer.current;
-          const editing = await held();
+          const editing = await held().catch((error: unknown) => {
+            // Its read cut short by the page going: the draft is to be read again.
+            throw renderer.current !== drawnAt ? changedSince() : error;
+          });
           try {
             if (editing.onDevice)
               throw new PluginRefusal(

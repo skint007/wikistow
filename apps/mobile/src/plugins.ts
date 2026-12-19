@@ -364,6 +364,8 @@ export class PhonePlugins {
         }
         case 'settings.set':
           if (!plugin) throw invalid();
+          // One of its writes this minute, as its page writes are (`writeLimit`).
+          (await this.#callerOf(plugin)).write();
           await pluginOperations.setPluginSettings(ctx, pluginId, first as never);
           // Every page running it hears of it, as the web's other windows do.
           this.changed();
@@ -388,15 +390,14 @@ export class PhonePlugins {
   }
 
   /**
-   * `plugin`'s page operations, as the web's host gives them (`pagesFor`):
-   * each checked against its page access as the person set it now, capped
-   * by its manifest, at most 30 writes a minute, and failing once it no
-   * longer runs. A draft open in the phone's editor changes through it
-   * (`draftOf`), and `place` leaves a page the plugin moved to the trash.
+   * `plugin`'s caller, made once it runs: its writes this minute, which its
+   * page operations and its settings share, as the web counts them, and its
+   * unloading. Refused `unloaded` unless the account's record has it on at
+   * the version it runs, and the last listing that ended runs it.
    */
-  async #pages(plugin: InstalledPlugin, place: CallPlace): Promise<HostPages> {
+  async #callerOf(plugin: InstalledPlugin) {
     const h = await host();
-    const { pluginFailure, pluginOperations } = await client();
+    const { pluginOperations } = await client();
     const { manifest } = plugin;
     // As the record has it now: a listing made before it was turned off,
     // removed or replaced never starts it again.
@@ -421,6 +422,21 @@ export class PhonePlugins {
       own = { key: plugin.key, write: h.writeLimit(), stop: new AbortController() };
       this.#callers.set(manifest.id, own);
     }
+    return own;
+  }
+
+  /**
+   * `plugin`'s page operations, as the web's host gives them (`pagesFor`):
+   * each checked against its page access as the person set it now, capped
+   * by its manifest, at most 30 writes a minute, and failing once it no
+   * longer runs. A draft open in the phone's editor changes through it
+   * (`draftOf`), and `place` leaves a page the plugin moved to the trash.
+   */
+  async #pages(plugin: InstalledPlugin, place: CallPlace): Promise<HostPages> {
+    const h = await host();
+    const { pluginFailure, pluginOperations } = await client();
+    const { manifest } = plugin;
+    const own = await this.#callerOf(plugin);
     const { write, stop } = own;
     const tools = () => this.#tools();
     // What the phone's own refusals say, as the SDK's.
@@ -450,6 +466,10 @@ export class PhonePlugins {
       async open(page, base, change) {
         const draft = draftOf(page.pageId);
         if (!draft || draft.page.spaceId !== page.spaceId) return null;
+        // Refused before the editor gets it, which would hold a draft it can't save.
+        const text = (value: unknown) => value === undefined || typeof value === 'string';
+        if (!text(change.title) || !text(change.markdown))
+          throw new PluginRefusal('invalid', 'Invalid arguments or ID');
         const revision = await draft.revise(base, h.payloadChanges(caller, change), caller.live);
         tools().pages.changed(page.spaceId);
         return h.readShown(caller, tools().ctx, page, { version: 'draft', revision });
