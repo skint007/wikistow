@@ -1,12 +1,13 @@
+import { ownerWorkChanged } from './PendingOwnerWork';
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ClientContext } from '@wikistow/client';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import { useMemo, useState, useSyncExternalStore } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { isolated, placeName, type Tree } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { doneText, refusalText, trashRows, type TrashRow } from '../trash';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
@@ -90,6 +91,8 @@ export const trashQuery = (tools: PagesTools) => ({
  * when the space's tree changes, as when another owner deletes something.
  */
 export function TrashScreen({ route, tools }: Props) {
+  const colors = useColors();
+  const styles = useStyles();
   const { ctx, library, words, server } = tools;
   const { spaceId, title } = route.params;
   const queries = useQueryClient();
@@ -147,6 +150,8 @@ export function TrashScreen({ route, tools }: Props) {
     await Promise.all([
       queries.invalidateQueries({ queryKey: ['trash'] }),
       queries.invalidateQueries({ queryKey: ['tree', spaceId] }),
+      // A folder put back can be one left to finish, or to give access in (#1262).
+      ownerWorkChanged(queries),
     ]);
     tools.keepSpace(spaceId);
   };
@@ -272,7 +277,7 @@ export function TrashScreen({ route, tools }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   list: { padding: space.medium, gap: space.small },
   description: { fontSize: 15, lineHeight: 21, color: colors.muted, marginBottom: space.small },
   done: { fontSize: 15, color: colors.foreground },
@@ -292,4 +297,4 @@ const styles = StyleSheet.create({
   name: { fontSize: 16, fontWeight: '600', color: colors.foreground },
   detail: { fontSize: 13, color: colors.muted },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small },
-});
+}));

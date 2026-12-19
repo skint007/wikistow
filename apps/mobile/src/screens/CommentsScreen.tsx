@@ -3,10 +3,10 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IdentityId, SpaceId, commentOperations } from '@wikistow/client';
 import { useMemo, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
 import { authorName, commentMessage, NEW_COMMENTS } from '../comments';
 import { isolated, openedName, shown, type Tree } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { commentTime } from './CommentsSheet';
 import type { PagesParams, PagesTools } from './PagesTab';
@@ -52,6 +52,8 @@ function firstLine(comment: Row['latest'], words: Words): string {
  * Comments: how many threads have something new, which opens the list.
  */
 export function NewCommentsRow({ onPress, ...reading }: Reading & { onPress: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { words } = reading.tools;
   const { data: rows } = useNewComments(reading);
   const count = rows?.length ?? 0;
@@ -90,6 +92,8 @@ export function CommentsScreen({
   live,
   treeOf,
 }: NativeStackScreenProps<PagesParams, 'Comments'> & Reading) {
+  const colors = useColors();
+  const styles = useStyles();
   const { ctx, library, words, connection } = tools;
   const said = words.comments;
   const online = useSyncExternalStore(connection.subscribe, live);
@@ -202,7 +206,7 @@ export function CommentsScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   list: { padding: space.medium, gap: space.medium },
   description: { fontSize: 15, lineHeight: 21, color: colors.muted },
   note: { fontSize: 15, color: colors.muted },
@@ -250,4 +254,4 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
   },
-});
+}));

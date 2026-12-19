@@ -1,14 +1,14 @@
 import { systemRoutes } from '@wikistow/contracts';
 import type { Restore } from '@wikistow/client/restore';
 import { useEffect, useRef, useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, ScrollView, Text, View } from 'react-native';
 import { restoreText, restoreToTell, type SeenRestore } from '../restore-notice';
-import { colors, space } from '../theme';
+import { space, themed } from '../theme';
 import { Button } from './parts';
 import type { PagesTools } from './PagesTab';
 
 /** When `iso` was, as the phone writes a day and time. */
-function dayTime(iso: string): string {
+export function dayTime(iso: string): string {
   try {
     return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(
       new Date(iso),
@@ -32,6 +32,7 @@ export function RestoreNotice({
   live: boolean;
   seen: SeenRestore;
 }) {
+  const styles = useStyles();
   const { ctx, words } = tools;
   const [unseen, setUnseen] = useState<{ installationId: string; restore: Restore } | null>(null);
   // Asked once a session: a phone online again doesn't ask afresh. The
@@ -84,7 +85,7 @@ export function RestoreNotice({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   backdrop: {
     flex: 1,
     justifyContent: 'center',
@@ -101,4 +102,4 @@ const styles = StyleSheet.create({
   text: { flexGrow: 0 },
   title: { fontSize: 20, fontWeight: '700', color: colors.foreground },
   body: { fontSize: 16, lineHeight: 22, color: colors.foreground },
-});
+}));

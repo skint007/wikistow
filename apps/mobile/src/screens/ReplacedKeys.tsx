@@ -19,10 +19,10 @@ import {
   type OwedDeclines,
 } from '../declined';
 import { useAccessChanged } from './access-changed';
-import { Modal, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Platform, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isolated, openedName, shown } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { Hint, SettingRow } from './settings-parts';
@@ -50,7 +50,7 @@ export function personName(
 
 /** The follows the person's record holds, read again every few seconds, as the web reads them. */
 const FOLLOWS = ['follows'];
-const followsQuery = ({ ctx, client }: RotationTools) => ({
+export const followsQuery = ({ ctx, client }: RotationTools) => ({
   queryKey: FOLLOWS,
   queryFn: () => client.followsOf(ctx),
   // What lookups follow lands in the session's record as it goes.
@@ -69,6 +69,7 @@ export function ReplacedKeysRow({
   openInBrowser: (url: string) => Promise<void>;
   server: string;
 }) {
+  const styles = useStyles();
   const w = words.replacedKeys;
   const { ctx, client } = rotation;
   const { data: follows } = useQuery(followsQuery(rotation));
@@ -138,6 +139,7 @@ export function FollowDetails({
   server: string;
   onDone: () => void;
 }) {
+  const styles = useStyles();
   const w = words.replacedKeys;
   const { ctx, client, declined } = rotation;
   const { fingerprint } = client;
@@ -384,6 +386,7 @@ function DeclinedWarnings({
   /** Closed before they could be read: still owed, for the next unlock. */
   onLater: () => void;
 }) {
+  const styles = useStyles();
   const w = words.replacedKeys;
   const { spaces, failed, retry } = useDeclinedSpaces(ctx, client, id, found);
   const names = useSpaceNames(ctx, client, (spaces?.length ?? 0) > 0);
@@ -471,6 +474,7 @@ export function OwedDeclineNotice({
   confirmed,
   openInBrowser,
   server,
+  onShowing,
 }: {
   words: Words;
   ctx: ClientContext;
@@ -480,8 +484,19 @@ export function OwedDeclineNotice({
   confirmed: boolean;
   openInBrowser: (url: string) => Promise<void>;
   server: string;
+  /**
+   * Hears whether warnings show, or may yet: until the owed ones are looked
+   * at, and while one shows, so another notice waits for them (#1262).
+   */
+  onShowing?: (showing: boolean) => void;
 }) {
+  const styles = useStyles();
   const [showing, setShowing] = useState<OwedDecline | null>(null);
+  // Whether the owed declines were looked at and none is left to show.
+  const [looked, setLooked] = useState(false);
+  useEffect(() => {
+    onShowing?.(showing !== null || !looked);
+  }, [showing, looked, onShowing]);
   const insets = useSafeAreaInsets();
   const accessChanged = useAccessChanged();
   const { owed, account } = declined;
@@ -508,7 +523,11 @@ export function OwedDeclineNotice({
         handled.current.add(each.keyHash);
         await owed.seen(account, each).catch(() => {});
       }
-      if (over || !show) return;
+      if (over) return;
+      if (!show) {
+        setLooked(true);
+        return;
+      }
       // Landed, perhaps with its answer lost in an unlock before: what was
       // read under the key declined, as by an index built offline, goes as
       // after any decline.
@@ -553,7 +572,7 @@ export function OwedDeclineNotice({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   screen: { flex: 1, backgroundColor: colors.background },
   inside: { paddingHorizontal: space.edge, gap: space.medium },
   title: { color: colors.foreground, fontSize: 22, fontWeight: '700' },
@@ -575,4 +594,4 @@ const styles = StyleSheet.create({
   list: { gap: space.small },
   person: { flexDirection: 'row', alignItems: 'center', gap: space.small },
   personName: { flex: 1, fontSize: 15, color: colors.foreground },
-});
+}));

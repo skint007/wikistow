@@ -14,6 +14,7 @@ const LANGUAGES = require('../../packages/ui/src/locales/languages.json')
 // iOS shows it in English whatever the phone's language: the app has no
 // translated InfoPlist strings yet.
 const FACE_ID = 'WikiStow uses Face ID to unlock your vault.';
+const PHOTOS = 'WikiStow uses the photo you choose as your avatar.';
 
 module.exports = {
   expo: {
@@ -28,11 +29,20 @@ module.exports = {
       // The vault key is kept behind it (src/unlock.ts).
       ['expo-secure-store', { faceIDPermission: FACE_ID }],
       ['expo-local-authentication', { faceIDPermission: FACE_ID }],
+      // An avatar is chosen from the phone's photos (#1263), with the
+      // system's own picker, which needs no access to the rest of them. The
+      // camera and microphone the module could ask for are kept out.
+      [
+        'expo-image-picker',
+        { photosPermission: PHOTOS, cameraPermission: false, microphonePermission: false },
+      ],
     ],
     version,
     orientation: 'portrait',
     icon: './assets/icon.png',
-    userInterfaceStyle: 'light',
+    // The palette follows the account's choice, or the phone's light or dark
+    // for System (#1263, src/theme.ts).
+    userInterfaceStyle: 'automatic',
     ios: {
       bundleIdentifier: APP_ID,
       infoPlist: {

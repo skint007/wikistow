@@ -1,0 +1,316 @@
+// The web app's palettes (`packages/ui/src/styles/theme.css`), by the
+// same names, as the phone draws them (#1263): its native screens' colours
+// (`Colors`), and the tokens a page in a WebView takes. Plain data, with no
+// React Native in it, so the reader's page and Node's tests use it too.
+import type { accountRoutes } from '@wikistow/contracts';
+
+/** A palette's choice, as the account keeps it: `system` follows the phone. */
+export type ThemeChoice = (typeof accountRoutes.THEMES)[number];
+/** A palette drawn: the choice, with `system` worked out. */
+export type Palette = Exclude<ThemeChoice, 'system'>;
+
+/**
+ * The web's tokens the phone draws with, as theme.css sets them for each
+ * palette (scripts/test/phone-palettes.test.ts holds them to it). `line` is the phone's own:
+ * the edge of a card or field, darker than the web's border in Light, as
+ * the phone's rows have no hover to show where they are.
+ */
+const TOKENS = {
+  light: {
+    background: '#f4f1ec',
+    foreground: '#2d2a26',
+    card: '#ffffff',
+    border: '#ece6dc',
+    muted: '#f4f1ec',
+    'muted-foreground': '#71695f',
+    'subtle-foreground': '#6b645a',
+    primary: '#c8461a',
+    'primary-foreground': '#ffffff',
+    'primary-soft': '#fff0ea',
+    'primary-ink': '#c2410c',
+    destructive: '#c92a2a',
+    highlight: '#fff3a3',
+    'highlight-red': '#ffe0e0',
+    'highlight-orange': '#ffe5cc',
+    'highlight-yellow': '#fff3a3',
+    'highlight-green': '#dcf5e1',
+    'highlight-blue': '#dde9ff',
+    'highlight-purple': '#ece3ff',
+    'text-red': '#b42323',
+    'text-orange': '#a8390b',
+    'text-yellow': '#8f5b00',
+    'text-green': '#1f7a45',
+    'text-blue': '#2b5fb4',
+    'text-purple': '#6d3fc0',
+    'alert-note': '#2b5fb4',
+    'alert-important': '#6d3fc0',
+    'alert-caution': '#b02525',
+    'status-published-foreground': '#1f7a45',
+    'status-draft-foreground': '#9a6200',
+    'code-title': '#2b5fb4',
+    table: '#faf8f4',
+    'table-head': '#f1ece4',
+    note: '#fff7c2',
+    'note-foreground': '#5c4a00',
+    strong: '#2d2a26',
+    'strong-foreground': '#ffffff',
+    'update-dot': '#2563eb',
+    'draft-dot': '#d97706',
+    line: '#d9d1c4',
+  },
+  slate: {
+    background: '#0a0f1c',
+    foreground: '#e2e8f0',
+    card: '#111a2b',
+    border: '#1f2a3d',
+    muted: '#1a2436',
+    'muted-foreground': '#8a98b0',
+    'subtle-foreground': '#a3b0c6',
+    primary: '#2dd4bf',
+    'primary-foreground': '#04201c',
+    'primary-soft': 'rgba(45, 212, 191, 0.13)',
+    'primary-ink': '#5eead4',
+    destructive: '#f87171',
+    highlight: 'rgba(250, 204, 21, 0.26)',
+    'highlight-red': 'rgba(248, 113, 113, 0.26)',
+    'highlight-orange': 'rgba(251, 146, 60, 0.26)',
+    'highlight-yellow': 'rgba(250, 204, 21, 0.26)',
+    'highlight-green': 'rgba(74, 222, 128, 0.22)',
+    'highlight-blue': 'rgba(96, 165, 250, 0.28)',
+    'highlight-purple': 'rgba(167, 139, 250, 0.3)',
+    'text-red': '#fca5a5',
+    'text-orange': '#fdba74',
+    'text-yellow': '#fde047',
+    'text-green': '#86efac',
+    'text-blue': '#93c5fd',
+    'text-purple': '#c4b5fd',
+    'alert-note': '#8ab4f8',
+    'alert-important': '#c4b5fd',
+    'alert-caution': 'var(--destructive)',
+    'status-published-foreground': '#86efac',
+    'status-draft-foreground': '#fcd34d',
+    'code-title': '#8ab4f8',
+    table: '#0f1727',
+    'table-head': '#1a2436',
+    note: '#2b2a17',
+    'note-foreground': '#efe2a0',
+    strong: '#e2e8f0',
+    'strong-foreground': '#0a0f1c',
+    'update-dot': '#60a5fa',
+    'draft-dot': '#f59e0b',
+    line: '#1f2a3d',
+  },
+  warm: {
+    background: '#131110',
+    foreground: '#eee7df',
+    card: '#1d1a18',
+    border: '#2c2825',
+    muted: '#272320',
+    'muted-foreground': '#a39990',
+    'subtle-foreground': '#b8aea4',
+    primary: '#ff7a50',
+    'primary-foreground': '#1c0d06',
+    'primary-soft': 'rgba(255, 122, 80, 0.14)',
+    'primary-ink': '#ffa384',
+    destructive: '#f87171',
+    highlight: 'rgba(250, 204, 21, 0.26)',
+    'highlight-red': 'rgba(248, 113, 113, 0.26)',
+    'highlight-orange': 'rgba(251, 146, 60, 0.26)',
+    'highlight-yellow': 'rgba(250, 204, 21, 0.26)',
+    'highlight-green': 'rgba(74, 222, 128, 0.22)',
+    'highlight-blue': 'rgba(96, 165, 250, 0.28)',
+    'highlight-purple': 'rgba(167, 139, 250, 0.3)',
+    'text-red': '#fca5a5',
+    'text-orange': '#fdba74',
+    'text-yellow': '#fde047',
+    'text-green': '#86efac',
+    'text-blue': '#93c5fd',
+    'text-purple': '#c4b5fd',
+    'alert-note': '#8ab4f8',
+    'alert-important': '#c4b5fd',
+    'alert-caution': 'var(--destructive)',
+    'status-published-foreground': '#86efac',
+    'status-draft-foreground': '#fcd34d',
+    'code-title': '#8ab4f8',
+    table: '#211e1b',
+    'table-head': '#272320',
+    note: '#352d13',
+    'note-foreground': '#f3e3a3',
+    strong: '#eee7df',
+    'strong-foreground': '#131110',
+    'update-dot': '#60a5fa',
+    'draft-dot': '#f59e0b',
+    line: '#2c2825',
+  },
+  oled: {
+    background: '#000000',
+    foreground: '#f4f4f5',
+    card: '#0e0e10',
+    border: '#1f1f23',
+    muted: '#1a1a1e',
+    'muted-foreground': '#93939c',
+    'subtle-foreground': '#b0b0b8',
+    primary: '#a78bfa',
+    'primary-foreground': '#140b2b',
+    'primary-soft': 'rgba(167, 139, 250, 0.14)',
+    'primary-ink': '#c4b5fd',
+    destructive: '#f87171',
+    highlight: 'rgba(250, 204, 21, 0.26)',
+    'highlight-red': 'rgba(248, 113, 113, 0.26)',
+    'highlight-orange': 'rgba(251, 146, 60, 0.26)',
+    'highlight-yellow': 'rgba(250, 204, 21, 0.26)',
+    'highlight-green': 'rgba(74, 222, 128, 0.22)',
+    'highlight-blue': 'rgba(96, 165, 250, 0.28)',
+    'highlight-purple': 'rgba(167, 139, 250, 0.3)',
+    'text-red': '#fca5a5',
+    'text-orange': '#fdba74',
+    'text-yellow': '#fde047',
+    'text-green': '#86efac',
+    'text-blue': '#93c5fd',
+    'text-purple': '#c4b5fd',
+    'alert-note': '#8ab4f8',
+    'alert-important': '#c4b5fd',
+    'alert-caution': 'var(--destructive)',
+    'status-published-foreground': '#86efac',
+    'status-draft-foreground': '#fcd34d',
+    'code-title': '#8ab4f8',
+    table: '#0b0b0d',
+    'table-head': '#18181b',
+    note: '#2a2614',
+    'note-foreground': '#efe2a0',
+    strong: '#f4f4f5',
+    'strong-foreground': '#000000',
+    'update-dot': '#60a5fa',
+    'draft-dot': '#f59e0b',
+    line: '#1f1f23',
+  },
+} as const satisfies Record<Palette, Record<string, string>>;
+
+export type PaletteTokens = (typeof TOKENS)[Palette];
+
+/** The web's tokens for `palette`, by the web's names, for the pages drawn in a WebView. */
+export const tokensOf = (palette: Palette): PaletteTokens => TOKENS[palette];
+
+/** `palette` as CSS: its tokens as custom properties, for a page drawn in a WebView. */
+export function tokensCss(palette: Palette): string {
+  const set = Object.entries(TOKENS[palette]).map(([name, value]) => `--${name}: ${value};`);
+  const scheme = palette === 'light' ? 'light' : 'dark';
+  return `:root { color-scheme: ${scheme}; ${set.join(' ')} }`;
+}
+
+/**
+ * The colours a Mermaid diagram is drawn in, in `palette`, as the web's
+ * `diagramLook` (`packages/ui/src/page/diagrams.ts`) works them out: its
+ * theme variables from the palette's tokens, each painted over the code
+ * block's ground as one plain colour, which is all Mermaid reads.
+ */
+export function diagramLook(palette: Palette): DiagramLook {
+  const t: PaletteTokens = TOKENS[palette];
+  const ground = [t.card, t.muted];
+  const paint = (token: string) => painted([...ground, token]);
+  return {
+    dark: palette !== 'light',
+    variables: {
+      background: paint(t.muted),
+      primaryColor: paint(t['primary-soft']),
+      primaryBorderColor: paint(t.primary),
+      primaryTextColor: paint(t.foreground),
+      secondaryColor: paint(t.card),
+      tertiaryColor: paint(t.background),
+      textColor: paint(t.foreground),
+      lineColor: paint(t['muted-foreground']),
+      noteBkgColor: paint(t.note),
+      noteTextColor: paint(t['note-foreground']),
+      noteBorderColor: paint(t.border),
+    },
+  };
+}
+
+/** What the diagram frame draws with: whether it is dark, and Mermaid's theme variables. */
+export type DiagramLook = { dark: boolean; variables: Record<string, string> };
+
+/** `colours` painted in turn over white, as one colour in hex. One it can't read paints nothing. */
+export function painted(colours: string[]): string {
+  let [r, g, b] = [255, 255, 255];
+  for (const colour of colours) {
+    const read = rgba(colour);
+    if (!read) continue;
+    const [cr, cg, cb, a] = read;
+    r = cr * a + r * (1 - a);
+    g = cg * a + g * (1 - a);
+    b = cb * a + b * (1 - a);
+  }
+  const hex = (n: number) => Math.round(n).toString(16).padStart(2, '0');
+  return `#${hex(r)}${hex(g)}${hex(b)}`;
+}
+
+/** A `#rrggbb` or `rgba(r, g, b, a)` colour's parts, or null for anything else. */
+function rgba(colour: string): [number, number, number, number] | null {
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(colour);
+  if (hex) return [parseInt(hex[1]!, 16), parseInt(hex[2]!, 16), parseInt(hex[3]!, 16), 1];
+  const fn = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/.exec(
+    colour,
+  );
+  if (!fn) return null;
+  return [Number(fn[1]), Number(fn[2]), Number(fn[3]), fn[4] === undefined ? 1 : Number(fn[4])];
+}
+
+/** What the native screens draw with. */
+export interface Colors {
+  palette: Palette;
+  /** Whether it is a light or dark palette, for the phone's own controls and its status bar. */
+  scheme: 'light' | 'dark';
+  background: string;
+  card: string;
+  foreground: string;
+  muted: string;
+  border: string;
+  primary: string;
+  onPrimary: string;
+  problem: string;
+  /** Behind a match, as the web's highlight. */
+  highlight: string;
+  /** An avatar's initials, and the colour behind them. */
+  strong: string;
+  onStrong: string;
+  /** A dot that says something is new, as the web's update dot. */
+  dot: string;
+  /** The tree's mark for unpublished changes, as the web's draft dot. */
+  draftDot: string;
+}
+
+const colorsOf = (palette: Palette): Colors => {
+  const t: PaletteTokens = TOKENS[palette];
+  return {
+    palette,
+    scheme: palette === 'light' ? 'light' : 'dark',
+    background: t.background,
+    card: t.card,
+    foreground: t.foreground,
+    muted: t['muted-foreground'],
+    border: t.line,
+    primary: t.primary,
+    onPrimary: t['primary-foreground'],
+    problem: t.destructive,
+    highlight: t.highlight,
+    strong: t.strong,
+    onStrong: t['strong-foreground'],
+    dot: t['update-dot'],
+    draftDot: t['draft-dot'],
+  };
+};
+
+/** Each palette's colours, made once, so a sheet made for one is kept for it. */
+export const PALETTES: Record<Palette, Colors> = {
+  light: colorsOf('light'),
+  slate: colorsOf('slate'),
+  warm: colorsOf('warm'),
+  oled: colorsOf('oled'),
+};
+
+/**
+ * The palette a choice draws, with the phone's own light or dark for
+ * `system`: Light or Midnight slate, as on the web.
+ */
+export const paletteFor = (choice: ThemeChoice, phone: 'light' | 'dark' | null): Palette =>
+  choice === 'system' ? (phone === 'dark' ? 'slate' : 'light') : choice;

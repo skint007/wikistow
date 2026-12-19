@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useHeaderHeight } from '@react-navigation/elements';
 import {
+  DarkTheme,
   DefaultTheme,
   NavigationContainer,
   useNavigationContainerRef,
@@ -29,7 +30,7 @@ import {
 import { changeResolved } from '../access';
 import { AccessChanged } from './access-changed';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
-import { colors, space } from '../theme';
+import { space, useColors, type Colors } from '../theme';
 // Not the client library's root, which loads only once libsodium is ready (`src/sodium.ts`).
 import { sendLaterDeadline } from '@wikistow/client/send-later';
 import type { PageId, SpaceId } from '@wikistow/contracts';
@@ -327,17 +328,27 @@ type TabParams = {
 
 const Tab = createBottomTabNavigator<TabParams>();
 
-const THEME: Theme = {
-  ...DefaultTheme,
-  colors: {
-    ...DefaultTheme.colors,
-    primary: colors.primary,
-    background: colors.background,
-    card: colors.card,
-    text: colors.foreground,
-    border: colors.border,
-  },
-};
+// Each palette's tabs and headers, made once, on React Navigation's light or dark base.
+const THEMES = new Map<Colors, Theme>();
+function navigationTheme(colors: Colors): Theme {
+  let theme = THEMES.get(colors);
+  if (!theme) {
+    const base = colors.scheme === 'dark' ? DarkTheme : DefaultTheme;
+    theme = {
+      ...base,
+      colors: {
+        ...base.colors,
+        primary: colors.primary,
+        background: colors.background,
+        card: colors.card,
+        text: colors.foreground,
+        border: colors.border,
+      },
+    };
+    THEMES.set(colors, theme);
+  }
+  return theme;
+}
 
 /**
  * The app once the vault is open: tabs at the bottom (#1013, Navigation B),
@@ -357,6 +368,7 @@ export function SignedInTabs({
   /** Shown over the tabs, with their access refresh (`AccessChanged`), as a decline's owed warnings. */
   notice?: ReactNode;
 }) {
+  const colors = useColors();
   const [queries] = useState(
     () =>
       new QueryClient({
@@ -562,7 +574,7 @@ export function SignedInTabs({
   return (
     <QueryClientProvider client={queries}>
       <AccessChanged.Provider value={accessChanged}>
-        <NavigationContainer theme={THEME} ref={navigation}>
+        <NavigationContainer theme={navigationTheme(colors)} ref={navigation}>
           <Tab.Navigator
             screenOptions={{
               tabBarActiveTintColor: colors.primary,

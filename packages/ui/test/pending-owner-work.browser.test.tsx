@@ -39,24 +39,26 @@ vi.mock('@wikistow/client', async (importOriginal) => {
         return load ? load() : Promise.resolve([house]);
       },
     },
-    groupOperations: { ...actual.groupOperations, loadWaiting: async () => [] },
-    ownerOperations: {
-      ...actual.ownerOperations,
-      ownerToConfirm: async () => null,
-      removalPending: () => [],
-      transferPending: () => false,
-    },
-    sharingOperations: {
-      ...actual.sharingOperations,
-      listShares: (_ctx: unknown, id: string) =>
-        id === 's-other' && fake.shares ? fake.shares : Promise.resolve([]),
-    },
-    rotatedShareOperations: {
-      ...actual.rotatedShareOperations,
-      ownersToAddAgain: () => (fake.followed ? [alice] : []),
+    // The client's own work, with this test's spaces: a space's shares
+    // answered as held, then who to add again read, as `pendingOwnerWork`
+    // reads them.
+    ownerWorkOperations: {
+      ...actual.ownerWorkOperations,
+      pendingOwnerWork: async (_ctx: unknown, spaces: { id: SpaceId; role: string }[]) => {
+        const found = await Promise.all(
+          spaces
+            .filter((space) => space.role === 'owner')
+            .map(async (space) => {
+              if (space.id === 's-other' && fake.shares) await fake.shares;
+              const addAgain = fake.followed ? [alice] : [];
+              const work = addAgain.length > 0 ? ['add-again' as const] : [];
+              return { spaceId: space.id, work, waiting: [], addAgain };
+            }),
+        );
+        return { spaces: found.filter((space) => space.work.length > 0), unchecked: 0 };
+      },
     },
     followOperations: { ...actual.followOperations, followsOf: () => fake.follows },
-    spaceKeys: async () => ({}),
   };
 });
 

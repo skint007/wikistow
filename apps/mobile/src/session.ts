@@ -457,6 +457,8 @@ export interface Account {
   id: string;
   name: string;
   email: string;
+  /** Null when the account shows its initials. */
+  avatar: string | null;
 }
 
 /** What asking the server who a session is came to. */
@@ -492,7 +494,12 @@ export async function whoAmI(
     const { account } = me;
     return {
       state: 'signed-in',
-      account: { id: account.id, name: account.name, email: account.email },
+      account: {
+        id: account.id,
+        name: account.name,
+        email: account.email,
+        avatar: account.avatar,
+      },
       me,
     };
   } catch (error) {
