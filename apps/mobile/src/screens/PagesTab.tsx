@@ -81,6 +81,7 @@ import { space, themed, tokensCss, useColors } from '../theme';
 import { treeRows, type TreeRow } from '../tree-rows';
 import { noteActivity } from '../activity';
 import { filled, useShownLanguage, type Words } from '../words';
+import { FolderCellSheet, FolderTable, LayoutSwitch, useFolderView } from './FolderTable';
 import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
@@ -857,13 +858,24 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // **Filter pages**, and the marks on rows, as the web's sidebar has them (#1245).
   const [filter, setFilter] = useState('');
   const queue = useQuery(queueQuery(tools));
+  // A folder's pages as a list or a table, as the web's folder view (#1246).
+  const view = useFolderView(tools, spaceId, folderId);
+  const table = view?.layout === 'table' && folderId !== null;
+  // The filter narrows the list only: the table lists all of the folder's pages.
+  const filtering = table ? '' : filter;
   const rows = useMemo(
     () =>
       query.data
-        ? treeRows(query.data, folderId, filter, library, unnamedIn(words), queue.data ?? [])
+        ? treeRows(query.data, folderId, filtering, library, unnamedIn(words), queue.data ?? [])
         : [],
-    [query.data, folderId, filter, library, words, queue.data],
+    [query.data, folderId, filtering, library, words, queue.data],
   );
+  const pageOrder = useMemo(
+    () => rows.filter((row) => row.kind === 'page').map((row) => row.id),
+    [rows],
+  );
+  // In the table, the folder's own folders still list above it.
+  const listed = table ? rows.filter((row) => row.kind === 'folder') : rows;
   // The name as the tree now has it, which may have changed since the row was tapped.
   const name = query.data ? placeName(query.data, folderId, unnamedIn(words)) : null;
   // The space's trash, at its top, for its owner, who alone has one (#1242).
@@ -967,38 +979,42 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           {folderId === null && (
             <OwnerConfirm tools={tools} spaceId={spaceId} tree={shownData(query)} atTop />
           )}
-          <TextInput
-            testID="tree-filter"
-            style={styles.filter}
-            value={filter}
-            onChangeText={(text) => {
-              noteActivity();
-              setFilter(text);
-            }}
-            placeholder={words.treeExtras.filter}
-            placeholderTextColor={colors.muted}
-            accessibilityLabel={words.treeExtras.filter}
-            autoCapitalize="none"
-            autoCorrect={false}
-            clearButtonMode="while-editing"
-            returnKeyType="search"
-          />
-          {rows.length === 0 && (
+          {view && <LayoutSwitch tools={tools} view={view} />}
+          {/* The filter narrows the tree's list; the table lists the folder's pages. */}
+          {!table && (
+            <TextInput
+              testID="tree-filter"
+              style={styles.filter}
+              value={filter}
+              onChangeText={(text) => {
+                noteActivity();
+                setFilter(text);
+              }}
+              placeholder={words.treeExtras.filter}
+              placeholderTextColor={colors.muted}
+              accessibilityLabel={words.treeExtras.filter}
+              autoCapitalize="none"
+              autoCorrect={false}
+              clearButtonMode="while-editing"
+              returnKeyType="search"
+            />
+          )}
+          {rows.length === 0 && !table && (
             <Text style={styles.empty}>
-              {filter.trim() !== ''
+              {filtering.trim() !== ''
                 ? words.treeExtras.noMatch
                 : folderId === null
                   ? words.pages.noPages
                   : words.pages.emptyFolder}
             </Text>
           )}
-          <View style={rows.length > 0 && styles.group}>
-            {rows.map((row, index) => (
+          <View style={listed.length > 0 && styles.group}>
+            {listed.map((row, index) => (
               <NodeItem
                 key={row.id}
                 row={row}
                 marks={words.treeExtras}
-                last={index === rows.length - 1}
+                last={index === listed.length - 1}
                 actionsLabel={filled(words.manage.actionsFor, { name: isolated(row.name) })}
                 onLongPress={() =>
                   setTarget({
@@ -1025,6 +1041,25 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               />
             ))}
           </View>
+          {table && query.data && (
+            <FolderTable
+              tools={tools}
+              spaceId={spaceId}
+              folderId={folderId}
+              tree={query.data}
+              order={pageOrder}
+              view={view}
+              openPage={({ pageId, title, draft }) =>
+                navigation.push('Page', {
+                  spaceId,
+                  pageId,
+                  title,
+                  emoji: null,
+                  ...(draft && { view: 'draft' as const }),
+                })
+              }
+            />
+          )}
         </ScrollView>
       )}
     </Loaded>
@@ -1036,7 +1071,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       extra={spaceItems}
       close={closeSheet}
       // A row's sheet while the filter hides the rows around it; not the header's.
-      filtered={filter.trim() !== '' && target.kind === 'node' && target.acting.id !== folderId}
+      filtered={filtering.trim() !== '' && target.kind === 'node' && target.acting.id !== folderId}
       moveTo={(acting, copy) => navigation.push('Move', { ...acting, ...(copy && { copy }) })}
       restyle={(acting) =>
         navigation.push('FolderLook', { spaceId, folderId: acting.id as FolderId })
@@ -1078,6 +1113,25 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     <>
       {list}
       {sheet}
+      {/* A table cell's sheet, kept whatever the tree does meanwhile (#1246). */}
+      {view && folderId !== null && (
+        <FolderCellSheet
+          tools={tools}
+          spaceId={spaceId}
+          folderId={folderId}
+          view={view}
+          tree={shownData(query)}
+          openPage={({ pageId, title, draft }) =>
+            navigation.push('Page', {
+              spaceId,
+              pageId,
+              title,
+              emoji: null,
+              ...(draft && { view: 'draft' as const }),
+            })
+          }
+        />
+      )}
     </>
   );
 }
