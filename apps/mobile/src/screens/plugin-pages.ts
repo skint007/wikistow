@@ -2,6 +2,7 @@
 // host gives its own (`packages/ui/src/plugins/app-plugins.ts`): the Pages
 // tab's trees and the session's index, the tree's names, and the trash as
 // the page's own Delete takes a page: asked first, then a notice with Undo.
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { QueryClient } from '@tanstack/react-query';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { PageId, SpaceId } from '@wikistow/contracts';
@@ -18,6 +19,7 @@ import {
   spacesOptions,
   treeChanged,
   treeOptions,
+  type PagesParams,
   type PagesTools,
 } from './PagesTab';
 
@@ -152,4 +154,21 @@ export function pluginPagesTools(tools: () => PagesTools, queries: QueryClient):
       },
     },
   };
+}
+
+/**
+ * Every screen of the stack showing `pageId` goes (its reader and its
+ * editor alike), as the web leaves a page a plugin moved to the trash for
+ * its space: what is left in the stack shows.
+ */
+export function leavePage(
+  navigation: NativeStackNavigationProp<PagesParams>,
+  pageId: string,
+): void {
+  const state = navigation.getState();
+  const routes = state.routes.filter(
+    (each) => !(each.params && 'pageId' in each.params && each.params.pageId === pageId),
+  );
+  if (routes.length === state.routes.length || routes.length === 0) return;
+  navigation.reset({ ...state, routes, index: routes.length - 1 });
 }

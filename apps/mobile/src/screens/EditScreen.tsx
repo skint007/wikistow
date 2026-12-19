@@ -63,6 +63,7 @@ import {
 import { noteActivity } from '../activity';
 import { PluginRefusal } from '../plugins';
 import { draftOpened } from '../plugin-drafts';
+import { leavePage } from './plugin-pages';
 import { pluginCallOf, usePagePlugins, type PluginCall } from './page-plugins';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
@@ -841,18 +842,14 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   );
   const resume = useCallback(() => post({ type: 'hold', on: false }), [post]);
 
-  // The page leaves the stack once a plugin moved it to the trash, as the
-  // page's own Delete takes its screen, wherever the stack is now.
+  // The page leaves the stack once a plugin moved it to the trash, its
+  // reader too, as the web goes to the space, wherever the stack is now.
   const leaveGone = useCallback(() => {
-    const now = navigation.getState();
-    const routes = now.routes.filter((each) => each.key !== route.key);
-    if (routes.length < now.routes.length) {
-      // Nothing more is saved to a page in the trash.
-      session.current?.close();
-      setFree(true);
-      navigation.reset({ ...now, routes, index: routes.length - 1 });
-    }
-  }, [navigation, route.key]);
+    // Nothing more is saved to a page in the trash.
+    session.current?.close();
+    setFree(true);
+    leavePage(navigation, pageId);
+  }, [navigation, pageId]);
   // Plugins change the draft through the editor (#1270), as the web's change
   // one open in its draft view: what is typed is saved first, and the
   // change is the person's next edit, saved at once, shown in the editor.

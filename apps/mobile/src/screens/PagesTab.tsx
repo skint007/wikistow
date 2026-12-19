@@ -137,6 +137,7 @@ import type { Diagrams } from '../diagrams';
 import type { PhonePlugins } from '../plugins';
 import { usePartsIn, useReaderParts, useReaderScript } from './reader-parts';
 import { useReaderPlugins, type ReaderShown } from './reader-plugins';
+import { leavePage } from './plugin-pages';
 import { ContentsSheet, FindBar, type Found } from './PageFind';
 import { ORDER } from '../page-actions';
 import { useFileSheet } from './FileSheet';
@@ -2147,15 +2148,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         emoji: null,
         ...(page.version && { view: page.version }),
       }),
-    // A plugin moved the page shown to the trash: its screen goes, as after
-    // the page's own Delete, wherever the stack is now.
-    left: (page) => {
-      if (page.pageId !== pageId) return;
-      const state = navigation.getState();
-      const routes = state.routes.filter((each) => each.key !== route.key);
-      if (routes.length < state.routes.length)
-        navigation.reset({ ...state, routes, index: routes.length - 1 });
-    },
+    // A plugin moved a page to the trash: every screen showing it goes, as
+    // after the page's own Delete, wherever the stack is now.
+    left: (page) => leavePage(navigation, page.pageId),
   });
   const restyle = () =>
     body.current?.injectJavaScript(
