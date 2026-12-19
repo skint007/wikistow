@@ -541,7 +541,8 @@
     "savedHere": "Offline, fica salvo neste dispositivo e é enviado quando você voltar a ficar online.",
     "needsConnection": "Precisa de conexão",
     "name": "Nome",
-    "moving": "Movendo “{{name}}”…"
+    "moving": "Movendo “{{name}}”…",
+    "dropChanges": "Descartar minhas alterações salvas neste dispositivo e ainda não enviadas. Caso contrário, elas são enviadas primeiro e vão para a lixeira junto."
   },
   "security": {
     "title": "Login",

@@ -332,6 +332,15 @@ export const droppedOnDelete = (entry: QueueEntry): boolean =>
   madeOffline(entry) && !mayHaveLanded(entry);
 
 /**
+ * Whether deleting page `pageId` offers to drop its changes saved on this
+ * device and not sent yet (the page writer's `dropChanges`): a change of a
+ * page the server has. Otherwise they are sent first, and go to the trash
+ * with it. A page made offline goes with its change anyway.
+ */
+export const dropOffered = (entries: readonly QueueEntry[], pageId: string): boolean =>
+  entries.some((entry) => entry.kind === 'page' && entry.id === pageId && !entry.newPage);
+
+/**
  * What changed in the queue, for whatever shows it: a draft saved into an
  * entry (`saved`), an entry added, gone, or stopped (`changed`), a version
  * about to be sent under its ID (`recorded`), which every session with the

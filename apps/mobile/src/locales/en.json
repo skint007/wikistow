@@ -541,7 +541,8 @@
     "savedHere": "Offline, it’s saved on this device and sent when you’re back online.",
     "needsConnection": "Needs the connection",
     "name": "Name",
-    "moving": "Moving “{{name}}”…"
+    "moving": "Moving “{{name}}”…",
+    "dropChanges": "Drop my changes saved on this device, not sent yet. Otherwise they’re sent first, and go to the trash with it."
   },
   "security": {
     "title": "Sign-in",

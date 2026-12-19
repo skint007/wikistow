@@ -255,6 +255,12 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
         void reloaded(queries, ['trash']);
         tools.keepSpace(event.spaceId);
       }
+      // A change made here landed: its page was opened here, so it is kept
+      // from now on with Pages I open, as the web's `followQueue` marks it,
+      // a page made offline too, after a lock before it was sent (#1287).
+      if (event.kind === 'landed') {
+        tools.pageOpened?.({ spaceId: event.spaceId, pageId: event.pageId });
+      }
       // Resolved: what was kept for it of a page taken away goes (`changeResolved`).
       if (event.kind === 'discarded') {
         void changeResolved(ctx, event.spaceId, event.pageId).catch(() => {});
