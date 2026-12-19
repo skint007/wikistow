@@ -1,8 +1,7 @@
 import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { EMOJI_GROUPS } from './emoji-data';
-import { parseGroups, searchEmoji } from './emoji-model';
+import { EMOJI_GROUPS, parseGroups, searchEmoji } from '@wikistow/client/emoji';
 import { useT } from '../../i18n';
 import { firstInGrid, moveInGrid } from './grid-keys';
 

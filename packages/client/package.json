@@ -17,6 +17,7 @@
     "./api": "./src/api/client.ts",
     "./app-sign-in": "./src/app-sign-in.ts",
     "./copy-places": "./src/copy-places.ts",
+    "./emoji": "./src/emoji/index.ts",
     "./language-choice": "./src/language-choice.ts",
     "./links": "./src/links.ts",
     "./live": "./src/live/index.ts",
