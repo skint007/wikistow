@@ -2333,7 +2333,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     {words.edit.notSentYet}
                   </Text>
                 )}
-                {finding && page.kind === 'page' && (
+                {finding && !ticks.savingFirst && page.kind === 'page' && (
                   <FindBar
                     found={found}
                     text={findText}
