@@ -2397,5 +2397,13 @@
   "pluginView": {
     "notAvailable": "사용할 수 없음",
     "notRunning": "이 페이지는 지금 실행 중이 아닌 플러그인의 페이지입니다. 꺼져 있거나 시작하는 중일 수 있습니다."
+  },
+  "aiModels": {
+    "refresh": "새로 고침",
+    "count": "모델 {{count}}개",
+    "matched": "모델 {{count}}개 중 {{matched}}개",
+    "getting": "제공자의 모델을 가져오는 중…",
+    "typeModel": "모델 이름을 직접 입력할 수도 있습니다.",
+    "chooseToList": "제공자의 모델 목록을 보려면 API 방식과 기본 URL을 선택하세요."
   }
 }
