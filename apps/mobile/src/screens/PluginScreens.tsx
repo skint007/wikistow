@@ -8,7 +8,9 @@
 // The phone installs from the library only: no folder, development or
 // upload, which say they need a computer. Page access, shortcuts, settings
 // and what a plugin takes over are set on the web for now.
+import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { ApiError } from '@wikistow/client/api';
 import {
   keepPreviousData,
   useQuery,
@@ -62,8 +64,10 @@ import {
   PLUGINS_KEY,
   readCatalog,
   readmeOptions,
+  PluginSaid,
   removeFromLibrary,
   setVisibility,
+  UNCHANGED,
   standingLabel,
   uninstall,
   unavailableText,
@@ -72,7 +76,7 @@ import {
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { Button } from './parts';
-import { live, Loaded, Refresh, type PagesTools } from './PagesTab';
+import { Loaded, OfflineNote, Refresh, type PagesTools } from './PagesTab';
 import {
   ApprovalSheet,
   Badge,
@@ -86,7 +90,7 @@ import {
   StandingBadge,
   usePluginActs,
 } from './plugin-parts';
-import { useSheet } from './sharing-parts';
+import { useSheet, useSignedOutOn } from './sharing-parts';
 import { SmallButton } from './sheet-parts';
 import { dayOf } from './settings-parts';
 import { useConfirm } from './WaitingChanges';
@@ -109,11 +113,43 @@ function usePluginData(tools: PagesTools) {
   // The approvals are the record's, which a change writes: drawn again then.
   useSyncExternalStore(plugins?.subscribe ?? NO_SUBSCRIBE, plugins?.changes ?? NO_CHANGES);
   const approvals = approvalsOf(ctx);
-  const library = useQuery({ ...libraryOptions(ctx), placeholderData: keepPreviousData });
-  const catalog = useQuery(catalogOptions(ctx));
-  const onlyMe = useQuery(onlyMeOptions(ctx));
-  const admin = useQuery(adminOptions(ctx));
-  return { ctx, approvals, library, catalog, onlyMe, admin: admin.data === true };
+  // Nothing is asked of the server while a session opened offline waits for
+  // it: what the person installed is theirs to tell only once it is confirmed.
+  const ready = tools.confirmed && !ctx.unconfirmed;
+  const library = useQuery({
+    ...libraryOptions(ctx),
+    placeholderData: keepPreviousData,
+    enabled: ready,
+  });
+  const catalog = useQuery({ ...catalogOptions(ctx), enabled: ready });
+  const onlyMe = useQuery({ ...onlyMeOptions(ctx), enabled: ready });
+  const admin = useQuery({ ...adminOptions(ctx), enabled: ready });
+  // Any of them refused as signed out ends the session, as the library's does (`Loaded`).
+  useSignedOutOn(tools, catalog.error);
+  useSignedOutOn(tools, onlyMe.error);
+  useSignedOutOn(tools, admin.error);
+  return { ctx, ready, approvals, library, catalog, onlyMe, admin: admin.data === true };
+}
+
+/**
+ * The library's loading, failure or list (`Loaded`), or, while a session
+ * opened offline waits for the server, only that it does.
+ */
+function PluginsLoaded({
+  data,
+  children,
+}: {
+  data: PluginData;
+  children: (library: LibraryPlugin[]) => ReactNode;
+}) {
+  const styles = useStyles();
+  if (!data.ready)
+    return (
+      <ScrollView contentContainerStyle={styles.screen}>
+        <OfflineNote />
+      </ScrollView>
+    );
+  return <Loaded query={data.library}>{children}</Loaded>;
 }
 
 type PluginData = ReturnType<typeof usePluginData>;
@@ -190,7 +226,7 @@ export function InstalledScreen({ tools, navigation }: Screen<'PluginsInstalled'
   const open = (entry: InstalledEntry) =>
     navigation.navigate('PluginPane', { pluginId: entry.ref.id });
   return (
-    <Loaded query={data.library}>
+    <PluginsLoaded data={data}>
       {(library) => {
         const entries = entriesOf(w, data, library);
         const shown = entries.filter((entry) => matches(query, entry.text));
@@ -259,7 +295,7 @@ export function InstalledScreen({ tools, navigation }: Screen<'PluginsInstalled'
           </ScrollView>
         );
       }}
-    </Loaded>
+    </PluginsLoaded>
   );
 }
 
@@ -436,7 +472,7 @@ export function PluginPaneScreen({ tools, navigation, route }: Screen<'PluginPan
     else setRemoving(false);
   };
   return (
-    <Loaded query={data.library}>
+    <PluginsLoaded data={data}>
       {(library) => {
         const { entry } = entryFor(entriesOf(w, data, library), pluginId, 'library');
         if (!entry) {
@@ -586,7 +622,7 @@ export function PluginPaneScreen({ tools, navigation, route }: Screen<'PluginPan
           </ScrollView>
         );
       }}
-    </Loaded>
+    </PluginsLoaded>
   );
 }
 
@@ -661,7 +697,7 @@ export function CatalogScreen({ tools, navigation }: Screen<'PluginsCatalog'>) {
   const now = Date.now();
   const sheet = useSheet(tools.words);
   return (
-    <Loaded query={data.library}>
+    <PluginsLoaded data={data}>
       {() => (
         <ScrollView
           testID="plugins-catalog"
@@ -808,7 +844,7 @@ export function CatalogScreen({ tools, navigation }: Screen<'PluginsCatalog'>) {
           {sheet[0]}
         </ScrollView>
       )}
-    </Loaded>
+    </PluginsLoaded>
   );
 }
 
@@ -842,6 +878,18 @@ export function ServerScreen({ tools, navigation }: Screen<'PluginsServer'>) {
   const [query, setQuery] = useState('');
   const refresh = useRefresh();
   const sheet = useSheet(tools.words);
+  const queries = useQueryClient();
+  /** Who sees it, changed: the person's Only me plugins say so at once, whatever reading them again does. */
+  const changeVisibility = (pluginId: string, visibility: 'shared' | 'private') =>
+    acts.run('visibility', async () => {
+      await setVisibility(tools.ctx, pluginId, visibility);
+      queries.setQueryData<ReadonlySet<string>>(onlyMeOptions(tools.ctx).queryKey, (before) => {
+        const after = new Set(before);
+        if (visibility === 'private') after.add(pluginId);
+        else after.delete(pluginId);
+        return after;
+      });
+    });
   const { library, catalog } = data;
   // The catalog's answer places what the library lists only if it is no older than that listing.
   const fresh = catalogPlaces({
@@ -876,7 +924,7 @@ export function ServerScreen({ tools, navigation }: Screen<'PluginsServer'>) {
   });
   const now = Date.now();
   return (
-    <Loaded query={library}>
+    <PluginsLoaded data={data}>
       {() => (
         <ScrollView
           testID="plugins-server"
@@ -975,7 +1023,8 @@ export function ServerScreen({ tools, navigation }: Screen<'PluginsServer'>) {
                       </Text>
                     </Pressable>
                     <View style={styles.rowActions}>
-                      {plugin.mine && data.onlyMe.data && (
+                      {/* Known only from an answer that stands: one whose refresh failed may be stale. */}
+                      {plugin.mine && data.onlyMe.data && !data.onlyMe.isError && (
                         <SmallButton
                           testID={`server-${plugin.id}-sees`}
                           label={visibility === 'private' ? w.onlyMe : w.shared}
@@ -986,18 +1035,12 @@ export function ServerScreen({ tools, navigation }: Screen<'PluginsServer'>) {
                               {
                                 id: 'shared',
                                 label: `${w.shared}: ${w.sharedNote}`,
-                                run: () =>
-                                  void acts.run('visibility', () =>
-                                    setVisibility(tools.ctx, plugin.id, 'shared'),
-                                  ),
+                                run: () => void changeVisibility(plugin.id, 'shared'),
                               },
                               {
                                 id: 'private',
                                 label: `${w.onlyMe}: ${w.onlyMeNote}`,
-                                run: () =>
-                                  void acts.run('visibility', () =>
-                                    setVisibility(tools.ctx, plugin.id, 'private'),
-                                  ),
+                                run: () => void changeVisibility(plugin.id, 'private'),
                               },
                             ])
                           }
@@ -1022,7 +1065,7 @@ export function ServerScreen({ tools, navigation }: Screen<'PluginsServer'>) {
           {sheet[0]}
         </ScrollView>
       )}
-    </Loaded>
+    </PluginsLoaded>
   );
 }
 
@@ -1045,36 +1088,53 @@ export function AboutPluginScreen({ tools, navigation, route }: Screen<'AboutPlu
   const [confirm, ask, dropAsk] = useConfirm(tools.words);
   const { pluginId } = route.params;
   const plugin = data.library.data?.find((each) => each.id === pluginId) ?? null;
-  // Gone from the library: closed for good.
+  // Gone from the library: closed for good, once it is the screen shown.
   const gone = data.library.data !== undefined && !data.library.isPlaceholderData && !plugin;
+  const focused = useIsFocused();
   useEffect(() => {
-    if (gone && navigation.isFocused()) navigation.goBack();
-  }, [gone, navigation]);
+    if (gone && focused) navigation.goBack();
+  }, [gone, focused, navigation]);
 
-  /** One removal at a time, from its check to its confirmation's end. */
-  const removing = useRef(false);
-  const [checking, setChecking] = useState(false);
-  useEffect(() => () => dropAsk(), [dropAsk]);
-  const confirmRemoval = async (target: LibraryPlugin, hash: string | null) => {
-    if (removing.current || acts.busy !== null) return;
-    if (!live(tools)) {
-      acts.setError(tools.words.pagePublish.needsConnection);
-      return;
-    }
-    removing.current = true;
-    setChecking(true);
-    acts.setError(null);
-    try {
+  // A removal's check under way, given up as the person leaves the screen:
+  // its answer then opens nothing, and its confirmation goes unanswered.
+  const leaving = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const leave = () => {
+      leaving.current?.abort();
+      dropAsk();
+    };
+    const stop = navigation.addListener('blur', leave);
+    return () => {
+      stop();
+      leave();
+    };
+  }, [navigation, dropAsk]);
+  /**
+   * Remove `target`, or its version `hash`, from the library: the server is
+   * asked afresh whether it is the catalog's, which the confirmation says,
+   * all as the session's one change (`usePluginActs`).
+   */
+  const confirmRemoval = (target: LibraryPlugin, hash: string | null) =>
+    void acts.run('removeLibrary', async () => {
+      const left = new AbortController();
+      leaving.current = left;
+      let late = false;
+      const timer = setTimeout(() => {
+        late = true;
+        left.abort();
+      }, CATALOG_READ_MS);
       let fresh: CatalogInfo;
       try {
         // A request of its own: one already on its way may predate the import.
-        fresh = await readCatalog(tools.ctx, AbortSignal.timeout(CATALOG_READ_MS));
-      } catch {
-        acts.setError(w.removalCatalogUnknown);
-        return;
+        fresh = await readCatalog(tools.ctx, left.signal);
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'unauthenticated') throw error;
+        if (left.signal.aborted && !late) return UNCHANGED;
+        throw new PluginSaid(w.removalCatalogUnknown);
       } finally {
-        setChecking(false);
+        clearTimeout(timer);
       }
+      if (left.signal.aborted) return UNCHANGED;
       queries.setQueryData(catalogOptions(tools.ctx).queryKey, fresh);
       const version = hash ? (target.versions.find((each) => each.hash === hash) ?? null) : null;
       const catalog = fromCatalog(fresh, target.id);
@@ -1093,15 +1153,13 @@ export function AboutPluginScreen({ tools, navigation, route }: Screen<'AboutPlu
         `${w.removalNote}${catalog ? ` ${w.catalogKeeps}` : ''}`,
         w.remove,
       );
-      if (!go) return;
-      await acts.run('removeLibrary', () => removeFromLibrary(tools.ctx, target.id, hash));
-    } finally {
-      removing.current = false;
-    }
-  };
+      if (!go || left.signal.aborted) return UNCHANGED;
+      await removeFromLibrary(tools.ctx, target.id, hash);
+      return null;
+    });
 
   return (
-    <Loaded query={data.library}>
+    <PluginsLoaded data={data}>
       {() => {
         if (!plugin) return null;
         const [newest] = plugin.versions;
@@ -1124,7 +1182,7 @@ export function AboutPluginScreen({ tools, navigation, route }: Screen<'AboutPlu
           ? listed.author && filled(w.by, { name: listed.author.name })
           : from.kind === 'server' &&
             filled(from.mine ? w.uploadedByMe : w.uploadedBy, { owner: from.owner });
-        const busy = acts.busy !== null || checking;
+        const busy = acts.busy !== null;
         return (
           <ScrollView testID="about-plugin" contentContainerStyle={styles.screen}>
             <View style={styles.head}>
@@ -1222,7 +1280,7 @@ export function AboutPluginScreen({ tools, navigation, route }: Screen<'AboutPlu
               plugin={plugin}
               installed={installed?.version?.hash ?? null}
               catalog={data.catalog.data}
-              onRemove={mayRemove && !busy ? (hash) => void confirmRemoval(plugin, hash) : null}
+              onRemove={mayRemove && !busy ? (hash) => confirmRemoval(plugin, hash) : null}
             />
             {mayRemove && (
               <View style={styles.actions}>
@@ -1230,9 +1288,9 @@ export function AboutPluginScreen({ tools, navigation, route }: Screen<'AboutPlu
                   testID="about-remove"
                   quiet
                   label={listed ? w.removeFromServer : w.removeFromLibrary}
-                  busy={checking || acts.busy === 'removeLibrary'}
+                  busy={acts.busy === 'removeLibrary'}
                   disabled={busy}
-                  onPress={() => void confirmRemoval(plugin, null)}
+                  onPress={() => confirmRemoval(plugin, null)}
                 />
               </View>
             )}
@@ -1241,7 +1299,7 @@ export function AboutPluginScreen({ tools, navigation, route }: Screen<'AboutPlu
           </ScrollView>
         );
       }}
-    </Loaded>
+    </PluginsLoaded>
   );
 }
 
@@ -1262,7 +1320,11 @@ function Readme({
 }): ReactNode {
   const w = tools.words.plugins;
   const styles = useStyles();
-  const readme = useQuery({ ...readmeOptions(tools.ctx, pluginId, hash), enabled: has });
+  const readme = useQuery({
+    ...readmeOptions(tools.ctx, pluginId, hash),
+    enabled: has && tools.confirmed && !tools.ctx.unconfirmed,
+  });
+  useSignedOutOn(tools, readme.error);
   if (!has) return null;
   return (
     <>

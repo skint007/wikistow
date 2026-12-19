@@ -15,7 +15,7 @@ import {
 } from '@wikistow/client/plugin-manage';
 import { ApiError } from '@wikistow/client/api';
 import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import {
   asksFact,
@@ -31,6 +31,8 @@ import {
   sizeText,
   standingLabel,
   updateText,
+  UNCHANGED,
+  workIn,
   type PluginWords,
 } from '../plugin-settings';
 import { space, themed } from '../theme';
@@ -474,18 +476,19 @@ export function ApprovalSheet({
 }
 
 /**
- * Changes to plugins, one at a time, as the web's `useInstalledActions`:
- * `run` sends one, then reads the library afresh and tells the pages, which
- * run the plugins as they are now. A string it returns is said. Offline, it
- * says it needs a connection and sends nothing; the server having ended
- * the session signs the phone out.
+ * Changes to plugins, one at a time in the session (`workIn`), as the web's
+ * `useInstalledActions`: `run` sends one, then reads the library afresh and
+ * tells the pages, which run the plugins as they are now. A string it
+ * returns is said; `UNCHANGED` skips the refresh. Offline, it says it needs
+ * a connection and sends nothing; the server having ended the session
+ * signs the phone out. A screen gone starts nothing.
  */
 export function usePluginActs(tools: PagesTools) {
   const queries = useQueryClient();
-  const [busy, setBusy] = useState<string | null>(null);
+  const work = workIn(tools.ctx);
+  const busy = useSyncExternalStore(work.subscribe, work.busy);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const running = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -494,37 +497,39 @@ export function usePluginActs(tools: PagesTools) {
     };
   }, []);
   /** Run `work`, named `what` while it runs. Resolves whether it went through. */
-  const run = async (what: string, work: () => Promise<unknown>): Promise<boolean> => {
-    if (running.current) return false;
+  const run = async (what: string, action: () => Promise<unknown>): Promise<boolean> => {
+    if (!mounted.current || work.busy() !== null) return false;
     if (!live(tools)) {
       setError(tools.words.pagePublish.needsConnection);
       setNotice(null);
       return false;
     }
-    running.current = true;
-    setBusy(what);
     setError(null);
     setNotice(null);
     let done = true;
-    try {
-      const said = await work();
-      if (mounted.current && typeof said === 'string') setNotice(said);
-    } catch (caught) {
-      done = false;
-      if (caught instanceof ApiError && caught.code === 'unauthenticated') {
-        running.current = false;
-        tools.signedOut();
-        return false;
+    let signedOut = false;
+    const ran = await work.run(what, async () => {
+      let changed = true;
+      try {
+        const said = await action();
+        if (said === UNCHANGED) changed = false;
+        else if (mounted.current && typeof said === 'string') setNotice(said);
+      } catch (caught) {
+        done = false;
+        if (caught instanceof ApiError && caught.code === 'unauthenticated') {
+          signedOut = true;
+          return;
+        }
+        if (mounted.current) setError(pluginMessage(tools.words, caught));
       }
-      if (mounted.current) setError(pluginMessage(tools.words, caught));
-    }
-    // What changed shows once the library is read again; the pages run the
-    // plugins as they are now.
-    tools.plugins?.changed();
-    await queries.invalidateQueries({ queryKey: PLUGINS_KEY }).catch(() => {});
-    running.current = false;
-    if (mounted.current) setBusy(null);
-    return done;
+      if (!changed) return;
+      // What changed shows once the library is read again, before the next
+      // change may start; the pages run the plugins as they are now.
+      tools.plugins?.changed();
+      await queries.invalidateQueries({ queryKey: PLUGINS_KEY }).catch(() => {});
+    });
+    if (signedOut) tools.signedOut();
+    return ran && done;
   };
   return {
     busy,
