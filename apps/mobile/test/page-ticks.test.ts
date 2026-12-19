@@ -31,8 +31,7 @@ const made = (): MadeOn => ({ version: null, publishedOn: 'p1' });
 function page(pageId: string) {
   const saved: string[][] = [];
   const tried: string[][] = [];
-  // `dropping`: each flush leaves every change out, as one made on a draft gone.
-  const state = { failing: false, dropping: false };
+  const state = { failing: false };
   // A flush held open until the test lets it go, when `holding` is set.
   let hold: { until: Promise<void>; go: () => void; started: () => void } | null = null;
   // While `gated`, each flush waits for its own release, handed to `nextRun`'s waiter.
@@ -58,11 +57,6 @@ function page(pageId: string) {
         await hold.until;
       }
       if (state.failing) throw new ApiError(403, 'forbidden', 'refused');
-      if (state.dropping)
-        return {
-          outcome: 'unchanged',
-          dropped: changes.map((change) => ({ change, reason: 'gone' })),
-        };
       saved.push(lines);
       return { outcome: 'published', dropped: [] };
     },

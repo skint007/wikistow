@@ -2018,9 +2018,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   };
   // A Publish the person's ticks queued with their draft (`tickedPublishOf`),
   // said as what was ticked waiting to be sent (#1251).
-  const tickedPublish =
-    opened?.kind === 'page' && opened.audience === 'published' ? tickedPublishOf(publishes) : null;
-  const tickedWaits = tickedPublish !== null;
+  const tickedWaits =
+    opened?.kind === 'page' && opened.audience === 'published' && tickedPublishOf(publishes);
   // The page as it opened, its version shown or not: the switch, notes and
   // actions stay when the version asked for is a newer app's (`newer`), to go back.
   const notesOf = stateOf(opened);
@@ -2193,29 +2192,32 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     tick: ticks.tap,
   });
   const headings = document?.headings ?? [];
-  const pageActions = [
-    // None on a draft that waits for what was ticked to be saved first.
-    ...(ticks.savingFirst ? [] : actions),
-    // Only with the reader's own script, which goes to a heading and finds.
-    !!script &&
-      headings.length > 0 && {
-        id: 'contents',
-        label: words.reader.contents,
-        icon: 'list-outline',
-        place: 'menu' as const,
-        order: ORDER.contents,
-        run: () => setContents(true),
-      },
-    !!script &&
-      document !== null && {
-        id: 'find',
-        label: words.reader.find,
-        icon: 'search-outline',
-        place: 'menu' as const,
-        order: ORDER.find,
-        run: () => setFinding(true),
-      },
-  ];
+  // None on a draft that waits for what was ticked to be saved first, which
+  // shows no page: not its contents nor Find either.
+  const pageActions = ticks.savingFirst
+    ? []
+    : [
+        ...actions,
+        // Only with the reader's own script, which goes to a heading and finds.
+        !!script &&
+          headings.length > 0 && {
+            id: 'contents',
+            label: words.reader.contents,
+            icon: 'list-outline',
+            place: 'menu' as const,
+            order: ORDER.contents,
+            run: () => setContents(true),
+          },
+        !!script &&
+          document !== null && {
+            id: 'find',
+            label: words.reader.find,
+            icon: 'search-outline',
+            place: 'menu' as const,
+            order: ORDER.find,
+            run: () => setFinding(true),
+          },
+      ];
   /** Where a tap in the page goes: only the page itself loads in the WebView. */
   const follow = (
     request: Parameters<NonNullable<WebViewProps['onShouldStartLoadWithRequest']>>[0],
@@ -2301,7 +2303,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               // None on the publication for a Publish ticks queued, which
               // more ticks go into: Cancel it from the draft (#1251).
               onCancelPublish={
-                ticks.savingFirst || tickedPublish
+                ticks.savingFirst || tickedWaits
                   ? null
                   : publishes.waiting
                     ? () => letGo(publishes.waiting)

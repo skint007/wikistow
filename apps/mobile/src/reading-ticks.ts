@@ -324,7 +324,7 @@ export async function ticksWaiting(
 /**
  * The Publish the person's ticks queued with their draft, as the phone's
  * queue holds them now, which the page says is what was ticked waiting to
- * be sent, and which more ticks go into (#695); null for any other. Told
+ * be sent, and which more ticks go into (#695); false for any other. Told
  * from the queue's own entries alone. Only ticks queue a Publish over the
  * publication they were made on (`publishedOn`) of the draft as it is,
  * saying what they changed (`change`); an offline rename's says nothing of
@@ -337,8 +337,7 @@ export function tickedPublishOf({
 }: {
   waiting: queueOperations.QueuedPublish | null;
   change: queueOperations.QueuedPage | null;
-}): { version: number } | null {
-  if (!waiting?.publishedOn || !waiting.change || !change || change.newPage) return null;
-  if (waiting.draft?.version !== change.version) return null;
-  return { version: change.version };
+}): boolean {
+  if (!waiting?.publishedOn || !waiting.change || !change || change.newPage) return false;
+  return waiting.draft?.version === change.version;
 }

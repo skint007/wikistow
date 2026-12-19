@@ -302,20 +302,18 @@ describe('a Publish waiting on the phone that ticks queued', () => {
   const summary = { added: 0, removed: 0 };
 
   it('is told from the queue: over its publication, of the draft as it is, saying what changed', () => {
-    expect(tickedPublishOf({ waiting: publish({ change: summary }), change })).toEqual({
-      version: 4,
-    });
+    expect(tickedPublishOf({ waiting: publish({ change: summary }), change })).toBe(true);
   });
 
   it('is not an offline rename’s, nor one of the person’s own, nor of an older draft', () => {
-    // A rename's Publish says nothing of what changed: Cancel, not Undo.
-    expect(tickedPublishOf({ waiting: publish({}), change })).toBeNull();
+    // A rename's Publish says nothing of what changed: it keeps Cancel.
+    expect(tickedPublishOf({ waiting: publish({}), change })).toBe(false);
     expect(
       tickedPublishOf({ waiting: publish({ change: summary, publishedOn: undefined }), change }),
-    ).toBeNull();
+    ).toBe(false);
     expect(
       tickedPublishOf({ waiting: publish({ change: summary, draft: { version: 3 } }), change }),
-    ).toBeNull();
-    expect(tickedPublishOf({ waiting: publish({ change: summary }), change: null })).toBeNull();
+    ).toBe(false);
+    expect(tickedPublishOf({ waiting: publish({ change: summary }), change: null })).toBe(false);
   });
 });

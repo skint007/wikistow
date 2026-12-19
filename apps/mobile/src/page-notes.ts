@@ -27,7 +27,11 @@ export type PageNotes = {
   moved: string | null;
   /** "Changed on this device", where the publication shows while a change of this person's waits on this phone. */
   changedHere: string | null;
-  /** "Publish waits to be sent", with Cancel, while a Publish waits on this phone. */
+  /**
+   * "Publish waits to be sent", with Cancel, while a Publish waits on this
+   * phone; "What you ticked waits to be sent" for one ticks queued, which
+   * the publication offers no Cancel for (#1251, #1385).
+   */
   publishWaits: string | null;
   /** Why a Publish of this phone's stopped, with Discard, until the person dismisses it. */
   publishFailed: string | null;
