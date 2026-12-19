@@ -33,7 +33,9 @@ type Props = NativeStackScreenProps<PagesParams, 'MoveSpace'> & { tools: PagesTo
 // when every query is marked stale, as when the app comes back to the front.
 const ONCE = {
   gcTime: 0,
-  staleTime: 'static',
+  // A first try cancelled by that marking is tried again; one that answered stays.
+  staleTime: (query: { state: { status: string } }) =>
+    query.state.status === 'pending' ? 0 : ('static' as const),
   retry: false,
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
@@ -45,16 +47,6 @@ const staleError = (error: unknown) =>
   (error.code === 'stale-head' ||
     error.code === 'key-version' ||
     error.code === 'permission-version');
-
-/**
- * The new space made for a space owned alone, by its ID only, by person,
- * key version and space, so a second try after the same replacement of
- * keys copies into it rather than making another, as the web's Settings
- * keeps it (`CopyAloneDialog`'s `made`). For as long as the app runs.
- * `making` holds one being made, which a second Make waits for.
- */
-const madeFor = new Map<string, SpaceId>();
-const making = new Map<string, Promise<SpaceId>>();
 
 /**
  * Move space into… and Copy space into… (#1368), from the space's "…" at
@@ -78,7 +70,6 @@ export function SpaceMoveScreen(props: Props) {
 
 function SpaceMoveFlow({ route, navigation, tools }: Props) {
   const styles = useStyles();
-  const colors = useColors();
   const { words, ctx, connection } = tools;
   const w = words.spaceMoves;
   const { spaceId } = route.params;
@@ -94,39 +85,21 @@ function SpaceMoveFlow({ route, navigation, tools }: Props) {
   const queue = useQuery(queueQuery(tools));
   const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
   const offline = !(online && tools.confirmed);
-  // It acts on what the server has: what waits here for this space goes first.
+  // It acts on what the server has: what waits here for this space goes
+  // first, and until what waits is read, nothing goes.
   const held = offline
     ? words.manage.needsConnection
-    : (queue.data ?? []).some((entry) => entry.spaceId === spaceId)
-      ? words.manage.sendsFirst
-      : null;
+    : !queue.isSuccess
+      ? queue.isError
+        ? words.pages.failed
+        : words.moves.checking
+      : queue.data.some((entry) => entry.spaceId === spaceId)
+        ? words.manage.sendsFirst
+        : null;
 
-  const madeKey = `${ctx.identity.public.id} ${ctx.identity.public.keyVersion} ${spaceId}`;
   const [chosen, setChosen] = useState<Chosen | null>(null);
   type Step = 'choose' | 'name' | 'confirm' | 'moved';
   const [step, setStep] = useState<Step>(alone ? 'name' : 'choose');
-  // A new space made on an earlier try, by the name the spaces list has now;
-  // one no longer listed is forgotten, and a new one is made.
-  const spacesQuery = useQuery({ ...spacesOptions(tools, queries), enabled: alone });
-  // Only as the server lists them now: a list kept from before may not have it yet.
-  const spaces = spacesQuery.isFetching ? undefined : shownData(spacesQuery);
-  const remembered = alone ? madeFor.get(madeKey) : undefined;
-  const earlier = remembered && spaces?.find((each) => each.id === remembered);
-  const waitsForEarlier =
-    remembered !== undefined && step === 'name' && spaces === undefined && !spacesQuery.isError;
-  useEffect(() => {
-    if (!remembered || step !== 'name' || !spaces) return;
-    if (!earlier) {
-      madeFor.delete(madeKey);
-      return;
-    }
-    setChosen({
-      spaceId: earlier.id,
-      spaceName: shown(openedName(earlier.metadata) ?? words.replaceKeys.aSpace),
-      place: { parentId: null, path: [] },
-    });
-    setStep('confirm');
-  }, [remembered, earlier, step, spaces, madeKey, words]);
 
   useEffect(() => {
     navigation.setOptions({
@@ -161,27 +134,25 @@ function SpaceMoveFlow({ route, navigation, tools }: Props) {
       <Text style={styles.hint}>
         {alone ? w.newDescription : copy ? w.describeCopy : w.describeMove}
       </Text>
-      {step === 'name' &&
-        (waitsForEarlier ? (
-          <ActivityIndicator color={colors.primary} />
-        ) : (
-          <NameNewSpace
-            tools={tools}
-            // Until the tree is read, or fails to be; then the space's name, or "A space".
-            name={
-              source === undefined && !sourceQuery.isError
-                ? null
-                : (opened ?? words.replaceKeys.aSpace)
-            }
-            held={held}
-            madeKey={madeKey}
-            onCancel={() => leave()}
-            onMade={(made) => {
-              setChosen(made);
-              setStep('confirm');
-            }}
-          />
-        ))}
+      {step === 'name' && (
+        <NameNewSpace
+          tools={tools}
+          // Until the tree is read, or fails to be; then the space's name, or "A space".
+          name={
+            source === undefined && !sourceQuery.isError
+              ? null
+              : (opened ?? words.replaceKeys.aSpace)
+          }
+          held={held}
+          onCancel={() => leave()}
+          onMade={(made) => {
+            // Kept while this screen is open, as the web's Settings keeps it:
+            // a failed or stopped copy is tried again into the same space.
+            setChosen(made);
+            setStep('confirm');
+          }}
+        />
+      )}
       {step === 'choose' && (
         <ChooseSpace
           tools={tools}
@@ -207,7 +178,6 @@ function SpaceMoveFlow({ route, navigation, tools }: Props) {
           copy={copy}
           chosen={chosen}
           held={held}
-          entries={queue.data ?? []}
           onBack={alone ? null : () => setStep('choose')}
           onClose={() => leave()}
           onDone={(to, said) => {
@@ -443,7 +413,6 @@ function ConfirmSpace({
   copy,
   chosen,
   held,
-  entries,
   onBack,
   onClose,
   onDone,
@@ -457,7 +426,6 @@ function ConfirmSpace({
   copy: boolean;
   chosen: Chosen;
   held: string | null;
-  entries: Parameters<typeof copySpaceTo>[0]['entries'];
   /** Back to choosing; null where there is no choosing, as for a copy into a new space. */
   onBack: (() => void) | null;
   onClose: () => void;
@@ -551,6 +519,17 @@ function ConfirmSpace({
     setUnsure(false);
     setError(null);
     setBusy(true);
+    // What waits here, read again now: a change of this space made since goes first.
+    const waiting = await queries
+      .fetchQuery({ ...queueQuery(tools), staleTime: 0 })
+      .catch(() => null);
+    if (waiting === null || waiting.some((entry) => entry.spaceId === spaceId)) {
+      // Nothing was sent: the same preview may go once that is sent.
+      setSpent(null);
+      setBusy(false);
+      setError(waiting === null ? words.pages.failed : words.manage.sendsFirst);
+      return;
+    }
     const stop = new AbortController();
     const progress = runs.start(
       filled(copy ? words.moves.copying : words.manage.moving, { name: isolated(name) }),
@@ -561,7 +540,7 @@ function ConfirmSpace({
       place: placeWithSpace(chosen),
     });
     try {
-      await copySpaceTo({ tools, queries, entries }, confirmed, {
+      await copySpaceTo({ tools, queries, entries: waiting }, confirmed, {
         notice: { progress },
         signal: stop.signal,
       });
@@ -705,7 +684,6 @@ function NameNewSpace({
   tools,
   name,
   held,
-  madeKey,
   onCancel,
   onMade,
 }: {
@@ -713,8 +691,6 @@ function NameNewSpace({
   /** The space's name as it opened, or "A space"; null until its tree is read. */
   name: string | null;
   held: string | null;
-  /** Whose new space this is: person, key version and space (`madeFor`). */
-  madeKey: string;
   onCancel: () => void;
   onMade: (made: Chosen) => void;
 }) {
@@ -734,21 +710,7 @@ function NameNewSpace({
     setError(null);
     const newName = value.trim() || fallback;
     try {
-      // One being made already, as before leaving and coming back, is the one.
-      let pending = making.get(madeKey);
-      if (!pending) {
-        pending = tools.library.spaces.createSpace(ctx, { name: newName }).then((made) => {
-          madeFor.set(madeKey, made);
-          return made;
-        });
-        making.set(madeKey, pending);
-        const mine = pending;
-        void mine.then(
-          () => making.delete(madeKey),
-          () => making.delete(madeKey),
-        );
-      }
-      const made = await pending;
+      const made = await tools.library.spaces.createSpace(ctx, { name: newName });
       tools.keepSpace(made);
       await spacesChanged(queries);
       onMade({ spaceId: made, spaceName: shown(newName), place: { parentId: null, path: [] } });
