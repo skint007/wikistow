@@ -1609,12 +1609,10 @@ async function openPage(
   };
   let lastPublished: string | null = null;
   try {
-    if (online && isUnpublishedCopy(viewer, shownHeads)) {
-      // Told first with no last publication, which shows no state, so a
-      // History that fails leaves no earlier load's in its place.
-      if (!signal?.aborted) told?.({ ...foundHere, lastPublished: null });
-      lastPublished = (await library.loadHistory(ctx, ref))[0]?.revisionId ?? null;
-    }
+    lastPublished =
+      online && isUnpublishedCopy(viewer, shownHeads)
+        ? ((await library.loadHistory(ctx, ref))[0]?.revisionId ?? null)
+        : null;
   } catch (error) {
     refused(error);
     throw error;
@@ -1738,6 +1736,9 @@ function goneSince(
 ): boolean {
   return data !== undefined && data.kind !== 'moved' && stateGone(taken, stateOf(data), asked);
 }
+
+/** The page's actions offered while no version of it shows (#1298). */
+const WITHOUT_VERSION: ReadonlySet<string> = new Set(['edit', 'in-browser']);
 
 /** A page with no link table. */
 const NO_TABLE: ReadonlyMap<string, string> = new Map();
@@ -2312,10 +2313,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const headings = document?.headings ?? [];
   // None on a draft that waits for what was ticked to be saved first, which
   // shows no page: not its contents nor Find either.
+  // While no version shows, only Edit joins what the bar always has (Open
+  // in browser), as the web keeps Edit beside its pills (#1298): every other
+  // action works on the version on screen, its title and heads.
+  const offered =
+    opened !== undefined ? actions : actions.filter((each) => each && WITHOUT_VERSION.has(each.id));
   const pageActions = ticks.savingFirst
     ? []
     : [
-        ...actions,
+        ...offered,
         // Only with the reader's own script, which goes to a heading and finds.
         !!script &&
           headings.length > 0 && {
