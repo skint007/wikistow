@@ -1,9 +1,11 @@
 // What the Agents screens (#1266) share: their reads, refreshing after a
 // change, and the words a failed action says, as the web's agents pages.
 import type { QueryClient } from '@tanstack/react-query';
-import type { SpaceId } from '@wikistow/contracts';
+import { sharesItHeld } from '@wikistow/client/agent-model';
+import { ApiError } from '@wikistow/client/api';
+import type { ShareId, SpaceId } from '@wikistow/contracts';
 import { createContext, use } from 'react';
-import { agentMessage } from '../agents';
+import { agentMessage, type AgentGroup, type ListedAgent } from '../agents';
 import { shown } from '../pages';
 import type { PagesTools } from './PagesTab';
 import { refreshAccess, useAction, useLive, useSharingQuery } from './sharing-parts';
@@ -16,10 +18,15 @@ const Tools = createContext<AgentTools | null>(null);
 export const AgentToolsProvider = Tools.Provider;
 
 /**
- * The shares given new keys from an agent's screens, for the revoke screen
- * to mark done, as the web's dialog marks them: for as long as the tab is.
+ * The shares given new keys from a revocation's screens, for the revoke
+ * screen to mark done, as the web's dialog marks them while it is open:
+ * each revocation has its own marks (`revocation` names it), so a share
+ * given new keys after one agent's revoking is offered again for another's.
  */
-export type Rotated = { has: (shareId: string) => boolean; add: (shareId: string) => void };
+export type Rotated = {
+  has: (revocation: string, shareId: string) => boolean;
+  add: (revocation: string, shareId: string) => void;
+};
 const RotatedShares = createContext<Rotated | null>(null);
 export const RotatedProvider = RotatedShares.Provider;
 
@@ -35,24 +42,67 @@ export function useAgentTools(): AgentTools {
   return tools;
 }
 
-/** This person's agents, live and revoked, as the server lists them; read afresh as each screen shows. */
-export function useAgents(tools: PagesTools) {
-  const online = useLive(tools);
-  return useSharingQuery(tools, {
-    queryKey: ['agents', 'list'],
-    queryFn: () => tools.library.agents.listAgents(tools.ctx),
-    enabled: online,
-  });
+/**
+ * An agent read that tells the Pages tools when the server says the session
+ * ended: in the read itself, so it is heard after the screen that asked went.
+ */
+export function agentRead<T>(tools: PagesTools, read: () => Promise<T>): () => Promise<T> {
+  return () =>
+    read().catch((error: unknown) => {
+      if (error instanceof ApiError && error.code === 'unauthenticated') tools.signedOut();
+      throw error;
+    });
 }
 
+/** This person's agents, live and revoked, as the server lists them. */
+export const agentsQuery = (tools: PagesTools) => ({
+  queryKey: ['agents', 'list'],
+  queryFn: agentRead(tools, () => tools.library.agents.listAgents(tools.ctx)),
+});
+
 /** The groups owners put this person's agents in. */
+export const agentGroupsQuery = (tools: PagesTools) => ({
+  queryKey: ['agents', 'groups'],
+  queryFn: agentRead(tools, () => tools.library.agents.listAgentGroups(tools.ctx)),
+});
+
+/** This person's agents, read afresh as each screen shows. */
+export function useAgents(tools: PagesTools) {
+  const online = useLive(tools);
+  return useSharingQuery(tools, { ...agentsQuery(tools), enabled: online });
+}
+
+/** The groups owners put this person's agents in, read afresh as each screen shows. */
 export function useAgentGroups(tools: PagesTools, enabled = true) {
   const online = useLive(tools);
-  return useSharingQuery(tools, {
-    queryKey: ['agents', 'groups'],
-    queryFn: () => tools.library.agents.listAgentGroups(tools.ctx),
-    enabled: enabled && online,
-  });
+  return useSharingQuery(tools, { ...agentGroupsQuery(tools), enabled: enabled && online });
+}
+
+type ShareRef = { spaceId: SpaceId; shareId: ShareId };
+
+/**
+ * Every share an agent could read, as the web's revoke dialog counts them:
+ * its own record's shares, which the server can't hide, its grants, and
+ * the shares of the groups it was confirmed in.
+ */
+export function sharesOfAgent(
+  tools: PagesTools,
+  agent: ListedAgent,
+  groups: readonly AgentGroup[],
+): ShareRef[] {
+  const viaGroups = groups.flatMap((group) =>
+    group.agentId === agent.agentId && group.confirmed
+      ? group.shares.map(({ shareId }) => ({ spaceId: group.spaceId, shareId }))
+      : [],
+  );
+  const recorded =
+    tools.ctx.contacts.book.payloads.shared.agents.find(
+      (entry) => entry.enrollment.agent.id === agent.agentId,
+    )?.shares ?? [];
+  return sharesItHeld<ShareRef>(
+    recorded.map((s) => ({ spaceId: s.spaceId as SpaceId, shareId: s.shareId as ShareId })),
+    [...agent.grants, ...viaGroups],
+  );
 }
 
 /**

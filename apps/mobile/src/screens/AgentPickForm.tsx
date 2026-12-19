@@ -11,7 +11,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { agentAccessLabel, placeLabel, spaceChoices } from '../agents';
 import { openedName, shown } from '../pages';
-import { themed, useColors } from '../theme';
+import { useColors } from '../theme';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import { sharedOptions, spacesOptions, treeOptions, type PagesTools } from './PagesTab';
@@ -68,6 +68,37 @@ export function SheetChoice({
   );
 }
 
+/**
+ * The spaces this person can pick in, each named so two can be told apart
+ * (`spaceChoices`), with the lists they come from.
+ */
+export function useSpaceChoices(tools: PagesTools) {
+  const { words } = tools;
+  const w = words.agents;
+  const queries = useQueryClient();
+  const spaces = useQuery(spacesOptions(tools, queries));
+  const shared = useQuery(sharedOptions(tools));
+  const options = useMemo(
+    () =>
+      spaceChoices(
+        w,
+        words.sharing.listSeparator,
+        (spaces.data ?? []).map((space) => ({
+          id: space.id,
+          name: openedName(space.metadata),
+        })),
+        (shared.data ?? []).map((item) => ({
+          spaceId: item.share.spaceId,
+          shareId: item.share.shareId,
+          root: openedName(item.root),
+          by: item.sharedBy?.label ?? null,
+        })),
+      ).map((option) => ({ ...option, name: shown(option.name) })),
+    [spaces.data, shared.data, w, words.sharing.listSeparator],
+  );
+  return { options, spaces, shared };
+}
+
 /** Offer `allowed` accesses in a sheet, as the web's `AgentAccessPicker`. */
 export function accessSheet(
   tools: PagesTools,
@@ -105,27 +136,7 @@ export function PickForm({
   const styles = useStyles();
   const { words } = tools;
   const w = words.agents;
-  const queries = useQueryClient();
-  const spaces = useQuery(spacesOptions(tools, queries));
-  const shared = useQuery(sharedOptions(tools));
-  const options = useMemo(
-    () =>
-      spaceChoices(
-        w,
-        words.sharing.listSeparator,
-        (spaces.data ?? []).map((space) => ({
-          id: space.id,
-          name: openedName(space.metadata),
-        })),
-        (shared.data ?? []).map((item) => ({
-          spaceId: item.share.spaceId,
-          shareId: item.share.shareId,
-          root: openedName(item.root),
-          by: item.sharedBy?.label ?? null,
-        })),
-      ).map((option) => ({ ...option, name: shown(option.name) })),
-    [spaces.data, shared.data, w, words.sharing.listSeparator],
-  );
+  const { options, spaces, shared } = useSpaceChoices(tools);
   // The space picked, by ID: until the person picks, the first shown once
   // both lists are in, kept once shown, so a space added meanwhile doesn't
   // take its place. If a refetch no longer lists it, nothing is picked.

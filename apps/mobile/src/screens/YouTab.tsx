@@ -43,12 +43,9 @@ export type YouParams = {
   Agents: undefined;
   AgentAdd: undefined;
   AgentGuide: undefined;
-  AgentRevoke: {
-    agentId: string;
-    name: string;
-    shares: { spaceId: SpaceId; shareId: ShareId }[];
-  };
-  AgentKeys: { spaceId: SpaceId; shareId: ShareId };
+  AgentRevoke: { agentId: string; name: string };
+  /** New keys for a share an agent could read; `revocation` names the revoking that offered them, if one did. */
+  AgentKeys: { spaceId: SpaceId; shareId: ShareId; revocation?: string };
 };
 
 /** What the You tab's own screens need of the account screen. */
@@ -82,12 +79,13 @@ export function YouTab({
   home: ReactNode;
 }) {
   const agentTools = useMemo(() => ({ pages, you: tools }), [pages, tools]);
-  // The shares given new keys from the Agents screens, for as long as the tab is.
+  // The shares given new keys from each revocation's screens, for as long as the tab is.
   const [rotatedIds, setRotatedIds] = useState<ReadonlySet<string>>(new Set());
   const rotated = useMemo<Rotated>(
     () => ({
-      has: (shareId) => rotatedIds.has(shareId),
-      add: (shareId) => setRotatedIds((now) => new Set([...now, shareId])),
+      has: (revocation, shareId) => rotatedIds.has(`${revocation} ${shareId}`),
+      add: (revocation, shareId) =>
+        setRotatedIds((now) => new Set([...now, `${revocation} ${shareId}`])),
     }),
     [rotatedIds],
   );

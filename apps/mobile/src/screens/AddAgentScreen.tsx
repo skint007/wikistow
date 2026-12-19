@@ -4,7 +4,7 @@
 // agent and pick its folders, then approve behind a recent sign-in.
 // Leaving before approving turns the enrollment down, so the CLI stops
 // waiting.
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   checkAgentName,
@@ -19,7 +19,7 @@ import {
 } from '@wikistow/client/agent-model';
 import { accessOf } from '@wikistow/client/sharing-model';
 import * as Clipboard from 'expo-clipboard';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { useHeaderHeight } from '@react-navigation/elements';
 import {
@@ -36,9 +36,9 @@ import {
   type Claim,
 } from '../agents';
 import { shown } from '../pages';
-import { space, themed, useColors } from '../theme';
+import { space, themed } from '../theme';
 import { filled } from '../words';
-import { refreshAgents, useAgentAction, useAgentTools } from './agent-parts';
+import { agentRead, refreshAgents, useAgentAction, useAgentTools } from './agent-parts';
 import { PickForm, type ChosenPick } from './AgentPickForm';
 import { Button, Problem } from './parts';
 import type { PagesTools } from './PagesTab';
@@ -63,7 +63,10 @@ export function AddAgentScreen() {
   const { pages: tools, you } = useAgentTools();
   const navigation = useNavigation();
   const headerHeight = useHeaderHeight();
-  const { withReauth, prompt } = useReauth(you.security);
+  const { withReauth, prompt, cancel } = useReauth(you.security);
+  // A prompt still asking as another tab is shown answers no, so it never
+  // shows over that tab; the claim or approval that asked says it failed.
+  useFocusEffect(useCallback(() => cancel, [cancel]));
   const { hold, whenFree } = useHoldScreen();
   const [claimed, setClaimed] = useState<Claimed | null>(null);
   const [approved, setApproved] = useState<{ name: string; warning: string | null } | null>(null);
@@ -250,10 +253,13 @@ function Compare({
   const { words, ctx, library } = tools;
   const w = words.agents;
   const queries = useQueryClient();
+  const focused = useIsFocused();
+  const readState = agentRead(tools, () => library.agents.enrollmentState(ctx, claim));
   const state = useQuery({
     queryKey: ['agents', 'enrollment', claim.enrollmentId],
-    queryFn: () => library.agents.enrollmentState(ctx, claim),
-    refetchInterval: (query) => enrollmentPoll(query.state.data),
+    queryFn: readState,
+    // Asked while the screen is shown, and at once on coming back to it.
+    refetchInterval: (query) => (focused ? enrollmentPoll(query.state.data) : false),
     staleTime: 0,
     gcTime: 0,
   });

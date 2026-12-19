@@ -10,7 +10,17 @@ import { ScrollView, Text, View } from 'react-native';
 import { shown } from '../pages';
 import { shareNameById } from '../sharing';
 import { filled } from '../words';
-import { refreshAgents, useAgentAction, useAgentTools, useRotated } from './agent-parts';
+import {
+  agentGroupsQuery,
+  agentsQuery,
+  refreshAgents,
+  sharesOfAgent,
+  useAgentAction,
+  useAgentGroups,
+  useAgents,
+  useAgentTools,
+  useRotated,
+} from './agent-parts';
 import { Button, Problem } from './parts';
 import { treeOptions, type PagesTools } from './PagesTab';
 import {
@@ -20,7 +30,7 @@ import {
   Status,
   useStyles as useParts,
   useHolding,
-  useHoldOpen,
+  useHoldScreen,
   useOwnerStanding,
   useKeyReview,
   useSpaceKeys,
@@ -38,21 +48,39 @@ export function AgentRevokeScreen({
   const { pages: tools } = useAgentTools();
   const { words, ctx, library } = tools;
   const w = words.agents;
-  const { agentId, name, shares } = route.params;
+  const { agentId, name } = route.params;
   const queries = useQueryClient();
+  // This revocation's own name, for its marks of shares given new keys.
+  const [revocation] = useState(() => `${agentId} ${Date.now()} ${Math.random()}`);
+  // The shares it could read, as the lists say now; once revoking starts, as
+  // they were read afresh just before, since the server then stops listing
+  // a revoked agent's groups.
+  const agents = useAgents(tools);
+  const groups = useAgentGroups(tools);
+  const [held, setHeld] = useState<ShareRef[] | null>(null);
+  const listed = agents.data?.find((agent) => agent.agentId === agentId);
+  const shares = held ?? (listed && groups.data ? sharesOfAgent(tools, listed, groups.data) : []);
   const [revoked, setRevoked] = useState(false);
   const { busy, error, run } = useAgentAction(tools);
-  useHolding(useHoldOpen(), busy);
+  const { hold, whenFree } = useHoldScreen();
+  useHolding(hold, busy);
   const rotated = useRotated();
 
   const revoke = () =>
     void run(async () => {
+      const [fresh, freshGroups] = await Promise.all([
+        queries.fetchQuery({ ...agentsQuery(tools), staleTime: 0 }),
+        queries.fetchQuery({ ...agentGroupsQuery(tools), staleTime: 0 }),
+      ]);
+      const agent = fresh.find((each) => each.agentId === agentId);
+      const before = agent ? sharesOfAgent(tools, agent, freshGroups) : [];
+      setHeld(before);
       await library.agents.revokeAgent(ctx, agentId as IdentityId);
       setRevoked(true);
       await refreshAgents(
         queries,
         tools,
-        shares.map((share) => share.spaceId),
+        before.map((share) => share.spaceId),
       );
     });
 
@@ -70,8 +98,8 @@ export function AgentRevokeScreen({
               tools={tools}
               share={share}
               revoked={revoked}
-              rotated={rotated.has(share.shareId)}
-              onRotate={() => navigation.push('AgentKeys', share)}
+              rotated={rotated.has(revocation, share.shareId)}
+              onRotate={() => navigation.push('AgentKeys', { ...share, revocation })}
             />
           ))}
         </View>
@@ -82,11 +110,18 @@ export function AgentRevokeScreen({
         <Button
           testID="agent-revoke-done"
           label={w.revokeDone}
-          onPress={() => navigation.goBack()}
+          onPress={() => whenFree(() => navigation.goBack())}
         />
       ) : (
         <View style={parts.buttons}>
-          <Button testID="agent-revoke-confirm" label={w.cardRevoke} busy={busy} onPress={revoke} />
+          <Button
+            testID="agent-revoke-confirm"
+            label={w.cardRevoke}
+            busy={busy}
+            // The shares it could read are known first, to offer new keys for each.
+            disabled={!listed || !groups.data}
+            onPress={revoke}
+          />
           <Button
             testID="agent-revoke-cancel"
             quiet
@@ -157,12 +192,12 @@ export function AgentKeysScreen({
   const { pages: tools } = useAgentTools();
   const { words, ctx, library } = tools;
   const w = words.agents;
-  const { spaceId, shareId } = route.params;
+  const { spaceId, shareId, revocation } = route.params;
   const queries = useQueryClient();
   const tree = useQuery(treeOptions(tools, spaceId)).data;
   const standing = useOwnerStanding(tools, spaceId, tree);
   const keys = useSpaceKeys(tools, spaceId, standing === 'owner');
-  const hold = useHoldOpen();
+  const { hold, whenFree } = useHoldScreen();
   const { panel, review } = useKeyReview(tools, spaceId, hold);
   const rotated = useRotated();
   const label = shown(shareNameById(words.sharing, tree, shareId));
@@ -185,11 +220,12 @@ export function AgentKeysScreen({
             }}
             ownerIds={new Set(keys.data.listed.map((owner) => owner.identity.id))}
             review={review}
-            onCancel={() => navigation.goBack()}
+            onCancel={() => whenFree(() => navigation.goBack())}
             onDone={async () => {
               await refreshAgents(queries, tools, [spaceId]);
-              rotated.add(shareId);
-              navigation.goBack();
+              if (revocation !== undefined) rotated.add(revocation, shareId);
+              // Once the confirmation lets the screen go.
+              whenFree(() => navigation.goBack());
             }}
             onBusy={hold}
           />

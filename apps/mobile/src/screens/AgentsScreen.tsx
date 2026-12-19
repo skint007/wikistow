@@ -12,7 +12,6 @@ import {
   picksOffRecord,
   recordedAccess,
   recordedShares,
-  sharesItHeld,
   type OffRecord,
 } from '@wikistow/client/agent-model';
 import { accessChange, accessOf, grantOf, type Access } from '@wikistow/client/sharing-model';
@@ -41,7 +40,7 @@ import {
   useAgents,
   useAgentTools,
 } from './agent-parts';
-import { accessSheet, PickForm } from './AgentPickForm';
+import { accessSheet, PickForm, useSpaceChoices } from './AgentPickForm';
 import { Button, Problem } from './parts';
 import { sharedOptions, spacesOptions, treeOptions, type PagesTools } from './PagesTab';
 import { dayOf } from './settings-parts';
@@ -79,29 +78,8 @@ export function AgentsScreen() {
     ...agents.data.filter((a) => a.revokedAt !== null),
   ];
 
-  const revoke = (agent: ListedAgent) => {
-    // The folders its groups gave it, as they are now: the server stops
-    // listing a revoked agent's groups.
-    const viaGroups = (groups.data ?? []).flatMap((group) =>
-      group.agentId === agent.agentId && group.confirmed
-        ? group.shares.map(({ shareId }) => ({ spaceId: group.spaceId, shareId }))
-        : [],
-    );
-    // The record's shares, which the server can't hide, then the server's.
-    const recorded =
-      tools.ctx.contacts.book.payloads.shared.agents.find(
-        (entry) => entry.enrollment.agent.id === agent.agentId,
-      )?.shares ?? [];
-    const shares = sharesItHeld<ShareRef>(
-      recorded.map((s) => ({ spaceId: s.spaceId as SpaceId, shareId: s.shareId as ShareId })),
-      [...agent.grants, ...viaGroups],
-    );
-    navigation.push('AgentRevoke', {
-      agentId: agent.agentId,
-      name: agentName(tools, agent),
-      shares,
-    });
-  };
+  const revoke = (agent: ListedAgent) =>
+    navigation.push('AgentRevoke', { agentId: agent.agentId, name: agentName(tools, agent) });
 
   return (
     <ScrollView
@@ -309,14 +287,21 @@ function AgentCard({
                 sheet={sheet}
                 submitLabel={w.cardGive}
                 disabled={busy}
-                onPick={(pick) =>
+                onPick={(pick) => {
+                  // The form closes once the folder is given; a refusal keeps what was picked.
+                  let given = false;
                   void act(
                     pick.spaceId,
-                    () => library.agents.pickForAgent(ctx, agentId, pick),
+                    async () => {
+                      await library.agents.pickForAgent(ctx, agentId, pick);
+                      given = true;
+                    },
                     filled(w.cardAdded, { label: shown(pickPath(w, pick)) }),
                     false,
-                  ).then(() => setAdding(false))
-                }
+                  ).then(() => {
+                    if (given) setAdding(false);
+                  });
+                }}
               />
               <SmallButton
                 testID={`agent-pick-cancel-${agent.name}`}
@@ -406,7 +391,9 @@ function GrantRow({
   const { words } = tools;
   const w = words.agents;
   const tree = useQuery(treeOptions(tools, grant.spaceId)).data;
-  const spaceName = useSpaceName(tools, grant.spaceId);
+  // Named as the pick form names it, so two spaces of the same name are told apart.
+  const spaceName =
+    useSpaceChoices(tools).options.find((option) => option.spaceId === grant.spaceId)?.name ?? null;
   const share = tree?.shares.find((s) => s.shareId === grant.shareId);
   const label = shown(
     grant.folderId === null

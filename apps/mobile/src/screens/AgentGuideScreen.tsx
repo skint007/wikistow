@@ -11,9 +11,8 @@ import { File } from 'expo-file-system';
 import { useState, type ReactNode } from 'react';
 import { Linking, Platform, ScrollView, Text, View } from 'react-native';
 import { GUIDE_FILES, GUIDE_SYSTEMS, type GuideSystem } from '../agent-guide';
-import { phoneLanguage } from '../device';
-import { space, themed, useColors } from '../theme';
-import { catalogFor, filled } from '../words';
+import { space, themed } from '../theme';
+import { catalogFor, filled, useShownLanguage } from '../words';
 import { useAgentTools } from './agent-parts';
 import { Heading, Line, SmallButton, useStyles as useParts } from './sharing-parts';
 
@@ -38,7 +37,8 @@ export function AgentGuideScreen() {
   // A phone isn't the computer the agent runs on, so it starts on Linux, as
   // the web does for a system it doesn't know.
   const [system, setSystem] = useState<GuideSystem>('linux');
-  const language = catalogFor(phoneLanguage());
+  // The language the app is shown in, the account's or the phone's.
+  const language = catalogFor(useShownLanguage());
   const steps = useQuery({
     queryKey: ['agents', 'guide', language, system],
     queryFn: () => stepsFor(language, system),
