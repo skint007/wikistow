@@ -924,6 +924,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         try {
           // Turned off while it waited its turn: nothing changes.
           if (!live()) throw new PluginRefusal('unloaded', 'The plugin was turned off');
+          // The editor's page it reads: one drawn afresh meanwhile never got its text.
+          const drawnAt = renderer.current;
           const editing = await held();
           try {
             if (editing.onDevice)
@@ -940,6 +942,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             editing.fits(changes);
             // Turned off while what was typed saved: nothing changes.
             if (!live()) throw new PluginRefusal('unloaded', 'The plugin was turned off');
+            // Drawn afresh meanwhile, as after its WebView went: what was read is gone.
+            if (renderer.current !== drawnAt || !readied.current) throw changedSince();
             // The editor's page takes it only while its text is what was
             // read, with no paste still being checked, and says so: its
             // answer decides, or the page going (`redraw`), never a timer.

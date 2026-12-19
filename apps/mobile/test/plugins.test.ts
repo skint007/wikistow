@@ -708,6 +708,42 @@ describe('the phone’s plugins', () => {
     expect(await refusal(plugins.answer('tidy', 'pages.tree', [SPACE], place))).toBe('unloaded');
   });
 
+  it('stops what a plugin has under way once a call finds it turned off elsewhere', async () => {
+    state.approvals = [
+      {
+        id: 'tidy',
+        hash: HASH,
+        enabled: true,
+        access: [{ spaceId: SPACE, folderId: null, access: 'write' }],
+        ownParts: [],
+        settings: {},
+      },
+    ];
+    const library = [
+      { id: 'tidy', versions: [{ hash: HASH, manifest: manifest('tidy', { access: 'write' }) }] },
+    ];
+    let asked = false;
+    const waiting = phonePages({
+      ask: (_asked, signal) =>
+        new Promise<boolean>((resolve) => {
+          asked = true;
+          signal.addEventListener('abort', () => resolve(false), { once: true });
+        }),
+    });
+    const { plugins } = session(library, waiting.pages);
+    const trashing = plugins.answer(
+      'tidy',
+      'pages.trash',
+      [[{ spaceId: SPACE, pageId: 'page-top' }]],
+      place,
+    );
+    await vi.waitFor(() => expect(asked).toBe(true));
+    // Turned off on another device, heard with the record; nothing told the plugins.
+    state.approvals = [{ ...state.approvals[0]!, enabled: false }];
+    expect(await refusal(plugins.answer('tidy', 'pages.tree', [SPACE], place))).toBe('unloaded');
+    expect(await refusal(trashing)).toBe('unloaded');
+  });
+
   it('shows what a plugin wrote at once, and unloads one no longer installed', async () => {
     state.approvals = [
       {

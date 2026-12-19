@@ -403,8 +403,11 @@ export class PhonePlugins {
     const approval = pluginOperations
       .listPluginApprovals(this.#tools().ctx)
       .find(({ id }) => id === manifest.id);
-    if (!approval?.enabled || approval.hash !== plugin.key)
+    if (!approval?.enabled || approval.hash !== plugin.key) {
+      // What it still has under way stops too, as a trash it is asking.
+      this.#reconcile(pluginOperations.listPluginApprovals);
       throw new PluginRefusal('unloaded', 'The plugin was turned off');
+    }
     // Answered from a set older than the last listing that ended, which left it out.
     if (this.#running && this.#running.get(manifest.id) !== plugin.key)
       throw new PluginRefusal('unloaded', 'The plugin isn’t running');
