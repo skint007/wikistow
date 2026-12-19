@@ -201,21 +201,6 @@ export class PhonePlugins {
   }
 
   /**
-   * Plugin `pluginId`, or its version `hash`, left the library, as removed
-   * under You (#1271): a listing kept for when the server is away no longer
-   * has it, so it isn't run from there.
-   */
-  removedFromLibrary(pluginId: string, hash: string | null) {
-    if (!this.#library) return;
-    this.#library = this.#library.flatMap((plugin) => {
-      if (plugin.id !== pluginId) return [plugin];
-      if (hash === null) return [];
-      const versions = plugin.versions.filter((version) => version.hash !== hash);
-      return versions.length > 0 ? [{ ...plugin, versions }] : [];
-    });
-  }
-
-  /**
    * The person's plugins changed, as under You's Installed (#1271): listed
    * afresh at the next page, and every page told now.
    */

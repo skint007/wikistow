@@ -247,19 +247,30 @@ export function deviceTagTexts(w: PluginWords, platforms: Platforms | undefined)
   });
 }
 
-/** The tags in one line, as a card adds them: "Desktop app only". */
-export const deviceTagLine = (w: PluginWords, platforms: Platforms | undefined) =>
-  joined(deviceTagTexts(w, platforms), 'unit');
+/** The tags in one line, as a card adds them: "Desktop app only", in `language`'s way. */
+export const deviceTagLine = (
+  w: PluginWords,
+  platforms: Platforms | undefined,
+  language?: string,
+) => listOf(deviceTagTexts(w, platforms), 'unit', language);
 
 /**
  * The devices a plugin is for, where it says it doesn't work on a phone,
  * as a card's line adds them. Null where it works here, or doesn't say.
  */
-export const forOtherDevices = (w: PluginWords, manifest: Manifest): string | null =>
-  manifest.platforms?.[DEVICE] === 'none' ? deviceTagLine(w, manifest.platforms) : null;
+export const forOtherDevices = (
+  w: PluginWords,
+  manifest: Manifest,
+  language?: string,
+): string | null =>
+  manifest.platforms?.[DEVICE] === 'none' ? deviceTagLine(w, manifest.platforms, language) : null;
 
 /** `platforms` as a sentence: "It says it works fully in the desktop app, partly …". */
-export function devicesSentence(w: PluginWords, platforms: Platforms | undefined): string {
+export function devicesSentence(
+  w: PluginWords,
+  platforms: Platforms | undefined,
+  language?: string,
+): string {
   const said = devicesSaid(platforms);
   if (said.kind === 'unstated') return w.devicesUnstated;
   if (said.kind === 'allFull') return w.devicesAllFull;
@@ -267,13 +278,17 @@ export function devicesSentence(w: PluginWords, platforms: Platforms | undefined
   const parts = said.parts.map(
     ({ device, how }) => w[`works${HOW[how]}${DEVICE_WORD[device]}` as const],
   );
-  return filled(w.devicesList, { list: joined(parts, 'conjunction') });
+  return filled(w.devicesList, { list: listOf(parts, 'conjunction', language) });
 }
 
-/** Items in a list, as the language shown joins them: "a, b and c". */
-function joined(items: string[], type: 'conjunction' | 'unit'): string {
+/** Items in a list, as `language` (the language shown) joins them: "a, b and c". */
+export function listOf(
+  items: readonly string[],
+  type: 'conjunction' | 'unit',
+  language?: string,
+): string {
   try {
-    return new Intl.ListFormat(undefined, {
+    return new Intl.ListFormat(language, {
       type,
       style: type === 'unit' ? 'short' : 'long',
     }).format(items);

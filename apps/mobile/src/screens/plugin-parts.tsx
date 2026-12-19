@@ -26,6 +26,7 @@ import {
   devicesSentence,
   kindLabel,
   kindTrust,
+  listOf,
   PLUGINS_KEY,
   pluginMessage,
   sizeText,
@@ -36,7 +37,7 @@ import {
   type PluginWords,
 } from '../plugin-settings';
 import { space, themed } from '../theme';
-import { filled } from '../words';
+import { filled, useShownLanguage } from '../words';
 import { Button } from './parts';
 import { live, type PagesTools } from './PagesTab';
 import { Sheet, SmallButton } from './sheet-parts';
@@ -378,14 +379,6 @@ const replacedParts = (w: PluginWords, manifest: Manifest) =>
       })[region] ?? region,
   );
 
-const listed = (items: string[]) => {
-  try {
-    return new Intl.ListFormat(undefined, { type: 'conjunction' }).format(items);
-  } catch {
-    return items.join(', ');
-  }
-};
-
 /**
  * Ask the person to approve a library version before it runs (the web's
  * `Approval`): its name, version, trust level, the most page access it may
@@ -413,6 +406,7 @@ export function ApprovalSheet({
   onApprove: () => void;
 }) {
   const styles = useStyles();
+  const language = useShownLanguage();
   const { manifest } = request;
   const verb = request.replaces ? 'update' : 'install';
   const parts = replacedParts(w, manifest);
@@ -458,12 +452,18 @@ export function ApprovalSheet({
         ))}
       </View>
       <Said>
-        {devicesSentence(w, manifest.platforms)}
+        {devicesSentence(w, manifest.platforms, language)}
         {manifest.platforms?.note ? ` ${manifest.platforms.note}` : ''}
       </Said>
       {manifest.platforms?.[DEVICE] === 'none' && <Failure>{w.devicesNotHere}</Failure>}
-      {parts.length > 0 && <Said>{filled(w.approvalReplaces, { parts: listed(parts) })}</Said>}
-      {fences.length > 0 && <Said>{filled(w.approvalFences, { languages: listed(fences) })}</Said>}
+      {parts.length > 0 && (
+        <Said>{filled(w.approvalReplaces, { parts: listOf(parts, 'conjunction', language) })}</Said>
+      )}
+      {fences.length > 0 && (
+        <Said>
+          {filled(w.approvalFences, { languages: listOf(fences, 'conjunction', language) })}
+        </Said>
+      )}
       {update ? <Said>{update}</Said> : null}
       <Said muted>{filled(w.approvalHash, { hash: request.hash })}</Said>
       {from ? (

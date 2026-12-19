@@ -74,7 +74,7 @@ import {
   type PluginWords,
 } from '../plugin-settings';
 import { space, themed, useColors } from '../theme';
-import { filled } from '../words';
+import { filled, useShownLanguage } from '../words';
 import { Button } from './parts';
 import { Loaded, OfflineNote, Refresh, type PagesTools } from './PagesTab';
 import {
@@ -687,6 +687,7 @@ function CatalogWait({
  */
 export function CatalogScreen({ tools, navigation }: Screen<'PluginsCatalog'>) {
   const w = tools.words.plugins;
+  const language = useShownLanguage();
   const styles = useStyles();
   const colors = useColors();
   const data = usePluginData(tools);
@@ -809,7 +810,7 @@ export function CatalogScreen({ tools, navigation }: Screen<'PluginsCatalog'>) {
                     });
                     const standing = installed && standingOf(installed);
                     const { manifest } = entry.newest;
-                    const elsewhere = forOtherDevices(w, manifest);
+                    const elsewhere = forOtherDevices(w, manifest, language);
                     const updated = filled(w.updated, { when: agoText(w, entry.updated, now) });
                     const by = entry.from.author && filled(w.by, { name: entry.from.author.name });
                     const kind = [kindLabel(w, entry.kind), elsewhere].filter(Boolean).join(' · ');
@@ -882,6 +883,7 @@ const placedIn = new WeakMap<ClientContext, ReadonlySet<string>>();
  */
 export function ServerScreen({ tools, navigation }: Screen<'PluginsServer'>) {
   const w = tools.words.plugins;
+  const language = useShownLanguage();
   const styles = useStyles();
   const colors = useColors();
   const data = usePluginData(tools);
@@ -925,8 +927,8 @@ export function ServerScreen({ tools, navigation }: Screen<'PluginsServer'>) {
     : { uploads: [], withheld: false };
   // Nobody is asking for the answer that would place them: ask. One that fails waits for Try again.
   useEffect(() => {
-    if (withheld && !catalog.isFetching && !catalog.isError) void catalog.refetch();
-  }, [withheld, catalog]);
+    if (data.ready && withheld && !catalog.isFetching && !catalog.isError) void catalog.refetch();
+  }, [data.ready, withheld, catalog]);
   const shown = uploads.filter((plugin) => {
     const manifest = plugin.versions[0]?.manifest;
     return (
@@ -995,7 +997,7 @@ export function ServerScreen({ tools, navigation }: Screen<'PluginsServer'>) {
                 });
                 const standing = installed && standingOf(installed);
                 const visibility = data.onlyMeKnown?.has(plugin.id) ? 'private' : 'shared';
-                const elsewhere = forOtherDevices(w, manifest);
+                const elsewhere = forOtherDevices(w, manifest, language);
                 const line = [
                   filled(plugin.mine ? w.serverRowMine : w.serverRow, {
                     owner: plugin.owner.name,
@@ -1167,8 +1169,6 @@ export function AboutPluginScreen({ tools, navigation, route }: Screen<'AboutPlu
       );
       if (!go || left.signal.aborted) return UNCHANGED;
       await removeFromLibrary(tools.ctx, target.id, hash);
-      // Gone for everyone: not run again from a listing kept from before.
-      tools.plugins?.removedFromLibrary(target.id, hash);
       return null;
     });
 

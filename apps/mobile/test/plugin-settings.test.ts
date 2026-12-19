@@ -171,6 +171,11 @@ describe('words', () => {
       'It says it works fully on every device.',
     );
     expect(devicesSentence(w, desktopOnly)).toContain('not on a phone');
+    // Joined as the language shown joins a list, not the phone's.
+    const es = wordsFor('es').plugins;
+    expect(
+      devicesSentence(es, { desktop: 'full', browser: 'partial', phone: 'full' }, 'es'),
+    ).toMatch(/ y /);
   });
 
   it('says where an installed plugin came from', () => {
