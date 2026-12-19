@@ -2388,5 +2388,10 @@
     "newName": "{{name}}（副本）",
     "make": "创建新空间",
     "cancel": "取消"
+  },
+  "pluginMenu": {
+    "commandFailed": "{{name}}：{{title}} 失败了。{{message}}",
+    "itFailed": "失败了",
+    "savesFirst": "等待你的更改保存完成"
   }
 }

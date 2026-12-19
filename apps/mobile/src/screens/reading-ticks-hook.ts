@@ -91,6 +91,8 @@ export function useReadingTicks({
   notices: string[];
   /** Whether the draft shown waits for what was ticked to be saved first. */
   savingFirst: boolean;
+  /** Whether ticks made here aren't saved yet, or are being saved: what the page holds is ahead of the server. */
+  unsaved: boolean;
 } {
   const { ctx, library, words } = tools;
   const { reading } = library;
@@ -239,7 +241,8 @@ export function useReadingTicks({
     shown !== null &&
     shown.audience !== 'published' &&
     (earlier !== undefined || state.saving || (state.changes.length > 0 && state.error === null));
-  return { tap, ready, notices, savingFirst };
+  const unsaved = earlier !== undefined || state.saving || state.changes.length > 0;
+  return { tap, ready, notices, savingFirst, unsaved };
 }
 
 /**

@@ -25,6 +25,7 @@ import type { Ask } from './WaitingChanges';
 import { usePageManage } from './page-manage';
 import { useManage } from './ManageSheet';
 import { waitingFor } from '../manage';
+import type { PluginCommand } from '../plugins';
 import { useShareRoot } from './ShareScreen';
 
 /**
@@ -51,6 +52,17 @@ export type PageShown = {
   openSheet: (sheet: SheetName) => void;
   /** The page's comments, while a version of it shows (`useReaderComments`); null otherwise. */
   comments?: PageComments | null;
+  /** The commands its plugins registered, as the reader runs them (#1270), and how to run one. */
+  pluginCommands?: {
+    list: readonly PluginCommand[];
+    run: (pluginId: string, commandId: string) => Promise<void>;
+    /**
+     * The page shown is ahead of the server: a draft waiting on this phone
+     * shown, ticks shown over the publication, or ticks not saved yet.
+     * Commands wait, as they would read the page without them.
+     */
+    ahead: boolean;
+  };
 };
 
 /**
@@ -75,8 +87,49 @@ export function usePageActions(shown: PageShown): (PageAction | null)[] {
     useUnpublish(shown),
     ...usePageManage(shown),
     useExport(shown),
+    ...pluginCommands(shown),
     useInBrowser(shown),
   ];
+}
+
+/**
+ * The page's plugins' commands, in the menu, as the web's page menu lists
+ * them (#1270): each runs on the page as read, and a failure is said, with
+ * the plugin's name and the command's. Library plugins need the server.
+ */
+function pluginCommands({
+  tools,
+  pluginCommands: commands,
+  live,
+  opened,
+}: PageShown): PageAction[] {
+  if (!commands || !tools.plugins || !opened) return [];
+  const { words } = tools;
+  return commands.list.map(({ pluginId, id, title, name }) => ({
+    // `:` is in no plugin's ID, as the web keys them: two plugins' commands never share one.
+    id: `plugin:${pluginId}:${id}`,
+    label: shownName(title),
+    icon: 'extension-puzzle-outline',
+    place: 'menu',
+    order: ORDER.plugins,
+    // What shows is ahead of the server: a command would read the page without it.
+    waits: !live()
+      ? words.pagePublish.needsConnection
+      : commands.ahead
+        ? words.pluginMenu.savesFirst
+        : null,
+    run: () =>
+      void commands.run(pluginId, id).catch((error: unknown) => {
+        Alert.alert(
+          filled(words.pluginMenu.commandFailed, {
+            name: isolated(shownName(name)),
+            title: isolated(shownName(title)),
+            // The page drawn again before it said: said as the web's "It failed".
+            message: (error instanceof Error && error.message) || words.pluginMenu.itFailed,
+          }),
+        );
+      }),
+  }));
 }
 
 /**

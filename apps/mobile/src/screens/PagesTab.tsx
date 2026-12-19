@@ -2049,20 +2049,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     openThread(thread);
     navigation.setParams({ thread: undefined });
   }, [thread, hasComments, openThread, navigation]);
-  const actions = usePageActions({
-    tools,
-    navigation,
-    page: { spaceId: pageSpace, pageId },
-    opened: stateOf(opened),
-    // Not the name of a draft, or a page, the server took away.
-    title: gone || refusedHere ? '' : shownTitle,
-    inBrowser,
-    live: () => live(tools),
-    ask: askHere,
-    onScreen: () => pageOnScreen.current,
-    openSheet: sheet.open,
-    comments: comments.comments,
-  });
 
   /** Let go of a Publish waiting here, or one that stopped, as the person chose. */
   const letGo = (entry: queueOperations.QueuedPublish | null) => {
@@ -2162,7 +2148,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         : null,
     [opened, document, pageSpace, pageId, shownLanguage],
   );
-  const { heard: pluginHeard, given: pluginsIn } = useReaderPlugins(tools.plugins, {
+  const {
+    heard: pluginHeard,
+    given: pluginsIn,
+    commands: pluginCommandList,
+    runCommand: runPluginCommand,
+  } = useReaderPlugins(tools.plugins, {
     view: body,
     shown: readerShown,
     doc: document && loads > 0 ? loads : null,
@@ -2250,6 +2241,31 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       if (!pluginHeard(message)) comments.said(message);
     },
     tick: ticks.tap,
+  });
+  const actions = usePageActions({
+    tools,
+    navigation,
+    page: { spaceId: pageSpace, pageId },
+    opened: stateOf(opened),
+    // Not the name of a draft, or a page, the server took away.
+    title: gone || refusedHere ? '' : shownTitle,
+    inBrowser,
+    live: () => live(tools),
+    ask: askHere,
+    onScreen: () => pageOnScreen.current,
+    openSheet: sheet.open,
+    comments: comments.comments,
+    pluginCommands: {
+      list: pluginCommandList,
+      run: runPluginCommand,
+      // What shows is ahead of the server: a draft waiting here shown, ticks
+      // shown over the publication, or ticks not saved yet. A change waiting
+      // that isn't shown, as a draft's under its publication, holds nothing.
+      ahead:
+        ticks.unsaved ||
+        (opened?.kind === 'page' &&
+          ((opened.audience === 'draft' && opened.waiting) || opened.ticked !== null)),
+    },
   });
   const headings = document?.headings ?? [];
   // None on a draft that waits for what was ticked to be saved first, which

@@ -393,7 +393,10 @@ export function createPhoneRuntime({
             );
           }
           for (const { id, title } of now.commands) {
-            const key = `command:${id}:${title}`;
+            // One registered wrongly (not text) is left out alone, before it is keyed.
+            if (typeof id !== 'string' || typeof title !== 'string') continue;
+            // Keyed by both, as JSON: `:` may be in either.
+            const key = `command:${JSON.stringify([id, title])}`;
             wanted.add(key);
             mirror(key, () =>
               host.commands.register({

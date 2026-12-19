@@ -2388,5 +2388,10 @@
     "newName": "{{name}} (copy)",
     "make": "Make the new space",
     "cancel": "Cancel"
+  },
+  "pluginMenu": {
+    "commandFailed": "{{name}}: {{title}} failed. {{message}}",
+    "itFailed": "It failed",
+    "savesFirst": "Waits until your changes are saved"
   }
 }

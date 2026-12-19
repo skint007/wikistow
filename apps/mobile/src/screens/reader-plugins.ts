@@ -1,15 +1,24 @@
 // The reader's plugins (#1270), as the page's screen gives them to its
 // WebView: the reader's plugin script (`apps/mobile-editor/src/plugins/
-// reader-plugins.ts`), given only to a page where a running plugin claims
-// a block or a span, once its own script says it's there; the session's
-// plugins with it, again as they change; and each call they make answered,
-// as the version shown gives it.
+// reader-plugins.ts`), given to a page wherever a running plugin has code,
+// which may draw its blocks or spans or register commands, once its own
+// script says it's there; the session's plugins with it, again as they
+// change; each call they make answered, as the version shown gives it; and
+// the commands they register, which the page's "…" menu lists and runs.
 import type { PropertyData } from '@wikistow/client';
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
-import { useCallback, useEffect, useRef, type ComponentRef, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import type { WebView } from 'react-native-webview';
-import { claimsAny, refusalOf, type CallPlace, type PhonePlugins } from '../plugins';
+import {
+  commandsOf,
+  PluginRefusal,
+  refusalOf,
+  runsCode,
+  type CallPlace,
+  type PhonePlugins,
+  type PluginCommand,
+} from '../plugins';
 import type { PluginParts } from '../reader';
 import { pluginCallOf } from './page-plugins';
 
@@ -89,7 +98,7 @@ export function useReaderPlugins(
         const set = await plugins.set();
         const now = latest.current;
         const given = givenIn.current === doc;
-        if (!alive() || !now || (!given && !claimsAny(set, now.parts))) return;
+        if (!alive() || !now || (!given && !runsCode(set))) return;
         const script = given ? '' : await readerPluginsText();
         if (!alive() || docNow.current !== doc) return;
         // From now, the page's own links reach the app only as its script's messages.
@@ -106,25 +115,92 @@ export function useReaderPlugins(
     if (!plugins || doc === null) return;
     let gone = false;
     const alive = () => !gone;
-    give(doc, alive);
+    // Given again as they change; first given by the effect below, once.
     const stop = plugins.subscribe(() => give(doc, alive));
     return () => {
       gone = true;
       stop();
     };
   }, [plugins, doc, give]);
-  // The page shown changed in the same document, as another version read alike: told.
+  // Given once the document is there, and again as the page shown changes in
+  // it, as another version read alike, or read again once back online: told,
+  // or given now if a listing failed before, as offline in a fresh session.
   useEffect(() => {
-    if (doc === null || givenIn.current !== doc) return;
+    if (doc === null) return;
     let gone = false;
     give(doc, () => !gone);
     return () => {
       gone = true;
     };
   }, [shown, doc, give]);
+  // The commands the document loaded now registered, as it last said; none for another.
+  const [commands, setCommands] = useState<{
+    doc: number;
+    pageId: string;
+    list: PluginCommand[];
+  } | null>(null);
+  /** Commands run, waiting for the document to say they're done, by number. */
+  const running = useRef(new Map<number, { doc: number | null; done: (error?: string) => void }>());
+  const nextRun = useRef(0);
+  // A document gone: the commands it ran never say they're done.
+  useEffect(() => {
+    for (const [id, each] of running.current) {
+      if (each.doc === doc) continue;
+      running.current.delete(id);
+      // Said as the web's "It failed": no plugin's words.
+      each.done('');
+    }
+  }, [doc]);
+  /** Run a command the document's plugins registered, on the page it shows: resolves when done. */
+  const runCommand = useCallback(
+    (pluginId: string, commandId: string) =>
+      new Promise<void>((resolve, reject) => {
+        // On the version shown now, which its handle reads.
+        const now = latest.current;
+        if (!now) return reject(new Error(''));
+        const id = (nextRun.current += 1);
+        running.current.set(id, {
+          doc: docNow.current,
+          done: (error) => (error === undefined ? resolve() : reject(new Error(error))),
+        });
+        run(
+          `window.wikistowRunCommand && window.wikistowRunCommand(${JSON.stringify({
+            id,
+            pluginId,
+            commandId,
+            shown: { version: now.version, revision: now.revision },
+          })})`,
+        );
+      }),
+    [run],
+  );
+  /** The versions each document showed (`version:revision`), which its handles may read. */
+  const showedIn = useRef(new Map<number, Set<string>>());
+  useEffect(() => {
+    if (doc === null || !shown) return;
+    for (const each of showedIn.current.keys()) if (each !== doc) showedIn.current.delete(each);
+    const showed = showedIn.current.get(doc) ?? new Set<string>();
+    showed.add(keyOf(shown));
+    showedIn.current.set(doc, showed);
+  }, [doc, shown]);
   /** A plugin's call in what the reader said: answered, and true; false for anything else. */
   const heard = useCallback(
     (message: { type: string } & Record<string, unknown>): boolean => {
+      if (message.type === 'commands') {
+        const list = commandsOf(message['commands']);
+        const from = docNow.current;
+        const page = latest.current?.page.pageId;
+        if (list && from !== null && page) setCommands({ doc: from, pageId: page, list });
+        return true;
+      }
+      if (message.type === 'commandDone') {
+        const { id, error } = message;
+        const each = typeof id === 'number' ? running.current.get(id) : undefined;
+        if (!each || each.doc !== docNow.current) return true;
+        running.current.delete(id as number);
+        each.done(typeof error === 'string' ? error : undefined);
+        return true;
+      }
       if (message.type !== 'plugin') return false;
       const call = pluginCallOf(message);
       const now = latest.current;
@@ -133,7 +209,14 @@ export function useReaderPlugins(
       const from = docNow.current;
       const place: CallPlace = {
         page: now.page,
-        read: (pluginId) => plugins.readVersion(pluginId, now.page, now.version, now.revision),
+        read: (pluginId, asked) => {
+          // The version the handle was made for, if this document showed it.
+          const at = versionOf(asked);
+          if (asked !== undefined && (!at || !showedIn.current.get(from ?? -1)?.has(keyOf(at))))
+            return Promise.reject(new PluginRefusal('invalid', 'Invalid arguments or ID'));
+          const { version, revision } = at ?? now;
+          return plugins.readVersion(pluginId, now.page, version, revision);
+        },
         open: (page) => opener.current(page),
         left: (page) => leaving.current(page),
       };
@@ -156,5 +239,27 @@ export function useReaderPlugins(
     () => givenIn.current !== null && givenIn.current === docNow.current,
     [],
   );
-  return { heard, given };
+  // Only for the page they were said for: the route reused for another, as
+  // from Search, shows none until its own document says its own.
+  const shownCommands: readonly PluginCommand[] =
+    commands && commands.doc === doc && commands.pageId === shown?.page.pageId
+      ? commands.list
+      : NO_COMMANDS;
+
+  return { heard, given, commands: shownCommands, runCommand };
+}
+
+const NO_COMMANDS: readonly PluginCommand[] = [];
+
+/** A version as a page names it. */
+const keyOf = ({ version, revision }: { version: string; revision: string }) =>
+  `${version}:${revision}`;
+
+/** The version in what a page said, if it names one. */
+function versionOf(value: unknown): { version: 'draft' | 'published'; revision: string } | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { version, revision } = value as Record<string, unknown>;
+  return (version === 'draft' || version === 'published') && typeof revision === 'string'
+    ? { version, revision }
+    : null;
 }

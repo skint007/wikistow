@@ -15,7 +15,6 @@ import type { ClientContext, searchOperations, spaceOperations } from '@wikistow
 import type { EditingCaller, HostPages, TrashDone, TrashPorts } from '@wikistow/client/plugin-host';
 import type { InstalledPlugin, PluginScope, pluginRoutes } from '@wikistow/contracts';
 import { draftOf } from './plugin-drafts';
-import type { PluginParts } from './reader';
 import { z } from 'zod';
 
 // Loaded as they're needed, as the client library can be only once
@@ -103,8 +102,12 @@ export type PluginTools = {
 export type CallPlace = {
   /** The page shown there: a handle's calls name only it. */
   page: { spaceId: string; pageId: string };
-  /** What a handle's `read` gives: the draft as typed and saved, or the version shown. */
-  read: (pluginId: string) => Promise<unknown>;
+  /**
+   * What a handle's `read` gives: the draft as typed and saved, or the
+   * version shown; in the reader, the version the handle was made for
+   * (`shown`, as the page said it), if the page showed it.
+   */
+  read: (pluginId: string, shown?: unknown) => Promise<unknown>;
   /** Open a page, in the version named if one is, as `host.app.navigate` goes to one. */
   open: (page: { spaceId: string; pageId: string; version?: 'draft' | 'published' }) => void;
   /** A plugin moved `page` to the trash: the place leaves it if it shows it. */
@@ -339,7 +342,7 @@ export class PhonePlugins {
           const ref = Ref.parse(first);
           if (ref.spaceId !== place.page.spaceId || ref.pageId !== place.page.pageId)
             throw invalid();
-          return await place.read(pluginId);
+          return await place.read(pluginId, args[1]);
         }
         case 'app.spaces':
           if (!plugin) throw invalid();
@@ -565,29 +568,37 @@ export class PhonePlugins {
 }
 
 /**
- * Whether a plugin in `set` claims any of `parts`: a block's language (its
- * own `plugin:<id>/<type>`, or a bare one its manifest's `fences` gives,
- * not given back to the app's own), or a span's `plugin:<id>/<type>`. Only
- * then does the page get the reader's plugins.
+ * Whether a plugin in `set` has code, which may draw a page's blocks or
+ * spans, or register commands for its menu: only then does a reader page
+ * get the reader's plugins.
  */
-export function claimsAny(set: PluginSet, parts: PluginParts): boolean {
-  const blocks = new Set<string>();
-  const spans = new Set<string>();
-  for (const { plugin } of set.plugins) {
-    const { id, blocks: types, inline = [], fences = {} } = plugin.manifest;
-    for (const type of types) blocks.add(`plugin:${id}/${type}`);
-    for (const language of Object.keys(fences))
-      if (!plugin.ownParts.includes(`fence:${language}`)) blocks.add(language);
-    for (const type of inline) spans.add(`plugin:${id}/${type}`);
-  }
-  return (
-    parts.blocks.some(({ language }) => blocks.has(language)) ||
-    parts.spans.some(({ code }) => spans.has(/^\S+/.exec(code)?.[0] ?? ''))
-  );
-}
+export const runsCode = (set: PluginSet): boolean =>
+  set.plugins.some(({ ui, script }) => ui !== null || script !== null);
 
 /** A refusal as a page hands it to the plugin: its code and message. */
 export const refusalOf = (error: unknown): { code: string; message: string } =>
   error instanceof PluginRefusal
     ? { code: error.code, message: error.message }
     : { code: 'failed', message: error instanceof Error ? error.message : 'Something went wrong' };
+
+/** A command a page's plugins registered, as its menu lists it. */
+export type PluginCommand = { pluginId: string; id: string; title: string; name: string };
+
+/** The commands in what the page said, if they are well formed. */
+export function commandsOf(value: unknown): PluginCommand[] | null {
+  if (!Array.isArray(value)) return null;
+  const list: PluginCommand[] = [];
+  for (const each of value) {
+    if (typeof each !== 'object' || each === null) return null;
+    const { pluginId, id, title, name } = each as Record<string, unknown>;
+    if (
+      typeof pluginId !== 'string' ||
+      typeof id !== 'string' ||
+      typeof title !== 'string' ||
+      typeof name !== 'string'
+    )
+      return null;
+    list.push({ pluginId, id, title, name });
+  }
+  return list;
+}
