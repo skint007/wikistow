@@ -19,6 +19,7 @@ import type { PagesTools } from './PagesTab';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import type { CallPlace } from '../plugins';
 import { PluginSurface, useReplacer } from './PluginSurface';
+import { leavePageFromTab } from './plugin-pages';
 import { editorOpen } from '../unsaved';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
@@ -148,14 +149,17 @@ export function SearchTab({
       )}
     />
   );
-  // A running plugin that replaces the results (`search.results`, #1270).
-  const replacing = useReplacer(tools.plugins, 'search.results');
+  // A running plugin that replaces the results (`search.results`, #1270),
+  // looked for again as the query changes, so a listing that failed is tried again.
+  const replacing = useReplacer(tools.plugins, 'search.results', query);
   const replacer = replacing && tools.plugins ? { plugins: tools.plugins } : null;
-  // Whether its view says it shows, for what it was given last.
-  const [replaced, setReplaced] = useState(false);
+  // Each set of inputs given is numbered; the number its view says it shows
+  // for, which holds only while it is the latest given, in the document now.
+  const gens = useRef(0);
   const replacePayload = useMemo(
     () => ({
       region: 'search.results',
+      gen: (gens.current += 1),
       inputs: {
         query,
         results: results.map((hit) => ({
@@ -168,8 +172,10 @@ export function SearchTab({
     }),
     [query, results],
   );
+  const [shownFor, setShownFor] = useState<number | null>(null);
+  const replaced = shownFor === replacePayload.gen;
   // What its calls are answered with: no page is shown here; a page it opens
-  // opens as a result does, in the Pages tab.
+  // opens as a result does, in the Pages tab, only while Search is in front.
   const openRef = useRef(open);
   openRef.current = open;
   const replacePlace = useMemo<CallPlace>(
@@ -177,14 +183,17 @@ export function SearchTab({
       page: null,
       read: () => Promise.reject(new Error('No page is shown here')),
       open: (page) =>
+        navigation.isFocused() &&
         openRef.current({
           spaceId: page.spaceId as SpaceId,
           pageId: page.pageId as PageId,
           title: { text: '' },
           inDraft: page.version === 'draft',
         }),
+      // A page it moved to the trash leaves the Pages tab's stack.
+      left: (page) => leavePageFromTab(navigation, page.pageId),
     }),
-    [],
+    [navigation],
   );
 
   return (
@@ -268,10 +277,15 @@ export function SearchTab({
             payload={replacePayload}
             place={replacePlace}
             heard={(message) => {
-              if (message['type'] === 'replaceShown') setReplaced(true);
-              else if (message['type'] === 'replaceDeclined') setReplaced(false);
+              const gen = message['gen'];
+              if (typeof gen !== 'number') return;
+              if (message['type'] === 'replaceShown') setShownFor(gen);
+              else if (message['type'] === 'replaceDeclined')
+                setShownFor((now) => (now === gen ? null : now));
             }}
-            failed={() => setReplaced(false)}
+            failed={() => setShownFor(null)}
+            reset={() => setShownFor(null)}
+            padded
             testID="search-replaced"
           />
           {!replaced && <View style={styles.over}>{list}</View>}

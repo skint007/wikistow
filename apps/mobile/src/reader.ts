@@ -1446,10 +1446,10 @@ figure.query-table figcaption { color: var(--muted-foreground); font-size: 13px;
  * and a read mark only its own script knows, which every message it sends
  * carries. The plugins' script draws the view into `#plugin-view`.
  */
-export function viewDocument(palette: Palette): { html: string; mark: string } {
+export function viewDocument(palette: Palette, padded = false): { html: string; mark: string } {
   const mark = newMark();
   return {
     mark,
-    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${mark}"><meta http-equiv="Content-Security-Policy" content="${READER_POLICY}"><style id="${TOKENS_ID}">${tokensCss(palette)}</style><style>${STYLE}body{margin:0;padding:0;overflow:hidden}#plugin-view{box-sizing:border-box;padding:0 16px}</style></head><body><div id="plugin-view"></div></body></html>`,
+    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${mark}"><meta http-equiv="Content-Security-Policy" content="${READER_POLICY}"><style id="${TOKENS_ID}">${tokensCss(palette)}</style><style>${STYLE}body{margin:0;padding:0;overflow:hidden}${padded ? '#plugin-view{box-sizing:border-box;padding:0 16px}' : ''}</style></head><body><div id="plugin-view"></div></body></html>`,
   };
 }

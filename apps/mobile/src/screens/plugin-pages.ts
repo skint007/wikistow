@@ -2,6 +2,7 @@
 // host gives its own (`packages/ui/src/plugins/app-plugins.ts`): the Pages
 // tab's trees and the session's index, the tree's names, and the trash as
 // the page's own Delete takes a page: asked first, then a notice with Undo.
+import { CommonActions, type NavigationProp, type ParamListBase } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { QueryClient } from '@tanstack/react-query';
 import { ApiError, noAnswer } from '@wikistow/client/api';
@@ -204,6 +205,11 @@ export function pluginPagesTools(
   };
 }
 
+/** Whether a route's params name `pageId`: a page's own screens as `pageId`, its sheets (Move, Rename) as `id`. */
+const namesPage = (params: object | undefined, pageId: string) =>
+  !!params &&
+  (('pageId' in params && params.pageId === pageId) || ('id' in params && params.id === pageId));
+
 /**
  * Every screen of the stack reading `pageId` goes, as the web leaves a page
  * a plugin moved to the trash for its space: what is left in the stack
@@ -215,11 +221,24 @@ export function leavePage(
   pageId: string,
 ): void {
   const state = navigation.getState();
-  // A page's own screens name it as `pageId`, its sheets (Move, Rename) as `id`.
-  const names = (params: object | undefined) =>
-    !!params &&
-    (('pageId' in params && params.pageId === pageId) || ('id' in params && params.id === pageId));
-  const routes = state.routes.filter((each) => each.name === 'Edit' || !names(each.params));
+  const routes = state.routes.filter(
+    (each) => each.name === 'Edit' || !namesPage(each.params, pageId),
+  );
   if (routes.length === state.routes.length || routes.length === 0) return;
   navigation.reset({ ...state, routes, index: routes.length - 1 });
+}
+
+/**
+ * As `leavePage`, from another tab (Search): the Pages tab's stack, as it
+ * is now, leaves `pageId`; nothing if that tab was never opened.
+ */
+export function leavePageFromTab(navigation: NavigationProp<ParamListBase>, pageId: string): void {
+  const pages = navigation.getState()?.routes.find((each) => each.name === 'Pages')?.state;
+  if (!pages?.key || !('routes' in pages)) return;
+  const routes = pages.routes.filter(
+    (each) => each.name === 'Edit' || !namesPage(each.params, pageId),
+  );
+  if (routes.length === pages.routes.length || routes.length === 0) return;
+  const reset = CommonActions.reset({ ...pages, routes, index: routes.length - 1 } as never);
+  navigation.dispatch({ type: reset.type, payload: reset.payload ?? {}, target: pages.key });
 }

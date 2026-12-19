@@ -81,6 +81,18 @@ if (typeof Promise.withResolvers !== 'function') {
   });
 }
 
+/** What is told of a view drawn into an element (`hookView`): once it drew something, or failed. */
+const viewHooks = new WeakMap<HTMLElement, { drawn: () => void; failed: () => void }>();
+
+/**
+ * Be told when the view about to be drawn into `element` has drawn
+ * something (`drawn`), or failed, timed out included (`failed`): for a
+ * place that shows its own part until a plugin's view does, as Search.
+ */
+export function hookView(element: HTMLElement, hooks: { drawn: () => void; failed: () => void }) {
+  viewHooks.set(element, hooks);
+}
+
 /** How long a page waits for a plugin to start before it shows its page and draws on. */
 const START_MS = 5_000;
 
@@ -258,7 +270,7 @@ export function createPhoneRuntime({
       call: (call: string, args: unknown[]) => Promise<unknown>;
       heard: (message: ToPage) => void;
       inline?: boolean;
-      sized?: () => void;
+      sized?: (width: number, height: number) => void;
       fill?: boolean;
     },
   ) => {
@@ -541,10 +553,16 @@ export function createPhoneRuntime({
             heard(message) {
               if (message.type !== 'failed' && message.type !== 'startFailed') return;
               clearTimeout(timer);
+              viewHooks.get(element)?.failed();
               own().viewFailed(pluginId, new Error(message.message));
               note = fail();
             },
-            sized: () => clearTimeout(timer),
+            // Drawn, once what it draws has some size: an empty one isn't.
+            sized: (_width, height) => {
+              if (height <= 0) return;
+              clearTimeout(timer);
+              viewHooks.get(element)?.drawn();
+            },
             ...(page && { fill: true }),
           });
           frames.add(frame);
@@ -552,6 +570,7 @@ export function createPhoneRuntime({
             timer = setTimeout(() => {
               if (!frame) return;
               own().viewFailed(pluginId, new Error('It didn’t draw its page'));
+              viewHooks.get(element)?.failed();
               note = fail();
             }, page.drawnWithin);
           return () => {

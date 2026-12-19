@@ -25,6 +25,8 @@ export function PluginSurface({
   place,
   heard,
   failed,
+  reset,
+  padded = false,
   testID,
 }: {
   plugins: PhonePlugins;
@@ -37,13 +39,17 @@ export function PluginSurface({
   heard: (message: Record<string, unknown>) => void;
   /** Its script or plugins couldn't be given. */
   failed: () => void;
+  /** A new document is drawn (a palette or language changed): nothing it said before holds. */
+  reset?: () => void;
+  /** Its view kept off the screen's edges, as a list in a place. */
+  padded?: boolean;
   testID: string;
 }) {
   const colors = useColors();
   const language = useShownLanguage();
   const doc = useMemo(
-    () => ({ ...viewDocument(colors.palette), language }),
-    [colors.palette, language],
+    () => ({ ...viewDocument(colors.palette, padded), language }),
+    [colors.palette, language, padded],
   );
   const view = useRef<ComponentRef<typeof WebView>>(null);
   // How many times the document loaded: what is given goes to the one loaded now.
@@ -52,8 +58,12 @@ export function PluginSurface({
   loadsNow.current = loads;
   const run = useCallback((code: string) => view.current?.injectJavaScript(`${code}; true;`), []);
   const payloadText = JSON.stringify(payload);
-  const latest = useRef({ heard, failed, place });
-  latest.current = { heard, failed, place };
+  const latest = useRef({ heard, failed, place, reset });
+  latest.current = { heard, failed, place, reset };
+  // A new document: what the one before said no longer holds.
+  useEffect(() => {
+    latest.current.reset?.();
+  }, [doc.mark]);
 
   // The script once a load; the plugins and what to draw again as they change.
   const scriptedIn = useRef(-1);
@@ -147,7 +157,12 @@ export function PluginSurface({
  * Whether a running plugin replaces `region` (`replacerOf`): as the session's
  * plugins are listed, and again as they change.
  */
-export function useReplacer(plugins: PhonePlugins | undefined, region: string): boolean {
+export function useReplacer(
+  plugins: PhonePlugins | undefined,
+  region: string,
+  /** Looked again as it changes, as the query: a listing that failed before is tried again. */
+  again?: unknown,
+): boolean {
   const [replacing, setReplacing] = useState(false);
   useEffect(() => {
     if (!plugins) return;
@@ -167,6 +182,6 @@ export function useReplacer(plugins: PhonePlugins | undefined, region: string): 
       gone = true;
       stop();
     };
-  }, [plugins, region]);
+  }, [plugins, region, again]);
   return replacing;
 }
