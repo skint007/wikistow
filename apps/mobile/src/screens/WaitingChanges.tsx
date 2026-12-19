@@ -45,9 +45,16 @@ export async function homeSpace(tools: PagesTools): Promise<string | null> {
 export type AskOption = { label: string; on: boolean };
 
 /**
+ * How long the answers of a question asked again, as what it said changed,
+ * wait before they take a tap: a tap meant for the one before can't answer it.
+ */
+export const ASKED_AGAIN_MS = 600;
+
+/**
  * Ask whether to go on, with `title` and `message`, `go` saying yes (`keep`
  * no): true to go on. With `option`, a switch beside it, whose choice is
- * written into it.
+ * written into it. `again`, asked again as what it said changed: its
+ * answers wait `ASKED_AGAIN_MS` before they take a tap.
  */
 export type Ask = (
   title: string,
@@ -55,6 +62,7 @@ export type Ask = (
   go: string,
   keep?: string,
   option?: AskOption,
+  again?: boolean,
 ) => Promise<boolean>;
 
 /**
@@ -78,6 +86,7 @@ export function useConfirm(
     go: string;
     keep?: string;
     option?: AskOption;
+    again?: boolean;
     resolve: (go: boolean) => void;
   } | null>(null);
   const [optionOn, setOptionOn] = useState(false);
@@ -93,7 +102,7 @@ export function useConfirm(
     };
   }, []);
   const ask = useCallback<Ask>(
-    (title, message, go, keep, option) =>
+    (title, message, go, keep, option, again) =>
       new Promise<boolean>((resolve) => {
         if (!mounted.current) return resolve(false);
         open.current?.(false);
@@ -107,6 +116,7 @@ export function useConfirm(
           go,
           ...(keep !== undefined && { keep }),
           ...(option !== undefined && { option }),
+          ...(again && { again }),
           resolve,
         });
       }),
@@ -147,7 +157,7 @@ export function useConfirm(
             key={asking?.id ?? 0}
             keep={asking?.keep ?? words.edit.cancel}
             go={asking?.go ?? ''}
-            settleMs={settleMs}
+            settleMs={asking?.again ? Math.max(settleMs, ASKED_AGAIN_MS) : settleMs}
             answer={answer}
           />
         </View>

@@ -21,7 +21,7 @@ const heldText = (words: Words, held: Held | null) =>
 
 /** The page's Rename…, Move to…, Copy to… and Delete page, as the tree's sheet offers them for the page. */
 export function usePageManage(shown_: PageShown): (PageAction | null)[] {
-  const { tools, navigation, page, opened, ask, onScreen, title } = shown_;
+  const { tools, navigation, page, opened, ask, onScreen, title, live } = shown_;
   const { words } = tools;
   const queries = useQueryClient();
   const manage = useManage(tools, page.spaceId);
@@ -140,6 +140,7 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
               let said = await read();
               let key: string | undefined;
               let drop: { label: string; on: boolean } | undefined;
+              let again = false;
               // Asked again while what it said changed before the answer, as a
               // change that landed meanwhile, which can no longer be dropped,
               // as the web's dialog follows the queue.
@@ -154,17 +155,19 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
                   filled(words.manage.deleteTitle, { name: isolated(shown(named.name)) }),
                   said.kind === 'made'
                     ? words.manage.deleteMade
-                    : manage.offline
+                    : !live()
                       ? words.manage.deleteOffline
                       : words.manage.deleteNote,
                   words.manage.deleteButton,
                   undefined,
                   drop,
+                  again,
                 );
                 if (!go) return;
                 const now = await read();
                 if (now.kind === said.kind && now.drop === said.drop) break;
                 said = now;
+                again = true;
               }
               try {
                 await act.deleteNode({ tools, queries, tree, entries: manage.entries }, named, {
