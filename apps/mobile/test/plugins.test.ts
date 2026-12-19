@@ -614,6 +614,57 @@ describe('the phone’s plugins', () => {
     expect(await refusal(trashing)).toBe('unloaded');
   });
 
+  it('stops a batch once the record turns its plugin off, or a listing no longer has it', async () => {
+    const approve = () => {
+      state.approvals = [
+        {
+          id: 'tidy',
+          hash: HASH,
+          enabled: true,
+          access: [{ spaceId: SPACE, folderId: null, access: 'write' }],
+          ownParts: [],
+          settings: {},
+        },
+      ];
+    };
+    const library = [
+      { id: 'tidy', versions: [{ hash: HASH, manifest: manifest('tidy', { access: 'write' }) }] },
+    ];
+    const both = [
+      [
+        { spaceId: SPACE, pageId: 'page-in' },
+        { spaceId: SPACE, pageId: 'page-top' },
+      ],
+    ];
+    // Turned off on another device, heard by a later read of the record.
+    approve();
+    const off = phonePages({
+      remove: async (_ctx, page) => {
+        off.heard.removed.push(page.pageId);
+        state.approvals = [{ ...state.approvals[0]!, enabled: false }];
+        return 'trashed';
+      },
+    });
+    const first = session(library, off.pages).plugins;
+    expect(await refusal(first.answer('tidy', 'pages.trash', both, place))).toBe('unloaded');
+    expect(off.heard.removed).toEqual(['page-in']);
+    // Its version taken out of the library: the next listing doesn't list it.
+    approve();
+    let plugins!: PhonePlugins;
+    const gone = phonePages({
+      remove: async (_ctx, page) => {
+        gone.heard.removed.push(page.pageId);
+        library.length = 0;
+        plugins.changed();
+        await plugins.set();
+        return 'trashed';
+      },
+    });
+    plugins = session(library, gone.pages).plugins;
+    expect(await refusal(plugins.answer('tidy', 'pages.trash', both, place))).toBe('unloaded');
+    expect(gone.heard.removed).toEqual(['page-in']);
+  });
+
   it('shows what a plugin wrote at once, and unloads one no longer installed', async () => {
     state.approvals = [
       {

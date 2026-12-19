@@ -128,6 +128,8 @@ export class PhonePlugins {
    * Each running plugin's writes this minute and its unloading, as the web's
    * runtime keeps them for a loaded plugin: aborted once it no longer runs.
    */
+  /** How many listings were begun: only the newest unloads by what it lists. */
+  #listings = 0;
   readonly #callers = new Map<string, { key: string; write: () => void; stop: AbortController }>();
 
   constructor(tools: () => PluginTools, runtime: () => Promise<string>) {
@@ -166,13 +168,14 @@ export class PhonePlugins {
   }
 
   async #list(): Promise<PluginSet> {
+    const listing = (this.#listings += 1);
     const { ctx } = this.#tools();
     const { approvedPlugins, pluginOperations } = await client();
     const { pluginRoutes } = await contracts();
     const approvals = pluginOperations.listPluginApprovals(ctx);
     const runtime = this.#runtime();
     if (approvals.length === 0) {
-      this.#reconcile(pluginOperations.listPluginApprovals);
+      this.#reconcile(pluginOperations.listPluginApprovals, listing, []);
       return { runtime: await runtime, plugins: [] };
     }
     let library: pluginRoutes.LibraryPlugin[];
@@ -218,23 +221,37 @@ export class PhonePlugins {
       }),
     );
     const listed = plugins.filter((each) => each !== null);
-    this.#reconcile(pluginOperations.listPluginApprovals);
+    this.#reconcile(
+      pluginOperations.listPluginApprovals,
+      listing,
+      listed.map(({ plugin }) => plugin),
+    );
     return { runtime: await runtime, plugins: listed };
   }
 
   /**
    * Unload every caller whose plugin the account's record, as it is now,
-   * no longer has turned on at the version it runs: what it does from now
-   * on fails, as the web unloads a plugin turned off, removed or replaced.
-   * Read from the record each time, never from a listing, which may be
-   * older than a change made since.
+   * no longer has turned on at the version it runs, and, from the newest
+   * listing (`listing`, its number), every one it no longer lists, as a
+   * version taken out of the library: what it does from now on fails, as
+   * the web unloads a plugin turned off, removed or replaced. An older
+   * listing that ends after a newer one unloads nothing by what it lists.
    */
-  #reconcile(approvalsOf: (ctx: ClientContext) => readonly PluginApprovalNow[]) {
+  #reconcile(
+    approvalsOf: (ctx: ClientContext) => readonly PluginApprovalNow[],
+    listing?: number,
+    running?: readonly InstalledPlugin[],
+  ) {
     if (this.#ended) return;
     const approvals = approvalsOf(this.#tools().ctx);
+    const listed =
+      running && listing === this.#listings
+        ? new Map(running.map((plugin) => [plugin.manifest.id, plugin.key]))
+        : null;
     for (const [id, caller] of this.#callers) {
       const approval = approvals.find((each) => each.id === id);
-      if (approval?.enabled && approval.hash === caller.key) continue;
+      const approved = approval?.enabled && approval.hash === caller.key;
+      if (approved && (!listed || listed.get(id) === caller.key)) continue;
       caller.stop.abort();
       this.#callers.delete(id);
     }
@@ -408,7 +425,13 @@ export class PhonePlugins {
       scopes: () =>
         pluginOperations.listPluginApprovals(tools().ctx).find(({ id }) => id === manifest.id)
           ?.access ?? [],
-      live: () => !this.#ended && !stop.signal.aborted,
+      // Still running as the record has it now, whoever changed it: turned
+      // off on another device, and heard in any later read, it is unloaded.
+      live: () => {
+        if (this.#ended || stop.signal.aborted) return false;
+        this.#reconcile(pluginOperations.listPluginApprovals);
+        return !stop.signal.aborted;
+      },
       write,
       // Events aren't told to plugins on the phone yet: what it saved shows at once.
       wrote: (page) => tools().pages.changed(page.spaceId),
