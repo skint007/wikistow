@@ -2333,7 +2333,8 @@
     "noDraft": "Diese Seite hat keinen Entwurf, der geändert werden kann.",
     "noPublication": "Diese Seite hat keine Veröffentlichung, die geändert werden kann.",
     "savingFirst": "Deine Änderungen werden gespeichert, bevor der Entwurf öffnet…",
-    "tickedWaits": "Was du abgehakt hast, wartet auf das Senden"
+    "tickedWaits": "Was du abgehakt hast, wartet auf das Senden",
+    "undo": "Rückgängig"
   },
   "pluginTrash": {
     "titleOne": "Eine Seite in den Papierkorb verschieben?",

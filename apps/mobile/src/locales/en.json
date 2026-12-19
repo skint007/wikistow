@@ -2333,7 +2333,8 @@
     "noDraft": "This page has no draft to change.",
     "noPublication": "This page has no publication to change.",
     "savingFirst": "Saving your changes before the draft opens…",
-    "tickedWaits": "What you ticked waits to be sent"
+    "tickedWaits": "What you ticked waits to be sent",
+    "undo": "Undo"
   },
   "pluginTrash": {
     "titleOne": "Move a page to the trash?",
