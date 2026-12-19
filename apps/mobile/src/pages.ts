@@ -19,6 +19,7 @@ import type {
 } from '@wikistow/client';
 import type { ReaderLibrary } from './reader';
 import type { HintsLibrary } from './search';
+import type { FolderTableLibrary } from './folder-table';
 import type { CommentsLibrary } from './comments';
 import type { EditLibrary } from './editing';
 import type { OwnerLibrary } from './owner-work';
@@ -72,6 +73,8 @@ export interface PagesLibrary {
   reader: ReaderLibrary;
   /** What the Search tab's hints read a query and the index's tags with (#1268). */
   searchHints: HintsLibrary;
+  /** What a folder's table reads and saves with (#1246, `folder-table.ts`). */
+  folderTable: FolderTableLibrary;
   loadPage: typeof pageOperations.loadPage;
   /** This person's own name for one of their agents, from their contacts record (`agentLabelName`). */
   agentLabelName: typeof import('@wikistow/client').agentLabelName;

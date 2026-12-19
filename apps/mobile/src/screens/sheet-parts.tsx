@@ -10,7 +10,15 @@ import {
   useRef,
   type ReactNode,
 } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  KeyboardAvoidingView,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { space, themed } from '../theme';
 import type { PageState, PagesParams, PagesTools } from './PagesTab';
 
@@ -79,8 +87,15 @@ export function Sheet({
   testID,
   children,
   footer,
+  typed = false,
 }: {
   title: string;
+  /**
+   * Holds a field to type in: drawn on its own, the sheet rises with the
+   * keyboard, which on Android otherwise covers it, as the app draws under
+   * the system's bars.
+   */
+  typed?: boolean;
   /** The words of Close; none where the footer has Cancel. */
   close?: string;
   onClose: () => void;
@@ -125,16 +140,20 @@ export function Sheet({
           </Pressable>
         )}
       </View>
-      <ScrollView contentContainerStyle={styles.body}>{children}</ScrollView>
+      <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        {children}
+      </ScrollView>
       {footer && <View style={styles.footer}>{footer}</View>}
     </View>
   );
   if (host) return frame;
   return (
     <Modal visible transparent animationType="slide" onRequestClose={leave}>
-      {/* Close, below, is what a screen reader offers: the backdrop isn't read twice. */}
-      <Pressable style={styles.backdrop} accessible={false} onPress={leave} />
-      {frame}
+      <KeyboardAvoidingView style={styles.frame} behavior="padding" enabled={typed}>
+        {/* Close, below, is what a screen reader offers: the backdrop isn't read twice. */}
+        <Pressable style={styles.backdrop} accessible={false} onPress={leave} />
+        {frame}
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -191,6 +210,7 @@ export const useSheetStyles = themed((colors) => ({
 }));
 
 const useStyles = themed((colors) => ({
+  frame: { flex: 1 },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)' },
   sheet: {
     maxHeight: '85%',

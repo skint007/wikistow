@@ -40,6 +40,7 @@ export * from './draft-discard.ts';
 export * from './draft-restore.ts';
 export * from './draft-writers.ts';
 export * from './page-view.ts';
+export * from './folder-table.ts';
 export * from './page-rename.ts';
 export * from './move-messages.ts';
 export * from './people.ts';
