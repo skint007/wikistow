@@ -55,6 +55,7 @@ const TOKENS = {
     strong: '#2d2a26',
     'strong-foreground': '#ffffff',
     'update-dot': '#2563eb',
+    'draft-dot': '#d97706',
     'folder-green': '#e3f6e9',
     'folder-orange': '#ffeedd',
     'folder-blue': '#e4eeff',
@@ -103,6 +104,7 @@ const TOKENS = {
     strong: '#e2e8f0',
     'strong-foreground': '#0a0f1c',
     'update-dot': '#60a5fa',
+    'draft-dot': '#f59e0b',
     'folder-green': 'rgba(74, 222, 128, 0.14)',
     'folder-orange': 'rgba(251, 146, 60, 0.16)',
     'folder-blue': 'rgba(96, 165, 250, 0.17)',
@@ -151,6 +153,7 @@ const TOKENS = {
     strong: '#eee7df',
     'strong-foreground': '#131110',
     'update-dot': '#60a5fa',
+    'draft-dot': '#f59e0b',
     'folder-green': 'rgba(74, 222, 128, 0.15)',
     'folder-orange': 'rgba(251, 146, 60, 0.17)',
     'folder-blue': 'rgba(96, 165, 250, 0.17)',
@@ -199,6 +202,7 @@ const TOKENS = {
     strong: '#f4f4f5',
     'strong-foreground': '#000000',
     'update-dot': '#60a5fa',
+    'draft-dot': '#f59e0b',
     'folder-green': 'rgba(74, 222, 128, 0.14)',
     'folder-orange': 'rgba(251, 146, 60, 0.16)',
     'folder-blue': 'rgba(96, 165, 250, 0.17)',
@@ -299,6 +303,8 @@ export interface Colors {
   onStrong: string;
   /** A dot that says something is new, as the web's update dot. */
   dot: string;
+  /** The tree's mark for unpublished changes, as the web's draft dot. */
+  draftDot: string;
   /** A folder's tints, by name, as the web's `--folder-*` (#1244). */
   folder: Record<FolderTint, string>;
   /** The palette's own band (`--cover`) as colours side by side, for a native swatch that can't draw a CSS gradient. */
@@ -339,6 +345,7 @@ const colorsOf = (palette: Palette): Colors => {
     strong: t.strong,
     onStrong: t['strong-foreground'],
     dot: t['update-dot'],
+    draftDot: t['draft-dot'],
     folder: {
       green: t['folder-green'],
       orange: t['folder-orange'],

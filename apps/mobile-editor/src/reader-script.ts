@@ -8,7 +8,8 @@
 // From the app (`injectJavaScript`):
 //   wikistowParts({ id: html })   put each part, HTML the app made, in its place
 //   wikistowCopied(n, said)       a code block's Copy says it copied, a moment
-//   wikistowScroll(id)            go to the heading or anchor `id`
+//   wikistowScroll(id)            go to the heading or anchor `id`, and stay
+//                                 there until the person touches the page
 //   wikistowFind(text | null)     find `text`, or stop finding
 //   wikistowFindStep(1 | -1)      the next match, or the one before
 //   wikistowPassages(passages)    find comments' passages, underlining those marked
@@ -16,7 +17,10 @@
 // To the app (`ReactNativeWebView`): { type: 'ready' } once loaded,
 // { type: 'found', count, current } as Find finds, { type: 'selection',
 // quote } as what's selected changes, { type: 'passages', at } where each
-// passage is, and { type: 'passage', key } for a tap on one underlined.
+// passage is, { type: 'passage', key } for a tap on one underlined,
+// { type: 'went', id } for a link to a heading of the page followed, and
+// { type: 'left' } once the person touches the page, or goes elsewhere
+// in it, after being sent to a heading (`reader-heading.ts` in the app).
 // Each names the read the document was made from (`read`).
 //
 // Passages are read from the page's own text by the web's rules
@@ -73,6 +77,13 @@ reader.wikistowCopied = (at, said) => {
   );
 };
 
+// The heading or anchor the window is kept at, where the app or a link
+// sent the person (#1322), until they touch the page: a part filled in or
+// an image drawn above it doesn't take them away from it. Whether the app
+// was told they left it since it last sent them there.
+let holding: string | null = null;
+let saidLeft = false;
+
 /**
  * Go to the element `id` names, a heading or an anchor, at the top of the
  * window: by its ID, else as the reader names a heading (`heading-…`), so
@@ -82,7 +93,28 @@ const scrollTo = (id: string) =>
   (document.getElementById(id) ?? document.getElementById(`heading-${id}`))?.scrollIntoView({
     block: 'start',
   });
-reader.wikistowScroll = scrollTo;
+const goAndHold = (id: string) => {
+  holding = id;
+  saidLeft = false;
+  scrollTo(id);
+};
+reader.wikistowScroll = goAndHold;
+
+/** The person goes elsewhere: the window is theirs, and the app no longer sends them back. */
+const leave = () => {
+  holding = null;
+  if (saidLeft) return;
+  saidLeft = true;
+  post({ type: 'left' });
+};
+// Each way the person moves the page themselves starts with one of these;
+// the page's own scrolls, and the browser's, never do.
+for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown'])
+  window.addEventListener(type, leave, { capture: true, passive: true });
+// Kept there as the page changes size under it.
+new ResizeObserver(() => {
+  if (holding !== null) scrollTo(holding);
+}).observe(document.body);
 
 // A link to a heading of this page (`#dates`) goes there, which the
 // WebView, its page loaded from text, doesn't do by itself.
@@ -98,7 +130,9 @@ document.addEventListener(
     } catch {
       // As written.
     }
-    if (id) scrollTo(id);
+    if (!id) return;
+    goAndHold(id);
+    post({ type: 'went', id });
   },
   true,
 );
@@ -112,6 +146,8 @@ const findable = pageText(() =>
 );
 let session: FindSession | null = null;
 reader.wikistowFind = (text) => {
+  // Find takes the window to what it finds: the app, which asked, knows.
+  if (text !== null) holding = null;
   if (text === null) {
     session?.end();
     session = null;
@@ -120,7 +156,10 @@ reader.wikistowFind = (text) => {
   session ??= findable.open((found) => post({ type: 'found', ...found }));
   session.search({ text, matchCase: false });
 };
-reader.wikistowFindStep = (by) => session?.step(by);
+reader.wikistowFindStep = (by) => {
+  leave();
+  session?.step(by);
+};
 
 // The page's body, whose text a passage is in (`data-quote-root`).
 const body = () => document.querySelector('[data-quote-root]');
@@ -190,6 +229,7 @@ reader.wikistowShowPassage = (key) => {
   const match = findQuote(own.text, passage.quote);
   const range = match && rangeOf(own, match.from, match.to);
   if (!range) return;
+  leave();
   const selection = getSelection();
   selection?.removeAllRanges();
   selection?.addRange(range);

@@ -57,6 +57,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from 'react-native';
 import type { Connection } from '../connection';
@@ -65,13 +66,11 @@ import {
   keptAsOf,
   openedName,
   shown,
-  nodeRows,
   orKept,
   pageAddress,
   placeName,
   sharedRows,
   spaceRows,
-  type NodeRow,
   type PagesLibrary,
   type PlaceRow,
   type Tree,
@@ -79,6 +78,8 @@ import {
   readImages,
 } from '../pages';
 import { space, themed, tokensCss, useColors } from '../theme';
+import { treeRows, type TreeRow } from '../tree-rows';
+import { noteActivity } from '../activity';
 import { filled, useShownLanguage, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
@@ -136,6 +137,7 @@ import { ContentsSheet, FindBar, type Found } from './PageFind';
 import { ORDER } from '../page-actions';
 import { useFileSheet } from './FileSheet';
 import { followReaderLink } from './reader-links';
+import { useReaderHeading } from './reader-heading';
 import { useShowProperties } from './ShowPropertiesCard';
 import { useReaderComments } from './PageComments';
 import { CommentsScreen, NewCommentsRow } from './CommentsScreen';
@@ -199,6 +201,8 @@ export type PagesParams = {
     moved?: boolean;
     /** A thread to show in the page's comments, as New comments opens one (#1259). */
     thread?: string | undefined;
+    /** The heading a link named (`#dates`), which it opens at, as the web's page does (#1322). */
+    heading?: string;
   };
   /** New comments (#1259), as the web's Comments page lists them. */
   Comments: undefined;
@@ -827,9 +831,15 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           }
         : null;
   const headerOffers = headerTarget ? manage.offersFor(headerTarget).length > 0 : false;
+  // **Filter pages**, and the marks on rows, as the web's sidebar has them (#1245).
+  const [filter, setFilter] = useState('');
+  const queue = useQuery(queueQuery(tools));
   const rows = useMemo(
-    () => (query.data ? nodeRows(query.data, folderId, library, unnamedIn(words)) : []),
-    [query.data, folderId, library, words],
+    () =>
+      query.data
+        ? treeRows(query.data, folderId, filter, library, unnamedIn(words), queue.data ?? [])
+        : [],
+    [query.data, folderId, filter, library, words, queue.data],
   );
   // The name as the tree now has it, which may have changed since the row was tapped.
   const name = query.data ? placeName(query.data, folderId, unnamedIn(words)) : null;
@@ -921,6 +931,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           testID="tree"
           contentInsetAdjustmentBehavior="automatic"
           contentContainerStyle={styles.list}
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <Refresh
               refreshing={query.isRefetching || asking}
@@ -933,9 +944,29 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           {folderId === null && (
             <OwnerConfirm tools={tools} spaceId={spaceId} tree={shownData(query)} atTop />
           )}
+          <TextInput
+            testID="tree-filter"
+            style={styles.filter}
+            value={filter}
+            onChangeText={(text) => {
+              noteActivity();
+              setFilter(text);
+            }}
+            placeholder={words.treeExtras.filter}
+            placeholderTextColor={colors.muted}
+            accessibilityLabel={words.treeExtras.filter}
+            autoCapitalize="none"
+            autoCorrect={false}
+            clearButtonMode="while-editing"
+            returnKeyType="search"
+          />
           {rows.length === 0 && (
             <Text style={styles.empty}>
-              {folderId === null ? words.pages.noPages : words.pages.emptyFolder}
+              {filter.trim() !== ''
+                ? words.treeExtras.noMatch
+                : folderId === null
+                  ? words.pages.noPages
+                  : words.pages.emptyFolder}
             </Text>
           )}
           <View style={rows.length > 0 && styles.group}>
@@ -943,6 +974,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               <NodeItem
                 key={row.id}
                 row={row}
+                marks={words.treeExtras}
                 last={index === rows.length - 1}
                 actionsLabel={filled(words.manage.actionsFor, { name: isolated(row.name) })}
                 onLongPress={() =>
@@ -953,7 +985,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                       id: row.id,
                       kind: row.kind,
                       name: row.name,
-                      parentId: folderId,
+                      parentId: row.parentId,
                     },
                   })
                 }
@@ -980,6 +1012,8 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       target={target}
       extra={spaceItems}
       close={closeSheet}
+      // A row's sheet while the filter hides the rows around it; not the header's.
+      filtered={filter.trim() !== '' && target.kind === 'node' && target.acting.id !== folderId}
       moveTo={(acting, copy) => navigation.push('Move', { ...acting, ...(copy && { copy }) })}
       restyle={(acting) =>
         navigation.push('FolderLook', { spaceId, folderId: acting.id as FolderId })
@@ -1555,7 +1589,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   paletteNow.current = palette;
   const tools = useTools();
   const { library, words, server, openInBrowser } = tools;
-  const { spaceId, pageId, title, emoji, view, moved, thread } = route.params;
+  const { spaceId, pageId, title, emoji, view, moved, thread, heading } = route.params;
   // Under its space, so the space's changes load it again (`useFollowing`).
   const query = useQuery({
     queryKey: ['page', spaceId, pageId, view ?? null],
@@ -1719,21 +1753,27 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     table,
     tree: tree.data ?? (tree.isError ? undefined : null),
   });
+  const body = useRef<ComponentRef<typeof WebView>>(null);
+  // The heading the person is held at: the one a link named, to start (`reader-heading.ts`).
+  const aim = useReaderHeading(body, pageId, heading ?? null);
   // Moved meanwhile, or in another space than the link named: the page
   // where it is takes this one's place.
   useEffect(() => {
     if (opened?.kind === 'moved') {
+      const held = aim.held();
       navigation.replace('Page', {
         spaceId: opened.spaceId,
         pageId: opened.pageId,
         title,
         emoji,
         ...(view && { view }),
+        // At the heading held now: the link's, or one chosen since; none once let go.
+        ...(held && { heading: held }),
         // Where it is says it moved, as the web's page does (`useArrivedMoved`).
         moved: true,
       });
     }
-  }, [opened, navigation, title, emoji, view]);
+  }, [opened, navigation, title, emoji, view, aim]);
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],
@@ -1752,7 +1792,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // it changes (`accessNow`), so a reader's History stays as pages load.
   const sheet = usePageSheet([pageId, accessNow(taken)].join(':'));
   // Its comments, against the version shown (#1259), while one does.
-  const body = useRef<ComponentRef<typeof WebView>>(null);
   const commentsPage = useMemo(
     () =>
       opened?.kind === 'page'
@@ -1860,10 +1899,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
   const script = useReaderScript();
-  const scrollTo = (id: string) =>
-    body.current?.injectJavaScript(
-      `window.wikistowScroll && window.wikistowScroll(${JSON.stringify(id)}); true;`,
-    );
+  const scrollTo = aim.go;
   const headerHeight = useHeaderHeight();
   // Find on page, and the page's contents, from the page's menu.
   const [finding, setFinding] = useState(false);
@@ -1934,6 +1970,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       if (findTextNow.current) findIn(findTextNow.current);
       // Nor comments' passages.
       comments.drawn();
+      // Then to the heading held, which a match found again doesn't move.
+      aim.drawn();
     },
     found: setFound,
     said: (message) => {
@@ -1943,6 +1981,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           follow({ url: message['href'] } as Parameters<typeof follow>[0], true);
         return;
       }
+      if (aim.said(message)) return;
       if (!pluginHeard(message)) comments.said(message);
     },
   });
@@ -2018,6 +2057,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         title: '',
         emoji: null,
         ...(link.draft && { view: 'draft' as const }),
+        // Opened at the heading it names, as the web opens it.
+        ...(heading && { heading }),
       });
       return false;
     }
@@ -2065,7 +2106,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                   <FindBar
                     found={found}
                     text={findText}
-                    find={(text) => findIn(text)}
+                    find={(text) => {
+                      // Find takes the person to what it finds, not the heading.
+                      aim.left();
+                      findIn(text);
+                    }}
                     step={(by) =>
                       body.current?.injectJavaScript(
                         `window.wikistowFindStep && window.wikistowFindStep(${by}); true;`,
@@ -2260,12 +2305,15 @@ function PlaceItem({
 
 function NodeItem({
   row,
+  marks,
   last,
   onPress,
   onLongPress,
   actionsLabel,
 }: {
-  row: NodeRow;
+  row: TreeRow;
+  /** What its marks say (#1245). */
+  marks: Words['treeExtras'];
   last: boolean;
   onPress: () => void;
   /** Its sheet of actions (#1241), also a screen reader's action on the row. */
@@ -2278,7 +2326,11 @@ function NodeItem({
     <Pressable
       testID={`${row.kind}-${row.id}`}
       accessibilityRole="button"
-      accessibilityLabel={row.name}
+      accessibilityLabel={[
+        row.name,
+        ...(row.onDevice ? [marks.onDevice] : []),
+        ...(row.unpublished ? [marks.unpublished] : []),
+      ].join(', ')}
       // iOS reads an unlabelled `activate` out as an English action of its own:
       // there the row's press stays the press, and only the sheet is added.
       accessibilityActions={
@@ -2291,7 +2343,16 @@ function NodeItem({
       }
       onPress={onPress}
       onLongPress={onLongPress}
-      style={({ pressed }) => [styles.node, !last && styles.divided, pressed && styles.pressed]}
+      style={({ pressed }) => [
+        styles.node,
+        // Under a folder shown open around a match, as the web's tree indents it.
+        // Only so far, so a page deep down still has room for its name.
+        row.level > 0 && {
+          paddingStart: space.medium + Math.min(row.level, MOST_INDENTS) * INDENT,
+        },
+        !last && styles.divided,
+        pressed && styles.pressed,
+      ]}
     >
       <View
         style={[
@@ -2317,10 +2378,25 @@ function NodeItem({
       <Text style={[styles.name, styles.grow]} numberOfLines={2}>
         {row.name}
       </Text>
+      {/* Saved on this phone, not sent yet, as the web's `OnDeviceMarker`. */}
+      {row.onDevice && (
+        <Ionicons
+          testID={`on-device-${row.id}`}
+          name="cloud-upload-outline"
+          size={16}
+          color={colors.muted}
+        />
+      )}
+      {row.unpublished && <View testID={`unpublished-${row.id}`} style={styles.draftDot} />}
       {row.kind === 'folder' && <Ionicons name="chevron-forward" size={18} color={colors.muted} />}
     </Pressable>
   );
 }
+
+/** How far each level under a folder shown open is indented, as the web's tree indents. */
+const INDENT = 20;
+/** The most levels indented: deeper ones line up with the last. */
+const MOST_INDENTS = 4;
 
 const useStyles = themed((colors) => ({
   headerButtons: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
@@ -2395,6 +2471,18 @@ const useStyles = themed((colors) => ({
     paddingVertical: space.small,
   },
   divided: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  filter: {
+    paddingHorizontal: space.medium,
+    paddingVertical: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    fontSize: 16,
+    color: colors.foreground,
+  },
+  // The web's tree marker for unpublished changes (`--draft-dot`).
+  draftDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.draftDot },
   icon: { width: 32, alignItems: 'center' },
   emoji: { fontSize: 20 },
   pressed: { backgroundColor: colors.background },
