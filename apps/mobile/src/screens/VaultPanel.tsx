@@ -1133,6 +1133,11 @@ export function VaultPanel({
       });
       return null;
     } catch (error) {
+      // The server's word that the session is over, as anywhere in the app.
+      if (error instanceof ApiError && error.code === 'unauthenticated') {
+        signedOutNow.current();
+        return null;
+      }
       return { tone: 'problem', text: vaultText(error) };
     }
   };
