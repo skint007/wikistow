@@ -119,6 +119,7 @@ import { ContentsSheet, FindBar, type Found } from './PageFind';
 import { ORDER } from '../page-actions';
 import { useFileSheet } from './FileSheet';
 import { followReaderLink } from './reader-links';
+import { useReaderHeading } from './reader-heading';
 import { useShowProperties } from './ShowPropertiesCard';
 import { useReaderComments } from './PageComments';
 import { CommentsScreen, NewCommentsRow } from './CommentsScreen';
@@ -182,6 +183,8 @@ export type PagesParams = {
     moved?: boolean;
     /** A thread to show in the page's comments, as New comments opens one (#1259). */
     thread?: string | undefined;
+    /** The heading a link named (`#dates`), which it opens at, as the web's page does (#1322). */
+    heading?: string;
   };
   /** New comments (#1259), as the web's Comments page lists them. */
   Comments: undefined;
@@ -1464,7 +1467,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   paletteNow.current = palette;
   const tools = useTools();
   const { library, words, server, openInBrowser } = tools;
-  const { spaceId, pageId, title, emoji, view, moved, thread } = route.params;
+  const { spaceId, pageId, title, emoji, view, moved, thread, heading } = route.params;
   // Under its space, so the space's changes load it again (`useFollowing`).
   const query = useQuery({
     queryKey: ['page', spaceId, pageId, view ?? null],
@@ -1634,11 +1637,13 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         title,
         emoji,
         ...(view && { view }),
+        // Still at the heading a link named.
+        ...(heading && { heading }),
         // Where it is says it moved, as the web's page does (`useArrivedMoved`).
         moved: true,
       });
     }
-  }, [opened, navigation, title, emoji, view]);
+  }, [opened, navigation, title, emoji, view, heading]);
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],
@@ -1765,10 +1770,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
   const script = useReaderScript();
-  const scrollTo = (id: string) =>
-    body.current?.injectJavaScript(
-      `window.wikistowScroll && window.wikistowScroll(${JSON.stringify(id)}); true;`,
-    );
+  // The heading the person is held at: the one a link named, to start (`reader-heading.ts`).
+  const aim = useReaderHeading(body, pageId, heading ?? null);
+  const scrollTo = aim.go;
   const headerHeight = useHeaderHeight();
   // Find on page, and the page's contents, from the page's menu.
   const [finding, setFinding] = useState(false);
@@ -1839,6 +1843,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       if (findTextNow.current) findIn(findTextNow.current);
       // Nor comments' passages.
       comments.drawn();
+      // Then to the heading held, which a match found again doesn't move.
+      aim.drawn();
     },
     found: setFound,
     said: (message) => {
@@ -1848,6 +1854,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           follow({ url: message['href'] } as Parameters<typeof follow>[0], true);
         return;
       }
+      if (aim.said(message)) return;
       if (!pluginHeard(message)) comments.said(message);
     },
   });
@@ -1923,6 +1930,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         title: '',
         emoji: null,
         ...(link.draft && { view: 'draft' as const }),
+        // Opened at the heading it names, as the web opens it.
+        ...(heading && { heading }),
       });
       return false;
     }
@@ -1970,7 +1979,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                   <FindBar
                     found={found}
                     text={findText}
-                    find={(text) => findIn(text)}
+                    find={(text) => {
+                      // Find takes the person to what it finds, not the heading.
+                      aim.left();
+                      findIn(text);
+                    }}
                     step={(by) =>
                       body.current?.injectJavaScript(
                         `window.wikistowFindStep && window.wikistowFindStep(${by}); true;`,
