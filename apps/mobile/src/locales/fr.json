@@ -2391,6 +2391,7 @@
   },
   "pluginMenu": {
     "commandFailed": "{{name}} : {{title}} a échoué. {{message}}",
-    "itFailed": "Ça a échoué"
+    "itFailed": "Ça a échoué",
+    "savesFirst": "Attend l’enregistrement de vos modifications"
   }
 }

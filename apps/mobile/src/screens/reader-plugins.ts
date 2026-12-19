@@ -122,9 +122,11 @@ export function useReaderPlugins(
       stop();
     };
   }, [plugins, doc, give]);
-  // The page shown changed in the same document, as another version read alike: told.
+  // The page shown changed in the same document, as another version read
+  // alike, or read again once back online: told, or given now if a listing
+  // failed before, as offline in a fresh session.
   useEffect(() => {
-    if (doc === null || givenIn.current !== doc) return;
+    if (doc === null) return;
     let gone = false;
     give(doc, () => !gone);
     return () => {

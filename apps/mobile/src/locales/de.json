@@ -2391,6 +2391,7 @@
   },
   "pluginMenu": {
     "commandFailed": "{{name}}: {{title}} ist fehlgeschlagen. {{message}}",
-    "itFailed": "Es ist fehlgeschlagen"
+    "itFailed": "Es ist fehlgeschlagen",
+    "savesFirst": "Wartet, bis deine Änderungen gespeichert sind"
   }
 }

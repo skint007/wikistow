@@ -2391,6 +2391,7 @@
   },
   "pluginMenu": {
     "commandFailed": "{{name}}: {{title}} — сбой. {{message}}",
-    "itFailed": "Не удалось"
+    "itFailed": "Не удалось",
+    "savesFirst": "Ждёт сохранения ваших изменений"
   }
 }

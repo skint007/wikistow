@@ -2391,6 +2391,7 @@
   },
   "pluginMenu": {
     "commandFailed": "{{name}}：{{title}} 失败了。{{message}}",
-    "itFailed": "失败了"
+    "itFailed": "失败了",
+    "savesFirst": "等待你的更改保存完成"
   }
 }

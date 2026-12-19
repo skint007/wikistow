@@ -56,8 +56,12 @@ export type PageShown = {
   pluginCommands?: {
     list: readonly PluginCommand[];
     run: (pluginId: string, commandId: string) => Promise<void>;
-    /** Ticks made while reading aren't saved yet: commands wait for them. */
-    ticksFirst: boolean;
+    /**
+     * The page shown is ahead of the server: a draft waiting on this phone
+     * shown, ticks shown over the publication, or ticks not saved yet.
+     * Commands wait, as they would read the page without them.
+     */
+    ahead: boolean;
   };
 };
 
@@ -108,11 +112,11 @@ function pluginCommands({
     icon: 'extension-puzzle-outline',
     place: 'menu',
     order: ORDER.plugins,
-    // The draft shown has a change waiting on this phone: a command would read the one before.
+    // What shows is ahead of the server: a command would read the page without it.
     waits: !live()
       ? words.pagePublish.needsConnection
-      : opened.waiting || commands.ticksFirst
-        ? words.pagePublish.sendsFirst
+      : commands.ahead
+        ? words.pluginMenu.savesFirst
         : null,
     run: () =>
       void commands.run(pluginId, id).catch((error: unknown) => {

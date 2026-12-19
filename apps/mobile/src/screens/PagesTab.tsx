@@ -2258,8 +2258,13 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     pluginCommands: {
       list: pluginCommandList,
       run: runPluginCommand,
-      // Ticks not saved yet: a command would read the page without them.
-      ticksFirst: ticks.unsaved,
+      // What shows is ahead of the server: a draft waiting here shown, ticks
+      // shown over the publication, or ticks not saved yet. A change waiting
+      // that isn't shown, as a draft's under its publication, holds nothing.
+      ahead:
+        ticks.unsaved ||
+        (opened?.kind === 'page' &&
+          ((opened.audience === 'draft' && opened.waiting) || opened.ticked !== null)),
     },
   });
   const headings = document?.headings ?? [];

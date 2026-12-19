@@ -2391,6 +2391,7 @@
   },
   "pluginMenu": {
     "commandFailed": "{{name}}: {{title}} mislyktes. {{message}}",
-    "itFailed": "Det mislyktes"
+    "itFailed": "Det mislyktes",
+    "savesFirst": "Venter til endringene dine er lagret"
   }
 }
