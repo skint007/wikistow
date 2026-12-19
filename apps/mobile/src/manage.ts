@@ -165,43 +165,6 @@ export function stoppedFolders(
 }
 
 /**
- * The folders at or under one in `stopped` (`stoppedFolders`), as `folders`
- * place them: what is made there waits behind a folder whose creation
- * stopped. Each folder is walked up once, so a large tree costs little,
- * and nothing at all while none stopped. A loop in a lying tree ends the walk.
- */
-export function heldFolders(
-  folders: readonly { id: string; parentId: string | null }[],
-  stopped: ReadonlySet<string>,
-): Set<string> {
-  const held = new Set<string>();
-  if (stopped.size === 0) return held;
-  const parents = new Map(folders.map((folder) => [folder.id, folder.parentId]));
-  const known = new Map<string, boolean>();
-  for (const folder of folders) {
-    const path: string[] = [];
-    let answer = false;
-    for (let at: string | null = folder.id; at !== null; at = parents.get(at) ?? null) {
-      if (stopped.has(at)) {
-        answer = true;
-        break;
-      }
-      const seen = known.get(at);
-      if (seen !== undefined) {
-        answer = seen;
-        break;
-      }
-      if (path.includes(at)) break;
-      path.push(at);
-    }
-    for (const id of path) known.set(id, answer);
-    if (answer) held.add(folder.id);
-  }
-  for (const id of stopped) held.add(id);
-  return held;
-}
-
-/**
  * Whether moving `node` under `parentId` takes it across a shared folder's
  * edge, which changes who can read it: the share covering where it sits
  * differs from the one where it goes, as the web's `crossesShare`. A shared

@@ -12,7 +12,6 @@ import {
   ordersAt,
   spaceWaitsIn,
   topTransfers,
-  heldFolders,
   waitingFor,
   type Node,
 } from '../src/manage.ts';
@@ -219,29 +218,6 @@ describe('moveDestinations, by the web’s rules', () => {
         (each) => each.parentId,
       ),
     ).toEqual([]);
-  });
-});
-
-describe('heldFolders', () => {
-  const folders = [
-    { id: 'a', parentId: null },
-    { id: 'b', parentId: 'a' },
-    { id: 'd', parentId: 'b' },
-    { id: 'c', parentId: null },
-  ];
-  it('holds a stopped folder and every folder under it, however it got there', () => {
-    expect([...heldFolders(folders, new Set(['a']))].sort()).toEqual(['a', 'b', 'd']);
-    expect([...heldFolders(folders, new Set(['b']))].sort()).toEqual(['b', 'd']);
-  });
-  it('holds none while none stopped', () => {
-    expect(heldFolders(folders, new Set()).size).toBe(0);
-  });
-  it('ends a walk on a loop', () => {
-    const loop = [
-      { id: 'x', parentId: 'y' },
-      { id: 'y', parentId: 'x' },
-    ];
-    expect(heldFolders(loop, new Set(['z']))).toEqual(new Set(['z']));
   });
 });
 

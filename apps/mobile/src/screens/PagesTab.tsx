@@ -793,7 +793,7 @@ export async function spaceTree(
  * has it, for one whose tree the phone never kept: only where something was
  * made in it on this phone, which the queue then puts in it. Null otherwise.
  */
-export function bareTree(
+function bareTree(
   tools: PagesTools,
   spaceId: SpaceId,
   entries: readonly { kind: string; spaceId: string; newPage?: unknown }[],
