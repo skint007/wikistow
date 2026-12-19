@@ -1,12 +1,8 @@
 // Which devices a plugin works on (#405): its manifest's `platforms` as
 // tags, in the library and the approval dialog, and the device this app
 // is running on, which the library can filter by.
-import {
-  DEVICES,
-  type Device,
-  type PlatformLevel,
-  type Platforms,
-} from '@wikistow/plugin-sdk/manifest';
+import { deviceTags as tagsOf, devicesSaid } from '@wikistow/client/plugin-manage';
+import type { Device, Platforms } from '@wikistow/plugin-sdk/manifest';
 import type { TFunction } from 'i18next';
 import { AlertTriangle } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -30,24 +26,19 @@ export type DeviceTag = { text: string; device?: Device };
  * app or Phone partial. A device it doesn't work on gets no tag.
  */
 export function deviceTags(t: TFunction<'plugins'>, platforms: Platforms | undefined): DeviceTag[] {
-  if (!platforms) return [{ text: t('devices.tags.notStated') }];
-  const on = DEVICES.filter((device) => platforms[device] !== 'none');
-  if (on.length === DEVICES.length && on.every((device) => platforms[device] === 'full'))
-    return [{ text: t('devices.tags.all') }];
-  const partial = (device: Device) => platforms[device] === 'partial';
-  const [only] = on;
-  if (on.length === 1 && only)
-    return [
-      {
-        device: only,
-        text: partial(only) ? t(`devices.onlyPartial.${only}`) : t(`devices.only.${only}`),
-      },
-    ];
-  if (on.length === 0) return [{ text: t('devices.tags.none') }];
-  return on.map((device) => ({
-    device,
-    text: partial(device) ? t(`devices.partial.${device}`) : t(`devices.tag.${device}`),
-  }));
+  return tagsOf(platforms).map((tag) => {
+    if (!('device' in tag)) return { text: t(`devices.tags.${tag.kind}`) };
+    const { device, partial } = tag;
+    if (tag.kind === 'only')
+      return {
+        device,
+        text: partial ? t(`devices.onlyPartial.${device}`) : t(`devices.only.${device}`),
+      };
+    return {
+      device,
+      text: partial ? t(`devices.partial.${device}`) : t(`devices.tag.${device}`),
+    };
+  });
 }
 
 /** `platforms`' tags in one line, as a card's label adds them: "Desktop app only". */
@@ -56,21 +47,14 @@ export const deviceTagLine = (t: TFunction<'plugins'>, platforms: Platforms | un
     deviceTags(t, platforms).map(({ text }) => text),
   );
 
-/** Whether a plugin says it works on `device`, fully or partly. Not stated isn't. */
-export const worksOn = (platforms: Platforms | undefined, device: Device) =>
-  platforms !== undefined && platforms[device] !== 'none';
-
-const HOW: Record<PlatformLevel, 'fully' | 'partly' | 'not'> = {
-  full: 'fully',
-  partial: 'partly',
-  none: 'not',
-};
+export { worksOn } from '@wikistow/client/plugin-manage';
 
 /** `platforms` as a sentence: "It says it works fully in the desktop app, partly in …". */
 function devicesSentence(t: TFunction<'plugins'>, platforms: Platforms | undefined) {
-  if (!platforms) return t('devices.sentence.unstated');
-  if (DEVICES.every((device) => platforms[device] === 'full')) return t('devices.sentence.allFull');
-  const parts = DEVICES.map((device) => t(`devices.works.${HOW[platforms[device]]}.${device}`));
+  const said = devicesSaid(platforms);
+  if (said.kind === 'unstated') return t('devices.sentence.unstated');
+  if (said.kind === 'allFull') return t('devices.sentence.allFull');
+  const parts = said.parts.map(({ device, how }) => t(`devices.works.${how}.${device}`));
   const list = new Intl.ListFormat(textLocale(), { type: 'conjunction' }).format(parts);
   return t('devices.sentence.list', { list });
 }

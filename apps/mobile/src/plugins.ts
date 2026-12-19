@@ -85,6 +85,8 @@ export class PhonePlugins {
   /** The library as last listed in this session, for when the server is away. */
   #library: pluginRoutes.LibraryPlugin[] | null = null;
   readonly #listeners = new Set<() => void>();
+  /** How many times the plugins changed in this session, for what draws them (`changes`). */
+  #changes = 0;
   #ended = false;
 
   constructor(tools: () => PluginTools, runtime: () => Promise<string>) {
@@ -93,10 +95,13 @@ export class PhonePlugins {
   }
 
   /** Told when the plugins change, as when one is turned off: pages ask again. */
-  subscribe(listener: () => void) {
+  subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
     return () => void this.#listeners.delete(listener);
-  }
+  };
+
+  /** How many times the plugins changed in this session: what You's plugin screens draw again by. */
+  changes = () => this.#changes;
 
   /**
    * What a page runs now: listed again once the listing is a minute old. A
@@ -195,10 +200,30 @@ export class PhonePlugins {
     return read;
   }
 
-  /** Listed afresh at the next page, and every page told now. */
-  #changed() {
+  /**
+   * Plugin `pluginId`, or its version `hash`, left the library, as removed
+   * under You (#1271): a listing kept for when the server is away no longer
+   * has it, so it isn't run from there.
+   */
+  removedFromLibrary(pluginId: string, hash: string | null) {
+    if (!this.#library) return;
+    this.#library = this.#library.flatMap((plugin) => {
+      if (plugin.id !== pluginId) return [plugin];
+      if (hash === null) return [];
+      const versions = plugin.versions.filter((version) => version.hash !== hash);
+      return versions.length > 0 ? [{ ...plugin, versions }] : [];
+    });
+  }
+
+  /**
+   * The person's plugins changed, as under You's Installed (#1271): listed
+   * afresh at the next page, and every page told now.
+   */
+  changed() {
+    if (this.#ended) return;
     this.#listed = null;
-    for (const listener of this.#listeners) listener();
+    this.#changes += 1;
+    for (const listener of [...this.#listeners]) listener();
   }
 
   /**
@@ -263,12 +288,12 @@ export class PhonePlugins {
           if (!plugin) throw invalid();
           await pluginOperations.setPluginSettings(ctx, pluginId, first as never);
           // Every page running it hears of it, as the web's other windows do.
-          this.#changed();
+          this.changed();
           return null;
         case 'enable':
           if (!plugin || typeof first !== 'boolean') throw invalid();
           await pluginOperations.setPluginEnabled(ctx, pluginId, first);
-          this.#changed();
+          this.changed();
           return null;
       }
     } catch (error) {

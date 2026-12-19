@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
   }[],
   read: [] as unknown[],
   enabled: [] as unknown[],
+  offline: false,
 }));
 
 vi.mock('@wikistow/client', async (original) => {
@@ -60,7 +61,10 @@ function session(library: { id: string; versions: { hash: string; manifest: obje
   const ctx = {
     api: {
       call: async (route: unknown) => {
-        if (route === pluginRoutes.listPlugins) return { plugins: library };
+        if (route === pluginRoutes.listPlugins) {
+          if (state.offline) throw new TypeError('Network request failed');
+          return { plugins: library };
+        }
         if (route === structureRoutes.tree)
           return {
             folders: [{ id: 'folder-1', parentId: null }],
@@ -104,6 +108,7 @@ describe('the phone’s plugins', () => {
     state.approvals = [];
     state.read = [];
     state.enabled = [];
+    state.offline = false;
     place.open.mockClear();
   });
 
@@ -136,6 +141,53 @@ describe('the phone’s plugins', () => {
     // Asked again within the minute: the same listing, nothing fetched again.
     await plugins.set();
     expect(asked).toHaveLength(2);
+  });
+
+  it('lists afresh and tells the pages when the person changes their plugins under You', async () => {
+    state.approvals = [
+      { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    const { plugins } = session([
+      { id: 'on', versions: [{ hash: HASH, manifest: manifest('on') }] },
+    ]);
+    expect((await plugins.set()).plugins).toHaveLength(1);
+    const told = vi.fn();
+    plugins.subscribe(told);
+    // Turned off under You: the record says so, and the pages ask again.
+    state.approvals = [{ ...state.approvals[0]!, enabled: false }];
+    plugins.changed();
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(plugins.changes()).toBe(1);
+    expect((await plugins.set()).plugins).toEqual([]);
+    // Once the session ends, nothing is told.
+    plugins.end();
+    plugins.changed();
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs no plugin removed from the library from the listing kept for when the server is away', async () => {
+    const OTHER_HASH = 'b'.repeat(64);
+    state.approvals = [
+      { id: 'gone', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+      { id: 'kept', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    const { plugins } = session([
+      { id: 'gone', versions: [{ hash: HASH, manifest: manifest('gone') }] },
+      {
+        id: 'kept',
+        versions: [
+          { hash: OTHER_HASH, manifest: manifest('kept') },
+          { hash: HASH, manifest: manifest('kept') },
+        ],
+      },
+    ]);
+    expect((await plugins.set()).plugins).toHaveLength(2);
+    plugins.removedFromLibrary('gone', null);
+    plugins.removedFromLibrary('kept', OTHER_HASH);
+    plugins.changed();
+    state.offline = true;
+    const ids = (await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id);
+    expect(ids).toEqual(['kept']);
   });
 
   it('says a plugin that doesn’t state its devices runs on a phone, as the web runs it', () => {
