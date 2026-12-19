@@ -14,6 +14,7 @@ import { aiRoutes, type IdentityId, type PageId, type SpaceId } from '@wikistow/
 import {
   memo,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -66,6 +67,34 @@ import { Line, SmallButton, Status, useStyles as useParts } from './sharing-part
 export const endedSession = (error: unknown) =>
   error instanceof ApiError && error.code === 'unauthenticated';
 
+/**
+ * Whether this phone's own Administration save of the AI settings is under
+ * way, until the status is read again after it: the provider may change
+ * under it, so the chat sends nothing meanwhile.
+ */
+export const aiSettingsSaving = (() => {
+  let count = 0;
+  const listeners = new Set<() => void>();
+  const changed = () => {
+    for (const listener of listeners) listener();
+  };
+  return {
+    busy: () => count > 0,
+    begin: () => {
+      count += 1;
+      changed();
+    },
+    end: () => {
+      count = Math.max(0, count - 1);
+      changed();
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+})();
+
 /** Whether this server has AI set up, and with which provider and model, as the web's `aiStatusQuery`. */
 export const aiStatusOptions = (tools: PagesTools) => ({
   queryKey: ['ai-status'],
@@ -115,6 +144,7 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
   const { words, ctx } = tools;
   const w = words.assistant;
   const status = useQuery(aiStatusOptions(tools));
+  const saving = useSyncExternalStore(aiSettingsSaving.subscribe, aiSettingsSaving.busy);
   const chat = useSyncExternalStore(assistantStore.subscribe, () => assistantStore.chatOf(ctx));
   const data = status.data;
   return (
@@ -140,11 +170,15 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
           key={chat.state().agent.agentId}
           tools={tools}
           chat={chat}
-          // The provider may have changed since: nothing more is sent while the
-          // server is asked again, nor after it failed to say.
+          // The provider may have changed since: nothing more is sent while this
+          // phone saves the AI settings, while the server is asked again, nor
+          // after it failed to say.
           stale={
-            status.isError || status.isFetching
-              ? { failed: status.isError && !status.isFetching, retry: () => void status.refetch() }
+            saving || status.isError || status.isFetching
+              ? {
+                  failed: !saving && status.isError && !status.isFetching,
+                  retry: () => void status.refetch(),
+                }
               : null
           }
           provider={data}
@@ -453,7 +487,9 @@ function useReplyLinks(tools: PagesTools, state: ChatState, openPage: OpenPage):
     [state.scope],
   );
   const combine = useCallback(
-    (results: { data?: unknown; isError: boolean }[]) => {
+    (results: { data?: unknown; isError: boolean; error: unknown }[]) => {
+      // The server's word that the session ended signs the phone out, as `agentRead` does.
+      if (results.some((result) => endedSession(result.error))) return 'ended' as const;
       if (spaceIds.length === 0 || results.some((result) => !result.data || result.isError)) {
         return null;
       }
@@ -470,10 +506,15 @@ function useReplyLinks(tools: PagesTools, state: ChatState, openPage: OpenPage):
     },
     [spaceIds, lib],
   );
-  const data = useQueries({
+  const combined = useQueries({
     queries: spaceIds.map((spaceId) => treeOptions(tools, spaceId)),
     combine,
   });
+  const ended = combined === 'ended';
+  useEffect(() => {
+    if (ended) tools.signedOut();
+  }, [ended, tools]);
+  const data = ended ? null : combined;
   return useMemo<ReplyLinks>(
     () => ({
       page: (node) => {

@@ -42,6 +42,7 @@ import {
 import { Button, Problem } from './parts';
 import { SmallButton } from './sharing-parts';
 import { Hint, LabelledField } from './settings-parts';
+import { aiSettingsSaving } from './AssistantScreen';
 import { reloaded } from './PagesTab';
 import type { YouTools } from './YouTab';
 
@@ -184,6 +185,8 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
   const save = () =>
     void run(
       async () => {
+        // The assistant sends nothing until the status is read again after this (#1274).
+        aiSettingsSaving.begin();
         // A save may replace the saved key, whatever comes of it, an answer lost
         // included: lists fetched before it or while it goes, on every screen, go.
         aiSaves.saved();
@@ -199,7 +202,7 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
       },
       // What the rest of the app shows, the assistant and its row under You (#1274),
       // read again whatever came of it: an answer lost may hide a change that landed.
-      () => reloaded(queries, ['ai-status']),
+      () => reloaded(queries, ['ai-status']).finally(aiSettingsSaving.end),
       'save',
     );
   const check = () =>
