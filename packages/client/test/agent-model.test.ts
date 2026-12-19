@@ -7,7 +7,7 @@ import {
   sharesItHeld,
   withPick,
   placesIn,
-} from '../src/agents/model.ts';
+} from '../src/agent-model.ts';
 
 describe('typing back one group of the fingerprint', () => {
   const printed = '1a2b 3c4d 5e6f 7a8b 9c0d 1e2f 3a4b 5c6d 7e8f 9a0b';

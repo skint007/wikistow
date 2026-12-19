@@ -27,6 +27,8 @@ const clientSodium = path.resolve(__dirname, '../../packages/client/src/sodium.t
 // The reader's own script, which the app reads as text and gives the
 // reader's WebView: a file of the app, not code of it (apps/mobile-editor).
 config.resolver.assetExts.push('txt');
+// The agents' setup guide, the web's own Markdown, read as text (`src/agent-guide.ts`).
+config.resolver.assetExts.push('md');
 
 const upstream = config.resolver.resolveRequest;
 

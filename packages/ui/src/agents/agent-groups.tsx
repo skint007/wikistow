@@ -9,17 +9,14 @@ import { runCommand } from '../commands/command';
 import { requirementsHere } from '../commands/ui-commands';
 import { refreshAccess, sharedWithMeQuery, spacesQuery, treeQuery } from '../data/queries';
 import { useT } from '../i18n';
-import { accessOf, type Access } from '../sharing/model';
+import { accessOf } from '../sharing/model';
 import { nameOf, shareName } from '../sharing/names';
 import { ErrorLine, useAction } from '@/components/use-action';
 import { useClient } from '../vault/store';
 import { agentMessage } from './messages';
-import { accessIn, accessUpTo } from './model';
+import { accessIn, lesserAccess } from './model';
 
 type Listing = agentOperations.AgentGroupListing;
-
-/** The lower of two accesses: an agent never gets more than its person. */
-const lesser = (a: Access, b: Access): Access => (accessUpTo(b).includes(a) ? a : b);
 
 /**
  * The groups owners put one of this person's agents in (protocol section
@@ -139,7 +136,7 @@ function GroupEntry({
     return {
       shareId: held.shareId,
       label: share ? shareName(tree, share.rootId) : t('agents.groups.unopenable'),
-      access: share ? lesser(given, accessIn(share)) : given,
+      access: share ? lesserAccess(given, accessIn(share)) : given,
     };
   });
   return (

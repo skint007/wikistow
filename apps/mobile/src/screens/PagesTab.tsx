@@ -131,6 +131,7 @@ import { useReaderHeading } from './reader-heading';
 import { useShowProperties } from './ShowPropertiesCard';
 import { useReaderComments } from './PageComments';
 import { CommentsScreen, NewCommentsRow } from './CommentsScreen';
+import { AgentActivityCard } from './AgentActivityCard';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
 export type PagesTools = {
@@ -959,6 +960,22 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               />
             ))}
           </View>
+          {/* The space's latest agent edit, at its top, as the web's sidebar has it (#1266). */}
+          {folderId === null && (
+            <AgentActivityCard
+              tools={tools}
+              tree={shownData(query)}
+              onOpen={(page) =>
+                navigation.push('Page', {
+                  spaceId,
+                  pageId: page.pageId,
+                  title: page.title,
+                  emoji: null,
+                  ...(page.draftOnly && { view: 'draft' as const }),
+                })
+              }
+            />
+          )}
         </ScrollView>
       )}
     </Loaded>
