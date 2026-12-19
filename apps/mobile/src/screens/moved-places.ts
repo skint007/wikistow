@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query';
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import type { Moved } from '../reader';
 // Types only: PagesTab reads this module, and a cycle shows a warning over the tabs.
 import type { PagesTools } from './PagesTab';
@@ -16,18 +16,20 @@ import type { PagesTools } from './PagesTab';
 export function useMovedPlaces(tools: PagesTools, spaceId: string, away: readonly string[]): Moved {
   const { ctx, connection, library } = tools;
   const online = connection.get().online && !ctx.unconfirmed;
+  // A plain record, which the query library keeps the same while its
+  // answers are, then a map made only when that changes.
   const combine = useCallback(
     (answers: readonly { data?: { spaceId: string; pageId: string } | null | undefined }[]) => {
-      const found = new Map<string, { spaceId: string; pageId: string }>();
+      const found: Record<string, { spaceId: string; pageId: string }> = {};
       away.forEach((id, at) => {
         const place = answers[at]?.data;
-        if (place) found.set(id, place);
+        if (place) found[id] = place;
       });
       return found;
     },
     [away],
   );
-  return useQueries({
+  const found = useQueries({
     queries: away.map((nodeId) => ({
       queryKey: ['moves', spaceId, nodeId],
       queryFn: async () => {
@@ -41,4 +43,5 @@ export function useMovedPlaces(tools: PagesTools, spaceId: string, away: readonl
     })),
     combine,
   });
+  return useMemo(() => new Map(Object.entries(found)), [found]);
 }
