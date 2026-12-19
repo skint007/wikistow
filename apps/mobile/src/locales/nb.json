@@ -2398,5 +2398,13 @@
   "pluginView": {
     "notAvailable": "Ikke tilgjengelig",
     "notRunning": "Denne siden kommer fra et programtillegg som ikke kjører nå. Det er kanskje slått av, eller starter."
+  },
+  "aiModels": {
+    "refresh": "Oppdater",
+    "count": "{{count}} modeller",
+    "matched": "{{matched}} av {{count}} modeller",
+    "getting": "Henter leverandørens modeller…",
+    "typeModel": "Du kan fortsatt skrive inn navnet på en modell.",
+    "chooseToList": "Velg API-stil og grunnadresse for å vise leverandørens modeller."
   }
 }

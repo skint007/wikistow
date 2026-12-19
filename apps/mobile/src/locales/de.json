@@ -2398,5 +2398,13 @@
   "pluginView": {
     "notAvailable": "Nicht verfügbar",
     "notRunning": "Diese Seite stammt von einem Plugin, das gerade nicht läuft. Vielleicht ist es aus oder startet noch."
+  },
+  "aiModels": {
+    "refresh": "Aktualisieren",
+    "count": "{{count}} Modelle",
+    "matched": "{{matched}} von {{count}} Modellen",
+    "getting": "Modelle des Anbieters werden abgerufen…",
+    "typeModel": "Du kannst den Namen eines Modells trotzdem eintippen.",
+    "chooseToList": "Wähle API-Stil und Basis-URL, um die Modelle des Anbieters aufzulisten."
   }
 }

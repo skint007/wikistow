@@ -2398,5 +2398,13 @@
   "pluginView": {
     "notAvailable": "利用できません",
     "notRunning": "このページは、いま動いていないプラグインのものです。オフになっているか、起動中の可能性があります。"
+  },
+  "aiModels": {
+    "refresh": "更新",
+    "count": "{{count}} 件のモデル",
+    "matched": "{{count}} 件のモデル中 {{matched}} 件",
+    "getting": "プロバイダーのモデルを取得しています…",
+    "typeModel": "モデル名を直接入力することもできます。",
+    "chooseToList": "プロバイダーのモデルを一覧表示するには、API の形式とベース URL を選んでください。"
   }
 }
