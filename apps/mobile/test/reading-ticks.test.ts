@@ -304,11 +304,7 @@ describe('a Publish waiting on the phone that ticks queued', () => {
   it('is told from the queue: over its publication, of the draft as it is, saying what changed', () => {
     expect(tickedPublishOf({ waiting: publish({ change: summary }), change })).toEqual({
       version: 4,
-      sending: false,
     });
-    expect(
-      tickedPublishOf({ waiting: publish({ change: summary, sending: { at: 1 } }), change }),
-    ).toEqual({ version: 4, sending: true });
   });
 
   it('is not an offline rename’s, nor one of the person’s own, nor of an older draft', () => {

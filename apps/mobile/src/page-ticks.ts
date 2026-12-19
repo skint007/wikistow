@@ -9,18 +9,6 @@ import type { Flushed, MadeOn, ReadingChange } from '@wikistow/client/reading-ch
 import type { ReadingLibrary } from './reading-ticks';
 import { settleBeforeLeaving, workAdded } from './unsaved';
 
-// When each change was made, by what it was made on (the object the
-// queue keeps with it): a change made before a page's ticks were undone is
-// never saved after it (`PageTicks.undo`).
-let clock = 0;
-const madeAt = new WeakMap<object, number>();
-
-/** `on`, what a change is made on now, marked with when. */
-export function madeNow(on: MadeOn): MadeOn {
-  madeAt.set(on, ++clock);
-  return on;
-}
-
 /** A visit to the page: a screen of it in the stack, focused or not. */
 export type Visit = object;
 
@@ -55,12 +43,6 @@ export class PageTicks<Now> {
   #turn = 0;
   /** The last turn's flush and drop, settled once both are done. */
   #turning: Promise<void> = Promise.resolve();
-  /** When what the page's ticks queued was last undone (`undo`). */
-  #cancelledAt = 0;
-  /** An Undo under way, settled once it has gone and its clock is set, or failed. */
-  #undoing: Promise<void> | null = null;
-  /** The versions of the page's draft on the phone that an Undo took back. */
-  readonly #undoneVersions = new Set<number>();
   readonly #ends: (() => void)[] = [];
 
   constructor(
@@ -77,26 +59,9 @@ export class PageTicks<Now> {
     this.#pageId = pageId;
     this.#reading = reading;
     this.now = now;
-    // In turn with the page's other flushes; those made before the page's
-    // ticks were undone go, unsaved, as the batch starts: a flush that failed
-    // under way leaves them in the queue.
+    // In turn with the page's other flushes.
     this.queue = new reading.ReadingQueue(
-      (changes, on) =>
-        reading.inTurn(pageId, async () => {
-          // An Undo under way decides first which of them may still go:
-          // the batch waits for it, never the Undo for the batch.
-          while (this.#undoing) await this.#undoing.catch(() => {});
-          const kept = changes.flatMap((change, at) => {
-            const made = on[at] ?? null;
-            return this.#undone(made) ? [] : [{ change, made }];
-          });
-          if (kept.length === 0) return { outcome: 'unchanged', dropped: [] };
-          return flush(
-            this.now,
-            kept.map((each) => each.change),
-            kept.map((each) => each.made),
-          );
-        }),
+      (changes, on) => reading.inTurn(pageId, () => flush(this.now, changes, on)),
       pace,
     );
     this.#ends.push(
@@ -118,15 +83,6 @@ export class PageTicks<Now> {
     // A tick made: a lock or sign-out waiting now saves it too.
     if (changes.length > this.#waiting) workAdded();
     this.#waiting = changes.length;
-    // What a flush under way kept, made before the ticks were undone, goes
-    // as it settles: only those, never one made since.
-    if (this.#cancelledAt > 0 && changes.some(({ on }) => this.#undone(on)))
-      this.queue.discardWhere(({ on }) => this.#undone(on));
-  }
-
-  /** Whether a change made on `on` was made before the page's ticks were last undone. */
-  #undone(on: MadeOn | null): boolean {
-    return on !== null && (madeAt.get(on) ?? 0) <= this.#cancelledAt;
   }
 
   /**
@@ -249,42 +205,6 @@ export class PageTicks<Now> {
     await this.queue.flush().catch(() => {});
     await this.#whenIdle(opening, () => this.#dropFailed());
     await pageSettled(this.#pageId, this.#reading);
-  }
-
-  /**
-   * Undo what the page's ticks queued on this phone, as the web's Undo:
-   * `take` takes back the draft and its Publish at once (`undoTicked`),
-   * refused where either is being sent or changed meanwhile, and never
-   * waits for the page's flushes. Once it has, every tick made before it
-   * goes unsaved: those waiting now, one a flush under way keeps as it
-   * fails, and any batch that would take one later. A flush under way that
-   * saves on the phone is refused by the same queue, the draft it was made
-   * on being gone (#695). What the page says stays, as on the web.
-   */
-  undo(version: number, take: () => Promise<unknown>): Promise<void> {
-    const at = ++clock;
-    // Asked at once; a batch that starts meanwhile waits for its answer.
-    const undoing = (async () => {
-      await take();
-      this.#undoneVersions.add(version);
-      this.#cancelledAt = Math.max(this.#cancelledAt, at);
-      this.queue.discardWhere(({ on }) => this.#undone(on));
-    })();
-    this.#undoing = undoing;
-    const done = () => {
-      if (this.#undoing === undoing) this.#undoing = null;
-    };
-    undoing.then(done, done);
-    return undoing;
-  }
-
-  /**
-   * Whether an Undo took back the page's draft `version` on the phone: a
-   * page that still shows it, until it loads again, takes no tick, as its
-   * text and version are gone.
-   */
-  undone(version: number): boolean {
-    return this.#undoneVersions.has(version);
   }
 
   /** Once the last turn to the draft has flushed, and dropped what failed. */
