@@ -1783,11 +1783,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // When this screen opened the page, on the clock loads are asked on
   // (`tick`): only what a load it started found counts, never an earlier
   // visit's, which access may have changed since unheard.
-  // A version this screen has shown counts too, its load's basis with it,
-  // as a page opened again from the cache shows one without a load.
-  const openedOn = useRef<{ pageId: PageId; at: number; shown: number | null } | null>(null);
-  if (openedOn.current?.pageId !== pageId) openedOn.current = { pageId, at: tick(), shown: null };
-  const seenHere = openedOn.current;
+  const openedOn = useRef<{ pageId: PageId; at: number } | null>(null);
+  if (openedOn.current?.pageId !== pageId) openedOn.current = { pageId, at: tick() };
+  const since = openedOn.current.at;
   // A draft the server took away isn't drawn while the publication opens.
   useSyncExternalStore(onWithdrawn, withdrawnCount);
   // Drawn again as the connection comes and goes: what needs the server says so.
@@ -1804,8 +1802,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const refusedHere = taken?.refused === true && query.data?.kind !== 'page';
   // As the reader shows it (`shownData`): not a load the phone can no longer show, as offline before it was kept.
   const opened = gone ? undefined : shownData(query);
-  if ((opened?.kind === 'page' || opened?.kind === 'newer') && opened.asked > (seenHere.shown ?? 0))
-    seenHere.shown = opened.asked;
   const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;
   // A Publish of this phone's for the page, followed from the queue itself,
   // apart from the page's load, which may be a read from before it changed.
@@ -1825,7 +1821,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const standing =
     basis &&
     basisState &&
-    (basis.asked > seenHere.at || (seenHere.shown !== null && basis.asked >= seenHere.shown)) &&
+    basis.asked > since &&
     !basis.refused &&
     !versionRefused &&
     !stateGone(taken, basisState, basis.asked)
