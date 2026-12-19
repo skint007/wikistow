@@ -92,6 +92,20 @@ class AssistantStore {
     this.#changed();
   }
 
+  #shown = 0;
+
+  /** How many times Merge… was asked to show again (`showMerge`), which draws it afresh. */
+  mergeShown = () => this.#shown;
+
+  /**
+   * Show the open Merge… again, as when the system didn't present it over
+   * another sheet (iOS presents one at a time): its host draws it afresh.
+   */
+  showMerge() {
+    this.#shown += 1;
+    this.#changed();
+  }
+
   /** One of this person's agents was revoked here: a chat with it ends at once, as on the web. */
   agentRevoked(ctx: ClientContext, agentId: string) {
     const chat = this.chatOf(ctx);

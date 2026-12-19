@@ -352,7 +352,7 @@ function About({
     <View style={styles.about}>
       <View style={styles.aboutLine}>
         <Text style={[parts.small, parts.bold]}>{shown(state.agent.name)}</Text>
-        <Text style={[parts.small, styles.grow]} numberOfLines={2}>
+        <Text style={[parts.small, styles.grow]}>
           {filled(w.aboutModel, { model: provider.model, host: provider.host })}
         </Text>
         <SmallButton
@@ -742,6 +742,15 @@ function ProposalCard({
       {proposal.summary ? <Text style={parts.small}>{shown(proposal.summary)}</Text> : null}
       <ProposalDetail tools={tools} proposal={proposal} />
       {message && <Problem>{message}</Problem>}
+      {state === 'merging' && (
+        <View style={parts.buttons}>
+          <SmallButton
+            testID={`assistant-merge-${proposal.id}`}
+            label={tools.words.merge.merge}
+            onPress={() => assistantStore.showMerge()}
+          />
+        </View>
+      )}
       {state === 'pending' && (
         <View style={parts.buttons}>
           <SmallButton

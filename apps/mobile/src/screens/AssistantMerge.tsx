@@ -85,12 +85,14 @@ function ChatMerges({ tools, chat }: { tools: PagesTools; chat: Chat }) {
   const insets = useSafeAreaInsets();
   useEffect(() => chat.holdMerges(), [chat]);
   const merging = useSyncExternalStore(chat.subscribe, () => chat.state().merging);
+  // Drawn afresh when asked to show again (the proposal's Merge…), as iOS may not have shown it.
+  const shown = useSyncExternalStore(assistantStore.subscribe, assistantStore.mergeShown);
   // Back, as the system's, cancels it: nothing is saved.
   const cancel = () => {
     if (chat.state().merging?.ask === merging?.ask) chat.settleMerge(null);
   };
   return (
-    <Modal visible={merging !== null} animationType="slide" onRequestClose={cancel}>
+    <Modal key={shown} visible={merging !== null} animationType="slide" onRequestClose={cancel}>
       <View style={[styles.fill, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         <View style={styles.head}>
           <Text style={[styles.title, styles.grow]} accessibilityRole="header">
