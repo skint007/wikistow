@@ -7,7 +7,8 @@
 // heard; a frame's messages, which the WebView hands on as the page's, are
 // not.
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import type { PageId, SpaceId } from '@wikistow/contracts';
+import { PageId, SpaceId } from '@wikistow/contracts';
+import { z } from 'zod';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
@@ -40,24 +41,29 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
   const run = useCallback((code: string) => view.current?.injectJavaScript(`${code}; true;`), []);
 
   // The plugins, given once the document is there, with the script the
-  // first time for each load, and again as they change.
+  // first time for each load, and again as they change: one after another,
+  // so the script never goes twice to one document.
   useEffect(() => {
     if (!plugins || loads === 0) return;
     let gone = false;
     let scripted = false;
-    const give = () =>
-      void (async () => {
-        const set = await plugins.set().catch(() => null);
-        const script = scripted ? '' : await readerPluginsText();
-        if (gone) return;
-        scripted = true;
-        const given = { set, language: doc.language, pluginId, viewId };
-        run(
-          `${script};window.wikistowPluginView && window.wikistowPluginView(${JSON.stringify(given)})`,
-        );
-      })().catch(() => {
-        if (!gone) setMissing(true);
-      });
+    let giving: Promise<void> = Promise.resolve();
+    const give = () => {
+      giving = giving
+        .then(async () => {
+          const set = await plugins.set().catch(() => null);
+          const script = scripted ? '' : await readerPluginsText();
+          if (gone) return;
+          scripted = true;
+          const given = { set, language: doc.language, pluginId, viewId };
+          run(
+            `${script};window.wikistowPluginView && window.wikistowPluginView(${JSON.stringify(given)})`,
+          );
+        })
+        .catch(() => {
+          if (!gone) setMissing(true);
+        });
+    };
     give();
     const stop = plugins.subscribe(give);
     return () => {
@@ -72,7 +78,10 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
     () => ({
       page: null,
       read: () => Promise.reject(new Error('No page is shown here')),
+      // Only while it is the screen in front: one beneath, drawn afresh,
+      // never pushes over what the person went on to.
       open: (page) =>
+        navigation.isFocused() &&
         navigation.push('Page', {
           spaceId: page.spaceId as SpaceId,
           pageId: page.pageId as PageId,
@@ -80,7 +89,7 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
           emoji: null,
           ...(page.version && { view: page.version }),
         }),
-      openView: (other) => navigation.push('PluginView', other),
+      openView: (other) => navigation.isFocused() && navigation.push('PluginView', other),
       // A plugin moved a page to the trash: every screen reading it goes.
       left: (page) => leavePage(navigation, page.pageId),
     }),
@@ -119,9 +128,9 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
         case 'openPage': {
           const page = message['page'];
           if (typeof page !== 'object' || page === null) return;
-          const { spaceId, pageId } = page as Record<string, unknown>;
-          if (typeof spaceId === 'string' && typeof pageId === 'string')
-            place.open({ spaceId, pageId });
+          // Checked as the web's route checks them.
+          const ref = z.object({ spaceId: SpaceId, pageId: PageId }).safeParse(page);
+          if (ref.success) place.open(ref.data);
           return;
         }
         case 'viewShown':

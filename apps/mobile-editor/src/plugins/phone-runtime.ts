@@ -91,6 +91,9 @@ const START_MS = 5_000;
  */
 const PAGE_DRAWN_MS = 20_000;
 
+/** The tallest a plugin's own page grows to, in pixels: some ten thousand rows of a list. */
+const PAGE_TALLEST = 500_000;
+
 const unsupported = () => new PluginError('unsupported', 'The phone can’t do that yet');
 const unloaded = () => new PluginError('unloaded', 'The plugin was turned off');
 
@@ -259,6 +262,7 @@ export function createPhoneRuntime({
       heard: (message: ToPage) => void;
       inline?: boolean;
       sized?: () => void;
+      tallest?: number;
     },
   ) => {
     const { manifest } = plugin.plugin;
@@ -288,6 +292,7 @@ export function createPhoneRuntime({
       call: options.call,
       heard: options.heard,
       ...(options.sized && { sized: options.sized }),
+      ...(options.tallest !== undefined && { tallest: options.tallest }),
     });
   };
 
@@ -483,10 +488,11 @@ export function createPhoneRuntime({
           handles: Map<number, PageHandle>,
           inline = false,
           /**
-           * How long it may take to start and draw, for a view that is all
-           * a screen shows (a plugin's own page): failed if it hasn't drawn by then.
+           * For a view that is all a screen shows (a plugin's own page): how
+           * long it may take to start and draw, failed if it hasn't drawn by
+           * then, and the tallest it grows to.
            */
-          drawnWithin?: number,
+          page?: { drawnWithin: number; tallest: number },
         ) => {
           const general = asked(handles);
           let frame: Frame | null = null;
@@ -519,14 +525,15 @@ export function createPhoneRuntime({
               note = fail();
             },
             sized: () => clearTimeout(timer),
+            ...(page && { tallest: page.tallest }),
           });
           frames.add(frame);
-          if (drawnWithin !== undefined)
+          if (page)
             timer = setTimeout(() => {
               if (!frame) return;
               own().viewFailed(pluginId, new Error('It didn’t draw its page'));
               note = fail();
-            }, drawnWithin);
+            }, page.drawnWithin);
           return () => {
             clearTimeout(timer);
             if (frame) {
@@ -622,7 +629,7 @@ export function createPhoneRuntime({
               },
               new Map(),
               false,
-              PAGE_DRAWN_MS,
+              { drawnWithin: PAGE_DRAWN_MS, tallest: PAGE_TALLEST },
             );
 
         close = () => {

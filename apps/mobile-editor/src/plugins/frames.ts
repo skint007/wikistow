@@ -61,6 +61,8 @@ export type FrameOptions = {
   heard(message: ToPage): void;
   /** Told each time it says its size: what it draws is drawn. */
   sized?: () => void;
+  /** The tallest it grows to, in pixels: a page of its own's view may be long. */
+  tallest?: number;
   /** CSS the frame's document starts with: the page's look, for what it draws. */
   look?: string;
 };
@@ -156,7 +158,7 @@ export function openFrame(parent: HTMLElement, options: FrameOptions): Frame {
         const { width, height } = message;
         if (!Number.isFinite(width) || !Number.isFinite(height)) return;
         // At most a little over a phone's screen tall per view, which a runaway size can't pass.
-        iframe.style.height = `${Math.min(Math.max(0, height), 20_000)}px`;
+        iframe.style.height = `${Math.min(Math.max(0, height), options.tallest ?? 20_000)}px`;
         if (options.inline) iframe.style.width = `${Math.min(Math.max(0, width), 4_000)}px`;
         options.sized?.();
         return;
