@@ -279,7 +279,10 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
             listing={listing}
             model={model}
             filter={filter}
-            onModel={setModel}
+            onModel={(picked) => {
+              setModel(picked);
+              setFilter('');
+            }}
             onRefresh={() => listModels(true)}
             disabled={busy}
           />
@@ -442,7 +445,7 @@ function ModelList({
             style={({ pressed }) => [styles.modelRow, pressed && { backgroundColor: colors.card }]}
           >
             <Text style={[styles.modelName, chosen && { color: colors.primary }]}>
-              {`${chosen ? '✓ ' : ''}${shown(each.name ?? each.id)}`}
+              {`${chosen ? '✓ ' : ''}${shown(each.name || each.id)}`}
             </Text>
             {each.name && each.name !== each.id ? (
               <Text style={styles.modelId}>{each.id}</Text>
