@@ -537,7 +537,8 @@
     "savedHere": "Offline, viene salvato su questo dispositivo e inviato quando torni online.",
     "needsConnection": "Serve la connessione",
     "name": "Nome",
-    "moving": "Spostamento di “{{name}}”…"
+    "moving": "Spostamento di “{{name}}”…",
+    "dropChanges": "Scarta le mie modifiche salvate su questo dispositivo e non ancora inviate. Altrimenti vengono inviate prima e finiscono nel cestino insieme a esso."
   },
   "security": {
     "title": "Accesso",

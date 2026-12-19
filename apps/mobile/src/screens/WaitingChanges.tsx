@@ -1,6 +1,6 @@
 import type { queueOperations } from '@wikistow/client';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Modal, ScrollView, Share, Text, View } from 'react-native';
+import { Alert, Modal, ScrollView, Share, Switch, Text, View } from 'react-native';
 import { ApiError } from '@wikistow/client/api';
 import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
@@ -38,8 +38,24 @@ export async function homeSpace(tools: PagesTools): Promise<string | null> {
   }
 }
 
-/** Ask whether to go on, with `title` and `message`, `go` saying yes (`keep` no): true to go on. */
-export type Ask = (title: string, message: string, go: string, keep?: string) => Promise<boolean>;
+/**
+ * A choice asked beside a question, as a switch, off at first: answered
+ * yes, `on` says what the person chose.
+ */
+export type AskOption = { label: string; on: boolean };
+
+/**
+ * Ask whether to go on, with `title` and `message`, `go` saying yes (`keep`
+ * no): true to go on. With `option`, a switch beside it, whose choice is
+ * written into it.
+ */
+export type Ask = (
+  title: string,
+  message: string,
+  go: string,
+  keep?: string,
+  option?: AskOption,
+) => Promise<boolean>;
 
 /**
  * A question asked in the screen itself, not a system alert: it goes with
@@ -61,8 +77,10 @@ export function useConfirm(
     message: string;
     go: string;
     keep?: string;
+    option?: AskOption;
     resolve: (go: boolean) => void;
   } | null>(null);
+  const [optionOn, setOptionOn] = useState(false);
   const asked = useRef(0);
   const open = useRef<((go: boolean) => void) | null>(null);
   // Gone, a question asked after is no at once: nobody could answer it.
@@ -75,24 +93,27 @@ export function useConfirm(
     };
   }, []);
   const ask = useCallback<Ask>(
-    (title, message, go, keep) =>
+    (title, message, go, keep, option) =>
       new Promise<boolean>((resolve) => {
         if (!mounted.current) return resolve(false);
         open.current?.(false);
         open.current = resolve;
         asked.current += 1;
+        setOptionOn(false);
         setAsking({
           id: asked.current,
           title,
           message,
           go,
           ...(keep !== undefined && { keep }),
+          ...(option !== undefined && { option }),
           resolve,
         });
       }),
     [],
   );
   const answer = (go: boolean) => {
+    if (go && asking?.option) asking.option.on = optionOn;
     asking?.resolve(go);
     open.current = null;
     setAsking(null);
@@ -110,6 +131,17 @@ export function useConfirm(
           <ScrollView style={styles.sheetText} contentContainerStyle={styles.sheetLines}>
             <Text style={styles.sheetTitle}>{asking?.title}</Text>
             <Text style={styles.detail}>{asking?.message}</Text>
+            {asking?.option && (
+              <View style={styles.option}>
+                <Text style={[styles.detail, styles.grow]}>{asking.option.label}</Text>
+                <Switch
+                  testID="confirm-option"
+                  accessibilityLabel={asking.option.label}
+                  value={optionOn}
+                  onValueChange={setOptionOn}
+                />
+              </View>
+            )}
           </ScrollView>
           <Answers
             key={asking?.id ?? 0}
@@ -333,6 +365,8 @@ const useStyles = themed((colors) => ({
   detail: { fontSize: 13, color: colors.muted },
   stopped: { fontSize: 13, color: colors.problem },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small },
+  option: { flexDirection: 'row', alignItems: 'center', gap: space.small },
+  grow: { flex: 1 },
   backdrop: {
     flex: 1,
     justifyContent: 'center',

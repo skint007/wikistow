@@ -537,7 +537,8 @@
     "savedHere": "Frakoblet lagres det på denne enheten og sendes når du er tilkoblet igjen.",
     "needsConnection": "Trenger tilkobling",
     "name": "Navn",
-    "moving": "Flytter «{{name}}» …"
+    "moving": "Flytter «{{name}}» …",
+    "dropChanges": "Forkast endringene mine som er lagret på denne enheten og ikke sendt ennå. Ellers sendes de først og havner i papirkurven sammen med den."
   },
   "security": {
     "title": "Pålogging",

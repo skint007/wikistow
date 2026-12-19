@@ -537,7 +537,8 @@
     "savedHere": "Sin conexión, se guarda en este dispositivo y se envía cuando vuelvas a estar en línea.",
     "needsConnection": "Necesita conexión",
     "name": "Nombre",
-    "moving": "Moviendo «{{name}}»…"
+    "moving": "Moviendo «{{name}}»…",
+    "dropChanges": "Descartar mis cambios guardados en este dispositivo que aún no se han enviado. Si no, se envían primero y van a la papelera con él."
   },
   "security": {
     "title": "Inicio de sesión",

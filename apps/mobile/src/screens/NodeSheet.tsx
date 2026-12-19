@@ -5,6 +5,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Switch,
   Text,
   TextInput,
   View,
@@ -103,11 +104,12 @@ export function NodeSheet({
   /**
    * What deleting it does, read afresh from what waits on this phone when
    * Delete is chosen: to the trash, or gone for good, made here and never
-   * sent (`deleteKind`).
+   * sent (`deleteKind`), and for a page with changes waiting here, whether
+   * to offer dropping them (`dropOffered`, #1341).
    */
-  deleteKind: () => Promise<'trash' | 'made' | 'madeMoved'>;
-  /** Run an action; it throws what went wrong. */
-  run: (action: RunAction, name?: string) => Promise<void>;
+  deleteKind: () => Promise<{ kind: 'trash' | 'made' | 'madeMoved'; drop: boolean }>;
+  /** Run an action; it throws what went wrong. A delete drops the page's changes waiting here with `dropChanges`. */
+  run: (action: RunAction, name?: string, options?: { dropChanges?: boolean }) => Promise<void>;
   /** Move to…, or Copy to… for `copy`, on their own screen. */
   moveTo: (copy: boolean) => void;
   /** Share… for a folder (#1260): its Share screen, as the web's folder menu opens it. */
@@ -126,6 +128,9 @@ export function NodeSheet({
   const [busy, setBusy] = useState(false);
   // What deleting does, once read; nothing is deleted until it is.
   const [kind, setKind] = useState<'trash' | 'made' | 'madeMoved' | null>(null);
+  // For a page with changes waiting here: whether dropping them is offered, and chosen.
+  const [dropOffered, setDropOffered] = useState(false);
+  const [dropChanges, setDropChanges] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const gone = useRef(false);
   useEffect(
@@ -147,7 +152,11 @@ export function NodeSheet({
     setBusy(true);
     setProblem(null);
     try {
-      await run(action, typed);
+      await run(
+        action,
+        typed,
+        action === 'delete' ? { dropChanges: dropOffered && dropChanges } : {},
+      );
       if (!gone.current) close();
     } catch (error) {
       if (gone.current) return;
@@ -170,9 +179,15 @@ export function NodeSheet({
     }
     if (action === 'delete') {
       setKind(null);
+      setDropOffered(false);
+      setDropChanges(false);
       setStep('delete');
       void deleteKind().then(
-        (found) => !gone.current && setKind(found),
+        (found) => {
+          if (gone.current) return;
+          setKind(found.kind);
+          setDropOffered(found.drop);
+        },
         // Unread: said as what it would be for the server's, with the trash.
         () => !gone.current && setKind('trash'),
       );
@@ -288,6 +303,19 @@ export function NodeSheet({
                           ? words.manage.deleteOffline
                           : words.manage.deleteNote}
                 </Text>
+                {/* As the web's dialog: changes saved here and not sent go first, or are dropped. */}
+                {kind !== null && dropOffered && (
+                  <View style={styles.option}>
+                    <Text style={[styles.hint, styles.grow]}>{words.manage.dropChanges}</Text>
+                    <Switch
+                      testID="node-delete-drop"
+                      accessibilityLabel={words.manage.dropChanges}
+                      value={dropChanges}
+                      disabled={busy}
+                      onValueChange={setDropChanges}
+                    />
+                  </View>
+                )}
               </>
             )}
             {problem && <Problem>{problem}</Problem>}
@@ -390,4 +418,5 @@ const useStyles = themed((colors) => ({
     color: colors.foreground,
   },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space.small },
+  option: { flexDirection: 'row', alignItems: 'center', gap: space.small, paddingTop: space.small },
 }));

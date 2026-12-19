@@ -537,7 +537,8 @@
     "savedHere": "Hors ligne, c’est enregistré sur cet appareil et envoyé dès que vous êtes de nouveau en ligne.",
     "needsConnection": "Nécessite la connexion",
     "name": "Nom",
-    "moving": "Déplacement de « {{name}} »…"
+    "moving": "Déplacement de « {{name}} »…",
+    "dropChanges": "Abandonner mes modifications enregistrées sur cet appareil et pas encore envoyées. Sinon, elles sont d’abord envoyées, puis vont à la corbeille avec lui."
   },
   "security": {
     "title": "Connexion",

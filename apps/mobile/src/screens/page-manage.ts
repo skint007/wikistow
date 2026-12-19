@@ -135,6 +135,11 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
               // The page's own screen, which goes once it is deleted.
               const before = navigation.getState();
               const key = before.routes[before.index]?.key;
+              // Changes of the page saved here and not sent: dropped, or sent first, as the person chooses (#1341).
+              const drop =
+                entries && tools.library.manage.dropOffered(entries, page.pageId)
+                  ? { label: words.manage.dropChanges, on: false }
+                  : undefined;
               const go = await ask(
                 filled(words.manage.deleteTitle, { name: isolated(shown(named.name)) }),
                 kind === 'made'
@@ -143,10 +148,14 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
                     ? words.manage.deleteOffline
                     : words.manage.deleteNote,
                 words.manage.deleteButton,
+                undefined,
+                drop,
               );
               if (!go) return;
               try {
-                await act.deleteNode({ tools, queries, tree, entries: manage.entries }, named);
+                await act.deleteNode({ tools, queries, tree, entries: manage.entries }, named, {
+                  dropChanges: drop?.on ?? false,
+                });
               } catch (error) {
                 const text = act.failureText(tools, error);
                 if (text === null) tools.signedOut();
