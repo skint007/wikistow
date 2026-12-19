@@ -57,6 +57,8 @@ export class PageTicks<Now> {
   #turning: Promise<void> = Promise.resolve();
   /** When what the page's ticks queued was last undone (`undo`). */
   #cancelledAt = 0;
+  /** An Undo under way, settled once it has gone and its clock is set, or failed. */
+  #undoing: Promise<void> | null = null;
   readonly #ends: (() => void)[] = [];
 
   constructor(
@@ -79,6 +81,9 @@ export class PageTicks<Now> {
     this.queue = new reading.ReadingQueue(
       (changes, on) =>
         reading.inTurn(pageId, async () => {
+          // An Undo under way decides first which of them may still go:
+          // the batch waits for it, never the Undo for the batch.
+          while (this.#undoing) await this.#undoing.catch(() => {});
           const kept = changes.flatMap((change, at) => {
             const made = on[at] ?? null;
             return this.#undone(made) ? [] : [{ change, made }];
@@ -254,11 +259,20 @@ export class PageTicks<Now> {
    * saves on the phone is refused by the same queue, the draft it was made
    * on being gone (#695). What the page says stays, as on the web.
    */
-  async undo(take: () => Promise<unknown>): Promise<void> {
+  undo(take: () => Promise<unknown>): Promise<void> {
     const at = ++clock;
-    await take();
-    this.#cancelledAt = Math.max(this.#cancelledAt, at);
-    this.queue.discardWhere(({ on }) => this.#undone(on));
+    // Asked at once; a batch that starts meanwhile waits for its answer.
+    const undoing = (async () => {
+      await take();
+      this.#cancelledAt = Math.max(this.#cancelledAt, at);
+      this.queue.discardWhere(({ on }) => this.#undone(on));
+    })();
+    this.#undoing = undoing;
+    const done = () => {
+      if (this.#undoing === undoing) this.#undoing = null;
+    };
+    undoing.then(done, done);
+    return undoing;
   }
 
   /** Once the last turn to the draft has flushed, and dropped what failed. */

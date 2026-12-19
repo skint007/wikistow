@@ -534,3 +534,24 @@ describe('round 4 cases', () => {
     ticks.forget();
   });
 });
+
+describe('round 5 cases (PR #1381 round 1)', () => {
+  it('a flush that starts while an Undo is under way saves nothing made before it', async () => {
+    const { ticks, saved } = page('page-v1');
+    const visit: Visit = {};
+    ticks.view(visit, 'published');
+    ticks.focus(visit);
+    ticks.queue.add(sow, made());
+    // The phone's queue takes the draft back, slowly (its files' references).
+    let answer = () => {};
+    const undone = ticks.undo(() => new Promise<void>((resolve) => (answer = resolve)));
+    // The person leaves the page meanwhile: its leave flush starts.
+    const leaving = ticks.blur(visit);
+    await Promise.resolve();
+    answer();
+    await undone;
+    await leaving;
+    expect(saved).toEqual([]);
+    ticks.forget();
+  });
+});
