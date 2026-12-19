@@ -42,6 +42,7 @@ import { filled, type Words } from '../words';
 import { EmojiSheet } from './EmojiSheet';
 import type { ExtraItem } from './NodeSheet';
 import { showNotice } from './Notice';
+import { ownerWorkChanged } from './PendingOwnerWork';
 import { Button, Problem } from './parts';
 import {
   live,
@@ -384,7 +385,12 @@ export function SpaceLookScreen({
           throw caught;
         }
         tools.keepSpace(spaceId);
-        await Promise.all([treeChanged(queries, spaceId), spacesChanged(queries)]);
+        // Owner work names the space too, so its panel shows the new name (#1262).
+        await Promise.all([
+          treeChanged(queries, spaceId),
+          spacesChanged(queries),
+          ownerWorkChanged(queries),
+        ]);
       }
       leave(navigation, route.key);
     });
