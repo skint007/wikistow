@@ -128,6 +128,8 @@ export function CoverSheet({
   const [picking, setPicking] = useState(false);
   const { banner } = cover;
   const symbol = cover.symbol?.name ?? null;
+  // An image an older app added beside the icon shows in its place, as on the web.
+  const drawnSymbol = cover.icon ? null : symbol;
   const chosen = banner.kind === 'preset' ? banner.name : banner.kind === 'theme' ? 'theme' : null;
   const setBanner = (next: BannerChoice | null) => change({ banner: next });
   return (
@@ -161,8 +163,8 @@ export function CoverSheet({
                 accessibilityLabel={
                   cover.icon
                     ? w.changeImage
-                    : symbol
-                      ? filled(words.symbols.change, { name: symbolWords(symbol) })
+                    : drawnSymbol
+                      ? filled(words.symbols.change, { name: symbolWords(drawnSymbol) })
                       : cover.emoji
                         ? filled(w.changeEmoji, { emoji: cover.emoji })
                         : w.addEmoji
@@ -173,7 +175,7 @@ export function CoverSheet({
                 <View style={styles.badge}>
                   <Picture
                     image={null}
-                    symbol={symbol}
+                    symbol={drawnSymbol}
                     size={38}
                     emoji={<Text style={styles.badgeEmoji}>{cover.emoji ?? '+'}</Text>}
                   />

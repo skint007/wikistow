@@ -103,23 +103,44 @@ export const lookOf = (metadata: NodeMetadata): SpaceLook => ({
   image: metadata.extensions[ICON_NAMESPACE] != null,
 });
 
+/** What the person changed in Name and look…, part by part; the rest shows the space as it is. */
+export type LookEdits = Partial<SpaceLook>;
+
+/** The look shown: `edits` over the space as it is now. */
+export const shownLook = (current: NodeMetadata, edits: LookEdits | null): SpaceLook => ({
+  ...lookOf(current),
+  ...edits,
+});
+
+/** `edits` with what differs between `next` and the look shown added. */
+export function edited(current: NodeMetadata, edits: LookEdits | null, next: SpaceLook): LookEdits {
+  const shown = shownLook(current, edits);
+  const added = (Object.keys(next) as (keyof SpaceLook)[]).filter(
+    (key) => next[key] !== shown[key],
+  );
+  return { ...edits, ...Object.fromEntries(added.map((key) => [key, next[key]])) };
+}
+
 /**
- * The change Name and look… saves: only what was changed, so the rest stays
- * as another owner may have left it, as the web's does: the name, the
- * emoji, the icon where it changed, and the image dropped where it was and
- * isn't now. Null when nothing changed, or the name is empty.
+ * The change Name and look… saves: only the parts the person changed, and
+ * only where they differ from `current`, so the rest stays as another
+ * owner may have left it, even one who changed it while the form was
+ * open: the name, the emoji, the icon, and the image dropped. Null when
+ * nothing changed, or the name is empty.
  */
-export function lookChanges(current: NodeMetadata, look: SpaceLook): MetadataChanges | null {
-  const name = look.name.trim();
-  if (!name) return null;
-  const was = lookOf(current);
+export function lookChanges(current: NodeMetadata, edits: LookEdits): MetadataChanges | null {
+  const now = lookOf(current);
+  const name = edits.name?.trim();
+  if (name === '') return null;
+  const changed = <K extends keyof SpaceLook>(key: K) =>
+    edits[key] !== undefined && edits[key] !== now[key];
   const extensions = {
-    ...(look.symbol === was.symbol ? {} : folderSymbolChange(look.symbol)),
-    ...(was.image && !look.image ? { [ICON_NAMESPACE]: null } : {}),
+    ...(changed('symbol') ? folderSymbolChange(edits.symbol ?? null) : {}),
+    ...(changed('image') && !edits.image ? { [ICON_NAMESPACE]: null } : {}),
   };
   const changes: MetadataChanges = {
-    ...(name === current.name ? {} : { name }),
-    ...(look.emoji === was.emoji ? {} : { emoji: look.emoji }),
+    ...(name !== undefined && name !== current.name ? { name } : {}),
+    ...(changed('emoji') ? { emoji: edits.emoji ?? null } : {}),
     ...(Object.keys(extensions).length === 0 ? {} : { extensions }),
   };
   return Object.keys(changes).length === 0 ? null : changes;

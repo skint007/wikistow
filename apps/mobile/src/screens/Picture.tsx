@@ -3,7 +3,7 @@
 // else its icon of the icon set, Lucide, drawn in the text colour, else
 // its emoji, which also shows for an icon this app's set doesn't have.
 import { SYMBOL_STROKE, symbolShapes, symbolSvg } from '@wikistow/client/symbols';
-import type { ComponentType, ReactNode } from 'react';
+import { useState, type ComponentType, type ReactNode } from 'react';
 import { Image } from 'react-native';
 import Svg, { Circle, Ellipse, Line, Path, Polygon, Polyline, Rect } from 'react-native-svg';
 import { symbols } from '../symbol-set';
@@ -73,29 +73,39 @@ export function SymbolIcon({
 
 /**
  * What fills a folder's or space's tile, or a page's badge: its image
- * filling it, else its icon at `size` points, else `emoji`.
+ * filling it, else its icon at `size` points, else `emoji`. An image that
+ * fails to load shows what it would have without it, as on the web.
  */
 export function Picture({
   image,
   symbol,
   size,
   emoji,
+  colour,
 }: {
   image: string | null;
   symbol: string | null;
   size: number;
   emoji: ReactNode;
+  /** The icon's colour: the text colour unless given. */
+  colour?: string;
 }) {
-  if (image) {
+  const [failed, setFailed] = useState<string | null>(null);
+  if (image && failed !== image) {
     return (
       <Image
         source={{ uri: image }}
         style={{ width: '100%', height: '100%' }}
         accessibilityIgnoresInvertColors
+        onError={() => setFailed(image)}
       />
     );
   }
-  return symbol ? <SymbolIcon name={symbol} size={size} fallback={emoji} /> : emoji;
+  return symbol ? (
+    <SymbolIcon name={symbol} size={size} fallback={emoji} {...(colour && { colour })} />
+  ) : (
+    emoji
+  );
 }
 
 /**

@@ -229,7 +229,15 @@ describe('nodeRows', () => {
             },
           }),
         ],
-        pages: [{ ...page('p1', null, 'Shell', '🐚'), symbol: 'square-terminal' }],
+        pages: [
+          { ...page('p1', null, 'Shell', '🐚'), symbol: 'square-terminal' },
+          // An image an older app added beside the icon shows in its place.
+          {
+            ...page('p2', null, 'Snail', '🐌'),
+            symbol: 'shell',
+            icon: { ref: {}, audience: 'draft' },
+          },
+        ],
       }),
       null,
       library,
@@ -238,6 +246,7 @@ describe('nodeRows', () => {
     expect(rows.map((row) => [row.id, row.symbol])).toEqual([
       ['f1', 'wrench'],
       ['p1', 'square-terminal'],
+      ['p2', null],
     ]);
   });
 

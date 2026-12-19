@@ -3,8 +3,10 @@ import { ICON_NAMESPACE, SYMBOL_NAMESPACE, type NodeMetadata } from '@wikistow/c
 import type { SpaceId } from '@wikistow/contracts';
 import {
   confirmsDelete,
+  edited,
   lookChanges,
   lookOf,
+  shownLook,
   moved,
   orderOffers,
   personalFirst,
@@ -103,15 +105,15 @@ describe('Name and look…', () => {
 
   it('saves only what changed', () => {
     const current = metadata({ emoji: '🌱' });
-    const look = lookOf(current);
-    expect(lookChanges(current, look)).toBeNull();
-    expect(lookChanges(current, { ...look, name: '  Plot ' })).toEqual({ name: 'Plot' });
-    expect(lookChanges(current, { ...look, emoji: '🌻' })).toEqual({ emoji: '🌻' });
-    expect(lookChanges(current, { ...look, emoji: null })).toEqual({ emoji: null });
+    expect(lookChanges(current, {})).toBeNull();
+    expect(lookChanges(current, { name: 'Garden', emoji: '🌱' })).toBeNull();
+    expect(lookChanges(current, { name: '  Plot ' })).toEqual({ name: 'Plot' });
+    expect(lookChanges(current, { emoji: '🌻' })).toEqual({ emoji: '🌻' });
+    expect(lookChanges(current, { emoji: null })).toEqual({ emoji: null });
   });
 
   it('saves nothing for an empty name', () => {
-    expect(lookChanges(metadata(), { ...lookOf(metadata()), name: '   ', emoji: '🌻' })).toBeNull();
+    expect(lookChanges(metadata(), { name: '   ', emoji: '🌻' })).toBeNull();
   });
 
   it('writes an icon chosen, and drops the icon or image where they go', () => {
@@ -119,20 +121,46 @@ describe('Name and look…', () => {
       emoji: '🌱',
       extensions: { ...symbol, ...image, other: { kept: true } },
     });
-    const look = lookOf(current);
-    expect(lookChanges(current, { ...look, name: 'Plot' })).toEqual({ name: 'Plot' });
-    expect(lookChanges(current, { ...look, symbol: 'sprout', image: false })).toEqual({
+    expect(lookChanges(current, { name: 'Plot' })).toEqual({ name: 'Plot' });
+    expect(lookChanges(current, { symbol: 'sprout', image: false })).toEqual({
       extensions: {
         [SYMBOL_NAMESPACE]: { format: 1, name: 'sprout' },
         [ICON_NAMESPACE]: null,
       },
     });
     // An emoji chosen, even the same one, shows in place of the icon and image.
-    expect(lookChanges(current, { ...look, symbol: null, image: false })).toEqual({
+    expect(lookChanges(current, { emoji: '🌱', symbol: null, image: false })).toEqual({
       extensions: { [SYMBOL_NAMESPACE]: null, [ICON_NAMESPACE]: null },
     });
-    expect(lookChanges(current, { ...look, emoji: null, symbol: null, image: false })).toEqual({
+    expect(lookChanges(current, { emoji: null, symbol: null, image: false })).toEqual({
       emoji: null,
+      extensions: { [SYMBOL_NAMESPACE]: null, [ICON_NAMESPACE]: null },
+    });
+  });
+
+  it('keeps what another owner changed while the form was open', () => {
+    const opened = metadata({ emoji: '🌱' });
+    // Renamed here, then another owner chose an icon and an image.
+    const edits = edited(opened, null, { ...shownLook(opened, null), name: 'Plot' });
+    expect(edits).toEqual({ name: 'Plot' });
+    const now = metadata({ emoji: '🌱', extensions: { ...symbol, ...image } });
+    expect(shownLook(now, edits)).toEqual({
+      name: 'Plot',
+      emoji: '🌱',
+      symbol: 'leaf',
+      image: true,
+    });
+    expect(lookChanges(now, edits)).toEqual({ name: 'Plot' });
+    // An emoji chosen afterwards drops what shows now.
+    const more = edited(now, edits, {
+      ...shownLook(now, edits),
+      emoji: '🌻',
+      symbol: null,
+      image: false,
+    });
+    expect(lookChanges(now, more)).toEqual({
+      name: 'Plot',
+      emoji: '🌻',
       extensions: { [SYMBOL_NAMESPACE]: null, [ICON_NAMESPACE]: null },
     });
   });

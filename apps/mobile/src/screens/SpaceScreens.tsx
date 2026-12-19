@@ -28,13 +28,15 @@ import { groupName, named, sharingMessage } from '../sharing';
 import {
   confirmsDelete,
   personalFirst,
+  edited,
   lookChanges,
-  lookOf,
+  shownLook,
   moved,
   orderOffers,
   spaceOffers,
   whoLoses,
   type SpaceAction,
+  type LookEdits,
   type SpaceLook,
   type SpaceOffer,
 } from '../spaces';
@@ -192,12 +194,15 @@ export function SpaceTile({
   symbol?: string | null;
 }) {
   const styles = useStyles();
+  const colors = useColors();
   return (
     <View style={styles.tile}>
       <Picture
         image={image}
         symbol={symbol}
         size={31}
+        // On the tile's own colour, as its initials are.
+        colour={colors.onPrimary}
         emoji={
           <Text style={emoji ? styles.tileEmoji : styles.tileText} numberOfLines={1}>
             {emoji ? shown(emoji) : initials(shown(name))}
@@ -379,7 +384,10 @@ export function SpaceLookScreen({
   useSignedOutOn(tools, tree.error);
   const current = metadataOf(shownData(tree));
   // What the person changed, until they save; null shows the space as it is.
-  const [picked, setPicked] = useState<SpaceLook | null>(null);
+  // The parts the person changed, until they save; the rest shows the
+  // space as it is now. Only those are saved, so another owner's change
+  // meanwhile stays.
+  const [edits, setEdits] = useState<LookEdits | null>(null);
   const [picking, setPicking] = useState(false);
   const { busy, error, setError, run } = useAction(
     tools,
@@ -392,12 +400,14 @@ export function SpaceLookScreen({
       </Form>
     );
   }
-  const look = picked ?? lookOf(current.opened);
+  const look = shownLook(current.opened, edits);
+  const setPicked = (next: SpaceLook | null) =>
+    setEdits(next && edited(current.opened, edits, next));
   const image = look.image ? storedImage(current.opened) : null;
   const showsPicture = look.emoji !== null || look.symbol !== null || look.image;
   const save = () =>
     run(async () => {
-      const changes = lookChanges(current.opened, look);
+      const changes = lookChanges(current.opened, edits ?? {});
       if (!look.name.trim()) return;
       if (changes) {
         try {

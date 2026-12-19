@@ -492,7 +492,9 @@ export function nodeRows(
         id: child.node.id,
         name: shown(child.label),
         emoji: child.node.emoji ? shown(child.node.emoji) : null,
-        symbol: child.node.symbol ?? null,
+        // A page's own image shows in place of its icon, as on the web; the
+        // phone's tree doesn't draw page images yet, so its emoji shows.
+        symbol: child.node.icon ? null : (child.node.symbol ?? null),
       };
     });
 }
