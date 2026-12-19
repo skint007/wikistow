@@ -28,9 +28,12 @@ const FRAME_POLICY = [
   "base-uri 'none'",
 ].join('; ');
 
-/** Its document: transparent, no margin, a view's root in a line of text for a span. */
-const frameDocument = (look: string) =>
-  `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}${look}#view{display:flow-root}#view.inline{display:inline-block;width:max-content}</style></head><body><script>${FRAME_BOOT}</script></body></html>`;
+/**
+ * Its document: transparent, no margin, a view's root in a line of text for
+ * a span; one that fills a screen (`fill`) scrolls in itself.
+ */
+const frameDocument = (look: string, fill: boolean) =>
+  `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${FRAME_POLICY}"><style>html,body{margin:0;padding:0;background:transparent;overflow:${fill ? 'auto' : 'hidden'}}${look}#view{display:flow-root}#view.inline{display:inline-block;width:max-content}</style></head><body><script>${FRAME_BOOT}</script></body></html>`;
 
 /** What a frame is told, and how it ends. */
 export type Frame = {
@@ -61,9 +64,11 @@ export type FrameOptions = {
   heard(message: ToPage): void;
   /** Told each time it says its size: what it draws is drawn. */
   sized?: () => void;
-  /** The tallest it grows to, in pixels: a page of its own's view may be long. */
-  tallest?: number;
-  /** At least as tall as the page's window, for a view that is all a screen shows, sized to it. */
+  /**
+   * The window's size, scrolling in itself, for a view that is all a screen
+   * shows (a plugin's own page): never sized to what it draws, which may be
+   * sized to it in turn.
+   */
   fill?: boolean;
   /** CSS the frame's document starts with: the page's look, for what it draws. */
   look?: string;
@@ -108,10 +113,9 @@ export function openFrame(parent: HTMLElement, options: FrameOptions): Frame {
   listen();
   const iframe = document.createElement('iframe');
   iframe.setAttribute('sandbox', 'allow-scripts');
-  iframe.setAttribute('scrolling', 'no');
+  if (!options.fill) iframe.setAttribute('scrolling', 'no');
   iframe.setAttribute('title', options.title);
   iframe.dataset['pluginFrame'] = options.pluginId;
-  if (options.fill) iframe.style.minHeight = '100vh';
   Object.assign(iframe.style, {
     border: '0',
     display: options.inline ? 'inline-block' : 'block',
@@ -122,7 +126,9 @@ export function openFrame(parent: HTMLElement, options: FrameOptions): Frame {
     // As the page's, so the frame stays see-through in the dark.
     colorScheme: getComputedStyle(document.documentElement).colorScheme || 'normal',
   });
-  iframe.srcdoc = frameDocument(options.look ?? '');
+  // Filling the window, which the page's own scroll never moves.
+  if (options.fill) iframe.style.height = '100vh';
+  iframe.srcdoc = frameDocument(options.look ?? '', options.fill === true);
   let closed = false;
   const post = (
     message: ToFrame | { type: 'load'; runtime: string },
@@ -161,9 +167,11 @@ export function openFrame(parent: HTMLElement, options: FrameOptions): Frame {
         const { width, height } = message;
         if (!Number.isFinite(width) || !Number.isFinite(height)) return;
         // At most a little over a phone's screen tall per view, which a runaway size can't pass.
-        iframe.style.height = `${Math.min(Math.max(0, height), options.tallest ?? 20_000)}px`;
-        if (options.inline) iframe.style.width = `${Math.min(Math.max(0, width), 4_000)}px`;
         options.sized?.();
+        // One filling the window keeps its size: it scrolls in itself.
+        if (options.fill) return;
+        iframe.style.height = `${Math.min(Math.max(0, height), 20_000)}px`;
+        if (options.inline) iframe.style.width = `${Math.min(Math.max(0, width), 4_000)}px`;
         return;
       }
       default:

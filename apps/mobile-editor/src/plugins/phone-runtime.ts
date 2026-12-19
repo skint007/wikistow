@@ -91,9 +91,6 @@ const START_MS = 5_000;
  */
 const PAGE_DRAWN_MS = 20_000;
 
-/** The tallest a plugin's own page grows to, in pixels: some ten thousand rows of a list. */
-const PAGE_TALLEST = 500_000;
-
 const unsupported = () => new PluginError('unsupported', 'The phone can’t do that yet');
 const unloaded = () => new PluginError('unloaded', 'The plugin was turned off');
 
@@ -176,9 +173,15 @@ export function createPhoneRuntime({
   call,
   language,
   handle,
+  navigable = () => true,
 }: {
   call: AppCalls;
   language: () => string;
+  /**
+   * Whether a plugin may navigate now: not while the plugins start, as each
+   * page on the phone starts them again, where the web starts them once.
+   */
+  navigable?: () => boolean;
   /** The page handle a view or command gets for the page shown: the editor's or the reader's. */
   handle: (caller: Caller, shown: ShownPage) => PageHandle;
 }): PhoneRuntime {
@@ -228,6 +231,10 @@ export function createPhoneRuntime({
 
   const location = createLocation();
   location.navigateWith(async (to) => {
+    // A plugin that goes somewhere as it starts would go again from every
+    // page it starts on, and from there again: not until it has started.
+    if (!navigable())
+      throw new PluginError('unsupported', 'Not while the plugins start; go somewhere after');
     await call('', 'app.navigate', [to]);
   });
 
@@ -262,7 +269,6 @@ export function createPhoneRuntime({
       heard: (message: ToPage) => void;
       inline?: boolean;
       sized?: () => void;
-      tallest?: number;
       fill?: boolean;
     },
   ) => {
@@ -293,7 +299,6 @@ export function createPhoneRuntime({
       call: options.call,
       heard: options.heard,
       ...(options.sized && { sized: options.sized }),
-      ...(options.tallest !== undefined && { tallest: options.tallest }),
       ...(options.fill && { fill: true }),
     });
   };
@@ -492,9 +497,9 @@ export function createPhoneRuntime({
           /**
            * For a view that is all a screen shows (a plugin's own page): how
            * long it may take to start and draw, failed if it hasn't drawn by
-           * then, and the tallest it grows to.
+           * then. Its frame fills the window and scrolls in itself.
            */
-          page?: { drawnWithin: number; tallest: number },
+          page?: { drawnWithin: number },
         ) => {
           const general = asked(handles);
           let frame: Frame | null = null;
@@ -527,7 +532,7 @@ export function createPhoneRuntime({
               note = fail();
             },
             sized: () => clearTimeout(timer),
-            ...(page && { tallest: page.tallest, fill: true }),
+            ...(page && { fill: true }),
           });
           frames.add(frame);
           if (page)
@@ -631,7 +636,7 @@ export function createPhoneRuntime({
               },
               new Map(),
               false,
-              { drawnWithin: PAGE_DRAWN_MS, tallest: PAGE_TALLEST },
+              { drawnWithin: PAGE_DRAWN_MS },
             );
 
         close = () => {
