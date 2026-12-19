@@ -4,7 +4,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { sharesItHeld } from '@wikistow/client/agent-model';
 import { ApiError } from '@wikistow/client/api';
 import type { ShareId, SpaceId } from '@wikistow/contracts';
-import { createContext, use } from 'react';
+import { createContext, use, useEffect, useState } from 'react';
 import { agentMessage, type AgentGroup, type ListedAgent } from '../agents';
 import { shown } from '../pages';
 import type { PagesTools } from './PagesTab';
@@ -140,4 +140,18 @@ export function agentName(tools: PagesTools, agent: { agentId: string; name: str
     tools.ctx.contacts.book.payloads.shared.agents,
   );
   return shown(own ?? agent.name);
+}
+
+/**
+ * Whether a Copy button just copied: says so for a moment, then goes back,
+ * as the web's code blocks do, so an older Copy never claims the clipboard.
+ */
+export function useCopied(): [boolean, (copied: boolean) => void] {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return [copied, setCopied];
 }

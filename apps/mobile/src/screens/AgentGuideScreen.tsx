@@ -13,7 +13,7 @@ import { Linking, Platform, ScrollView, Text, View } from 'react-native';
 import { GUIDE_FILES, GUIDE_SYSTEMS, type GuideSystem } from '../agent-guide';
 import { space, themed } from '../theme';
 import { catalogFor, filled, useShownLanguage } from '../words';
-import { useAgentTools } from './agent-parts';
+import { useAgentTools, useCopied } from './agent-parts';
 import { Heading, Line, SmallButton, useStyles as useParts } from './sharing-parts';
 
 const LABELS: Record<GuideSystem, string> = { linux: 'Linux', macos: 'macOS', windows: 'Windows' };
@@ -213,7 +213,7 @@ function inline(nodes: Node[] | undefined, look: Look): ReactNode[] {
 function CodeBlock({ code, copy, copied }: { code: string; copy: string; copied: string }) {
   const styles = useStyles();
   const parts = useParts();
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useCopied();
   return (
     <View style={styles.code}>
       <ScrollView horizontal>

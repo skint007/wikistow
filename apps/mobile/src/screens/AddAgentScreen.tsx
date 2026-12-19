@@ -38,7 +38,7 @@ import {
 import { shown } from '../pages';
 import { space, themed } from '../theme';
 import { filled } from '../words';
-import { agentRead, refreshAgents, useAgentAction, useAgentTools } from './agent-parts';
+import { agentRead, refreshAgents, useAgentAction, useAgentTools, useCopied } from './agent-parts';
 import { PickForm, type ChosenPick } from './AgentPickForm';
 import { Button, Problem } from './parts';
 import type { PagesTools } from './PagesTab';
@@ -88,14 +88,8 @@ export function AddAgentScreen() {
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       keyboardVerticalOffset={headerHeight}
     >
-      <ScrollView
-        contentContainerStyle={parts.screen}
-        keyboardShouldPersistTaps="handled"
-        testID="agent-add-screen"
-      >
-        {approved ? (
-          <Approved tools={tools} {...approved} onClose={close} />
-        ) : claimed ? (
+      {claimed && !approved ? (
+        <View style={styles.fill} testID="agent-add-screen">
           <Compare
             tools={tools}
             {...claimed}
@@ -111,19 +105,30 @@ export function AddAgentScreen() {
             }}
             onClose={close}
           />
-        ) : (
-          <EnterCode
-            tools={tools}
-            withReauth={withReauth}
-            hold={hold}
-            onClaim={(next) => {
-              pending.current = { claim: next.claim, done: false };
-              setClaimed(next);
-            }}
-          />
-        )}
-        {focused ? prompt : null}
-      </ScrollView>
+          {focused ? prompt : null}
+        </View>
+      ) : (
+        <ScrollView
+          contentContainerStyle={parts.screen}
+          keyboardShouldPersistTaps="handled"
+          testID="agent-add-screen"
+        >
+          {approved ? (
+            <Approved tools={tools} {...approved} onClose={close} />
+          ) : (
+            <EnterCode
+              tools={tools}
+              withReauth={withReauth}
+              hold={hold}
+              onClaim={(next) => {
+                pending.current = { claim: next.claim, done: false };
+                setClaimed(next);
+              }}
+            />
+          )}
+          {focused ? prompt : null}
+        </ScrollView>
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -142,7 +147,7 @@ function EnrollCommand({ tools }: { tools: PagesTools }) {
     staleTime: Number.POSITIVE_INFINITY,
   });
   const command = enrollCommand(origin.data ?? tools.server);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useCopied();
   return (
     <View style={[parts.note, styles.command]}>
       <Text selectable style={[parts.mono, styles.commandText]} testID="enroll-command">
@@ -333,154 +338,166 @@ function Compare({
     picks.map((pick) => ({ ...pick, path: pick.path.map(shown) })),
   );
 
+  // The fingerprint stays in view above the rest, which scrolls under it, so
+  // it is on screen whenever Approve is (protocol section 9.2, step 5).
   return (
-    <View style={parts.stack}>
-      <Heading>{w.compareTitle}</Heading>
-      <Line muted>{filled(w.compareDescription, { until })}</Line>
-      <Line muted>{filled(w.compareForCode, { code })}</Line>
-      <View
-        style={[parts.note, styles.fingerprint]}
-        accessible
-        accessibilityLabel={filled(w.fingerprint, { value: claim.fingerprint })}
-        testID="enrollment-fingerprint"
-      >
-        {fingerprintGroups(claim.fingerprint).map((part, index) => (
-          <Text key={index} style={styles.group}>
-            {part}
-          </Text>
-        ))}
+    <View style={styles.fill}>
+      <View style={[parts.stack, styles.fixedTop]}>
+        <Heading>{w.compareTitle}</Heading>
+        <View
+          style={[parts.note, styles.fingerprint]}
+          accessible
+          accessibilityLabel={filled(w.fingerprint, { value: claim.fingerprint })}
+          testID="enrollment-fingerprint"
+        >
+          {fingerprintGroups(claim.fingerprint).map((part, index) => (
+            <Text key={index} style={styles.group}>
+              {part}
+            </Text>
+          ))}
+        </View>
       </View>
-      <Status testID="enrollment-state">
-        {ended ??
-          (state.error
-            ? filled(w.compareCheckFailed, {
-                error: agentMessage(words, state.error, library.sharing),
-              })
-            : cliSaidYes
-              ? w.compareCliYes
-              : w.compareWaiting)}
-      </Status>
-      {!ended && (
-        <LabelledField
-          testID="fingerprint-group"
-          label={filled(w.compareTypeGroup, { ordinal })}
-          value={typedGroup}
-          onChangeText={setTypedGroup}
-          maxLength={9}
-          editable={!busy}
-          problem={group === 'mismatch' ? filled(w.compareGroupMismatch, { ordinal }) : null}
-          style={[parts.mono, styles.code]}
-        />
-      )}
-      {!ended && group !== 'mismatch' && <Line muted>{w.compareGroupNote}</Line>}
-      {!ended && (
-        <>
+      <ScrollView
+        style={styles.fill}
+        contentContainerStyle={[parts.stack, styles.scrolled]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Status testID="enrollment-state">
+          {ended ??
+            (state.error
+              ? filled(w.compareCheckFailed, {
+                  error: agentMessage(words, state.error, library.sharing),
+                })
+              : cliSaidYes
+                ? w.compareCliYes
+                : w.compareWaiting)}
+        </Status>
+        <Line muted>{filled(w.compareDescription, { until })}</Line>
+        <Line muted>{filled(w.compareForCode, { code })}</Line>
+        {!ended && (
           <LabelledField
-            testID="agent-name"
-            label={w.addName}
-            value={name}
-            onChangeText={setName}
-            maxLength={MAX_AGENT_NAME}
-            placeholder={w.addPlaceholder}
-            autoCapitalize="sentences"
+            testID="fingerprint-group"
+            label={filled(w.compareTypeGroup, { ordinal })}
+            value={typedGroup}
+            onChangeText={setTypedGroup}
+            maxLength={9}
             editable={!busy}
-            problem={trimmed && check.kind === 'taken' ? w.addTaken : null}
+            problem={group === 'mismatch' ? filled(w.compareGroupMismatch, { ordinal }) : null}
+            style={[parts.mono, styles.code]}
           />
-          {trimmed && check.kind === 'revoked' && (
-            <Line muted>{filled(w.addRevokedName, { name: shown(check.rename) })}</Line>
-          )}
-          <Text style={[parts.line, parts.bold]}>{w.addReach}</Text>
-          {picks.length === 0 ? (
-            <Line muted>{w.addNoPicks}</Line>
-          ) : (
-            picks.map((pick) => {
-              const label = shown(pickPath(w, pick));
-              return (
-                <View
-                  key={`${pick.spaceId}:${pick.folderId ?? ''}`}
-                  style={[parts.row, styles.pick]}
-                  testID={`agent-chosen-${pick.folderId ?? pick.spaceId}`}
-                >
-                  <View style={parts.rowText}>
-                    <Text style={parts.name}>
-                      {label}
-                      {pick.newShare ? (
-                        <Text style={parts.muted}>{` ${w.addBecomesShare}`}</Text>
-                      ) : null}
-                    </Text>
-                    <Text style={parts.muted}>{agentAccessLabel(w, accessOf(pick))}</Text>
-                  </View>
-                  <SmallButton
-                    testID={`agent-chosen-remove-${pick.folderId ?? pick.spaceId}`}
-                    label={words.sharing.remove}
-                    accessibilityLabel={filled(w.addRemove, { label })}
-                    disabled={busy}
-                    onPress={() => {
-                      setPicks((all) => all.filter((p) => p !== pick));
-                      setMerged(null);
-                    }}
-                  />
-                </View>
-              );
-            })
-          )}
-          {merged && (
-            <Status>
-              {filled(w.addMerged, {
-                inner: shown(pickPath(w, merged.inner)),
-                outer: shown(pickPath(w, merged.outer)),
-                access: agentAccessLabel(w, accessOf(merged.outer)),
-              })}
-            </Status>
-          )}
-          {addingPick ? (
-            <View style={parts.stack}>
-              <PickForm
-                tools={tools}
-                sheet={sheet}
-                disabled={busy}
-                onPick={(pick) => {
-                  const next = withPick(picks, pick);
-                  setPicks(next.picks);
-                  setMerged(next.merged);
-                  setAddingPick(false);
-                }}
-              />
-              <SmallButton
-                testID="agent-pick-cancel"
-                label={words.edit.cancel}
-                onPress={() => setAddingPick(false)}
-              />
-            </View>
-          ) : (
-            <SmallButton
-              testID="agent-add-folder"
-              label={w.cardAddFolder}
-              disabled={busy}
-              onPress={() => setAddingPick(true)}
+        )}
+        {!ended && group !== 'mismatch' && <Line muted>{w.compareGroupNote}</Line>}
+        {!ended && (
+          <>
+            <LabelledField
+              testID="agent-name"
+              label={w.addName}
+              value={name}
+              onChangeText={setName}
+              maxLength={MAX_AGENT_NAME}
+              placeholder={w.addPlaceholder}
+              autoCapitalize="sentences"
+              editable={!busy}
+              problem={trimmed && check.kind === 'taken' ? w.addTaken : null}
             />
-          )}
-          <Line muted>{w.addNever}</Line>
-        </>
-      )}
-      {stepText && <Status>{stepText}</Status>}
-      {error && <Problem>{error}</Problem>}
-      {!ended && (
+            {trimmed && check.kind === 'revoked' && (
+              <Line muted>{filled(w.addRevokedName, { name: shown(check.rename) })}</Line>
+            )}
+            <Text style={[parts.line, parts.bold]}>{w.addReach}</Text>
+            {picks.length === 0 ? (
+              <Line muted>{w.addNoPicks}</Line>
+            ) : (
+              picks.map((pick) => {
+                const label = shown(pickPath(w, pick));
+                return (
+                  <View
+                    key={`${pick.spaceId}:${pick.folderId ?? ''}`}
+                    style={[parts.row, styles.pick]}
+                    testID={`agent-chosen-${pick.folderId ?? pick.spaceId}`}
+                  >
+                    <View style={parts.rowText}>
+                      <Text style={parts.name}>
+                        {label}
+                        {pick.newShare ? (
+                          <Text style={parts.muted}>{` ${w.addBecomesShare}`}</Text>
+                        ) : null}
+                      </Text>
+                      <Text style={parts.muted}>{agentAccessLabel(w, accessOf(pick))}</Text>
+                    </View>
+                    <SmallButton
+                      testID={`agent-chosen-remove-${pick.folderId ?? pick.spaceId}`}
+                      label={words.sharing.remove}
+                      accessibilityLabel={filled(w.addRemove, { label })}
+                      disabled={busy}
+                      onPress={() => {
+                        setPicks((all) => all.filter((p) => p !== pick));
+                        setMerged(null);
+                      }}
+                    />
+                  </View>
+                );
+              })
+            )}
+            {merged && (
+              <Status>
+                {filled(w.addMerged, {
+                  inner: shown(pickPath(w, merged.inner)),
+                  outer: shown(pickPath(w, merged.outer)),
+                  access: agentAccessLabel(w, accessOf(merged.outer)),
+                })}
+              </Status>
+            )}
+            {addingPick ? (
+              <View style={parts.stack}>
+                <PickForm
+                  tools={tools}
+                  sheet={sheet}
+                  disabled={busy}
+                  onPick={(pick) => {
+                    const next = withPick(picks, pick);
+                    setPicks(next.picks);
+                    setMerged(next.merged);
+                    setAddingPick(false);
+                  }}
+                />
+                <SmallButton
+                  testID="agent-pick-cancel"
+                  label={words.edit.cancel}
+                  onPress={() => setAddingPick(false)}
+                />
+              </View>
+            ) : (
+              <SmallButton
+                testID="agent-add-folder"
+                label={w.cardAddFolder}
+                disabled={busy}
+                onPress={() => setAddingPick(true)}
+              />
+            )}
+            <Line muted>{w.addNever}</Line>
+          </>
+        )}
+        {stepText && <Status>{stepText}</Status>}
+        {error && <Problem>{error}</Problem>}
+        {!ended && (
+          <Button
+            testID="agent-approve"
+            label={w.compareApprove}
+            busy={busy && step !== null}
+            disabled={
+              busy || !cliSaidYes || group !== 'match' || !trimmed || check.kind === 'taken'
+            }
+            onPress={approve}
+          />
+        )}
         <Button
-          testID="agent-approve"
-          label={w.compareApprove}
-          busy={busy && step !== null}
-          disabled={busy || !cliSaidYes || group !== 'match' || !trimmed || check.kind === 'taken'}
-          onPress={approve}
+          testID={ended ? 'agent-close' : 'agent-no-match'}
+          quiet
+          label={ended ? words.agents.revokeDone : w.compareNoMatch}
+          disabled={busy}
+          onPress={ended ? onClose : reject}
         />
-      )}
-      <Button
-        testID={ended ? 'agent-close' : 'agent-no-match'}
-        quiet
-        label={ended ? words.agents.revokeDone : w.compareNoMatch}
-        disabled={busy}
-        onPress={ended ? onClose : reject}
-      />
+      </ScrollView>
       {sheetElement}
     </View>
   );
@@ -514,6 +531,13 @@ const useStyles = themed((colors) => ({
   command: { flexDirection: 'row', alignItems: 'center', gap: space.small },
   // A long server address wraps, leaving Copy room beside it.
   commandText: { flex: 1 },
+  // The compare step: the fingerprint stays above; everything else scrolls under it.
+  fixedTop: {
+    paddingHorizontal: space.medium,
+    paddingTop: space.medium,
+    paddingBottom: space.small,
+  },
+  scrolled: { paddingHorizontal: space.medium, paddingVertical: space.small },
   code: { fontSize: 20, letterSpacing: 2 },
   fingerprint: {
     flexDirection: 'row',

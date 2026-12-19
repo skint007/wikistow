@@ -5,7 +5,7 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IdentityId, ShareId, SpaceId } from '@wikistow/contracts';
-import { useState } from 'react';
+import { useCallback, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { shown } from '../pages';
 import { shareNameById } from '../sharing';
@@ -35,6 +35,7 @@ import {
   useKeyReview,
   useSpaceKeys,
   RotationConfirm,
+  ToTop,
 } from './sharing-parts';
 import type { YouParams } from './YouTab';
 
@@ -200,48 +201,53 @@ export function AgentKeysScreen({
   const standing = useOwnerStanding(tools, spaceId, tree);
   const keys = useSpaceKeys(tools, spaceId, standing === 'owner');
   const { hold, whenFree } = useHoldScreen();
-  const { panel, review } = useKeyReview(tools, spaceId, hold);
+  // The warning and a plan worked out again show at the top: brought into view.
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
+  const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
+  const { panel, review } = useKeyReview(tools, spaceId, hold, toTop);
   const rotated = useRotated();
   const label = shown(shareNameById(words.sharing, tree, shareId));
   return (
-    <ScrollView contentContainerStyle={parts.screen} testID="agent-keys-screen">
-      {panel}
-      <View style={[parts.stack, panel !== null && hidden]}>
-        <Heading>{filled(w.rotateTitle, { name: label })}</Heading>
-        <Line muted>{w.rotateAbout}</Line>
-        {standing === 'owner' && keys.data ? (
-          <RotationConfirm
-            tools={tools}
-            title={w.rotateWhoKeeps}
-            confirmLabel={w.cardRotate}
-            none={w.rotateNone}
-            make={() => library.sharing.planShareRotation(ctx, { spaceId, shareId })}
-            plansOf={(planned) => [{ label, plan: planned.plan }]}
-            apply={async (planned) => {
-              await library.sharing.applyShareRotation(ctx, planned);
-            }}
-            ownerIds={new Set(keys.data.listed.map((owner) => owner.identity.id))}
-            review={review}
-            onCancel={() => whenFree(() => navigation.goBack())}
-            onDone={async () => {
-              await refreshAgents(queries, tools, [spaceId]);
-              if (revocation !== undefined) rotated.add(revocation, shareId);
-              // Once the confirmation lets the screen go.
-              whenFree(() => navigation.goBack());
-            }}
-            onBusy={hold}
-          />
-        ) : standing === 'unconfirmed' ? (
-          <Line muted>{w.revokeUnconfirmed}</Line>
-        ) : standing === null && tree ? (
-          <Line muted>{w.revokeOwners}</Line>
-        ) : keys.error ? (
-          <Problem>{words.sharing.failed}</Problem>
-        ) : (
-          <Line muted>{words.sharing.loading}</Line>
-        )}
-      </View>
-    </ScrollView>
+    <ToTop value={toTop}>
+      <ScrollView ref={scroll} contentContainerStyle={parts.screen} testID="agent-keys-screen">
+        {panel}
+        <View style={[parts.stack, panel !== null && hidden]}>
+          <Heading>{filled(w.rotateTitle, { name: label })}</Heading>
+          <Line muted>{w.rotateAbout}</Line>
+          {standing === 'owner' && keys.data ? (
+            <RotationConfirm
+              tools={tools}
+              title={w.rotateWhoKeeps}
+              confirmLabel={w.cardRotate}
+              none={w.rotateNone}
+              make={() => library.sharing.planShareRotation(ctx, { spaceId, shareId })}
+              plansOf={(planned) => [{ label, plan: planned.plan }]}
+              apply={async (planned) => {
+                await library.sharing.applyShareRotation(ctx, planned);
+              }}
+              ownerIds={new Set(keys.data.listed.map((owner) => owner.identity.id))}
+              review={review}
+              onCancel={() => whenFree(() => navigation.goBack())}
+              onDone={async () => {
+                await refreshAgents(queries, tools, [spaceId]);
+                if (revocation !== undefined) rotated.add(revocation, shareId);
+                // Once the confirmation lets the screen go.
+                whenFree(() => navigation.goBack());
+              }}
+              onBusy={hold}
+            />
+          ) : standing === 'unconfirmed' ? (
+            <Line muted>{w.revokeUnconfirmed}</Line>
+          ) : standing === null && tree ? (
+            <Line muted>{w.revokeOwners}</Line>
+          ) : keys.error ? (
+            <Problem>{words.sharing.failed}</Problem>
+          ) : (
+            <Line muted>{words.sharing.loading}</Line>
+          )}
+        </View>
+      </ScrollView>
+    </ToTop>
   );
 }
 
