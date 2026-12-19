@@ -6,7 +6,7 @@
 // session, as every save of the phone's is; Cancel, Back or the chat
 // ending saves nothing, and the proposal waits to be approved again.
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { PageTooLarge, type PagePayload } from '@wikistow/client';
+import type { PagePayload } from '@wikistow/client';
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
@@ -180,7 +180,7 @@ export function AssistantMergeScreen({ route, navigation, tools }: Props) {
         try {
           editing.checkPayloadSize(editing.withoutLinkTable(payload));
         } catch (error) {
-          if (!(error instanceof PageTooLarge)) throw error;
+          if (!(error instanceof library.publication.PageTooLarge)) throw error;
           setProblem(filled(words.assistant.tooLarge, { error: error.message }));
           return;
         }

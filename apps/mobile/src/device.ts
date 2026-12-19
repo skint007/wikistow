@@ -559,6 +559,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       sessionFailureDetail: assistant.sessionFailureDetail,
       streamingMarkdown: (await import('@wikistow/client/reader')).streamingMarkdown,
       readComment: (await import('@wikistow/client/reader')).readComment,
+      headingId: (await import('@wikistow/client/reader')).headingId,
       linkablePages: client.linkablePages,
       resolveLinked: client.resolveLinked,
       MAX_PENDING: assistant.MAX_PENDING,

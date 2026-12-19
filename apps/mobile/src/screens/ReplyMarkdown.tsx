@@ -21,16 +21,20 @@ export type MdNode = {
   url?: string;
   alt?: string | null;
   label?: string | null;
+  heading?: string | null;
+  identifier?: string;
   align?: (string | null)[] | null;
   children?: MdNode[];
 };
 
 /** Where a reply's links go. */
 export type ReplyLinks = {
-  /** The page a wikilink means, or null when it stays its text. */
-  page: (node: MdNode) => { spaceId: string; pageId: string } | null;
-  openPage: (page: { spaceId: string; pageId: string }) => void;
+  /** The page a wikilink means, at the heading it names, or null when it stays its text. */
+  page: (node: MdNode) => { spaceId: string; pageId: string; heading?: string } | null;
+  openPage: (page: { spaceId: string; pageId: string; heading?: string }) => void;
   openUrl: (url: string) => void;
+  /** The reply's link definitions, by identifier, for reference-style links. */
+  definitions?: ReadonlyMap<string, string>;
 };
 
 /** Addresses opened in the browser: the web's, and mail. Anything else is its text. */
@@ -40,13 +44,23 @@ type Look = { styles: ReturnType<typeof useStyles>; parts: ReturnType<typeof use
 
 export const ReplyMarkdown = memo(function ReplyMarkdown({
   root,
-  links,
+  links: given,
 }: {
   /** The reply as read (`readComment`). */
   root: MdNode;
   links: ReplyLinks;
 }) {
   const look: Look = { styles: useStyles(), parts: useParts() };
+  // Reference-style links (`[text][id]`) take their address from the reply's definitions.
+  const definitions = new Map<string, string>();
+  const collect = (node: MdNode) => {
+    if (node.type === 'definition' && node.identifier && node.url !== undefined) {
+      if (!definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
+    }
+    node.children?.forEach(collect);
+  };
+  collect(root);
+  const links = { ...given, definitions };
   return (
     <View style={look.styles.blocks}>
       {(root.children ?? []).map((node, index) => block(node, index, links, look))}
@@ -200,6 +214,15 @@ function inline(nodes: MdNode[] | undefined, links: ReplyLinks, look: Look): Rea
             onPress={() => links.openUrl(url)}
           >
             {text}
+          </Text>
+        );
+      }
+      case 'linkReference': {
+        const url = node.identifier ? links.definitions?.get(node.identifier) : undefined;
+        if (url === undefined) return <Text key={index}>{inline(node.children, links, look)}</Text>;
+        return (
+          <Text key={index}>
+            {inline([{ type: 'link', url, children: node.children ?? [] }], links, look)}
           </Text>
         );
       }

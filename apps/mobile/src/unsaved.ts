@@ -78,7 +78,22 @@ export function editorOpened(editor: OpenEditor): () => void {
 export async function saveEditorsOf(pageId: string): Promise<boolean> {
   const editors = open.filter((editor) => editor.pageId === pageId);
   await Promise.all(editors.map((editor) => editor.settle()));
-  return editors.some((editor) => editor.unsaved());
+  const unsaved = editors.some((editor) => editor.unsaved());
+  // Saving held each editor; it takes edits again, unless a lock or sign-out
+  // holds it now, which decides for itself whether it stays.
+  if (leaving === 0) for (const editor of editors) if (open.includes(editor)) editor.resume();
+  return unsaved;
+}
+
+/** Lock and sign-out settling the editors now (`settleEdits`, `keepEditsBeforeLock`). */
+let leaving = 0;
+async function whileLeaving<T>(work: () => Promise<T>): Promise<T> {
+  leaving += 1;
+  try {
+    return await work();
+  } finally {
+    leaving -= 1;
+  }
 }
 
 /**
@@ -88,7 +103,14 @@ export async function saveEditorsOf(pageId: string): Promise<boolean> {
  * the server ended the session meanwhile: its sign-out goes on instead,
  * keeping what wasn't saved (`rescueEdits`).
  */
-export async function settleEdits(
+export function settleEdits(
+  ask: () => Promise<boolean>,
+  andThen?: () => Promise<boolean>,
+): Promise<boolean> {
+  return whileLeaving(() => settleEditsNow(ask, andThen));
+}
+
+async function settleEditsNow(
   ask: () => Promise<boolean>,
   /**
    * Asked last, before anything is dropped, as signing out asks of changes
@@ -120,7 +142,11 @@ export async function settleEdits(
  * the queue offline, and what still can't be is kept to copy
  * (`rescueEdits`), nothing asked.
  */
-export async function keepEditsBeforeLock(): Promise<void> {
+export function keepEditsBeforeLock(): Promise<void> {
+  return whileLeaving(keepEditsNow);
+}
+
+async function keepEditsNow(): Promise<void> {
   await settleWork();
   await Promise.all(
     open.map(async (editor) => {

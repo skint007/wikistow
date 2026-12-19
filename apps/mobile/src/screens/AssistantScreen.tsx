@@ -7,7 +7,7 @@
 // session across pages (`assistantStore`), as the web keeps it.
 import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AiMessage, AiSession } from '@wikistow/client';
 import { aiRoutes, type IdentityId, type PageId, type SpaceId } from '@wikistow/contracts';
 import {
@@ -56,7 +56,7 @@ import { saveEditorsOf } from '../unsaved';
 import { SESSION_WAIT_MS } from '../unlock';
 import { filled, type Words } from '../words';
 import type { PageShown } from './PageActions';
-import { live, type PagesParams, type PagesTools } from './PagesTab';
+import { live, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
 import { Button, Problem } from './parts';
 import { ReplyMarkdown, type MdNode, type ReplyLinks } from './ReplyMarkdown';
 import { Line, SmallButton, Status, useStyles as useParts } from './sharing-parts';
@@ -282,19 +282,20 @@ function Conversation({
     navigation.push('AssistantMerge', { ask: merging.ask });
   }, [state, focused, navigation]);
   const openPage = useCallback(
-    (to: { spaceId: string; pageId: string; title?: string }) =>
+    (to: { spaceId: string; pageId: string; title?: string; heading?: string }) =>
       navigation.push('Page', {
         spaceId: to.spaceId as SpaceId,
         pageId: to.pageId as PageId,
         title: to.title ?? '',
         emoji: null,
         view: 'draft',
+        ...(to.heading && { heading: to.heading }),
       }),
     [navigation],
   );
   return (
     <View style={{ flex: 1 }}>
-      <About tools={tools} state={state} provider={provider} openPage={openPage} />
+      <About tools={tools} state={state} provider={provider} />
       {state.phase === 'opening' && (
         <View style={parts.screen}>
           <Status>{filled(w.opening, { name: isolated(shown(state.agent.name)) })}</Status>
@@ -326,29 +327,31 @@ function Conversation({
   );
 }
 
-type OpenPage = (page: { spaceId: string; pageId: string; title?: string }) => void;
+type OpenPage = (page: {
+  spaceId: string;
+  pageId: string;
+  title?: string;
+  heading?: string;
+}) => void;
 
-/** Which assistant, model and folders this chat uses, and the pages it changed. */
+/** Which assistant and model this chat uses, and New conversation: in sight above the conversation. */
 function About({
   tools,
   state,
   provider,
-  openPage,
 }: {
   tools: PagesTools;
   state: ChatState;
   provider: Provider;
-  openPage: OpenPage;
 }) {
   const parts = useParts();
   const styles = useStyles();
   const w = tools.words.assistant;
-  const places = state.scope.map((place) => shown(placeText(w, place))).join(', ');
   return (
     <View style={styles.about}>
       <View style={styles.aboutLine}>
         <Text style={[parts.small, parts.bold]}>{shown(state.agent.name)}</Text>
-        <Text style={[parts.small, styles.grow]}>
+        <Text style={[parts.small, styles.grow]} numberOfLines={2}>
           {filled(w.aboutModel, { model: provider.model, host: provider.host })}
         </Text>
         <SmallButton
@@ -357,6 +360,31 @@ function About({
           onPress={() => assistantStore.endFor(tools.ctx)}
         />
       </View>
+    </View>
+  );
+}
+
+/**
+ * The folders it works in and the pages it changed, as the web's About
+ * says them: at the top of the conversation, which scrolls, so however
+ * many there are the message box stays in sight.
+ */
+function Scope({
+  tools,
+  state,
+  openPage,
+}: {
+  tools: PagesTools;
+  state: ChatState;
+  openPage: OpenPage;
+}) {
+  const parts = useParts();
+  const styles = useStyles();
+  const w = tools.words.assistant;
+  const places = state.scope.map((place) => shown(placeText(w, place))).join(', ');
+  if (state.scope.length === 0 && state.changed.length === 0) return null;
+  return (
+    <View style={parts.stack}>
       {state.scope.length > 0 && (
         <Text style={parts.small}>{filled(state.canEdit ? w.worksIn : w.readsIn, { places })}</Text>
       )}
@@ -391,34 +419,37 @@ function About({
 /**
  * Where an assistant's wikilinks go, as the web's `useSpacesLinks`: the
  * pages the person can open in the spaces it works in, by title across
- * them all. Until every space's tree is known, each link is its text.
+ * them all, from the Pages tab's own trees (`treeOptions`), so they follow
+ * the space's changes. Until every space's tree is known, and while any
+ * failed to load again, each link is its text.
  */
 function useReplyLinks(tools: PagesTools, state: ChatState, openPage: OpenPage): ReplyLinks {
-  const queries = useQueryClient();
   const lib = tools.library.assistant;
   const spaceIds = useMemo(
     () => [...new Set(state.scope.map((place) => place.spaceId))].sort(),
     [state.scope],
   );
-  const { data } = useQuery({
-    queryKey: ['assistant-links', ...spaceIds],
-    queryFn: async () => {
-      const pages = [];
-      const spaces = new Map<string, string>();
-      for (const spaceId of spaceIds) {
-        const tree = await queries.fetchQuery({
-          queryKey: ['tree', spaceId],
-          staleTime: Number.POSITIVE_INFINITY,
-        });
-        for (const page of lib.linkablePages(tree as Parameters<typeof lib.linkablePages>[0])) {
-          pages.push(page);
-          spaces.set(page.id, spaceId);
-        }
+  const combine = useCallback(
+    (results: { data?: unknown; isError: boolean }[]) => {
+      if (spaceIds.length === 0 || results.some((result) => !result.data || result.isError)) {
+        return null;
       }
+      const pages: ReturnType<typeof lib.linkablePages> = [];
+      const spaces = new Map<string, string>();
+      results.forEach((result, index) => {
+        const tree = result.data as Parameters<typeof lib.linkablePages>[0];
+        for (const page of lib.linkablePages(tree)) {
+          pages.push(page);
+          spaces.set(page.id, spaceIds[index] ?? '');
+        }
+      });
       return { pages, spaces };
     },
-    enabled: spaceIds.length > 0,
-    retry: false,
+    [spaceIds, lib],
+  );
+  const data = useQueries({
+    queries: spaceIds.map((spaceId) => treeOptions(tools, spaceId)),
+    combine,
   });
   return useMemo<ReplyLinks>(
     () => ({
@@ -431,7 +462,9 @@ function useReplyLinks(tools: PagesTools, state: ChatState, openPage: OpenPage):
         });
         const pageId = found?.status === 'resolved' ? found.targets[0] : undefined;
         const spaceId = pageId ? data.spaces.get(pageId) : undefined;
-        return pageId && spaceId ? { spaceId, pageId } : null;
+        if (!pageId || !spaceId) return null;
+        const heading = typeof node.heading === 'string' && node.heading ? node.heading : null;
+        return { spaceId, pageId, ...(heading && { heading: lib.headingId(heading) }) };
       },
       openPage,
       openUrl: (url) => void tools.openInBrowser(url).catch(() => {}),
@@ -492,6 +525,7 @@ function Messages({
         onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
         testID="assistant-messages"
       >
+        <Scope tools={tools} state={state} openPage={openPage} />
         {ai.messages.length === 0 && <Disclosure words={words} host={host} />}
         {ai.messages.map((message, index) => {
           if (message.role === 'user') {

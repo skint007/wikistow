@@ -1,20 +1,33 @@
-import { describe, expect, it } from 'vite-plus/test';
+import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   dismissRescued,
   editorOpened,
   rescue,
   rescueEdits,
   rescuedTexts,
+  saveEditorsOf,
   settleBeforeLeaving,
   settleEdits,
   type OpenEditor,
 } from '../src/unsaved.ts';
 
 /** An editor as lock, sign-out and the server's sign-out see it. */
-function editor(state: { unsaved?: boolean; expired?: boolean; text?: string | null } = {}) {
+function editor(
+  state: {
+    unsaved?: boolean;
+    expired?: boolean;
+    text?: string | null;
+    pageId?: string;
+    settling?: Promise<void>;
+  } = {},
+) {
   const calls: string[] = [];
   const open: OpenEditor = {
-    settle: async () => void calls.push('settle'),
+    ...(state.pageId && { pageId: state.pageId }),
+    settle: async () => {
+      calls.push('settle');
+      await state.settling;
+    },
     unsaved: () => state.unsaved ?? false,
     expired: () => state.expired ?? false,
     close: () => void calls.push('close'),
@@ -158,5 +171,42 @@ describe('text kept when it can’t be saved', () => {
     closing();
     await rescueEdits();
     expect(rescuedTexts()).toEqual([]);
+  });
+});
+
+describe('saving an editor before an assistant’s edit (#1274)', () => {
+  it('saves the editor on that page alone, and lets it take edits again', async () => {
+    const mine = editor({ pageId: 'plan' });
+    const other = editor({ pageId: 'notes' });
+    expect(await saveEditorsOf('plan')).toBe(false);
+    expect(mine.calls).toEqual(['settle', 'resume']);
+    expect(other.calls).toEqual([]);
+    mine.closing();
+    other.closing();
+  });
+
+  it('says when its text still isn’t saved', async () => {
+    const { calls, closing } = editor({ pageId: 'plan', unsaved: true });
+    expect(await saveEditorsOf('plan')).toBe(true);
+    expect(calls).toEqual(['settle', 'resume']);
+    closing();
+  });
+
+  it('leaves the editor held while a lock decides about it', async () => {
+    let done!: () => void;
+    const settling = new Promise<void>((resolve) => (done = resolve));
+    const { calls, closing } = editor({ pageId: 'plan', unsaved: true, settling });
+    const saving = saveEditorsOf('plan');
+    let answer: ((go: boolean) => void) | null = null;
+    const locking = settleEdits(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    done();
+    await saving;
+    await vi.waitFor(() => expect(answer).not.toBeNull());
+    // The lock asks; the assistant's save let go of nothing meanwhile.
+    expect(calls).toEqual(['settle', 'settle']);
+    answer!(false);
+    expect(await locking).toBe(false);
+    expect(calls.at(-1)).toBe('resume');
+    closing();
   });
 });

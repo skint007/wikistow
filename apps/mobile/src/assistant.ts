@@ -15,7 +15,7 @@ import type {
   resolveLinked,
 } from '@wikistow/client';
 import type * as assistant from '@wikistow/client/assistant';
-import type { readComment, streamingMarkdown } from '@wikistow/client/reader';
+import type { headingId, readComment, streamingMarkdown } from '@wikistow/client/reader';
 import { filled, type Words } from './words';
 
 type AssistantWords = Words['assistant'];
@@ -38,6 +38,7 @@ export type AssistantLibrary = {
   /** A reply read as a comment is, to draw natively (`ReplyMarkdown`). */
   readComment: typeof readComment;
   linkablePages: typeof linkablePages;
+  headingId: typeof headingId;
   resolveLinked: typeof resolveLinked;
   MAX_PENDING: number;
   beginLocalEnrollment: typeof appAgentOperations.beginLocalEnrollment;
