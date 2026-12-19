@@ -182,7 +182,15 @@ for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown'])
 document.addEventListener(
   'click',
   (event) => {
-    if (event.target instanceof Element && event.target.closest('summary')) leave();
+    // Or the toggle a browser draws for a section with no summary, whose
+    // click names the section itself.
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      (target.closest('summary') ||
+        (target instanceof HTMLDetailsElement && !target.querySelector(':scope > summary')))
+    )
+      leave();
   },
   { capture: true, passive: true },
 );
