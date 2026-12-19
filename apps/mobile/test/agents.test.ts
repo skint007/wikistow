@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   agentAccessLabel,
   agentMessage,
+  agentWorkNote,
   ago,
   approvalStepText,
   endedNote,
@@ -64,6 +65,19 @@ describe('agentMessage', () => {
     );
     const ahead = new RecordAhead(recordAheadText(w, true), new Error('x'));
     expect(agentMessage(words, ahead, refusals)).toBe(w.recordAheadRepair);
+  });
+});
+
+describe('agentWorkNote', () => {
+  it('says a failure first, then picks off the record, then groups to confirm, as the web', () => {
+    const aw = words.agentWork;
+    expect(agentWorkNote(words, undefined, refusals)).toBeNull();
+    expect(agentWorkNote(words, { offRecord: 0, toConfirm: 0 }, refusals)).toBeNull();
+    expect(agentWorkNote(words, { offRecord: 0, toConfirm: 2 }, refusals)).toBe(aw.toConfirm);
+    expect(agentWorkNote(words, { offRecord: 1, toConfirm: 2 }, refusals)).toBe(aw.offRecord);
+    expect(agentWorkNote(words, { failed: new ApiError(404, 'not-found', 'x') }, refusals)).toBe(
+      `Your agents didn’t get the newest keys. ${w.refusedNotFound}`,
+    );
   });
 });
 

@@ -475,8 +475,6 @@ export function AccountScreen({
                     words={words}
                     rotation={open.keys.rotation}
                     confirmed={open.confirmed}
-                    openInBrowser={vault.openInBrowser}
-                    server={session.server}
                   />
                 )
               }

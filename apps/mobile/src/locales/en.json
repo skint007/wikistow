@@ -2352,5 +2352,12 @@
     "waitingMany": "{{name}}: {{count}} pages go once you’re back online.",
     "laterOne": "A page goes once you’re back online.",
     "laterMany": "{{count}} pages go once you’re back online."
+  },
+  "agentWork": {
+    "agents": "Agents",
+    "note": ": {{note}}",
+    "failed": "Your agents didn’t get the newest keys. {{message}}",
+    "offRecord": "The server lists access for your agents that your own record doesn’t. Check it on the Agents page.",
+    "toConfirm": "An owner put one of your agents in a group. Confirm or decline it on the Agents page."
   }
 }

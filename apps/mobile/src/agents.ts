@@ -26,6 +26,7 @@ export type AgentsLibrary = {
   confirmAgentGroup: typeof agentOperations.confirmAgentGroup;
   leaveAgentGroup: typeof agentOperations.leaveAgentGroup;
   revokeAgent: typeof agentOperations.revokeAgent;
+  agentWork: typeof agentOperations.agentWork;
   CryptoError: typeof CryptoError;
 };
 
@@ -85,6 +86,28 @@ export function agentMessage(words: Words, error: unknown, refusals: Refusals): 
   if (error instanceof refusals.CryptoError && error.code in STOPPED)
     return w[STOPPED[error.code]!];
   return sharingMessage(words.sharing, error, refusals);
+}
+
+/**
+ * The unlock's agent work (`agentOperations.agentWork`), as the web's
+ * owner-work note keeps it: what it counted, or how it failed.
+ */
+export type AgentWork = { failed: unknown } | agentOperations.AgentWork;
+
+/**
+ * What the owner-work card says of the person's agents after the unlock's
+ * work, as the web's note: a failure first, then picks off the record, then
+ * groups to confirm; nothing when there is nothing to say.
+ */
+export function agentWorkNote(words: Words, work: AgentWork | undefined, refusals: Refusals) {
+  const w = words.agentWork;
+  if (work === undefined) return null;
+  if ('failed' in work) {
+    return filled(w.failed, { message: agentMessage(words, work.failed, refusals) });
+  }
+  if (work.offRecord > 0) return w.offRecord;
+  if (work.toConfirm > 0) return w.toConfirm;
+  return null;
 }
 
 /** What `PartlyDone` says, with what went wrong first. */

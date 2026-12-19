@@ -135,8 +135,3 @@ export const revokeAgent = command(
     chatStore.agentRevoked(agentId);
   },
 );
-
-/** Seal to this person's agents the key versions they lack (at every unlock). */
-export const resealAgents = command('agents.reseal', z.object({}), async (_input, { ctx }) => {
-  await agentOperations.resealAgents(ctx);
-});

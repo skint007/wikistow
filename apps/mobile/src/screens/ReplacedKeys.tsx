@@ -9,6 +9,7 @@
 import type { ClientContext, FollowedEntry, followOperations, IdentityId } from '@wikistow/client';
 import type { KeysLibrary } from '../unlock';
 import type { RotationTools } from './VaultPanel';
+import { useNavigation, type NavigationProp, type ParamListBase } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -58,17 +59,7 @@ export const followsQuery = ({ ctx, client }: RotationTools) => ({
 });
 
 /** The review row: none while nobody is left to check. */
-export function ReplacedKeysRow({
-  words,
-  rotation,
-  openInBrowser,
-  server,
-}: {
-  words: Words;
-  rotation: RotationTools;
-  openInBrowser: (url: string) => Promise<void>;
-  server: string;
-}) {
+export function ReplacedKeysRow({ words, rotation }: { words: Words; rotation: RotationTools }) {
   const styles = useStyles();
   const w = words.replacedKeys;
   const { ctx, client } = rotation;
@@ -110,8 +101,6 @@ export function ReplacedKeysRow({
           words={words}
           rotation={rotation}
           follow={open}
-          openInBrowser={openInBrowser}
-          server={server}
           onDone={() => setOpen(null)}
         />
       )}
@@ -128,15 +117,11 @@ export function FollowDetails({
   words,
   rotation,
   follow,
-  openInBrowser,
-  server,
   onDone,
 }: {
   words: Words;
   rotation: RotationTools;
   follow: FollowedEntry;
-  openInBrowser: (url: string) => Promise<void>;
-  server: string;
   onDone: () => void;
 }) {
   const styles = useStyles();
@@ -236,8 +221,6 @@ export function FollowDetails({
             id={id}
             name={name}
             found={declinedNow.spaces}
-            openInBrowser={openInBrowser}
-            server={server}
             onDone={() => {
               void declined.owed.seen(declined.account, owed).catch(() => {});
               done();
@@ -360,6 +343,27 @@ function useSpaceNames(ctx: ClientContext, client: KeysLibrary, wanted: boolean)
   return spaces;
 }
 
+// Each Members route the warnings open, told apart (`opened`).
+let membersOpened = 0;
+
+/**
+ * Opens a space's Members, the Pages tab's screen (#1261), from wherever the
+ * warnings show: a screen of the You tab, or over the tabs, which falls back
+ * to the tabs' own navigation. Always a new route, over any Members screen
+ * already open there, which keeps its own unfinished work.
+ */
+function useOpenMembers() {
+  const navigation = useNavigation<NavigationProp<ParamListBase>>();
+  return (spaceId: string) => {
+    membersOpened += 1;
+    navigation.navigate('Pages', {
+      screen: 'Members',
+      params: { spaceId, opened: `warning-${membersOpened}` },
+      initial: false,
+    });
+  };
+}
+
 function DeclinedWarnings({
   words,
   ctx,
@@ -367,8 +371,6 @@ function DeclinedWarnings({
   id,
   name,
   found,
-  openInBrowser,
-  server,
   onDone,
   onLater,
 }: {
@@ -379,8 +381,6 @@ function DeclinedWarnings({
   name: string;
   /** The spaces, as the decline read them; null to read them now. */
   found: followOperations.DeclinedOwnerSpace[] | null;
-  openInBrowser: (url: string) => Promise<void>;
-  server: string;
   /** The person saw them: nothing is owed any more. */
   onDone: () => void;
   /** Closed before they could be read: still owed, for the next unlock. */
@@ -389,6 +389,7 @@ function DeclinedWarnings({
   const styles = useStyles();
   const w = words.replacedKeys;
   const { spaces, failed, retry } = useDeclinedSpaces(ctx, client, id, found);
+  const openMembers = useOpenMembers();
   const names = useSpaceNames(ctx, client, (spaces?.length ?? 0) > 0);
   const spaceName = (spaceId: string) => {
     const metadata = names?.find((space) => space.id === spaceId)?.metadata ?? null;
@@ -440,13 +441,15 @@ function DeclinedWarnings({
               <Text style={styles.label}>{spaceName(space.spaceId)}</Text>
               <Text style={styles.body}>{`${whoText(space)} ${whatText(space)}`}</Text>
               {space.owner !== false && space.stillOwner !== false && (
-                // The space's people aren't on the phone yet (#1261): in the browser.
+                // As the web's link: seen, then the space's Members (#1379).
                 <Button
+                  testID={`declined-people-${space.spaceId}`}
                   quiet
                   label={w.openPeople}
-                  onPress={() =>
-                    void openInBrowser(`${server}/s/${space.spaceId}/members`).catch(() => {})
-                  }
+                  onPress={() => {
+                    onDone();
+                    openMembers(space.spaceId);
+                  }}
                 />
               )}
             </View>
@@ -472,8 +475,6 @@ export function OwedDeclineNotice({
   client,
   declined,
   confirmed,
-  openInBrowser,
-  server,
   onShowing,
 }: {
   words: Words;
@@ -482,8 +483,6 @@ export function OwedDeclineNotice({
   declined: { owed: OwedDeclines; account: DeclineAccount };
   /** Whether the session is confirmed: offline, nothing is read yet. */
   confirmed: boolean;
-  openInBrowser: (url: string) => Promise<void>;
-  server: string;
   /**
    * Hears whether warnings show, or may yet: until the owed ones are looked
    * at, and while one shows, so another notice waits for them (#1262).
@@ -562,8 +561,6 @@ export function OwedDeclineNotice({
           id={showing.id}
           name={personName(client, ctx, showing.id, words)}
           found={null}
-          openInBrowser={openInBrowser}
-          server={server}
           onDone={() => finish(true)}
           onLater={() => finish(false)}
         />

@@ -2352,5 +2352,12 @@
     "waitingMany": "{{name}} : {{count}} pages suivront dès que vous serez de nouveau en ligne.",
     "laterOne": "Une page suivra dès que vous serez de nouveau en ligne.",
     "laterMany": "{{count}} pages suivront dès que vous serez de nouveau en ligne."
+  },
+  "agentWork": {
+    "agents": "Agents",
+    "note": " : {{note}}",
+    "failed": "Vos agents n’ont pas reçu les clés les plus récentes. {{message}}",
+    "offRecord": "Le serveur indique pour vos agents des accès que votre propre registre n’a pas. Vérifiez-le sur la page Agents.",
+    "toConfirm": "Un propriétaire a mis l’un de vos agents dans un groupe. Confirmez ou refusez sur la page Agents."
   }
 }

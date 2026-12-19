@@ -2352,5 +2352,12 @@
     "waitingMany": "{{name}}: {{count}} páginas vão quando você voltar a ficar online.",
     "laterOne": "Uma página vai quando você voltar a ficar online.",
     "laterMany": "{{count}} páginas vão quando você voltar a ficar online."
+  },
+  "agentWork": {
+    "agents": "Agentes",
+    "note": ": {{note}}",
+    "failed": "Seus agentes não receberam as chaves mais recentes. {{message}}",
+    "offRecord": "O servidor lista acessos dos seus agentes que o seu próprio registro não tem. Confira na página Agentes.",
+    "toConfirm": "Um proprietário colocou um dos seus agentes em um grupo. Confirme ou recuse na página Agentes."
   }
 }
