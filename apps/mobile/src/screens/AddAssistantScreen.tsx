@@ -130,7 +130,10 @@ export function AddAssistantScreen() {
             .listAppAgents(ctx.contacts.book.payloads)
             .find((each) => each.agentId === approved.agentId)
         : undefined;
-      if (agent) assistantStore.start(ctx, startChat(tools, agent, queries));
+      if (agent) {
+        const { chat, ended } = startChat(tools, agent, queries);
+        assistantStore.start(ctx, chat, ended);
+      }
       navigation.goBack();
     });
 

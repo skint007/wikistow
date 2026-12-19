@@ -84,6 +84,16 @@ function ChatMerges({ tools, chat }: { tools: PagesTools; chat: Chat }) {
   // The modal draws under the system's bars, edge to edge: room is made for them.
   const insets = useSafeAreaInsets();
   useEffect(() => chat.holdMerges(), [chat]);
+  // The server's word, in an AI reply, that the session ended signs the account out,
+  // whichever screen is in front, as any request's does.
+  const session = useSyncExternalStore(chat.subscribe, chat.session);
+  const signedOut = useSyncExternalStore(
+    (listener) => session?.subscribe(listener) ?? (() => {}),
+    () => session?.state().failure?.code === 'signed-out',
+  );
+  useEffect(() => {
+    if (signedOut) tools.signedOut();
+  }, [signedOut, tools]);
   const merging = useSyncExternalStore(chat.subscribe, () => chat.state().merging);
   // Drawn afresh when asked to show again (the proposal's Merge…), as iOS may not have shown it.
   const shown = useSyncExternalStore(assistantStore.subscribe, assistantStore.mergeShown);

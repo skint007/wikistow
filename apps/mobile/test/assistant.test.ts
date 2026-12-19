@@ -57,6 +57,18 @@ describe('the chat kept for the session', () => {
     expect(assistantStore.chatOf(one)).toBeNull();
   });
 
+  it('gives up the ended chat’s agent requests, whether a lock or another chat ends it', () => {
+    const ctx = {} as ClientContext;
+    const first = new AbortController();
+    assistantStore.start(ctx, fakeChat().chat, first);
+    const second = new AbortController();
+    assistantStore.start(ctx, fakeChat().chat, second);
+    expect(first.signal.aborted).toBe(true);
+    expect(second.signal.aborted).toBe(false);
+    assistantStore.endFor(ctx);
+    expect(second.signal.aborted).toBe(true);
+  });
+
   it('ends a chat with an agent revoked here', () => {
     const ctx = {} as ClientContext;
     const { chat, said } = fakeChat('helper');

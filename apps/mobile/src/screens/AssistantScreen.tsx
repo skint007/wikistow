@@ -9,11 +9,11 @@ import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AiMessage, AiSession } from '@wikistow/client';
+import { ApiError } from '@wikistow/client/api';
 import { aiRoutes, type IdentityId, type PageId, type SpaceId } from '@wikistow/contracts';
 import {
   memo,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -62,10 +62,19 @@ import { Button, Problem } from './parts';
 import { ReplyMarkdown, type MdNode, type ReplyLinks } from './ReplyMarkdown';
 import { Line, SmallButton, Status, useStyles as useParts } from './sharing-parts';
 
+/** Whether `error` is the server saying the session ended. */
+export const endedSession = (error: unknown) =>
+  error instanceof ApiError && error.code === 'unauthenticated';
+
 /** Whether this server has AI set up, and with which provider and model, as the web's `aiStatusQuery`. */
 export const aiStatusOptions = (tools: PagesTools) => ({
   queryKey: ['ai-status'],
-  queryFn: () => tools.ctx.api.call(aiRoutes.status),
+  // The server's word that the session ended signs the account out, from the read itself.
+  queryFn: () =>
+    tools.ctx.api.call(aiRoutes.status).catch((error: unknown) => {
+      if (endedSession(error)) tools.signedOut();
+      throw error;
+    }),
   staleTime: 5 * 60_000,
 });
 
@@ -190,7 +199,8 @@ function ChooseAgent({
       .listAppAgents(ctx.contacts.book.payloads)
       .find((a) => a.agentId === agentId);
     if (!agent) return;
-    assistantStore.start(ctx, startChat(tools, agent, queries));
+    const { chat, ended } = startChat(tools, agent, queries);
+    assistantStore.start(ctx, chat, ended);
   };
   return (
     <ScrollView contentContainerStyle={parts.screen} keyboardShouldPersistTaps="handled">
@@ -234,16 +244,19 @@ export function startChat(
   tools: PagesTools,
   agent: { agentId: IdentityId; name: string },
   queries: ReturnType<typeof useQueryClient>,
-): Chat {
+): { chat: Chat; ended: AbortController } {
   const { ctx, library, words, server } = tools;
   const lib = library.assistant;
   const send: typeof fetch = tools.fetch ?? ((url, init) => fetch(url, init));
-  // The agent's own requests carry its token, never the person's cookie, and follow no redirect.
+  // The agent's own requests carry its token, never the person's cookie, and follow no
+  // redirect; ending the chat (a lock, New conversation) gives up those under way (`ended`).
+  const ended = new AbortController();
   const own = answerWithin(
     (url, init) => fetch(url, { ...init, redirect: 'error' }),
     SESSION_WAIT_MS,
+    ended.signal,
   );
-  return new lib.AssistantChat(ctx, agent, {
+  const chat = new lib.AssistantChat(ctx, agent, {
     onChanged: ({ spaceId }) => {
       void queries.invalidateQueries({ queryKey: ['page', spaceId] });
       void queries.invalidateQueries({ queryKey: ['tree', spaceId] });
@@ -252,6 +265,7 @@ export function startChat(
     label: (proposal) => labelText(words.assistant, lib.proposalLabel(proposal)),
     connection: { baseUrl: server, fetch: (url, init) => own(url, init) },
   });
+  return { chat, ended };
 }
 
 type Provider = { host: string; model: string };
@@ -510,11 +524,6 @@ function Messages({
   const ai = useSyncExternalStore(subscribe, session.state);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const results = lib.toolResults(ai.messages);
-  // The server's own word that the session ended: the account signs out, as for any request.
-  const signedOut = ai.failure?.code === 'signed-out';
-  useEffect(() => {
-    if (signedOut) tools.signedOut();
-  }, [signedOut, tools]);
   const links = useReplyLinks(tools, state, openPage);
   const approve = (ids: number[]) =>
     void chat.approve(ids, (pageId) =>

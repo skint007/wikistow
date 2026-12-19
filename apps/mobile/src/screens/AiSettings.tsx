@@ -11,7 +11,7 @@ import type { z } from 'zod';
 import { View } from 'react-native';
 import { failureText } from '../assistant';
 import { filled } from '../words';
-import { aiStatusOptions } from './AssistantScreen';
+import { aiStatusOptions, endedSession } from './AssistantScreen';
 import type { PagesTools } from './PagesTab';
 import { Button, Problem } from './parts';
 import { Hint, Notice, SettingRow, SettingsSection } from './settings-parts';
@@ -41,7 +41,13 @@ function AiRow({
   // Through a client that waits as long as Administration's check (`ADMIN_WAIT_MS`): the
   // server waits for the provider, which may take longer than other requests' deadline.
   const api = useMemo(() => adminApi(you.security.session, you.security.send), [you]);
-  const check = useMutation({ mutationFn: () => api.call(aiRoutes.check) });
+  const check = useMutation({
+    mutationFn: () =>
+      api.call(aiRoutes.check).catch((error: unknown) => {
+        if (endedSession(error)) tools.signedOut();
+        throw error;
+      }),
+  });
   const lib = library.assistant;
   return (
     <SettingsSection title={w.settingsTitle} testID="ai-settings">

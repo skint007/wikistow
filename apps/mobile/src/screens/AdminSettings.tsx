@@ -194,12 +194,12 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
           aiSaves.saved();
         }
         queries.setQueryData(['admin', 'ai-settings'], saved);
-        // What the rest of the app shows: the assistant and its row under You (#1274).
-        void reloaded(queries, ['ai-status']);
         setApiKey(secretFrom(saved.apiKeySaved));
         return w.aiSaved;
       },
-      undefined,
+      // What the rest of the app shows, the assistant and its row under You (#1274),
+      // read again whatever came of it: an answer lost may hide a change that landed.
+      () => reloaded(queries, ['ai-status']),
       'save',
     );
   const check = () =>

@@ -60,7 +60,7 @@ export type Proposal = ProposalItem['proposal'];
  * own session.
  */
 class AssistantStore {
-  #held: { ctx: ClientContext; chat: Chat } | null = null;
+  #held: { ctx: ClientContext; chat: Chat; ended?: AbortController } | null = null;
   readonly #listeners = new Set<() => void>();
 
   subscribe = (listener: () => void) => {
@@ -78,16 +78,22 @@ class AssistantStore {
   }
 
   /** Start `chat`, ending any other. */
-  start(ctx: ClientContext, chat: Chat) {
-    this.#held?.chat.close();
-    this.#held = { ctx, chat };
+  start(ctx: ClientContext, chat: Chat, ended?: AbortController) {
+    this.#end();
+    this.#held = { ctx, chat, ...(ended && { ended }) };
     this.#changed();
+  }
+
+  // The chat ends, and with it any request its agent still has under way (`ended`).
+  #end() {
+    this.#held?.chat.close();
+    this.#held?.ended?.abort();
   }
 
   /** End the chat of `ctx`: New conversation, or the session going. */
   endFor(ctx: ClientContext) {
     if (this.#held?.ctx !== ctx) return;
-    this.#held.chat.close();
+    this.#end();
     this.#held = null;
     this.#changed();
   }

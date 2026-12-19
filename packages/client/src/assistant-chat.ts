@@ -426,7 +426,8 @@ export class AssistantChat {
           break;
         }
         if (applied.status === 'revoked' || (applied.status === 'refused' && !this.#live())) {
-          this.#update(id, { state: 'pending' });
+          // Revoked already, as while it applied: dropped, as `revoked` dropped the rest.
+          this.#update(id, { state: this.#state.phase === 'revoked' ? 'dropped' : 'pending' });
           return this.revoked();
         }
         this.#update(id, {
