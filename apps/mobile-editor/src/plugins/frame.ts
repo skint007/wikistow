@@ -292,12 +292,16 @@ function followSize(root: HTMLElement) {
     const box = root.getBoundingClientRect();
     const width = Math.ceil(Math.max(box.width, root.scrollWidth));
     const height = Math.ceil(Math.max(box.height, root.scrollHeight));
-    const now = `${width}x${height}`;
+    // Holding nothing, a place showing its own part while a view is empty shows it.
+    const empty = root.childElementCount === 0 && !root.textContent?.trim() && !root.shadowRoot;
+    const now = `${width}x${height}${empty ? 'e' : ''}`;
     if (now === said) return;
     said = now;
-    post({ type: 'size', width, height });
+    post({ type: 'size', width, height, empty });
   };
   new ResizeObserver(tell).observe(root);
+  // What it holds changes without its size changing, as a list cleared under a fixed height.
+  new MutationObserver(tell).observe(root, { childList: true, subtree: true, characterData: true });
   tell();
 }
 

@@ -18,6 +18,9 @@ import { Button, Problem } from './parts';
 import type { PagesTools } from './PagesTab';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import type { CallPlace } from '../plugins';
+
+/** A result as a replacing plugin is given it, as the web gives it. */
+type SearchResult = { spaceId: string; pageId: string; title: string; draft: boolean };
 import { PluginSurface, useReplacer } from './PluginSurface';
 import { leavePageFromTab } from './plugin-pages';
 import { editorOpen } from '../unsaved';
@@ -76,7 +79,9 @@ export function SearchTab({
   const askedAt = asked?.asked;
   const askedQuery = asked?.query;
   useEffect(() => {
-    if (askedQuery !== undefined) setQuery(askedQuery);
+    if (askedQuery === undefined) return;
+    setQuery(askedQuery);
+    setSubmitted(null);
   }, [askedQuery, askedAt]);
   // The session's index, built while the tab is shown and kept current (`PhoneIndex`).
   const { indexing, keptRuns } = usePhoneIndex(tools.index);
@@ -149,17 +154,24 @@ export function SearchTab({
       )}
     />
   );
-  // A running plugin that replaces the results (`search.results`, #1270),
-  // looked for again as the query changes, so a listing that failed is tried again.
-  const replacing = useReplacer(tools.plugins, 'search.results', query);
-  const replacer = replacing && tools.plugins ? { plugins: tools.plugins } : null;
-  // Each set of inputs given is numbered; the number its view says it shows
-  // for, which holds only while it is the latest given, in the document now.
-  const gens = useRef(0);
-  const replacePayload = useMemo(
-    () => ({
-      region: 'search.results',
-      gen: (gens.current += 1),
+  // The query the person searched for (the keyboard's search key), which a
+  // replacing plugin draws, each in a document of its own, with the results
+  // as they were then (converge rule: a plugin's view redrawn in one document
+  // as the query or results changed raced between them). While they type,
+  // the app's own list shows; any change to the field ends the submission.
+  const submissions = useRef(0);
+  const [submitted, setSubmitted] = useState<{
+    query: string;
+    count: number;
+    inputs: { query: string; results: SearchResult[] } | null;
+  } | null>(null);
+  // Only for a query found in an index with pages, as the web's search asks.
+  const indexReady = indexing?.state === 'ready' && indexing.index.size > 0;
+  // Its results, taken once the index is there for it, and kept.
+  useEffect(() => {
+    if (!submitted || submitted.inputs || !indexReady || submitted.query !== query) return;
+    setSubmitted({
+      ...submitted,
       inputs: {
         query,
         results: results.map((hit) => ({
@@ -169,19 +181,23 @@ export function SearchTab({
           draft: hit.inDraft,
         })),
       },
-    }),
-    [query, results],
+    });
+  }, [submitted, indexReady, query, results]);
+  // A running plugin that replaces the results (`search.results`, #1270),
+  // looked for again at each submission, so a listing that failed is tried again.
+  const replacing = useReplacer(tools.plugins, 'search.results', submitted?.count);
+  const replacer = replacing && tools.plugins ? { plugins: tools.plugins } : null;
+  const replacePayload = useMemo(
+    () =>
+      submitted?.inputs
+        ? { region: 'search.results', gen: submitted.count, inputs: submitted.inputs }
+        : null,
+    [submitted],
   );
+  // The submission its view says it shows for.
   const [shownFor, setShownFor] = useState<number | null>(null);
-  const replaced = shownFor === replacePayload.gen;
-  // The query the person searched for (the keyboard's search key), which a
-  // replacing plugin draws, each in a document of its own; while they type,
-  // the app's own list shows (converge rule: a plugin's view live as they
-  // type raced between queries in one document).
-  const [submitted, setSubmitted] = useState<{ query: string; count: number } | null>(null);
-  // Only for a query found in an index with pages, as the web's search asks.
-  const indexReady = indexing?.state === 'ready' && indexing.index.size > 0;
-  const showReplacer = replacer !== null && submitted?.query === query && indexReady;
+  const replaced = replacePayload !== null && shownFor === replacePayload.gen;
+  const showReplacer = replacer !== null && replacePayload !== null;
   // What its calls are answered with: no page is shown here; a page it opens
   // opens as a result does, in the Pages tab, only while Search is in front.
   const openRef = useRef(open);
@@ -213,6 +229,8 @@ export function SearchTab({
         onChangeText={(text) => {
           noteActivity();
           setQuery(text);
+          // Changed: what was searched for no longer stands.
+          setSubmitted(null);
         }}
         placeholder={words.search.searchPages}
         placeholderTextColor={colors.muted}
@@ -220,7 +238,9 @@ export function SearchTab({
         autoCorrect={false}
         clearButtonMode="while-editing"
         returnKeyType="search"
-        onSubmitEditing={() => setSubmitted((was) => ({ query, count: (was?.count ?? 0) + 1 }))}
+        onSubmitEditing={() =>
+          setSubmitted({ query, count: (submissions.current += 1), inputs: null })
+        }
         accessibilityLabel={words.search.searchPages}
       />
       {indexing?.state === 'failed' ? (
@@ -275,13 +295,13 @@ export function SearchTab({
             )}
           </ScrollView>
         )
-      ) : replacer && showReplacer && submitted ? (
+      ) : replacer && showReplacer && replacePayload ? (
         // A plugin replaces the results (`search.results`, #1270): its view,
         // once it says it shows, over the app's own list, which shows while
         // it doesn't, as where it can't read every result.
         <View style={styles.fill}>
           <PluginSurface
-            key={submitted.count}
+            key={replacePayload.gen}
             plugins={replacer.plugins}
             entry="wikistowPluginReplace"
             payload={replacePayload}

@@ -277,7 +277,7 @@ export function createPhoneRuntime({
       call: (call: string, args: unknown[]) => Promise<unknown>;
       heard: (message: ToPage) => void;
       inline?: boolean;
-      sized?: (width: number, height: number) => void;
+      sized?: (width: number, height: number, empty: boolean) => void;
       fill?: boolean;
     },
   ) => {
@@ -565,11 +565,12 @@ export function createPhoneRuntime({
               note = fail();
             },
             // Drawn, once what it draws has some size: an empty one isn't.
-            sized: (_width, height) => {
-              // Empty again after it drew, as a list with nothing in it.
+            sized: (_width, height, empty) => {
               if (height <= 0) return viewHooks.get(element)?.emptied?.();
               clearTimeout(timer);
-              viewHooks.get(element)?.drawn();
+              // Sized, but holding nothing, as a list cleared under a fixed height.
+              if (empty) viewHooks.get(element)?.emptied?.();
+              else viewHooks.get(element)?.drawn();
             },
             ...(page && { fill: true }),
           });

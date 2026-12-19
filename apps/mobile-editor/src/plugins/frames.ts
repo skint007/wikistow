@@ -62,8 +62,8 @@ export type FrameOptions = {
   call(call: string, args: unknown[]): Promise<unknown>;
   /** Everything else it says, but its size, which sizes it. */
   heard(message: ToPage): void;
-  /** Told each time it says its size: drawn, once it has some. */
-  sized?: (width: number, height: number) => void;
+  /** Told each time it says its size: drawn, once it has some and holds something. */
+  sized?: (width: number, height: number, empty: boolean) => void;
   /**
    * The window's size, scrolling in itself, for a view that is all a screen
    * shows (a plugin's own page): never sized to what it draws, which may be
@@ -167,7 +167,7 @@ export function openFrame(parent: HTMLElement, options: FrameOptions): Frame {
         const { width, height } = message;
         if (!Number.isFinite(width) || !Number.isFinite(height)) return;
         // At most a little over a phone's screen tall per view, which a runaway size can't pass.
-        options.sized?.(width, height);
+        options.sized?.(width, height, message.empty === true);
         // One filling the window keeps its size: it scrolls in itself.
         if (options.fill) return;
         iframe.style.height = `${Math.min(Math.max(0, height), 20_000)}px`;

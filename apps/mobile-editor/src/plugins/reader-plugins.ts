@@ -456,11 +456,19 @@ async function drawReplace() {
   viewDrawn = { view: current.view, host, cleanup };
 }
 
-// The plugin replacing it changed, as one turned off or another starting: drawn again.
+// The plugin replacing it changed, as one turned off or another starting:
+// the one drawn goes at once, and the app's own list shows, before the new
+// one's access is checked; then it is drawn again.
 phone.runtime.subscribe(() => {
   const now = replaceGiven;
-  if (now && (phone.runtime.get().replaced[now.region]?.view ?? null) !== replaceFor)
-    redrawReplace();
+  const view = now ? (phone.runtime.get().replaced[now.region]?.view ?? null) : null;
+  if (!now || view === replaceFor) return;
+  if (replaceDrawn && replaceDrawn.view !== view) {
+    undrawView();
+    replaceDrawn = null;
+    sayReplace(false);
+  }
+  redrawReplace();
 });
 
 reader.wikistowPluginReplace = (next) => {

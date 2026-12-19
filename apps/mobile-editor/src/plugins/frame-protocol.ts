@@ -94,7 +94,8 @@ export type ToPage =
   | { type: 'started' }
   | { type: 'startFailed'; message: string }
   | { type: 'failed'; message: string }
-  | { type: 'size'; width: number; height: number }
+  /** `empty`: its view holds nothing, however tall its own style makes it. */
+  | { type: 'size'; width: number; height: number; empty?: boolean }
   | { type: 'commandDone'; id: number; error?: { code: PluginErrorCode; message: string } }
   | { type: 'handlerFailed'; event: string; message: string }
   /** The events a view frame's handlers listen for now (a home says them in `registered`). */
