@@ -3,13 +3,14 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { ApiError } from '@wikistow/client/api';
-import { DEFAULT_LOOK, tintOf } from '../looks';
+import { DEFAULT_LOOK, storedImage } from '../looks';
 import { changeRows, pageFailureText, type ChangeRow, type Choice } from '../offline-changes';
 import { isolated, shown } from '../pages';
-import { space, themed, useColors } from '../theme';
+import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { Button } from './parts';
-import { live, shownData, treeOptions, type PagesTools } from './PagesTab';
+import { FolderTile } from './LookScreens';
+import { live, type PagesTools } from './PagesTab';
 
 type QueueEntry = queueOperations.QueueEntry;
 type QueuedPage = queueOperations.QueuedPage;
@@ -381,10 +382,11 @@ function choiceLabel(words: Words, choice: Choice): string {
 
 /**
  * A folder renamed here that someone changed meanwhile: both names, each
- * with its look, as a change of emoji or colour alone shows too, and which
- * stays, as the web's note asks. Theirs is the tree's, which leaves the
- * waiting rename out while it waits for this choice; Yours sends the
- * changes made here on top of theirs (`renameOnTop`).
+ * with its tile, as a change of emoji or colour alone shows too, and which
+ * stays, as the web's note asks. Theirs is the folder as the server has it,
+ * or as kept offline, without what waits here, so a delete of it waiting
+ * behind this choice doesn't hide it; Yours sends the changes made here on
+ * top of theirs (`renameOnTop`).
  */
 function RenameChoice({
   tools,
@@ -398,8 +400,14 @@ function RenameChoice({
   const styles = useStyles();
   const { words, ctx, library } = tools;
   const { reviseMetadata } = library.offlineChanges;
-  const tree = useQuery(treeOptions(tools, entry.spaceId));
-  const theirs = shownData(tree)?.folders.find((folder) => folder.id === entry.id)?.metadata;
+  const online = live(tools);
+  const served = useQuery({
+    queryKey: ['served-tree', entry.spaceId, online],
+    queryFn: () =>
+      online ? library.loadTree(ctx, entry.spaceId) : library.keptTree(ctx, entry.spaceId),
+    staleTime: 0,
+  });
+  const theirs = served.data?.folders.find((folder) => folder.id === entry.id)?.metadata;
   const current = theirs?.opened.kind === 'current' ? theirs : null;
   const theirsShown = current?.opened.kind === 'current' ? current.opened.metadata : null;
   // As Yours sends it: the changes on top of theirs.
@@ -444,16 +452,15 @@ function RenameChoice({
   );
 }
 
-/** A folder's tile, its emoji on its tint, as the tree shows it. */
-function Look({ metadata }: { metadata: NodeMetadata }) {
-  const colors = useColors();
-  const styles = useStyles();
-  return (
-    <View style={[styles.tile, { backgroundColor: colors.folder[tintOf(metadata.tint)] }]}>
-      <Text style={styles.tileEmoji}>{shown(metadata.emoji ?? DEFAULT_LOOK.emoji)}</Text>
-    </View>
-  );
-}
+/** A folder's tile as the tree shows it: its own image, else its emoji, on its tint. */
+const Look = ({ metadata }: { metadata: NodeMetadata }) => (
+  <FolderTile
+    emoji={metadata.emoji ?? DEFAULT_LOOK.emoji}
+    tint={metadata.tint ?? DEFAULT_LOOK.tint}
+    image={storedImage(metadata)}
+    size={24}
+  />
+);
 
 const useStyles = themed((colors) => ({
   card: {
@@ -481,8 +488,6 @@ const useStyles = themed((colors) => ({
   choiceText: { fontSize: 14, fontWeight: '600', color: colors.primary },
   pressed: { backgroundColor: colors.background },
   off: { opacity: 0.5 },
-  tile: { width: 24, height: 24, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
-  tileEmoji: { fontSize: 14 },
   backdrop: {
     flex: 1,
     justifyContent: 'center',

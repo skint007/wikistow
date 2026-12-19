@@ -138,9 +138,11 @@ export function changeRows(
   entries: readonly Entry[],
 ): ChangeRow[] {
   const { changeName, stoppedAbove } = rules;
+  // Only while a folder made here stopped can anything wait behind one.
+  const anyStopped = entries.some((entry) => entry.kind === 'folder' && entry.failure !== null);
   return entries.map((entry) => {
     const stopped = entry.failure !== null;
-    const above = stopped ? null : stoppedAbove(entry, entries);
+    const above = stopped || !anyStopped ? null : stoppedAbove(entry, entries);
     return {
       key: `${entry.kind} ${entry.id}`,
       entry,
