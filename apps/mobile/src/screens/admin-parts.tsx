@@ -20,12 +20,11 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { adminApi, adminMessage, type AdminApi, type Secret } from '../admin';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import { Hint, LabelledField, Notice } from './settings-parts';
@@ -51,6 +50,7 @@ const heardOut = (tools: YouTools, error: unknown) => {
  * header, which Android's edge-to-edge window doesn't on its own.
  */
 export function AdminScreen({ testID, children }: { testID: string; children: () => ReactNode }) {
+  const styles = usePartStyles();
   const focused = useIsFocused();
   const headerHeight = useHeaderHeight();
   return (
@@ -97,6 +97,8 @@ export function AdminLoaded<T>({
   query: UseQueryResult<T>;
   children: (data: T) => ReactNode;
 }) {
+  const colors = useColors();
+  const styles = usePartStyles();
   const w = tools.words.security;
   if (query.data !== undefined) return <>{children(query.data)}</>;
   if (query.isPending) {
@@ -253,6 +255,7 @@ type Question = { title: string; body: string; go: string; run: () => void };
  * while another change runs (`runner`), so it is never dropped.
  */
 export function useAskInPlace(tools: YouTools, runner: AdminRunner) {
+  const styles = usePartStyles();
   const [asking, setAsking] = useState<(Question & { about: string }) | null>(null);
   const ask = useCallback(
     (about: string, question: Question) => setAsking({ ...question, about }),
@@ -301,6 +304,7 @@ export function Card({
   children: ReactNode;
   testID?: string;
 }) {
+  const styles = usePartStyles();
   return (
     <View style={styles.card} testID={testID}>
       <Text style={styles.cardTitle} accessibilityRole="header">
@@ -328,6 +332,7 @@ export function Choices<T extends string>({
   disabled?: boolean;
   testID: string;
 }) {
+  const styles = usePartStyles();
   return (
     <View style={styles.field} accessibilityRole="radiogroup" accessibilityLabel={label}>
       <Text style={styles.label}>{label}</Text>
@@ -367,6 +372,7 @@ export function FromEnvironment({
   label: string;
   variable: string;
 }) {
+  const styles = usePartStyles();
   return (
     <View style={styles.field}>
       <Text style={styles.label}>{label}</Text>
@@ -393,6 +399,7 @@ export function SecretField({
   disabled: boolean;
   testID: string;
 }) {
+  const styles = usePartStyles();
   const w = tools.words.admin;
   if (value.kind === 'enter') {
     return (
@@ -447,7 +454,7 @@ export function SecretField({
   );
 }
 
-export const styles = StyleSheet.create({
+export const usePartStyles = themed((colors) => ({
   fill: { flex: 1 },
   screen: { padding: space.edge, gap: space.medium, paddingBottom: space.large * 2 },
   middle: { padding: space.large, gap: space.medium, alignItems: 'center' },
@@ -487,4 +494,4 @@ export const styles = StyleSheet.create({
     borderColor: colors.primary,
     backgroundColor: colors.background,
   },
-});
+}));

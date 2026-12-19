@@ -18,6 +18,7 @@ import {
 } from '../sharing';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
+import { ConfirmFirst } from './OwnerConfirm';
 import { OfflineNote, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
 import { LabelledField } from './settings-parts';
 import { shareTitle } from './ShareScreen';
@@ -28,14 +29,13 @@ import {
   Heading,
   Line,
   needsKeyReview,
-  Note,
   PersonFinder,
   PersonRow,
   refreshAccess,
   RotationConfirm,
   SmallButton,
   Status,
-  styles,
+  useStyles,
   ToTop,
   useAction,
   useGroups,
@@ -67,15 +67,12 @@ function useOwnerGate(tools: PagesTools, spaceId: SpaceId) {
   const tree = treeQuery;
   const standing = useOwnerStanding(tools, spaceId, tree.data);
   const owner = standing === 'owner';
-  // The owner check's own read, whose failure says why owner actions wait.
-  const check = useSpaceKeys(tools, spaceId, tree.data?.space?.role === 'owner');
   const gate: ReactNode =
     standing === null && tree.data ? (
       <Line muted>{w.groupsOwnersOnly}</Line>
-    ) : standing === 'unconfirmed' && check.error ? (
-      <Problem>{sharingMessage(w, check.error, tools.library.sharing)}</Problem>
     ) : standing === 'unconfirmed' ? (
-      <Note>{w.groupsConfirmFirst}</Note>
+      // The question itself, or why owner actions wait (#1262).
+      <ConfirmFirst tools={tools} spaceId={spaceId} tree={tree.data} note={w.groupsConfirmFirst} />
     ) : !owner && online ? (
       <Working label={w.loading} />
     ) : null;
@@ -88,6 +85,7 @@ function useOwnerGate(tools: PagesTools, spaceId: SpaceId) {
  * New group makes one, its name sealed to the space's owners.
  */
 export function GroupsScreen({ route, navigation, tools }: ListProps) {
+  const styles = useStyles();
   const { words, ctx, library } = tools;
   const w = words.sharing;
   const { spaceId } = route.params;
@@ -252,6 +250,7 @@ type Doing =
  * and what each person keeps before any keys change.
  */
 export function GroupScreen({ route, navigation, tools }: GroupProps) {
+  const styles = useStyles();
   const { words, library } = tools;
   const w = words.sharing;
   const { spaceId, groupId } = route.params;
@@ -381,13 +380,22 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
               testID={`group-member-${who.id}`}
               detail={waiting(who.id) ? w.waitingMark : undefined}
             >
-              {needsKeyReview(who) && (
+              {needsKeyReview(who) ? (
                 <SmallButton
                   testID={`group-key-${who.id}`}
                   warn
                   label={w.keyChanged}
                   onPress={() => void reviewKey(who)}
                 />
+              ) : (
+                waiting(who.id) && (
+                  // Everywhere in the space they wait, as Give access gives it all at once (#1262).
+                  <SmallButton
+                    testID={`group-give-${who.id}`}
+                    label={words.ownerWork.give}
+                    onPress={() => navigation.push('GiveAccess', { spaceId, personId: who.id })}
+                  />
+                )
               )}
               <SmallButton
                 testID={`group-remove-${who.id}`}
@@ -538,6 +546,7 @@ function AddMember({
   sheet: ReturnType<typeof useSheet>[1];
   onClose: (message: string | null) => void;
 }) {
+  const styles = useStyles();
   const { tools, spaceId, tree, review, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;
@@ -628,6 +637,7 @@ function AddAgent({
   state: groupOperations.SpaceGroups | undefined;
   onClose: (message: string | null) => void;
 }) {
+  const styles = useStyles();
   const { tools, spaceId, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;
@@ -724,6 +734,7 @@ function RenameGroup({
   onClose,
   ...here
 }: Here & { group: Group; onClose: (message: string | null) => void }) {
+  const styles = useStyles();
   const { tools, spaceId, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;
@@ -800,6 +811,7 @@ function RemoveMember({
   ownerIds: ReadonlySet<string>;
   onClose: (message: string | null) => void;
 }) {
+  const styles = useStyles();
   const { tools, spaceId, tree, review, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;
@@ -815,7 +827,6 @@ function RemoveMember({
   return (
     <RotationConfirm
       tools={tools}
-      spaceId={spaceId}
       title={filled(w.removeFromGroupQuestion, {
         name: named(name),
         group: named(groupName(w, group)),
@@ -876,6 +887,7 @@ function DeleteGroup({
   ownerIds: ReadonlySet<string>;
   onClose: (message: string | null, gone?: boolean) => void;
 }) {
+  const styles = useStyles();
   const { tools, spaceId, tree, review, onBusy } = here;
   const { words, ctx, library } = tools;
   const w = words.sharing;
@@ -884,7 +896,6 @@ function DeleteGroup({
   return (
     <RotationConfirm
       tools={tools}
-      spaceId={spaceId}
       title={filled(w.deleteGroupQuestion, { name })}
       intro={w.deleteGroupIntro}
       confirmLabel={w.deleteGroup}

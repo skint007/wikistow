@@ -40,7 +40,7 @@ import {
 } from '../comments';
 import { noteActivity } from '../activity';
 import { isolated, shown } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import type { PagesTools } from './PagesTab';
 
@@ -152,6 +152,7 @@ export type CommentsSheetProps = {
  * folded; and New comments. Opening them marks the page's comments seen.
  */
 export function CommentsSheet(props: CommentsSheetProps) {
+  const styles = useStyles();
   const { open, close, onShow, onNewComments } = props;
   // Android's sheet takes the whole screen, under the status bar: iOS's is a page sheet below it.
   const insets = useSafeAreaInsets();
@@ -217,6 +218,8 @@ function Heading({
   /** A comment is on its way: Close waits for it. */
   waiting: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.header}>
       <Ionicons name="chatbubble-outline" size={20} color={colors.primary} />
@@ -256,6 +259,8 @@ function Threads({
   onShow,
   onNewComments,
 }: CommentsSheetProps & { sending: boolean; onSending: (now: boolean) => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { ctx, library, words, connection } = tools;
   const said = words.comments;
   const rules = library.comments.rules;
@@ -539,6 +544,7 @@ const shownText = (text: string) =>
 
 /** A passage's text, dimmed, as a comment's quote shows it. */
 function QuoteShown({ quote }: { quote: QuoteText }) {
+  const styles = useStyles();
   return (
     <Text style={styles.quote} numberOfLines={3}>
       “{shownText(quote.exact)}”
@@ -561,6 +567,7 @@ function ThreadCard({
   at: number | null | undefined;
   onShow: ((thread: string) => void) | null;
 } & Shared) {
+  const styles = useStyles();
   const { tools, page, viewer, live, onChanged } = shared;
   const { ctx, library, words } = tools;
   const said = words.comments;
@@ -713,6 +720,8 @@ function CommentItem({
   audience: 'draft' | 'published';
   resolve: { resolved: boolean; busy: boolean; onResolve: (resolved: boolean) => void } | null;
 } & Shared) {
+  const colors = useColors();
+  const styles = useStyles();
   const { ctx, library, words } = tools;
   const said = words.comments;
   const rules = library.comments.rules;
@@ -860,6 +869,8 @@ function CommentBox({
   send: (text: string) => Promise<void>;
   testID: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { ctx, words, library } = tools;
   const [text, setText] = useState(() => unsent.get(ctx, box) || initial);
   const [busy, setBusyHere] = useState(false);
@@ -961,7 +972,7 @@ function CommentBox({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   sheet: { flex: 1, backgroundColor: colors.background },
   header: {
     flexDirection: 'row',
@@ -1048,4 +1059,4 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   sendLabel: { fontSize: 15, fontWeight: '700', color: colors.onPrimary },
-});
+}));

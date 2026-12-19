@@ -3,7 +3,7 @@ import type { Located } from '@wikistow/client/copy-places';
 import type { ClientContext } from '@wikistow/client';
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import { useEffect, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { isolated, shown as shownName, type PagesLibrary } from '../pages';
 import {
   copiesRefused,
@@ -14,11 +14,11 @@ import {
   readsAs,
   type ListedCopy,
 } from '../publish-elsewhere';
-import { colors, space } from '../theme';
+import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { Problem } from './parts';
 import { copiesKey } from './PublishElsewhereSheet';
-import { Sheet, sheetStyles, SmallButton, useMounted, type SheetProps } from './sheet-parts';
+import { Sheet, useSheetStyles, SmallButton, useMounted, type SheetProps } from './sheet-parts';
 
 type Page = { spaceId: SpaceId; pageId: PageId };
 
@@ -83,6 +83,8 @@ const dropListed = (queries: QueryClient, page: Page, spaceId: SpaceId): number 
  * it has. It needs the server.
  */
 export function CopiesSheet({ tools, navigation, page, live, onClose, reload, title }: SheetProps) {
+  const sheetStyles = useSheetStyles();
+  const styles = useStyles();
   const { ctx, library, words } = tools;
   const said = words.pageCopies;
   const queries = useQueryClient();
@@ -212,6 +214,8 @@ function CopyItem({
   onEnded: (ended: boolean) => void;
   onSettled: () => void;
 }) {
+  const sheetStyles = useSheetStyles();
+  const styles = useStyles();
   const { ctx, library, words } = tools;
   const said = words.pageCopies;
   const mounted = useMounted();
@@ -287,7 +291,7 @@ function CopyItem({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   item: {
     gap: space.small,
     padding: space.small + 4,
@@ -296,4 +300,4 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.small },
-});
+}));

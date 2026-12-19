@@ -1,7 +1,7 @@
 import type { View } from '@wikistow/client';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View as Box } from 'react-native';
 import type { PageNotes } from '../page-notes';
-import { colors, space } from '../theme';
+import { space, themed } from '../theme';
 
 /**
  * What the page says above its body (`pageNotes`), as the web's pills and
@@ -35,6 +35,7 @@ export function PageNotices({
   /** The words of Discard. */
   discard?: string;
 }) {
+  const styles = useStyles();
   const { pills, agent, moved, changedHere, publishWaits, publishFailed } = notes;
   if (pills.length === 0 && !agent && !moved && !changedHere && !publishWaits && !publishFailed)
     return null;
@@ -139,7 +140,7 @@ export function PageNotices({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   scroll: { flexGrow: 0, maxHeight: '40%' },
   notes: { paddingHorizontal: space.medium, paddingTop: space.small, gap: space.small },
   pills: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
@@ -169,4 +170,4 @@ const styles = StyleSheet.create({
   link: { color: colors.primary, textDecorationLine: 'underline' },
   failed: { gap: 4 },
   problem: { fontSize: 14, color: colors.problem },
-});
+}));

@@ -5,7 +5,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { adminRoutes, type aiRoutes } from '@wikistow/contracts';
 import { useState } from 'react';
-import { StyleSheet, Switch, Text, View } from 'react-native';
+import { Switch, Text, View } from 'react-native';
 import {
   aiFailure,
   aiForm,
@@ -20,7 +20,7 @@ import {
   type SmtpSecurity,
 } from '../admin';
 import { shown } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import {
   AdminLoaded,
@@ -29,7 +29,7 @@ import {
   Choices,
   FromEnvironment,
   SecretField,
-  styles as parts,
+  usePartStyles,
   useAdminAction,
   useAdminApi,
   useAdminQuery,
@@ -94,6 +94,8 @@ function Registration({
   runner: AdminRunner;
   open: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const w = tools.words.admin;
   const api = useAdminApi(tools);
   const queries = useQueryClient();
@@ -133,6 +135,7 @@ function Registration({
  * what the form holds now.
  */
 function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunner; ai: Ai }) {
+  const parts = usePartStyles();
   const w = tools.words.admin;
   const api = useAdminApi(tools);
   const queries = useQueryClient();
@@ -304,6 +307,7 @@ function MailSettings({
   runner: AdminRunner;
   mail: Mail;
 }) {
+  const parts = usePartStyles();
   const w = tools.words.admin;
   const api = useAdminApi(tools);
   const queries = useQueryClient();
@@ -432,7 +436,7 @@ function MailSettings({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
   switchLabel: { flex: 1, fontSize: 15, color: colors.foreground },
-});
+}));

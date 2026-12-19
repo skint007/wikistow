@@ -8,26 +8,23 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
 import { OneAtATime, securityTurns, SessionSwaps } from '../account-security';
+import { avatarAddress, lookSaver } from '../account-settings';
+import type { Look } from '../look';
 import { Connection } from '../connection';
 import type { PhoneKept } from '../kept';
 import type { PagesLibrary } from '../pages';
 import { type Account, SERVER_WAIT_MS, type Session, whoAmI, type WhoAmI } from '../session';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { askToDrop } from './ask-to-drop';
 import { rescueEdits, settleEdits } from '../unsaved';
 import { Button, Centered, Problem, Wordmark } from './parts';
 import { SignedInTabs } from './SignedInTabs';
-import { OwedDeclineNotice } from './ReplacedKeys';
+import { KeyNotices } from './FollowNotice';
+import { AccountSettings, Avatar } from './AccountSettings';
+import { AppearanceSettings } from './AppearanceSettings';
 import { SignInSettings, type SecurityTools } from './SignInSettings';
 import { VaultSettings } from './VaultSettings';
 import { VaultPanel, type VaultTools } from './VaultPanel';
@@ -63,6 +60,8 @@ export function AccountScreen({
   pagesLibrary,
   kept,
   keepSwapped,
+  look,
+  phoneLanguage,
 }: {
   words: Words;
   session: Session;
@@ -87,7 +86,13 @@ export function AccountScreen({
    * password change, two-factor turned on or off). Throws if it couldn't.
    */
   keepSwapped: (session: Session, next: Session, before: Session) => Promise<void> | 'left';
+  /** The app's language and palette, which follow the account's (#1263). */
+  look: Look;
+  /** The phone's own language, which System shows. */
+  phoneLanguage: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const [who, setWho] = useState<Who | null>(null);
   // Whether the server answers, for this session: told by every request.
   const connection = useMemo(() => new Connection(), []);
@@ -166,6 +171,13 @@ export function AccountScreen({
     else leaveForGood();
   }, [swaps, leaveForGood]);
 
+  // Asks again after a language or palette save, so the answer the phone
+  // keeps for opening offline holds it, as the web reads its account again.
+  const recheckNow = useCallback(() => askAgain.current(), []);
+  // Whether the account's language and palette were heard yet, from the
+  // server or from what the phone kept for opening offline.
+  const lookHeard = useRef(false);
+
   // Counts the questions put to the server, so that only the newest one's
   // answer is shown: an older one can come in later, as when it timed out.
   const asked = useRef(0);
@@ -189,6 +201,8 @@ export function AccountScreen({
       const period = connection.now();
       // The cookie asked with: one replaced meanwhile says nothing of the new.
       const asking = session.cookie;
+      // And the palette saves answered: one answered meanwhile may be newer than this.
+      const lookMark = look.mark();
       const found = await whoAmI(session, send);
       // The server's word that the session ended stands, whatever newer
       // check is still waiting for its answer.
@@ -207,6 +221,10 @@ export function AccountScreen({
         if (keeps === 'kept') await kept.keepMe(found.me, session, since);
         if (over.current || mine !== asked.current || keeps === 'signedOut') return true;
         setWho(keeps === 'kept' ? found : { state: 'notReady', account: found.account });
+        // The account's language and palette show, and choices made here are saved to it.
+        lookHeard.current = true;
+        look.connect(lookSaver(session, send, found.account.id, recheckNow));
+        look.heard(found.me.account, lookMark);
         return true;
       }
       // WikiStow refused, with an error of its own: it is there, and the
@@ -219,20 +237,50 @@ export function AccountScreen({
       connection.lost(period);
       const me = await kept.keptMe(session);
       if (over.current || mine !== asked.current) return false;
+      // The account's language and palette as the phone kept them, as the
+      // web shows the answer it kept: a choice made offline is this
+      // account's, sent once the server answers. Only to start a session
+      // opened offline: once an answer was heard, a later check that didn't
+      // get through leaves the choices as they are, as it leaves the screen.
+      if (me && !lookHeard.current) {
+        lookHeard.current = true;
+        look.connect(lookSaver(session, send, me.account.id, recheckNow));
+        look.heard(me.account, look.mark());
+      }
       const offline: Who | null = me && {
         state: 'offline',
-        account: { id: me.account.id, name: me.account.name, email: me.account.email },
+        account: {
+          id: me.account.id,
+          name: me.account.name,
+          email: me.account.email,
+          avatar: me.account.avatar,
+        },
       };
       // A check made on coming back that didn't get through leaves what is
       // shown, if anything is: with nothing shown yet, it is the answer.
       setWho((shown) => (quietly && shown ? shown : (offline ?? found)));
       return false;
     },
-    [session, send, kept, connection, swaps, leaveForGood],
+    [session, send, kept, connection, swaps, leaveForGood, look, recheckNow],
   );
   askAgain.current = () => void ask(true);
+  // Once this screen goes, nothing saves the choices to its account.
+  useEffect(() => () => look.connect(null), [look]);
 
   const recheck = useCallback(() => void ask(true), [ask]);
+  // What the settings under You ask the server with, once the vault is open.
+  // A session opened offline sends nothing until it is confirmed, as the
+  // other tabs wait for both.
+  const openTools = (confirmed: boolean): SecurityTools => ({
+    words,
+    session,
+    send,
+    swaps,
+    turns,
+    openInBrowser: vault.openInBrowser,
+    online: online && confirmed,
+    recheck,
+  });
   // What the sign-in and vault settings ask the server with.
   const security = useMemo<SecurityTools>(
     () => ({
@@ -274,13 +322,20 @@ export function AccountScreen({
   // As the server last said: Administration needs it to answer, so it shows only then (#1267).
   const admin = who?.state === 'signed-in' && who.me.account.role === 'admin';
   const accountCard = account && (
-    <View style={styles.card}>
-      <Text testID="account-name" style={styles.name}>
-        {account.name}
-      </Text>
-      <Text testID="account-email" style={styles.detail}>
-        {account.email}
-      </Text>
+    <View style={[styles.card, styles.accountCard]}>
+      <Avatar
+        name={account.name}
+        source={account.avatar === null ? null : avatarAddress(session.server, account.avatar)}
+        size={48}
+      />
+      <View style={styles.accountText}>
+        <Text testID="account-name" style={styles.name}>
+          {account.name}
+        </Text>
+        <Text testID="account-email" style={styles.detail}>
+          {account.email}
+        </Text>
+      </View>
     </View>
   );
   const serverCard = (
@@ -393,19 +448,8 @@ export function AccountScreen({
       frame={{
         locked: lockedScreen,
         open: (open, vaultCard) => {
-          // What the sign-in settings, and the You tab's own screens, ask the server with.
-          const openSecurity: SecurityTools = {
-            words,
-            session,
-            send,
-            swaps,
-            turns,
-            openInBrowser: vault.openInBrowser,
-            // A session opened offline sends nothing until it is
-            // confirmed, as the other tabs wait for both.
-            online: online && open.confirmed,
-            recheck,
-          };
+          // What the settings under You, and the You tab's own screens, ask the server with.
+          const openSecurity = openTools(open.confirmed);
           return library ? (
             <SignedInTabs
               pages={{
@@ -421,14 +465,13 @@ export function AccountScreen({
               }}
               following={{ fetch: open.fetch, confirmed: open.confirmed, recheck }}
               // A decline's warnings that a lock dropped, shown again inside
-              // the tabs, which refresh access as they are found.
+              // the tabs, which refresh access as they are found; then the
+              // notices of keys replaced (#1262).
               notice={
                 open.keys.rotation && (
-                  <OwedDeclineNotice
+                  <KeyNotices
                     words={words}
-                    ctx={open.ctx}
-                    client={open.keys.rotation.client}
-                    declined={open.keys.rotation.declined}
+                    rotation={open.keys.rotation}
                     confirmed={open.confirmed}
                     openInBrowser={vault.openInBrowser}
                     server={session.server}
@@ -439,6 +482,7 @@ export function AccountScreen({
                 <>
                   {accountCard}
                   {vaultCard}
+                  <AccountSettings tools={openSecurity} account={account} />
                   <VaultSettings
                     words={words}
                     keys={open.keys}
@@ -447,6 +491,12 @@ export function AccountScreen({
                     openInBrowser={vault.openInBrowser}
                   />
                   <SignInSettings tools={openSecurity} />
+                  <AppearanceSettings
+                    words={words}
+                    look={look}
+                    phoneLanguage={phoneLanguage}
+                    openInBrowser={vault.openInBrowser}
+                  />
                   {serverCard}
                   {signOutButton}
                 </>
@@ -462,7 +512,7 @@ export function AccountScreen({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   screen: { flex: 1, backgroundColor: colors.background },
   card: {
     backgroundColor: colors.card,
@@ -472,7 +522,9 @@ const styles = StyleSheet.create({
     padding: space.medium,
     gap: 2,
   },
+  accountCard: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
+  accountText: { flex: 1, gap: 2 },
   name: { fontSize: 18, fontWeight: '700', color: colors.foreground },
   label: { fontSize: 13, fontWeight: '600', color: colors.muted },
   detail: { fontSize: 15, color: colors.foreground },
-});
+}));

@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text } from 'react-native';
-import { colors, space } from '../theme';
+import { ActivityIndicator, Pressable, ScrollView, Text } from 'react-native';
+import { space, themed, useColors } from '../theme';
 
 /** The app's name, as it is written everywhere. */
 export function Wordmark() {
+  const styles = useStyles();
   return (
     <Text style={styles.wordmark} accessibilityRole="header">
       Wiki<Text style={styles.stow}>Stow</Text>
@@ -32,6 +33,8 @@ export function Button({
   disabled?: boolean;
   testID?: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const off = busy || disabled;
   return (
     <Pressable
@@ -55,6 +58,7 @@ export function Button({
 
 /** Something that went wrong, said to a screen reader as it appears. */
 export function Problem({ children }: { children: ReactNode }) {
+  const styles = useStyles();
   return (
     <Text style={styles.problem} accessibilityRole="alert" accessibilityLiveRegion="polite">
       {children}
@@ -68,6 +72,7 @@ export function Problem({ children }: { children: ReactNode }) {
  * the screen, out of reach.
  */
 export function Centered({ children }: { children: ReactNode }) {
+  const styles = useStyles();
   return (
     <ScrollView
       contentContainerStyle={styles.centered}
@@ -79,7 +84,7 @@ export function Centered({ children }: { children: ReactNode }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   wordmark: { fontSize: 30, fontWeight: '800', color: colors.foreground, textAlign: 'center' },
   stow: { color: colors.primary },
   button: {
@@ -99,4 +104,4 @@ const styles = StyleSheet.create({
   quietLabel: { color: colors.foreground },
   problem: { color: colors.problem, fontSize: 15, lineHeight: 21 },
   centered: { flexGrow: 1, justifyContent: 'center', padding: space.edge, gap: space.medium },
-});
+}));

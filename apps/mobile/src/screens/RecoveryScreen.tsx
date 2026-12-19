@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { Modal, Platform, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, space } from '../theme';
+import { space, themed } from '../theme';
 import { dismissRescued, onRescued, rescuedTexts } from '../unsaved';
 import type { Words } from '../words';
 import { Button } from './parts';
@@ -14,6 +14,7 @@ import { Button } from './parts';
  * modal, so nothing under it is reached, by touch, screen reader or Back.
  */
 export function RecoveryScreen({ words }: { words: Words }) {
+  const styles = useStyles();
   const texts = useSyncExternalStore(onRescued, rescuedTexts);
   const insets = useSafeAreaInsets();
   const text = texts[0];
@@ -59,7 +60,7 @@ export function RecoveryScreen({ words }: { words: Words }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   screen: { flex: 1, backgroundColor: colors.background },
   inside: { paddingHorizontal: space.edge, gap: space.small },
   title: { color: colors.foreground, fontSize: 22, fontWeight: '600' },
@@ -78,4 +79,4 @@ const styles = StyleSheet.create({
     fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }),
   },
   buttons: { gap: space.small, paddingVertical: space.small },
-});
+}));

@@ -18,7 +18,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import type { Words } from '../words';
 import { AdminAccountsScreen } from './AdminAccounts';
 import { AdminInvitationsScreen } from './AdminInvitations';
@@ -55,6 +55,7 @@ const Stack = createNativeStackNavigator<YouParams>();
 
 /** The You tab: `home` is its settings; the rest are pushed over them. */
 export function YouTab({ tools, home }: { tools: YouTools; home: ReactNode }) {
+  const colors = useColors();
   const { words } = tools;
   return (
     <Stack.Navigator
@@ -93,6 +94,7 @@ export function YouTab({ tools, home }: { tools: YouTools; home: ReactNode }) {
  * its own on Android's edge-to-edge screens; the field typed in stays in view.
  */
 function YouScreen({ children }: { children: ReactNode }) {
+  const styles = useStyles();
   const headerHeight = useHeaderHeight();
   return (
     <KeyboardAvoidingView
@@ -113,6 +115,7 @@ function YouScreen({ children }: { children: ReactNode }) {
 
 /** Administration, as the web's admin pages' tabs: accounts, invitations and the server's settings. */
 function AdminRows({ words }: { words: Words }) {
+  const styles = useStyles();
   const navigation = useNavigation<NativeStackNavigationProp<YouParams>>();
   const w = words.admin;
   return (
@@ -156,6 +159,8 @@ export function ScreenRow({
   testID: string;
   last?: boolean;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Pressable
       testID={testID}
@@ -173,7 +178,7 @@ export function ScreenRow({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   fill: { flex: 1 },
   you: { padding: space.edge, gap: space.medium },
   section: { gap: space.small },
@@ -197,4 +202,4 @@ const styles = StyleSheet.create({
   rowText: { flex: 1, gap: 2 },
   rowName: { fontSize: 16, fontWeight: '700', color: colors.foreground },
   detail: { fontSize: 14, color: colors.muted },
-});
+}));

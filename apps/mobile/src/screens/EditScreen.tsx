@@ -37,13 +37,12 @@ import {
 } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { accessOfPage, tick } from '../access';
-import { phoneLanguage } from '../device';
 import { EditSession, type EditBase } from '../editing';
 import { isolated, pageAddress, type Tree } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { editorOpened, rescueEdits, type OpenEditor } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
-import { catalogFor, filled } from '../words';
+import { filled, useShownLanguage } from '../words';
 import { Button, Problem } from './parts';
 import { failureText, oneRecovery, saveAsNew, useConfirm } from './WaitingChanges';
 import { useEditorParts } from './editor-parts';
@@ -58,6 +57,8 @@ import {
   type PagesTools,
 } from './PagesTab';
 import { noteActivity } from '../activity';
+import { PluginRefusal } from '../plugins';
+import { pluginCallOf, usePagePlugins, type PluginCall } from './page-plugins';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
 const EDITOR = require('../../assets/editor/index.html') as number;
@@ -262,7 +263,8 @@ type Message =
   | { type: 'merged'; payload: unknown }
   | { type: 'mergeCancelled'; why: 'failed' | 'changed' | null }
   | { type: 'mergeRefused'; why: 'changed' | 'tooMany' }
-  | { type: 'comment'; id: number; quote: QuoteText };
+  | { type: 'comment'; id: number; quote: QuoteText }
+  | ({ type: 'plugin' } & PluginCall);
 
 /** What the editor page said, if it is one of its messages. */
 function messageOf(data: string): Message | null {
@@ -341,6 +343,10 @@ function messageOf(data: string): Message | null {
         ? { type: 'comment', id: message['id'], quote }
         : null;
     }
+    case 'plugin': {
+      const call = pluginCallOf(message);
+      return call ? { type: 'plugin', ...call } : null;
+    }
     default:
       return null;
   }
@@ -367,6 +373,12 @@ type Props = NativeStackScreenProps<PagesParams, 'Edit'> & {
  * keep the draft and what saving it has done.
  */
 export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
+  const colors = useColors();
+  const styles = useStyles();
+  // The editor's page opens in the app's language and palette (#1263).
+  const language = useShownLanguage();
+  const look = useRef({ language, palette: colors.palette });
+  look.current = { language, palette: colors.palette };
   const { spaceId, pageId } = route.params;
   const { words } = tools;
   const current = useRef(tools);
@@ -686,6 +698,53 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   }, []);
   // Its diagrams, query tables and references to other pages (`useEditorParts`).
   const [openedIn, setOpenedIn] = useState(-1);
+  // Its plugins (#1270): a handle's read gets the draft with what was typed
+  // saved first, as the web's draft view gives it (`drafts.ts`).
+  const pluginHeard = usePagePlugins(tools.plugins, {
+    post,
+    ready: openedIn === drawn,
+    drawn,
+    place: {
+      page: { spaceId, pageId },
+      // What the editor holds, saved first, as Comment saves it: only a
+      // version the server holds, with all of it, is read.
+      read: async (pluginId) => {
+        const editing = session.current;
+        const closed = () => new PluginRefusal('unloaded', 'The draft view was closed');
+        if (!editing || editing.closed || !tools.plugins) throw closed();
+        let spoke = false;
+        try {
+          spoke = await settle();
+        } finally {
+          resume();
+        }
+        if (editing.closed || session.current !== editing) throw closed();
+        const saved = spoke ? editing.savedVersion() : null;
+        if (!saved)
+          throw editing.onDevice
+            ? new PluginRefusal(
+                'unsupported',
+                'This draft has changes saved on this device only. Try again once they are sent.',
+              )
+            : new PluginRefusal('failed', 'The draft couldn’t be saved');
+        return tools.plugins.readVersion(pluginId, { spaceId, pageId }, 'draft', saved.revisionId);
+      },
+      // In the editor's place, so leaving saves and asks as it does (`usePreventRemove`).
+      open: (page) =>
+        navigation.replace('Page', {
+          spaceId: page.spaceId as SpaceId,
+          pageId: page.pageId as PageId,
+          title: '',
+          emoji: null,
+          ...(page.version && { view: page.version }),
+        }),
+    },
+  });
+  // A palette chosen while the editor is open: its page follows.
+  const pageOpen = openedIn === drawn;
+  useEffect(() => {
+    if (pageOpen) post({ type: 'look', palette: colors.palette });
+  }, [pageOpen, colors.palette, post]);
   const parts = useEditorParts(tools, {
     post,
     spaceId: prepared?.kind === 'draft' ? prepared.ref.spaceId : null,
@@ -858,7 +917,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           </Pressable>
         ),
     });
-  }, [navigation, words, post, openedIn, drawn]);
+  }, [navigation, words, post, openedIn, drawn, colors.primary]);
 
   // A file the person chose in the editor: sealed and uploaded for the
   // draft, then listed in its next save (`EditSession.attach`).
@@ -1206,7 +1265,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             (session.current?.extensions ?? prepared.base.payload.extensions)['wikistow.cover'] ??
             null,
           ...links,
-          language: catalogFor(phoneLanguage()),
+          language: look.current.language,
+          palette: look.current.palette,
+          // The draft opened, which plugins are told is shown (#1270).
+          revision: session.current?.base ?? prepared.base.revisionId,
         },
       });
       parts.text(
@@ -1302,6 +1364,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       if (mergeOver.current) setMergeProblem(words.merge[message.why]);
     } else if (message.type === 'comment') {
       commentOn(message);
+    } else if (message.type === 'plugin') {
+      pluginHeard(message);
     } else {
       const resolve = reads.current.get(message.id);
       if (reads.current.delete(message.id)) resolve?.(message.markdown);
@@ -1737,8 +1801,12 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         originWhitelist={['*']}
         // The editor's own page, and nothing after it: a link in the
         // draft, followed, goes nowhere.
-        onShouldStartLoadWithRequest={({ url }) =>
-          !loaded.current && (url === EDITOR_BASE || url === 'about:blank')
+        // A plugin's frame loads its own document there, and nothing else
+        // (#1270): iOS asks for it; Android doesn't.
+        onShouldStartLoadWithRequest={({ url, isTopFrame }) =>
+          isTopFrame === false
+            ? url === 'about:srcdoc' || url === 'about:blank'
+            : !loaded.current && (url === EDITOR_BASE || url === 'about:blank')
         }
         onLoadEnd={() => {
           loaded.current = true;
@@ -1766,7 +1834,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   grow: { flex: 1, backgroundColor: colors.background },
   middle: {
     flexGrow: 1,
@@ -1788,4 +1856,4 @@ const styles = StyleSheet.create({
   statusText: { flex: 1, minWidth: 160, color: colors.muted, fontSize: 13 },
   stoppedText: { color: colors.foreground },
   cover: { backgroundColor: colors.background },
-});
+}));

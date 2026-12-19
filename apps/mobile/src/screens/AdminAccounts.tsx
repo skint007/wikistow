@@ -14,13 +14,13 @@ import {
   type AdminAccount,
 } from '../admin';
 import { shown } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import {
   AdminLoaded,
   AdminScreen,
   useAskInPlace,
-  styles as parts,
+  usePartStyles,
   useAdminAction,
   useAdminApi,
   useAdminQuery,
@@ -37,6 +37,7 @@ export function AdminAccountsScreen({ tools }: { tools: YouTools }) {
 }
 
 function Accounts({ tools }: { tools: YouTools }) {
+  const parts = usePartStyles();
   const { words } = tools;
   const w = words.admin;
   const api = useAdminApi(tools);
@@ -121,6 +122,9 @@ function AccountRow({
   last: boolean;
   onActions: () => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
+  const parts = usePartStyles();
   const w = tools.words.admin;
   const marks = [...(own ? [w.you] : []), ...accountMarks(w, account)];
   const seen = account.lastSeenAt ? dayOf(account.lastSeenAt) : w.never;
@@ -164,7 +168,7 @@ function AccountRow({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   row: { flexDirection: 'row', alignItems: 'center', gap: space.small, paddingVertical: 10 },
   divided: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   text: { flex: 1, gap: 3 },
@@ -183,4 +187,4 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
   },
   more: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-});
+}));

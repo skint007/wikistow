@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { invitationEmail, type Invitation } from '../admin';
 import { isolated, shown } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed } from '../theme';
 import { filled } from '../words';
 import {
   AdminLoaded,
@@ -16,7 +16,7 @@ import {
   useAskInPlace,
   Card,
   Choices,
-  styles as parts,
+  usePartStyles,
   useAdminAction,
   useAdminApi,
   useAdminQuery,
@@ -41,6 +41,8 @@ export function AdminInvitationsScreen({ tools }: { tools: YouTools }) {
 }
 
 function Invitations({ tools }: { tools: YouTools }) {
+  const styles = useStyles();
+  const parts = usePartStyles();
   const w = tools.words.admin;
   const api = useAdminApi(tools);
   const queries = useQueryClient();
@@ -228,7 +230,7 @@ function Invitations({ tools }: { tools: YouTools }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   link: {
     gap: space.small,
     padding: space.medium,
@@ -243,4 +245,4 @@ const styles = StyleSheet.create({
   divided: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
   name: { fontSize: 16, fontWeight: '700', color: colors.foreground },
   detail: { fontSize: 14, color: colors.muted },
-});
+}));

@@ -3,6 +3,7 @@
 // library once libsodium is ready. Everything else in `src` takes these as
 // arguments, so it runs in Node's tests without a phone.
 import { Directory, File, Paths } from 'expo-file-system';
+import * as ImagePicker from 'expo-image-picker';
 import * as Linking from 'expo-linking';
 import * as LocalAuthentication from 'expo-local-authentication';
 import type { SeenRestore } from './restore-notice';
@@ -17,6 +18,7 @@ import type { SignInTools } from './sign-in';
 import { js, ready, sodium } from './sodium';
 import type { PagesLibrary } from './pages';
 import type { PersonName } from './publish-elsewhere';
+import type { PickedImage } from './account-settings';
 import type { ReaderLibrary } from './reader';
 import type { GuardedText, KeyStores, VaultLibrary } from './unlock';
 
@@ -65,6 +67,51 @@ export const seenRestores: SeenRestore = {
   write: (installationId, restoredAt) =>
     secretText(`wikistow.restore.${installationId}`).write(restoredAt),
 };
+
+/**
+ * The language and palette last shown (`look.ts`), for the screens before
+ * sign-in and the first draw at the next start. Not a secret; kept with the
+ * other choices.
+ */
+export const lookChoice = secretText('wikistow.look');
+
+/**
+ * An image from the phone's photos for the account's avatar (#1263), cut
+ * square in the picker, or null if the person chose none. A photo in a
+ * format the server doesn't take, such as HEIC, comes as a JPEG.
+ */
+export async function pickAvatar(): Promise<PickedImage | null> {
+  const picked = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    allowsEditing: true,
+    aspect: [1, 1],
+    quality: 0.8,
+    preferredAssetRepresentationMode:
+      ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+  });
+  const image = picked.canceled ? null : picked.assets[0];
+  if (!image) return null;
+  return {
+    uri: image.uri,
+    mimeType: image.mimeType ?? null,
+    fileName: image.fileName ?? null,
+    // The file as it will be sent: Android's picker may say the size from
+    // before its last compression.
+    fileSize: fileSizeOf(image.uri) ?? image.fileSize ?? null,
+  };
+}
+
+function fileSizeOf(uri: string): number | null {
+  try {
+    const { size } = new File(uri);
+    return typeof size === 'number' && size > 0 ? size : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A picked image's bytes, to upload. */
+export const imageBytes = (uri: string): Promise<Uint8Array> => new File(uri).bytes();
 
 /** Where the session is kept (`session.ts`). */
 export const sessionSecret = secretText('wikistow.session');
@@ -120,27 +167,29 @@ export async function phoneCheck(): Promise<Check | null> {
  * (`requireAuthentication`): the iOS Keychain with the current faces or
  * fingers only, and an Android Keystore key the system drops when one is
  * added. It has a service of its own, as the store needs for a key made
- * with that check. `prompt` is what the system's sheet says.
+ * with that check. `prompt` gives what the system's sheet says, read as
+ * each sheet opens, in the language shown then.
  */
-function guardedText(key: string, prompt: string): GuardedText {
-  const options = {
-    keychainService: 'wikistow.vault',
-    requireAuthentication: true,
-    authenticationPrompt: prompt,
-    keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-  } as const;
+function guardedText(key: string, prompt: () => string): GuardedText {
+  const options = () =>
+    ({
+      keychainService: 'wikistow.vault',
+      requireAuthentication: true,
+      authenticationPrompt: prompt(),
+      keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
+    }) as const;
   return {
-    read: () => SecureStore.getItemAsync(key, options),
+    read: () => SecureStore.getItemAsync(key, options()),
     write: async (text) => {
-      await SecureStore.setItemAsync(key, text, options);
+      await SecureStore.setItemAsync(key, text, options());
       await written(key);
     },
-    clear: () => SecureStore.deleteItemAsync(key, options),
+    clear: () => SecureStore.deleteItemAsync(key, options()),
   };
 }
 
 /** Where a remembered vault key is kept (`unlock.ts`). */
-export const keyStores = (prompt: string): KeyStores => ({
+export const keyStores = (prompt: () => string): KeyStores => ({
   marker: secretText('wikistow.vault.remembered'),
   key: guardedText('wikistow.vault.key', prompt),
 });
@@ -179,6 +228,7 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
       listAgents: client.agentOperations.listAgents,
       readContacts: client.contactsOperations.readContacts,
       ownedSpaces: client.rotatedShareOperations.ownedSpaces,
+      planFinishing: client.rotatedShareOperations.planFinishing,
       listShares: client.sharingOperations.listShares,
       loadSpaces: client.spaceOperations.loadSpaces,
       followsOf: client.followOperations.followsOf,
@@ -417,6 +467,23 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       CryptoError: client.CryptoError,
       UnreadableComment: sharingOperations.UnreadableComment,
       UnreadableInShare: endingOperations.UnreadableInShare,
+    },
+    // Owner work (#1262), as the web's sharing commands send it.
+    owner: {
+      pendingOwnerWork: client.ownerWorkOperations.pendingOwnerWork,
+      loadWaiting: groupOperations.loadWaiting,
+      planGiveAccess: groupOperations.planGiveAccess,
+      replacedKeys: client.rotatedShareOperations.replacedKeys,
+      planRekey: client.rotatedShareOperations.planRekey,
+      applyRekey: client.rotatedShareOperations.applyRekey,
+      planFinishing: client.rotatedShareOperations.planFinishing,
+      applyWithTicks: client.rotatedShareOperations.applyWithTicks,
+      removalPending: client.ownerOperations.removalPending,
+      transferPending: client.ownerOperations.transferPending,
+      planTransferRenewal: client.ownerOperations.planTransferRenewal,
+      finishTransfer: client.ownerOperations.finishTransfer,
+      confirmOwner: client.ownerOperations.confirmOwner,
+      followsOf: client.followOperations.followsOf,
     },
     trash: {
       load: trashOperations.loadTrash,
