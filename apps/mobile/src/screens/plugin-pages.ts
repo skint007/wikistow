@@ -7,7 +7,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import { pageRoutes, type SpaceId } from '@wikistow/contracts';
 import { Alert } from 'react-native';
-import { shown } from '../pages';
+import { isolated, shown } from '../pages';
 import type { PluginPagesTools } from '../plugins';
 import { filled } from '../words';
 import { failureText } from './node-actions';
@@ -40,6 +40,7 @@ export function pluginPagesTools(tools: () => PagesTools, queries: QueryClient):
    */
   const shows = async (spaceIds: readonly string[]) => {
     const now = tools();
+    now.index.changed();
     await Promise.all([
       ...spaceIds.map((spaceId) => treeChanged(queries, spaceId)),
       reloaded(queries, ['page']),
@@ -80,7 +81,8 @@ export function pluginPagesTools(tools: () => PagesTools, queries: QueryClient):
           const list = pages
             .map(({ title, folders }) => {
               const path = folders.map((folder) => folder || words.unreadableFolder);
-              return `• ${[...path, title?.trim() ? title : untitled()].map(shown).join(' › ')}`;
+              const names = [...path, title?.trim() ? title : untitled()];
+              return `• ${names.map((name) => isolated(shown(name))).join(' › ')}`;
             })
             .join('\n');
           // Turned off before it shows: nothing is asked.
@@ -97,7 +99,7 @@ export function pluginPagesTools(tools: () => PagesTools, queries: QueryClient):
           signal.addEventListener('abort', abort, { once: true });
           Alert.alert(
             filled(one ? words.titleOne : words.titleMany, { count }),
-            `${filled(one ? words.asksOne : words.asksMany, { name: shown(plugin), count })}\n\n${list}`,
+            `${filled(one ? words.asksOne : words.asksMany, { name: isolated(shown(plugin)), count })}\n\n${list}`,
             [
               {
                 text: one ? words.keepOne : words.keepMany,
@@ -122,7 +124,7 @@ export function pluginPagesTools(tools: () => PagesTools, queries: QueryClient):
         const now = tools();
         const words = now.words.pluginTrash;
         void shows(spaceIds);
-        const name = shown(plugin);
+        const name = isolated(shown(plugin));
         const later =
           waiting === 0
             ? ''

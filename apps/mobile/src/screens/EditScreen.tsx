@@ -695,6 +695,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const renderer = useRef(0);
   const redraw = () => {
     renderer.current += 1;
+    // A plugin's change the page that went never answered: not taken.
+    for (const took of revisions.current.values()) took(false);
+    revisions.current.clear();
     readied.current = false;
     setReady(false);
     loaded.current = false;
@@ -800,6 +803,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   );
   // What the editor's page said of a plugin's change (`revise`), by its number.
   const revisions = useRef(new Map<number, (ok: boolean) => void>());
+  // The plugins' calls on the draft, taken in turn (`nextTurn`).
+  const turns = useRef<Promise<void>>(Promise.resolve());
   /**
    * Wait for files being added, until their links are in the text; true if
    * some are still being added, as when `hurry` (Lock and Sign out) waits
@@ -901,59 +906,96 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         throw error;
       }
     };
-    return draftOpened({
+    /**
+     * The plugins' calls on this draft, one at a time, each to its end, so
+     * one never checks a base another is about to change: the turn they
+     * wait for, and what ends this one.
+     */
+    const nextTurn = (): Promise<() => void> => {
+      let end!: () => void;
+      const mine = new Promise<void>((resolve) => {
+        end = resolve;
+      });
+      const before = turns.current;
+      turns.current = before.then(() => mine);
+      return before.then(() => end);
+    };
+    const closeDraft = draftOpened({
       page: draftRef,
       flush: async () => {
-        await held();
-        resume();
+        const end = await nextTurn();
+        try {
+          await held();
+          resume();
+        } finally {
+          end();
+        }
       },
       hold: async () => {
-        await held();
-        return resume;
+        const end = await nextTurn();
+        try {
+          await held();
+        } catch (error) {
+          end();
+          throw error;
+        }
+        return () => {
+          resume();
+          end();
+        };
       },
       revise: async (base, changes) => {
-        const editing = await held();
+        const end = await nextTurn();
         try {
-          if (editing.onDevice)
-            throw new PluginRefusal(
-              'unsupported',
-              'This draft has changes saved on this device only. Try again once they are sent.',
-            );
-          const saved = editing.savedVersion();
-          if (!saved) throw notSaved(editing);
-          if (saved.revisionId !== base) throw changedSince();
-          const from = lastRead.current;
-          if (from === null) throw notSaved(editing);
-          // One too large is refused before the editor's page shows it.
-          editing.fits(changes);
-          // The editor's page takes it only while its text is what was read,
-          // with no paste still being checked: else nothing changes.
-          const id = Date.now() + revisions.current.size;
-          const took = await new Promise<boolean>((resolve) => {
-            revisions.current.set(id, resolve);
-            post({
-              type: 'revise',
-              id,
-              from,
-              ...(changes.title !== undefined && { title: changes.title }),
-              ...(changes.markdown !== undefined && { markdown: changes.markdown }),
+          const editing = await held();
+          try {
+            if (editing.onDevice)
+              throw new PluginRefusal(
+                'unsupported',
+                'This draft has changes saved on this device only. Try again once they are sent.',
+              );
+            const saved = editing.savedVersion();
+            if (!saved) throw notSaved(editing);
+            if (saved.revisionId !== base) throw changedSince();
+            const from = lastRead.current;
+            if (from === null) throw notSaved(editing);
+            // One too large is refused before the editor's page shows it.
+            editing.fits(changes);
+            // The editor's page takes it only while its text is what was
+            // read, with no paste still being checked, and says so: its
+            // answer decides, or the page going (`redraw`), never a timer.
+            const id = Date.now() + revisions.current.size;
+            const took = await new Promise<boolean>((resolve) => {
+              revisions.current.set(id, resolve);
+              post({
+                type: 'revise',
+                id,
+                from,
+                ...(changes.title !== undefined && { title: changes.title }),
+                ...(changes.markdown !== undefined && { markdown: changes.markdown }),
+              });
             });
-            setTimeout(() => {
-              if (revisions.current.delete(id)) resolve(false);
-            }, READ_MS);
-          });
-          if (!took) throw changedSince();
-          if (changes.title !== undefined) titled.current = true;
-          await editing.revise(changes);
-          const now = editing.savedVersion();
-          if (!now) throw notSaved(editing);
-          return now.revisionId;
+            if (!took || editing.closed || session.current !== editing) throw changedSince();
+            if (changes.title !== undefined) titled.current = true;
+            await editing.revise(changes);
+            const now = editing.savedVersion();
+            if (!now) throw notSaved(editing);
+            return now.revisionId;
+          } finally {
+            resume();
+          }
         } finally {
-          resume();
+          end();
         }
       },
       gone: leaveGone,
     });
+    return () => {
+      closeDraft();
+      // Closed with a change asked of its page: not taken.
+      for (const took of revisions.current.values()) took(false);
+      revisions.current.clear();
+    };
   }, [draftRef, settle, resume, post, leaveGone]);
 
   // Whether the editor said its text when last asked.

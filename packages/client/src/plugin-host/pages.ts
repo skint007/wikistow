@@ -406,6 +406,8 @@ export function pagesFor(caller: EditingCaller, app: PagesApp): HostPages {
       const page = { spaceId: ref.spaceId, pageId: ref.pageId };
       try {
         const version = await batchTurn(async () => {
+          // Turned off while it waited its turn: nothing more is saved.
+          if (!caller.live()) throw unloaded();
           await recheck(page);
           const open = await caller.open(page, base, change);
           if (open) return open;

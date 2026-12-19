@@ -551,7 +551,7 @@ describe('the phone’s plugins', () => {
       expect(
         await session(library, went.pages).plugins.answer('tidy', 'pages.trash', one, place),
       ).toBe(true);
-      expect(steps).toEqual(['held', 'removed', 'gone']);
+      expect(steps).toEqual(['held', 'removed', 'gone', 'let go']);
       steps.length = 0;
       const failing = phonePages({
         remove: async () => {
@@ -567,6 +567,83 @@ describe('the phone’s plugins', () => {
     } finally {
       closeDraft();
     }
+  });
+
+  it('leaves an editor opened while its page went to the trash as it is', async () => {
+    state.approvals = [
+      {
+        id: 'tidy',
+        hash: HASH,
+        enabled: true,
+        access: [{ spaceId: SPACE, folderId: null, access: 'write' }],
+        ownParts: [],
+        settings: {},
+      },
+    ];
+    const library = [
+      { id: 'tidy', versions: [{ hash: HASH, manifest: manifest('tidy', { access: 'write' }) }] },
+    ];
+    const gone = vi.fn();
+    let closeDraft = () => {};
+    const opening = phonePages({
+      // The person opens its editor while the delete is under way.
+      remove: async () => {
+        closeDraft = draftOpened({
+          page: { spaceId: SPACE, pageId: 'page-in' },
+          flush: async () => {},
+          hold: async () => () => {},
+          revise: async () => 'rev',
+          gone,
+        });
+        return 'trashed';
+      },
+    });
+    try {
+      await session(library, opening.pages).plugins.answer(
+        'tidy',
+        'pages.trash',
+        [[{ spaceId: SPACE, pageId: 'page-in' }]],
+        place,
+      );
+      expect(gone).not.toHaveBeenCalled();
+    } finally {
+      closeDraft();
+    }
+  });
+
+  it('unloads a plugin turned off under You at once, with no page listing again', async () => {
+    state.approvals = [
+      {
+        id: 'tidy',
+        hash: HASH,
+        enabled: true,
+        access: [{ spaceId: SPACE, folderId: null, access: 'write' }],
+        ownParts: [],
+        settings: {},
+      },
+    ];
+    const library = [
+      { id: 'tidy', versions: [{ hash: HASH, manifest: manifest('tidy', { access: 'write' }) }] },
+    ];
+    let asked = false;
+    const waiting = phonePages({
+      ask: (_asked, signal) =>
+        new Promise<boolean>((resolve) => {
+          asked = true;
+          signal.addEventListener('abort', () => resolve(false), { once: true });
+        }),
+    });
+    const { plugins } = session(library, waiting.pages);
+    const trashing = plugins.answer(
+      'tidy',
+      'pages.trash',
+      [[{ spaceId: SPACE, pageId: 'page-top' }]],
+      place,
+    );
+    await vi.waitFor(() => expect(asked).toBe(true));
+    state.approvals = [{ ...state.approvals[0]!, enabled: false }];
+    plugins.changed();
+    expect(await refusal(trashing)).toBe('unloaded');
   });
 
   it('shows what a plugin wrote at once, and unloads one no longer installed', async () => {

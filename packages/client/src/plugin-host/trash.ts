@@ -130,6 +130,8 @@ export async function trashFor(
       // Turned off meanwhile: the rest stay, as the batches stop.
       if (!caller.live()) throw unloaded();
       const done = await batchTurn(async () => {
+        // Turned off while it waited its turn: the rest stay.
+        if (!caller.live()) throw unloaded();
         await mayStill({ spaceId: page.spaceId, pageId: page.pageId });
         // What is typed in it here goes with it, as its draft.
         await ports.flush({ spaceId: page.spaceId, pageId: page.pageId });

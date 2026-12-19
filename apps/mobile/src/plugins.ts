@@ -14,7 +14,7 @@
 import type { ClientContext, searchOperations, spaceOperations } from '@wikistow/client';
 import type { EditingCaller, HostPages, TrashDone, TrashPorts } from '@wikistow/client/plugin-host';
 import type { InstalledPlugin, PluginScope, pluginRoutes } from '@wikistow/contracts';
-import { draftOf } from './plugin-drafts';
+import { draftOf, type PluginDraft } from './plugin-drafts';
 import type { PluginParts } from './reader';
 import { z } from 'zod';
 
@@ -263,6 +263,20 @@ export class PhonePlugins {
    */
   changed() {
     if (this.#ended) return;
+    // One turned off, removed or replaced is unloaded at once, as the web
+    // unloads it, whether or not a page lists them again.
+    void client()
+      .then(({ pluginOperations }) => {
+        if (this.#ended) return;
+        const approvals = pluginOperations.listPluginApprovals(this.#tools().ctx);
+        for (const [id, caller] of this.#callers) {
+          const approval = approvals.find((each) => each.id === id);
+          if (approval?.enabled && approval.hash === caller.key) continue;
+          caller.stop.abort();
+          this.#callers.delete(id);
+        }
+      })
+      .catch(() => {});
     this.#listed = null;
     this.#changes += 1;
     for (const listener of [...this.#listeners]) listener();
@@ -409,8 +423,10 @@ export class PhonePlugins {
       trash: (ctx, pages, mayStill) => {
         const { trash } = tools().pages;
         // An editor holding a page about to go stays held until it went,
-        // so nothing typed after its last save is lost with it; let go if not.
-        const holding = new Map<string, () => void>();
+        // so nothing typed after its last save is lost with it; let go if
+        // not. Only that editor leaves with it: one opened meanwhile acts
+        // as when someone else deleted its page, keeping what it holds.
+        const holding = new Map<string, { draft: PluginDraft; release: () => void }>();
         return h.trashFor(
           caller,
           ctx,
@@ -421,16 +437,20 @@ export class PhonePlugins {
             tree: (spaceId) => tools().pages.tree(spaceId),
             flush: async (page) => {
               const draft = draftOf(page.pageId);
-              if (draft) holding.set(page.pageId, await draft.hold());
+              if (draft) holding.set(page.pageId, { draft, release: await draft.hold() });
             },
             went: (page) => {
+              const held = holding.get(page.pageId);
               holding.delete(page.pageId);
-              draftOf(page.pageId)?.gone();
+              if (held) {
+                held.draft.gone();
+                held.release();
+              }
               place.left?.(page);
             },
           },
           (done) => {
-            for (const release of holding.values()) release();
+            for (const { release } of holding.values()) release();
             holding.clear();
             trash.after(manifest.name, done);
           },

@@ -189,6 +189,14 @@ export class PhoneIndex {
     });
   }
 
+  /**
+   * Something changed what it holds, as a plugin's write (#1270): built
+   * again, as for any change it follows, whether or not a tree showed it.
+   */
+  changed() {
+    if (!this.#ended) this.#changed();
+  }
+
   #changed() {
     this.#changes += 1;
     this.#stale = true;
