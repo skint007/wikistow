@@ -687,6 +687,14 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     },
     withQueued: client.queueOperations.withQueued,
     queuedPageInfo: client.queueOperations.queuedPageInfo,
+    offlineChanges: {
+      changeName: client.changeName,
+      goneKey: client.goneKey,
+      nothingLeft: client.nothingLeft,
+      publishTriedAgain: client.publishTriedAgain,
+      REFUSED_KEY: client.REFUSED_KEY,
+      stoppedAbove: client.stoppedAbove,
+    },
     templates: {
       templatesIn: client.templatesIn,
       templateFields: client.templateFields,
@@ -758,6 +766,8 @@ async function readerLibrary(): Promise<ReaderLibrary> {
     ownSource: client.ownSource,
     claimedBlock: reader.claimedBlock,
     claimedInline: reader.claimedInline,
+    linksAway: client.linksAway,
+    rowLinksAway: client.rowLinksAway,
   };
 }
 

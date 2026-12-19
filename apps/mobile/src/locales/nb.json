@@ -720,6 +720,32 @@
     "mayBeMade": "Den kan allerede være laget, med det som kunne lagres. Se i {{place}} før du prøver igjen.",
     "placeChanged": "Stedet er endret siden du valgte det. Velg hvor det skal ligge på nytt."
   },
+  "offlineChanges": {
+    "ok": "OK",
+    "goneNewPage": "Mappen dette ble laget i, ble slettet, eller du mistet tilgangen til den, mens du var frakoblet.",
+    "goneFolder": "Mappen dette ble laget i, ble slettet, eller du mistet tilgangen til den, mens du var frakoblet.",
+    "goneRename": "Denne mappen ble slettet, eller du mistet tilgangen til den, mens du var frakoblet, så den fikk ikke nytt navn.",
+    "goneDelete": "Dette var allerede slettet, eller du mistet tilgangen til det.",
+    "goneMove": "Dette, eller mappen det ble flyttet til, ble slettet, eller du mistet tilgangen, mens du var frakoblet, så det ble ikke flyttet.",
+    "gonePublish": "Denne siden ble slettet, eller du kan ikke lenger publisere den, så den ble ikke publisert.",
+    "goneOrder": "Denne mappen ble slettet, eller du mistet tilgangen til den, mens du var frakoblet, så den ble ikke sortert.",
+    "refusedSaved": "Kunne ikke lagres.",
+    "refusedMoved": "Kunne ikke flyttes.",
+    "refusedPublished": "Ble ikke publisert.",
+    "refusedOrdered": "Ble ikke sortert.",
+    "renamedDiscard": "En mappe du endret frakoblet, ble endret av noen andre i mellomtiden, så endringen din ble ikke lagret. Forkast den, og endre mappen på nytt hvis du fortsatt vil.",
+    "kindFolder": "Ny mappe",
+    "kindNewPage": "Ny side",
+    "kindRename": "Gitt nytt navn",
+    "kindLook": "Emoji eller farge endret",
+    "kindDelete": "Slettet",
+    "kindMove": "Flyttet",
+    "kindOrder": "Ordnet",
+    "kindPublish": "Publisert",
+    "waitsFor": "Venter på «{{name}}», der endringen stoppet.",
+    "discardFolderTitle": "Forkaste «{{name}}»?",
+    "discardFolder": "Dette forkaster bare endringen av selve mappen. Sider som ble laget i den på denne enheten, blir værende; finnes ikke mappen på serveren, stopper hver av dem, og kan lagres som en ny side eller forkastes."
+  },
   "pageRename": {
     "title": "Gi «{{name}}» nytt navn",
     "label": "Tittel",
@@ -2395,6 +2421,10 @@
     "itFailed": "Det mislyktes",
     "savesFirst": "Venter til endringene dine er lagret"
   },
+  "pluginView": {
+    "notAvailable": "Ikke tilgjengelig",
+    "notRunning": "Denne siden kommer fra et programtillegg som ikke kjører nå. Det er kanskje slått av, eller starter."
+  },
   "symbols": {
     "tabs": "Ikon",
     "tabEmoji": "Emoji",
@@ -2405,10 +2435,6 @@
     "badge": "Sidens ikon {{name}}",
     "change": "Endre ikonet {{name}}",
     "picture": "Emoji, ikon eller bilde"
-  },
-  "pluginView": {
-    "notAvailable": "Ikke tilgjengelig",
-    "notRunning": "Denne siden kommer fra et programtillegg som ikke kjører nå. Det er kanskje slått av, eller starter."
   },
   "aiModels": {
     "refresh": "Oppdater",
