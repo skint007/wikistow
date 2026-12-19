@@ -2007,13 +2007,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           }
         : null,
     waiting: publishes.waiting !== null,
+    draftVersion: publishes.change?.version ?? null,
     publicLink,
     view: body,
   });
   /** Undo what was ticked offline, the draft and its Publish at once, as the web's Undo. */
   const undoTicks = (version: number) => {
     void ticks
-      .undo(async () =>
+      .undo(version, async () =>
         tools.ctx.keptContent?.queue.undoTicked({ spaceId: pageSpace, pageId }, version),
       )
       .catch(() => Alert.alert(words.pagePublish.generic))

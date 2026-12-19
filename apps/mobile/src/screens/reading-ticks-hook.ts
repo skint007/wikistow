@@ -80,6 +80,7 @@ export function useReadingTicks({
   title,
   shown,
   waiting,
+  draftVersion,
   publicLink,
   view,
 }: {
@@ -89,6 +90,8 @@ export function useReadingTicks({
   title: string;
   shown: TickedPage | null;
   waiting: boolean;
+  /** The version of the page's draft waiting in the phone's queue now, as the queue says it; null for none. */
+  draftVersion: number | null;
   /** Whether the page has a public link, null until known. */
   publicLink: boolean | null;
   view: RefObject<ComponentRef<typeof WebView> | null>;
@@ -96,7 +99,7 @@ export function useReadingTicks({
   tap: (tap: Tapped) => void;
   ready: () => void;
   notices: string[];
-  undo: (take: () => Promise<unknown>) => Promise<void>;
+  undo: (version: number, take: () => Promise<unknown>) => Promise<void>;
   /** Whether the draft shown waits for what was ticked to be saved first. */
   savingFirst: boolean;
 } {
@@ -220,7 +223,9 @@ export function useReadingTicks({
     if (result.kind === 'change') {
       queue.add(
         result.change as ReadingChange,
-        madeNow({ version: shown.ticked?.version ?? null, publishedOn: shown.revision }),
+        // On the draft as the queue holds it now, as the web's: not one an
+        // Undo took back since the page loaded (`madeOn`).
+        madeNow({ version: ticks.madeOn(draftVersion), publishedOn: shown.revision }),
       );
       return;
     }
@@ -231,7 +236,10 @@ export function useReadingTicks({
 
   const notices = readingNotices(state, !online, words, (error) => publishMessage(words, error));
   /** Undo what the page's ticks queued on the phone, as `take` takes it back (`PageTicks.undo`). */
-  const undo = useCallback((take: () => Promise<unknown>) => ticks.undo(take), [ticks]);
+  const undo = useCallback(
+    (version: number, take: () => Promise<unknown>) => ticks.undo(version, take),
+    [ticks],
+  );
   // Turning to the draft saves what waits first: the draft, and what can
   // be done to it, wait until that's done, as the web's page waits.
   const [, flushed] = useReducer((n: number) => n + 1, 0);

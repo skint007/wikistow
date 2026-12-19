@@ -59,6 +59,8 @@ export class PageTicks<Now> {
   #cancelledAt = 0;
   /** An Undo under way, settled once it has gone and its clock is set, or failed. */
   #undoing: Promise<void> | null = null;
+  /** The versions of the page's draft on the phone that an Undo took back. */
+  readonly #undoneVersions = new Set<number>();
   readonly #ends: (() => void)[] = [];
 
   constructor(
@@ -259,11 +261,12 @@ export class PageTicks<Now> {
    * saves on the phone is refused by the same queue, the draft it was made
    * on being gone (#695). What the page says stays, as on the web.
    */
-  undo(take: () => Promise<unknown>): Promise<void> {
+  undo(version: number, take: () => Promise<unknown>): Promise<void> {
     const at = ++clock;
     // Asked at once; a batch that starts meanwhile waits for its answer.
     const undoing = (async () => {
       await take();
+      this.#undoneVersions.add(version);
       this.#cancelledAt = Math.max(this.#cancelledAt, at);
       this.queue.discardWhere(({ on }) => this.#undone(on));
     })();
@@ -273,6 +276,16 @@ export class PageTicks<Now> {
     };
     undoing.then(done, done);
     return undoing;
+  }
+
+  /**
+   * The version a tick is made on, of the page's draft `version` as the
+   * phone's queue last said it: none once an Undo took it back, though the
+   * queue hasn't said so again yet, as the web's tick goes on the queue's
+   * draft as it is.
+   */
+  madeOn(version: number | null): number | null {
+    return version !== null && this.#undoneVersions.has(version) ? null : version;
   }
 
   /** Once the last turn to the draft has flushed, and dropped what failed. */
