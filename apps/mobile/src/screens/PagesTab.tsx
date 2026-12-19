@@ -1620,7 +1620,9 @@ async function openPage(
   const basis: PageBasis = { ...foundHere, lastPublished };
   // Told before the version opens, so a version that fails to keeps the
   // page's switch, notes and actions (#1298); not by a load given up.
-  if (!signal?.aborted) told?.(basis);
+  // Not for a page made on this phone, whose state is its change's: one
+  // discarded leaves nothing to switch to.
+  if (!signal?.aborted && !made) told?.(basis);
   const shown = stateOn(basis, view);
   if (!shown) return { kind: 'empty', asked };
   const { state, revision: shownRevision } = shown;
@@ -2023,14 +2025,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // or the server takes this one away, goes unanswered.
   const pageOnScreen = useRef(pageId);
   pageOnScreen.current = pageId;
-  // Whether the page's state stands, shown or not: once it goes, as a
-  // version refused, what was asked or opened on it goes too.
-  const stands = knownState !== null;
-  useEffect(() => cancelAsking(), [pageId, taken?.at, stands, cancelAsking]);
+  // A version this screen's loads found refused (#1298): what was asked or
+  // opened on the page goes, as with access taken away. Not merely a load
+  // that failed, which leaves them, as on main.
+  const refusedNow = versionRefused || (basis?.refused === true && basis.asked > since);
+  useEffect(() => cancelAsking(), [pageId, taken?.at, refusedNow, cancelAsking]);
   // History and Discard changes, in sheets bound to the page and its access
   // as they open: either changing closes them (`usePageSheet`). Access as
   // it changes (`accessNow`), so a reader's History stays as pages load.
-  const sheet = usePageSheet([pageId, accessNow(taken), stands].join(':'));
+  const sheet = usePageSheet([pageId, accessNow(taken), refusedNow].join(':'));
   // Its comments, against the version shown (#1259), while one does.
   const commentsPage = useMemo(
     () =>
@@ -2209,10 +2212,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // version shown's, else what its loads found, unless ticks made here wait
   // to be saved, which a draft that hasn't opened would go ahead of.
   const openedState = opened !== undefined ? stateOf(opened) : ticks.unsaved ? null : standing;
-  // An action asks only while the page's state stands: one that read the
-  // queue first, while the version was refused, asks nothing (#1298).
+  // An action asks nothing once a version this screen's loads found was
+  // refused: one that read the queue first, meanwhile, asks nothing (#1298).
   const standsNow = useRef(false);
-  standsNow.current = openedState !== null;
+  standsNow.current = !refusedNow;
   const askWhileStands = useCallback(
     (...args: Parameters<typeof askHere>) =>
       standsNow.current ? askHere(...args) : Promise.resolve(false),
