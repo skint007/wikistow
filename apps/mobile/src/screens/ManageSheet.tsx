@@ -9,9 +9,8 @@ import {
   ordersAt,
   topTransfers,
   waitingFor,
-  type Action,
+  type RunAction,
   type Offered,
-  type Opens,
 } from '../manage';
 import { shownChildren, type Tree, type Unnamed } from '../pages';
 import * as act from './node-actions';
@@ -140,6 +139,7 @@ export function ManageSheet({
   close,
   moveTo,
   share,
+  restyle,
   transfer,
   done,
   filtered = false,
@@ -160,13 +160,15 @@ export function ManageSheet({
   moveTo: (acting: act.Acting, copy: boolean) => void;
   /** Share… opens the folder's Share screen (#1260), for the folder as the tree lists it now. */
   share: (acting: act.Acting) => void;
+  /** Emoji and colour… opens the folder's screen (#1244), for the folder as the tree lists it now. */
+  restyle: (acting: act.Acting) => void;
   /**
    * Export… or Import… opens its screen (#1273) for the folder as the tree
    * lists it now, or for the space, at its top (`top`).
    */
   transfer: (action: 'export' | 'import', acting: act.Acting, top: boolean) => void;
   /** An action ran to its end, as a Delete, which the screen may follow by leaving. */
-  done?: (action: Exclude<Action, Opens>) => void;
+  done?: (action: RunAction) => void;
 }) {
   const spaceId = target.kind === 'top' ? target.spaceId : target.acting.spaceId;
   const queries = useQueryClient();
@@ -208,7 +210,7 @@ export function ManageSheet({
     node.metadata?.opened.kind === 'current'
       ? node.metadata.opened.metadata.name
       : null;
-  const run = async (action: Exclude<Action, Opens>, typed?: string) => {
+  const run = async (action: RunAction, typed?: string) => {
     switch (action) {
       case 'rename':
         await act.renameFolder(here, acting, typed ?? '');
@@ -269,6 +271,10 @@ export function ManageSheet({
       share={() => {
         close();
         share(acting);
+      }}
+      restyle={() => {
+        close();
+        restyle(acting);
       }}
       transfer={(action) => {
         close();

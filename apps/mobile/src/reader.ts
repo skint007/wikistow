@@ -9,6 +9,7 @@
 // it runs in Node's tests.
 
 import type {
+  Banner,
   OtherPage,
   PropertyData,
   PropertyScalar,
@@ -16,6 +17,7 @@ import type {
   Wikilink,
 } from '@wikistow/client';
 import type { QueryLibrary, QueryShown } from './page-query';
+import { COVER_STYLE, coverHtml, type CoverWords } from './cover';
 import { valueHtml, type ValueScope } from './reader-values';
 import { tokensCss, type Palette } from './palettes';
 
@@ -31,6 +33,8 @@ export interface ReaderLibrary extends QueryLibrary {
   attachmentOf: typeof import('@wikistow/client/reader').attachmentOf;
   attachmentsShown: typeof import('@wikistow/client/reader').attachmentsShown;
   headingId: typeof import('@wikistow/client/reader').headingId;
+  /** A version's banner, emoji and icon, each checked (`coverOf`), as the cover draws them (#1244). */
+  coverOf: typeof import('@wikistow/client').coverOf;
   /** How the web resolves a page's wikilinks: its link table first, then titles and folders. */
   resolveLinked: typeof import('@wikistow/client').resolveLinked;
   linkablePages: typeof import('@wikistow/client').linkablePages;
@@ -460,8 +464,13 @@ export type DocumentInput = {
   /** The signed-in server, which addresses are read against: only its pages open in the app. */
   server: string;
   title: string;
-  /** The page's own emoji, shown before its title. */
+  /** The page's own emoji, shown in its badge. */
   emoji: string | null;
+  /**
+   * The page's banner, and its image banner and image icon as `data:`
+   * addresses where they were fetched (`coverImages`), as the cover shows them (#1244).
+   */
+  cover: { banner: Banner; bannerImage: string | null; iconImage: string | null };
   /** The page each wikilink opens, in order (`linkedPages`). */
   linked: readonly Linked[];
   /** Each image fetched, by attachment ID, as a `data:` address. */
@@ -487,6 +496,8 @@ export type DocumentInput = {
     alerts: Record<'note' | 'tip' | 'important' | 'warning' | 'caution', string>;
     untitled: string;
     parts: PartWords;
+    /** What the badge says to a screen reader. */
+    cover: CoverWords;
   };
 };
 
@@ -1016,7 +1027,8 @@ export function pageDocument(
               `<li><a class="file" href="${FILE_SCHEME}${escape(a.id)}">${escape(a.name)}</a></li>`,
           )
           .join('')}</ul></section>`;
-  const heading = `<h1 class="title">${input.emoji ? `<span class="emoji">${escape(input.emoji)}</span> ` : ''}${escape(input.title)}</h1>`;
+  // The band and its badge, then the title, as the web's published view draws them.
+  const heading = `${coverHtml(input.cover, input.emoji, input.words.cover)}<h1 class="title">${escape(input.title)}</h1>`;
   /**
    * The Properties box, as the web's reader shows it (`PropertiesBox`):
    * one line, `Properties · N`, opening to a row for each, the first six
@@ -1246,7 +1258,7 @@ export function pageDocument(
     codes,
     headings,
     plugins,
-    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${read.mark}"><meta http-equiv="Content-Security-Policy" content="${READER_POLICY}"><style id="${TOKENS_ID}">${tokensCss(input.palette)}</style><style>${STYLE}</style></head><body>${heading}${properties}<article data-quote-root>${html}</article><div id="${linkedFrom.id}" class="part"></div>${files}</body></html>`,
+    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${read.mark}"><meta http-equiv="Content-Security-Policy" content="${READER_POLICY}"><style id="${TOKENS_ID}">${tokensCss(input.palette)}</style><style>${STYLE}${COVER_STYLE}</style></head><body>${heading}${properties}<article data-quote-root>${html}</article><div id="${linkedFrom.id}" class="part"></div>${files}</body></html>`,
     outside,
   };
 }

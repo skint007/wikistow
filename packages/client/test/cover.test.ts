@@ -10,6 +10,7 @@ import {
   type PagePayload,
   type ShownCover,
 } from '../src/index.ts';
+import { EMOJI_GROUPS, parseGroups } from '../src/emoji/index.ts';
 
 const image = newId(AttachmentId);
 const ref = { id: image } as AttachmentRef;
@@ -20,16 +21,40 @@ const withCover = (
   newPayload({ title: 'T', markdown: '', attachments, extensions: { [COVER_NAMESPACE]: cover } });
 
 describe('page emoji', () => {
-  it('refuses everything, rather than throwing, where the browser lacks the v flag', () => {
+  // An engine with the `u` flag's emoji properties and no `v` flag, as the phones' Hermes.
+  const withoutV = (source: string, flags: string) => {
+    if (flags.includes('v'))
+      throw new SyntaxError("Invalid flags supplied to RegExp constructor 'v'");
+    return new RegExp(source, flags);
+  };
+
+  it('checks near enough without the v flag, so the phones can choose an emoji', () => {
+    const near = emojiTest(withoutV);
+    for (const emoji of ['🍞', '👍🏽', '🇳🇴', '1️⃣', '👩‍💻', '❤️', '🏴󠁧󠁢󠁳󠁣󠁴󠁿']) expect(near(emoji)).toBe(true);
+    for (const text of ['a', '🍞🍞', 'é', '🍞\u0301', '', '1', '🇳']) expect(near(text)).toBe(false);
+  });
+
+  it('takes every emoji the pickers offer, with the v flag and without it', () => {
+    const near = emojiTest(withoutV);
+    const strict = emojiTest();
+    for (const { entries } of parseGroups(EMOJI_GROUPS)) {
+      for (const { emoji } of entries) {
+        expect(strict(emoji), emoji).toBe(true);
+        expect(near(emoji), emoji).toBe(true);
+      }
+    }
+  });
+
+  it('refuses everything, rather than throwing, where the engine has neither', () => {
     let built = 0;
     const lacking = emojiTest(() => {
       built += 1;
-      throw new SyntaxError("Invalid flags supplied to RegExp constructor 'v'");
+      throw new SyntaxError('Invalid flags supplied to RegExp constructor');
     });
     expect(built).toBe(0);
     expect(lacking('🍞')).toBe(false);
     expect(lacking('a')).toBe(false);
-    expect(built).toBe(1);
+    expect(built).toBe(2);
   });
 });
 

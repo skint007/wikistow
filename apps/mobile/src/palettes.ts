@@ -58,6 +58,13 @@ const TOKENS = {
     'strong-foreground': '#ffffff',
     'update-dot': '#2563eb',
     'draft-dot': '#d97706',
+    'folder-green': '#e3f6e9',
+    'folder-orange': '#ffeedd',
+    'folder-blue': '#e4eeff',
+    'folder-pink': '#fde6ef',
+    'folder-purple': '#efe8ff',
+    cover:
+      'radial-gradient(circle at 20% 30%, #ffd8a8 0, transparent 55%), radial-gradient(circle at 80% 20%, #ffc9c9 0, transparent 50%), linear-gradient(120deg, #ffe8cc, #fff4e6)',
     line: '#d9d1c4',
   },
   slate: {
@@ -102,6 +109,13 @@ const TOKENS = {
     'strong-foreground': '#0a0f1c',
     'update-dot': '#60a5fa',
     'draft-dot': '#f59e0b',
+    'folder-green': 'rgba(74, 222, 128, 0.14)',
+    'folder-orange': 'rgba(251, 146, 60, 0.16)',
+    'folder-blue': 'rgba(96, 165, 250, 0.17)',
+    'folder-pink': 'rgba(244, 114, 182, 0.16)',
+    'folder-purple': 'rgba(167, 139, 250, 0.18)',
+    cover:
+      'radial-gradient(circle at 20% 35%, rgba(45, 212, 191, 0.35) 0, transparent 55%), radial-gradient(circle at 80% 15%, rgba(99, 102, 241, 0.35) 0, transparent 50%), linear-gradient(120deg, #10213a, #0f1a2c)',
     line: '#1f2a3d',
   },
   warm: {
@@ -146,6 +160,13 @@ const TOKENS = {
     'strong-foreground': '#131110',
     'update-dot': '#60a5fa',
     'draft-dot': '#f59e0b',
+    'folder-green': 'rgba(74, 222, 128, 0.15)',
+    'folder-orange': 'rgba(251, 146, 60, 0.17)',
+    'folder-blue': 'rgba(96, 165, 250, 0.17)',
+    'folder-pink': 'rgba(244, 114, 182, 0.17)',
+    'folder-purple': 'rgba(167, 139, 250, 0.18)',
+    cover:
+      'radial-gradient(circle at 18% 35%, rgba(255, 150, 80, 0.42) 0, transparent 55%), radial-gradient(circle at 82% 20%, rgba(255, 95, 110, 0.28) 0, transparent 50%), linear-gradient(120deg, #2d2119, #211a16)',
     line: '#2c2825',
   },
   oled: {
@@ -190,6 +211,13 @@ const TOKENS = {
     'strong-foreground': '#000000',
     'update-dot': '#60a5fa',
     'draft-dot': '#f59e0b',
+    'folder-green': 'rgba(74, 222, 128, 0.14)',
+    'folder-orange': 'rgba(251, 146, 60, 0.16)',
+    'folder-blue': 'rgba(96, 165, 250, 0.17)',
+    'folder-pink': 'rgba(244, 114, 182, 0.16)',
+    'folder-purple': 'rgba(167, 139, 250, 0.2)',
+    cover:
+      'radial-gradient(circle at 22% 40%, rgba(167, 139, 250, 0.38) 0, transparent 55%), radial-gradient(circle at 80% 20%, rgba(236, 72, 153, 0.25) 0, transparent 50%), linear-gradient(120deg, #16102a, #0c0a14)',
     line: '#1f1f23',
   },
 } as const satisfies Record<Palette, Record<string, string>>;
@@ -290,6 +318,27 @@ export interface Colors {
   onPublished: string;
   /** The tree's mark for unpublished changes, as the web's draft dot. */
   draftDot: string;
+  /** A folder's tints, by name, as the web's `--folder-*` (#1244). */
+  folder: Record<FolderTint, string>;
+  /** The palette's own band (`--cover`) as colours side by side, for a native swatch that can't draw a CSS gradient. */
+  cover: readonly string[];
+}
+
+/** The design's folder tints, in the web's order (`FOLDER_TINTS`). */
+export const FOLDER_TINT_NAMES = ['green', 'orange', 'blue', 'pink', 'purple'] as const;
+export type FolderTint = (typeof FOLDER_TINT_NAMES)[number];
+
+/**
+ * A palette's band as a swatch: its linear gradient's first stop, that
+ * stop under the band's first glow, and its last stop, as the light
+ * theme's band reads left to right.
+ */
+export function coverSwatch(cover: string): string[] {
+  const colours = cover.match(/#[0-9a-f]{6}|rgba?\([^)]*\)/gi) ?? [];
+  const glow = colours[0];
+  const [start, end] = colours.slice(-2);
+  if (!glow || !start || !end) return [];
+  return [start, painted([start, glow]), end];
 }
 
 const colorsOf = (palette: Palette): Colors => {
@@ -314,6 +363,14 @@ const colorsOf = (palette: Palette): Colors => {
     published: t['status-published'],
     onPublished: t['status-published-foreground'],
     draftDot: t['draft-dot'],
+    folder: {
+      green: t['folder-green'],
+      orange: t['folder-orange'],
+      blue: t['folder-blue'],
+      pink: t['folder-pink'],
+      purple: t['folder-purple'],
+    },
+    cover: coverSwatch(t.cover),
   };
 };
 

@@ -1,6 +1,8 @@
 import {
   Autosave,
   checkPayloadSize,
+  coverOf,
+  reviseCover,
   linkTableOf,
   newPayload,
   parsePayload,
@@ -23,6 +25,8 @@ const library = {
   maxAttachments: 2,
   linkTableOf,
   parsePayload,
+  coverOf,
+  reviseCover,
   newRevisionId: () => `new-${(made += 1)}` as EditBase['revisionId'],
 };
 const REGION = { kind: 'owner' } as const;
@@ -518,6 +522,69 @@ describe('editing a page on the phone', () => {
       expect(editing.title).toBe('Both');
       expect(sent[1]!.payload).toMatchObject({ title: 'Both' });
       expect(sent[1]!.payload.attachments.map((ref) => ref.id)).toEqual(['file-1']);
+    });
+
+    it('saves a cover chosen here with the text as it is, and nothing once it is saved (#1244)', async () => {
+      const { sent, save } = server();
+      const { editing } = session(save);
+      editing.setCover({ emoji: '🌱', banner: { kind: 'preset', name: 'ocean' } });
+      expect(editing.cover).toMatchObject({
+        emoji: '🌱',
+        banner: { kind: 'preset', name: 'ocean' },
+      });
+      await editing.flush();
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.payload.markdown).toBe('# Beds');
+      expect(coverOf(sent[0]!.payload)).toMatchObject({ emoji: '🌱', banner: { name: 'ocean' } });
+      // Chosen again as it is saved: nothing more goes.
+      editing.setCover({ emoji: '🌱' });
+      await editing.flush();
+      expect(sent).toHaveLength(1);
+      // The next edit keeps it.
+      editing.edit('# Beds\n\nPeas');
+      await editing.flush();
+      expect(coverOf(sent[1]!.payload).emoji).toBe('🌱');
+    });
+
+    it('lists an image chosen for the cover, and keeps the one it no longer shows', async () => {
+      const { sent, save } = server();
+      const { editing } = session(save);
+      const first = { ...(dot as object), id: 'band-1' } as never;
+      const second = { ...(dot as object), id: 'band-2' } as never;
+      const face = { ...(dot as object), id: 'face-1' } as never;
+      editing.setCover(
+        { banner: { kind: 'image', attachmentId: 'band-1' as never, focal: 50 } },
+        first,
+      );
+      editing.setCover({ icon: { attachmentId: 'face-1' as never } }, face);
+      await editing.flush();
+      expect(sent[0]!.payload.attachments.map((ref) => ref.id)).toEqual(['band-1', 'face-1']);
+      // A new one in its place, and the icon taken out: both old ones stay
+      // listed, as the text may show them in ways only the editor knows.
+      editing.setCover(
+        { banner: { kind: 'image', attachmentId: 'band-2' as never, focal: 50 } },
+        second,
+      );
+      editing.setCover({ icon: null });
+      await editing.flush();
+      expect(sent.at(-1)!.payload.attachments.map((ref) => ref.id)).toEqual([
+        'band-1',
+        'face-1',
+        'band-2',
+      ]);
+      expect(coverOf(sent.at(-1)!.payload)).toMatchObject({
+        banner: { attachmentId: 'band-2' },
+        icon: null,
+      });
+    });
+
+    it('refuses a cover that isn’t valid, changing nothing', async () => {
+      const { sent, save } = server();
+      const { editing } = session(save);
+      expect(() => editing.setCover({ emoji: 'not one emoji' })).toThrow();
+      await editing.flush();
+      expect(sent).toHaveLength(0);
+      expect(editing.cover.emoji).toBeNull();
     });
   });
 

@@ -1,5 +1,6 @@
 import { withHeading } from '@wikistow/client/markdown';
 import {
+  coverOf,
   DIAGRAM_LANGUAGE,
   findProperty,
   formatPropertyDate,
@@ -72,6 +73,7 @@ const lib: ReaderLibrary = {
   attachmentOf,
   attachmentsShown,
   headingId,
+  coverOf,
   resolveLinked,
   linkablePages,
   linkTableOf,
@@ -161,6 +163,7 @@ const input = (
   server: SERVER,
   title: 'Garden plan',
   emoji: '🌱',
+  cover: { banner: { kind: 'theme' }, bannerImage: null, iconImage: null },
   linked: linkedPages(page, { tree: TREE, selfId: 'page-self', extensions }, lib),
   images: new Map([[PHOTO.id, 'data:image/png;base64,AAAA']]),
   attachments: [PHOTO, NOTES],
@@ -177,6 +180,7 @@ const input = (
     },
     untitled: 'Untitled',
     parts: PART_WORDS,
+    cover: { badgeEmoji: 'Page emoji {{emoji}}', badgeImage: 'Page image' },
   },
   pages: linkablePages(TREE),
   table: new Map(),
@@ -201,7 +205,9 @@ describe('the reader', () => {
     expect(html).toContain('<pre');
     expect(html).toContain('<math');
     expect(html).toContain('<div class="table-scroll"><table>');
-    expect(html).toContain('<h1 class="title"><span class="emoji">🌱</span> Garden plan</h1>');
+    expect(html).toContain(
+      '<span class="badge"><span role="img" aria-label="Page emoji 🌱">🌱</span></span></div><h1 class="title">Garden plan</h1>',
+    );
   });
 
   it('resolves wikilinks as the web does: by folder, and by the page’s link table first', () => {
