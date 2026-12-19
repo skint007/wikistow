@@ -2333,7 +2333,8 @@
     "noDraft": "このページには変更できる下書きがありません。",
     "noPublication": "このページには変更できる公開がありません。",
     "savingFirst": "下書きを開く前に変更を保存しています…",
-    "tickedWaits": "チェックした内容は送信待ちです"
+    "tickedWaits": "チェックした内容は送信待ちです",
+    "undo": "元に戻す"
   },
   "pluginTrash": {
     "titleOne": "1 ページをゴミ箱に移動しますか?",
@@ -2393,6 +2394,17 @@
     "commandFailed": "{{name}}: {{title}} が失敗しました。{{message}}",
     "itFailed": "失敗しました",
     "savesFirst": "変更が保存されるのを待っています"
+  },
+  "symbols": {
+    "tabs": "アイコン",
+    "tabEmoji": "絵文字",
+    "tabIcons": "アイコン",
+    "search": "アイコンを検索",
+    "none": "一致するアイコンはありません。",
+    "remove": "アイコンを削除",
+    "badge": "ページのアイコン {{name}}",
+    "change": "アイコン {{name}} を変更",
+    "picture": "絵文字、アイコン、画像"
   },
   "pluginView": {
     "notAvailable": "利用できません",

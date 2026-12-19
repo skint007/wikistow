@@ -479,7 +479,13 @@ export type DocumentInput = {
    * The page's banner, and its image banner and image icon as `data:`
    * addresses where they were fetched (`coverImages`), as the cover shows them (#1244).
    */
-  cover: { banner: Banner; bannerImage: string | null; iconImage: string | null };
+  cover: {
+    banner: Banner;
+    bannerImage: string | null;
+    iconImage: string | null;
+    /** Its icon of the icon set, drawn as SVG markup, or null (`coverHtml`). */
+    symbol?: string | null;
+  };
   /** The page each wikilink opens, in order (`linkedPages`). */
   linked: readonly Linked[];
   /** Each image fetched, by attachment ID, as a `data:` address. */

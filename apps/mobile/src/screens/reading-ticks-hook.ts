@@ -33,6 +33,8 @@ import {
   shownByTicks,
   tapped,
   tickAvailable,
+  ticksWaiting,
+  undoneAlready,
   type ReadingLibrary,
   type Tapped,
 } from '../reading-ticks';
@@ -58,6 +60,8 @@ export type TickedPage = PageState & {
   ticked: { version: number } | null;
   /** Anything of the page's waits in the phone's queue: a move, a rename, a change. */
   waitingAny: boolean;
+  /** When the load it was shown from was asked for (`tick`), which an Undo is marked on. */
+  asked: number;
 };
 
 /**
@@ -93,6 +97,16 @@ export function useReadingTicks({
   savingFirst: boolean;
   /** Whether ticks made here aren't saved yet, or are being saved: what the page holds is ahead of the server. */
   unsaved: boolean;
+  /**
+   * Undo what was ticked offline, the draft and its Publish at once, as the
+   * web's Undo (`PageTicks.undo`); the page loads again after it.
+   */
+  undo: () => void;
+  /**
+   * Whether an Undo is under way, or the page still shows the draft it took
+   * back: the page takes no tick, and offers no Undo, until it loads again.
+   */
+  undoing: boolean;
 } {
   const { ctx, library, words } = tools;
   const { reading } = library;
@@ -141,6 +155,10 @@ export function useReadingTicks({
   useEffect(() => ticks.view(visit, audience), [ticks, visit, audience]);
 
   const state = useSyncExternalStore(queue.subscribe, queue.get);
+  // From an Undo pressed until the page shows a load asked for after it
+  // settled, the page takes no tick (#1385).
+  const undoState = useSyncExternalStore(ticks.subscribeUndo, ticks.undoState);
+  const undoing = undoState.undoing || (shown !== null && shown.asked <= undoState.undoneAt);
   // Only on the publication, as the web makes them (`readingRights`).
   const latest = shown?.audience === 'published';
   const made = useMemo(
@@ -161,7 +179,7 @@ export function useReadingTicks({
   const online = tools.connection.get().online && !ctx.unconfirmed;
   const rights: ReadingRights = useMemo(
     () =>
-      shown
+      shown && !undoing
         ? reading.readingRights({
             viewer: shown.viewer,
             // As the server gave them: a change waiting here shows as the
@@ -181,7 +199,7 @@ export function useReadingTicks({
             hint: rightsHint(words),
           })
         : { allowed: false, hint: null },
-    [shown, reading, publicLink, online, waiting, words],
+    [shown, undoing, reading, publicLink, online, waiting, words],
   );
 
   // The boxes as the page shows them now, put in the page by its script.
@@ -189,15 +207,19 @@ export function useReadingTicks({
     () => (markdown !== null && shownText !== null ? boxesOf(markdown, shownText, reading) : {}),
     [markdown, shownText, reading],
   );
+  // With the load they are from, which a tap names: the same read may be
+  // kept across loads (`readAgain`), an Undo's among them (#1385).
+  const shownAt = shown?.asked ?? 0;
   const send = useCallback(() => {
     view.current?.injectJavaScript(
       `window.wikistowTasks && window.wikistowTasks(${JSON.stringify({
         allowed: rights.allowed,
         hint: rights.allowed ? null : rights.hint,
         boxes,
+        at: shownAt,
       })}); true;`,
     );
-  }, [view, rights, boxes]);
+  }, [view, rights, boxes, shownAt]);
   const sent = useRef(send);
   sent.current = send;
   useEffect(send, [send]);
@@ -205,6 +227,13 @@ export function useReadingTicks({
 
   const tap = (given: Tapped) => {
     if (!shown || markdown === null || shownText === null) return;
+    // Nothing during an Undo, nor on the draft it took back, as the page
+    // shows it or as the boxes tapped were sent: left as shown.
+    const from = Math.min(given.at ?? 0, shown.asked);
+    if (!ticks.takes(from)) {
+      send();
+      return;
+    }
     const result = tapped(
       given,
       { mark: shown.mark, read: markdown, shown: shownText },
@@ -212,12 +241,14 @@ export function useReadingTicks({
       reading,
     );
     if (result.kind === 'change') {
-      queue.add(
+      const taken = ticks.add(
         result.change as ReadingChange,
         // On the draft and publication the page shows, the text it was made
         // in being theirs, both from the same load.
         { version: shown.ticked?.version ?? null, publishedOn: shown.revision },
+        from,
       );
+      if (!taken) send();
       return;
     }
     // Left as the page shows it, and why, where there's a reason to give.
@@ -242,7 +273,32 @@ export function useReadingTicks({
     shown.audience !== 'published' &&
     (earlier !== undefined || state.saving || (state.changes.length > 0 && state.error === null));
   const unsaved = earlier !== undefined || state.saving || state.changes.length > 0;
-  return { tap, ready, notices, savingFirst, unsaved };
+  // The draft Undo is pressed on, as the page shows it.
+  const shownDraft = shown?.ticked?.version ?? null;
+  const undo = useCallback(() => {
+    const page = { spaceId, pageId };
+    const pressedOn = shownDraft;
+    void ticks
+      .undo(async () => {
+        // The draft as the queue holds it now, in turn after the page's
+        // flushes under way: ticks made before Undo was pressed included.
+        const ticked = await ticksWaiting(ctx, page, library, reading);
+        const kept = ctx.keptContent?.queue;
+        if (!kept) throw new Error('Nothing ticked waits to be undone');
+        if (!ticked) {
+          // A flush under way took it back already, its ticks unticked
+          // again: done, and what was ticked since goes too. Read strictly.
+          if (undoneAlready(reading, pageId, pressedOn, await kept.waitingNow(pageId))) return;
+          throw new Error('Nothing ticked waits to be undone');
+        }
+        // Both at once, refused where either is being sent or changed since.
+        await kept.undoTicked(page, ticked.version);
+      })
+      .catch(() => Alert.alert(words.pagePublish.generic))
+      // Shown again from the queue as the Undo left it, or as it was.
+      .finally(() => void reloadPage(queries, spaceId, pageId).catch(() => {}));
+  }, [ticks, ctx, library, reading, words, queries, spaceId, pageId, shownDraft]);
+  return { tap, ready, notices, savingFirst, unsaved, undo, undoing };
 }
 
 /**

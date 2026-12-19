@@ -6,6 +6,7 @@
 // With one, each acts on the same changes, and a failure stays in one
 // place. No screen here, so it runs in Node's tests.
 import type { Flushed, MadeOn, ReadingChange } from '@wikistow/client/reading-changes';
+import { tick } from './access';
 import type { ReadingLibrary } from './reading-ticks';
 import { settleBeforeLeaving, workAdded } from './unsaved';
 
@@ -19,6 +20,14 @@ export type TicksLibrary = Pick<
 >;
 
 type Queue = InstanceType<ReadingLibrary['ReadingQueue']>;
+
+/**
+ * An Undo of what the page's ticks queued on the phone (#1385): whether one
+ * is under way, and when the last one took them back, on the clock the
+ * page's loads are asked on (`tick`). A page shown from a load asked for
+ * before then still shows the draft it took back.
+ */
+export type UndoState = { undoing: boolean; undoneAt: number };
 
 /**
  * One page's ticks: its queue, which visit is focused and what it shows,
@@ -44,6 +53,16 @@ export class PageTicks<Now> {
   /** The last turn's flush and drop, settled once both are done. */
   #turning: Promise<void> = Promise.resolve();
   readonly #ends: (() => void)[] = [];
+  /** The clock the page's loads are asked on, which an Undo is marked on. */
+  readonly #clock: () => number;
+  #undo: UndoState = { undoing: false, undoneAt: 0 };
+  /** The Undo under way, which batches wait for before taking their turn. */
+  #undoing: Promise<void> | null = null;
+  /** How many Undos took the page's ticks back. */
+  #undos = 0;
+  /** How many Undos had, as each change was made (`add`). */
+  readonly #madeAfter = new WeakMap<MadeOn, number>();
+  readonly #undoListeners = new Set<() => void>();
 
   constructor(
     pageId: string,
@@ -55,15 +74,31 @@ export class PageTicks<Now> {
       on: readonly (MadeOn | null)[],
     ) => Promise<Flushed>,
     pace?: ConstructorParameters<ReadingLibrary['ReadingQueue']>[1],
+    clock: () => number = tick,
   ) {
     this.#pageId = pageId;
     this.#reading = reading;
     this.now = now;
-    // In turn with the page's other flushes.
-    this.queue = new reading.ReadingQueue(
-      (changes, on) => reading.inTurn(pageId, () => flush(this.now, changes, on)),
-      pace,
-    );
+    this.#clock = clock;
+    // In turn with the page's other flushes, never during an Undo, which
+    // a batch waits for before it takes its turn, so the Undo never waits
+    // behind one that started after it. What was made before an Undo that
+    // took the page's ticks back goes unsaved, on a draft that is gone.
+    this.queue = new reading.ReadingQueue(async (changes, on) => {
+      while (this.#undoing) await this.#undoing.catch(() => {});
+      return reading.inTurn(pageId, () => {
+        const kept = changes.flatMap((change, at) =>
+          this.#undone(on[at] ?? null) ? [] : [{ change, on: on[at] ?? null }],
+        );
+        if (kept.length === 0)
+          return Promise.resolve<Flushed>({ outcome: 'unchanged', dropped: [] });
+        return flush(
+          this.now,
+          kept.map((each) => each.change),
+          kept.map((each) => each.on),
+        );
+      });
+    }, pace);
     this.#ends.push(
       this.queue.subscribe(() => this.#changed()),
       // Lock and sign-out wait for it, and ask where it couldn't be saved,
@@ -207,12 +242,82 @@ export class PageTicks<Now> {
     await pageSettled(this.#pageId, this.#reading);
   }
 
+  /** Whether a change made on `on` was made before an Undo took the page's ticks back. */
+  #undone(on: MadeOn | null): boolean {
+    return on !== null && (this.#madeAfter.get(on) ?? this.#undos) < this.#undos;
+  }
+
+  /**
+   * A tick made on a page shown from a load asked for at `shownAt`, queued
+   * on `on`: taken only while no Undo is under way, and only on a page
+   * loaded since the last one, which no longer shows the draft it took
+   * back. Whether it was taken.
+   */
+  add(change: ReadingChange, on: MadeOn, shownAt: number): boolean {
+    if (!this.takes(shownAt)) return false;
+    this.#madeAfter.set(on, this.#undos);
+    this.queue.add(change, on);
+    return true;
+  }
+
+  /** Whether a page shown from a load asked for at `shownAt` takes ticks (`add`). */
+  takes(shownAt: number): boolean {
+    return !this.#undo.undoing && shownAt > this.#undo.undoneAt;
+  }
+
+  /**
+   * Undo what the page's ticks queued on the phone, as the web's Undo:
+   * `take` takes back the draft and its Publish at once (`undoTicked`),
+   * in turn after the page's flushes under way, which may have saved more
+   * of the person's ticks into it. From now until the page shows a load
+   * asked for after it settled, the page takes no tick (`takes`), and no
+   * batch starts. Once it has, every tick made before it goes unsaved:
+   * those waiting now, and any batch that took one meanwhile. Refused, it
+   * leaves every tick as it was. One at a time.
+   */
+  undo(take: () => Promise<void>): Promise<void> {
+    if (this.#undoing) return this.#undoing;
+    this.#setUndo({ ...this.#undo, undoing: true });
+    const undoing = (async () => {
+      try {
+        await this.#reading.inTurn(this.#pageId, take);
+      } catch (error) {
+        this.#setUndo({ ...this.#undo, undoing: false });
+        throw error;
+      } finally {
+        this.#undoing = null;
+      }
+      this.#undos += 1;
+      this.#setUndo({ undoing: false, undoneAt: this.#clock() });
+      this.queue.discardWhere(({ on }) => this.#undone(on));
+      // How a flush of what it took back went is said no more.
+      if (this.queue.get().changes.length === 0) this.queue.forget({ told: true });
+    })();
+    this.#undoing = undoing;
+    return undoing;
+  }
+
+  /** The page's Undo as it stands (`UndoState`), the same object until it changes. */
+  undoState = (): UndoState => this.#undo;
+
+  /** `listener` called as the page's Undo changes; returns its end. */
+  subscribeUndo = (listener: () => void): (() => void) => {
+    this.#undoListeners.add(listener);
+    return () => void this.#undoListeners.delete(listener);
+  };
+
+  #setUndo(state: UndoState) {
+    this.#undo = state;
+    for (const listener of [...this.#undoListeners]) listener();
+  }
+
   /** Once the last turn to the draft has flushed, and dropped what failed. */
   turned = (): Promise<void> => this.#turning;
 
   /** Gone with the session. */
   forget() {
     for (const end of this.#ends.splice(0)) end();
+    this.#undoListeners.clear();
   }
 }
 

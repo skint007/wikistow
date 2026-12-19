@@ -2333,7 +2333,8 @@
     "noDraft": "Cette page n’a pas de brouillon à modifier.",
     "noPublication": "Cette page n’a pas de publication à modifier.",
     "savingFirst": "Enregistrement de vos modifications avant l’ouverture du brouillon…",
-    "tickedWaits": "Ce que vous avez coché attend d’être envoyé"
+    "tickedWaits": "Ce que vous avez coché attend d’être envoyé",
+    "undo": "Annuler"
   },
   "pluginTrash": {
     "titleOne": "Mettre une page à la corbeille ?",
@@ -2393,6 +2394,17 @@
     "commandFailed": "{{name}} : {{title}} a échoué. {{message}}",
     "itFailed": "Ça a échoué",
     "savesFirst": "Attend l’enregistrement de vos modifications"
+  },
+  "symbols": {
+    "tabs": "Icône",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Icônes",
+    "search": "Rechercher une icône",
+    "none": "Aucune icône ne correspond.",
+    "remove": "Retirer l’icône",
+    "badge": "Icône de la page {{name}}",
+    "change": "Changer l’icône {{name}}",
+    "picture": "Emoji, icône ou image"
   },
   "pluginView": {
     "notAvailable": "Indisponible",

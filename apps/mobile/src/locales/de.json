@@ -2333,7 +2333,8 @@
     "noDraft": "Diese Seite hat keinen Entwurf, der geändert werden kann.",
     "noPublication": "Diese Seite hat keine Veröffentlichung, die geändert werden kann.",
     "savingFirst": "Deine Änderungen werden gespeichert, bevor der Entwurf öffnet…",
-    "tickedWaits": "Was du abgehakt hast, wartet auf das Senden"
+    "tickedWaits": "Was du abgehakt hast, wartet auf das Senden",
+    "undo": "Rückgängig"
   },
   "pluginTrash": {
     "titleOne": "Eine Seite in den Papierkorb verschieben?",
@@ -2393,6 +2394,17 @@
     "commandFailed": "{{name}}: {{title}} ist fehlgeschlagen. {{message}}",
     "itFailed": "Es ist fehlgeschlagen",
     "savesFirst": "Wartet, bis deine Änderungen gespeichert sind"
+  },
+  "symbols": {
+    "tabs": "Symbol",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Symbole",
+    "search": "Symbole suchen",
+    "none": "Keine Symbole passen.",
+    "remove": "Symbol entfernen",
+    "badge": "Seitensymbol {{name}}",
+    "change": "Symbol {{name}} ändern",
+    "picture": "Emoji, Symbol oder Bild"
   },
   "pluginView": {
     "notAvailable": "Nicht verfügbar",

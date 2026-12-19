@@ -2333,7 +2333,8 @@
     "noDraft": "Questa pagina non ha una bozza da modificare.",
     "noPublication": "Questa pagina non ha una pubblicazione da modificare.",
     "savingFirst": "Salvataggio delle modifiche prima che si apra la bozza…",
-    "tickedWaits": "Ciò che hai spuntato aspetta di essere inviato"
+    "tickedWaits": "Ciò che hai spuntato aspetta di essere inviato",
+    "undo": "Annulla"
   },
   "pluginTrash": {
     "titleOne": "Spostare una pagina nel cestino?",
@@ -2393,6 +2394,17 @@
     "commandFailed": "{{name}}: {{title}} non è riuscito. {{message}}",
     "itFailed": "Non è riuscito",
     "savesFirst": "Aspetta che le tue modifiche vengano salvate"
+  },
+  "symbols": {
+    "tabs": "Icona",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Icone",
+    "search": "Cerca icone",
+    "none": "Nessuna icona corrisponde.",
+    "remove": "Rimuovi icona",
+    "badge": "Icona della pagina {{name}}",
+    "change": "Cambia icona {{name}}",
+    "picture": "Emoji, icona o immagine"
   },
   "pluginView": {
     "notAvailable": "Non disponibile",

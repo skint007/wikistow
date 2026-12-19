@@ -12,6 +12,9 @@ import {
   tapped,
   tickAvailable,
   tickedPublishOf,
+  ticksQueued,
+  undoOffered,
+  undoneAlready,
   type FlushSteps,
 } from '../src/reading-ticks.ts';
 import { wordsFor } from '../src/words.ts';
@@ -315,5 +318,71 @@ describe('a Publish waiting on the phone that ticks queued', () => {
       tickedPublishOf({ waiting: publish({ change: summary, draft: { version: 3 } }), change }),
     ).toBe(false);
     expect(tickedPublishOf({ waiting: publish({ change: summary }), change: null })).toBe(false);
+  });
+});
+
+describe('what Undo takes back, as the queue holds it (#1385)', () => {
+  const change = (more: object = {}) =>
+    ({
+      kind: 'page',
+      id: 'p',
+      version: 4,
+      basedOn: 'd1',
+      newPage: false,
+      failure: null,
+      ...more,
+    }) as never;
+  const publish = (more: object = {}) =>
+    ({
+      kind: 'publish',
+      id: 'p',
+      publishedOn: 'p1',
+      draft: { version: 4 },
+      failure: null,
+      ...more,
+    }) as never;
+
+  it('is the ticks’ draft and the Publish they queued, alone', () => {
+    const entries = [change(), publish()];
+    expect(ticksQueued(entries)).toEqual({ change: entries[0], publish: entries[1] });
+  });
+
+  it('is none with the draft stopped, as a refusal stops it, nor of another draft', () => {
+    expect(ticksQueued([change({ failure: { kind: 'refused' } }), publish()])).toBeNull();
+    expect(ticksQueued([change(), publish({ draft: { version: 3 } })])).toBeNull();
+    expect(ticksQueued([change({ newPage: true }), publish()])).toBeNull();
+  });
+
+  it('is none with anything else of the page’s waiting, as a move', () => {
+    expect(ticksQueued([change(), publish(), { kind: 'move', id: 'p' } as never])).toBeNull();
+  });
+});
+
+describe('when Undo is offered (#1385)', () => {
+  const change = { kind: 'page', version: 4 } as never;
+
+  it('only where the page’s load found the ticks waiting, at the version the queue holds', () => {
+    expect(undoOffered({ undoable: true, change }, { version: 4 })).toBe(true);
+    // The load found the draft holds more than ticks, or none waiting.
+    expect(undoOffered({ undoable: true, change }, null)).toBe(false);
+    // A newer draft saved since the load: offered once the page shows it.
+    expect(undoOffered({ undoable: true, change }, { version: 3 })).toBe(false);
+    expect(undoOffered({ undoable: false, change }, { version: 4 })).toBe(false);
+  });
+});
+
+describe('an Undo whose draft a flush took back already (#1385)', () => {
+  it('is done where this app’s own flush took the draft shown back, and nothing waits', () => {
+    reading.ownSaves('page-u1').set(4, 5);
+    reading.ownSaves('page-u1').set(5, null);
+    expect(undoneAlready(reading, 'page-u1', 4, [])).toBe(true);
+  });
+
+  it('is not where something of the page waits, or another took it', () => {
+    reading.ownSaves('page-u2').set(4, null);
+    expect(undoneAlready(reading, 'page-u2', 4, [{ kind: 'move' }])).toBe(false);
+    // Sent, or taken by another window: no own flush took it back.
+    expect(undoneAlready(reading, 'page-u3', 4, [])).toBe(false);
+    expect(undoneAlready(reading, 'page-u2', null, [])).toBe(false);
   });
 });

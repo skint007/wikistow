@@ -2333,7 +2333,8 @@
     "noDraft": "Denne siden har ikke noe utkast å endre.",
     "noPublication": "Denne siden har ingen publisering å endre.",
     "savingFirst": "Lagrer endringene dine før utkastet åpnes…",
-    "tickedWaits": "Det du krysset av, venter på å bli sendt"
+    "tickedWaits": "Det du krysset av, venter på å bli sendt",
+    "undo": "Angre"
   },
   "pluginTrash": {
     "titleOne": "Flytte en side til papirkurven?",
@@ -2393,6 +2394,17 @@
     "commandFailed": "{{name}}: {{title}} mislyktes. {{message}}",
     "itFailed": "Det mislyktes",
     "savesFirst": "Venter til endringene dine er lagret"
+  },
+  "symbols": {
+    "tabs": "Ikon",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Ikoner",
+    "search": "Søk etter ikoner",
+    "none": "Ingen ikoner passer.",
+    "remove": "Fjern ikon",
+    "badge": "Sidens ikon {{name}}",
+    "change": "Endre ikonet {{name}}",
+    "picture": "Emoji, ikon eller bilde"
   },
   "pluginView": {
     "notAvailable": "Ikke tilgjengelig",
