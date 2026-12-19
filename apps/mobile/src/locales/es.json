@@ -2404,5 +2404,9 @@
     "badge": "Icono de la página {{name}}",
     "change": "Cambiar icono {{name}}",
     "picture": "Emoji, icono o imagen"
+  },
+  "pluginView": {
+    "notAvailable": "No disponible",
+    "notRunning": "Esta página viene de un plugin que ahora no se está ejecutando. Puede que esté desactivado o arrancando."
   }
 }

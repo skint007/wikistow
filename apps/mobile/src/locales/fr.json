@@ -2404,5 +2404,9 @@
     "badge": "Icône de la page {{name}}",
     "change": "Changer l’icône {{name}}",
     "picture": "Emoji, icône ou image"
+  },
+  "pluginView": {
+    "notAvailable": "Indisponible",
+    "notRunning": "Cette page vient d’un plugin qui ne tourne pas en ce moment. Il est peut-être désactivé, ou en train de démarrer."
   }
 }

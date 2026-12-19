@@ -2404,5 +2404,9 @@
     "badge": "Seitensymbol {{name}}",
     "change": "Symbol {{name}} ändern",
     "picture": "Emoji, Symbol oder Bild"
+  },
+  "pluginView": {
+    "notAvailable": "Nicht verfügbar",
+    "notRunning": "Diese Seite stammt von einem Plugin, das gerade nicht läuft. Vielleicht ist es aus oder startet noch."
   }
 }

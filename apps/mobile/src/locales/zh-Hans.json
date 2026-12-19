@@ -2404,5 +2404,9 @@
     "badge": "页面图标 {{name}}",
     "change": "更换图标 {{name}}",
     "picture": "表情符号、图标或图片"
+  },
+  "pluginView": {
+    "notAvailable": "不可用",
+    "notRunning": "此页面来自一个当前未运行的插件。它可能已关闭，或正在启动。"
   }
 }

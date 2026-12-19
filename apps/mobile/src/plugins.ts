@@ -100,8 +100,8 @@ export type PluginTools = {
 
 /** Where a call came from, which answers what only it can: the page shown. */
 export type CallPlace = {
-  /** The page shown there: a handle's calls name only it. */
-  page: { spaceId: string; pageId: string };
+  /** The page shown there, which a handle's calls name only; null on a plugin's own page. */
+  page: { spaceId: string; pageId: string } | null;
   /**
    * What a handle's `read` gives: the draft as typed and saved, or the
    * version shown; in the reader, the version the handle was made for
@@ -112,6 +112,8 @@ export type CallPlace = {
   open: (page: { spaceId: string; pageId: string; version?: 'draft' | 'published' }) => void;
   /** A plugin moved `page` to the trash: the place leaves it if it shows it. */
   left?: (page: { spaceId: string; pageId: string }) => void;
+  /** Open one of a plugin's own pages (`app.view`), as `host.app.navigate` goes to one. */
+  openView?: (view: { pluginId: string; viewId: string }) => void;
 };
 
 /** The session's plugins: listed, their files read, kept for the session. */
@@ -340,7 +342,7 @@ export class PhonePlugins {
       switch (call) {
         case 'handle.read': {
           const ref = Ref.parse(first);
-          if (ref.spaceId !== place.page.spaceId || ref.pageId !== place.page.pageId)
+          if (!place.page || ref.spaceId !== place.page.spaceId || ref.pageId !== place.page.pageId)
             throw invalid();
           return await place.read(pluginId, args[1]);
         }
@@ -348,9 +350,30 @@ export class PhonePlugins {
           if (!plugin) throw invalid();
           return await this.#spaces(plugin);
         case 'app.navigate': {
-          // A page only, for now; one named wrongly is invalid, as the SDK says.
+          // A page, or one of the plugin's own pages; one named wrongly is
+          // invalid, as the SDK says.
           const kind =
             typeof first === 'object' && first !== null && 'kind' in first ? first.kind : null;
+          if (kind === 'plugin') {
+            // As the page's runtime names it (`createLocation`): the plugin
+            // whose page it is, which must be one running.
+            const view = z
+              .object({
+                kind: z.literal('plugin'),
+                pluginId: z.string(),
+                viewId: z.string().min(1),
+              })
+              .safeParse(first);
+            if (!view.success) throw invalid();
+            if (!place.openView) throw unsupported();
+            const named = view.data.pluginId;
+            const running = set.plugins.find((each) => each.plugin.manifest.id === named);
+            if (!running) throw new PluginRefusal('unloaded', 'The plugin isn’t running');
+            // As the record has it now, as its page operations are checked.
+            await this.#callerOf(running.plugin);
+            place.openView({ pluginId: named, viewId: view.data.viewId });
+            return null;
+          }
           if (kind !== 'page') throw unsupported();
           const to = z
             .object({
