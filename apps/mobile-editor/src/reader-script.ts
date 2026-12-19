@@ -175,6 +175,17 @@ const leave = () => {
 // the page's own scrolls, and the browser's, never do.
 for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown'])
   window.addEventListener(type, leave, { capture: true, passive: true });
+// A section opened or closed by its summary, as a screen reader's
+// activation does with a click alone: the person's own (#1338), so a
+// redraw doesn't open again one they closed. Only clicks, which the
+// script never makes; a heading link in a summary still goes there.
+document.addEventListener(
+  'click',
+  (event) => {
+    if (event.target instanceof Element && event.target.closest('summary')) leave();
+  },
+  { capture: true, passive: true },
+);
 // Kept there as the page changes size under it.
 new ResizeObserver(() => {
   if (holding !== null) scrollTo(holding);
