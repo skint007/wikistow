@@ -343,15 +343,25 @@ function useSpaceNames(ctx: ClientContext, client: KeysLibrary, wanted: boolean)
   return spaces;
 }
 
+// Each Members route the warnings open, told apart (`opened`).
+let membersOpened = 0;
+
 /**
  * Opens a space's Members, the Pages tab's screen (#1261), from wherever the
  * warnings show: a screen of the You tab, or over the tabs, which falls back
- * to the tabs' own navigation.
+ * to the tabs' own navigation. Always a new route, over any Members screen
+ * already open there, which keeps its own unfinished work.
  */
 function useOpenMembers() {
   const navigation = useNavigation<NavigationProp<ParamListBase>>();
-  return (spaceId: string) =>
-    navigation.navigate('Pages', { screen: 'Members', params: { spaceId }, initial: false });
+  return (spaceId: string) => {
+    membersOpened += 1;
+    navigation.navigate('Pages', {
+      screen: 'Members',
+      params: { spaceId, opened: `warning-${membersOpened}` },
+      initial: false,
+    });
+  };
 }
 
 function DeclinedWarnings({
