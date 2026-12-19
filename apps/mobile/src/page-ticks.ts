@@ -279,13 +279,12 @@ export class PageTicks<Now> {
   }
 
   /**
-   * The version a tick is made on, of the page's draft `version` as the
-   * phone's queue last said it: none once an Undo took it back, though the
-   * queue hasn't said so again yet, as the web's tick goes on the queue's
-   * draft as it is.
+   * Whether an Undo took back the page's draft `version` on the phone: a
+   * page that still shows it, until it loads again, takes no tick, as its
+   * text and version are gone.
    */
-  madeOn(version: number | null): number | null {
-    return version !== null && this.#undoneVersions.has(version) ? null : version;
+  undone(version: number): boolean {
+    return this.#undoneVersions.has(version);
   }
 
   /** Once the last turn to the draft has flushed, and dropped what failed. */

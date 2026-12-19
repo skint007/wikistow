@@ -80,7 +80,6 @@ export function useReadingTicks({
   title,
   shown,
   waiting,
-  draftVersion,
   publicLink,
   view,
 }: {
@@ -90,8 +89,6 @@ export function useReadingTicks({
   title: string;
   shown: TickedPage | null;
   waiting: boolean;
-  /** The version of the page's draft waiting in the phone's queue now, as the queue says it; null for none. */
-  draftVersion: number | null;
   /** Whether the page has a public link, null until known. */
   publicLink: boolean | null;
   view: RefObject<ComponentRef<typeof WebView> | null>;
@@ -214,6 +211,12 @@ export function useReadingTicks({
 
   const tap = (given: Tapped) => {
     if (!shown || markdown === null || shownText === null) return;
+    // The page still shows a draft an Undo took back, until it loads again:
+    // a tick there would be made in text and on a version that are gone.
+    if (shown.ticked !== null && ticks.undone(shown.ticked.version)) {
+      send();
+      return;
+    }
     const result = tapped(
       given,
       { mark: shown.mark, read: markdown, shown: shownText },
@@ -223,9 +226,9 @@ export function useReadingTicks({
     if (result.kind === 'change') {
       queue.add(
         result.change as ReadingChange,
-        // On the draft as the queue holds it now, as the web's: not one an
-        // Undo took back since the page loaded (`madeOn`).
-        madeNow({ version: ticks.madeOn(draftVersion), publishedOn: shown.revision }),
+        // On the draft and publication the page shows, the text it was made
+        // in being theirs, both from the same load.
+        madeNow({ version: shown.ticked?.version ?? null, publishedOn: shown.revision }),
       );
       return;
     }
