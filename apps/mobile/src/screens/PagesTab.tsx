@@ -18,7 +18,6 @@ import type {
 import { coverImages, coverShown } from '../cover';
 import { FolderLookScreen } from './LookScreens';
 import { AssistantScreen } from './AssistantScreen';
-import { AssistantHost } from './AssistantMerge';
 import { AddAssistantScreen } from './AddAssistantScreen';
 import {
   isUnpublishedCopy,
@@ -410,7 +409,6 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         </Stack.Screen>
       </Stack.Navigator>
       <NoticeBar ctx={tools.ctx} words={tools.words} />
-      <AssistantHost tools={tools} />
     </Tools>
   );
 }

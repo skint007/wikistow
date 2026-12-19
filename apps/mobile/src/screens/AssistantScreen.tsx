@@ -130,8 +130,13 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
           key={chat.state().agent.agentId}
           tools={tools}
           chat={chat}
-          // The provider may have changed since: nothing more is sent until the server says again.
-          stale={status.isError ? () => void status.refetch() : null}
+          // The provider may have changed since: nothing more is sent while the
+          // server is asked again, nor after it failed to say.
+          stale={
+            status.isError || status.isFetching
+              ? { failed: status.isError && !status.isFetching, retry: () => void status.refetch() }
+              : null
+          }
           provider={data}
           page={route.params.page ?? null}
           navigation={navigation}
@@ -250,6 +255,9 @@ export function startChat(
 
 type Provider = { host: string; model: string };
 
+/** The AI status being read again, or failed to be, with how to try again. */
+type Stale = { failed: boolean; retry: () => void } | null;
+
 function Conversation({
   tools,
   chat,
@@ -263,8 +271,8 @@ function Conversation({
   provider: Provider;
   page: PageRef | null;
   navigation: Navigation;
-  /** The server's AI status couldn't be read again: sending waits, and this tries again. */
-  stale: (() => void) | null;
+  /** The server's AI status is being read again, or couldn't be (`failed`): sending waits. */
+  stale: Stale;
 }) {
   const parts = useParts();
   const w = tools.words.assistant;
@@ -487,7 +495,7 @@ function Messages({
   host: string;
   page: PageRef | null;
   openPage: OpenPage;
-  stale: (() => void) | null;
+  stale: Stale;
 }) {
   const parts = useParts();
   const styles = useStyles();
@@ -856,7 +864,7 @@ function Composer({
   replying: boolean;
   applying: boolean;
   disabled: boolean;
-  stale: (() => void) | null;
+  stale: Stale;
 }) {
   const parts = useParts();
   const styles = useStyles();
@@ -918,7 +926,7 @@ function Composer({
           </Text>
         </Pressable>
       )}
-      {stale && (
+      {stale?.failed && (
         <View style={styles.aboutLine}>
           <View style={styles.grow}>
             <Problem>{w.statusFailed}</Problem>
@@ -926,7 +934,7 @@ function Composer({
           <SmallButton
             testID="assistant-status-retry"
             label={words.security.retry}
-            onPress={stale}
+            onPress={stale.retry}
           />
         </View>
       )}

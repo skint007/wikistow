@@ -7,7 +7,7 @@
 // ending saves nothing, and the proposal waits to be approved again.
 //
 // As the web's `ChatMerges`, it is kept apart from the chat's screen: one
-// host for the session (`AssistantHost`, drawn once in the Pages tab) holds
+// host for the session (`AssistantHost`, drawn once beside the tabs) holds
 // the chat's merges and shows Merge… over everything, whichever screen or
 // tab is in front, and whatever the chat's screen comes to meanwhile.
 import type { PagePayload } from '@wikistow/client';
@@ -22,6 +22,7 @@ import { filled, useShownLanguage } from '../words';
 import { base64, EDITOR_BASE, loadEditor } from './EditScreen';
 import type { PagesTools } from './PagesTab';
 import { Problem } from './parts';
+import { SmallButton } from './sharing-parts';
 
 type Merging = NonNullable<ReturnType<Chat['state']>['merging']>;
 
@@ -91,9 +92,17 @@ function ChatMerges({ tools, chat }: { tools: PagesTools; chat: Chat }) {
   return (
     <Modal visible={merging !== null} animationType="slide" onRequestClose={cancel}>
       <View style={[styles.fill, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
-        <Text style={styles.title} accessibilityRole="header">
-          {tools.words.merge.merge}
-        </Text>
+        <View style={styles.head}>
+          <Text style={[styles.title, styles.grow]} accessibilityRole="header">
+            {tools.words.merge.merge}
+          </Text>
+          {/* Its own way out, whatever the merge's page comes to, as iPhones have no Back. */}
+          <SmallButton
+            testID="assistant-merge-cancel"
+            label={tools.words.edit.cancel}
+            onPress={cancel}
+          />
+        </View>
         {merging && <AssistantMerge key={merging.ask} tools={tools} chat={chat} mine={merging} />}
       </View>
     </Modal>
@@ -109,6 +118,13 @@ function AssistantMerge({ tools, chat, mine }: { tools: PagesTools; chat: Chat; 
   const [html, setHtml] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const view = useRef<ComponentRef<typeof WebView>>(null);
+  // Drawn afresh when the system ends its renderer, as for memory: the merge opens again.
+  const [drawn, setDrawn] = useState(0);
+  const redraw = () => {
+    loaded.current = false;
+    readied.current = false;
+    setDrawn((now) => now + 1);
+  };
   const settled = useRef(false);
   const loaded = useRef(false);
   const readied = useRef(false);
@@ -225,6 +241,7 @@ function AssistantMerge({ tools, chat, mine }: { tools: PagesTools; chat: Chat; 
         <ActivityIndicator style={styles.loading} color={colors.primary} />
       ) : (
         <WebView
+          key={drawn}
           ref={view}
           testID="assistant-merge-view"
           style={styles.fill}
@@ -237,6 +254,9 @@ function AssistantMerge({ tools, chat, mine }: { tools: PagesTools; chat: Chat; 
           onLoadEnd={() => {
             loaded.current = true;
           }}
+          {...(Platform.OS === 'android'
+            ? { onRenderProcessGone: redraw }
+            : { onContentProcessDidTerminate: redraw })}
           onMessage={take}
           setSupportMultipleWindows={false}
           {...(Platform.OS === 'ios' && {
@@ -252,6 +272,8 @@ function AssistantMerge({ tools, chat, mine }: { tools: PagesTools; chat: Chat; 
 const useStyles = themed((colors) => ({
   fill: { flex: 1, backgroundColor: colors.background },
   loading: { marginTop: space.large },
+  head: { flexDirection: 'row', alignItems: 'center', paddingRight: space.medium },
+  grow: { flex: 1 },
   title: {
     fontSize: 17,
     fontWeight: '700',

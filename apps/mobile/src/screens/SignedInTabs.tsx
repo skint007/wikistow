@@ -57,6 +57,7 @@ import { keepChoice, seenRestores } from '../device';
 import { RestoreNotice } from './RestoreNotice';
 import { forgetOpenedFiles } from './FileSheet';
 import { AgentToolsProvider } from './agent-parts';
+import { AssistantHost } from './AssistantMerge';
 import { YouTab, type YouTools } from './YouTab';
 import { useTicksSession } from './reading-ticks-hook';
 
@@ -718,6 +719,8 @@ export function SignedInTabs({
               )}
             </Tab.Screen>
           </Tab.Navigator>
+          {/* The assistant's chat for the session, and its Merge… over every tab (#1274). */}
+          <AssistantHost tools={pages} />
           {trashPrompt}
           {share && (
             <ShareSheet
