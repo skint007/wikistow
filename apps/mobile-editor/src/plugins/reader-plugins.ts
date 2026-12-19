@@ -114,7 +114,12 @@ const phone = createPhoneRuntime({
     page: { ...shown.page },
     read: async () => {
       if (!caller.live()) throw unloaded();
-      const version = await askApp(caller.id, 'handle.read', [shown.page]);
+      // The version the handle was made for, as the web's handle keeps it,
+      // whatever the page shows by the time it reads.
+      const version = await askApp(caller.id, 'handle.read', [
+        shown.page,
+        { version: shown.version, revision: shown.revision },
+      ]);
       if (!caller.live()) throw unloaded();
       return version as never;
     },

@@ -91,23 +91,35 @@ export function usePageActions(shown: PageShown): (PageAction | null)[] {
  * them (#1270): each runs on the page as read, and a failure is said, with
  * the plugin's name and the command's. Library plugins need the server.
  */
-function pluginCommands({ tools, pluginCommands: commands, live }: PageShown): PageAction[] {
-  if (!commands || !tools.plugins) return [];
+function pluginCommands({
+  tools,
+  pluginCommands: commands,
+  live,
+  opened,
+}: PageShown): PageAction[] {
+  if (!commands || !tools.plugins || !opened) return [];
   const { words } = tools;
   return commands.list.map(({ pluginId, id, title, name }) => ({
-    id: `plugin-${pluginId}-${id}`,
+    // `:` is in no plugin's ID, as the web keys them: two plugins' commands never share one.
+    id: `plugin:${pluginId}:${id}`,
     label: shownName(title),
     icon: 'extension-puzzle-outline',
     place: 'menu',
     order: ORDER.plugins,
-    waits: live() ? null : words.pagePublish.needsConnection,
+    // The draft shown has a change waiting on this phone: a command would read the one before.
+    waits: !live()
+      ? words.pagePublish.needsConnection
+      : opened.waiting
+        ? words.pagePublish.sendsFirst
+        : null,
     run: () =>
       void commands.run(pluginId, id).catch((error: unknown) => {
         Alert.alert(
           filled(words.pluginMenu.commandFailed, {
             name: isolated(shownName(name)),
             title: isolated(shownName(title)),
-            message: error instanceof Error ? error.message : words.pluginMenu.itFailed,
+            // The page drawn again before it said: said as the web's "It failed".
+            message: (error instanceof Error && error.message) || words.pluginMenu.itFailed,
           }),
         );
       }),

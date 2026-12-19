@@ -102,8 +102,12 @@ export type PluginTools = {
 export type CallPlace = {
   /** The page shown there: a handle's calls name only it. */
   page: { spaceId: string; pageId: string };
-  /** What a handle's `read` gives: the draft as typed and saved, or the version shown. */
-  read: (pluginId: string) => Promise<unknown>;
+  /**
+   * What a handle's `read` gives: the draft as typed and saved, or the
+   * version shown; in the reader, the version the handle was made for
+   * (`shown`, as the page said it), if the page showed it.
+   */
+  read: (pluginId: string, shown?: unknown) => Promise<unknown>;
   /** Open a page, in the version named if one is, as `host.app.navigate` goes to one. */
   open: (page: { spaceId: string; pageId: string; version?: 'draft' | 'published' }) => void;
   /** A plugin moved `page` to the trash: the place leaves it if it shows it. */
@@ -338,7 +342,7 @@ export class PhonePlugins {
           const ref = Ref.parse(first);
           if (ref.spaceId !== place.page.spaceId || ref.pageId !== place.page.pageId)
             throw invalid();
-          return await place.read(pluginId);
+          return await place.read(pluginId, args[1]);
         }
         case 'app.spaces':
           if (!plugin) throw invalid();

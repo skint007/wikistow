@@ -12,6 +12,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentRef, type RefOb
 import type { WebView } from 'react-native-webview';
 import {
   commandsOf,
+  PluginRefusal,
   refusalOf,
   runsCode,
   type CallPlace,
@@ -131,7 +132,11 @@ export function useReaderPlugins(
     };
   }, [shown, doc, give]);
   // The commands the document loaded now registered, as it last said; none for another.
-  const [commands, setCommands] = useState<{ doc: number; list: PluginCommand[] } | null>(null);
+  const [commands, setCommands] = useState<{
+    doc: number;
+    pageId: string;
+    list: PluginCommand[];
+  } | null>(null);
   /** Commands run, waiting for the document to say they're done, by number. */
   const running = useRef(new Map<number, { doc: number | null; done: (error?: string) => void }>());
   const nextRun = useRef(0);
@@ -140,7 +145,8 @@ export function useReaderPlugins(
     for (const [id, each] of running.current) {
       if (each.doc === doc) continue;
       running.current.delete(id);
-      each.done('The page was drawn again');
+      // Said as the web's "It failed": no plugin's words.
+      each.done('');
     }
   }, [doc]);
   /** Run a command the document's plugins registered, on the page it shows: resolves when done. */
@@ -158,13 +164,23 @@ export function useReaderPlugins(
       }),
     [run],
   );
+  /** The versions each document showed (`version:revision`), which its handles may read. */
+  const showedIn = useRef(new Map<number, Set<string>>());
+  useEffect(() => {
+    if (doc === null || !shown) return;
+    for (const each of showedIn.current.keys()) if (each !== doc) showedIn.current.delete(each);
+    const showed = showedIn.current.get(doc) ?? new Set<string>();
+    showed.add(keyOf(shown));
+    showedIn.current.set(doc, showed);
+  }, [doc, shown]);
   /** A plugin's call in what the reader said: answered, and true; false for anything else. */
   const heard = useCallback(
     (message: { type: string } & Record<string, unknown>): boolean => {
       if (message.type === 'commands') {
         const list = commandsOf(message['commands']);
         const from = docNow.current;
-        if (list && from !== null) setCommands({ doc: from, list });
+        const page = latest.current?.page.pageId;
+        if (list && from !== null && page) setCommands({ doc: from, pageId: page, list });
         return true;
       }
       if (message.type === 'commandDone') {
@@ -183,7 +199,14 @@ export function useReaderPlugins(
       const from = docNow.current;
       const place: CallPlace = {
         page: now.page,
-        read: (pluginId) => plugins.readVersion(pluginId, now.page, now.version, now.revision),
+        read: (pluginId, asked) => {
+          // The version the handle was made for, if this document showed it.
+          const at = versionOf(asked);
+          if (asked !== undefined && (!at || !showedIn.current.get(from ?? -1)?.has(keyOf(at))))
+            return Promise.reject(new PluginRefusal('invalid', 'Invalid arguments or ID'));
+          const { version, revision } = at ?? now;
+          return plugins.readVersion(pluginId, now.page, version, revision);
+        },
         open: (page) => opener.current(page),
         left: (page) => leaving.current(page),
       };
@@ -206,10 +229,27 @@ export function useReaderPlugins(
     () => givenIn.current !== null && givenIn.current === docNow.current,
     [],
   );
+  // Only for the page they were said for: the route reused for another, as
+  // from Search, shows none until its own document says its own.
   const shownCommands: readonly PluginCommand[] =
-    commands && commands.doc === doc ? commands.list : NO_COMMANDS;
+    commands && commands.doc === doc && commands.pageId === shown?.page.pageId
+      ? commands.list
+      : NO_COMMANDS;
 
   return { heard, given, commands: shownCommands, runCommand };
 }
 
 const NO_COMMANDS: readonly PluginCommand[] = [];
+
+/** A version as a page names it. */
+const keyOf = ({ version, revision }: { version: string; revision: string }) =>
+  `${version}:${revision}`;
+
+/** The version in what a page said, if it names one. */
+function versionOf(value: unknown): { version: 'draft' | 'published'; revision: string } | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { version, revision } = value as Record<string, unknown>;
+  return (version === 'draft' || version === 'published') && typeof revision === 'string'
+    ? { version, revision }
+    : null;
+}
