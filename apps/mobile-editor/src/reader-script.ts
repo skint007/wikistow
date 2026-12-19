@@ -9,6 +9,10 @@
 //   wikistowParts({ id: html })   put each part, HTML the app made, in its place
 //   wikistowCopied(n, said)       a code block's Copy says it copied, a moment
 //   wikistowScroll(id)            go to the heading or anchor `id`
+//   wikistowTasks({ allowed, hint, boxes })
+//                                 each task's box as the page shows it now,
+//                                 by where its item starts (`data-task`),
+//                                 and whether a tap ticks it
 //   wikistowFind(text | null)     find `text`, or stop finding
 //   wikistowFindStep(1 | -1)      the next match, or the one before
 //   wikistowPassages(passages)    find comments' passages, underlining those marked
@@ -16,7 +20,8 @@
 // To the app (`ReactNativeWebView`): { type: 'ready' } once loaded,
 // { type: 'found', count, current } as Find finds, { type: 'selection',
 // quote } as what's selected changes, { type: 'passages', at } where each
-// passage is, and { type: 'passage', key } for a tap on one underlined.
+// passage is, { type: 'passage', key } for a tap on one underlined, and
+// { type: 'tick', offset, checked } as a task's box is tapped.
 // Each names the read the document was made from (`read`).
 //
 // Passages are read from the page's own text by the web's rules
@@ -32,6 +37,11 @@ type Reader = {
   wikistowParts?: (parts: Record<string, string>) => void;
   wikistowCopied?: (at: number, said: string) => void;
   wikistowScroll?: (id: string) => void;
+  wikistowTasks?: (tasks: {
+    allowed?: unknown;
+    hint?: unknown;
+    boxes?: Record<string, unknown>;
+  }) => void;
   wikistowFind?: (text: string | null) => void;
   wikistowFindStep?: (by: 1 | -1) => void;
   wikistowPassages?: (passages: Passage[]) => void;
@@ -56,6 +66,51 @@ reader.wikistowParts = (parts) => {
   // The page's text changed: passages may be found, or lost, by it.
   placePassages();
 };
+
+// Tasks ticked while reading (#1251): the app says how each box is, the
+// changes it queued made, and whether this person may tick them; a tap
+// asks the app, which saves it, and shows at once where it may.
+let ticking: { allowed: boolean } | null = null;
+const boxes = () => Array.from(document.querySelectorAll<HTMLInputElement>('input[data-task]'));
+reader.wikistowTasks = (given) => {
+  ticking = { allowed: given.allowed === true };
+  const hint = typeof given.hint === 'string' ? given.hint : null;
+  for (const box of boxes()) {
+    const checked = given.boxes?.[box.getAttribute('data-task') ?? ''];
+    // Only a task the page's text has there: not a box the page's own HTML holds.
+    if (typeof checked !== 'boolean') {
+      box.disabled = true;
+      continue;
+    }
+    box.checked = checked;
+    // Tappable either way: one that can't be ticked says why when tapped.
+    box.disabled = false;
+    box.setAttribute('aria-disabled', String(!ticking.allowed));
+    if (hint) box.setAttribute('aria-description', hint);
+    else box.removeAttribute('aria-description');
+  }
+};
+document.addEventListener(
+  'click',
+  (event) => {
+    const box = event.target instanceof HTMLInputElement ? event.target : null;
+    if (!box?.matches('input[data-task]') || !ticking) return;
+    // The box as the tap leaves it is what is asked; the app's word decides what it shows.
+    const checked = box.checked;
+    event.preventDefault();
+    post({
+      type: 'tick',
+      offset: Number(box.getAttribute('data-task')),
+      checked,
+    });
+    // Put back after the click undoes itself, where the tap may tick it.
+    if (ticking.allowed)
+      setTimeout(() => {
+        box.checked = checked;
+      }, 0);
+  },
+  true,
+);
 
 const copied = new Map<Element, ReturnType<typeof setTimeout>>();
 reader.wikistowCopied = (at, said) => {

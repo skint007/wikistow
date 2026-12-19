@@ -1739,5 +1739,30 @@
     "symbols": "Symbols",
     "flags": "Flags",
     "results": "Results"
+  },
+  "reading": {
+    "hintCopy": "This page is a copy of another page, so it can’t be changed here",
+    "hintOlder": "This is an older version. Open the latest to tick this",
+    "hintPinned": "Open the latest version to tick this",
+    "hintCantPublish": "Open the draft to tick this: you can’t publish this page",
+    "hintPublicLink": "This page has a public link: open the draft to change it",
+    "hintDraftChanges": "Open the draft to tick this: it has unpublished changes",
+    "hintDraftRestored": "Open the draft to tick this: it was restored, and this app can’t confirm it matches what readers see",
+    "sendsFirst": "Waits until your change made offline is sent",
+    "cantChange": "{{key}} couldn’t be changed: {{reason}}",
+    "savingHere": "Saving your changes on this device…",
+    "publishing": "Publishing your changes…",
+    "published": "Your changes are published.",
+    "failed": "Couldn’t save your change: {{reason}}",
+    "inDraftPublicLink": "This page has a public link, so your change went into the draft: publish it from there.",
+    "inDraft": "Your change went into the draft: publish it to show it.",
+    "leftOut": "A change was left out. {{reason}}",
+    "leftOutElsewhere": "The page was changed elsewhere meanwhile.",
+    "leftOutWaiting": "Another change to this page waits to be sent from this device.",
+    "noDraft": "This page has no draft to change.",
+    "noPublication": "This page has no publication to change.",
+    "savingFirst": "Saving your changes before the draft opens…",
+    "tickedWaits": "What you ticked waits to be sent",
+    "undo": "Undo"
   }
 }

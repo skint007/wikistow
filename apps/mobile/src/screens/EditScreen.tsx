@@ -1,4 +1,5 @@
 import { Ionicons } from '@expo/vector-icons';
+import { readingSettled } from '../page-ticks';
 import { usePreventRemove } from '@react-navigation/native';
 import { useHeaderHeight } from '@react-navigation/elements';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -154,8 +155,13 @@ async function prepare(
   pageInfo: PageInfoOf,
   spaceId: SpaceId,
   pageId: PageId,
+  /** Whether this load still opens the editor, not backed out of or replaced. */
+  opening: () => boolean,
 ): Promise<Prepared> {
   const { ctx, library } = tools;
+  // What was ticked while reading the page saved first, as the web's draft
+  // waits for it (#1251): the draft opens on top of it, never under it.
+  await readingSettled(pageId, library.reading, opening);
   // As the page's screen asks (`pageInfo`): what the server answers of
   // access to it is followed at once, in what's kept too, and a move found.
   const found = await pageInfo(tools, spaceId, pageId);
@@ -460,7 +466,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     // Not counted while it loads: what `pageInfo` notes meanwhile, as a
     // move's refusal of the old place, is the load's own to follow.
     openedAt.current = Number.POSITIVE_INFINITY;
-    void Promise.all([loadEditor(), prepare(current.current, pageInfo, spaceId, pageId)]).then(
+    void Promise.all([
+      loadEditor(),
+      prepare(current.current, pageInfo, spaceId, pageId, () => mine === loads.current),
+    ]).then(
       ([page, draft]) => {
         if (mine !== loads.current) return;
         // A draft counts from when the server was asked about it, so what is

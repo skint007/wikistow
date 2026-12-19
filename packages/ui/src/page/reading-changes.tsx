@@ -3,12 +3,12 @@ import {
   pageOperations,
   revisePayload,
   RevisionId,
-  summarizeChange,
   type ClientContext,
   type PagePayload,
   type Region,
 } from '@wikistow/client';
-import { ApiError, noAnswer } from '@wikistow/client/api';
+import { noAnswer } from '@wikistow/client/api';
+import { ownPublications, ticksOnDevice } from '@wikistow/client/reading-changes';
 import { connection, useOffline } from '../data/connection';
 import { queueQuery } from '../data/offline-changes';
 import { useQueryClient } from '@tanstack/react-query';
@@ -20,16 +20,13 @@ import { i18n } from '../i18n';
 import { vaultStore } from '../vault/store';
 import { readWikilinks } from './page-reader';
 import {
-  applyChanges,
   flushChanges,
-  onlyTicked,
-  tickedBack,
   flushesUnderway,
   holding,
   inTurn,
-  leftOut,
   leftOutcome,
   readingNotices,
+  readingWords,
   ReadingQueue,
   showing,
   type Flushed,
@@ -61,12 +58,6 @@ export type ReadingChangesHere = {
 /** Why a change made before another tab, window or person changed the page is left out (#700, #820). */
 const changedElsewhere = () => i18n.t('reading.leftOut.elsewhere', { ns: 'page' });
 
-/** Null for the queue's refusal (`stale-head`) of a save of what was read before another tab changed the page. */
-function refusedHere(error: unknown): null {
-  if (error instanceof ApiError && error.code === 'stale-head') return null;
-  throw error;
-}
-
 /** Why a change made while another change to the page waits on this device is left out. */
 const waitsOnDevice = () => i18n.t('reading.leftOut.waiting', { ns: 'page' });
 
@@ -75,38 +66,7 @@ export const ReadingChanges = createContext<ReadingChangesHere | null>(null);
 // A flush outlives the page it was made on: leaving starts one, and its
 // queue's guards go with the page. So closing the app or locking the vault
 // waits for every page's, the pages left included.
-// For each page, the versions of its draft entry this tab's own reading
-// saves and Undo made, by the one each replaced (null for none), and the
-// publications its own online flushes made: so a change made on what this
-// tab had before it heard of its own save, in this visit to the page or
-// one before, still goes on top of it (#700).
-const ownSaves = new Map<string, Map<number | null, number | null>>();
-const ownPublications = new Map<string, Map<string | null, string | null>>();
-
-function ownMoves<T>(all: Map<string, Map<T | null, T | null>>, pageId: string) {
-  let moves = all.get(pageId);
-  if (!moves) all.set(pageId, (moves = new Map()));
-  return moves;
-}
-
-/** Whether `from`, as a change was made on it, is `to` now, or became it only through `own`. */
-function reaches<T>(own: Map<T | null, T | null>, from: T | null, to: T | null) {
-  const seen = new Set<T | null>();
-  for (let at = from; !seen.has(at); at = own.get(at) ?? null) {
-    if (at === to) return true;
-    seen.add(at);
-    if (!own.has(at)) return false;
-  }
-  return false;
-}
-
-/**
- * Whether `to` is `from`, or a publication this tab's own flushes of
- * `pageId` made from it, one after another: what a dialog opened on `from`
- * may act on, as the person's own ticks moved the page on (#820).
- */
-export const publishedHere = (pageId: string, from: string | null, to: string | null) =>
-  reaches(ownMoves(ownPublications, pageId), from, to);
+export { publishedHere } from '@wikistow/client/reading-changes';
 
 // The page text kept to find its tasks goes as the vault locks, or opens for another session.
 let keptFor: ClientContext | null = null;
@@ -219,131 +179,33 @@ export function useReadingQueue(
     // values set by plugin blocks, which change what a draft holds besides
     // its tasks. Sent with the rest, someone's edit meanwhile comes back as
     // the usual conflict, which Merge… settles.
-    const mine = ownMoves(ownSaves, pageId);
-    const ownPublished = ownMoves(ownPublications, pageId);
-    const onDevice = async (
+    const ownPublished = ownPublications(pageId);
+    const onDevice = (
       changes: readonly ReadingChange[],
       on: readonly (MadeOn | null)[],
       // The server didn't answer, though the app still took itself to be online.
       unanswered = false,
-    ): Promise<Flushed | null> => {
-      const queue = ctx.keptContent?.queue;
-      if (!queue) return null;
-      const online = connection.get().online && !unanswered;
-      if (online && (await queue.waiting(pageId)).length === 0) return null;
-      const info = queryClient.getQueryData(pageQuery(ctx, pageId).queryKey);
-      const waiting = await queue.waiting(pageId);
-      const entry = waiting.find((each) => each.kind === 'page');
-      const change = entry?.kind === 'page' && entry.basedOn ? entry : null;
-      const found = waiting.find((each) => each.kind === 'publish');
-      const publish = found?.kind === 'publish' ? found : null;
-      // Only as the page allowed them (`ticksOnly`): its draft and the publish
-      // its ticks queued, or nothing, waiting; never the kept draft behind a
-      // change already on its way, which would leave out what it holds
-      // (#695), nor a draft the person published themselves (#700).
-      const others = waiting.filter((each) => each !== entry && each !== publish);
-      // Its publish of the draft as it is: one saved over since, as from the
-      // draft view, would publish the version before.
-      const stalePublish =
-        publish && (!publish.publishedOn || publish.draft?.version !== change?.version);
-      // Left out, not kept to try again: tried once nothing waits, they would
-      // go online over whatever the change waiting made of the page (#700).
-      if (others.length > 0 || (publish && !change) || stalePublish || change?.failure) {
-        return {
-          outcome: 'unchanged',
-          dropped: changes.map((made) => leftOut(made, waitsOnDevice)),
-        };
-      }
-      // Over the publication the first of them was ticked on, not one their own publish made.
-      const publishedOn = publish?.publishedOn ?? info?.heads.publishedHead;
-      const head = change?.basedOn ?? info?.heads.draftHead;
-      if (!head || !publishedOn)
-        throw new Error(i18n.t('reading.error.noPublication', { ns: 'page' }));
-      // Each only where it was made: on this draft as it is now, or as this
-      // queue's own saves left it, and on this publication (#700). One made
-      // before another tab changed the draft may have been made on a task
-      // that has moved.
-      const version = change?.version ?? null;
-      const madeHere = (index: number) => {
-        const made = on[index];
-        return (
-          !made ||
-          (reaches(mine, made.version, version) &&
-            reaches(ownPublished, made.publishedOn, publishedOn))
-        );
-      };
-      // Those after a property left out were made in text that held it, its
-      // frontmatter longer or shorter: left out too, as their places moved
-      // with it. A tick moves nothing.
-      const kept: ReadingChange[] = [];
-      const moved: ReadingChange[] = [];
-      let cut = false;
-      changes.forEach((made, index) => {
-        const here = !cut && madeHere(index);
-        (here ? kept : moved).push(made);
-        if (!here && made.kind === 'property') cut = true;
-      });
-      const left = moved.map((made) => leftOut(made, changedElsewhere));
-      // Refused by the queue, as another tab changed the page since it was read
-      // here: left out, never kept to go online later over that change (#700).
-      const everyChangeLeftOut = changes.map((made) => leftOut(made, changedElsewhere));
-      if (kept.length === 0) return { outcome: 'unchanged', dropped: left };
-      const draft = await pageOperations.openRevisionOf(ctx, page, 'draft', head);
-      const based = revisePayload(draft.opened, {});
-      const now = change?.payload ?? based;
-      const made = applyChanges(now.markdown, kept);
-      const dropped = [...left, ...made.dropped];
-      const ticked = { ...now, markdown: made.markdown };
-      // Back as the draft was: what waits goes, as nothing is left to publish,
-      // unless it is on its way, when it may have landed already.
-      const sending = change?.sending || publish?.sending;
-      // Told by text only where ticks alone made it: a property set to `x` from `X` is a change.
-      const onlyTicks = kept.every((each) => each.kind === 'task');
-      if (change && publish && !sending && onlyTicks && tickedBack(based, ticked)) {
-        if ((await queue.undoTicked(page, change.version).catch(refusedHere)) === null) {
-          return { outcome: 'unchanged', dropped: everyChangeLeftOut };
-        }
-        mine.set(change.version, null);
-        await queryClient.refetchQueries({ queryKey: queueQuery(ctx).queryKey });
-        return { outcome: 'unchanged', dropped };
-      }
-      // Nothing new, `[X]` ticked off and on again in this batch included (#700).
-      if (made.markdown === now.markdown || (onlyTicks && tickedBack(now, ticked))) {
-        return { outcome: 'unchanged', dropped };
-      }
-      // Never over a draft with changes of its own, which publishing would publish too.
-      const clean =
-        !info?.heads.draftChanges &&
-        (!change || (!change.sending && onlyTicked(based, change.payload))) &&
-        onlyTicks;
-      // Saved and published at once, so another tab can't type in between (#700).
-      const saved = await queue
-        .saveTicked(
-          {
-            page,
-            basedOn: head,
-            region: change?.region ?? draft.region,
-            payload: ticked,
-            seen: version,
+    ): Promise<Flushed | null> =>
+      ticksOnDevice(
+        {
+          page,
+          title: () => named.current,
+          queue: ctx.keptContent?.queue,
+          online: () => connection.get().online,
+          heads: () => queryClient.getQueryData(pageQuery(ctx, pageId).queryKey)?.heads,
+          openDraft: (head) => pageOperations.openRevisionOf(ctx, page, 'draft', head),
+          queueChanged: () => queryClient.refetchQueries({ queryKey: queueQuery(ctx).queryKey }),
+          words: {
+            ...readingWords,
+            elsewhere: changedElsewhere,
+            waiting: waitsOnDevice,
+            noPublication: () => i18n.t('reading.error.noPublication', { ns: 'page' }),
           },
-          clean
-            ? {
-                page,
-                title: named.current,
-                draftHead: head,
-                publishedOn,
-                // Said in history as a flush online says it (ADR 0008).
-                change: summarizeChange(based.markdown, made.markdown),
-              }
-            : null,
-        )
-        .catch(refusedHere);
-      if (saved === null) return { outcome: 'unchanged', dropped: everyChangeLeftOut };
-      mine.set(version, saved);
-      // Shown from the queue before they leave this one, as the draft opens from it.
-      await queryClient.refetchQueries({ queryKey: queueQuery(ctx).queryKey });
-      return { outcome: clean ? 'on-device' : 'in-draft', dropped };
-    };
+        },
+        changes,
+        on,
+        unanswered,
+      );
     const flush = async (changes: readonly ReadingChange[], on: readonly (MadeOn | null)[]) => {
       const device = await onDevice(changes, on);
       if (device) return device;
