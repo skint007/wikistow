@@ -301,6 +301,36 @@ describe('one prompt for changes and lookups (#1376)', () => {
     expect(state.asks).toBe(1);
   });
 
+  it('fails a request refused late as the prompt it overlapped was cancelled, asking nothing more', async () => {
+    const { state, shared } = prompt();
+    const confirmed = { now: false };
+    let refuseSave!: () => void;
+    let saves = 0;
+    const save = shared(async () => {
+      saves++;
+      if (saves === 1) {
+        await new Promise<void>((resolve) => (refuseSave = resolve));
+        throw refused;
+      }
+      return 'saved';
+    });
+    const lookup = shared(request(confirmed, 'listed'));
+    await vi.waitFor(() => expect(state.asks).toBe(1));
+    state.answer(false);
+    await expect(lookup).rejects.toBe(refused);
+    // A Refresh after the cancel asks afresh, and is confirmed.
+    const refresh = shared(request(confirmed, 'refreshed'));
+    await vi.waitFor(() => expect(state.asks).toBe(2));
+    confirmed.now = true;
+    state.answer(true);
+    expect(await refresh).toBe('refreshed');
+    // Save's refusal comes now: it was under the cancelled prompt, so it fails, unsent again.
+    refuseSave();
+    await expect(save).rejects.toBe(refused);
+    expect(saves).toBe(1);
+    expect(state.asks).toBe(2);
+  });
+
   it('passes other failures straight on', async () => {
     const { state, shared } = prompt();
     await expect(

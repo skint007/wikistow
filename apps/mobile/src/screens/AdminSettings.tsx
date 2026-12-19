@@ -5,7 +5,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { adminRoutes, type aiRoutes } from '@wikistow/contracts';
 import { modelsMatching, modelsRequest, ModelListing } from '@wikistow/client/ai-models';
-import { useState, useSyncExternalStore } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import { Pressable, Switch, Text, View } from 'react-native';
 import {
   aiFailure,
@@ -157,8 +157,13 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
   const perMinute = countOf(requestsPerMinute);
   const invalid = badUrl || tokens === undefined || perMinute === undefined;
   const form = () => aiForm({ style, baseUrl, apiKey, model, maxOutputTokens, requestsPerMinute });
-  // The provider's models, for the values the form holds when they were asked for (#1376).
-  const [listing] = useState(() => new ModelListing());
+  // The provider's models, for the values the form holds when they were asked for (#1376):
+  // a listing of its own after each save, which may have replaced the saved key.
+  const saves = useSyncExternalStore(aiSaves.subscribe, aiSaves.count);
+  const listing = useMemo(() => {
+    void saves;
+    return new ModelListing();
+  }, [saves]);
   const modelsAsked = modelsRequest(
     { style, baseUrl, apiKey: secretValue(apiKey) },
     { style: fixed('style'), baseUrl: fixed('baseUrl') },
@@ -178,8 +183,8 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
       async () => {
         const saved = await api.call(adminRoutes.updateAiSettings, { body: form() });
         queries.setQueryData(['admin', 'ai-settings'], saved);
-        // The saved key may be another now: a list fetched with the one before goes.
-        listing.clear();
+        // The saved key may be another now: lists fetched with the one before go, on every screen.
+        aiSaves.saved();
         setApiKey(secretFrom(saved.apiKeySaved));
         return w.aiSaved;
       },
@@ -322,6 +327,27 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
     </Card>
   );
 }
+
+/**
+ * How many times the AI settings were saved while the app runs: the
+ * provider's models listed before a save, on this screen or one drawn
+ * since, are never shown after it, as the saved key may have changed.
+ */
+const aiSaves = (() => {
+  let count = 0;
+  const listeners = new Set<() => void>();
+  return {
+    count: () => count,
+    saved: () => {
+      count += 1;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+})();
 
 /** How many of the provider's models show under the field at once. */
 const MODELS_SHOWN = 8;
