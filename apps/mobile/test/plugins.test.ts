@@ -133,12 +133,18 @@ function phonePages(more: Partial<PluginPagesTools['trash']> = {}) {
 function session(
   library: { id: string; versions: { hash: string; manifest: object }[] }[],
   pages = phonePages().pages,
+  /** What each listing waits for before it answers, with what the library holds then. */
+  listed: () => Promise<unknown> = async () => {},
 ) {
   const asked: string[] = [];
   const ctx = {
     api: {
       call: async (route: unknown) => {
-        if (route === pluginRoutes.listPlugins) return { plugins: library };
+        if (route === pluginRoutes.listPlugins) {
+          const now = [...library];
+          await listed();
+          return { plugins: now };
+        }
         if (route === structureRoutes.tree)
           return {
             folders: [{ id: 'folder-1', parentId: null }],
@@ -663,6 +669,40 @@ describe('the phone’s plugins', () => {
     plugins = session(library, gone.pages).plugins;
     expect(await refusal(plugins.answer('tidy', 'pages.trash', both, place))).toBe('unloaded');
     expect(gone.heard.removed).toEqual(['page-in']);
+  });
+
+  it('never starts a plugin from a listing that ended after a newer one left it out', async () => {
+    state.approvals = [
+      {
+        id: 'tidy',
+        hash: HASH,
+        enabled: true,
+        access: [{ spaceId: SPACE, folderId: null, access: 'write' }],
+        ownParts: [],
+        settings: {},
+      },
+    ];
+    const library = [
+      { id: 'tidy', versions: [{ hash: HASH, manifest: manifest('tidy', { access: 'write' }) }] },
+    ];
+    const gates: (() => void)[] = [];
+    const { plugins } = session(
+      library,
+      phonePages().pages,
+      () => new Promise<void>((resolve) => gates.push(resolve)),
+    );
+    // A call waits on a listing that still has it.
+    const call = plugins.answer('tidy', 'pages.tree', [SPACE], place);
+    await vi.waitFor(() => expect(gates).toHaveLength(1));
+    // Its version leaves the library; a newer listing, without it, ends first.
+    library.length = 0;
+    plugins.changed();
+    const newer = plugins.set();
+    await vi.waitFor(() => expect(gates).toHaveLength(2));
+    gates[1]!();
+    await newer;
+    gates[0]!();
+    expect(await refusal(call)).toBe('unloaded');
   });
 
   it('shows what a plugin wrote at once, and unloads one no longer installed', async () => {

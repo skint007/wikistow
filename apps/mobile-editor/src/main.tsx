@@ -477,11 +477,11 @@ function Editor({
         if (message.title !== undefined) {
           setTitle(message.title);
           titleNow.current = message.title;
-          send({ type: 'title', title: message.title });
+          send({ type: 'title', title: message.title, plugin: true });
         }
         if (message.markdown !== undefined) {
           handle.replace(message.markdown);
-          send({ type: 'changed', markdown: message.markdown });
+          send({ type: 'changed', markdown: message.markdown, plugin: true });
         }
       }),
     [],

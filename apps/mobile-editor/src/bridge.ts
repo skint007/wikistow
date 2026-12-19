@@ -143,9 +143,10 @@ export type ToEditor =
 /** To the app. */
 export type FromEditor =
   | { type: 'ready' }
-  | { type: 'changed'; markdown: string }
+  /** `plugin`: a plugin's change said back (`revise`), not the person's typing. */
+  | { type: 'changed'; markdown: string; plugin?: boolean }
   /** The title as typed, said with each change, as the web's title field saves it. */
-  | { type: 'title'; title: string }
+  | { type: 'title'; title: string; plugin?: boolean }
   /** Take this file out of the page's list (the Attachments panel's Remove). */
   | { type: 'remove'; id: string }
   /** The space's pages are wanted, as for Add property's key suggestions (`PropertyKeys.load`). */

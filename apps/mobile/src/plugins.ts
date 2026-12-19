@@ -130,6 +130,13 @@ export class PhonePlugins {
    */
   /** How many listings were begun: only the newest unloads by what it lists. */
   #listings = 0;
+  /** The listing the kept library (`#library`) came from. */
+  #libraryFrom = 0;
+  /**
+   * What the newest listing that finished runs, by plugin and version: a
+   * call answered from an older listing never starts one it left out.
+   */
+  #running: { from: number; keys: ReadonlyMap<string, string> } | null = null;
   readonly #callers = new Map<string, { key: string; write: () => void; stop: AbortController }>();
 
   constructor(tools: () => PluginTools, runtime: () => Promise<string>) {
@@ -188,7 +195,12 @@ export class PhonePlugins {
           },
         })
       ).plugins;
-      this.#library = library;
+      // Kept only from a listing newer than the one kept: one that ends
+      // late never puts back what a newer one took out.
+      if (listing > this.#libraryFrom) {
+        this.#library = library;
+        this.#libraryFrom = listing;
+      }
     } catch (error) {
       if (!this.#library) throw error;
       library = this.#library;
@@ -248,6 +260,11 @@ export class PhonePlugins {
       running && listing === this.#listings
         ? new Map(running.map((plugin) => [plugin.manifest.id, plugin.key]))
         : null;
+    if (running && listing !== undefined && listing > (this.#running?.from ?? 0))
+      this.#running = {
+        from: listing,
+        keys: new Map(running.map((plugin) => [plugin.manifest.id, plugin.key])),
+      };
     for (const [id, caller] of this.#callers) {
       const approval = approvals.find((each) => each.id === id);
       const approved = approval?.enabled && approval.hash === caller.key;
@@ -400,6 +417,9 @@ export class PhonePlugins {
       .find(({ id }) => id === manifest.id);
     if (!approval?.enabled || approval.hash !== plugin.key)
       throw new PluginRefusal('unloaded', 'The plugin was turned off');
+    // Answered from a listing older than the newest that finished, which left it out.
+    if (this.#running && this.#running.keys.get(manifest.id) !== plugin.key)
+      throw new PluginRefusal('unloaded', 'The plugin isn’t running');
     let own = this.#callers.get(manifest.id);
     if (own && own.key !== plugin.key) {
       // Another version: the one before is unloaded.

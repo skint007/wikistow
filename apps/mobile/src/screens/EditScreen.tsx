@@ -259,8 +259,8 @@ const base64 = (bytes: Uint8Array): string => {
 
 type Message =
   | { type: 'ready' }
-  | { type: 'changed'; markdown: string }
-  | { type: 'title'; title: string }
+  | { type: 'changed'; markdown: string; plugin: boolean }
+  | { type: 'title'; title: string; plugin: boolean }
   | { type: 'remove'; id: string }
   | { type: 'wantIndex' }
   | { type: 'attachment'; id: string }
@@ -293,11 +293,11 @@ function messageOf(data: string): Message | null {
       return { type: 'ready' };
     case 'changed':
       return typeof message['markdown'] === 'string'
-        ? { type: 'changed', markdown: message['markdown'] }
+        ? { type: 'changed', markdown: message['markdown'], plugin: message['plugin'] === true }
         : null;
     case 'title':
       return typeof message['title'] === 'string'
-        ? { type: 'title', title: message['title'] }
+        ? { type: 'title', title: message['title'], plugin: message['plugin'] === true }
         : null;
     case 'remove':
       return typeof message['id'] === 'string' ? { type: 'remove', id: message['id'] } : null;
@@ -938,6 +938,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             if (from === null) throw notSaved(editing);
             // One too large is refused before the editor's page shows it.
             editing.fits(changes);
+            // Turned off while what was typed saved: nothing changes.
+            if (!live()) throw new PluginRefusal('unloaded', 'The plugin was turned off');
             // The editor's page takes it only while its text is what was
             // read, with no paste still being checked, and says so: its
             // answer decides, or the page going (`redraw`), never a timer.
@@ -1464,12 +1466,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       );
       setOpenedIn(drawn);
     } else if (message.type === 'changed') {
-      // Typing in the editor makes no touch: it is someone using the app all the same.
-      noteActivity();
+      // Typing in the editor makes no touch: it is someone using the app all
+      // the same. A plugin's change said back (#1270) isn't.
+      if (!message.plugin) noteActivity();
       session.current?.edit(message.markdown);
       parts.text(message.markdown);
     } else if (message.type === 'title') {
-      noteActivity();
+      if (!message.plugin) noteActivity();
       titled.current = true;
       session.current?.setTitle(message.title);
     } else if (message.type === 'remove') {
