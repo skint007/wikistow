@@ -42,6 +42,7 @@ import { DiagramFrameView } from './DiagramFrameView';
 import { PhonePlugins, type PluginTools } from '../plugins';
 import { pluginFrameText } from './page-plugins';
 import { WaitingChanges } from './WaitingChanges';
+import { WhatsNewRow } from './WhatsNew';
 import { KeepForOffline } from './KeepForOffline';
 import { ShowPropertiesCard } from './ShowPropertiesCard';
 import { ShareSheet } from './ShareSheet';
@@ -669,6 +670,7 @@ export function SignedInTabs({
                         choose={chooseKeep}
                         progress={progress}
                       />
+                      <WhatsNewRow words={pages.words} openInBrowser={pages.openInBrowser} />
                       {you}
                     </>
                   }

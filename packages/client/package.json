@@ -30,6 +30,7 @@
     "./restore": "./src/restore.ts",
     "./sharing-model": "./src/sharing-model.ts",
     "./send-later": "./src/send-later.ts",
+    "./whats-new": "./src/whats-new/index.ts",
     "./testing": "./test/support/testing.ts"
   },
   "scripts": {

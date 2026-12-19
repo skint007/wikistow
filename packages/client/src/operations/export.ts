@@ -18,8 +18,13 @@ import type { ClientContext } from './session.ts';
 import { readableSpaces, unreachable } from './search.ts';
 import { loadStructure } from './spaces.ts';
 
-/** What to export: one space, or one folder of it and everything inside. */
-export type ExportScope = { spaceId: SpaceId; folderId?: FolderId };
+/**
+ * What to export: one space, one folder of it and everything inside, or
+ * one page of it, alone at the top with its attachments.
+ */
+export type ExportScope =
+  | { spaceId: SpaceId; folderId?: FolderId; pageId?: undefined }
+  | { spaceId: SpaceId; pageId: PageId; folderId?: undefined };
 
 /** Pages opened, then their Markdown written, then attachments downloaded. */
 export type ExportProgress = {
@@ -82,6 +87,9 @@ const CHUNK = 100;
 /** Attachments downloaded at once. */
 const IN_FLIGHT = 4;
 
+/** What stands for the title of a page left unopened by a page's export alone: no wikilink holds a NUL. */
+const UNOPENED = '\u0000unopened:';
+
 /** The folder a space without a name it can open goes in: one only shared in part. */
 const SHARED = 'Shared with me';
 
@@ -102,7 +110,8 @@ const nameOf = (loaded: LoadedMetadata | null) =>
  * and no more attachments are downloaded or written.
  *
  * `scope` exports one space, or one of its folders, at the top of the
- * export. Without it, every space listed as held or shared with this person
+ * export, or one page of it, alone: only that page is opened, so its
+ * links to other pages stay as written, as links to pages left out do. Without it, every space listed as held or shared with this person
  * goes in a folder of its own, by name, skipping one gone by the time it is
  * loaded or failing its checks.
  *
@@ -166,18 +175,36 @@ export async function exportMarkdown(
   if (root !== undefined && !loaded.some(({ folders }) => folders.some((f) => f.id === root))) {
     throw new ApiError(404, 'not-found', 'That folder is not in the space');
   }
-  const top = root ?? null;
+  const onlyPage = scope?.pageId;
+  const pageAt =
+    onlyPage === undefined
+      ? undefined
+      : loaded.flatMap(({ pages }) => pages).find((page) => page.id === onlyPage);
+  if (onlyPage !== undefined && pageAt === undefined) {
+    throw new ApiError(404, 'not-found', 'That page is not in the space');
+  }
+  // A page alone is written at the top, as if its folder were exported without the rest.
+  const top = pageAt ? pageAt.parentId : (root ?? null);
   const inScopeOf = (folders: readonly { id: string; parentId: string | null }[]) =>
     root === undefined ? () => true : inside(folders, root);
+  // In scope: for a page alone, that page and no folder.
+  const inScopeNode = (
+    folders: readonly { id: string; parentId: string | null }[],
+    kind: 'folder' | 'page',
+  ) => {
+    if (onlyPage !== undefined)
+      return (node: { id: string }) => kind === 'page' && node.id === onlyPage;
+    const inScope = inScopeOf(folders);
+    return (node: { id: string; parentId: string | null }) =>
+      node.id !== top && inScope(node.parentId);
+  };
   // Before opening anything: each folder and page the trees list in scope, and each space's folder.
   checkSize?.({
     entries: loaded.reduce(
-      (sum, { folders, pages }) => {
-        const inScope = inScopeOf(folders);
-        const count = (nodes: readonly { id: string; parentId: string | null }[]) =>
-          nodes.filter((node) => node.id !== top && inScope(node.parentId)).length;
-        return sum + count(folders) + count(pages);
-      },
+      (sum, { folders, pages }) =>
+        sum +
+        folders.filter(inScopeNode(folders, 'folder')).length +
+        pages.filter(inScopeNode(folders, 'page')).length,
       scope ? 0 : loaded.length,
     ),
     bytes: 0,
@@ -185,15 +212,19 @@ export async function exportMarkdown(
     longestPath: 0,
   });
 
-  const total = loaded.reduce((sum, space) => sum + space.pages.length, 0);
+  // A page alone opens only itself: links to the others stay as written.
+  const opening = (pages: (typeof loaded)[number]['pages']) =>
+    onlyPage === undefined ? pages : pages.filter((page) => page.id === onlyPage);
+  const total = loaded.reduce((sum, space) => sum + opening(space.pages).length, 0);
   let done = 0;
   onProgress?.({ phase: 'pages', done, total });
   const spaces: (ExportSpace & { spaceId: SpaceId; versions: Map<string, OpenedRevision> })[] = [];
   const skipped: ExportSummary['skipped'] = [];
   for (const { spaceId, space, folders, pages } of loaded) {
     const versions = new Map<string, OpenedRevision>();
-    for (let at = 0; at < pages.length; at += CHUNK) {
-      const chunk = pages.slice(at, at + CHUNK);
+    const opened = opening(pages);
+    for (let at = 0; at < opened.length; at += CHUNK) {
+      const chunk = opened.slice(at, at + CHUNK);
       for (const [pageId, version] of await shownVersions(ctx, spaceId, chunk)) {
         if (version?.opened.kind === 'current') versions.set(pageId, version);
       }
@@ -203,12 +234,18 @@ export async function exportMarkdown(
     }
     const titled = pages.map((page) => {
       const opened = versions.get(page.id)?.opened;
-      return { ...page, title: opened?.kind === 'current' ? opened.payload.title : null };
+      if (opened?.kind === 'current') return { ...page, title: opened.payload.title };
+      // A page alone: the others weren't opened, not unreadable. A link its
+      // table points at one still names that page, so it stays as written,
+      // rather than falling back to a title the exported page may share.
+      // No wikilink can name this title.
+      const unopened = onlyPage !== undefined && page.id !== onlyPage;
+      return { ...page, title: unopened ? `${UNOPENED}${page.id}` : null };
     });
     const linkable = linkablePages({ folders, pages: titled });
-    const inScope = inScopeOf(folders);
+    const pageInScope = inScopeNode(folders, 'page');
     const exported: ExportFolder[] = folders
-      .filter((folder) => folder.id !== top && inScope(folder.parentId))
+      .filter(inScopeNode(folders, 'folder'))
       .map((folder) => ({
         id: folder.id,
         parentId: folder.parentId === top ? null : folder.parentId,
@@ -216,7 +253,7 @@ export async function exportMarkdown(
       }));
     const exportedPages: ExportPage[] = [];
     for (const page of pages) {
-      if (!inScope(page.parentId)) continue;
+      if (!pageInScope(page)) continue;
       const opened = versions.get(page.id)?.opened;
       if (opened?.kind !== 'current') {
         skipped.push({ spaceId, pageId: page.id });
