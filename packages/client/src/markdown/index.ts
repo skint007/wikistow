@@ -13,6 +13,7 @@ export * from './math.ts';
 export * from './properties.ts';
 export * from './property-references.ts';
 export * from './property-text.ts';
+export * from './property-typing.ts';
 export * from './tasks.ts';
 export * from './wikilink.ts';
 

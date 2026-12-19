@@ -18,6 +18,8 @@ import type {
   watchTreeChanges,
 } from '@wikistow/client';
 import type { ReaderLibrary } from './reader';
+import type { HintsLibrary } from './search';
+import type { FolderTableLibrary } from './folder-table';
 import type { CommentsLibrary } from './comments';
 import type { EditLibrary } from './editing';
 import type { OwnerLibrary } from './owner-work';
@@ -50,6 +52,8 @@ export interface PagesLibrary {
   /** The person's spaces in order, with their home space (`homeId`). */
   loadSpaceOrder: typeof spaceOperations.loadSpaceOrder;
   childrenInOrder: typeof import('@wikistow/client').childrenInOrder;
+  /** Whether a page shows its draft as changed, as the web's tree marks it (`showsDraftChanges`). */
+  showsDraftChanges: typeof import('@wikistow/client').showsDraftChanges;
   /** The space list and Shared with me as last kept; throws `NotKept` with none. */
   keptSpaceList: typeof keptOperations.keptSpaceList;
   /** A space's tree as last kept, its kept pages only. */
@@ -68,6 +72,10 @@ export interface PagesLibrary {
   watchTreeChanges: typeof watchTreeChanges;
   /** What a page's screen reads it with (`reader.ts`). */
   reader: ReaderLibrary;
+  /** What the Search tab's hints read a query and the index's tags with (#1268). */
+  searchHints: HintsLibrary;
+  /** What a folder's table reads and saves with (#1246, `folder-table.ts`). */
+  folderTable: FolderTableLibrary;
   loadPage: typeof pageOperations.loadPage;
   /** This person's own name for one of their agents, from their contacts record (`agentLabelName`). */
   agentLabelName: typeof import('@wikistow/client').agentLabelName;
@@ -216,6 +224,22 @@ export interface PagesLibrary {
      * owner action, as deleting, until they do, in the browser.
      */
     adderToConfirm(ctx: ClientContext, spaceId: SpaceId): Promise<boolean>;
+  };
+  /** Import and export (#1273), as the web's dialogs do them (`transfer.ts`). */
+  transfer: {
+    /** An export as a zip, its bytes to the caller as they are made. */
+    zipExport: typeof import('@wikistow/client').zipExport;
+    ExportAbandoned: typeof import('@wikistow/client').exportOperations.ExportAbandoned;
+    /** A zip's file name, from what was exported: a name every system takes. */
+    safeName: typeof import('@wikistow/client').safeName;
+    archiveFiles: typeof import('@wikistow/client').archiveFiles;
+    importFromOf: typeof import('@wikistow/client').importFromOf;
+    readImport: typeof import('@wikistow/client').readImport;
+    importNotes: typeof import('@wikistow/client').importOperations.importNotes;
+    ImportStopped: typeof import('@wikistow/client').importOperations.ImportStopped;
+    UnreadableArchive: typeof import('@wikistow/client').UnreadableArchive;
+    /** The largest page, in words, as a note too large to import is said to be. */
+    maxPage: string;
   };
 }
 

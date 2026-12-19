@@ -64,6 +64,7 @@ function builtins(report: Report): void {
     'String toWellFormed': () => (String.prototype as { toWellFormed?: unknown }).toWellFormed,
     'String replaceAll': () => 'aa'.replaceAll('a', 'b') === 'bb',
     'String normalize': () => 'e\u0301'.normalize('NFC') === '\u00e9',
+    'crypto.randomUUID': () => typeof globalThis.crypto?.randomUUID === 'function',
     'AbortSignal.timeout': () => (AbortSignal as { timeout?: unknown }).timeout,
     'AbortSignal.any': () => (AbortSignal as { any?: unknown }).any,
     'Intl.Collator': () => Intl.Collator,

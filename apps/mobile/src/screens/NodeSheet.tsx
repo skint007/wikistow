@@ -10,7 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { nameOf, type Action, type Held, type Offered } from '../manage';
+import { nameOf, type Action, type Held, type Offered, type Opens } from '../manage';
 import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
@@ -52,6 +52,10 @@ const label = (words: Words, action: Action, kind: 'folder' | 'page'): string =>
       return words.moves.copyTo;
     case 'share':
       return words.sharing.shareFolder;
+    case 'export':
+      return words.transfer.exportAction;
+    case 'import':
+      return words.transfer.importAction;
     case 'delete':
       return kind === 'folder' ? words.manage.deleteFolder : words.manage.deletePage;
   }
@@ -79,6 +83,7 @@ export function NodeSheet({
   run,
   moveTo,
   share,
+  transfer,
   close,
   extra = [],
 }: {
@@ -99,11 +104,13 @@ export function NodeSheet({
    */
   deleteKind: () => Promise<'trash' | 'made' | 'madeMoved'>;
   /** Run an action; it throws what went wrong. */
-  run: (action: Exclude<Action, 'move' | 'copy' | 'share'>, name?: string) => Promise<void>;
+  run: (action: Exclude<Action, Opens>, name?: string) => Promise<void>;
   /** Move to…, or Copy to… for `copy`, on their own screen. */
   moveTo: (copy: boolean) => void;
   /** Share… for a folder (#1260): its Share screen, as the web's folder menu opens it. */
   share: () => void;
+  /** Export… or Import… for a folder or the space (#1273): its own screen. */
+  transfer: (action: 'export' | 'import') => void;
   close: () => void;
 }) {
   const styles = useStyles();
@@ -130,7 +137,7 @@ export function NodeSheet({
     if (stale && !busy) close();
   }, [stale, busy, close]);
 
-  const go = async (action: Exclude<Action, 'move' | 'copy' | 'share'>, typed?: string) => {
+  const go = async (action: Exclude<Action, Opens>, typed?: string) => {
     if (busy || !allowed(action)) return;
     setBusy(true);
     setProblem(null);
@@ -150,6 +157,7 @@ export function NodeSheet({
   const pick = (action: Action) => {
     if (action === 'move' || action === 'copy') return moveTo(action === 'copy');
     if (action === 'share') return share();
+    if (action === 'export' || action === 'import') return transfer(action);
     if (action === 'rename') {
       setName(folderName ?? '');
       return setStep('rename');

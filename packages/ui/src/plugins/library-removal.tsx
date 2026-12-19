@@ -1,3 +1,4 @@
+import { fromCatalog, removalKind } from '@wikistow/client/plugin-manage';
 import { pluginRoutes } from '@wikistow/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
@@ -97,7 +98,7 @@ export function useLibraryRemoval({
       setRemoval({
         plugin,
         version,
-        catalog: fresh.plugins.some((each) => each.id === plugin.id),
+        catalog: fromCatalog(fresh, plugin.id),
         attempt,
       });
     } catch {
@@ -164,11 +165,10 @@ function RemoveFromLibrary({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
-              {removal.version
-                ? t('removal.version', { version: removal.version.manifest.version, name })
-                : removal.catalog
-                  ? t('removal.fromServer', { name })
-                  : t('removal.fromLibrary', { name })}
+              {t(`removal.${removalKind(removal)}`, {
+                version: removal.version?.manifest.version,
+                name,
+              })}
             </DialogTitle>
             <DialogDescription>
               {t('removal.note')}

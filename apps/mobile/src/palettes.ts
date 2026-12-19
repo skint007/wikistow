@@ -45,7 +45,9 @@ const TOKENS = {
     'alert-note': '#2b5fb4',
     'alert-important': '#6d3fc0',
     'alert-caution': '#b02525',
+    'status-published': '#e3f6e9',
     'status-published-foreground': '#1f7a45',
+    'status-draft': '#fff3d6',
     'status-draft-foreground': '#9a6200',
     'code-title': '#2b5fb4',
     table: '#faf8f4',
@@ -55,6 +57,7 @@ const TOKENS = {
     strong: '#2d2a26',
     'strong-foreground': '#ffffff',
     'update-dot': '#2563eb',
+    'draft-dot': '#d97706',
     line: '#d9d1c4',
   },
   slate: {
@@ -86,7 +89,9 @@ const TOKENS = {
     'alert-note': '#8ab4f8',
     'alert-important': '#c4b5fd',
     'alert-caution': 'var(--destructive)',
+    'status-published': 'rgba(74, 222, 128, 0.12)',
     'status-published-foreground': '#86efac',
+    'status-draft': 'rgba(251, 191, 36, 0.12)',
     'status-draft-foreground': '#fcd34d',
     'code-title': '#8ab4f8',
     table: '#0f1727',
@@ -96,6 +101,7 @@ const TOKENS = {
     strong: '#e2e8f0',
     'strong-foreground': '#0a0f1c',
     'update-dot': '#60a5fa',
+    'draft-dot': '#f59e0b',
     line: '#1f2a3d',
   },
   warm: {
@@ -127,7 +133,9 @@ const TOKENS = {
     'alert-note': '#8ab4f8',
     'alert-important': '#c4b5fd',
     'alert-caution': 'var(--destructive)',
+    'status-published': 'rgba(74, 222, 128, 0.12)',
     'status-published-foreground': '#86efac',
+    'status-draft': 'rgba(251, 191, 36, 0.13)',
     'status-draft-foreground': '#fcd34d',
     'code-title': '#8ab4f8',
     table: '#211e1b',
@@ -137,6 +145,7 @@ const TOKENS = {
     strong: '#eee7df',
     'strong-foreground': '#131110',
     'update-dot': '#60a5fa',
+    'draft-dot': '#f59e0b',
     line: '#2c2825',
   },
   oled: {
@@ -168,7 +177,9 @@ const TOKENS = {
     'alert-note': '#8ab4f8',
     'alert-important': '#c4b5fd',
     'alert-caution': 'var(--destructive)',
+    'status-published': 'rgba(74, 222, 128, 0.12)',
     'status-published-foreground': '#86efac',
+    'status-draft': 'rgba(251, 191, 36, 0.12)',
     'status-draft-foreground': '#fcd34d',
     'code-title': '#8ab4f8',
     table: '#0b0b0d',
@@ -178,6 +189,7 @@ const TOKENS = {
     strong: '#f4f4f5',
     'strong-foreground': '#000000',
     'update-dot': '#60a5fa',
+    'draft-dot': '#f59e0b',
     line: '#1f1f23',
   },
 } as const satisfies Record<Palette, Record<string, string>>;
@@ -271,6 +283,13 @@ export interface Colors {
   onStrong: string;
   /** A dot that says something is new, as the web's update dot. */
   dot: string;
+  /** A draft's pill and the words on it, and a published one's, as the web's status colours. */
+  draft: string;
+  onDraft: string;
+  published: string;
+  onPublished: string;
+  /** The tree's mark for unpublished changes, as the web's draft dot. */
+  draftDot: string;
 }
 
 const colorsOf = (palette: Palette): Colors => {
@@ -290,6 +309,11 @@ const colorsOf = (palette: Palette): Colors => {
     strong: t.strong,
     onStrong: t['strong-foreground'],
     dot: t['update-dot'],
+    draft: t['status-draft'],
+    onDraft: t['status-draft-foreground'],
+    published: t['status-published'],
+    onPublished: t['status-published-foreground'],
+    draftDot: t['draft-dot'],
   };
 };
 

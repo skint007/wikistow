@@ -67,6 +67,8 @@ export const ORDER = {
   copies: 155,
   shareLink: 160,
   unpublish: 170,
+  // Export…, as the web's tree exports a folder (#1273): the page alone, as a zip.
+  export: 175,
   inBrowser: 180,
   delete: 190,
 } as const;

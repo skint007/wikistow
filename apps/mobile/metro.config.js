@@ -30,6 +30,13 @@ config.resolver.assetExts.push('txt');
 // The agents' setup guide, the web's own Markdown, read as text (`src/agent-guide.ts`).
 config.resolver.assetExts.push('md');
 
+// Markdown the app imports is its text (`markdown-transformer.js`), as
+// What's new reads CHANGELOG.md. The transformer runs in Metro's workers,
+// which are told Expo's own transformer, which it wraps, by name.
+process.env.WIKISTOW_UPSTREAM_TRANSFORMER = config.transformer.babelTransformerPath;
+config.transformer.babelTransformerPath = path.join(__dirname, 'markdown-transformer.js');
+config.resolver.sourceExts.push('md');
+
 const upstream = config.resolver.resolveRequest;
 
 // Those builds also name Node's modules, on paths only Node takes.
