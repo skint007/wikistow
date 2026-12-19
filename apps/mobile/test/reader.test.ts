@@ -24,6 +24,7 @@ import {
   runPageQuery,
   searchOperations,
   splitFrontmatter,
+  bodyStart,
 } from '@wikistow/client';
 import {
   attachmentOf,
@@ -36,6 +37,8 @@ import {
   highlightCode,
   readBody,
   SYNTAX,
+  taskLabels,
+  taskMarks,
 } from '@wikistow/client/reader';
 import { renderMath } from '@wikistow/client/reader/math';
 import { toHtml } from 'hast-util-to-html';
@@ -62,6 +65,9 @@ import {
 import { FRAME_BOOT } from '../../mobile-editor/src/plugins/frame-boot.ts';
 
 const lib: ReaderLibrary = {
+  taskMarks,
+  taskLabels,
+  bodyStart,
   splitFrontmatter,
   propertyData,
   readBody,

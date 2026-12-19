@@ -52,6 +52,7 @@ import { keepChoice, seenRestores } from '../device';
 import { RestoreNotice } from './RestoreNotice';
 import { forgetOpenedFiles } from './FileSheet';
 import { YouTab, type YouTools } from './YouTab';
+import { useTicksSession } from './reading-ticks-hook';
 
 /** What following the server needs besides the tab's tools. */
 export type Following = {
@@ -468,6 +469,8 @@ export function SignedInTabs({
     forgetOpenedFiles();
     return () => forgetOpenedFiles({ keepHandedOut: true });
   }, []);
+  // Ticks while reading: one queue per page this session (#1251).
+  useTicksSession(given.ctx, given.library.reading);
   const pages = useMemo<PagesTools>(
     () => ({
       ...given,
