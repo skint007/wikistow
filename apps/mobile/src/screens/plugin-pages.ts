@@ -95,26 +95,46 @@ export function pluginPagesTools(
             return `• ${names.map((name) => isolated(shown(name))).join(' › ')}`;
           })
           .join('\n');
+        // Its answer, settled once: by the person, or no as soon as its
+        // plugin unloads, whether it is asked yet or still waits its turn.
+        if (signal.aborted) return Promise.resolve(false);
+        let settle!: (agreed: boolean) => void;
+        const answered = new Promise<boolean>((resolve) => {
+          settle = resolve;
+        });
+        let done = false;
+        let showing = false;
+        const finish = (agreed: boolean) => {
+          if (done) return;
+          done = true;
+          signal.removeEventListener('abort', abort);
+          settle(agreed);
+        };
+        // Its own question goes; one another plugin asks stays.
+        const abort = () => {
+          if (showing) confirm().cancel();
+          finish(false);
+        };
+        signal.addEventListener('abort', abort, { once: true });
         const turn = prompts.then(async () => {
-          // Turned off before its turn: nothing is asked.
-          if (signal.aborted) return false;
-          const { ask, cancel } = confirm();
-          // Turned off while asked: the question goes, and the plugin is told no.
-          const abort = () => cancel();
-          signal.addEventListener('abort', abort, { once: true });
+          if (done) return;
+          showing = true;
           try {
-            return await ask(
-              filled(one ? words.titleOne : words.titleMany, { count }),
-              `${filled(one ? words.asksOne : words.asksMany, { name: isolated(shown(plugin)), count })}\n\n${list}`,
-              words.move,
-              one ? words.keepOne : words.keepMany,
+            finish(
+              await confirm().ask(
+                filled(one ? words.titleOne : words.titleMany, { count }),
+                `${filled(one ? words.asksOne : words.asksMany, { name: isolated(shown(plugin)), count })}\n\n${list}`,
+                words.move,
+                one ? words.keepOne : words.keepMany,
+              ),
             );
           } finally {
-            signal.removeEventListener('abort', abort);
+            showing = false;
+            finish(false);
           }
         });
         prompts = turn.catch(() => {});
-        return turn;
+        return answered;
       },
       remove: (ctx, { spaceId, pageId, title }) =>
         tools()

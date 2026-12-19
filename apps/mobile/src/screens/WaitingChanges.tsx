@@ -46,15 +46,24 @@ export type Ask = (title: string, message: string, go: string, keep?: string) =>
  * the screen, as at Lock or a sign-out, which an alert on Android outlives,
  * showing what it names over what comes next. Gone unanswered, it is no.
  */
-export function useConfirm(words: Words): [ReactNode, Ask, () => void] {
+export function useConfirm(
+  words: Words,
+  /**
+   * How long a new question's buttons wait before they take a tap, so a tap
+   * meant for the one before can't answer it (a plugin's trash, #1270).
+   */
+  settleMs = 0,
+): [ReactNode, Ask, () => void] {
   const styles = useStyles();
   const [asking, setAsking] = useState<{
+    id: number;
     title: string;
     message: string;
     go: string;
     keep?: string;
     resolve: (go: boolean) => void;
   } | null>(null);
+  const asked = useRef(0);
   const open = useRef<((go: boolean) => void) | null>(null);
   // Gone, a question asked after is no at once: nobody could answer it.
   const mounted = useRef(true);
@@ -71,7 +80,15 @@ export function useConfirm(words: Words): [ReactNode, Ask, () => void] {
         if (!mounted.current) return resolve(false);
         open.current?.(false);
         open.current = resolve;
-        setAsking({ title, message, go, ...(keep !== undefined && { keep }), resolve });
+        asked.current += 1;
+        setAsking({
+          id: asked.current,
+          title,
+          message,
+          go,
+          ...(keep !== undefined && { keep }),
+          resolve,
+        });
       }),
     [],
   );
@@ -94,10 +111,13 @@ export function useConfirm(words: Words): [ReactNode, Ask, () => void] {
             <Text style={styles.sheetTitle}>{asking?.title}</Text>
             <Text style={styles.detail}>{asking?.message}</Text>
           </ScrollView>
-          <View style={styles.actions}>
-            <Button label={asking?.keep ?? words.edit.cancel} quiet onPress={() => answer(false)} />
-            <Button label={asking?.go ?? ''} onPress={() => answer(true)} />
-          </View>
+          <Answers
+            key={asking?.id ?? 0}
+            keep={asking?.keep ?? words.edit.cancel}
+            go={asking?.go ?? ''}
+            settleMs={settleMs}
+            answer={answer}
+          />
         </View>
       </View>
     </Modal>
@@ -109,6 +129,33 @@ export function useConfirm(words: Words): [ReactNode, Ask, () => void] {
     setAsking(null);
   }, []);
   return [element, ask, cancel];
+}
+
+/** A question's two answers: drawn afresh for each, taking no tap for `settleMs` first. */
+function Answers({
+  keep,
+  go,
+  settleMs,
+  answer,
+}: {
+  keep: string;
+  go: string;
+  settleMs: number;
+  answer: (go: boolean) => void;
+}) {
+  const styles = useStyles();
+  const [settled, setSettled] = useState(settleMs === 0);
+  useEffect(() => {
+    if (settleMs === 0) return;
+    const timer = setTimeout(() => setSettled(true), settleMs);
+    return () => clearTimeout(timer);
+  }, [settleMs]);
+  return (
+    <View style={styles.actions}>
+      <Button label={keep} quiet disabled={!settled} onPress={() => answer(false)} />
+      <Button label={go} disabled={!settled} onPress={() => answer(true)} />
+    </View>
+  );
 }
 
 /**
