@@ -76,9 +76,12 @@ export function AgentRevokeScreen({
         agentGroupsQuery(tools).queryFn(),
       ]);
       const agent = fresh.find((each) => each.agentId === agentId);
-      const before = agent ? sharesOfAgent(tools, agent, freshGroups) : [];
+      // Revoked already, as when the answer to a first try was lost: the
+      // shares read before it stand, as the server no longer lists its groups.
+      const already = agent !== undefined && agent.revokedAt !== null;
+      const before = already && held ? held : agent ? sharesOfAgent(tools, agent, freshGroups) : [];
       setHeld(before);
-      await library.agents.revokeAgent(ctx, agentId as IdentityId);
+      if (!already) await library.agents.revokeAgent(ctx, agentId as IdentityId);
       setRevoked(true);
       await refreshAgents(
         queries,
@@ -245,11 +248,8 @@ export function AgentKeysScreen({
               }}
               onBusy={hold}
             />
-          ) : standing === 'unconfirmed' ? (
-            <Line muted>{w.revokeUnconfirmed}</Line>
-          ) : standing === null && tree ? (
-            <Line muted>{w.revokeOwners}</Line>
-          ) : keys.error || (!tree && treeQuery.isError) ? (
+          ) : // A failed read of the keys is said first: it can look like an owner unconfirmed.
+          keys.error || (!tree && treeQuery.isError) ? (
             <View style={parts.stack}>
               <Problem>{words.sharing.failed}</Problem>
               <SmallButton
@@ -261,6 +261,10 @@ export function AgentKeysScreen({
                 }}
               />
             </View>
+          ) : standing === 'unconfirmed' ? (
+            <Line muted>{w.revokeUnconfirmed}</Line>
+          ) : standing === null && tree ? (
+            <Line muted>{w.revokeOwners}</Line>
           ) : (
             <Line muted>{words.sharing.loading}</Line>
           )}
