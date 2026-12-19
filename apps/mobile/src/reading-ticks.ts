@@ -320,3 +320,26 @@ export async function ticksWaiting(
     ? { markdown: change.payload.markdown, version: change.version }
     : null;
 }
+
+/**
+ * The Publish the person's ticks queued with their draft, as the phone's
+ * queue holds them now, which Undo takes back at once (`undoTicked`), and
+ * whether either is being sent; null for any other. Told from the queue's
+ * own entries alone, never from the page as last loaded, so a newer save
+ * of ticks never offers Cancel meanwhile. Only ticks queue a Publish over
+ * the publication they were made on (`publishedOn`) of the draft as it is,
+ * saying what they changed (`change`), and only while the draft holds
+ * nothing but ticks (`ticksOnDevice`). An offline rename's Publish says
+ * nothing of what changed, and keeps Cancel. `undoTicked` checks the rest again.
+ */
+export function tickedPublishOf({
+  waiting,
+  change,
+}: {
+  waiting: queueOperations.QueuedPublish | null;
+  change: queueOperations.QueuedPage | null;
+}): { version: number; sending: boolean } | null {
+  if (!waiting?.publishedOn || !waiting.change || !change || change.newPage) return null;
+  if (waiting.draft?.version !== change.version) return null;
+  return { version: change.version, sending: waiting.sending !== null || change.sending !== null };
+}
