@@ -142,7 +142,8 @@ function block(
         </Text>
       );
     case 'code':
-      return <CodeBlock key={key} code={node.value ?? ''} {...labels} />;
+      // Keyed by its command too, so another system's guide never shows this one's Copied.
+      return <CodeBlock key={`${key} ${node.value ?? ''}`} code={node.value ?? ''} {...labels} />;
     case 'list':
       return (
         <View key={key} style={styles.list}>

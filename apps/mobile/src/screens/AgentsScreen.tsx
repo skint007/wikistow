@@ -43,7 +43,7 @@ import {
 } from './agent-parts';
 import { accessSheet, PickForm, useSpaceChoices } from './AgentPickForm';
 import { Button, Problem } from './parts';
-import { sharedOptions, spacesOptions, treeOptions, type PagesTools } from './PagesTab';
+import { live, sharedOptions, spacesOptions, treeOptions, type PagesTools } from './PagesTab';
 import { dayOf } from './settings-parts';
 import {
   Line,
@@ -91,6 +91,8 @@ export function AgentsScreen() {
         <RefreshControl
           refreshing={agents.isRefetching}
           onRefresh={() => {
+            // Only once the server is reachable and the session confirmed, as the lists' own reads.
+            if (!live(tools)) return;
             void agents.refetch();
             void groups.refetch();
           }}

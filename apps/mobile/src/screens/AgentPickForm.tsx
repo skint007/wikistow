@@ -171,6 +171,8 @@ export function PickForm({
                 id: `space-${option.spaceId}`,
                 label: option.spaceId === spaceId ? `✓ ${option.name}` : option.name,
                 run: () => {
+                  // The space already chosen keeps its folder and access, as on the web.
+                  if (option.spaceId === spaceId) return;
                   setSpaceId(option.spaceId as SpaceId);
                   setPicked(undefined);
                   setAccess('reader');
