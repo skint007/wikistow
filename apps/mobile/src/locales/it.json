@@ -710,8 +710,7 @@
     "groupsDiffer": "Quei gruppi non corrispondono. Controlla la chiave che hai salvato.",
     "saved": "L’ho salvata",
     "setUp": "La tua cassaforte è configurata. Sbloccala con la nuova passphrase.",
-    "setUpElsewhere": "Nel frattempo è stata configurata una cassaforte per il tuo account su un altro dispositivo, quindi non questa. Sblocca con la passphrase di quella cassaforte.",
-    "spaceNotMade": "Il tuo primo spazio, {{name}}, non è ancora stato creato."
+    "setUpElsewhere": "Nel frattempo è stata configurata una cassaforte per il tuo account su un altro dispositivo, quindi non questa. Sblocca con la passphrase di quella cassaforte."
   },
   "newTab": {
     "tab": "Nuovo",

@@ -710,8 +710,7 @@
     "groupsDiffer": "Esses grupos não coincidem. Confira a chave que você guardou.",
     "saved": "Eu guardei",
     "setUp": "Seu cofre está configurado. Desbloqueie-o com sua nova frase secreta.",
-    "setUpElsewhere": "Enquanto isso, um cofre foi configurado para sua conta em outro dispositivo, então este não foi. Desbloqueie com a frase secreta daquele cofre.",
-    "spaceNotMade": "Seu primeiro espaço, {{name}}, ainda não foi criado."
+    "setUpElsewhere": "Enquanto isso, um cofre foi configurado para sua conta em outro dispositivo, então este não foi. Desbloqueie com a frase secreta daquele cofre."
   },
   "newTab": {
     "tab": "Novo",

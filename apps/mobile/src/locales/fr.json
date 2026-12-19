@@ -710,8 +710,7 @@
     "groupsDiffer": "Ces groupes ne correspondent pas. Vérifiez la clé que vous avez enregistrée.",
     "saved": "Je l’ai enregistrée",
     "setUp": "Votre coffre est configuré. Déverrouillez-le avec votre nouvelle phrase secrète.",
-    "setUpElsewhere": "Entre-temps, un coffre a été configuré pour votre compte sur un autre appareil, donc pas celui-ci. Déverrouillez avec la phrase secrète de ce coffre.",
-    "spaceNotMade": "Votre premier espace, {{name}}, n’a pas encore été créé."
+    "setUpElsewhere": "Entre-temps, un coffre a été configuré pour votre compte sur un autre appareil, donc pas celui-ci. Déverrouillez avec la phrase secrète de ce coffre."
   },
   "newTab": {
     "tab": "Nouveau",

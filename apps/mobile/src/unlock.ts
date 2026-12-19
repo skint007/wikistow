@@ -32,7 +32,6 @@ import type {
   PublicIdentity,
   replaceKeysOperations,
   sameKeys,
-  SpaceId,
   UnlockedVault,
   VaultCrypto,
   VaultSecret,
@@ -113,9 +112,6 @@ export interface VaultLibrary {
 export interface SetupLibrary {
   prepareVault: typeof prepareVault;
   registerVault: typeof registerVault;
-  createSpace: typeof spaceOperations.createSpace;
-  /** An ID for the first space, chosen once, before anything is registered. */
-  newSpaceId: () => SpaceId;
 }
 
 /** The client library's calls for changing the vault's passphrase. */

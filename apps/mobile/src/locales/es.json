@@ -710,8 +710,7 @@
     "groupsDiffer": "Esos grupos no coinciden. Revisa la clave que guardaste.",
     "saved": "La he guardado",
     "setUp": "Tu bóveda está configurada. Desbloquéala con tu nueva frase de contraseña.",
-    "setUpElsewhere": "Mientras tanto se configuró una bóveda para tu cuenta en otro dispositivo, así que esta no. Desbloquea con la frase de contraseña de esa bóveda.",
-    "spaceNotMade": "Tu primer espacio, {{name}}, aún no se ha creado."
+    "setUpElsewhere": "Mientras tanto se configuró una bóveda para tu cuenta en otro dispositivo, así que esta no. Desbloquea con la frase de contraseña de esa bóveda."
   },
   "newTab": {
     "tab": "Nuevo",

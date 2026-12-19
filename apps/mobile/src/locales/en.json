@@ -710,8 +710,7 @@
     "groupsDiffer": "Those groups don’t match. Check the key you saved.",
     "saved": "I saved it",
     "setUp": "Your vault is set up. Unlock it with your new passphrase.",
-    "setUpElsewhere": "A vault was set up for your account on another device meanwhile, so this one wasn’t. Unlock with that vault’s passphrase.",
-    "spaceNotMade": "Your first space, {{name}}, wasn’t made yet."
+    "setUpElsewhere": "A vault was set up for your account on another device meanwhile, so this one wasn’t. Unlock with that vault’s passphrase."
   },
   "newTab": {
     "tab": "New",

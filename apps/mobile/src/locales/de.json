@@ -710,8 +710,7 @@
     "groupsDiffer": "Diese Gruppen stimmen nicht überein. Prüfe den Schlüssel, den du gespeichert hast.",
     "saved": "Ich habe ihn gespeichert",
     "setUp": "Dein Tresor ist eingerichtet. Entsperre ihn mit deiner neuen Passphrase.",
-    "setUpElsewhere": "Inzwischen wurde auf einem anderen Gerät ein Tresor für dein Konto eingerichtet, deshalb dieser nicht. Entsperre mit der Passphrase jenes Tresors.",
-    "spaceNotMade": "Dein erster Bereich, {{name}}, wurde noch nicht erstellt."
+    "setUpElsewhere": "Inzwischen wurde auf einem anderen Gerät ein Tresor für dein Konto eingerichtet, deshalb dieser nicht. Entsperre mit der Passphrase jenes Tresors."
   },
   "newTab": {
     "tab": "Neu",

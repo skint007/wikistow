@@ -710,8 +710,7 @@
     "groupsDiffer": "De gruppene stemmer ikke. Sjekk nøkkelen du lagret.",
     "saved": "Jeg har lagret den",
     "setUp": "Hvelvet ditt er satt opp. Lås det opp med den nye passordfrasen.",
-    "setUpElsewhere": "I mellomtiden ble det satt opp et hvelv for kontoen din på en annen enhet, så ikke dette. Lås opp med passordfrasen til det hvelvet.",
-    "spaceNotMade": "Det første området ditt, {{name}}, er ikke laget ennå."
+    "setUpElsewhere": "I mellomtiden ble det satt opp et hvelv for kontoen din på en annen enhet, så ikke dette. Lås opp med passordfrasen til det hvelvet."
   },
   "newTab": {
     "tab": "Ny",

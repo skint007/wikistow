@@ -231,9 +231,6 @@ export const keepChoice = secretText('wikistow.keep.every');
 /** How the vault locks by itself, when idle and on leaving the app (`vault-keys.ts`). */
 export const autoLockChoice = secretText('wikistow.vault.autoLock');
 
-/** The first space a vault set up on this phone still owes (`vault-setup.ts`). */
-export const firstSpaceOwed = secretText('wikistow.vault.firstSpace');
-
 /** The warnings a decline of someone's new key still owes (`declined.ts`), kept with the account. */
 export const owedDeclines = new OwedDeclines(secretText('wikistow.vault.declined'));
 
@@ -349,8 +346,6 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
     setup: {
       prepareVault: client.prepareVault,
       registerVault: client.registerVault,
-      createSpace: client.spaceOperations.createSpace,
-      newSpaceId: () => client.newId(client.SpaceId),
     },
   };
 }

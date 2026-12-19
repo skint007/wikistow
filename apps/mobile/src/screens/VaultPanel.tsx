@@ -72,8 +72,7 @@ import {
   type Said,
   type Sending,
 } from './VaultForms';
-import { FirstSpaces, HeldSetup, makeFirstSpace } from '../vault-setup';
-import { FirstSpaceRetry } from './FirstSpace';
+import { HeldSetup } from '../vault-setup';
 import { filled, type Words } from '../words';
 import { askToDrop } from './ask-to-drop';
 import { keepEditsBeforeLock, settleEdits } from '../unsaved';
@@ -111,8 +110,6 @@ export interface VaultTools {
   openInBrowser: (url: string) => Promise<void>;
   /** Where the phone keeps how the vault locks by itself (`vault-keys.ts`). */
   autoLock: SecretText;
-  /** Where the phone keeps the first space a vault set up here still owes (`vault-setup.ts`). */
-  firstSpace: SecretText;
   /** The warnings a decline of someone's new key still owes (`declined.ts`). */
   declined: OwedDeclines;
 }
@@ -401,18 +398,15 @@ export function VaultPanel({
   // later one began (a lock, a retry) is dropped.
   const step = useRef(0);
 
-  // A vault made here and not yet registered (#1299): only while its
-  // recovery key is being saved. `setupKeys` is the same, for the locks.
+  // Setup's keys (#1299), the panel's alone, so a lock or leaving zeroes
+  // them at once: the vault made here and not yet registered, while its
+  // recovery key is saved; then the copy of its vault key opening it.
   const setupHeld = useRef<HeldSetup | null>(null);
-  const [setupKeys, setSetupKeys] = useState<HeldSetup | null>(null);
-  // The first space a vault set up here still owes, apart from anything said.
-  const [firstSpaces] = useState(() => new FirstSpaces(tools.firstSpace));
-  // The open vault whose first space wasn't made, with Try again on its card.
-  const [spaceFailed, setSpaceFailed] = useState<Unlocked | null>(null);
-  const spaceRun = useRef<{ opened: Unlocked; run: Promise<boolean> } | null>(null);
-  // Read through a ref, so a new language never starts the panel's steps over.
-  const wordsNow = useRef(words);
-  wordsNow.current = words;
+  const openingKey = useRef<Uint8Array | null>(null);
+  // Whether setup holds keys, for the locks.
+  const [setupKeys, setSetupKeys] = useState(false);
+  // A registration under way: a lock waits for it before looking again.
+  const registering = useRef<Promise<unknown> | null>(null);
 
   useEffect(
     () => () => {
@@ -422,6 +416,8 @@ export function VaultPanel({
       dropRotation();
       setupHeld.current?.drop();
       setupHeld.current = null;
+      openingKey.current?.fill(0);
+      openingKey.current = null;
       changes.current?.close();
       openChangesNow.current?.use(null);
       if (unlocked.current && library.current) lock(unlocked.current, library.current);
@@ -482,42 +478,6 @@ export function VaultPanel({
     [],
   );
 
-  /**
-   * Make the first space a setup on this phone owes `opened`, if it owes
-   * one, under the ID chosen before the vault was registered. One run at a
-   * time for each open vault. True unless it owed one and it wasn't made:
-   * then the open vault's card offers to try again.
-   */
-  const makeOwedSpace = useCallback(
-    (opened: Unlocked): Promise<boolean> => {
-      if (spaceRun.current?.opened === opened) return spaceRun.current.run;
-      const run = (async () => {
-        const setup = library.current?.setup;
-        if (!setup) return true;
-        const owed = await firstSpaces.owedTo(
-          session.server,
-          accountId,
-          opened.vault.identity.public.id,
-        );
-        if (!owed) return true;
-        const made = await makeFirstSpace(
-          opened.ctx,
-          owed,
-          setup.createSpace,
-          wordsNow.current.spaces.personal,
-        );
-        if (made) await firstSpaces.paid(owed);
-        if (!gone.current && unlocked.current === opened) setSpaceFailed(made ? null : opened);
-        return made;
-      })().finally(() => {
-        if (spaceRun.current?.run === run) spaceRun.current = null;
-      });
-      spaceRun.current = { opened, run };
-      return run;
-    },
-    [firstSpaces, session, accountId],
-  );
-
   /** Open with the remembered key, asking for the face or finger. */
   const withRemembered = useCallback(
     async (marker: Marker) => {
@@ -535,10 +495,8 @@ export function VaultPanel({
         return;
       }
       if (result.ok) {
-        if (!took(mine, result.unlocked, lib)) return;
-        await makeOwedSpace(result.unlocked);
-        if (gone.current || mine !== step.current) return;
-        setState({ kind: 'open', remembered: true, busy: false });
+        if (took(mine, result.unlocked, lib))
+          setState({ kind: 'open', remembered: true, busy: false });
       } else if (result.problem === 'notChecked') {
         setState({ kind: 'locked', remembered: marker, busy: false });
       } else if (result.problem === 'forgotten') {
@@ -548,7 +506,7 @@ export function VaultPanel({
         setState({ kind: 'stopped', problem: 'unreachable' });
       } else failed(result.problem, marker, 'keptAt' in result ? result.keptAt : undefined);
     },
-    [session, tools, send, connection, took, failed, makeOwedSpace],
+    [session, tools, send, connection, took, failed],
   );
 
   /**
@@ -613,15 +571,25 @@ export function VaultPanel({
   }, [start]);
 
   /**
-   * Leave a setup whose vault isn't registered: its keys are zeroed, and the
-   * panel looks again, so a registration that landed meanwhile asks for the
-   * new passphrase, and one that didn't sets up afresh.
+   * Leave setup, as a lock does: its keys are zeroed at once, and once a
+   * registration under way has settled, the panel looks again, so a vault
+   * that registered asks for the new passphrase and one that didn't sets
+   * up afresh. What was under way finds its step gone, and keeps nothing.
    */
   const endSetup = useCallback(() => {
+    step.current += 1;
     setupHeld.current?.drop();
     setupHeld.current = null;
-    setSetupKeys(null);
-    void start();
+    openingKey.current?.fill(0);
+    openingKey.current = null;
+    setSetupKeys(false);
+    setState({ kind: 'checking' });
+    const mine = step.current;
+    void (registering.current ?? Promise.resolve())
+      .catch(() => {})
+      .then(() => {
+        if (!gone.current && mine === step.current) void start();
+      });
   }, [start]);
 
   const unlock = async () => {
@@ -673,8 +641,6 @@ export function VaultPanel({
         });
       }
     }
-    if (gone.current || mine !== step.current) return;
-    await makeOwedSpace(result.unlocked);
     if (gone.current || mine !== step.current) return;
     setState({ kind: 'open', remembered: keptKey, busy: false, ...(notice && { notice }) });
   };
@@ -1135,8 +1101,7 @@ export function VaultPanel({
 
   /**
    * Setup's first step (#1299): the passphrase typed, checked as a change's
-   * is (`checked`), then the vault made on the phone, with its first space's
-   * ID, which is noted as owed before anything is registered. Nothing is sent.
+   * is (`checked`), then the vault made on the phone. Nothing is sent.
    */
   const setupChoose = async (fields: PassphraseFields): Promise<Said> => {
     if (state.kind !== 'setup') return null;
@@ -1152,24 +1117,14 @@ export function VaultPanel({
         accountId: accountId as AccountId,
         passphrase: value.value,
       });
-      const held = new HeldSetup(prepared, lib.setup.newSpaceId());
-      const notWanted = () => gone.current || mine !== step.current || leaving();
-      if (notWanted()) {
+      const held = new HeldSetup(prepared);
+      if (gone.current || mine !== step.current || leaving()) {
         held.drop();
         return null;
       }
-      await firstSpaces.owe({
-        server: session.server,
-        accountId,
-        identityId: prepared.identity.public.id,
-        spaceId: held.spaceId,
-      });
-      if (notWanted()) {
-        held.drop();
-        return null;
-      }
+      // Watched by the locks from here, in the same turn as it was made.
       setupHeld.current = held;
-      setSetupKeys(held);
+      setSetupKeys(true);
       setState({
         kind: 'setupSave',
         asked: pickGroups(recoveryGroups(prepared.recoveryKey).length),
@@ -1200,17 +1155,21 @@ export function VaultPanel({
     const mine = ++step.current;
     setState({ kind: 'setupSave', asked, busy: true, problem: null });
     const lib = (library.current ??= await tools.library());
-    const registered = await registerPrepared(session, prepared, { send, library: lib });
+    if (gone.current || mine !== step.current) return;
+    // Known to the locks while it is under way: one meanwhile drops the keys
+    // at once, but looks again only once it has settled.
+    const registration = registerPrepared(session, prepared, { send, library: lib });
+    registering.current = registration;
+    const registered = await registration.finally(() => {
+      if (registering.current === registration) registering.current = null;
+    });
     // A lock or sign-out meanwhile dropped the keys, and looks again itself.
     if (gone.current || mine !== step.current) return;
     if (registered.kind === 'signedOut') return signedOutNow.current();
     if (registered.kind === 'exists') {
       held.drop();
       setupHeld.current = null;
-      setSetupKeys(null);
-      void firstSpaces
-        .owedTo(session.server, accountId, prepared.identity.public.id)
-        .then((owed) => owed && firstSpaces.paid(owed));
+      setSetupKeys(false);
       return void start('setUpElsewhere');
     }
     if (registered.kind !== 'registered')
@@ -1223,10 +1182,14 @@ export function VaultPanel({
             ? filled(words.unlock.unreachable, { server: session.server })
             : vaultText(registered.error),
       });
+    // Registered: the recovery key leaves the screen, and of the keys made
+    // only a copy of the vault key stays, the panel's, which a lock or
+    // leaving zeroes at once.
     const vaultKey = held.take();
     setupHeld.current = null;
     setState({ kind: 'checking' });
     if (!vaultKey) return endSetup();
+    openingKey.current = vaultKey;
     let result: Awaited<ReturnType<typeof open>>;
     try {
       result = await open(
@@ -1236,22 +1199,22 @@ export function VaultPanel({
       );
     } finally {
       vaultKey.fill(0);
+      if (openingKey.current === vaultKey) openingKey.current = null;
     }
     if (gone.current || mine !== step.current) {
       if (result.ok) lock(result.unlocked, lib);
       return;
     }
-    setSetupKeys(null);
+    setSetupKeys(false);
     if (!result.ok) {
       if (result.problem === 'signedOut') return signedOutNow.current();
       return void start('setUp');
     }
-    if (!took(mine, result.unlocked, lib)) return;
-    await makeOwedSpace(result.unlocked);
-    if (gone.current || mine !== step.current) return;
     // Nothing is remembered behind the face or finger unasked: the switch
-    // under the open vault keeps the key, as after any unlock.
-    setState({ kind: 'open', remembered: false, busy: false });
+    // under the open vault keeps the key, as after any unlock. Pages makes
+    // Personal, as for any account with no space (`personalFirst`).
+    if (took(mine, result.unlocked, lib))
+      setState({ kind: 'open', remembered: false, busy: false });
   };
 
   // Kept with the panel: Cancel waits for a new passphrase being sent.
@@ -1811,12 +1774,6 @@ export function VaultPanel({
           {words.unlock.open}
         </Text>
         {state.notice && <Problem>{noticeText(state.notice)}</Problem>}
-        {spaceFailed === open && (
-          <FirstSpaceRetry
-            words={words}
-            retry={async () => unlocked.current === open && (await makeOwedSpace(open))}
-          />
-        )}
         {said &&
           (said.tone === 'problem' ? (
             <Problem>{said.text}</Problem>

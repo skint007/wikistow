@@ -50,18 +50,9 @@ export async function createSpace(
     name,
     emoji,
     kind = 'personal',
-    spaceId = newId(SpaceIdSchema),
-  }: {
-    name: string;
-    emoji?: string;
-    kind?: 'personal' | 'shared';
-    /**
-     * An ID chosen beforehand, so a retry after a lost answer makes the same
-     * space: the server answers `duplicate` for one already made.
-     */
-    spaceId?: SpaceId;
-  },
+  }: { name: string; emoji?: string; kind?: 'personal' | 'shared' },
 ): Promise<SpaceId> {
+  const spaceId = newId(SpaceIdSchema);
   const { metadata, envelopes } = sealMetadataV2({
     author: ctx.identity,
     target: {
