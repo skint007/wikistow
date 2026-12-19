@@ -2443,5 +2443,11 @@
     "getting": "Henter leverandørens modeller…",
     "typeModel": "Du kan fortsatt skrive inn navnet på en modell.",
     "chooseToList": "Velg API-stil og grunnadresse for å vise leverandørens modeller."
+  },
+  "pictures": {
+    "tabImage": "Bilde",
+    "imageType": "Velg et PNG-, JPEG-, WebP- eller GIF-bilde.",
+    "imageUnreadable": "Den filen er ikke et bilde denne appen kan åpne.",
+    "imageTooDetailed": "Det bildet har for mange detaljer for et ikon. Prøv et enklere."
   }
 }

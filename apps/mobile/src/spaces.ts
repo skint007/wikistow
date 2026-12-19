@@ -5,7 +5,13 @@
 // screens, so it runs in Node's tests.
 import { peopleIn } from '@wikistow/client/sharing-model';
 import type { groupOperations, MetadataChanges, NodeMetadata } from '@wikistow/client';
-import { folderSymbolChange, folderSymbolOf, ICON_NAMESPACE } from '@wikistow/client/pictures';
+import {
+  folderIconChange,
+  folderSymbolChange,
+  folderSymbolOf,
+  ICON_NAMESPACE,
+} from '@wikistow/client/pictures';
+import type { PickedIcon } from './looks';
 import type { SpaceId } from '@wikistow/contracts';
 
 /** What a space's sheet offers. */
@@ -85,14 +91,14 @@ export function moved<T>(ids: readonly T[], from: number, to: number): T[] {
 
 /**
  * A space's Name and look… choice, as the web's: its name, its emoji, or
- * null for its initials, its icon of the icon set by name, or null, and
- * whether its own image stays.
+ * null for its initials, its icon of the icon set by name, or null, and its
+ * image: its own (`kept`), none, or one picked here (#1363).
  */
 export type SpaceLook = {
   name: string;
   emoji: string | null;
   symbol: string | null;
-  image: boolean;
+  image: 'kept' | PickedIcon | null;
 };
 
 /** What the space's metadata shows now, to start from. */
@@ -100,7 +106,7 @@ export const lookOf = (metadata: NodeMetadata): SpaceLook => ({
   name: metadata.name,
   emoji: metadata.emoji ?? null,
   symbol: folderSymbolOf(metadata),
-  image: metadata.extensions[ICON_NAMESPACE] != null,
+  image: metadata.extensions[ICON_NAMESPACE] != null ? 'kept' : null,
 });
 
 /**
@@ -154,8 +160,9 @@ export const editsAt = (
  * The change Name and look… saves: only the parts the person changed, and
  * only where they differ from `current`, so the rest stays as another
  * owner may have left it, even one who changed it while the form was
- * open: the name, the emoji, the icon, and the image dropped. Null when
- * nothing changed, or the name is empty.
+ * open: the name, the emoji, the icon, and the image: a picked one
+ * written, one gone removed. Null when nothing changed, or the name is
+ * empty. Throws for a picked image readers wouldn't show.
  */
 export function lookChanges(current: NodeMetadata, edits: LookEdits): MetadataChanges | null {
   const now = lookOf(current);
@@ -165,7 +172,9 @@ export function lookChanges(current: NodeMetadata, edits: LookEdits): MetadataCh
     edits[key] !== undefined && edits[key] !== now[key];
   const extensions = {
     ...(changed('symbol') ? folderSymbolChange(edits.symbol ?? null) : {}),
-    ...(changed('image') && !edits.image ? { [ICON_NAMESPACE]: null } : {}),
+    ...(changed('image')
+      ? folderIconChange(edits.image === 'kept' || !edits.image ? null : edits.image.icon)
+      : {}),
   };
   const changes: MetadataChanges = {
     ...(name !== undefined && name !== current.name ? { name } : {}),

@@ -18,6 +18,7 @@ import { noteActivity } from '../activity';
 import { space, themed, useColors } from '../theme';
 import type { Words } from '../words';
 import { IconGrid, type SymbolChoice } from './IconGrid';
+import { ImageTab, type ImageChoice } from './ImageTab';
 import { Button } from './parts';
 
 // Parsed once, on first use: the list is about 1,900 emoji.
@@ -59,13 +60,14 @@ export function emojiSections(words: Words, query: string) {
 }
 
 // Each named by the phone's `symbols` words.
-type Tab = 'emoji' | 'icons';
+type Tab = 'emoji' | 'icons' | 'image';
 
 /**
  * The emoji picker in a sheet from the bottom: a search over the bundled
  * list, its matches or every group, and Remove emoji while there is one and
- * `onRemove` is given. Given `symbol`, a tab offers the icon set too, and it
- * opens on the kind in use, as the web's. Picking or removing closes it.
+ * `onRemove` is given. Given `symbol` and `image`, tabs offer the icon set
+ * and an image of the person's too, and it opens on the kind in use, as the
+ * web's. Picking or removing closes it.
  */
 export function EmojiSheet({
   words,
@@ -73,6 +75,7 @@ export function EmojiSheet({
   onPick,
   onRemove,
   symbol,
+  image,
   onClose,
 }: {
   words: Words;
@@ -81,12 +84,21 @@ export function EmojiSheet({
   onRemove?: () => void;
   /** The Icons tab's: offered only where an icon can be chosen. */
   symbol?: SymbolChoice;
+  /** The Image tab's: offered only where an image can be chosen. */
+  image?: ImageChoice;
   onClose: () => void;
 }) {
   const styles = useStyles();
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const [tab, setTab] = useState<Tab>(symbol?.current ? 'icons' : 'emoji');
+  const tabs: Tab[] = [
+    'emoji',
+    ...(symbol ? ['icons' as const] : []),
+    ...(image ? ['image' as const] : []),
+  ];
+  const [tab, setTab] = useState<Tab>(
+    image && (image.current || image.onRemove) ? 'image' : symbol?.current ? 'icons' : 'emoji',
+  );
   const [query, setQuery] = useState('');
   const sections = useMemo(() => emojiSections(words, query), [words, query]);
   const first = sections[0]?.data[0]?.[0];
@@ -105,7 +117,7 @@ export function EmojiSheet({
         >
           <View style={styles.header}>
             <Text style={styles.title} accessibilityRole="header">
-              {symbol ? words.symbols.tabs : words.emoji.title}
+              {tabs.length > 1 ? words.symbols.tabs : words.emoji.title}
             </Text>
             <Pressable
               testID="emoji-close"
@@ -116,9 +128,9 @@ export function EmojiSheet({
               <Text style={styles.closeLabel}>{words.edit.cancel}</Text>
             </Pressable>
           </View>
-          {symbol && (
+          {tabs.length > 1 && (
             <View style={styles.tabs} accessibilityRole="tablist">
-              {(['emoji', 'icons'] as const).map((kind) => (
+              {tabs.map((kind) => (
                 <Pressable
                   key={kind}
                   testID={`picker-tab-${kind}`}
@@ -128,7 +140,11 @@ export function EmojiSheet({
                   style={[styles.tab, kind === tab && styles.tabChosen]}
                 >
                   <Text style={[styles.tabLabel, kind === tab && styles.tabLabelChosen]}>
-                    {kind === 'emoji' ? words.symbols.tabEmoji : words.symbols.tabIcons}
+                    {kind === 'emoji'
+                      ? words.symbols.tabEmoji
+                      : kind === 'icons'
+                        ? words.symbols.tabIcons
+                        : words.pictures.tabImage}
                   </Text>
                 </Pressable>
               ))}
@@ -136,6 +152,8 @@ export function EmojiSheet({
           )}
           {symbol && tab === 'icons' ? (
             <IconGrid words={words} choice={symbol} onDone={onClose} />
+          ) : image && tab === 'image' ? (
+            <ImageTab words={words} choice={image} onDone={onClose} />
           ) : (
             <>
               <TextInput

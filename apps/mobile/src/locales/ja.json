@@ -2443,5 +2443,11 @@
     "getting": "プロバイダーのモデルを取得しています…",
     "typeModel": "モデル名を直接入力することもできます。",
     "chooseToList": "プロバイダーのモデルを一覧表示するには、API の形式とベース URL を選んでください。"
+  },
+  "pictures": {
+    "tabImage": "画像",
+    "imageType": "PNG、JPEG、WebP、GIF のいずれかの画像を選んでください。",
+    "imageUnreadable": "このファイルは、このアプリで開ける画像ではありません。",
+    "imageTooDetailed": "この画像はアイコンにするには細かすぎます。もっとシンプルな画像をお試しください。"
   }
 }

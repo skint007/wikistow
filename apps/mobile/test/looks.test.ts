@@ -20,6 +20,7 @@ import {
 import {
   DEFAULT_CHOICE,
   ICON_KEY,
+  choiceImage,
   SYMBOL_KEY,
   TINTS,
   folderChoice,
@@ -105,8 +106,8 @@ describe('a folder’s look', () => {
       },
     });
     const look = folderChoice(current);
-    expect(look).toMatchObject({ symbol: 'leaf', image: true });
-    expect(folderLookChanges(current, { ...look, symbol: 'sprout', image: false })).toEqual({
+    expect(look).toMatchObject({ symbol: 'leaf', image: 'kept' });
+    expect(folderLookChanges(current, { ...look, symbol: 'sprout', image: null })).toEqual({
       emoji: '⭐',
       tint: 'blue',
       extensions: { [SYMBOL_KEY]: { format: 1, name: 'sprout' }, [ICON_KEY]: null },
@@ -122,10 +123,42 @@ describe('a folder’s look', () => {
     const current = folderChoice(
       metadata({ extensions: folderIconChange({ mediaType: 'image/png', bytes: PNG }) }),
     );
-    expect(current.image).toBe(true);
-    const next = { ...current, emoji: '🌻', symbol: null, image: false };
-    expect(picked(current, next, true).image).toBe(true);
-    expect(picked(current, next, false).image).toBe(false);
+    expect(current.image).toBe('kept');
+    const next = { ...current, emoji: '🌻', symbol: null, image: null };
+    expect(picked(current, next, true).image).toBe('kept');
+    expect(picked(current, next, false).image).toBeNull();
+  });
+
+  it('keeps the icon an image picked online would replace, once it can’t change', () => {
+    const current = folderChoice(
+      metadata({ extensions: { [SYMBOL_KEY]: { format: 1, name: 'leaf' } } }),
+    );
+    const icon = { mediaType: 'image/webp' as const, bytes: new Uint8Array([1]) };
+    const next = { ...current, symbol: null, image: { icon, address: 'data:x' } };
+    expect(picked(current, next, true)).toEqual(current);
+    expect(picked(current, next, false)).toBe(next);
+    // An icon removed by choice stays removed.
+    expect(picked(current, { ...current, symbol: null }, true).symbol).toBeNull();
+  });
+
+  it('writes an image picked in place of the icon, and shows it before it is saved', () => {
+    const current = metadata({ extensions: { [SYMBOL_KEY]: { format: 1, name: 'leaf' } } });
+    const icon = { mediaType: 'image/webp' as const, bytes: new Uint8Array([1, 2, 3]) };
+    const look = { ...folderChoice(current), symbol: null, image: { icon, address: 'data:x' } };
+    expect(choiceImage(look, current)).toBe('data:x');
+    expect(folderLookChanges(current, look)).toEqual({
+      emoji: '⭐',
+      tint: 'blue',
+      extensions: {
+        [SYMBOL_KEY]: null,
+        ...folderIconChange(icon),
+      },
+    });
+    const kept = metadata({ extensions: folderIconChange({ mediaType: 'image/png', bytes: PNG }) });
+    expect(choiceImage(folderChoice(kept), kept)).toBe(storedImage(kept));
+    expect(folderLookChanges(kept, { ...folderChoice(kept), image: null })?.extensions).toEqual({
+      [ICON_KEY]: null,
+    });
   });
 });
 
