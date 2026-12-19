@@ -7,7 +7,7 @@
 // session across pages (`assistantStore`), as the web keeps it.
 import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AiMessage, AiSession } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { aiRoutes, type IdentityId, type PageId, type SpaceId } from '@wikistow/contracts';
@@ -68,25 +68,35 @@ export const endedSession = (error: unknown) =>
   error instanceof ApiError && error.code === 'unauthenticated';
 
 /**
- * Whether this phone's own Administration save of the AI settings is under
- * way, until the status is read again after it: the provider may change
- * under it, so the chat sends nothing meanwhile.
+ * This phone's own Administration saves of the AI settings: how many are
+ * under way, and how many have ended. The provider may change under a save,
+ * so the chat sends nothing while one goes, and reads the status again,
+ * on whichever query client is current, after each one ends (`ended` is
+ * part of its status key). Each save begins and ends once, however many
+ * times a sign-in prompt has it sent.
  */
 export const aiSettingsSaving = (() => {
-  let count = 0;
+  let going = 0;
+  let ended = 0;
   const listeners = new Set<() => void>();
   const changed = () => {
     for (const listener of listeners) listener();
   };
   return {
-    busy: () => count > 0,
+    busy: () => going > 0,
+    ended: () => ended,
+    /** Starts one save; the function it gives ends it, once. */
     begin: () => {
-      count += 1;
+      going += 1;
       changed();
-    },
-    end: () => {
-      count = Math.max(0, count - 1);
-      changed();
+      let open = true;
+      return () => {
+        if (!open) return;
+        open = false;
+        going -= 1;
+        ended += 1;
+        changed();
+      };
     },
     subscribe: (listener: () => void) => {
       listeners.add(listener);
@@ -143,8 +153,15 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
   const headerHeight = useHeaderHeight();
   const { words, ctx } = tools;
   const w = words.assistant;
-  const status = useQuery(aiStatusOptions(tools));
   const saving = useSyncExternalStore(aiSettingsSaving.subscribe, aiSettingsSaving.busy);
+  // Asked again after each of this phone's saves, showing what it said until then.
+  const saves = useSyncExternalStore(aiSettingsSaving.subscribe, aiSettingsSaving.ended);
+  const base = aiStatusOptions(tools);
+  const status = useQuery({
+    ...base,
+    queryKey: [...base.queryKey, saves],
+    placeholderData: keepPreviousData,
+  });
   const chat = useSyncExternalStore(assistantStore.subscribe, () => assistantStore.chatOf(ctx));
   const data = status.data;
   return (
@@ -511,8 +528,14 @@ function useReplyLinks(tools: PagesTools, state: ChatState, openPage: OpenPage):
     combine,
   });
   const ended = combined === 'ended';
+  // Once each time a read hears it, not again for each new `tools` while the error stays.
+  const told = useRef(false);
   useEffect(() => {
-    if (ended) tools.signedOut();
+    if (!ended) told.current = false;
+    else if (!told.current) {
+      told.current = true;
+      tools.signedOut();
+    }
   }, [ended, tools]);
   const data = ended ? null : combined;
   return useMemo<ReplyLinks>(
@@ -1013,6 +1036,11 @@ function Composer({
         </View>
       )}
       {error && <Problem>{error}</Problem>}
+      {stale && !stale.failed && !(running || starting) && (
+        <View style={styles.aboutLine} testID="assistant-status-busy">
+          <ActivityIndicator size="small" color={colors.muted} />
+        </View>
+      )}
       {(running || starting) && (
         <View style={styles.aboutLine} accessibilityLiveRegion="polite">
           <ActivityIndicator size="small" color={colors.muted} />
