@@ -2253,13 +2253,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         label: words.pageLinks.marker,
         open: words.publicMarker.open,
         hint: words.publicMarker.hint,
-        // Share public link…, as the page's menu opens it: it needs the server.
-        onOpen: publisher
-          ? () =>
-              live(tools)
-                ? sheet.open('publicLink')
-                : Alert.alert(words.pageLinks.shareLink, words.pagePublish.needsConnection)
-          : null,
+        // Share public link…, as the page's menu opens it: it needs the
+        // server, and a version shown, whose name the sheet says.
+        onOpen:
+          publisher && opened !== undefined
+            ? () =>
+                live(tools)
+                  ? sheet.open('publicLink')
+                  : Alert.alert(words.pageLinks.shareLink, words.pagePublish.needsConnection)
+            : null,
       }
     : null;
   // An action asks nothing once a version this screen's loads found was
