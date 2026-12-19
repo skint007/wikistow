@@ -99,6 +99,7 @@ import { MoveScreen } from './MoveScreen';
 import { RenamePageScreen } from './RenamePageScreen';
 import { ManageSheet, useManage, type Target } from './ManageSheet';
 import { NoticeBar } from './Notice';
+import { replaceOwn } from './own-route';
 import type * as act from './node-actions';
 import { noAnswer as noServerAnswer } from '@wikistow/client/api';
 import { ShareScreen, ShareTreeButton, shareTitle } from './ShareScreen';
@@ -1981,7 +1982,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   useEffect(() => {
     if (opened?.kind === 'moved') {
       const held = aim.held();
-      navigation.replace('Page', {
+      // Its own route: another screen may be in front of it now.
+      replaceOwn(navigation, route, 'Page', {
         spaceId: opened.spaceId,
         pageId: opened.pageId,
         title,
@@ -1993,7 +1995,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         moved: true,
       });
     }
-  }, [opened, navigation, title, emoji, view, aim]);
+  }, [opened, navigation, route, title, emoji, view, aim]);
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],

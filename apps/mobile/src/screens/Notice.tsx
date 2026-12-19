@@ -1,5 +1,6 @@
 import type { ClientContext } from '@wikistow/client';
 import { Ionicons } from '@expo/vector-icons';
+import { useIsFocused } from '@react-navigation/native';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { space, themed, useColors } from '../theme';
@@ -79,9 +80,9 @@ const SHOWN_MS = 10_000;
 
 /**
  * The notice above the tab bar after a delete, a move or a sort: what
- * happened, and Undo. It goes after 10 seconds, or when its session ends,
- * or when dismissed; an Undo running keeps it until it's done, and a
- * failed Undo says why in it.
+ * happened, and Undo. It goes after the Pages tab has shown it for 10
+ * seconds, or when its session ends, or when dismissed; an Undo running
+ * keeps it until it's done, and a failed Undo says why in it.
  */
 export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) {
   const colors = useColors();
@@ -96,13 +97,17 @@ export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) 
   } | null>(null);
   const busy = undoing?.of === notice && undoing.busy;
   const error = undoing?.of === notice ? undoing.error : null;
+  // Drawn in the Pages tab: its time runs only while that tab shows, so
+  // one that ends while another tab is in front is still seen, with its
+  // Undo, on coming back (#1366).
+  const inView = useIsFocused();
   useEffect(() => {
     // A failure stays until dismissed, so it isn't missed while the tab is
     // hidden; something still going stays until it is done.
-    if (!notice || busy || notice.failed || notice.running || error !== null) return;
+    if (!inView || !notice || busy || notice.failed || notice.running || error !== null) return;
     const timer = setTimeout(() => shown === notice && show(null), SHOWN_MS);
     return () => clearTimeout(timer);
-  }, [notice, busy, error]);
+  }, [inView, notice, busy, error]);
   // A session gone, as at Lock: its notice goes with it, and none after.
   useEffect(() => {
     open.add(ctx);
