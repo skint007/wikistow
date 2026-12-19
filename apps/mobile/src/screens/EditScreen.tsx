@@ -42,6 +42,8 @@ import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { accessOfPage, tick } from '../access';
 import { EditSession, type EditBase } from '../editing';
 import { CoverSheet } from './CoverSheet';
+import { pickPicture, type PickedPicture } from '../device';
+import { bannerImage, iconImage, refusalText } from '../image-prep';
 import { isolated, pageAddress, type Tree } from '../pages';
 import { space, themed, useColors } from '../theme';
 import { editorOpened, rescueEdits, type OpenEditor } from '../unsaved';
@@ -775,6 +777,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // The cover's sheet (#1244), and the cover as last changed there, which it shows.
   const [coverOpen, setCoverOpen] = useState(false);
   const [, setCoverShown] = useState<ShownCover | null>(null);
+  // The banner and icon choices made here, counted, so an upload that ends
+  // after one doesn't undo it (#1363), as the web's `useCoverEditor` counts them.
+  const coverChoices = useRef({ banner: 0, icon: 0 });
   const parts = useEditorParts(tools, {
     post,
     spaceId: prepared?.kind === 'draft' ? prepared.ref.spaceId : null,
@@ -1115,6 +1120,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // Not valid, as an emoji this app doesn't take: nothing changed.
       return;
     }
+    if ('banner' in changes) coverChoices.current.banner += 1;
+    // Removing the emoji alone keeps the image, as on the web.
+    if (changes.emoji || 'icon' in changes || 'symbol' in changes) coverChoices.current.icon += 1;
     noteActivity();
     // The page's emoji and icon show in the space's tree, which lists the draft's,
     // and its image hides its icon there.
@@ -1122,6 +1130,90 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     // The editor's Attachments panel leaves out what the cover shows, and only that.
     post({ type: 'cover', cover: editing.extensions['wikistow.cover'] ?? null });
     setCoverShown(editing.cover);
+  };
+
+  // An image for the cover's banner or icon (#1363), from the tap on
+  // Upload on: picked from the phone's photos, made ready on the phone
+  // (`image-prep.ts`), sealed and uploaded for the draft, as the editor's
+  // files are, then shown, as the web's `useCoverEditor` does. It is the
+  // latest choice of its kind from the tap, and leaving waits for it from
+  // then: a later banner or icon choice overtakes it, and it then adds
+  // nothing, as where saving stopped, a merge began, the editor went, or
+  // the picker that asked is gone (`wanted`). True once shown; false for
+  // none picked or overtaken. Rejects with a message to show.
+  const uploadCover = (
+    kind: 'banner' | 'icon',
+    wanted: () => boolean = () => true,
+  ): Promise<boolean> => {
+    const editing = session.current;
+    coverChoices.current[kind] += 1;
+    const choices = coverChoices.current[kind];
+    // Saving stopped (someone else's save, a refusal), a merge, the session
+    // closed (as by Lock), or the editor gone.
+    const stopped = () =>
+      !editing ||
+      session.current !== editing ||
+      !editing.canAttach() ||
+      editing.status === 'conflict' ||
+      stoppedByRefusal.current ||
+      mergePhase.current !== null;
+    const overtaken = () => coverChoices.current[kind] !== choices || !wanted();
+    const work = (async (): Promise<boolean> => {
+      if (prepared?.kind !== 'draft' || !editing || stopped() || !editing.canAttach()) {
+        throw new Error(words.edit.fileNotAdded);
+      }
+      let picture: PickedPicture | null = null;
+      try {
+        picture = await pickPicture();
+        if (!picture || overtaken()) return false;
+        const ready = kind === 'banner' ? await bannerImage(picture) : await iconImage(picture);
+        const writer = drafts.current;
+        if (overtaken()) return false;
+        if (!writer || stopped()) throw new Error(words.edit.fileNotAdded);
+        // As the draft saves: to the server, or kept in this phone's queue
+        // until its change is sent.
+        const ref = await writer.attach(ready);
+        if (stopped() || overtaken() || !editing.canAttach(ref)) {
+          // Kept in the queue if it went there: let go of, as the server sweeps one.
+          void current.current.ctx.keptContent?.queue.sent([ref]).catch(() => {});
+          if (overtaken()) return false;
+          throw new Error(words.edit.fileNotAdded);
+        }
+        editing.setCover(
+          kind === 'banner'
+            ? { banner: { kind: 'image', attachmentId: ref.id, focal: 50 } }
+            : { icon: { attachmentId: ref.id }, symbol: null },
+          ref,
+        );
+        files.current = [...files.current, ref];
+        noteActivity();
+        // The page's image shows in the space's tree, which lists the draft's.
+        if (kind === 'icon') titled.current = true;
+        post({ type: 'cover', cover: editing.extensions['wikistow.cover'] ?? null, added: [ref] });
+        setCoverShown(editing.cover);
+        return true;
+      } catch (error) {
+        if (error instanceof ApiError && error.code === 'unauthenticated') {
+          current.current.signedOut();
+          throw new Error(words.edit.fileNotAdded);
+        }
+        throw new Error(refusalText(words, error) ?? words.edit.fileNotAdded);
+      } finally {
+        picture?.release();
+      }
+    })();
+    // Leaving, Lock, Sign out and a merge wait for it, as for the editor's files.
+    const tracked = work.then(
+      () => {},
+      () => {},
+    );
+    uploads.current.add(tracked);
+    stir();
+    void tracked.finally(() => {
+      uploads.current.delete(tracked);
+      stir();
+    });
+    return work;
   };
 
   // A file the person chose in the editor: sealed and uploaded for the
@@ -1983,6 +2075,12 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           words={words}
           cover={session.current.cover}
           change={changeCover}
+          upload={uploadCover}
+          // The banner chosen already, chosen again: a later choice all the same.
+          choseAgain={(kind) => {
+            coverChoices.current[kind] += 1;
+          }}
+          imageOf={image}
           onClose={() => setCoverOpen(false)}
         />
       )}

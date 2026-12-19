@@ -3967,9 +3967,11 @@ const sentFor = (
 const parentOf = (entry: QueuedFolder | QueuedPage): FolderId | null =>
   entry.kind === 'folder' ? entry.parentId : (entry.newPage?.parentId ?? null);
 
-// The folder `entry` waits on, as `#sendAll` lists it: where an item made
-// offline is made, or where a move or reorder goes. None for other kinds.
-const listedIn = (entry: QueueEntry): FolderId | null | undefined =>
+/**
+ * The folder `entry` waits on, as `#sendAll` lists it: where an item made
+ * offline is made, or where a move or reorder goes. None for other kinds.
+ */
+export const listedIn = (entry: QueueEntry): FolderId | null | undefined =>
   madeOffline(entry)
     ? parentOf(entry)
     : entry.kind === 'move' || entry.kind === 'order'

@@ -11,12 +11,11 @@ import {
 } from '@wikistow/contracts';
 import { z } from 'zod';
 import {
+  folderIconChange,
   folderSymbolChange,
   ICON_MAX_BYTES,
-  ICON_MEDIA_TYPES,
-  ICON_NAMESPACE,
   storedIcon,
-  type IconMediaType,
+  type FolderIcon,
 } from './pictures.ts';
 import {
   aeadDecrypt,
@@ -27,7 +26,6 @@ import {
   parseJson,
   parseWith,
   sealedBytes,
-  toBase64,
   utf8,
 } from './encoding.ts';
 import {
@@ -100,18 +98,18 @@ export type FolderLook = { emoji: string; tint: string };
 export const DEFAULT_FOLDER_LOOK: FolderLook = { emoji: '⭐', tint: 'blue' };
 
 export {
+  folderIconChange,
   folderSymbolChange,
   folderSymbolOf,
+  iconAddress,
   ICON_MAX_BYTES,
   ICON_MEDIA_TYPES,
   ICON_NAMESPACE,
   SYMBOL_NAMESPACE,
   SymbolName,
+  type FolderIcon,
   type IconMediaType,
 } from './pictures.ts';
-
-/** An icon image, already resized and encoded. */
-export type FolderIcon = { mediaType: IconMediaType; bytes: Uint8Array };
 
 /**
  * A folder's image, or null for none: anything other than an image of an
@@ -128,20 +126,6 @@ export function folderIconOf({ extensions }: NodeMetadata): FolderIcon | null {
   } catch {
     return null;
   }
-}
-
-/**
- * The `extensions` change that sets a folder's image, or removes it with
- * null: extensions are merged, so a removed one is written as null.
- */
-export function folderIconChange(icon: FolderIcon | null): NodeMetadata['extensions'] {
-  const size = icon?.bytes.length ?? 0;
-  if (icon && (!ICON_MEDIA_TYPES.includes(icon.mediaType) || size === 0 || size > ICON_MAX_BYTES)) {
-    throw new CryptoError('malformed', 'An icon must be a WebP, JPEG or PNG of at most 16 KB');
-  }
-  return {
-    [ICON_NAMESPACE]: icon && { format: 1, mediaType: icon.mediaType, data: toBase64(icon.bytes) },
-  };
 }
 
 /** A new folder's image or icon from the icon set, if it starts with one. */

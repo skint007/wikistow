@@ -724,6 +724,32 @@
     "mayBeMade": "It may have been made, with what of it could be saved. Look in {{place}} before you try again.",
     "placeChanged": "Where it goes changed since you chose it. Choose where it goes again."
   },
+  "offlineChanges": {
+    "ok": "OK",
+    "goneNewPage": "The folder this was made in was deleted, or you lost access to it, while you were offline.",
+    "goneFolder": "The folder this was made in was deleted, or you lost access to it, while you were offline.",
+    "goneRename": "This folder was deleted, or you lost access to it, while you were offline, so it wasn’t renamed.",
+    "goneDelete": "This was deleted already, or you lost access to it.",
+    "goneMove": "This, or the folder it was moved to, was deleted, or you lost access to it, while you were offline, so it wasn’t moved.",
+    "gonePublish": "This page was deleted, or you can no longer publish it, so it wasn’t published.",
+    "goneOrder": "This folder was deleted, or you lost access to it, while you were offline, so it wasn’t put in order.",
+    "refusedSaved": "Couldn’t be saved.",
+    "refusedMoved": "Couldn’t be moved.",
+    "refusedPublished": "Wasn’t published.",
+    "refusedOrdered": "Wasn’t put in order.",
+    "renamedDiscard": "A folder you changed offline was changed by someone else meanwhile, so your change wasn’t saved. Discard it, then change the folder again if you still want to.",
+    "kindFolder": "New folder",
+    "kindNewPage": "New page",
+    "kindRename": "Renamed",
+    "kindLook": "Emoji or colour changed",
+    "kindDelete": "Deleted",
+    "kindMove": "Moved",
+    "kindOrder": "Put in order",
+    "kindPublish": "Published",
+    "waitsFor": "Waits for “{{name}}”, whose change stopped.",
+    "discardFolderTitle": "Discard “{{name}}”?",
+    "discardFolder": "This drops only the folder’s own change. Pages made in it on this device stay; if the folder isn’t on the server, each stops, to be saved as a new page or discarded."
+  },
   "pageRename": {
     "title": "Rename “{{name}}”",
     "label": "Title",
@@ -2403,6 +2429,10 @@
     "itFailed": "It failed",
     "savesFirst": "Waits until your changes are saved"
   },
+  "pluginView": {
+    "notAvailable": "Not available",
+    "notRunning": "This page comes from a plugin that isn’t running now. It may be off, or starting."
+  },
   "symbols": {
     "tabs": "Icon",
     "tabEmoji": "Emoji",
@@ -2414,10 +2444,6 @@
     "change": "Change icon {{name}}",
     "picture": "Emoji, icon or image"
   },
-  "pluginView": {
-    "notAvailable": "Not available",
-    "notRunning": "This page comes from a plugin that isn’t running now. It may be off, or starting."
-  },
   "aiModels": {
     "refresh": "Refresh",
     "count": "{{count}} models",
@@ -2425,5 +2451,11 @@
     "getting": "Getting the provider’s models…",
     "typeModel": "You can still type a model’s name.",
     "chooseToList": "Choose the API style and base URL to list the provider’s models."
+  },
+  "pictures": {
+    "tabImage": "Image",
+    "imageType": "Choose a PNG, JPEG, WebP or GIF image.",
+    "imageUnreadable": "That file isn’t an image this app can open.",
+    "imageTooDetailed": "That image has too much detail for an icon. Try a simpler one."
   }
 }

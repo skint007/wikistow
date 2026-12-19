@@ -724,6 +724,32 @@
     "mayBeMade": "Il a peut-être été créé, avec ce qui a pu en être enregistré. Regardez dans {{place}} avant de réessayer.",
     "placeChanged": "L’emplacement a changé depuis que vous l’avez choisi. Choisissez de nouveau où le placer."
   },
+  "offlineChanges": {
+    "ok": "OK",
+    "goneNewPage": "Le dossier où ceci a été créé a été supprimé, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne.",
+    "goneFolder": "Le dossier où ceci a été créé a été supprimé, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne.",
+    "goneRename": "Ce dossier a été supprimé, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne : il n’a donc pas été renommé.",
+    "goneDelete": "Ceci avait déjà été supprimé, ou vous y avez perdu l’accès.",
+    "goneMove": "Ceci, ou le dossier vers lequel il a été déplacé, a été supprimé, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne : il n’a donc pas été déplacé.",
+    "gonePublish": "Cette page a été supprimée, ou vous ne pouvez plus la publier : elle n’a donc pas été publiée.",
+    "goneOrder": "Ce dossier a été supprimé, ou vous y avez perdu l’accès, pendant que vous étiez hors ligne : il n’a donc pas été remis en ordre.",
+    "refusedSaved": "N’a pas pu être enregistré.",
+    "refusedMoved": "N’a pas pu être déplacé.",
+    "refusedPublished": "N’a pas été publié.",
+    "refusedOrdered": "N’a pas été remis en ordre.",
+    "renamedDiscard": "Un dossier que vous avez modifié hors ligne a été modifié entre-temps par quelqu’un d’autre, votre modification n’a donc pas été enregistrée. Abandonnez-la, puis modifiez à nouveau le dossier si vous le souhaitez encore.",
+    "kindFolder": "Nouveau dossier",
+    "kindNewPage": "Nouvelle page",
+    "kindRename": "Renommé",
+    "kindLook": "Emoji ou couleur modifiés",
+    "kindDelete": "Supprimé",
+    "kindMove": "Déplacé",
+    "kindOrder": "Remis en ordre",
+    "kindPublish": "Publiée",
+    "waitsFor": "Attend « {{name}} », dont la modification s’est arrêtée.",
+    "discardFolderTitle": "Abandonner « {{name}} » ?",
+    "discardFolder": "Seule la modification du dossier lui-même est abandonnée. Les pages créées dedans sur cet appareil restent ; si le dossier n’est pas sur le serveur, chacune s’arrête, pour être enregistrée comme nouvelle page ou abandonnée."
+  },
   "pageRename": {
     "title": "Renommer « {{name}} »",
     "label": "Titre",
@@ -2403,6 +2429,10 @@
     "itFailed": "Ça a échoué",
     "savesFirst": "Attend l’enregistrement de vos modifications"
   },
+  "pluginView": {
+    "notAvailable": "Indisponible",
+    "notRunning": "Cette page vient d’un plugin qui ne tourne pas en ce moment. Il est peut-être désactivé, ou en train de démarrer."
+  },
   "symbols": {
     "tabs": "Icône",
     "tabEmoji": "Emoji",
@@ -2414,10 +2444,6 @@
     "change": "Changer l’icône {{name}}",
     "picture": "Emoji, icône ou image"
   },
-  "pluginView": {
-    "notAvailable": "Indisponible",
-    "notRunning": "Cette page vient d’un plugin qui ne tourne pas en ce moment. Il est peut-être désactivé, ou en train de démarrer."
-  },
   "aiModels": {
     "refresh": "Actualiser",
     "count": "{{count}} modèles",
@@ -2425,5 +2451,11 @@
     "getting": "Récupération des modèles du fournisseur…",
     "typeModel": "Vous pouvez quand même saisir le nom d’un modèle.",
     "chooseToList": "Choisissez le style d’API et l’URL de base pour lister les modèles du fournisseur."
+  },
+  "pictures": {
+    "tabImage": "Image",
+    "imageType": "Choisissez une image PNG, JPEG, WebP ou GIF.",
+    "imageUnreadable": "Ce fichier n’est pas une image que cette app peut ouvrir.",
+    "imageTooDetailed": "Cette image est trop détaillée pour une icône. Essayez-en une plus simple."
   }
 }

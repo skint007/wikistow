@@ -1948,6 +1948,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                   (name) => filled(words.symbols.badge, { name: symbolWords(name) }),
                 ),
               },
+              // Only those it shows: one it couldn't load stays listed.
+              coverFiles: coverImages(opened.cover).filter((id) => opened.images.has(id)),
               linked,
               images: opened.images,
               attachments: opened.attachments,
