@@ -930,6 +930,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             // Its read cut short by the page going: the draft is to be read again.
             throw renderer.current !== drawnAt ? changedSince() : error;
           });
+          // Drawn afresh while it read, its new page still opening: read again.
+          if (renderer.current !== drawnAt) {
+            resume();
+            throw changedSince();
+          }
           try {
             if (editing.onDevice)
               throw new PluginRefusal(
