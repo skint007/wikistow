@@ -103,6 +103,60 @@ export const readmeOptions = (ctx: ClientContext, pluginId: string, hash: string
 
 // The changes, each through the client library, as the web's store makes them.
 
+/**
+ * The change to plugins under way in a session, whichever screen began it:
+ * one at a time, from a removal's check through its confirmation to its
+ * request, so a screen opened again meanwhile can't start another against
+ * what the first is changing.
+ */
+export class PluginWork {
+  #what: string | null = null;
+  readonly #listeners = new Set<() => void>();
+
+  /** What runs now, by name, or null. */
+  busy = (): string | null => this.#what;
+
+  subscribe = (listener: () => void) => {
+    this.#listeners.add(listener);
+    return () => void this.#listeners.delete(listener);
+  };
+
+  /** Run `action`, named `what`, unless another runs. False where it didn't run. */
+  async run(what: string, action: () => Promise<void>): Promise<boolean> {
+    if (this.#what !== null) return false;
+    this.#set(what);
+    try {
+      await action();
+      return true;
+    } finally {
+      this.#set(null);
+    }
+  }
+
+  #set(what: string | null) {
+    this.#what = what;
+    for (const listener of [...this.#listeners]) listener();
+  }
+}
+
+const works = new WeakMap<ClientContext, PluginWork>();
+
+/** The session's `PluginWork`. */
+export function workIn(ctx: ClientContext): PluginWork {
+  let work = works.get(ctx);
+  if (!work) {
+    work = new PluginWork();
+    works.set(ctx, work);
+  }
+  return work;
+}
+
+/** What a change answers when it changed nothing after all, as a removal declined. */
+export const UNCHANGED = Symbol('unchanged');
+
+/** Why a change didn't go through, already in the phone's words. */
+export class PluginSaid extends Error {}
+
 const client = () => import('@wikistow/client');
 
 /** Install or update to `request`'s version, as Install… and Update… confirm it. */
@@ -330,6 +384,7 @@ export function sizeText(bytes: number): string {
 
 /** Why a change didn't go through, in the phone's words. */
 export function pluginMessage(words: Words, error: unknown): string {
+  if (error instanceof PluginSaid) return error.message;
   if (noAnswer(error)) return words.authErrors.network;
   if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError'))
     return words.authErrors.network;

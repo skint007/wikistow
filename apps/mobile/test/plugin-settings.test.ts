@@ -14,6 +14,8 @@ import {
   fromLine,
   install,
   pluginMessage,
+  PluginSaid,
+  PluginWork,
   readCatalog,
   removeFromLibrary,
   sizeText,
@@ -113,6 +115,38 @@ describe('changes', () => {
       throw new ApiError(500, 'internal', 'Down');
     });
     await expect(readCatalog(failing.ctx)).rejects.toThrow('Down');
+  });
+});
+
+describe('one change at a time', () => {
+  it('runs one change in the session, whichever screen asks, and tells each of them', async () => {
+    const work = new PluginWork();
+    const told = vi.fn();
+    work.subscribe(told);
+    let finish = () => {};
+    const first = work.run('removeLibrary', () => new Promise<void>((done) => (finish = done)));
+    expect(work.busy()).toBe('removeLibrary');
+    // Another screen's change meanwhile doesn't run.
+    const second = vi.fn(async () => {});
+    expect(await work.run('install', second)).toBe(false);
+    expect(second).not.toHaveBeenCalled();
+    finish();
+    expect(await first).toBe(true);
+    expect(work.busy()).toBeNull();
+    expect(told).toHaveBeenCalledTimes(2);
+    // A change that fails lets the next run.
+    await expect(
+      work.run('enable', async () => {
+        throw new Error('no');
+      }),
+    ).rejects.toThrow('no');
+    expect(await work.run('install', second)).toBe(true);
+  });
+
+  it('says a change’s own words as they are', () => {
+    expect(pluginMessage(words, new PluginSaid(w.removalCatalogUnknown))).toBe(
+      w.removalCatalogUnknown,
+    );
   });
 });
 
