@@ -30,7 +30,13 @@ import { enrollAgent } from '../trust.ts';
 import { spaceKeys } from './keys.ts';
 import { openName, treeTarget } from './records.ts';
 import { saveContacts, type ClientContext } from './session.ts';
-import { shareFolder, versionsToGive, type SharePreview, type ShareRole } from './sharing.ts';
+import {
+  previewShare,
+  shareFolder,
+  versionsToGive,
+  type SharePreview,
+  type ShareRole,
+} from './sharing.ts';
 
 /** An enrollment this person claimed, with what their screen shows to compare. */
 export type Claim = {
@@ -237,6 +243,106 @@ export async function pickInOwnerRegion(
 ): Promise<ShareId> {
   ownAgent(ctx, agentId);
   return shareFolder(ctx, { preview, people: [], agents: [{ agentId, role, canPublish }] });
+}
+
+/**
+ * Where an agent may work, as a person picks it: a folder, or the space
+ * for null, with its access there. `newShare` is a place in the owner
+ * region, which becomes a share with the agent in it; otherwise `shareId`,
+ * when given, is the share the folder must be in.
+ */
+export type PlacePick = {
+  spaceId: SpaceId;
+  folderId: FolderId | null;
+  role: ShareRole;
+  canPublish: boolean;
+  newShare: boolean;
+  shareId?: ShareId | null | undefined;
+};
+
+// A pick inside a share, checked against the share it names (if it names one).
+const inShare = ({ spaceId, folderId, role, canPublish, shareId }: PlacePick): AgentPick => ({
+  spaceId,
+  folderId,
+  role,
+  canPublish,
+  ...(shareId ? { shareId } : {}),
+});
+
+/**
+ * Give one of this person's agents a place (section 9.4), or change its
+ * access there: a place in the owner region becomes a share with the
+ * agent in it; any other is a grant in its share.
+ */
+export async function pickForAgent(
+  ctx: ClientContext,
+  agentId: IdentityId,
+  pick: PlacePick,
+): Promise<void> {
+  if (!pick.newShare) return grantAgent(ctx, agentId, inShare(pick));
+  const preview = await previewShare(ctx, { spaceId: pick.spaceId, rootId: pick.folderId });
+  await pickInOwnerRegion(ctx, {
+    agentId,
+    preview,
+    role: pick.role,
+    canPublish: pick.canPublish,
+  });
+}
+
+/** A part of an approval: the approval itself, then each pick made a share. */
+export type ApprovalStep =
+  | { kind: 'approving' }
+  | { kind: 'sharing'; spaceId: SpaceId; folderId: FolderId | null };
+
+/**
+ * Approve a claimed enrollment the person compared, with its picks
+ * (sections 9.2 and 9.4): free the name from a revoked agent first if
+ * asked, approve with the picks inside shares, then make each pick in the
+ * owner region a share. Picks that fail after the approval don't undo it:
+ * the agent exists, and `failed` names them (by folder, or space for the
+ * whole space), with the first one's `cause`, for the person to add later.
+ */
+export async function approveWithPicks(
+  ctx: ClientContext,
+  {
+    claim,
+    comparedFingerprint,
+    name,
+    renameRevoked,
+    picks,
+  }: {
+    claim: Claim;
+    comparedFingerprint: string;
+    name: string;
+    renameRevoked: { agentId: IdentityId; name: string } | null;
+    picks: readonly PlacePick[];
+  },
+  {
+    onApproved,
+    onStep,
+  }: { onApproved?: (agentId: IdentityId) => void; onStep?: (step: ApprovalStep) => void } = {},
+): Promise<{ agentId: IdentityId; failed: string[]; cause: unknown }> {
+  onStep?.({ kind: 'approving' });
+  if (renameRevoked) await renameAgent(ctx, renameRevoked.agentId, renameRevoked.name);
+  const agentId = await approveEnrollment(ctx, {
+    claim,
+    comparedFingerprint,
+    name,
+    picks: picks.filter((pick) => !pick.newShare).map(inShare),
+  });
+  onApproved?.(agentId);
+  const failed: string[] = [];
+  let cause: unknown = null;
+  for (const pick of picks.filter((p) => p.newShare)) {
+    try {
+      onStep?.({ kind: 'sharing', spaceId: pick.spaceId, folderId: pick.folderId });
+      await pickForAgent(ctx, agentId, pick);
+    } catch (error) {
+      failed.push(pick.folderId ?? pick.spaceId);
+      cause ??= error;
+    }
+  }
+  return { agentId, failed, cause };
 }
 
 /**

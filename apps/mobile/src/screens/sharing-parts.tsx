@@ -234,6 +234,15 @@ export async function refreshAccess(
     ),
     // Worked out again once the spaces show again (`PendingOwnerWork`).
     ownerWorkChanged(queries),
+    // What the person's agents reach (#1266), which a group or share change
+    // moves: any read still running began before it, so it is given up first.
+    ...[
+      ['agents', 'list'],
+      ['agents', 'groups'],
+    ].map(async (queryKey) => {
+      await queries.cancelQueries({ queryKey });
+      await queries.invalidateQueries({ queryKey });
+    }),
   ]);
 }
 

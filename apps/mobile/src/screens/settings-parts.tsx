@@ -105,10 +105,11 @@ export function LabelledField({
       <TextInput
         accessibilityLabel={label}
         placeholderTextColor={colors.muted}
-        style={styles.input}
         autoCapitalize="none"
         autoCorrect={false}
         {...input}
+        // A style given adds to the field's own, keeping its box.
+        style={[styles.input, input.style]}
         // Typing is someone using the app, for locking when idle.
         onChangeText={(text) => {
           noteActivity();

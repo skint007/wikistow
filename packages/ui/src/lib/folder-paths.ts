@@ -1,4 +1,4 @@
-import { idsUp } from '@wikistow/client/sharing-model';
+import { folderChain, foldersById, idsUp } from '@wikistow/client/sharing-model';
 import { formatLocale } from '../i18n/format';
 import { shellText } from './shell-text';
 
@@ -17,47 +17,16 @@ export const unreadableFolder = () => shellText('sidebar.unreadableFolder');
 /** The IDs above a node, nearest first (`idsUp`), as the client walks them for sharing too. */
 export { idsUp };
 
-type Link = { id: string; parentId: string | null };
-type Named = Link & { name: string | null };
+type Named = { id: string; parentId: string | null; name: string | null };
 
-/** `folders` by ID, for the walks below. */
-export const foldersById = <F extends Link>(folders: Iterable<F>): Map<string, F> =>
-  new Map([...folders].map((f) => [f.id, f] as const));
-
-/**
- * The folders from the top down to `folderId`, those in `folders`: a
- * parent missing from them ends the walk there, so the first one's
- * `parentId` is null only when the chain reaches the top of the space.
- */
-export function folderChain<F extends Link>(
-  folders: ReadonlyMap<string, F>,
-  folderId: string | null,
-): F[] {
-  const chain: F[] = [];
-  for (const id of idsUp((at) => folders.get(at)?.parentId, folderId)) {
-    const folder = folders.get(id);
-    if (!folder) break;
-    chain.unshift(folder);
-  }
-  return chain;
-}
+/** Walks by parent links, as the client's sharing rules walk them. */
+export { ancestorsOf, folderChain, foldersById } from '@wikistow/client/sharing-model';
 
 /** The names of the folders down to `folderId`, outermost first; an unreadable one is `unreadableFolder()`. */
 export const folderPath = (
   folders: ReadonlyMap<string, Named>,
   folderId: string | null,
 ): string[] => folderChain(folders, folderId).map((f) => f.name ?? unreadableFolder());
-
-/** The folders above `folderId`, nearest first, those in `folders`. */
-export function ancestorsOf<Id extends string>(
-  folders: readonly { id: Id; parentId: string | null }[],
-  folderId: Id | null,
-): Id[] {
-  return folderChain(foldersById(folders), folderId)
-    .reverse()
-    .slice(1)
-    .map((f) => f.id);
-}
 
 /** A place a page or folder can go in a space: a folder, or the top of the space for null, with its names from the top. */
 export type FolderPlace<F extends string = string> = { parentId: F | null; path: string[] };

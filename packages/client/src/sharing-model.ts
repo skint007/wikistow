@@ -83,6 +83,41 @@ export function idsUp(
   return chain;
 }
 
+type Link = { id: string; parentId: string | null };
+
+/** `folders` by ID, for the walks below. */
+export const foldersById = <F extends Link>(folders: Iterable<F>): Map<string, F> =>
+  new Map([...folders].map((f) => [f.id, f] as const));
+
+/**
+ * The folders from the top down to `folderId`, those in `folders`: a
+ * parent missing from them ends the walk there, so the first one's
+ * `parentId` is null only when the chain reaches the top of the space.
+ */
+export function folderChain<F extends Link>(
+  folders: ReadonlyMap<string, F>,
+  folderId: string | null,
+): F[] {
+  const chain: F[] = [];
+  for (const id of idsUp((at) => folders.get(at)?.parentId, folderId)) {
+    const folder = folders.get(id);
+    if (!folder) break;
+    chain.unshift(folder);
+  }
+  return chain;
+}
+
+/** The folders above `folderId`, nearest first, those in `folders`. */
+export function ancestorsOf<Id extends string>(
+  folders: readonly { id: Id; parentId: string | null }[],
+  folderId: Id | null,
+): Id[] {
+  return folderChain(foldersById(folders), folderId)
+    .reverse()
+    .slice(1)
+    .map((f) => f.id);
+}
+
 /** The folders from `folderId` up to the top, nearest first. */
 function ancestry(folders: readonly Folder[], folderId: string | null): string[] {
   const parents = new Map(folders.map((f) => [f.id, f.parentId]));

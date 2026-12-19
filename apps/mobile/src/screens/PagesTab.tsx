@@ -147,6 +147,7 @@ import { useReadingTicks } from './reading-ticks-hook';
 import { useShowProperties } from './ShowPropertiesCard';
 import { useReaderComments } from './PageComments';
 import { CommentsScreen, NewCommentsRow } from './CommentsScreen';
+import { AgentActivityCard } from './AgentActivityCard';
 
 /** What every screen of the tab reads: the open session, and how to reach the server and the browser. */
 export type PagesTools = {
@@ -203,7 +204,13 @@ function useTools(): PagesTools {
 
 export type PagesParams = {
   Places: undefined;
-  Tree: { spaceId: SpaceId; folderId: FolderId | null; title: string };
+  Tree: {
+    spaceId: SpaceId;
+    folderId: FolderId | null;
+    title: string;
+    /** A folder shared with this person, opened from the places list: the top of what they see of the space. */
+    top?: true;
+  };
   Page: {
     spaceId: SpaceId;
     pageId: PageId;
@@ -599,7 +606,12 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
       void shared.refetch();
     });
   const open = (row: PlaceRow) =>
-    navigation.push('Tree', { spaceId: row.spaceId, folderId: row.folderId, title: row.name });
+    navigation.push('Tree', {
+      spaceId: row.spaceId,
+      folderId: row.folderId,
+      title: row.name,
+      ...(row.folderId !== null && { top: true as const }),
+    });
   // Said once, for both, while neither is being loaded again.
   const problem =
     spaces.isFetching || shared.isFetching
@@ -1059,6 +1071,24 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                   title,
                   emoji: null,
                   ...(draft && { view: 'draft' as const }),
+                })
+              }
+            />
+          )}
+          {/* The space's latest agent edit, at the top of what this person sees of
+              it, as the web's sidebar has it (#1266): the space's top, or a folder
+              shared with them, opened from the places list. */}
+          {(folderId === null || route.params.top === true) && (
+            <AgentActivityCard
+              tools={tools}
+              tree={shownData(query)}
+              onOpen={(page) =>
+                navigation.push('Page', {
+                  spaceId,
+                  pageId: page.pageId,
+                  title: page.title,
+                  emoji: null,
+                  ...(page.draftOnly && { view: 'draft' as const }),
                 })
               }
             />

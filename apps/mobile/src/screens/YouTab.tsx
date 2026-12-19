@@ -1,7 +1,7 @@
 // The You tab as a stack (#1267): its settings on the first screen, and the
-// screens it opens, such as Administration's and the plugins' (#1271),
-// pushed over them, as the web's Settings and admin pages are pages of
-// their own.
+// screens it opens, such as Administration's, the plugins' (#1271) and
+// the agents' (#1266), pushed over them, as the web's Settings and admin
+// pages are pages of their own.
 import { Ionicons } from '@expo/vector-icons';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { useNavigation } from '@react-navigation/native';
@@ -9,7 +9,8 @@ import {
   createNativeStackNavigator,
   type NativeStackNavigationProp,
 } from '@react-navigation/native-stack';
-import type { ReactNode } from 'react';
+import type { ShareId, SpaceId } from '@wikistow/contracts';
+import { useMemo, useState, type ReactNode } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -24,6 +25,11 @@ import type { Words } from '../words';
 import { AdminAccountsScreen } from './AdminAccounts';
 import { AdminInvitationsScreen } from './AdminInvitations';
 import { AdminSettingsScreen } from './AdminSettings';
+import { AddAgentScreen } from './AddAgentScreen';
+import { AgentToolsProvider, RotatedProvider, type Rotated } from './agent-parts';
+import { AgentGuideScreen } from './AgentGuideScreen';
+import { AgentKeysScreen, AgentRevokeScreen } from './AgentRevokeScreen';
+import { AgentsScreen } from './AgentsScreen';
 import type { OneAtATime } from '../account-security';
 import type { SecurityTools } from './SignInSettings';
 import { PagesToolsContext, type PagesTools } from './PagesTab';
@@ -51,6 +57,13 @@ export type YouParams = {
   PluginsServer: undefined;
   /** One plugin of the server's library, as the web's plugin dialog. */
   AboutPlugin: { pluginId: string };
+  /** Agents (#1266), and the screens they open. */
+  Agents: undefined;
+  AgentAdd: undefined;
+  AgentGuide: undefined;
+  AgentRevoke: { agentId: string; name: string };
+  /** New keys for a share an agent could read; `revocation` names the revoking that offered them, if one did. */
+  AgentKeys: { spaceId: SpaceId; shareId: ShareId; revocation?: string };
 };
 
 /** What the You tab's own screens need of the account screen. */
@@ -85,6 +98,27 @@ export function YouTab({
   pages: PagesTools;
   home: ReactNode;
 }) {
+  const agentTools = useMemo(() => ({ pages, you: tools }), [pages, tools]);
+  // The shares given new keys from each revocation's screens, for as long as the tab is.
+  const [rotatedIds, setRotatedIds] = useState<ReadonlySet<string>>(new Set());
+  const rotated = useMemo<Rotated>(
+    () => ({
+      has: (revocation, shareId) => rotatedIds.has(`${revocation} ${shareId}`),
+      add: (revocation, shareId) =>
+        setRotatedIds((now) => new Set([...now, `${revocation} ${shareId}`])),
+    }),
+    [rotatedIds],
+  );
+  return (
+    <AgentToolsProvider value={agentTools}>
+      <RotatedProvider value={rotated}>
+        <YouStack tools={tools} pages={pages} home={home} />
+      </RotatedProvider>
+    </AgentToolsProvider>
+  );
+}
+
+function YouStack({ tools, pages, home }: { tools: YouTools; pages: PagesTools; home: ReactNode }) {
   const colors = useColors();
   const { words } = tools;
   const w = words.plugins;
@@ -102,6 +136,7 @@ export function YouTab({
         <Stack.Screen name="Home" options={{ title: words.pages.you }}>
           {() => (
             <YouScreen>
+              <AgentsRow words={words} />
               {tools.admin && <AdminRows words={words} />}
               {home}
             </YouScreen>
@@ -131,6 +166,31 @@ export function YouTab({
         <Stack.Screen name="AboutPlugin" options={{ title: w.plugin }}>
           {(props) => <AboutPluginScreen {...props} tools={pages} />}
         </Stack.Screen>
+        <Stack.Screen
+          name="Agents"
+          component={AgentsScreen}
+          options={{ title: words.agents.screenTitle }}
+        />
+        <Stack.Screen
+          name="AgentAdd"
+          component={AddAgentScreen}
+          options={{ title: words.agents.addTitle }}
+        />
+        <Stack.Screen
+          name="AgentGuide"
+          component={AgentGuideScreen}
+          options={{ title: words.agents.guideHere }}
+        />
+        <Stack.Screen
+          name="AgentRevoke"
+          component={AgentRevokeScreen}
+          options={{ title: words.agents.cardRevoke }}
+        />
+        <Stack.Screen
+          name="AgentKeys"
+          component={AgentKeysScreen}
+          options={{ title: words.agents.cardRotate }}
+        />
       </Stack.Navigator>
     </PagesToolsContext>
   );
@@ -158,6 +218,22 @@ function YouScreen({ children }: { children: ReactNode }) {
         {children}
       </ScrollView>
     </KeyboardAvoidingView>
+  );
+}
+
+/** Agents (#1266), as the web's rail has them, for everyone. */
+function AgentsRow({ words }: { words: Words }) {
+  const styles = useStyles();
+  const navigation = useNavigation<NativeStackNavigationProp<YouParams>>();
+  return (
+    <View style={styles.rows}>
+      <ScreenRow
+        testID="you-agents"
+        label={words.agents.screenTitle}
+        onPress={() => navigation.navigate('Agents')}
+        last
+      />
+    </View>
   );
 }
 

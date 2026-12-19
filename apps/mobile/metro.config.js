@@ -29,8 +29,9 @@ const clientSodium = path.resolve(__dirname, '../../packages/client/src/sodium.t
 config.resolver.assetExts.push('txt');
 
 // Markdown the app imports is its text (`markdown-transformer.js`), as
-// What's new reads CHANGELOG.md. The transformer runs in Metro's workers,
-// which are told Expo's own transformer, which it wraps, by name.
+// What's new reads CHANGELOG.md and the agents' setup guide its steps
+// (`src/agent-guide.ts`). The transformer runs in Metro's workers, which
+// are told Expo's own transformer, which it wraps, by name.
 process.env.WIKISTOW_UPSTREAM_TRANSFORMER = config.transformer.babelTransformerPath;
 config.transformer.babelTransformerPath = path.join(__dirname, 'markdown-transformer.js');
 config.resolver.sourceExts.push('md');
