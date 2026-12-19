@@ -78,10 +78,12 @@ describe("an icon's shapes", () => {
         ['circle', { cx: 12, cy: 12, r: 3, key: 'k' }],
         ['g', { d: 'M0 0' }],
         ['path', { d: 'M1 1', fill: 'red', onload: 'x' }],
+        ['circle', { cx: 1, cy: 1, r: 1, fill: 'currentColor' }],
       ]),
     ).toEqual([
       { tag: 'circle', attrs: { cx: '12', cy: '12', r: '3' } },
       { tag: 'path', attrs: { d: 'M1 1' } },
+      { tag: 'circle', attrs: { cx: '1', cy: '1', r: '1', fill: 'currentColor' } },
     ]);
   });
 });

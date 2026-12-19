@@ -138,6 +138,8 @@ export function FolderLookScreen({
   useEffect(() => {
     if (!busy && choice && head !== undefined && choice.head !== head) {
       setChoice(null);
+      // A picker opened on the old version goes too, so nothing is picked on the new one unseen.
+      setPicking(false);
       setProblem(w.folderStale);
     }
   }, [busy, choice, head, w]);

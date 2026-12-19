@@ -99,8 +99,9 @@ const ATTRIBUTES = new Set([
 export type Shape = { tag: string; attrs: Record<string, string> };
 
 /**
- * An icon's shapes as the apps draw them, each with only its geometry:
- * Lucide's own keys, and anything but a shape, are left out.
+ * An icon's shapes as the apps draw them, each with only its geometry, and
+ * a fill in the stroke's colour (`currentColor`) where Lucide gives one:
+ * Lucide's own keys, any other fill, and anything but a shape, are left out.
  */
 export const symbolShapes = (node: readonly IconShape[]): Shape[] =>
   node
@@ -109,7 +110,9 @@ export const symbolShapes = (node: readonly IconShape[]): Shape[] =>
       tag,
       attrs: Object.fromEntries(
         Object.entries(attrs).flatMap(([key, value]) =>
-          ATTRIBUTES.has(key) && (typeof value === 'string' || typeof value === 'number')
+          (ATTRIBUTES.has(key) && (typeof value === 'string' || typeof value === 'number')) ||
+          // A few icons fill a dot in the stroke's colour.
+          (key === 'fill' && (value === 'currentColor' || value === 'none'))
             ? [[key, String(value)]]
             : [],
         ),

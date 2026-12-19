@@ -52,6 +52,8 @@ export function SymbolIcon({
       height={size}
       viewBox="0 0 24 24"
       fill="none"
+      // The stroke, and the fill of the few icons that fill a dot (`currentColor`).
+      color={colour ?? colors.foreground}
       stroke={colour ?? colors.foreground}
       strokeWidth={SYMBOL_STROKE}
       strokeLinecap="round"

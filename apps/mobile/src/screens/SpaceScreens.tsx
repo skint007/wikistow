@@ -402,6 +402,8 @@ export function SpaceLookScreen({
     const kept = editsAt(edits, head);
     if (!kept.dropped) return;
     setEdits(kept.edits);
+    // A picker opened on the old version goes too, so nothing is picked on the new one unseen.
+    setPicking(false);
     setError(words.spaces.lookStale);
   }, [busy, edits, head, setError, words]);
   if (!current) {
