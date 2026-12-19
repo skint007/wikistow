@@ -1,11 +1,11 @@
 import type {
   InstalledPlugin,
-  LibraryProblem,
   PluginCandidate,
   PluginScope,
   PluginUploadFile,
 } from '@wikistow/contracts';
 import type { PluginApproval } from '@wikistow/client';
+import type { PluginRef, Unavailable } from '@wikistow/client/plugin-manage';
 import type { Settings } from '@wikistow/plugin-sdk';
 
 /**
@@ -19,15 +19,9 @@ export type ApprovalRequest = Pick<
   'manifest' | 'level' | 'development' | 'hash' | 'replaces'
 >;
 
-/** Which install a change is for: on the desktop one ID can be both a folder install and a library approval. */
-export type PluginRef = { id: string; library: boolean };
-
-/**
- * Why a library plugin the person approved can't load here: a desktop's
- * copy's `LibraryProblem`, or, in a browser, its version left the library
- * (`gone`). Settings says it in the language shown (`unavailableText`).
- */
-export type Unavailable = LibraryProblem | 'gone';
+// Which install a change is for, and why an approved library plugin can't
+// load here, which Settings says in the language shown (`unavailableText`).
+export type { PluginRef, Unavailable } from '@wikistow/client/plugin-manage';
 
 export const refOf = (plugin: InstalledPlugin): PluginRef => ({
   id: plugin.manifest.id,

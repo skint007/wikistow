@@ -222,6 +222,22 @@ export interface PagesLibrary {
      */
     adderToConfirm(ctx: ClientContext, spaceId: SpaceId): Promise<boolean>;
   };
+  /** Import and export (#1273), as the web's dialogs do them (`transfer.ts`). */
+  transfer: {
+    /** An export as a zip, its bytes to the caller as they are made. */
+    zipExport: typeof import('@wikistow/client').zipExport;
+    ExportAbandoned: typeof import('@wikistow/client').exportOperations.ExportAbandoned;
+    /** A zip's file name, from what was exported: a name every system takes. */
+    safeName: typeof import('@wikistow/client').safeName;
+    archiveFiles: typeof import('@wikistow/client').archiveFiles;
+    importFromOf: typeof import('@wikistow/client').importFromOf;
+    readImport: typeof import('@wikistow/client').readImport;
+    importNotes: typeof import('@wikistow/client').importOperations.importNotes;
+    ImportStopped: typeof import('@wikistow/client').importOperations.ImportStopped;
+    UnreadableArchive: typeof import('@wikistow/client').UnreadableArchive;
+    /** The largest page, in words, as a note too large to import is said to be. */
+    maxPage: string;
+  };
 }
 
 /**

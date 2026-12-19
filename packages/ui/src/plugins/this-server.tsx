@@ -1,4 +1,5 @@
 import type { ClientContext } from '@wikistow/client';
+import { catalogPlaces, serverUploads } from '@wikistow/client/plugin-manage';
 import { pluginRoutes } from '@wikistow/contracts';
 import { trustLevel } from '@wikistow/plugin-sdk/manifest';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -49,13 +50,6 @@ const NOTE = 'px-1.5 text-sm text-muted-foreground';
 const byName = perLocale(
   (locale) => new Intl.Collator(locale, { sensitivity: 'base', numeric: true }),
 );
-
-/**
- * How much later than the catalog's answer the library's listing may have
- * come and still be of the same asking: the two are read together, and
- * either may come first.
- */
-const SAME_ASKING_MS = 10_000;
 
 /** No plugin placed yet. One value, as `useKeptInSettings` needs. */
 const NONE_PLACED: ReadonlySet<string> = new Set();
@@ -151,18 +145,15 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
     (opener.current?.isConnected ? opener.current : row)?.focus({ preventScroll: true });
   }, [over]);
 
-  const catalogs = catalog && new Set(catalog.plugins.map((plugin) => plugin.id));
   // The catalog's answer places every plugin the library lists now only
-  // if it is no older than that listing: a plugin listed since may be one
-  // the server has just taken from the catalog. One asking reads both, in
-  // either order, so a listing a little newer still counts, unless the
-  // catalog's last asking failed, which leaves its answer from an earlier one.
-  // The listing shown while another is read, as after an install, has no
-  // time of its own: it places nothing more than it did.
-  const fresh =
-    catalog !== undefined &&
-    !listedBefore &&
-    catalogAt >= listedAt - (catalogUnknown ? 0 : SAME_ASKING_MS);
+  // if it is no older than that listing (`catalogPlaces`). `keepPreviousData`'s
+  // placeholder has no time of its own.
+  const fresh = catalogPlaces({
+    catalogAt: catalog === undefined ? null : catalogAt,
+    listedAt,
+    listedBefore,
+    catalogFailed: catalogUnknown,
+  });
   // The plugins a fresh answer has placed, kept while Settings stays open:
   // what they are doesn't change, so they stay listed while a newer answer
   // is on its way, and on the way back from another section.
@@ -175,23 +166,16 @@ function ThisServer({ ctx }: { ctx: ClientContext }) {
     const listed = new Set(library.map((plugin) => plugin.id));
     if (listed.size !== placed.size || [...listed].some((id) => !placed.has(id))) setPlaced(listed);
   }, [fresh, library, placed, setPlaced]);
-  /** Whether the app can say now that `plugin` is an upload: the person's own always is. */
-  const sure = (plugin: LibraryPlugin) => plugin.mine || fresh || placed.has(plugin.id);
-  // What people here uploaded is whatever the catalog doesn't list. Until
-  // the server has said which plugins those are, only the person's own are
-  // sure to be uploads, so only those show.
-  const theirs = library?.filter((plugin) => (catalogs ? !catalogs.has(plugin.id) : plugin.mine));
-  const uploads = theirs
-    ?.filter((plugin) => !catalogs || sure(plugin))
-    .toSorted(
-      (a, b) =>
-        byName().compare(
-          a.versions[0]?.manifest.name ?? a.id,
-          b.versions[0]?.manifest.name ?? b.id,
-        ) || (a.id < b.id ? -1 : 1),
-    );
-  // Listed, and in neither section yet: the catalog's answer is older than its listing.
-  const withheld = catalogs !== undefined && (theirs ?? []).some((plugin) => !sure(plugin));
+  // What people here uploaded is whatever the catalog doesn't list; until
+  // the server has said which those are, only the person's own.
+  const { uploads, withheld } = library
+    ? serverUploads(
+        library,
+        catalog,
+        (plugin) => fresh || placed.has(plugin.id),
+        (a, b) => byName().compare(a, b),
+      )
+    : { uploads: undefined, withheld: false };
   // Nobody is asking for the answer that would place them: ask. One that
   // fails waits for Try again.
   useEffect(() => {

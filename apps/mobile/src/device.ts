@@ -398,6 +398,18 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
         );
       },
     },
+    transfer: {
+      zipExport: client.zipExport,
+      ExportAbandoned: client.exportOperations.ExportAbandoned,
+      safeName: client.safeName,
+      archiveFiles: client.archiveFiles,
+      importFromOf: client.importFromOf,
+      readImport: client.readImport,
+      importNotes: client.importOperations.importNotes,
+      ImportStopped: client.importOperations.ImportStopped,
+      UnreadableArchive: client.UnreadableArchive,
+      maxPage: client.byteSize(pageRoutes.MAX_MARKDOWN_BYTES),
+    },
     keptPageInfo: keptOperations.keptPageInfo,
     openRevisionOf: client.pageOperations.openRevisionOf,
     readAttachment: client.pageOperations.readAttachment,

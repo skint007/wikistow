@@ -96,6 +96,8 @@ export function wordsFor(language: string): Words {
     pageCopies: { ...en.pageCopies, ...catalog.pageCopies },
     pageHistory: { ...en.pageHistory, ...catalog.pageHistory },
     pageDiscard: { ...en.pageDiscard, ...catalog.pageDiscard },
+    transfer: { ...en.transfer, ...catalog.transfer },
+    whatsNew: { ...en.whatsNew, ...catalog.whatsNew },
     pageDetach: { ...en.pageDetach, ...catalog.pageDetach },
     security: { ...en.security, ...catalog.security },
     authErrors: { ...en.authErrors, ...catalog.authErrors },
@@ -111,6 +113,7 @@ export function wordsFor(language: string): Words {
     look: { ...en.look, ...catalog.look },
     spaces: { ...en.spaces, ...catalog.spaces },
     emoji: { ...en.emoji, ...catalog.emoji },
+    plugins: { ...en.plugins, ...catalog.plugins },
   };
 }
 

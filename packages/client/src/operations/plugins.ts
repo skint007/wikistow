@@ -39,6 +39,20 @@ export const approvePlugin = async (
     approval: PluginApproval.parse({ ...approval, enabled: true }),
   });
 
+/**
+ * Install version `hash` of library plugin `id`, as Install… and Update…
+ * do: a new install is turned on with no page access; for an ID already
+ * approved, the new hash replaces the old, keeping its access, on/off and
+ * settings.
+ */
+export const installLibraryPlugin = async (
+  ctx: ClientContext,
+  { id, hash }: { id: string; hash: string },
+) =>
+  listPluginApprovals(ctx).some((approval) => approval.id === id)
+    ? updatePlugin(ctx, id, hash)
+    : approvePlugin(ctx, { id, hash, access: [] });
+
 /** Approve a newer version of an installed plugin: its `hash` replaces the old one. */
 export const updatePlugin = async (ctx: ClientContext, pluginId: string, hash: string) =>
   save(ctx, {

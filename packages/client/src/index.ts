@@ -14,6 +14,7 @@ export * from './enrollment.ts';
 export * from './envelope.ts';
 export * from './errors.ts';
 export * from './export.ts';
+export * from './export-zip.ts';
 export * from './import.ts';
 export * from './import-archive.ts';
 export * from './folder-keys.ts';
