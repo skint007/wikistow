@@ -89,16 +89,10 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
           emoji: null,
           ...(page.version && { view: page.version }),
         }),
-      // Not to itself, as a plugin opening its own page as it starts would
-      // push it again in every new one; the web keeps the page it is on.
-      openView: (other) =>
-        navigation.isFocused() &&
-        !(other.pluginId === pluginId && other.viewId === viewId) &&
-        navigation.push('PluginView', other),
       // A plugin moved a page to the trash: every screen reading it goes.
       left: (page) => leavePage(navigation, page.pageId),
     }),
-    [navigation, pluginId, viewId],
+    [navigation],
   );
 
   const onMessage = useCallback(

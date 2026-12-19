@@ -1450,6 +1450,6 @@ export function viewDocument(palette: Palette): { html: string; mark: string } {
   const mark = newMark();
   return {
     mark,
-    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${mark}"><meta http-equiv="Content-Security-Policy" content="${READER_POLICY}"><style id="${TOKENS_ID}">${tokensCss(palette)}</style><style>${STYLE}</style></head><body><div id="plugin-view"></div></body></html>`,
+    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${mark}"><meta http-equiv="Content-Security-Policy" content="${READER_POLICY}"><style id="${TOKENS_ID}">${tokensCss(palette)}</style><style>${STYLE}body{margin:0;padding:0;overflow:hidden}</style></head><body><div id="plugin-view"></div></body></html>`,
   };
 }

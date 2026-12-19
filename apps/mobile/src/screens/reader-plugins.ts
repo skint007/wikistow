@@ -224,7 +224,13 @@ export function useReaderPlugins(
         },
         open: (page) => opener.current(page),
         left: (page) => leaving.current(page),
-        openView: (view) => viewing.current(view),
+        // Only for a command the person chose in the page's menu, while it
+        // runs: no plugin opens one by itself, from a block or as it starts.
+        openView: (view) => {
+          if (running.current.size === 0)
+            throw new PluginRefusal('unsupported', 'Open a plugin’s page from its command');
+          viewing.current(view);
+        },
       };
       const answer = (reply: object) => {
         if (docNow.current === from)

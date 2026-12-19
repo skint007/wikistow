@@ -173,15 +173,9 @@ export function createPhoneRuntime({
   call,
   language,
   handle,
-  navigable = () => true,
 }: {
   call: AppCalls;
   language: () => string;
-  /**
-   * Whether a plugin may navigate now: not while the plugins start, as each
-   * page on the phone starts them again, where the web starts them once.
-   */
-  navigable?: () => boolean;
   /** The page handle a view or command gets for the page shown: the editor's or the reader's. */
   handle: (caller: Caller, shown: ShownPage) => PageHandle;
 }): PhoneRuntime {
@@ -231,10 +225,6 @@ export function createPhoneRuntime({
 
   const location = createLocation();
   location.navigateWith(async (to) => {
-    // A plugin that goes somewhere as it starts would go again from every
-    // page it starts on, and from there again: not until it has started.
-    if (!navigable())
-      throw new PluginError('unsupported', 'Not while the plugins start; go somewhere after');
     await call('', 'app.navigate', [to]);
   });
 

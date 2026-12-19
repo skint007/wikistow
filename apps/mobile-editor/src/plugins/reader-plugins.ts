@@ -119,23 +119,9 @@ reader.wikistowPluginAnswer = (answer) => {
 
 const unloaded = () => new PluginError('unloaded', 'The plugin was turned off');
 
-/** How many sets of plugins are starting now: no plugin navigates meanwhile. */
-let starting = 0;
-
-/** Start `set`, as `phone.set`, with navigation refused until it has started. */
-async function start(set: PluginSet | null) {
-  starting += 1;
-  try {
-    await phone.set(set);
-  } finally {
-    starting -= 1;
-  }
-}
-
 const phone = createPhoneRuntime({
   call: askApp,
   language: () => i18n.language,
-  navigable: () => starting === 0,
   // The page as read: its version shown, never changed through the handle.
   handle: (caller, shown) => ({
     page: { ...shown.page },
@@ -295,7 +281,7 @@ reader.wikistowPlugins = (next) => {
   phone.location.routed({ kind: 'page', ...next.page, version: next.version });
   giving = giving.then(async () => {
     await showLanguage(next.language as ShownLanguage).catch(() => {});
-    await start(next.set);
+    await phone.set(next.set);
     claim();
   });
 };
@@ -356,7 +342,7 @@ reader.wikistowPluginView = (next) => {
   phone.location.routed({ kind: 'plugin', pluginId: next.pluginId, viewId: next.viewId });
   giving = giving.then(async () => {
     await showLanguage(next.language as ShownLanguage).catch(() => {});
-    await start(next.set);
+    await phone.set(next.set);
     viewStarted = true;
     drawView();
   });
