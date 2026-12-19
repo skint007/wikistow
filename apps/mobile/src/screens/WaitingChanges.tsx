@@ -1,17 +1,12 @@
-import { changeName, reviseMetadata, type queueOperations } from '@wikistow/client';
+import type { NodeMetadata, queueOperations } from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, Modal, ScrollView, Share, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, Share, Text, View } from 'react-native';
 import { ApiError } from '@wikistow/client/api';
-import {
-  changeRows,
-  discardStrands,
-  pageFailureText,
-  type ChangeRow,
-  type Choice,
-} from '../offline-changes';
+import { DEFAULT_LOOK, tintOf } from '../looks';
+import { changeRows, pageFailureText, type ChangeRow, type Choice } from '../offline-changes';
 import { isolated, shown } from '../pages';
-import { space, themed } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button } from './parts';
 import { live, shownData, treeOptions, type PagesTools } from './PagesTab';
@@ -269,7 +264,10 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
       stop();
     };
   }, [queue]);
-  const rows = useMemo(() => changeRows(words, entries), [words, entries]);
+  const rows = useMemo(
+    () => changeRows(library.offlineChanges, words, entries),
+    [library, words, entries],
+  );
   // A question still open stays, its list gone or not, until answered.
   if (!queue || rows.length === 0) return confirm;
   const key = (entry: QueueEntry) => ({ kind: entry.kind, id: entry.id });
@@ -288,19 +286,16 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
       ]);
       return;
     }
-    // A folder made here with something made in it: what becomes of that is said first.
+    // A folder made here: what becomes of anything made in it is said first,
+    // whatever this phone can read of the queue now.
     if (entry.kind === 'folder') {
-      const now = await queue.entries().catch(() => null);
-      if (!now) return;
-      if (discardStrands(entry, now)) {
-        const name = isolated(shown(entry.metadata.name));
-        const go = await ask(
-          filled(words.offlineChanges.discardFolderTitle, { name }),
-          words.offlineChanges.discardFolder,
-          words.edit.discard,
-        );
-        if (!go) return;
-      }
+      const name = isolated(shown(entry.metadata.name));
+      const go = await ask(
+        filled(words.offlineChanges.discardFolderTitle, { name }),
+        words.offlineChanges.discardFolder,
+        words.edit.discard,
+      );
+      if (!go) return;
     }
     dropped(queue.discard(key(entry)));
   };
@@ -385,9 +380,10 @@ function choiceLabel(words: Words, choice: Choice): string {
 }
 
 /**
- * A folder renamed here that someone changed meanwhile: both names, and
- * which stays, as the web's note asks. Theirs is the tree's, which leaves
- * the waiting rename out while it waits for this choice; Yours sends the
+ * A folder renamed here that someone changed meanwhile: both names, each
+ * with its look, as a change of emoji or colour alone shows too, and which
+ * stays, as the web's note asks. Theirs is the tree's, which leaves the
+ * waiting rename out while it waits for this choice; Yours sends the
  * changes made here on top of theirs (`renameOnTop`).
  */
 function RenameChoice({
@@ -399,39 +395,63 @@ function RenameChoice({
   entry: queueOperations.QueuedRename;
   theirs: () => void;
 }) {
-  const { words, ctx } = tools;
+  const styles = useStyles();
+  const { words, ctx, library } = tools;
+  const { reviseMetadata } = library.offlineChanges;
   const tree = useQuery(treeOptions(tools, entry.spaceId));
   const theirs = shownData(tree)?.folders.find((folder) => folder.id === entry.id)?.metadata;
   const current = theirs?.opened.kind === 'current' ? theirs : null;
+  const theirsShown = current?.opened.kind === 'current' ? current.opened.metadata : null;
   // As Yours sends it: the changes on top of theirs.
-  const mine = current
-    ? reviseMetadata(current.opened, entry.changes).name
-    : changeName(entry, words.pages.untitled);
+  const mine = reviseMetadata(
+    theirsShown
+      ? { kind: 'current', metadata: theirsShown }
+      : { kind: 'current', metadata: entry.base.metadata },
+    entry.changes,
+  );
   return (
     <>
-      <Button
+      <Pressable
         testID={`change-yours-${entry.id}`}
-        label={filled(words.offlineChanges.yours, { name: isolated(shown(mine)) })}
-        quiet
+        accessibilityRole="button"
+        accessibilityState={{ disabled: !current }}
         disabled={!current}
         onPress={() => {
           if (!current) return;
           void ctx.keptContent?.queue.renameOnTop(entry.id, current).catch(() => {});
         }}
-      />
-      <Button
+        style={({ pressed }) => [styles.choice, pressed && styles.pressed, !current && styles.off]}
+      >
+        <Look metadata={mine} />
+        <Text style={styles.choiceText}>
+          {filled(words.offlineChanges.yours, { name: isolated(shown(mine.name)) })}
+        </Text>
+      </Pressable>
+      <Pressable
         testID={`change-theirs-${entry.id}`}
-        label={
-          current && current.opened.kind === 'current'
-            ? filled(words.offlineChanges.theirs, {
-                name: isolated(shown(current.opened.metadata.name)),
-              })
-            : words.offlineChanges.theirsUnknown
-        }
-        quiet
+        accessibilityRole="button"
         onPress={keepTheirs}
-      />
+        style={({ pressed }) => [styles.choice, pressed && styles.pressed]}
+      >
+        {theirsShown && <Look metadata={theirsShown} />}
+        <Text style={styles.choiceText}>
+          {theirsShown
+            ? filled(words.offlineChanges.theirs, { name: isolated(shown(theirsShown.name)) })
+            : words.offlineChanges.theirsUnknown}
+        </Text>
+      </Pressable>
     </>
+  );
+}
+
+/** A folder's tile, its emoji on its tint, as the tree shows it. */
+function Look({ metadata }: { metadata: NodeMetadata }) {
+  const colors = useColors();
+  const styles = useStyles();
+  return (
+    <View style={[styles.tile, { backgroundColor: colors.folder[tintOf(metadata.tint)] }]}>
+      <Text style={styles.tileEmoji}>{shown(metadata.emoji ?? DEFAULT_LOOK.emoji)}</Text>
+    </View>
   );
 }
 
@@ -450,6 +470,19 @@ const useStyles = themed((colors) => ({
   detail: { fontSize: 13, color: colors.muted },
   stopped: { fontSize: 13, color: colors.problem },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small },
+  choice: {
+    minHeight: 44,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.small,
+    paddingHorizontal: space.small,
+    borderRadius: 8,
+  },
+  choiceText: { fontSize: 14, fontWeight: '600', color: colors.primary },
+  pressed: { backgroundColor: colors.background },
+  off: { opacity: 0.5 },
+  tile: { width: 24, height: 24, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
+  tileEmoji: { fontSize: 14 },
   backdrop: {
     flex: 1,
     justifyContent: 'center',

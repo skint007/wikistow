@@ -173,6 +173,13 @@ export interface PagesLibrary {
   withQueued: typeof queueOperations.withQueued;
   /** What a page made offline says of itself until it is made (`queuedPageInfo`). */
   queuedPageInfo: typeof queueOperations.queuedPageInfo;
+  /**
+   * What Changes made offline says of each change and offers (#1286), by
+   * the web's offline note's rules, and a folder's rename on top of theirs.
+   */
+  offlineChanges: import('./offline-changes').OfflineRules & {
+    reviseMetadata: typeof import('@wikistow/client').reviseMetadata;
+  };
   /** New page from template, as the web's makes one (#1240). */
   templates: {
     templatesIn: typeof import('@wikistow/client').templatesIn;

@@ -5,7 +5,6 @@ import {
   nothingLeft,
   publishTriedAgain,
   stoppedAbove,
-  waitingIn,
 } from '../src/offline-changes.ts';
 import type { QueueEntry, QueuedFolder } from '../src/operations/queue.ts';
 
@@ -138,7 +137,7 @@ describe('publishTriedAgain', () => {
   });
 });
 
-describe('stoppedAbove and waitingIn', () => {
+describe('stoppedAbove', () => {
   const top = folder('f1', null, REFUSED);
   const inner = folder('f2', 'f1');
   const page = newPage('p1', 'f2');
@@ -159,16 +158,9 @@ describe('stoppedAbove and waitingIn', () => {
     expect(stoppedAbove(page, waiting)).toBeNull();
   });
 
-  it('lists what was made, moved or put in order in a folder made offline, at any depth', () => {
-    expect(waitingIn(top, entries).map((entry) => entry.id)).toEqual(['f2', 'p1', 'n1']);
-    expect(waitingIn(inner, entries).map((entry) => entry.id)).toEqual(['p1']);
-    expect(waitingIn(folder('f3', null), entries)).toEqual([]);
-  });
-
   it('ends a walk on a loop', () => {
     const a = folder('a', 'b');
     const b = folder('b', 'a');
     expect(stoppedAbove(newPage('p', 'a'), [a, b])).toBeNull();
-    expect(waitingIn(folder('c', null), [a, b, newPage('p', 'a')])).toEqual([]);
   });
 });

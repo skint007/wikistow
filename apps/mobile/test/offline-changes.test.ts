@@ -1,11 +1,21 @@
-import type { queueOperations } from '@wikistow/client';
+import {
+  changeName,
+  goneKey,
+  nothingLeft,
+  publishTriedAgain,
+  REFUSED_KEY,
+  stoppedAbove,
+  type queueOperations,
+} from '@wikistow/client';
 import { describe, expect, it } from 'vite-plus/test';
-import { changeRows, discardStrands } from '../src/offline-changes.ts';
+import { changeRows as rowsOf } from '../src/offline-changes.ts';
 import { wordsFor } from '../src/words.ts';
 
 type Entry = queueOperations.QueueEntry;
 
 const words = wordsFor('en');
+const rules = { changeName, goneKey, nothingLeft, publishTriedAgain, REFUSED_KEY, stoppedAbove };
+const changeRows = (shownIn: typeof words, entries: Entry[]) => rowsOf(rules, shownIn, entries);
 const GONE = { kind: 'gone' } as const;
 const REFUSED = { kind: 'refused', message: 'Over the limit.' } as const;
 
@@ -142,14 +152,5 @@ describe('changeRows', () => {
     expect(row([page('p1', { made: true, failure: GONE })], 'p1').said).toBe(
       words.offlineChanges.goneNewPage,
     );
-  });
-});
-
-describe('discardStrands', () => {
-  it('holds only where something was made in the folder here', () => {
-    const top = folder('f1', null, REFUSED);
-    expect(discardStrands(top, [top])).toBe(false);
-    expect(discardStrands(top, [top, page('p1', { parentId: 'f1', made: true })])).toBe(true);
-    expect(discardStrands(top, [top, page('p1', { parentId: null, made: true })])).toBe(false);
   });
 });

@@ -3,12 +3,12 @@
 // (#1240).
 import type { FolderId, SpaceId } from '@wikistow/contracts';
 import { noWord } from '../connection';
-import { stoppedFolders, underStopped } from '../manage';
+import { heldFolders, stoppedFolders } from '../manage';
 import { openedName, shown, type Tree } from '../pages';
 import { sharePlaces, type SharePlace } from '../share';
 import { signedOutError } from '../share-save';
 import type { Words } from '../words';
-import { live, type PagesTools } from './PagesTab';
+import { bareTree, live, type PagesTools } from './PagesTab';
 import { homeSpace } from './WaitingChanges';
 
 export const placeKey = (place: { spaceId: string; folderId: string | null }) =>
@@ -86,6 +86,9 @@ export async function loadPlaces(
         }
       }
       tree ??= await library.keptTree(ctx, spaceId).catch(() => null);
+      // Never kept, as a space listed just before the phone went offline:
+      // what was made in it here is still a place, as Pages shows it.
+      if (!tree && madeHere) tree = bareTree(tools, spaceId, changes);
       if (!tree) {
         const own = spaces.find((each) => each.id === spaceId);
         const name = own ? openedName(own.metadata) : null;
@@ -100,6 +103,7 @@ export async function loadPlaces(
         spaceId,
         changes,
       );
+      const held = heldFolders(queued.folders, stopped);
       return sharePlaces(spaceId, {
         space: queued.space && { role: queued.space.role, name: openedName(queued.space.metadata) },
         shares: queued.shares,
@@ -108,7 +112,7 @@ export async function loadPlaces(
           parentId: folder.parentId as FolderId | null,
           name: openedName(folder.metadata),
         })),
-      }).filter((place) => !underStopped(queued.folders, stopped, place.folderId));
+      }).filter((place) => place.folderId === null || !held.has(place.folderId));
     }),
   );
   return { places: lists.flat(), home };

@@ -3,22 +3,21 @@
 // rules (`packages/client/src/offline-changes.ts`): every kind the phone
 // makes, pages, folders made here, renames, deletes, moves, orders and
 // publishes, waiting or stopped.
-import {
-  changeName,
-  goneKey,
-  nothingLeft,
-  publishTriedAgain,
-  REFUSED_KEY,
-  stoppedAbove,
-  waitingIn,
-  type GoneKey,
-  type queueOperations,
-  type RefusedKey,
-} from '@wikistow/client';
+import type { GoneKey, queueOperations, RefusedKey } from '@wikistow/client';
 import { isolated, shown } from './pages';
 import { filled, type Words } from './words';
 
 type Entry = queueOperations.QueueEntry;
+
+/**
+ * The client library's rules for changes made offline (`offline-changes.ts`),
+ * which the phone reads through its library (`PagesLibrary.offlineChanges`),
+ * loaded once its crypto is ready, never at start.
+ */
+export type OfflineRules = Pick<
+  typeof import('@wikistow/client'),
+  'changeName' | 'goneKey' | 'nothingLeft' | 'publishTriedAgain' | 'REFUSED_KEY' | 'stoppedAbove'
+>;
 
 /** A choice a change offers, as the web's note offers it. */
 export type Choice =
@@ -90,7 +89,8 @@ export const pageFailureText = (
       : `${words.edit.notSent} ${failure?.kind === 'refused' ? failure.message : ''}`.trim();
 
 /** Why a change stopped, in the web's note's words. */
-function stoppedText(words: Words, entry: Entry): string {
+function stoppedText(rules: OfflineRules, words: Words, entry: Entry): string {
+  const { goneKey, REFUSED_KEY } = rules;
   const { failure } = entry;
   if (entry.kind === 'page' && !entry.newPage) return pageFailureText(words, failure);
   if (failure?.kind === 'gone') return goneWords(words, goneKey(entry));
@@ -100,7 +100,8 @@ function stoppedText(words: Words, entry: Entry): string {
 }
 
 /** The choices a stopped change offers, as the web's note offers them. */
-function choicesFor(entry: Entry, entries: readonly Entry[]): Choice[] {
+function choicesFor(rules: OfflineRules, entry: Entry, entries: readonly Entry[]): Choice[] {
+  const { nothingLeft, publishTriedAgain } = rules;
   const { failure } = entry;
   if (entry.kind === 'page') {
     // Its text is kept to copy, waiting or not.
@@ -131,7 +132,12 @@ function choicesFor(entry: Entry, entries: readonly Entry[]): Choice[] {
 }
 
 /** Each change waiting on this phone, in the order made, as the list shows it. */
-export function changeRows(words: Words, entries: readonly Entry[]): ChangeRow[] {
+export function changeRows(
+  rules: OfflineRules,
+  words: Words,
+  entries: readonly Entry[],
+): ChangeRow[] {
+  const { changeName, stoppedAbove } = rules;
   return entries.map((entry) => {
     const stopped = entry.failure !== null;
     const above = stopped ? null : stoppedAbove(entry, entries);
@@ -140,23 +146,14 @@ export function changeRows(words: Words, entries: readonly Entry[]): ChangeRow[]
       entry,
       name: shown(changeName(entry, words.pages.untitled)),
       kind: kindOf(words, entry),
-      said: stopped ? stoppedText(words, entry) : words.edit.notSentYet,
+      said: stopped ? stoppedText(rules, words, entry) : words.edit.notSentYet,
       stopped,
       waitsFor: above
         ? filled(words.offlineChanges.waitsFor, {
             name: isolated(shown(changeName(above, words.pages.untitled))),
           })
         : null,
-      choices: choicesFor(entry, entries),
+      choices: choicesFor(rules, entry, entries),
     };
   });
 }
-
-/**
- * Whether discarding `folder`, made here, leaves something made in it on
- * this phone with nowhere to go, so the person is told first.
- */
-export const discardStrands = (
-  folder: queueOperations.QueuedFolder,
-  entries: readonly Entry[],
-): boolean => waitingIn(folder, entries).length > 0;

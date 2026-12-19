@@ -165,22 +165,40 @@ export function stoppedFolders(
 }
 
 /**
- * Whether `folderId`, or a folder above it as `folders` place them, is in
- * `stopped` (`stoppedFolders`): what is made there waits behind a folder
- * whose creation stopped. A loop in a lying tree ends the walk.
+ * The folders at or under one in `stopped` (`stoppedFolders`), as `folders`
+ * place them: what is made there waits behind a folder whose creation
+ * stopped. Each folder is walked up once, so a large tree costs little,
+ * and nothing at all while none stopped. A loop in a lying tree ends the walk.
  */
-export function underStopped(
+export function heldFolders(
   folders: readonly { id: string; parentId: string | null }[],
   stopped: ReadonlySet<string>,
-  folderId: string | null,
-): boolean {
+): Set<string> {
+  const held = new Set<string>();
+  if (stopped.size === 0) return held;
   const parents = new Map(folders.map((folder) => [folder.id, folder.parentId]));
-  const seen = new Set<string>();
-  for (let at = folderId; at !== null && !seen.has(at); at = parents.get(at) ?? null) {
-    if (stopped.has(at)) return true;
-    seen.add(at);
+  const known = new Map<string, boolean>();
+  for (const folder of folders) {
+    const path: string[] = [];
+    let answer = false;
+    for (let at: string | null = folder.id; at !== null; at = parents.get(at) ?? null) {
+      if (stopped.has(at)) {
+        answer = true;
+        break;
+      }
+      const seen = known.get(at);
+      if (seen !== undefined) {
+        answer = seen;
+        break;
+      }
+      if (path.includes(at)) break;
+      path.push(at);
+    }
+    for (const id of path) known.set(id, answer);
+    if (answer) held.add(folder.id);
   }
-  return false;
+  for (const id of stopped) held.add(id);
+  return held;
 }
 
 /**

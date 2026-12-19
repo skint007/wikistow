@@ -102,26 +102,3 @@ export function stoppedAbove(
   }
   return null;
 }
-
-/**
- * What waits on this device behind `folder`, made offline: the changes
- * made, moved or put in order in it, or in a folder made offline in it.
- * Discarded, the folder isn't made, and they can't go there.
- */
-export function waitingIn(folder: QueuedFolder, entries: readonly QueueEntry[]): QueueEntry[] {
-  const folders = new Map(
-    entries.flatMap((each) => (each.kind === 'folder' ? [[each.id, each]] : [])),
-  );
-  const under = (entry: QueueEntry): boolean => {
-    const seen = new Set<FolderId>();
-    for (let id = listedIn(entry); id != null && !seen.has(id);) {
-      if (id === folder.id) return true;
-      seen.add(id);
-      const above = folders.get(id);
-      if (!above) return false;
-      id = above.parentId;
-    }
-    return false;
-  };
-  return entries.filter((entry) => entry !== folder && under(entry));
-}

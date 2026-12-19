@@ -2421,6 +2421,6 @@
     "kindPublish": "Published",
     "waitsFor": "Waits for “{{name}}”, which wasn’t made.",
     "discardFolderTitle": "Discard “{{name}}”?",
-    "discardFolder": "What was made in it on this device can’t go there then. Each one stops, to be saved as a new page in your space or discarded."
+    "discardFolder": "Anything made in it on this device can’t go there then. Each one stops, to be saved as a new page in your space or discarded."
   }
 }

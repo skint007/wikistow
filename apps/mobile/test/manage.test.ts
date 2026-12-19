@@ -12,7 +12,7 @@ import {
   ordersAt,
   spaceWaitsIn,
   topTransfers,
-  underStopped,
+  heldFolders,
   waitingFor,
   type Node,
 } from '../src/manage.ts';
@@ -222,25 +222,26 @@ describe('moveDestinations, by the web’s rules', () => {
   });
 });
 
-describe('underStopped', () => {
+describe('heldFolders', () => {
   const folders = [
     { id: 'a', parentId: null },
     { id: 'b', parentId: 'a' },
+    { id: 'd', parentId: 'b' },
     { id: 'c', parentId: null },
   ];
-  it('holds for a stopped folder and any folder under it, however it got there', () => {
-    const stopped = new Set(['a']);
-    expect(underStopped(folders, stopped, 'a')).toBe(true);
-    expect(underStopped(folders, stopped, 'b')).toBe(true);
-    expect(underStopped(folders, stopped, 'c')).toBe(false);
-    expect(underStopped(folders, stopped, null)).toBe(false);
+  it('holds a stopped folder and every folder under it, however it got there', () => {
+    expect([...heldFolders(folders, new Set(['a']))].sort()).toEqual(['a', 'b', 'd']);
+    expect([...heldFolders(folders, new Set(['b']))].sort()).toEqual(['b', 'd']);
+  });
+  it('holds none while none stopped', () => {
+    expect(heldFolders(folders, new Set()).size).toBe(0);
   });
   it('ends a walk on a loop', () => {
     const loop = [
       { id: 'x', parentId: 'y' },
       { id: 'y', parentId: 'x' },
     ];
-    expect(underStopped(loop, new Set(['z']), 'x')).toBe(false);
+    expect(heldFolders(loop, new Set(['z']))).toEqual(new Set(['z']));
   });
 });
 
