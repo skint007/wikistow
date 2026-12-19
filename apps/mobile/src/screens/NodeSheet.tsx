@@ -18,6 +18,21 @@ import { failureText, type Acting } from './node-actions';
 import { Button, Problem } from './parts';
 import type { PagesTools } from './PagesTab';
 
+/**
+ * An action of the space's own beside the tree's, at the top of a space
+ * (#1243): Name and look… before them and Delete space… after, as the
+ * web's space menu orders them. Choosing one closes the sheet. `held` says
+ * why it can't run now.
+ */
+export type ExtraItem = {
+  key: string;
+  label: string;
+  held: string | null;
+  first: boolean;
+  destructive?: boolean;
+  onPress: () => void;
+};
+
 /** What the sheet shows: its actions, the rename form, or the delete question. */
 type Step = 'actions' | 'rename' | 'delete';
 
@@ -65,9 +80,12 @@ export function NodeSheet({
   moveTo,
   share,
   close,
+  extra = [],
 }: {
   tools: PagesTools;
   acting: Acting;
+  /** The space's own actions, at its top (`ExtraItem`). */
+  extra?: readonly ExtraItem[];
   offered: readonly Offered[];
   /** For a folder, its name as written, which Rename… starts from. */
   folderName: string | null;
@@ -107,7 +125,7 @@ export function NodeSheet({
   // What it shows is no longer theirs to do, as the owner check came back,
   // or nothing is: the sheet goes, rather than act on what was allowed before.
   const allowed = (action: Action) => offered.some((each) => each.action === action && !each.held);
-  const stale = step === 'actions' ? offered.length === 0 : !allowed(step);
+  const stale = step === 'actions' ? offered.length + extra.length === 0 : !allowed(step);
   useEffect(() => {
     if (stale && !busy) close();
   }, [stale, busy, close]);
@@ -178,6 +196,11 @@ export function NodeSheet({
                 <Text style={styles.title} accessibilityRole="header" numberOfLines={2}>
                   {title}
                 </Text>
+                {extra
+                  .filter((item) => item.first)
+                  .map((item) => (
+                    <ExtraLine key={item.key} item={item} busy={busy} close={close} />
+                  ))}
                 {offered.map(({ action, held }) => (
                   <Pressable
                     key={action}
@@ -201,6 +224,11 @@ export function NodeSheet({
                     {held && <Text style={styles.hint}>{heldText(words, held)}</Text>}
                   </Pressable>
                 ))}
+                {extra
+                  .filter((item) => !item.first)
+                  .map((item) => (
+                    <ExtraLine key={item.key} item={item} busy={busy} close={close} />
+                  ))}
               </>
             )}
             {step === 'rename' && (
@@ -283,6 +311,37 @@ export function NodeSheet({
         </View>
       </KeyboardAvoidingView>
     </Modal>
+  );
+}
+
+/** One of the space's own actions in the sheet, drawn as the tree's are. */
+function ExtraLine({ item, busy, close }: { item: ExtraItem; busy: boolean; close: () => void }) {
+  const styles = useStyles();
+  const off = item.held !== null || busy;
+  return (
+    <Pressable
+      testID={`space-${item.key}`}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: off }}
+      accessibilityHint={item.held ?? undefined}
+      disabled={off}
+      onPress={() => {
+        close();
+        item.onPress();
+      }}
+      style={({ pressed }) => [styles.item, pressed && styles.pressed]}
+    >
+      <Text
+        style={[
+          styles.itemText,
+          item.destructive && styles.destructive,
+          item.held !== null && styles.off,
+        ]}
+      >
+        {item.label}
+      </Text>
+      {item.held && <Text style={styles.hint}>{item.held}</Text>}
+    </Pressable>
   );
 }
 

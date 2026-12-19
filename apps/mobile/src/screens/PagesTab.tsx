@@ -99,6 +99,14 @@ import { FinishRotationScreen } from './FinishRotation';
 import { OwnerConfirm } from './OwnerConfirm';
 import { PendingOwnerWork } from './PendingOwnerWork';
 import { useOwnerStanding } from './sharing-parts';
+import {
+  DeleteSpaceScreen,
+  NewSpaceScreen,
+  SpaceLookScreen,
+  SpaceOrderSheet,
+  spacesMakingPersonal,
+  useSpaceMenu,
+} from './SpaceScreens';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import { accessNow, onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
 import {
@@ -209,6 +217,12 @@ export type PagesParams = {
   GiveAccess: { spaceId: SpaceId; personId?: string };
   /** Finish replacing your keys: new keys for every share left (#1262). */
   FinishRotation: undefined;
+  /** New space, from the spaces list (#1243). */
+  NewSpace: undefined;
+  /** Name and look… of a space, for its owners (#1243). */
+  SpaceLook: { spaceId: SpaceId };
+  /** Delete space… for its owners (#1243). */
+  DeleteSpace: { spaceId: SpaceId };
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
@@ -284,6 +298,15 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         </Stack.Screen>
         <Stack.Screen name="FinishRotation" options={{ title: tools.words.ownerWork.finishTitle }}>
           {(props) => <FinishRotationScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="NewSpace" options={{ title: tools.words.spaces.newTitle }}>
+          {(props) => <NewSpaceScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="SpaceLook" options={{ title: tools.words.spaces.lookTitle }}>
+          {(props) => <SpaceLookScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="DeleteSpace" options={{ title: tools.words.spaces.deleteTitle }}>
+          {(props) => <DeleteSpaceScreen {...props} tools={tools} />}
         </Stack.Screen>
       </Stack.Navigator>
       <NoticeBar ctx={tools.ctx} words={tools.words} />
@@ -489,12 +512,13 @@ const unnamedIn = (words: Words): Unnamed => ({
 
 function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Places'>) {
   const styles = useStyles();
+  const colors = useColors();
   const tools = useTools();
   const { words } = tools;
   const queries = useQueryClient();
   // Apart, so that either failing never hides what the other loaded.
   // Offline, or with no answer, from what the phone kept.
-  const spaces = useQuery(spacesOptions(tools));
+  const spaces = useQuery(spacesOptions(tools, queries));
   const shared = useQuery(sharedOptions(tools));
   const spacesFailure = useSignedOutBy(spaces);
   const sharedFailure = useSignedOutBy(shared);
@@ -509,6 +533,23 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
     [sharedShown, words],
   );
   const [asking, ask] = useAskingFirst(tools.connection);
+  // The space whose Move up and Move down are open, from a long press on its row.
+  const [ordering, setOrdering] = useState<PlaceRow | null>(null);
+  useEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <Pressable
+          testID="places-new-space"
+          accessibilityRole="button"
+          accessibilityLabel={words.spaces.newSpace}
+          onPress={() => navigation.push('NewSpace')}
+          hitSlop={12}
+        >
+          <Ionicons name="add" size={26} color={colors.primary} />
+        </Pressable>
+      ),
+    });
+  }, [navigation, words, colors]);
   const both = () =>
     void ask(() => {
       void spaces.refetch();
@@ -563,7 +604,13 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
       {spaceList === null && spaces.isFetching && <Loading />}
       {spaceList?.length === 0 && <Text style={styles.empty}>{words.pages.noSpaces}</Text>}
       {spaceList?.map((row) => (
-        <PlaceItem key={row.key} row={row} onPress={() => open(row)} />
+        <PlaceItem
+          key={row.key}
+          row={row}
+          onPress={() => open(row)}
+          onLongPress={() => setOrdering(row)}
+          actionsLabel={filled(words.manage.actionsFor, { name: isolated(row.name) })}
+        />
       ))}
       {sharedList.length > 0 && (
         <Text style={styles.section} accessibilityRole="header">
@@ -573,17 +620,26 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
       {sharedList.map((row) => (
         <PlaceItem key={row.key} row={row} onPress={() => open(row)} />
       ))}
+      {ordering && (
+        <SpaceOrderSheet
+          tools={tools}
+          spaceId={ordering.spaceId}
+          title={ordering.name}
+          close={() => setOrdering(null)}
+        />
+      )}
     </ScrollView>
   );
 }
 
 /** The person's spaces, from the server, or offline, or with no answer, from what the phone kept. */
-export const spacesOptions = (tools: PagesTools) => ({
+export const spacesOptions = (tools: PagesTools, queries: QueryClient) => ({
   queryKey: ['spaces'],
   queryFn: () =>
     orKept(
       live(tools),
-      () => tools.library.loadSpaces(tools.ctx),
+      // Personal made first where there is no space, as the web's home does (#1243).
+      () => spacesMakingPersonal(tools, queries),
       () => tools.library.keptSpaceList(tools.ctx).spaces,
       tools.library,
       lostSince(tools.connection),
@@ -786,6 +842,16 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const owner = folderId === null && shownData(query)?.space?.role === 'owner';
   const headerNow = useRef(headerTarget);
   headerNow.current = headerTarget;
+  // Name and look… and Delete space…, in the top's "…", as the web's space menu (#1243).
+  const spaceItems = useSpaceMenu({
+    tools,
+    spaceId,
+    tree: shownData(query),
+    owner: folderId === null && standing === 'owner',
+    onPick: (action) =>
+      navigation.push(action === 'look' ? 'SpaceLook' : 'DeleteSpace', { spaceId }),
+  });
+  const actionsShown = headerOffers || spaceItems.length > 0;
   useEffect(() => {
     const title = name ?? route.params.title;
     navigation.setOptions({
@@ -824,8 +890,8 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               <Ionicons name="trash-outline" size={22} color={colors.primary} />
             </Pressable>
           )}
-          {/* The folder shown here, or the top, and what may be done to it (#1300). */}
-          {headerOffers && (
+          {/* The folder shown here, or the top, and what may be done to it (#1300, #1243). */}
+          {actionsShown && (
             <Pressable
               testID="tree-actions"
               accessibilityRole="button"
@@ -846,7 +912,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     route.params.title,
     navigation,
     owner,
-    headerOffers,
+    actionsShown,
     spaceId,
     folderId,
     words,
@@ -962,6 +1028,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     <ManageSheet
       tools={tools}
       target={target}
+      extra={spaceItems}
       close={closeSheet}
       // A row's sheet while the filter hides the rows around it; not the header's.
       filtered={filtering.trim() !== '' && target.kind === 'node' && target.acting.id !== folderId}
@@ -2188,7 +2255,18 @@ export function Refresh({
   );
 }
 
-function PlaceItem({ row, onPress }: { row: PlaceRow; onPress: () => void }) {
+function PlaceItem({
+  row,
+  onPress,
+  onLongPress,
+  actionsLabel,
+}: {
+  row: PlaceRow;
+  onPress: () => void;
+  /** A space's Move up and Move down (#1243), also a screen reader's action on the row. */
+  onLongPress?: () => void;
+  actionsLabel?: string;
+}) {
   const colors = useColors();
   const styles = useStyles();
   return (
@@ -2196,6 +2274,16 @@ function PlaceItem({ row, onPress }: { row: PlaceRow; onPress: () => void }) {
       testID={`place-${row.key}`}
       accessibilityRole="button"
       accessibilityLabel={row.detail ? `${isolated(row.name)}, ${row.detail}` : row.name}
+      // As the tree's rows: on iOS the press stays the press, and only the sheet is added.
+      {...(onLongPress && {
+        accessibilityActions:
+          Platform.OS === 'ios'
+            ? [{ name: 'longpress', label: actionsLabel }]
+            : [{ name: 'activate' }, { name: 'longpress', label: actionsLabel }],
+        onAccessibilityAction: ({ nativeEvent }: { nativeEvent: { actionName: string } }) =>
+          nativeEvent.actionName === 'longpress' ? onLongPress() : onPress(),
+        onLongPress,
+      })}
       onPress={onPress}
       style={({ pressed }) => [styles.place, pressed && styles.pressed]}
     >
