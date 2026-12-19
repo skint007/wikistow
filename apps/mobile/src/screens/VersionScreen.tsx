@@ -1,6 +1,6 @@
 import { CommonActions } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import type { AttachmentRef, ShownCover } from '@wikistow/client';
 import type { PageId, RevisionId, SpaceId } from '@wikistow/contracts';
 import {
@@ -16,7 +16,6 @@ import { WebView, type WebViewProps } from 'react-native-webview';
 import { coverShown } from '../cover';
 import { shownImages } from '../page-images';
 import { filled } from '../words';
-import { doneOn, onRunning, runningChanges, runningOn, startOn } from '../page-running';
 import { pageAddress, shown } from '../pages';
 import {
   linkedPages,
@@ -28,9 +27,9 @@ import {
   type Listed,
   type ReadPage,
 } from '../reader';
-import { restoreMessage, restoreVersion } from '../restoring';
 import { space, themed, useColors } from '../theme';
 import { openVersion, versionGone, type VersionShown } from '../version';
+import { tick } from '../access';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { useFileSheet } from './FileSheet';
 import {
@@ -46,7 +45,7 @@ import { Problem } from './parts';
 import { followReaderLink } from './reader-links';
 import { usePartsIn, useReaderParts, useReaderScript } from './reader-parts';
 import { useReaderHeading } from './reader-heading';
-import { SmallButton, useMounted } from './sheet-parts';
+import { SmallButton } from './sheet-parts';
 import { useShowProperties } from './ShowPropertiesCard';
 
 /** A version as the screen draws it: read for the reader, with its images. */
@@ -101,8 +100,8 @@ async function versionBody(
  * the page's own state never names it. It opens online only, once the
  * server's History lists it for this person, and shows exactly that
  * version or why it can't (`openVersion`). Back returns to the page;
- * **Latest version** goes back to it on what readers see; an editor can
- * **Restore as draft** here, as from History.
+ * **Latest version** goes back to it on what readers see. Restoring a
+ * version as the draft is History's, on the page.
  */
 export function VersionScreen({
   route,
@@ -138,6 +137,7 @@ export function VersionScreen({
           body: () => versionBody(tools, { spaceId, pageId }, revisionId, signal),
           offline: () => new library.NotKept(),
           refused: refusal,
+          now: tick,
         },
         before,
       );
@@ -245,8 +245,9 @@ export function VersionScreen({
     body ? { spaceId, pageId, audience: 'published', files: body.files } : null,
   );
 
-  /** Back to the page under this screen, on `view`; the page afresh where that isn't it. */
-  const toPage = (pageView: 'draft' | 'published') => {
+  /** **Latest version**: back to the page under this screen, on its publication; the page afresh where that isn't it. */
+  const toLatest = () => {
+    const pageView = 'published';
     const state = navigation.getState();
     const below = state.routes[state.index - 1];
     if (below?.name === 'Page' && (below.params as PagesParams['Page']).pageId === pageId) {
@@ -255,57 +256,6 @@ export function VersionScreen({
     } else {
       navigation.replace('Page', { spaceId, pageId, title: '', emoji: null, view: pageView });
     }
-  };
-
-  // Restore as draft, as History's, holding the page's one-action guard.
-  const queries = useQueryClient();
-  const mounted = useMounted();
-  // Each time the screen leaves the front, as for a page opened from it or
-  // another tab: a restore started before then sends nothing more.
-  const left = useRef(0);
-  useEffect(() => navigation.addListener('blur', () => void (left.current += 1)), [navigation]);
-  useSyncExternalStore(onRunning, runningChanges);
-  const running = runningOn(ctx, pageId);
-  const [restoring, setRestoring] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const restore = () => {
-    if (!startOn(ctx, pageId, 'restore')) return;
-    // Stopped, nothing more sent, once the screen goes or access changes.
-    const since = takenAway(ctx, pageId)?.at;
-    const away = left.current;
-    setRestoring(true);
-    setError(null);
-    void restoreVersion(
-      ctx,
-      library.restoring,
-      { spaceId, pageId },
-      revisionId,
-      {
-        connection: tools.connection,
-        live: () => live(tools),
-        waiting: async () => ((await ctx.keptContent?.queue.waitingNow(pageId)) ?? []).length > 0,
-        stillOpen: () => {
-          if (!mounted.current || left.current !== away || takenAway(ctx, pageId)?.at !== since)
-            throw new library.restoring.RestoreStopped('Version closed');
-        },
-      },
-      words,
-    )
-      .then(() => {
-        // The draft restored shows, as the web's does: only from this
-        // screen in front, never over a page opened from it meanwhile.
-        if (mounted.current && left.current === away) toPage('draft');
-      })
-      .catch((caught: unknown) => {
-        if (mounted.current) setError(restoreMessage(words, library.restoring, caught));
-      })
-      .finally(() => {
-        doneOn(ctx, pageId);
-        void queries.invalidateQueries({ queryKey: ['page', spaceId] });
-        void queries.invalidateQueries({ queryKey: ['tree', spaceId] });
-        void queries.invalidateQueries({ queryKey: ['history', spaceId, pageId] });
-        if (mounted.current) setRestoring(false);
-      });
   };
 
   /** Where a tap in the version goes: only the version itself loads in the WebView. */
@@ -376,7 +326,13 @@ export function VersionScreen({
               <SmallButton
                 testID="version-retry"
                 label={words.account.retry}
-                onPress={() => void refetch()}
+                // Offline, the server is asked first, as the page's Try again does.
+                onPress={() =>
+                  void (async () => {
+                    if (!tools.connection.get().online) await tools.connection.check();
+                    void refetch();
+                  })()
+                }
               />
             </View>
           ) : (
@@ -390,25 +346,13 @@ export function VersionScreen({
                     <Pressable
                       testID="version-latest"
                       accessibilityRole="button"
-                      onPress={() => toPage('published')}
+                      onPress={toLatest}
                       style={({ pressed }) => [styles.pill, pressed && styles.pressed]}
                     >
                       <Text style={styles.pillLabel}>{said.latestVersion} ›</Text>
                     </Pressable>
                   )}
                 </View>
-                {shownVersion.actions.restore && (
-                  <View style={styles.row}>
-                    <SmallButton
-                      testID="version-restore"
-                      label={restoring ? said.restoring : said.restore}
-                      // Another action on the page runs: not now.
-                      disabled={restoring || running !== null}
-                      onPress={restore}
-                    />
-                  </View>
-                )}
-                {error && <Problem>{error}</Problem>}
               </View>
               {shownVersion.body === null ? (
                 <View style={styles.page}>

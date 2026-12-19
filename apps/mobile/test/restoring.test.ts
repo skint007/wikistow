@@ -277,21 +277,6 @@ describe('restoring a version from History', () => {
     expect(state.restored).toEqual([]);
   });
 
-  it('sends nothing once History closed while the restore was prepared', async () => {
-    const { state, library, ctx } = server();
-    // Open through the checks before the restore, closed as its save goes.
-    const closing = steps({
-      stillOpen: () => {
-        if (state.restored.length > 0) throw new RestoreStopped('History closed');
-      },
-    });
-    await expect(restoreVersion(ctx, library, page, 'p0' as never, closing, words)).rejects.toThrow(
-      'History closed',
-    );
-    expect(state.saved).toEqual([]);
-    expect(state.resent).toBe(0);
-  });
-
   it('settles a lost answer: found saved, it is done, and nothing is sent again', async () => {
     const { state, library, ctx } = server();
     state.answers = ['lost-saved'];

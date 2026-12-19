@@ -14,8 +14,6 @@ import type { Version } from './history';
 export type Listed = {
   /** Its number, as History says it ("Version 3"). */
   seq: number;
-  /** The newest version listed. */
-  newest: boolean;
 };
 
 /** `revisionId` in `history`, as the server listed it for this person, or null where it isn't. */
@@ -23,9 +21,8 @@ export function listedVersion(
   history: readonly Pick<Version, 'revisionId' | 'publishedSeq'>[],
   revisionId: string,
 ): Listed | null {
-  const index = history.findIndex((version) => version.revisionId === revisionId);
-  const found = history[index];
-  return found ? { seq: found.publishedSeq, newest: index === 0 } : null;
+  const found = history.find((version) => version.revisionId === revisionId);
+  return found ? { seq: found.publishedSeq } : null;
 }
 
 /** What the page is to this person, as its info says. */
@@ -34,35 +31,24 @@ export type VersionInfo = Viewer & { heads: PageHeads };
 /** What the screen offers beside the version. */
 export type VersionActions = {
   /**
-   * **Restore as draft**, as History offers it (`canRestore`, not the
-   * newest): an editor of a page with a draft.
-   */
-  restore: boolean;
-  /**
    * **Latest version**, back to the page on what readers see: a page with
    * a publication, or a copy unpublished here, which shows its last.
    */
   latest: boolean;
 };
 
-export function versionActions(info: VersionInfo, listed: Listed): VersionActions {
-  const editor = info.role !== 'reader';
-  return {
-    restore: editor && info.heads.draftHead !== null && !listed.newest,
-    latest: info.heads.publishedHead !== null || isUnpublishedCopy(info, info.heads),
-  };
+export function versionActions(info: VersionInfo): VersionActions {
+  return { latest: info.heads.publishedHead !== null || isUnpublishedCopy(info, info.heads) };
 }
 
 /** The version opened, with what the page was to this person as it opened. */
 export type VersionOpened<Body> = {
-  /** When the page's info was asked for (`tick`): hidden by what was taken away after (`versionGone`). */
-  asked: number;
   /**
-   * It opened for a reader. The server's every answer to a reader is noted
-   * as access held (`withdraw`), its own among them, so only a refusal
-   * hides a reader's version; an editor's goes with a move to reader too.
+   * When History last listed it for this person (`tick`), after the
+   * answers that said so: anything the server took away after hides it
+   * until it is listed again (`versionGone`).
    */
-  reader: boolean;
+  checked: number;
   seq: number;
   actions: VersionActions;
   /** The version as drawn; null for one a newer app saved, which this one can't show. */
@@ -103,6 +89,8 @@ export type VersionSteps<Body> = {
   offline: () => Error;
   /** Whether `error` is the server's refusal: gone, or closed to this person (403, 404, 410). */
   refused: (error: unknown) => boolean;
+  /** The clock what the server takes away is noted on (`tick`). */
+  now: () => number;
 };
 
 /**
@@ -139,10 +127,10 @@ export async function openVersion<Body>(
     const body = before?.kind === 'version' ? before.body : await steps.body();
     return {
       kind: 'version',
-      asked: found.asked,
-      reader: found.info.role === 'reader',
+      // After every answer it went by, the page's own noting of access among them.
+      checked: steps.now(),
       seq: listed.seq,
-      actions: versionActions(found.info, listed),
+      actions: versionActions(found.info),
       body,
     };
   } catch (error) {
@@ -152,16 +140,11 @@ export async function openVersion<Body>(
 }
 
 /**
- * Whether what the server took away (`taken`) since the version `opened`
- * was asked for hides it: a refusal; or, for one opened by an editor, a
- * move to reader, which can shorten the History a reader is given. It is
- * asked again before it shows.
+ * Whether what the server took away (`taken`) since History last listed
+ * the version `opened` hides it: anything at all, a refusal or a move to
+ * reader (which can shorten a reader's History), until it is listed again.
  */
 export const versionGone = (
-  taken: { at: number; refused: boolean } | undefined,
-  opened: Pick<VersionOpened<unknown>, 'asked' | 'reader'> | undefined,
-): boolean =>
-  taken !== undefined &&
-  opened !== undefined &&
-  taken.at > opened.asked &&
-  (taken.refused || !opened.reader);
+  taken: { at: number } | undefined,
+  opened: Pick<VersionOpened<unknown>, 'checked'> | undefined,
+): boolean => taken !== undefined && opened !== undefined && taken.at > opened.checked;

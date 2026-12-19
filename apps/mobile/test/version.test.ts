@@ -52,6 +52,8 @@ function steps(over: Partial<VersionSteps<string>> = {}) {
     // The server's refusal, as the screen tells it (`refusal`).
     refused: (error: unknown) =>
       error instanceof ApiError && [403, 404, 410].includes(error.status),
+    // After the answers it went by: History listed it at 8.
+    now: () => 8,
     ...over,
   } satisfies VersionSteps<string>;
 }
@@ -59,9 +61,9 @@ function steps(over: Partial<VersionSteps<string>> = {}) {
 const at = { spaceId: SPACE, revisionId: 'v2' as RevisionId };
 
 describe('where History lists a version', () => {
-  it('says its number, and whether it is the newest', () => {
-    expect(listedVersion(history, 'v2')).toEqual({ seq: 2, newest: false });
-    expect(listedVersion(history, 'v3')).toEqual({ seq: 3, newest: true });
+  it('says its number', () => {
+    expect(listedVersion(history, 'v2')).toEqual({ seq: 2 });
+    expect(listedVersion(history, 'v3')).toEqual({ seq: 3 });
   });
 
   it('finds none it doesn’t list, as one before readers’ history starts', () => {
@@ -71,36 +73,26 @@ describe('where History lists a version', () => {
 });
 
 describe('what the version’s screen offers', () => {
-  it('Restore as draft to an editor of a page with a draft, for any but the newest', () => {
-    expect(versionActions(editor, { seq: 2, newest: false }).restore).toBe(true);
-    expect(versionActions(editor, { seq: 3, newest: true }).restore).toBe(false);
-    expect(versionActions(reader, { seq: 2, newest: false }).restore).toBe(false);
-    // A copy of another page, with no draft until it is detached.
-    const copy = { ...editor, heads: heads({ draftHead: null }) };
-    expect(versionActions(copy, { seq: 2, newest: false }).restore).toBe(false);
-  });
-
   it('Latest version where the page shows a publication', () => {
-    expect(versionActions(reader, { seq: 2, newest: false }).latest).toBe(true);
+    expect(versionActions(reader).latest).toBe(true);
+    expect(versionActions(editor).latest).toBe(true);
     // Unpublished: the page shows its draft, not a latest version.
-    const unpublished = { ...editor, heads: heads({ publishedHead: null }) };
-    expect(versionActions(unpublished, { seq: 2, newest: false }).latest).toBe(false);
+    expect(versionActions({ ...editor, heads: heads({ publishedHead: null }) }).latest).toBe(false);
     // A copy unpublished here shows its last publication to its editors.
     const copy = {
       ...editor,
       heads: heads({ draftHead: null, publishedHead: null, publishedCount: 3 }),
     };
-    expect(versionActions(copy, { seq: 2, newest: false }).latest).toBe(true);
+    expect(versionActions(copy).latest).toBe(true);
   });
 });
 
 describe('opening a version', () => {
   const opened = {
     kind: 'version',
-    asked: 7,
-    reader: false,
+    checked: 8,
     seq: 2,
-    actions: { restore: true, latest: true },
+    actions: { latest: true },
     body: 'version 2',
   } as const;
 
@@ -183,13 +175,9 @@ describe('opening a version', () => {
         served: true,
         asked: 9,
       }),
+      now: () => 10,
     });
-    await expect(openVersion(at, given, before)).resolves.toEqual({
-      ...opened,
-      asked: 9,
-      reader: true,
-      actions: { restore: false, latest: true },
-    });
+    await expect(openVersion(at, given, before)).resolves.toEqual({ ...opened, checked: 10 });
     expect(given.body).not.toHaveBeenCalled();
     // Still checked: one History no longer lists is refused, its body with it.
     const unlisted = steps({ history: async () => history.slice(0, 1) });
@@ -224,25 +212,17 @@ describe('opening a version', () => {
 });
 
 describe('what the server took away since', () => {
-  const editors = { asked: 7, reader: false };
-  const readers = { asked: 7, reader: true };
+  const opened = { checked: 8 };
 
-  it('hides a version after a refusal, whoever opened it', () => {
-    expect(versionGone({ at: 8, refused: true }, editors)).toBe(true);
-    expect(versionGone({ at: 8, refused: true }, readers)).toBe(true);
+  it('hides the version after anything taken away since History listed it', () => {
+    expect(versionGone({ at: 9 }, opened)).toBe(true);
   });
 
-  it('hides an editor’s version after a move to reader, whose History may be shorter', () => {
-    expect(versionGone({ at: 8, refused: false }, editors)).toBe(true);
-  });
-
-  it('keeps a reader’s, which every answer to a reader notes as held, its own too', () => {
-    expect(versionGone({ at: 8, refused: false }, readers)).toBe(false);
-  });
-
-  it('keeps what was asked for after it, or nothing opened', () => {
-    expect(versionGone({ at: 7, refused: true }, editors)).toBe(false);
-    expect(versionGone(undefined, editors)).toBe(false);
-    expect(versionGone({ at: 8, refused: true }, undefined)).toBe(false);
+  it('keeps it for what was noted before: its own answers, a reader’s among them', () => {
+    // A reader's every answer is noted as access held, the one that opened it too.
+    expect(versionGone({ at: 8 }, opened)).toBe(false);
+    expect(versionGone({ at: 5 }, opened)).toBe(false);
+    expect(versionGone(undefined, opened)).toBe(false);
+    expect(versionGone({ at: 9 }, undefined)).toBe(false);
   });
 });
