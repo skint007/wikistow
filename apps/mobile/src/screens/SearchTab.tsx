@@ -1,8 +1,17 @@
 import type { NavigationProp, ParamListBase } from '@react-navigation/native';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Alert, FlatList, Pressable, Text, TextInput, View } from 'react-native';
+import {
+  ActivityIndicator,
+  Alert,
+  FlatList,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { isolated } from '../pages';
-import { found, runs, type Found } from '../search';
+import { found, looksFor, runs, tagShortcuts, type Found } from '../search';
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
@@ -70,12 +79,20 @@ export function SearchTab({
   // What the server took away isn't found (`PhoneIndex.allowed`), found
   // again at once when something is taken away.
   const withdrawals = useSyncExternalStore(onWithdrawn, withdrawnCount);
+  const hints = tools.library.searchHints;
+  // Nothing to look for yet, as with a filter half typed (`tag:`): the hints show.
+  const looking = looksFor(query, hints);
   const results = useMemo(() => {
-    if (indexing?.state !== 'ready' || query.trim() === '') return [];
+    if (indexing?.state !== 'ready' || !looking) return [];
     return found(indexing.index, query, words.pages, tools.index.allowed(indexing));
     // `withdrawals` and `keptRuns`: found again when something is taken
     // away, or the keeper kept what changed.
-  }, [indexing, query, words.pages, withdrawals, keptRuns, tools.index]);
+  }, [indexing, query, looking, words.pages, withdrawals, keptRuns, tools.index]);
+  // The tags of the pages this person can see now, each a shortcut to its search (#1268).
+  const tags = useMemo(() => {
+    if (indexing?.state !== 'ready' || looking) return [];
+    return tagShortcuts(indexing.index, hints, tools.index.allowed(indexing));
+  }, [indexing, looking, hints, withdrawals, keptRuns, tools.index]);
   const open = (hit: Found) => {
     // One editor at a time: one open stays where it is, and is left first.
     if (editorOpen()) {
@@ -125,10 +142,48 @@ export function SearchTab({
           <ActivityIndicator color={colors.primary} />
           <Text style={styles.hint}>{words.search.finding}</Text>
         </View>
-      ) : query.trim() === '' ? (
-        <Text style={[styles.hint, styles.note]}>
-          {indexing.index.size === 0 ? words.search.nothing : words.search.description}
-        </Text>
+      ) : !looking ? (
+        indexing.index.size === 0 ? (
+          <Text style={[styles.hint, styles.note]}>{words.search.nothing}</Text>
+        ) : (
+          <ScrollView
+            testID="search-hints"
+            contentContainerStyle={styles.note}
+            keyboardShouldPersistTaps="handled"
+          >
+            <Text style={styles.hint}>{words.search.description}</Text>
+            {/* How to filter, as the web's search says before a query. */}
+            <Text style={styles.hint}>{words.searchHints.filters}</Text>
+            {tags.length > 0 && (
+              <View style={styles.tags}>
+                <Text style={styles.tagsTitle} accessibilityRole="header">
+                  {words.searchHints.tags}
+                </Text>
+                <View style={styles.tagRow}>
+                  {tags.map(({ tag, query: search }) => (
+                    <Pressable
+                      key={search}
+                      testID={`search-tag-${tag}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={filled(words.searchHints.searchTag, {
+                        query: isolated(search),
+                      })}
+                      onPress={() => {
+                        noteActivity();
+                        setQuery(search);
+                      }}
+                      style={({ pressed }) => [styles.tag, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.tagText} numberOfLines={1}>
+                        {tag}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </View>
+            )}
+          </ScrollView>
+        )
       ) : (
         <FlatList
           testID="search-results"
@@ -191,5 +246,18 @@ const useStyles = themed((colors) => ({
   place: { fontSize: 13, color: colors.muted },
   status: { fontSize: 12, fontWeight: '600', color: colors.muted },
   snippet: { fontSize: 14, lineHeight: 20, color: colors.foreground },
+  tags: { alignSelf: 'stretch', gap: space.small },
+  tagsTitle: { fontSize: 13, fontWeight: '700', color: colors.muted, textTransform: 'uppercase' },
+  tagRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small },
+  tag: {
+    maxWidth: '100%',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+  },
+  tagText: { fontSize: 14, fontWeight: '600', color: colors.foreground },
   match: { fontWeight: '800', backgroundColor: colors.highlight },
 }));
