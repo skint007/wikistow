@@ -305,6 +305,10 @@
     "newer": "Esta página foi publicada por uma versão mais nova do WikiStow. Atualize o app para compartilhá-la.",
     "linkedNow": "Esta página agora tem um link público, então publicar também atualiza a página pública. Toque em “Publicar” de novo para conferir antes."
   },
+  "publicMarker": {
+    "open": "Link público ›",
+    "hint": "Qualquer pessoa com o link pode ler esta página"
+  },
   "pageCopies": {
     "publishElsewhere": "Publicar em outro espaço…",
     "title": "Publicar “{{name}}” em outro espaço",
@@ -1204,6 +1208,10 @@
     "sharedWithYou": "Compartilhado com você",
     "newCount": "{{count}} novos",
     "editors": "Editores"
+  },
+  "commentMarkdown": {
+    "image": "imagem",
+    "footnotes": "Notas de rodapé"
   },
   "moves": {
     "titleMove": "Mover “{{name}}”",
@@ -2444,5 +2452,11 @@
     "getting": "Buscando os modelos do provedor…",
     "typeModel": "Você ainda pode digitar o nome de um modelo.",
     "chooseToList": "Escolha o estilo de API e a URL base para listar os modelos do provedor."
+  },
+  "pictures": {
+    "tabImage": "Imagem",
+    "imageType": "Escolha uma imagem PNG, JPEG, WebP ou GIF.",
+    "imageUnreadable": "Esse arquivo não é uma imagem que este app consiga abrir.",
+    "imageTooDetailed": "Essa imagem tem detalhes demais para um ícone. Tente uma mais simples."
   }
 }

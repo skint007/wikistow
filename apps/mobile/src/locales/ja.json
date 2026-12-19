@@ -305,6 +305,10 @@
     "newer": "このページは新しいバージョンの WikiStow で公開されています。アプリを更新してから共有してください。",
     "linkedNow": "このページには公開リンクがあるため、公開すると公開ページも更新されます。先に確認するには、もう一度「公開」を押してください。"
   },
+  "publicMarker": {
+    "open": "公開リンク ›",
+    "hint": "リンクを知っている人は誰でもこのページを読めます"
+  },
   "pageCopies": {
     "publishElsewhere": "別のスペースに公開…",
     "title": "「{{name}}」を別のスペースに公開",
@@ -1204,6 +1208,10 @@
     "sharedWithYou": "共有されたスペース",
     "newCount": "新着 {{count}} 件",
     "editors": "編集者"
+  },
+  "commentMarkdown": {
+    "image": "画像",
+    "footnotes": "脚注"
   },
   "moves": {
     "titleMove": "「{{name}}」を移動",
@@ -2444,5 +2452,11 @@
     "getting": "プロバイダーのモデルを取得しています…",
     "typeModel": "モデル名を直接入力することもできます。",
     "chooseToList": "プロバイダーのモデルを一覧表示するには、API の形式とベース URL を選んでください。"
+  },
+  "pictures": {
+    "tabImage": "画像",
+    "imageType": "PNG、JPEG、WebP、GIF のいずれかの画像を選んでください。",
+    "imageUnreadable": "このファイルは、このアプリで開ける画像ではありません。",
+    "imageTooDetailed": "この画像はアイコンにするには細かすぎます。もっとシンプルな画像をお試しください。"
   }
 }

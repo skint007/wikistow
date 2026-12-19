@@ -305,6 +305,10 @@
     "newer": "Denne siden ble publisert av en nyere versjon av WikiStow. Oppdater appen for å dele den.",
     "linkedNow": "Denne siden har nå en offentlig lenke, så publisering oppdaterer også den offentlige siden. Trykk på «Publiser» igjen for å se over det først."
   },
+  "publicMarker": {
+    "open": "Offentlig lenke ›",
+    "hint": "Alle med lenken kan lese denne siden"
+  },
   "pageCopies": {
     "publishElsewhere": "Publiser i et annet område…",
     "title": "Publiser «{{name}}» i et annet område",
@@ -1204,6 +1208,10 @@
     "sharedWithYou": "Delt med deg",
     "newCount": "{{count}} nye",
     "editors": "Redaktører"
+  },
+  "commentMarkdown": {
+    "image": "bilde",
+    "footnotes": "Fotnoter"
   },
   "moves": {
     "titleMove": "Flytt «{{name}}»",
@@ -2444,5 +2452,11 @@
     "getting": "Henter leverandørens modeller…",
     "typeModel": "Du kan fortsatt skrive inn navnet på en modell.",
     "chooseToList": "Velg API-stil og grunnadresse for å vise leverandørens modeller."
+  },
+  "pictures": {
+    "tabImage": "Bilde",
+    "imageType": "Velg et PNG-, JPEG-, WebP- eller GIF-bilde.",
+    "imageUnreadable": "Den filen er ikke et bilde denne appen kan åpne.",
+    "imageTooDetailed": "Det bildet har for mange detaljer for et ikon. Prøv et enklere."
   }
 }

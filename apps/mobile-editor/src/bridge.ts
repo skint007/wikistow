@@ -128,9 +128,10 @@ export type ToEditor =
   /**
    * The cover as changed in the app's cover sheet (#1244), its
    * `wikistow.cover` extension: the files it shows leave the Attachments
-   * panel, and one it no longer shows comes back to it.
+   * panel, and one it no longer shows comes back to it. `added` is the
+   * image uploaded for it (#1363), one of the draft's files from now on.
    */
-  | { type: 'cover'; cover: unknown }
+  | { type: 'cover'; cover: unknown; added?: AttachmentRef[] }
   /**
    * A plugin's change to the draft (#1270), which the app saves as the
    * person's next edit, once the editor took it (`revised`): only while the

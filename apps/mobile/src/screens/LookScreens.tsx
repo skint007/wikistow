@@ -7,6 +7,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MetadataRevisionId } from '@wikistow/contracts';
 import { ApiError } from '@wikistow/client/api';
+import { iconAddress } from '@wikistow/client/pictures';
 import { symbolWords } from '@wikistow/client/symbols';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
@@ -17,7 +18,7 @@ import {
   folderLookChanges,
   picked,
   sameChoice,
-  storedImage,
+  choiceImage,
   tintOf,
   type FolderChoice,
   type Tint,
@@ -26,6 +27,8 @@ import { waitingFor } from '../manage';
 import { isolated, shown } from '../pages';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
+import { pickPicture } from '../device';
+import { iconImage, refusalText } from '../image-prep';
 import { EmojiSheet } from './EmojiSheet';
 import { Picture } from './Picture';
 import { failureText } from './node-actions';
@@ -135,6 +138,9 @@ export function FolderLookScreen({
   // saving, where the server refuses a stale one and this save's own change
   // comes next.
   const head = loaded?.head;
+  // The version shown now, for an image still being made ready when it changes.
+  const headNow = useRef(head);
+  headNow.current = head;
   useEffect(() => {
     if (!busy && choice && head !== undefined && choice.head !== head) {
       setChoice(null);
@@ -207,7 +213,7 @@ export function FolderLookScreen({
       if (mounted.current) setBusy(false);
     }
   };
-  const image = look.image ? storedImage(opened) : null;
+  const image = choiceImage(look, opened);
   return (
     <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
       <Text style={styles.note}>
@@ -232,7 +238,7 @@ export function FolderLookScreen({
           <FolderTile emoji={look.emoji} tint={look.tint} image={image} symbol={look.symbol} />
         </Pressable>
       </View>
-      {imageWaits && look.image && <Text style={styles.note}>{w.imageStays}</Text>}
+      {imageWaits && image && <Text style={styles.note}>{w.imageStays}</Text>}
       <Text style={styles.label} accessibilityRole="header">
         {w.colour}
       </Text>
@@ -282,14 +288,49 @@ export function FolderLookScreen({
           words={words}
           current={look.emoji}
           // Choosing an emoji drops the icon or image, so it shows.
-          onPick={(emoji) => pick({ ...base, emoji, symbol: null, image: false })}
+          onPick={(emoji) => pick({ ...base, emoji, symbol: null, image: null })}
           // Choosing an icon drops the image; the emoji stays to fall back on.
           symbol={{
             current: look.symbol,
-            onPick: (symbol) => pick({ ...base, symbol, image: false }),
+            onPick: (symbol) => pick({ ...base, symbol, image: null }),
             onRemove: () => pick({ ...base, symbol: null }),
           }}
-          onClose={() => setPicking(false)}
+          // An image picked drops the icon; offline, or with a change of the
+          // folder waiting, it can't change, as on the web.
+          image={{
+            current: image,
+            onPick: async (wanted) => {
+              // Picked on this version: another change of the folder meanwhile drops it, as the choice goes.
+              const began = loaded.head;
+              const picture = await pickPicture();
+              if (!picture) return false;
+              try {
+                const icon = await iconImage(picture);
+                if (!wanted()) return false;
+                if (headNow.current !== began) {
+                  // Changed meanwhile: nothing is kept, saying so, as for a choice made.
+                  setPicking(false);
+                  setProblem(w.folderStale);
+                  return false;
+                }
+                pick({ ...base, symbol: null, image: { icon, address: iconAddress(icon) } });
+                return true;
+              } catch (error) {
+                throw new Error(refusalText(words, error) ?? words.edit.fileNotAdded);
+              } finally {
+                picture.release();
+              }
+            },
+            ...(image && { onRemove: () => pick({ ...base, image: null }) }),
+            waits: imageWaits
+              ? offline
+                ? words.manage.needsConnection
+                : words.manage.sendsFirst
+              : null,
+          }}
+          onClose={() => {
+            setPicking(false);
+          }}
         />
       )}
     </ScrollView>

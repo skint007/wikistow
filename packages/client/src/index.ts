@@ -29,6 +29,7 @@ export * from './json.ts';
 export * from './link-table.ts';
 export * from './links.ts';
 export * from './moved-links.ts';
+export * from './wikilink-view.ts';
 export * from './other-pages.ts';
 export * from './query.ts';
 export * from './markdown/index.ts';

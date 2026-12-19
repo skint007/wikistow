@@ -305,6 +305,10 @@
     "newer": "Diese Seite wurde mit einer neueren Version von WikiStow veröffentlicht. Aktualisiere die App, um sie zu teilen.",
     "linkedNow": "Diese Seite hat jetzt einen öffentlichen Link, daher wird beim Veröffentlichen auch die öffentliche Seite aktualisiert. Tippe erneut auf „Veröffentlichen“, um es dir vorher anzusehen."
   },
+  "publicMarker": {
+    "open": "Öffentlicher Link ›",
+    "hint": "Jeder mit dem Link kann diese Seite lesen"
+  },
   "pageCopies": {
     "publishElsewhere": "In einem anderen Bereich veröffentlichen…",
     "title": "„{{name}}“ in einem anderen Bereich veröffentlichen",
@@ -1204,6 +1208,10 @@
     "sharedWithYou": "Mit dir geteilt",
     "newCount": "{{count}} neu",
     "editors": "Bearbeitende"
+  },
+  "commentMarkdown": {
+    "image": "Bild",
+    "footnotes": "Fußnoten"
   },
   "moves": {
     "titleMove": "„{{name}}“ verschieben",
@@ -2444,5 +2452,11 @@
     "getting": "Modelle des Anbieters werden abgerufen…",
     "typeModel": "Du kannst den Namen eines Modells trotzdem eintippen.",
     "chooseToList": "Wähle API-Stil und Basis-URL, um die Modelle des Anbieters aufzulisten."
+  },
+  "pictures": {
+    "tabImage": "Bild",
+    "imageType": "Wähle ein PNG-, JPEG-, WebP- oder GIF-Bild.",
+    "imageUnreadable": "Diese Datei ist kein Bild, das diese App öffnen kann.",
+    "imageTooDetailed": "Dieses Bild ist zu detailreich für ein Symbol. Versuch es mit einem einfacheren."
   }
 }

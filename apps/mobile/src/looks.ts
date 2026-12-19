@@ -4,9 +4,11 @@
 // Kept apart from the screens, so it runs in Node's tests.
 import type { NodeMetadata } from '@wikistow/client';
 import {
+  folderIconChange,
   folderSymbolChange,
   folderSymbolOf,
   ICON_NAMESPACE,
+  type FolderIcon,
   storedIcon,
   SYMBOL_NAMESPACE,
 } from '@wikistow/client/pictures';
@@ -46,21 +48,38 @@ export function storedImage(metadata: Pick<NodeMetadata, 'extensions'>): string 
 export const storedSymbol = (metadata: Pick<NodeMetadata, 'extensions'>): string | null =>
   folderSymbolOf(metadata);
 
+/** An image picked and not saved yet (#1363), with a `data:` address to show it. */
+export type PickedIcon = { icon: FolderIcon; address: string };
+
 /**
- * What Emoji and colour… shows and changes: the emoji and tint, the icon
- * of the icon set by name, or none, and whether the folder's own image
- * stays. Choosing an emoji drops the icon and image, as the web's picker
- * does, so the emoji shows; choosing an icon drops the image.
+ * What Emoji and colour… shows and changes, as the web's `LookChoice`: the
+ * emoji and tint, the icon of the icon set by name, or none, and the image:
+ * the folder's own (`kept`), none, or one picked here. Choosing an emoji
+ * drops the icon and image, as the web's picker does, so the emoji shows;
+ * choosing an icon drops the image, and the other way round.
  */
-export type FolderChoice = { emoji: string; tint: string; symbol: string | null; image: boolean };
+export type FolderChoice = {
+  emoji: string;
+  tint: string;
+  symbol: string | null;
+  image: 'kept' | PickedIcon | null;
+};
 
 /** The folder as it is, to start from: ⭐ on blue for what it doesn't name. */
 export const folderChoice = (metadata: NodeMetadata): FolderChoice => ({
   emoji: metadata.emoji ?? DEFAULT_LOOK.emoji,
   tint: metadata.tint ?? DEFAULT_LOOK.tint,
   symbol: storedSymbol(metadata),
-  image: storedImage(metadata) !== null || metadata.extensions[ICON_KEY] != null,
+  image: metadata.extensions[ICON_KEY] != null ? 'kept' : null,
 });
+
+/** The image a choice shows, as an address: the folder's own, one picked, or none. */
+export const choiceImage = (choice: FolderChoice, metadata: NodeMetadata): string | null =>
+  choice.image === 'kept'
+    ? storedImage(metadata)
+    : choice.image === null
+      ? null
+      : choice.image.address;
 
 /**
  * A choice with `next` picked: offline, or with a change of the folder
@@ -68,18 +87,24 @@ export const folderChoice = (metadata: NodeMetadata): FolderChoice => ({
  * since it can't change there.
  */
 export const picked = (current: FolderChoice, next: FolderChoice, imageWaits: boolean) =>
-  imageWaits ? { ...next, image: current.image } : next;
+  !imageWaits
+    ? next
+    : next.image !== null && next.image !== 'kept'
+      ? // An image picked can't be kept now: the icon it would have replaced stays too.
+        { ...next, image: current.image, symbol: current.symbol }
+      : { ...next, image: current.image };
 
 /** Back to ⭐ on blue, with no icon or image. */
-export const DEFAULT_CHOICE: FolderChoice = { ...DEFAULT_LOOK, symbol: null, image: false };
+export const DEFAULT_CHOICE: FolderChoice = { ...DEFAULT_LOOK, symbol: null, image: null };
 
 export const sameChoice = (a: FolderChoice, b: FolderChoice) =>
   a.emoji === b.emoji && a.tint === b.tint && a.symbol === b.symbol && a.image === b.image;
 
 /**
- * What saving `look` writes over `current`, as the web's: the emoji and
- * tint, the icon where it changed, and the image dropped where it was and
- * isn't now. Null when nothing changed.
+ * What saving `look` writes over `current`, as the web's (`pictureChange`):
+ * the emoji and tint, and the icon and image where they changed: a picked
+ * image written, one gone removed. Null when nothing changed. Throws for a
+ * picked image readers wouldn't show (`folderIconChange`).
  */
 export function folderLookChanges(
   current: NodeMetadata,
@@ -89,7 +114,8 @@ export function folderLookChanges(
   if (sameChoice(was, look)) return null;
   const extensions = {
     ...(was.symbol !== look.symbol && folderSymbolChange(look.symbol)),
-    ...(was.image && !look.image && { [ICON_KEY]: null }),
+    ...(was.image !== look.image &&
+      folderIconChange(look.image === null || look.image === 'kept' ? null : look.image.icon)),
   };
   return { emoji: look.emoji, tint: look.tint, extensions };
 }

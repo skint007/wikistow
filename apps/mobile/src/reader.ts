@@ -74,6 +74,8 @@ export interface ReaderLibrary extends QueryLibrary {
   /** The pages of link-table entries, and of query rows' links, a move may have taken elsewhere (#1316). */
   linksAway: typeof import('@wikistow/client').linksAway;
   rowLinksAway: typeof import('@wikistow/client').rowLinksAway;
+  /** A comment's text read, its wikilinks resolved among the pages the viewer can open (#1339). */
+  commentTree: typeof import('@wikistow/client/reader').commentTree;
 }
 
 // The tree's types, as the library's own calls take them.
@@ -486,6 +488,11 @@ export type DocumentInput = {
     /** Its icon of the icon set, drawn as SVG markup, or null (`coverHtml`). */
     symbol?: string | null;
   };
+  /**
+   * The attachments the cover shows (`coverImages`), which the list of the
+   * page's other files leaves out, as the web's Attachments panel does (#1363).
+   */
+  coverFiles?: readonly string[];
   /** The page each wikilink opens, in order (`linkedPages`). */
   linked: readonly Linked[];
   /** Each image fetched, by attachment ID, as a `data:` address. */
@@ -695,7 +702,7 @@ export function pageDocument(
     if (at === -1) at = outside.push(href) - 1;
     return `${OUT_SCHEME}${at}`;
   };
-  const named = new Set<string>();
+  const named = new Set<string>(input.coverFiles);
   const { words } = input;
   const parts: Part[] = [];
   const plugins: PluginParts = { blocks: [], spans: [] };
