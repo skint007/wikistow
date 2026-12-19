@@ -21,9 +21,14 @@ export type WikilinkHtml = (link: WikilinkNode) => ElementContent | ElementConte
  * HTML parsed and the whole of it sanitized (`sanitizedPage`), each
  * wikilink made by `wikilink` first, so it is sanitized with the rest.
  * Math, which the page's HTML may not hold, goes in after, as `renderMath`
- * made it, or as its TeX if it didn't.
+ * made it, or as its TeX if it didn't. `mark`, as `taskMarks`, marks the
+ * tree before it is sanitized, while it still knows where each node came from.
  */
-export function bodyHtml(tree: Root, wikilink: WikilinkHtml): HastRoot {
+export function bodyHtml(
+  tree: Root,
+  wikilink: WikilinkHtml,
+  mark?: (tree: HastRoot) => void,
+): HastRoot {
   const math: ElementContent[] = [];
   const held = (state: State, node: MathBlock | InlineMath): Element => {
     const code: Element = { type: 'element', tagName: 'code', properties: {}, children: [] };
@@ -44,7 +49,9 @@ export function bodyHtml(tree: Root, wikilink: WikilinkHtml): HastRoot {
       inlineMath: held,
     },
   });
-  const clean = sanitizedPage(html.type === 'root' ? html : { type: 'root', children: [] });
+  const root: HastRoot = html.type === 'root' ? html : { type: 'root', children: [] };
+  mark?.(root);
+  const clean = sanitizedPage(root);
   return math.length > 0 ? withMath(clean, math) : clean;
 }
 

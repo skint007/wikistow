@@ -76,6 +76,8 @@ export interface PagesLibrary {
   searchHints: HintsLibrary;
   /** What a folder's table reads and saves with (#1246, `folder-table.ts`). */
   folderTable: FolderTableLibrary;
+  /** Changes made while reading (`@wikistow/client/reading-changes`): ticks, their queue and flush. */
+  reading: typeof import('@wikistow/client/reading-changes');
   loadPage: typeof pageOperations.loadPage;
   /** This person's own name for one of their agents, from their contacts record (`agentLabelName`). */
   agentLabelName: typeof import('@wikistow/client').agentLabelName;

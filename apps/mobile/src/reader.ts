@@ -35,6 +35,10 @@ export interface ReaderLibrary extends QueryLibrary {
   headingId: typeof import('@wikistow/client/reader').headingId;
   /** A version's banner, emoji and icon, each checked (`coverOf`), as the cover draws them (#1244). */
   coverOf: typeof import('@wikistow/client').coverOf;
+  /** Each task's checkbox marked with where its item starts, which a tick names (`setTask`). */
+  taskMarks: typeof import('@wikistow/client/reader').taskMarks;
+  taskLabels: typeof import('@wikistow/client/reader').taskLabels;
+  bodyStart: typeof import('@wikistow/client').bodyStart;
   /** How the web resolves a page's wikilinks: its link table first, then titles and folders. */
   resolveLinked: typeof import('@wikistow/client').resolveLinked;
   linkablePages: typeof import('@wikistow/client').linkablePages;
@@ -360,7 +364,9 @@ export function readPage(
     }
     if (each.children) marking.push(...[...each.children].reverse());
   }
-  const tree = lib.bodyHtml(lib.renderMath(lib.highlightCode(read)), wikilink);
+  // Each task's box marked with where its item starts in the whole text, as the web's reader marks it.
+  const marks = lib.taskMarks(lib.bodyStart(markdown), lib.taskLabels(read));
+  const tree = lib.bodyHtml(lib.renderMath(lib.highlightCode(read)), wikilink, marks);
   const listed = new Map(attachments.map((a) => [a.id, a]));
   // In the document's order, so a budget fetches the first ones: without
   // recursion, children pushed last to first.

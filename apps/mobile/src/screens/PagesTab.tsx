@@ -92,6 +92,7 @@ import { useConfirm } from './WaitingChanges';
 import { useQueuedPublish } from './queued-publish';
 import { pageNotes } from '../page-notes';
 import { usePageActions } from './PageActions';
+import { linksKey } from './PublicLinkSheet';
 import { PageSheets, usePageSheet } from './PageSheets';
 import { TrashScreen } from './TrashScreen';
 import { MoveScreen } from './MoveScreen';
@@ -141,6 +142,8 @@ import { ORDER } from '../page-actions';
 import { useFileSheet } from './FileSheet';
 import { followReaderLink } from './reader-links';
 import { useReaderHeading } from './reader-heading';
+import { shownWithTicks, tickedPublishOf, ticksWaiting } from '../reading-ticks';
+import { useReadingTicks } from './reading-ticks-hook';
 import { useShowProperties } from './ShowPropertiesCard';
 import { useReaderComments } from './PageComments';
 import { CommentsScreen, NewCommentsRow } from './CommentsScreen';
@@ -1188,6 +1191,21 @@ type Opened =
       read: ReadPage;
       /** What `read` was read from: the text, and the files as the reader takes them. */
       source: { markdown: string; files: string };
+      /**
+       * Whether `read` is an older text's, kept as the text differs from it
+       * only in its tasks' boxes, which the reader's script shows as they
+       * are now (`wikistowTasks`), so a tick's publication doesn't draw the
+       * page again.
+       */
+      boxesOnly: boolean;
+      /** The version shown (`pageView`): the publication's, for ticks. */
+      revision: string;
+      /** What was ticked offline, shown over the publication it was ticked on (`ticksWaiting`). */
+      ticked: { version: number } | null;
+      /** The page's own ID, whose texts its ticks showed (`shownWithTicks`). */
+      pageId: string;
+      /** Anything of the page's waits in this phone's queue, which holds a tick (`ticksOnly`). */
+      waitingAny: boolean;
       images: Map<string, string>;
       /** Its banner and image icon (`coverOf`), their images in `images` where fetched. */
       cover: ShownCover;
@@ -1456,16 +1474,32 @@ function readAgain(
   markdown: string,
   attachments: Listed[],
   library: PagesLibrary,
-): { read: ReadPage; source: { markdown: string; files: string } } {
+): { read: ReadPage; source: { markdown: string; files: string }; boxesOnly: boolean } {
   const files = JSON.stringify(attachments);
   if (
     before?.kind === 'page' &&
     before.source.markdown === markdown &&
     before.source.files === files
   ) {
-    return { read: before.read, source: before.source };
+    return { read: before.read, source: before.source, boxesOnly: before.boxesOnly };
   }
-  return { read: readPage(markdown, attachments, library.reader), source: { markdown, files } };
+  // A text this phone's own ticks showed, as their publication: the same
+  // read, its boxes shown as they are now by the reader's script. Any other
+  // text is read afresh, one that differs only in its boxes too, as two
+  // same-named sections someone swapped, whose boxes a tap mustn't name.
+  if (
+    before?.kind === 'page' &&
+    before.source.files === files &&
+    shownWithTicks(before.pageId, markdown) &&
+    library.reading.onlyBoxesDiffer(before.source.markdown, markdown)
+  ) {
+    return { read: before.read, source: { markdown, files }, boxesOnly: true };
+  }
+  return {
+    read: readPage(markdown, attachments, library.reader),
+    source: { markdown, files },
+    boxesOnly: false,
+  };
 }
 
 async function openPage(
@@ -1581,7 +1615,17 @@ async function openPage(
     name,
     mediaType,
   }));
-  const { read, source } = readAgain(before, payload.markdown, attachments, library);
+  // What was ticked offline, waiting as the page's draft with its publish,
+  // shows over the publication it was ticked on, as the web's page shows it.
+  const ticked =
+    audience === 'published' && !onDevice && waiting !== null && viewer.role !== 'reader'
+      ? await ticksWaiting(ctx, ref, library, library.reading).catch(() => null)
+      : null;
+  const markdown = ticked?.markdown ?? payload.markdown;
+  const waitingAny =
+    viewer.role !== 'reader' &&
+    ((await ctx.keptContent?.queue.waiting(pageId).catch(() => null))?.length ?? 0) > 0;
+  const { read, source, boxesOnly } = readAgain(before, markdown, attachments, library);
   // A waiting change's own files wait in the queue with it, read from there.
   // Which it holds is told by their names, nothing read (`held`).
   const queued = new Set<string>();
@@ -1618,6 +1662,11 @@ async function openPage(
     title: payload.title,
     read,
     source,
+    boxesOnly,
+    revision: model.revision as string,
+    ticked: ticked && { version: ticked.version },
+    pageId,
+    waitingAny,
     images,
     cover,
     attachments,
@@ -1780,6 +1829,19 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [opened, library],
   );
   const shownTitle = opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : title;
+  const script = useReaderScript();
+  // The read the page is drawn from: an older text's whose boxes alone
+  // differ only where the reader's script shows them as they are now; else,
+  // as without the script, read afresh.
+  const shownRead = useMemo(
+    () =>
+      opened?.kind !== 'page'
+        ? null
+        : opened.boxesOnly && script === ''
+          ? readPage(opened.source.markdown, opened.attachments, library.reader)
+          : opened.read,
+    [opened, script, library],
+  );
   const showProperties = useShowProperties();
   // As the tree lists it now; the row's, until it has.
   const listed = tree.data?.pages.find((page) => page.id === pageId);
@@ -1792,9 +1854,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const drawnPalette = useMemo(() => paletteNow.current, [drawnMark]);
   const document = useMemo(
     () =>
-      opened?.kind === 'page'
+      opened?.kind === 'page' && shownRead
         ? pageDocument(
-            opened.read,
+            shownRead,
             {
               spaceId: opened.spaceId,
               pageId,
@@ -1830,12 +1892,24 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             library.reader,
           )
         : null,
-    [opened, server, shownTitle, shownEmoji, linked, pages, table, showProperties, words, library],
+    [
+      opened,
+      shownRead,
+      server,
+      shownTitle,
+      shownEmoji,
+      linked,
+      pages,
+      table,
+      showProperties,
+      words,
+      library,
+    ],
   );
   // Its diagrams, query tables and references to other pages, put in once worked out.
   const parts = useReaderParts(tools, {
     document,
-    read: opened?.kind === 'page' ? opened.read : null,
+    read: shownRead,
     spaceId: pageSpace,
     pageId,
     pages,
@@ -1942,6 +2016,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       .catch(() => Alert.alert(words.pagePublish.generic))
       .finally(() => void queries.invalidateQueries({ queryKey: ['page', pageSpace] }));
   };
+  // A Publish the person's ticks queued with their draft (`tickedPublishOf`),
+  // said as what was ticked waiting to be sent (#1251).
+  const tickedWaits =
+    opened?.kind === 'page' && opened.audience === 'published' && tickedPublishOf(publishes);
   // The page as it opened, its version shown or not: the switch, notes and
   // actions stay when the version asked for is a newer app's (`newer`), to go back.
   const notesOf = stateOf(opened);
@@ -1959,6 +2037,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             agentEdit: notesOf.info.agentEdit,
             waiting: notesOf.waiting,
             publishWaiting: publishes.waiting !== null,
+            tickedWaiting: tickedWaits,
             publishFailed: publishes.stopped?.failure ?? null,
             moved: moved
               ? { space: (tree.data?.space && openedName(tree.data.space.metadata)) || null }
@@ -1966,7 +2045,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             name: (text) => isolated(shown(text)),
           })
         : null,
-    [notesOf, publishes, tools.ctx, library, words, moved, tree.data],
+    [notesOf, publishes, tickedWaits, tools.ctx, library, words, moved, tree.data],
   );
 
   // The sheet a file of the page opens in, the page as shown now: none while
@@ -1987,7 +2066,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
 
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
-  const script = useReaderScript();
   const scrollTo = aim.go;
   const headerHeight = useHeaderHeight();
   // Find on page, and the page's contents, from the page's menu.
@@ -2048,6 +2126,42 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     restyle();
     // Only when the palette changes: a page drawn afresh takes it as it is drawn.
   }, [palette]);
+  // Whether the page has a public link, which a tick would end (`readingRights`): null until known.
+  const editorOnPublication =
+    opened?.kind === 'page' && opened.audience === 'published' && opened.viewer.role !== 'reader';
+  const links = useQuery({
+    // Kept across loads offline, which can't ask, and asked again with each
+    // load online, as a link made or ended elsewhere changes who may tick.
+    // The page's actions' and its link sheet's own (`linksKey`), so a link
+    // made or ended from the sheet counts here at once.
+    queryKey: linksKey(pageSpace),
+    queryFn: () => library.links.list(tools.ctx, pageSpace),
+    enabled: editorOnPublication && live(tools),
+  });
+  const refetchLinks = links.refetch;
+  const linksWanted = editorOnPublication && live(tools);
+  useEffect(() => {
+    if (linksWanted) void refetchLinks();
+  }, [linksWanted, refetchLinks, query.dataUpdatedAt]);
+  const publicLink = links.data ? links.data.some((link) => link.pageId === pageId) : null;
+  // Tasks ticked while reading (#1251).
+  const ticks = useReadingTicks({
+    tools,
+    spaceId: pageSpace,
+    pageId,
+    title: shownTitle,
+    shown:
+      opened?.kind === 'page' && shownRead
+        ? {
+            ...opened,
+            markdown: opened.source.markdown,
+            mark: shownRead.mark,
+          }
+        : null,
+    waiting: publishes.waiting !== null,
+    publicLink,
+    view: body,
+  });
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
     read: opened?.kind === 'page' ? opened.read.mark : null,
     ready: () => {
@@ -2061,6 +2175,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       comments.drawn();
       // Then to the heading held, which a match found again doesn't move.
       aim.drawn();
+      // Nor its boxes as they are now.
+      ticks.ready();
     },
     found: setFound,
     said: (message) => {
@@ -2073,30 +2189,35 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       if (aim.said(message)) return;
       if (!pluginHeard(message)) comments.said(message);
     },
+    tick: ticks.tap,
   });
   const headings = document?.headings ?? [];
-  const pageActions = [
-    ...actions,
-    // Only with the reader's own script, which goes to a heading and finds.
-    !!script &&
-      headings.length > 0 && {
-        id: 'contents',
-        label: words.reader.contents,
-        icon: 'list-outline',
-        place: 'menu' as const,
-        order: ORDER.contents,
-        run: () => setContents(true),
-      },
-    !!script &&
-      document !== null && {
-        id: 'find',
-        label: words.reader.find,
-        icon: 'search-outline',
-        place: 'menu' as const,
-        order: ORDER.find,
-        run: () => setFinding(true),
-      },
-  ];
+  // None on a draft that waits for what was ticked to be saved first, which
+  // shows no page: not its contents nor Find either.
+  const pageActions = ticks.savingFirst
+    ? []
+    : [
+        ...actions,
+        // Only with the reader's own script, which goes to a heading and finds.
+        !!script &&
+          headings.length > 0 && {
+            id: 'contents',
+            label: words.reader.contents,
+            icon: 'list-outline',
+            place: 'menu' as const,
+            order: ORDER.contents,
+            run: () => setContents(true),
+          },
+        !!script &&
+          document !== null && {
+            id: 'find',
+            label: words.reader.find,
+            icon: 'search-outline',
+            place: 'menu' as const,
+            order: ORDER.find,
+            run: () => setFinding(true),
+          },
+      ];
   /** Where a tap in the page goes: only the page itself loads in the WebView. */
   const follow = (
     request: Parameters<NonNullable<WebViewProps['onShouldStartLoadWithRequest']>>[0],
@@ -2177,21 +2298,42 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               when={(iso) => whenOf(new Date(iso))}
               onSwitch={(next) => navigation.setParams({ view: next })}
               cancel={words.pagePublish.cancel}
-              onCancelPublish={publishes.waiting ? () => letGo(publishes.waiting) : null}
+              // None while the draft waits for ticks to be saved first, as the
+              // web's page shows none: a flush under way may queue it again.
+              // None on the publication for a Publish ticks queued, which
+              // more ticks go into: Cancel it from the draft (#1251).
+              onCancelPublish={
+                ticks.savingFirst || tickedWaits
+                  ? null
+                  : publishes.waiting
+                    ? () => letGo(publishes.waiting)
+                    : null
+              }
               discard={words.edit.discard}
-              onDiscardFailed={publishes.stopped ? () => letGo(publishes.stopped) : null}
+              onDiscardFailed={
+                publishes.stopped && !ticks.savingFirst ? () => letGo(publishes.stopped) : null
+              }
             />
           )}
           <Loaded query={query} hidden={gone}>
             {(page) => (
               <View style={styles.grow}>
                 <OfflineNote />
+                {ticks.notices.length > 0 && (
+                  <View testID="reading-notices" accessibilityLiveRegion="polite">
+                    {ticks.notices.map((notice) => (
+                      <Text key={notice} style={styles.onDevice}>
+                        {notice}
+                      </Text>
+                    ))}
+                  </View>
+                )}
                 {page.kind === 'page' && page.onDevice && (
                   <Text testID="page-on-device" style={styles.onDevice}>
                     {words.edit.notSentYet}
                   </Text>
                 )}
-                {finding && page.kind === 'page' && (
+                {finding && !ticks.savingFirst && page.kind === 'page' && (
                   <FindBar
                     found={found}
                     text={findText}
@@ -2213,7 +2355,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     words={words}
                   />
                 )}
-                {page.kind === 'page' && document !== null && script === null ? (
+                {ticks.savingFirst ? (
+                  <Text testID="ticks-saving-first" style={styles.hint}>
+                    {words.reading.savingFirst}
+                  </Text>
+                ) : page.kind === 'page' && document !== null && script === null ? (
                   <Loading />
                 ) : page.kind === 'page' && document !== null && script !== null ? (
                   <WebView
