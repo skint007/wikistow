@@ -81,6 +81,7 @@ import { useConfirm } from './WaitingChanges';
 import { useQueuedPublish } from './queued-publish';
 import { pageNotes } from '../page-notes';
 import { usePageActions } from './PageActions';
+import { linksKey } from './PublicLinkSheet';
 import { PageSheets, usePageSheet } from './PageSheets';
 import { TrashScreen } from './TrashScreen';
 import { MoveScreen } from './MoveScreen';
@@ -1859,17 +1860,23 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       .catch(() => Alert.alert(words.pagePublish.generic))
       .finally(() => void queries.invalidateQueries({ queryKey: ['page', pageSpace] }));
   };
-  // A Publish the person's ticks queued with their draft, the publication
-  // shown with what was ticked (`ticksWaiting`): Undo takes both back at
-  // once, as the web's does, while neither is being sent (#1251).
+  // A Publish the person's ticks queued with their draft, as the queue
+  // holds them now, on the publication: Undo takes both back at once, as
+  // the web's does, while neither is being sent (#1251). Told from the
+  // queue's own entries alone, never from the page as last loaded, so a
+  // newer save of ticks never offers Cancel meanwhile. Only ticks queue a
+  // Publish over the publication they were made on (`publishedOn`) of the
+  // draft as it is, and only while the draft holds nothing but ticks
+  // (`ticksOnDevice`); `undoTicked` checks it all again as it goes.
   const tickedPublish =
     opened?.kind === 'page' &&
-    opened.ticked !== null &&
+    opened.audience === 'published' &&
     publishes.waiting?.publishedOn &&
-    publishes.waiting.draft?.version === opened.ticked.version &&
-    publishes.change?.version === opened.ticked.version
+    publishes.change &&
+    !publishes.change.newPage &&
+    publishes.waiting.draft?.version === publishes.change.version
       ? {
-          version: opened.ticked.version,
+          version: publishes.change.version,
           sending: publishes.waiting.sending !== null || publishes.change.sending !== null,
         }
       : null;
@@ -1989,8 +1996,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const links = useQuery({
     // Kept across loads offline, which can't ask, and asked again with each
     // load online, as a link made or ended elsewhere changes who may tick.
-    queryKey: ['publicLinks', pageSpace],
-    queryFn: () => library.publicLinks(tools.ctx, pageSpace),
+    // The page's actions' and its link sheet's own (`linksKey`), so a link
+    // made or ended from the sheet counts here at once.
+    queryKey: linksKey(pageSpace),
+    queryFn: () => library.links.list(tools.ctx, pageSpace),
     enabled: editorOnPublication && live(tools),
   });
   const refetchLinks = links.refetch;
