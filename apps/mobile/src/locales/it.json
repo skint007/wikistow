@@ -2388,5 +2388,9 @@
     "newName": "{{name}} (copia)",
     "make": "Crea il nuovo spazio",
     "cancel": "Annulla"
+  },
+  "pluginMenu": {
+    "commandFailed": "{{name}}: {{title}} non è riuscito. {{message}}",
+    "itFailed": "Non è riuscito"
   }
 }

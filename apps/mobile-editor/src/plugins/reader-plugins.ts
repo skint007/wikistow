@@ -8,11 +8,16 @@
 // while reading here: a block's text can't change, and setting the page's
 // properties while reading is #1251's.
 //
+// The page's plugins' commands go to the app, which lists them in the
+// page's "…" menu, and each runs here on the page as read, when the app asks.
+//
 // From the app (`injectJavaScript`):
 //   wikistowPlugins({ set, page, version, revision, language, properties, blocks, spans })
 //   wikistowPluginAnswer({ id, value } | { id, error })
+//   wikistowRunCommand({ id, pluginId, commandId })
 // To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, call, args },
-// with the read the document was made from (`read`), as the reader's
+// { type: 'commands', commands }, { type: 'commandDone', id, error? },
+// each with the read the document was made from (`read`), as the reader's
 // script says it: only the page's own script knows it, never a frame.
 import css from './reader-plugins.css?inline';
 import { blockProperties } from '@wikistow/client/plugin-host';
@@ -28,6 +33,7 @@ type Reader = {
   ReactNativeWebView?: { postMessage(text: string): void };
   wikistowPlugins?: (given: Given) => void;
   wikistowPluginAnswer?: (answer: Answer) => void;
+  wikistowRunCommand?: (asked: { id: number; pluginId: string; commandId: string }) => void;
 };
 
 /** What the app gives the reader's plugins. */
@@ -199,6 +205,53 @@ function claim() {
 }
 
 phone.runtime.subscribe(claim);
+
+/** Tell the app something, with the read: what only the page's own script can send. */
+const tell = (message: object) =>
+  reader.ReactNativeWebView?.postMessage(JSON.stringify({ ...message, read }));
+
+// The commands the running plugins registered, told to the app as they change.
+let toldCommands = '';
+phone.runtime.subscribe(() => {
+  const now = phone.runtime.get();
+  // Each with its plugin's name, which a failure says.
+  const nameOf = (pluginId: string) =>
+    now.plugins.find(({ plugin }) => plugin.manifest.id === pluginId)?.plugin.manifest.name ??
+    pluginId;
+  const commands = now.commands.map(({ pluginId, id, title }) => ({
+    pluginId,
+    id,
+    title,
+    name: nameOf(pluginId),
+  }));
+  const text = JSON.stringify(commands);
+  if (text === toldCommands) return;
+  toldCommands = text;
+  tell({ type: 'commands', commands });
+});
+
+// A command the person chose in the page's menu: run on the page as read,
+// as the web's runs on the page shown, and its end told.
+reader.wikistowRunCommand = ({ id, pluginId, commandId }) => {
+  const now = given;
+  const run = now
+    ? phone.runtime.runCommand(pluginId, commandId, {
+        page: { ...now.page },
+        version: now.version,
+        revision: now.revision,
+        draft: null,
+      })
+    : Promise.reject(new PluginError('unloaded', 'The plugin isn’t running'));
+  run.then(
+    () => tell({ type: 'commandDone', id }),
+    (error: unknown) =>
+      tell({
+        type: 'commandDone',
+        id,
+        error: error instanceof Error ? error.message : 'It failed',
+      }),
+  );
+};
 
 /** Each set of plugins given, in turn. */
 let giving: Promise<void> = Promise.resolve();

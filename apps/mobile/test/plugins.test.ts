@@ -2,10 +2,11 @@ import { pluginRoutes, structureRoutes } from '@wikistow/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { draftOpened } from '../src/plugin-drafts.ts';
 import {
-  claimsAny,
+  commandsOf,
   PhonePlugins,
   PluginRefusal,
   refusalOf,
+  runsCode,
   runsOnPhone,
   type PluginPagesTools,
 } from '../src/plugins.ts';
@@ -892,29 +893,21 @@ describe('the phone’s plugins', () => {
     );
   });
 
-  it('gives the reader its plugins only for a page where one claims a block or a span', () => {
-    const set = {
-      runtime: '',
-      plugins: [
-        {
-          plugin: {
-            manifest: manifest('dice', { fences: { chart: 'counter', table: 'counter' } }),
-            ownParts: ['fence:table'],
-          },
-        },
-      ],
-    } as never;
-    const parts = (blocks: string[], spans: string[] = []) => ({
-      blocks: blocks.map((language) => ({ id: 'b', language, source: '' })),
-      spans: spans.map((code) => ({ id: 's', code })),
-    });
-    expect(claimsAny(set, parts(['js']))).toBe(false);
-    expect(claimsAny(set, parts(['plugin:dice/counter']))).toBe(true);
-    expect(claimsAny(set, parts(['plugin:dice/other']))).toBe(false);
-    expect(claimsAny(set, parts(['chart']))).toBe(true);
-    // Given back to the app's own.
-    expect(claimsAny(set, parts(['table']))).toBe(false);
-    expect(claimsAny(set, parts([], ['plugin:dice/stamp 3 stars']))).toBe(true);
-    expect(claimsAny(set, parts([], ['plugin:dice/roll 2d6']))).toBe(false);
+  it('gives the reader its plugins wherever a running plugin has code', () => {
+    const set = (plugins: object[]) => ({ runtime: '', plugins }) as never;
+    expect(runsCode(set([]))).toBe(false);
+    expect(runsCode(set([{ ui: null, script: null }]))).toBe(false);
+    expect(runsCode(set([{ ui: 'export default {}', script: null }]))).toBe(true);
+    expect(runsCode(set([{ ui: null, script: 'register()' }]))).toBe(true);
+  });
+
+  it('takes the commands a page says its plugins registered only when well formed', () => {
+    expect(commandsOf([{ pluginId: 'p', id: 'c', title: 'Do it', name: 'Tidy' }])).toEqual([
+      { pluginId: 'p', id: 'c', title: 'Do it', name: 'Tidy' },
+    ]);
+    expect(commandsOf([{ pluginId: 'p', id: 'c', title: 'Do it' }])).toBeNull();
+    expect(commandsOf([])).toEqual([]);
+    expect(commandsOf('nope')).toBeNull();
+    expect(commandsOf([{ pluginId: 'p', id: 1, title: 'x' }])).toBeNull();
   });
 });

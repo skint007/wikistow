@@ -25,6 +25,7 @@ import type { Ask } from './WaitingChanges';
 import { usePageManage } from './page-manage';
 import { useManage } from './ManageSheet';
 import { waitingFor } from '../manage';
+import type { PluginCommand } from '../plugins';
 import { useShareRoot } from './ShareScreen';
 
 /**
@@ -51,6 +52,11 @@ export type PageShown = {
   openSheet: (sheet: SheetName) => void;
   /** The page's comments, while a version of it shows (`useReaderComments`); null otherwise. */
   comments?: PageComments | null;
+  /** The commands its plugins registered, as the reader runs them (#1270), and how to run one. */
+  pluginCommands?: {
+    list: readonly PluginCommand[];
+    run: (pluginId: string, commandId: string) => Promise<void>;
+  };
 };
 
 /**
@@ -75,8 +81,37 @@ export function usePageActions(shown: PageShown): (PageAction | null)[] {
     useUnpublish(shown),
     ...usePageManage(shown),
     useExport(shown),
+    ...pluginCommands(shown),
     useInBrowser(shown),
   ];
+}
+
+/**
+ * The page's plugins' commands, in the menu, as the web's page menu lists
+ * them (#1270): each runs on the page as read, and a failure is said, with
+ * the plugin's name and the command's. Library plugins need the server.
+ */
+function pluginCommands({ tools, pluginCommands: commands, live }: PageShown): PageAction[] {
+  if (!commands || !tools.plugins) return [];
+  const { words } = tools;
+  return commands.list.map(({ pluginId, id, title, name }) => ({
+    id: `plugin-${pluginId}-${id}`,
+    label: shownName(title),
+    icon: 'extension-puzzle-outline',
+    place: 'menu',
+    order: ORDER.plugins,
+    waits: live() ? null : words.pagePublish.needsConnection,
+    run: () =>
+      void commands.run(pluginId, id).catch((error: unknown) => {
+        Alert.alert(
+          filled(words.pluginMenu.commandFailed, {
+            name: isolated(shownName(name)),
+            title: isolated(shownName(title)),
+            message: error instanceof Error ? error.message : words.pluginMenu.itFailed,
+          }),
+        );
+      }),
+  }));
 }
 
 /**

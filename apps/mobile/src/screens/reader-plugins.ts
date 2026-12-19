@@ -1,15 +1,23 @@
 // The reader's plugins (#1270), as the page's screen gives them to its
 // WebView: the reader's plugin script (`apps/mobile-editor/src/plugins/
-// reader-plugins.ts`), given only to a page where a running plugin claims
-// a block or a span, once its own script says it's there; the session's
-// plugins with it, again as they change; and each call they make answered,
-// as the version shown gives it.
+// reader-plugins.ts`), given to a page wherever a running plugin has code,
+// which may draw its blocks or spans or register commands, once its own
+// script says it's there; the session's plugins with it, again as they
+// change; each call they make answered, as the version shown gives it; and
+// the commands they register, which the page's "…" menu lists and runs.
 import type { PropertyData } from '@wikistow/client';
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
-import { useCallback, useEffect, useRef, type ComponentRef, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import type { WebView } from 'react-native-webview';
-import { claimsAny, refusalOf, type CallPlace, type PhonePlugins } from '../plugins';
+import {
+  commandsOf,
+  refusalOf,
+  runsCode,
+  type CallPlace,
+  type PhonePlugins,
+  type PluginCommand,
+} from '../plugins';
 import type { PluginParts } from '../reader';
 import { pluginCallOf } from './page-plugins';
 
@@ -89,7 +97,7 @@ export function useReaderPlugins(
         const set = await plugins.set();
         const now = latest.current;
         const given = givenIn.current === doc;
-        if (!alive() || !now || (!given && !claimsAny(set, now.parts))) return;
+        if (!alive() || !now || (!given && !runsCode(set))) return;
         const script = given ? '' : await readerPluginsText();
         if (!alive() || docNow.current !== doc) return;
         // From now, the page's own links reach the app only as its script's messages.
@@ -122,9 +130,51 @@ export function useReaderPlugins(
       gone = true;
     };
   }, [shown, doc, give]);
+  // The commands the document loaded now registered, as it last said; none for another.
+  const [commands, setCommands] = useState<{ doc: number; list: PluginCommand[] } | null>(null);
+  /** Commands run, waiting for the document to say they're done, by number. */
+  const running = useRef(new Map<number, { doc: number | null; done: (error?: string) => void }>());
+  const nextRun = useRef(0);
+  // A document gone: the commands it ran never say they're done.
+  useEffect(() => {
+    for (const [id, each] of running.current) {
+      if (each.doc === doc) continue;
+      running.current.delete(id);
+      each.done('The page was drawn again');
+    }
+  }, [doc]);
+  /** Run a command the document's plugins registered, on the page it shows: resolves when done. */
+  const runCommand = useCallback(
+    (pluginId: string, commandId: string) =>
+      new Promise<void>((resolve, reject) => {
+        const id = (nextRun.current += 1);
+        running.current.set(id, {
+          doc: docNow.current,
+          done: (error) => (error === undefined ? resolve() : reject(new Error(error))),
+        });
+        run(
+          `window.wikistowRunCommand && window.wikistowRunCommand(${JSON.stringify({ id, pluginId, commandId })})`,
+        );
+      }),
+    [run],
+  );
   /** A plugin's call in what the reader said: answered, and true; false for anything else. */
   const heard = useCallback(
     (message: { type: string } & Record<string, unknown>): boolean => {
+      if (message.type === 'commands') {
+        const list = commandsOf(message['commands']);
+        const from = docNow.current;
+        if (list && from !== null) setCommands({ doc: from, list });
+        return true;
+      }
+      if (message.type === 'commandDone') {
+        const { id, error } = message;
+        const each = typeof id === 'number' ? running.current.get(id) : undefined;
+        if (!each || each.doc !== docNow.current) return true;
+        running.current.delete(id as number);
+        each.done(typeof error === 'string' ? error : undefined);
+        return true;
+      }
       if (message.type !== 'plugin') return false;
       const call = pluginCallOf(message);
       const now = latest.current;
@@ -156,5 +206,10 @@ export function useReaderPlugins(
     () => givenIn.current !== null && givenIn.current === docNow.current,
     [],
   );
-  return { heard, given };
+  const shownCommands: readonly PluginCommand[] =
+    commands && commands.doc === doc ? commands.list : NO_COMMANDS;
+
+  return { heard, given, commands: shownCommands, runCommand };
 }
+
+const NO_COMMANDS: readonly PluginCommand[] = [];

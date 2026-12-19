@@ -2388,5 +2388,9 @@
     "newName": "{{name}} (Kopie)",
     "make": "Neuen Bereich erstellen",
     "cancel": "Abbrechen"
+  },
+  "pluginMenu": {
+    "commandFailed": "{{name}}: {{title}} ist fehlgeschlagen. {{message}}",
+    "itFailed": "Es ist fehlgeschlagen"
   }
 }

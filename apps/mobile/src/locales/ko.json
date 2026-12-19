@@ -2388,5 +2388,9 @@
     "newName": "{{name}} (사본)",
     "make": "새 스페이스 만들기",
     "cancel": "취소"
+  },
+  "pluginMenu": {
+    "commandFailed": "{{name}}: {{title}} 실패. {{message}}",
+    "itFailed": "실패했습니다"
   }
 }

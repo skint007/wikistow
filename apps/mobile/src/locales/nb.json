@@ -2388,5 +2388,9 @@
     "newName": "{{name}} (kopi)",
     "make": "Lag det nye området",
     "cancel": "Avbryt"
+  },
+  "pluginMenu": {
+    "commandFailed": "{{name}}: {{title}} mislyktes. {{message}}",
+    "itFailed": "Det mislyktes"
   }
 }
