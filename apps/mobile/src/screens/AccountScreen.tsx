@@ -28,6 +28,7 @@ import { AppearanceSettings } from './AppearanceSettings';
 import { SignInSettings, type SecurityTools } from './SignInSettings';
 import { VaultSettings } from './VaultSettings';
 import { VaultPanel, type VaultTools } from './VaultPanel';
+import { PluginRows } from './YouTab';
 import { OpenKeyChanges } from '../vault-keys';
 
 /**
@@ -498,6 +499,7 @@ export function AccountScreen({
                     phoneLanguage={phoneLanguage}
                     openInBrowser={vault.openInBrowser}
                   />
+                  <PluginRows words={words} />
                   {serverCard}
                   {signOutButton}
                 </>

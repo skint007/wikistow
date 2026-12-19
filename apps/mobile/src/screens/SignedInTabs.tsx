@@ -660,6 +660,7 @@ export function SignedInTabs({
               {() => (
                 <YouTab
                   tools={youTools}
+                  pages={pages}
                   home={
                     <>
                       <WaitingChanges tools={pages} />
