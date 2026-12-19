@@ -7,7 +7,8 @@ import {
 } from '@wikistow/client';
 import { pluginRoutes, type PluginUploadFile } from '@wikistow/contracts';
 import { checkPlugin, noManifest } from '@wikistow/plugin-sdk/files';
-import { MANIFEST_FILE, trustLevel, type Manifest } from '@wikistow/plugin-sdk/manifest';
+import { MANIFEST_FILE, type Manifest } from '@wikistow/plugin-sdk/manifest';
+import { libraryRequest as requestFor } from '@wikistow/client/plugin-manage';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { ApiError } from '@wikistow/client/api';
 import { z } from 'zod';
@@ -109,20 +110,9 @@ export type LibraryVersion = pluginRoutes.LibraryVersion;
  * of one), as an update of `installed`, the version approved now, if given.
  */
 export const libraryRequest = (
-  { manifest, hash }: { manifest: Manifest; hash: string },
+  version: { manifest: Manifest; hash: string },
   installed: Manifest | null = null,
-): LibraryRequest => ({
-  id: manifest.id,
-  hash,
-  manifest,
-  level: trustLevel(manifest),
-  development: null,
-  replaces: installed && {
-    version: installed.version,
-    level: trustLevel(installed),
-    access: installed.access,
-  },
-});
+): LibraryRequest => requestFor(version, installed);
 
 /** A built plugin's files to upload, read and hashed here as the server will: what the confirmation shows. */
 export type PluginUpload = {
@@ -280,11 +270,8 @@ export function libraryStore(files: LibraryFiles, offHere: OffHere): PluginStore
     },
     // A new install is turned on with no page access; for an ID already
     // approved, the new hash replaces the old, keeping access and on/off.
-    async approve({ id, hash }) {
-      const ctx = openCtx();
-      if (pluginOperations.listPluginApprovals(ctx).some((approval) => approval.id === id))
-        await pluginOperations.updatePlugin(ctx, id, hash);
-      else await pluginOperations.approvePlugin(ctx, { id, hash, access: [] });
+    async approve(version) {
+      await pluginOperations.installLibraryPlugin(openCtx(), version);
     },
     async enable({ id }, on) {
       await pluginOperations.setPluginEnabled(openCtx(), id, on);

@@ -1,3 +1,4 @@
+import { readmeOf } from '@wikistow/client/plugin-manage';
 import { readComment } from '@wikistow/client/reader';
 import { useQuery } from '@tanstack/react-query';
 import type { Nodes, Root, RootContent } from 'mdast';
@@ -9,9 +10,7 @@ import { useT } from '../i18n';
 import { BodyLink } from '../page/body-link';
 import type { LibraryVersion } from './library';
 
-/** The README a version carries: at its top, or in its source; null if none. */
-export const readmeOf = (version: LibraryVersion) =>
-  ['README.md', 'source/README.md'].find((path) => version.files.includes(path)) ?? null;
+export { readmeOf } from '@wikistow/client/plugin-manage';
 
 /** How deep a README's blocks and spans may nest before it shows as plain text. */
 const MAX_DEPTH = 32;

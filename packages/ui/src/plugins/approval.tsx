@@ -1,4 +1,5 @@
-import { isReplaceable, type Manifest } from '@wikistow/plugin-sdk';
+import { fencesOf, replacedRegions, updateChanges } from '@wikistow/client/plugin-manage';
+import type { Manifest } from '@wikistow/plugin-sdk';
 import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 import { Trans } from 'react-i18next';
@@ -23,13 +24,10 @@ const listed = (items: string[]) =>
 
 /** The parts of the app a manifest replaces, by the names this app knows. */
 const replacedParts = (t: TFunction<'plugins'>, manifest: Manifest) =>
-  (manifest.replaces ?? []).filter(isReplaceable).map((region) => t(`replaceable.${region}.part`));
+  replacedRegions(manifest).map((region) => t(`replaceable.${region}.part`));
 
 /** What confirming an approval does, as its button says it. */
 export type ApprovalVerb = 'install' | 'update' | 'load' | 'upload' | 'publish';
-
-/** The bare fence languages a manifest claims (`fences`), in its order. */
-const fencesOf = (manifest: Manifest) => Object.keys(manifest.fences ?? {});
 
 /**
  * Ask the person to approve a plugin before it runs: its name, version,
@@ -123,29 +121,29 @@ export function Approval<T extends ApprovalRequest>({
 function Replaces({ candidate }: { candidate: ApprovalRequest }) {
   const { t } = useT('plugins');
   const { replaces } = candidate;
-  if (!replaces) return null;
-  const levelChanges = replaces.level !== candidate.level;
-  const accessChanges = replaces.access !== candidate.manifest.access;
+  const changes = updateChanges(candidate);
+  if (!replaces || !changes) return null;
+  const { level, access } = changes;
   return (
     <p>
       {t('approval.replacesVersion', { version: replaces.version })}{' '}
-      {levelChanges && (
+      {level && (
         <strong>
           {t('approval.levelChanges', {
-            from: t(`levels.${replaces.level}.label`),
-            to: t(`levels.${candidate.level}.label`),
+            from: t(`levels.${level.from}.label`),
+            to: t(`levels.${level.to}.label`),
           })}{' '}
         </strong>
       )}
-      {accessChanges && (
+      {access && (
         <strong>
           {t('approval.accessChanges', {
-            from: t(`access.${replaces.access}`),
-            to: t(`access.${candidate.manifest.access}`),
+            from: t(`access.${access.from}`),
+            to: t(`access.${access.to}`),
           })}
         </strong>
       )}
-      {!levelChanges && !accessChanges && t('approval.same')}
+      {!level && !access && t('approval.same')}
     </p>
   );
 }
