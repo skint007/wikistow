@@ -45,7 +45,9 @@ const TOKENS = {
     'alert-note': '#2b5fb4',
     'alert-important': '#6d3fc0',
     'alert-caution': '#b02525',
+    'status-published': '#e3f6e9',
     'status-published-foreground': '#1f7a45',
+    'status-draft': '#fff3d6',
     'status-draft-foreground': '#9a6200',
     'code-title': '#2b5fb4',
     table: '#faf8f4',
@@ -87,7 +89,9 @@ const TOKENS = {
     'alert-note': '#8ab4f8',
     'alert-important': '#c4b5fd',
     'alert-caution': 'var(--destructive)',
+    'status-published': 'rgba(74, 222, 128, 0.12)',
     'status-published-foreground': '#86efac',
+    'status-draft': 'rgba(251, 191, 36, 0.12)',
     'status-draft-foreground': '#fcd34d',
     'code-title': '#8ab4f8',
     table: '#0f1727',
@@ -129,7 +133,9 @@ const TOKENS = {
     'alert-note': '#8ab4f8',
     'alert-important': '#c4b5fd',
     'alert-caution': 'var(--destructive)',
+    'status-published': 'rgba(74, 222, 128, 0.12)',
     'status-published-foreground': '#86efac',
+    'status-draft': 'rgba(251, 191, 36, 0.13)',
     'status-draft-foreground': '#fcd34d',
     'code-title': '#8ab4f8',
     table: '#211e1b',
@@ -171,7 +177,9 @@ const TOKENS = {
     'alert-note': '#8ab4f8',
     'alert-important': '#c4b5fd',
     'alert-caution': 'var(--destructive)',
+    'status-published': 'rgba(74, 222, 128, 0.12)',
     'status-published-foreground': '#86efac',
+    'status-draft': 'rgba(251, 191, 36, 0.12)',
     'status-draft-foreground': '#fcd34d',
     'code-title': '#8ab4f8',
     table: '#0b0b0d',
@@ -275,6 +283,11 @@ export interface Colors {
   onStrong: string;
   /** A dot that says something is new, as the web's update dot. */
   dot: string;
+  /** A draft's pill and the words on it, and a published one's, as the web's status colours. */
+  draft: string;
+  onDraft: string;
+  published: string;
+  onPublished: string;
   /** The tree's mark for unpublished changes, as the web's draft dot. */
   draftDot: string;
 }
@@ -296,6 +309,10 @@ const colorsOf = (palette: Palette): Colors => {
     strong: t.strong,
     onStrong: t['strong-foreground'],
     dot: t['update-dot'],
+    draft: t['status-draft'],
+    onDraft: t['status-draft-foreground'],
+    published: t['status-published'],
+    onPublished: t['status-published-foreground'],
     draftDot: t['draft-dot'],
   };
 };

@@ -85,6 +85,37 @@ export const editsAt = (tree: Tree, parentId: string | null): boolean => {
 };
 
 /**
+ * Whether the person can import under `parentId`, as the web's
+ * `canImportAt`: importing publishes what it makes, so they edit and
+ * publish there, by the share covering it or their standing in the space.
+ */
+export const importsAt = (tree: Tree, parentId: string | null): boolean => {
+  const standing = coveringShare(tree, parentId) ?? tree.space;
+  return editsAt(tree, parentId) && (standing?.canPublish ?? false);
+};
+
+/**
+ * The top of a space's Export… and Import…, as the web's space menu has
+ * them: Export for anyone who reads it, Import for one who may import at
+ * its top, whose name opened. Both need the server.
+ */
+export function topTransfers(tree: Tree, offline: boolean): Offered[] {
+  const held: Held | null = offline ? 'needsConnection' : null;
+  const named = tree.space !== null && tree.space.metadata?.opened.kind === 'current';
+  return [
+    { action: 'export', held },
+    ...(named && importsAt(tree, null) ? [{ action: 'import' as const, held }] : []),
+  ];
+}
+
+/**
+ * Whether a change in `spaceId` waits on this phone: an export, which
+ * writes what the server has, says it isn't in the zip.
+ */
+export const spaceWaitsIn = (entries: readonly Entry[], spaceId: string): boolean =>
+  entries.some((entry) => (entry as { spaceId?: string }).spaceId === spaceId);
+
+/**
  * Whether the person can put things in order under `parentId`: they edit
  * there, and it is a place of the space, not the top of folders shared
  * with them, nor the top of a space whose name failed its checks.
@@ -282,7 +313,12 @@ export type Action =
   | 'move'
   | 'copy'
   | 'share'
+  | 'export'
+  | 'import'
   | 'delete';
+
+/** An action that opens a screen of its own, rather than running in the sheet. */
+export type Opens = 'move' | 'copy' | 'share' | 'export' | 'import';
 
 /** Why an action can't run now: it needs the server, or what waits here goes first. */
 export type Held = 'needsConnection' | 'sendsFirst';
@@ -292,8 +328,8 @@ export type Offered = { action: Action; held: Held | null };
 /**
  * A row's actions (`tree-menus.tsx`): for a folder, Rename…, Sort by name
  * where it has an order of its own, Move up and Move down where it can go
- * that way, Move to…, Share… for an owner who may share (#1260), and
- * Delete folder; for a page, Move up, Move down,
+ * that way, Move to…, Share… for an owner who may share (#1260), Export…, Import…
+ * where they may publish (#1273), and Delete folder; for a page, Move up, Move down,
  * Move to…, Copy to… and Delete page. Rename, Move to and Copy to need
  * edit rights where the folder is, or for a page where it sits; Delete is for an owner who may
  * (`deleter`, as the web's `mayDelete`). Sort by name needs the server and
@@ -351,6 +387,13 @@ export function offeredFor(
   if (edits) add('copy', offline ? 'needsConnection' : self !== 'none' ? 'sendsFirst' : null);
   // As the web's folder menu: it needs the server, and opens the folder's Share screen.
   if (folder && sharer) add('share', offline ? 'needsConnection' : null);
+  // As the web's folder menu: Export for everyone, Import where they may
+  // publish too. Both need the server, and a folder made here waits for it.
+  if (folder) {
+    const held = offline ? 'needsConnection' : self === 'made' ? 'sendsFirst' : null;
+    add('export', held);
+    if (named && importsAt(tree, node.id)) add('import', held);
+  }
   if (edits && deleter) add('delete');
   return out;
 }

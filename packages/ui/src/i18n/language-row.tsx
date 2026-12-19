@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/button';
 import { Picker, type PickerOption } from '@/components/ui/picker';
 import { linkHint } from '../desktop';
 import { SettingRow } from '../settings/rows';
-import { REPOSITORY } from '../whats-new/changelog';
+import { REPOSITORY } from '@wikistow/client/whats-new';
 import { useT } from './i18n';
 import { offeredLanguages, useLanguage, type Choice } from './language';
 import { LANGUAGE_INFO, PSEUDO, languageInfo, languagesPreviewed } from './languages';

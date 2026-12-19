@@ -7,9 +7,11 @@ import {
   nodeName,
   offeredFor,
   ordersAt,
+  topTransfers,
   waitingFor,
   type Action,
   type Offered,
+  type Opens,
 } from '../manage';
 import { shownChildren, type Tree, type Unnamed } from '../pages';
 import * as act from './node-actions';
@@ -77,8 +79,11 @@ export function useManage(tools: PagesTools, spaceId: SpaceId) {
       // The space's header offers Sort by name, as the web's does, where the
       // top has an order of its own; it needs the server.
       const top = shownChildren(tree, null, tools.library, unnamed);
+      // Export… and Import… first, as the web's space menu lists them (#1273).
+      const transfers = topTransfers(tree, offline);
       return ordersAt(tree, null) && hasOwnOrder(top)
         ? [
+            ...transfers,
             {
               action: 'sortByName',
               // A reorder of the top waiting here goes first: sorted on the
@@ -95,7 +100,7 @@ export function useManage(tools: PagesTools, spaceId: SpaceId) {
                   : null,
             },
           ]
-        : [];
+        : transfers;
     }
     const node = nodeOf(tree, target);
     if (!node) return [];
@@ -135,6 +140,7 @@ export function ManageSheet({
   close,
   moveTo,
   share,
+  transfer,
   done,
   filtered = false,
   extra,
@@ -154,8 +160,13 @@ export function ManageSheet({
   moveTo: (acting: act.Acting, copy: boolean) => void;
   /** Share… opens the folder's Share screen (#1260), for the folder as the tree lists it now. */
   share: (acting: act.Acting) => void;
+  /**
+   * Export… or Import… opens its screen (#1273) for the folder as the tree
+   * lists it now, or for the space, at its top (`top`).
+   */
+  transfer: (action: 'export' | 'import', acting: act.Acting, top: boolean) => void;
   /** An action ran to its end, as a Delete, which the screen may follow by leaving. */
-  done?: (action: Exclude<Action, 'move' | 'copy' | 'share'>) => void;
+  done?: (action: Exclude<Action, Opens>) => void;
 }) {
   const spaceId = target.kind === 'top' ? target.spaceId : target.acting.spaceId;
   const queries = useQueryClient();
@@ -197,7 +208,7 @@ export function ManageSheet({
     node.metadata?.opened.kind === 'current'
       ? node.metadata.opened.metadata.name
       : null;
-  const run = async (action: Exclude<Action, 'move' | 'copy' | 'share'>, typed?: string) => {
+  const run = async (action: Exclude<Action, Opens>, typed?: string) => {
     switch (action) {
       case 'rename':
         await act.renameFolder(here, acting, typed ?? '');
@@ -258,6 +269,10 @@ export function ManageSheet({
       share={() => {
         close();
         share(acting);
+      }}
+      transfer={(action) => {
+        close();
+        transfer(action, acting, target.kind === 'top');
       }}
       close={close}
       {...(target.kind === 'top' && extra && { extra })}

@@ -92,6 +92,8 @@ import type * as act from './node-actions';
 import { noAnswer as noServerAnswer } from '@wikistow/client/api';
 import { ShareScreen, ShareTreeButton, shareTitle } from './ShareScreen';
 import { MembersScreen } from './MembersScreen';
+import { ExportScreen } from './ExportScreen';
+import { ImportScreen } from './ImportScreen';
 import { GroupScreen, GroupsScreen } from './GroupsScreen';
 import { GiveAccessScreen } from './GiveAccess';
 import { FinishRotationScreen } from './FinishRotation';
@@ -164,6 +166,11 @@ export type PagesTools = {
   plugins?: PhonePlugins;
   /** The signed-in person's name, as a template's `{{me}}` fills in (#1240). */
   accountName: string;
+  /**
+   * Lock when you leave the app is on, as the vault's lock follows it now
+   * (`VaultPanel`'s choice): Import on Android waits while it is (#1273).
+   */
+  locksOnLeave: boolean;
 };
 
 /** Online, and the session confirmed: what reads and writes the server go by. */
@@ -214,6 +221,13 @@ export type PagesParams = {
    * at one owner task, as the owner work card does (#1262).
    */
   Members: { spaceId: SpaceId; start?: { kind: 'add-again'; ownerId: IdentityId } | undefined };
+  /**
+   * Export… (#1273): the space, a folder of it, or a page, as a zip for the
+   * share sheet; `name` is what is exported, as shown.
+   */
+  Export: { spaceId: SpaceId; folderId?: FolderId; pageId?: PageId; name: string };
+  /** Import… (#1273) into the top of the space (`folderId` null) or a folder; `name` is its name. */
+  Import: { spaceId: SpaceId; folderId: FolderId | null; name: string };
   /** A space's groups, for its owners (#1261). */
   Groups: { spaceId: SpaceId };
   /** One of a space's groups, for its owners (#1261). */
@@ -288,6 +302,12 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         </Stack.Screen>
         <Stack.Screen name="Share" options={({ route }) => ({ title: route.params.title })}>
           {(props) => <ShareScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="Export">
+          {(props) => <ExportScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="Import">
+          {(props) => <ImportScreen {...props} tools={tools} />}
         </Stack.Screen>
         <Stack.Screen name="Members" options={{ title: tools.words.sharing.membersTitle }}>
           {(props) => <MembersScreen {...props} tools={tools} />}
@@ -1011,6 +1031,18 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           title: shareTitle(words, acting.name),
         })
       }
+      // Export… and Import… for a folder, or the space at its top (#1273).
+      transfer={(action, acting, top) => {
+        const folder = top ? {} : { folderId: acting.id as FolderId };
+        if (action === 'export')
+          navigation.push('Export', { spaceId, ...folder, name: acting.name });
+        else
+          navigation.push('Import', {
+            spaceId,
+            folderId: top ? null : (acting.id as FolderId),
+            name: acting.name,
+          });
+      }}
       // The folder shown here deleted from its own "…": back to where it was.
       done={(action) => {
         if (action === 'delete' && target.kind === 'node' && target.acting.id === folderId) {
