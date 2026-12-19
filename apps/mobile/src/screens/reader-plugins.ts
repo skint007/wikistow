@@ -115,16 +115,16 @@ export function useReaderPlugins(
     if (!plugins || doc === null) return;
     let gone = false;
     const alive = () => !gone;
-    give(doc, alive);
+    // Given again as they change; first given by the effect below, once.
     const stop = plugins.subscribe(() => give(doc, alive));
     return () => {
       gone = true;
       stop();
     };
   }, [plugins, doc, give]);
-  // The page shown changed in the same document, as another version read
-  // alike, or read again once back online: told, or given now if a listing
-  // failed before, as offline in a fresh session.
+  // Given once the document is there, and again as the page shown changes in
+  // it, as another version read alike, or read again once back online: told,
+  // or given now if a listing failed before, as offline in a fresh session.
   useEffect(() => {
     if (doc === null) return;
     let gone = false;
