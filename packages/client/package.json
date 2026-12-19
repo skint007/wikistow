@@ -15,6 +15,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./agent-model": "./src/agent-model.ts",
+    "./ai-models": "./src/ai-models.ts",
     "./api": "./src/api/client.ts",
     "./app-sign-in": "./src/app-sign-in.ts",
     "./copy-places": "./src/copy-places.ts",

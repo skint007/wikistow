@@ -1,6 +1,7 @@
 import { ApiError } from '@wikistow/client/api';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import {
+  sharedReauth,
   accountActions,
   accountMarks,
   adminMessage,
@@ -220,5 +221,69 @@ describe('messages', () => {
   it("adds the provider's own words to a failed check", () => {
     expect(aiFailure(w, 'key-rejected', undefined)).toBe(w.aiFailureKeyRejected);
     expect(aiFailure(w, 'too-long', 'no')).toBe(`${w.aiFailureFailed} The provider said: “no”`);
+  });
+});
+
+describe('one prompt for changes and lookups (#1376)', () => {
+  const refused = new ApiError(403, 'reauth-required', 'Sign in again');
+  const needs = (error: unknown) => error instanceof ApiError && error.code === 'reauth-required';
+  /** A prompt that counts its asks and answers when told. */
+  function prompt() {
+    const state = { asks: 0, answer: (_yes: boolean) => {} };
+    const withReauth = async <T>(action: () => Promise<T>): Promise<T> => {
+      try {
+        return await action();
+      } catch (error) {
+        if (!needs(error)) throw error;
+        state.asks++;
+        const yes = await new Promise<boolean>((resolve) => (state.answer = resolve));
+        if (!yes) throw error;
+        return action();
+      }
+    };
+    return { state, shared: sharedReauth(withReauth, needs) };
+  }
+  /** A request refused until the person has confirmed. */
+  const request = (confirmed: { now: boolean }, value: string) => async () => {
+    if (!confirmed.now) throw refused;
+    return value;
+  };
+
+  it('asks once for two requests at the same time, and both go once confirmed', async () => {
+    const { state, shared } = prompt();
+    const confirmed = { now: false };
+    const save = shared(request(confirmed, 'saved'));
+    const list = shared(request(confirmed, 'listed'));
+    await vi.waitFor(() => expect(state.asks).toBe(1));
+    confirmed.now = true;
+    state.answer(true);
+    expect(await Promise.all([save, list])).toEqual(['saved', 'listed']);
+    expect(state.asks).toBe(1);
+  });
+
+  it('fails both as refused when the person says no, and asks afresh next time', async () => {
+    const { state, shared } = prompt();
+    const confirmed = { now: false };
+    const save = shared(request(confirmed, 'saved'));
+    const list = shared(request(confirmed, 'listed'));
+    await vi.waitFor(() => expect(state.asks).toBe(1));
+    state.answer(false);
+    await expect(save).rejects.toBe(refused);
+    await expect(list).rejects.toBe(refused);
+    const again = shared(request(confirmed, 'again'));
+    await vi.waitFor(() => expect(state.asks).toBe(2));
+    confirmed.now = true;
+    state.answer(true);
+    expect(await again).toBe('again');
+  });
+
+  it('passes other failures straight on', async () => {
+    const { state, shared } = prompt();
+    await expect(
+      shared(async () => {
+        throw new Error('down');
+      }),
+    ).rejects.toThrow('down');
+    expect(state.asks).toBe(0);
   });
 });

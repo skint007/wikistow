@@ -241,3 +241,40 @@ export function aiFailure(
   const failure = w[FAILURES[code] ?? 'aiFailureFailed'];
   return detail ? `${failure} ${filled(w.aiProviderSaid, { detail })}` : failure;
 }
+
+/** A request sent behind a recent sign-in (`useReauth`'s `withReauth`). */
+export type Reauth = <T>(action: () => Promise<T>) => Promise<T>;
+
+/**
+ * `withReauth` for requests that may ask at the same time, as a model list
+ * looked up while Save runs (#1376): those that need a recent sign-in
+ * share the one prompt and its answer, rather than a later one closing an
+ * earlier one's prompt (as `useReauth` answers no to a prompt asked again).
+ * Each tries again once the person confirms, and fails as it was refused
+ * if they don't.
+ */
+export function sharedReauth(withReauth: Reauth, needsReauth: (error: unknown) => boolean): Reauth {
+  let asking: Promise<boolean> | null = null;
+  return async (action) => {
+    try {
+      return await action();
+    } catch (error) {
+      if (!needsReauth(error)) throw error;
+      if (!asking) {
+        // The prompt, asked through `withReauth` by a request that needs it once.
+        let asked = false;
+        const now = withReauth(async () => {
+          if (asked) return true;
+          asked = true;
+          throw error;
+        }).catch(() => false);
+        asking = now;
+        void now.finally(() => {
+          if (asking === now) asking = null;
+        });
+      }
+      if (!(await asking)) throw error;
+      return action();
+    }
+  };
+}
