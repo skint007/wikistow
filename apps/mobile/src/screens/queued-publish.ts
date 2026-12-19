@@ -13,9 +13,11 @@ export type QueuedPublishes = {
   waiting: QueuedPublish | null;
   stopped: QueuedPublish | null;
   change: queueOperations.QueuedPage | null;
+  /** Whether the Publish waiting and the change are all of the page's in the queue. */
+  alone: boolean;
 };
 
-const NONE: QueuedPublishes = { waiting: null, stopped: null, change: null };
+const NONE: QueuedPublishes = { waiting: null, stopped: null, change: null, alone: true };
 
 /**
  * The page's Publish in this phone's queue, followed from the queue
@@ -52,15 +54,17 @@ export function useQueuedPublish(
           const publishes = entries.filter(
             (entry): entry is QueuedPublish => entry.kind === 'publish',
           );
+          const waiting = publishes.find((entry) => entry.failure === null) ?? null;
+          const change =
+            entries.find((entry): entry is queueOperations.QueuedPage => entry.kind === 'page') ??
+            null;
           setShown({
             pageId,
             publishes: {
-              waiting: publishes.find((entry) => entry.failure === null) ?? null,
+              waiting,
               stopped: publishes.find((entry) => entry.failure !== null) ?? null,
-              change:
-                entries.find(
-                  (entry): entry is queueOperations.QueuedPage => entry.kind === 'page',
-                ) ?? null,
+              change,
+              alone: entries.every((entry) => entry === waiting || entry === change),
             },
           });
         })

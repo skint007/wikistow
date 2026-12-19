@@ -302,18 +302,36 @@ describe('a Publish waiting on the phone that ticks queued', () => {
   const summary = { added: 0, removed: 0 };
 
   it('is told from the queue: over its publication, of the draft as it is, saying what changed', () => {
-    expect(tickedPublishOf({ waiting: publish({ change: summary }), change })).toBe(true);
+    expect(tickedPublishOf({ waiting: publish({ change: summary }), change, alone: true })).toBe(
+      true,
+    );
   });
 
   it('is not an offline rename’s, nor one of the person’s own, nor of an older draft', () => {
     // A rename's Publish says nothing of what changed: it keeps Cancel.
-    expect(tickedPublishOf({ waiting: publish({}), change })).toBe(false);
+    expect(tickedPublishOf({ waiting: publish({}), change, alone: true })).toBe(false);
     expect(
-      tickedPublishOf({ waiting: publish({ change: summary, publishedOn: undefined }), change }),
+      tickedPublishOf({
+        waiting: publish({ change: summary, publishedOn: undefined }),
+        change,
+        alone: true,
+      }),
     ).toBe(false);
     expect(
-      tickedPublishOf({ waiting: publish({ change: summary, draft: { version: 3 } }), change }),
+      tickedPublishOf({
+        waiting: publish({ change: summary, draft: { version: 3 } }),
+        change,
+        alone: true,
+      }),
     ).toBe(false);
-    expect(tickedPublishOf({ waiting: publish({ change: summary }), change: null })).toBe(false);
+    expect(
+      tickedPublishOf({ waiting: publish({ change: summary }), change: null, alone: true }),
+    ).toBe(false);
+  });
+
+  it('is not one with anything else of the page waiting, as a move, as the web’s `ticksOnly` (#1385)', () => {
+    expect(tickedPublishOf({ waiting: publish({ change: summary }), change, alone: false })).toBe(
+      false,
+    );
   });
 });

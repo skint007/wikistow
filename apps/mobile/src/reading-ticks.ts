@@ -27,7 +27,13 @@ import { filled, type Words } from './words';
 export type ReadingLibrary = PagesLibrary['reading'];
 
 /** A task's box tapped in the reader, as its script says (`wikistowTasks`). */
-export type Tapped = { read: string; offset: number; checked: boolean };
+export type Tapped = {
+  read: string;
+  offset: number;
+  checked: boolean;
+  /** The load of the page the boxes shown were sent from (`asked`), 0 if unsaid. */
+  at?: number;
+};
 
 /** What the page shows ticks from: the read it was drawn from, its text, and that text as shown, the changes queued made. */
 export type ShownTasks = { mark: string; read: string; shown: string };
@@ -334,10 +340,14 @@ export async function ticksWaiting(
 export function tickedPublishOf({
   waiting,
   change,
+  alone,
 }: {
   waiting: queueOperations.QueuedPublish | null;
   change: queueOperations.QueuedPage | null;
+  /** Whether they are all of the page's that waits, as the web's `ticksOnly` asks: no move, no stopped Publish. */
+  alone: boolean;
 }): boolean {
+  if (!alone) return false;
   if (!waiting?.publishedOn || !waiting.change || !change || change.newPage) return false;
   return waiting.draft?.version === change.version;
 }

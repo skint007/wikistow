@@ -559,3 +559,16 @@ describe('Undo of what was ticked offline (#1385)', () => {
     ticks.forget();
   });
 });
+
+describe('round 1 of #1385', () => {
+  it('a tap on boxes sent before an Undo is not taken, though the page shows a load since', async () => {
+    const { ticks, load } = page('page-y1');
+    const before = load();
+    await ticks.undo(async () => {});
+    const after = load();
+    // The read was kept across the Undo's load: the boxes tapped are from before it.
+    expect(ticks.add(sow, made(), Math.min(before, after))).toBe(false);
+    expect(ticks.add(sow, made(), Math.min(after, after))).toBe(true);
+    ticks.forget();
+  });
+});

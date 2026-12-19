@@ -206,15 +206,19 @@ export function useReadingTicks({
     () => (markdown !== null && shownText !== null ? boxesOf(markdown, shownText, reading) : {}),
     [markdown, shownText, reading],
   );
+  // With the load they are from, which a tap names: the same read may be
+  // kept across loads (`readAgain`), an Undo's among them (#1385).
+  const shownAt = shown?.asked ?? 0;
   const send = useCallback(() => {
     view.current?.injectJavaScript(
       `window.wikistowTasks && window.wikistowTasks(${JSON.stringify({
         allowed: rights.allowed,
         hint: rights.allowed ? null : rights.hint,
         boxes,
+        at: shownAt,
       })}); true;`,
     );
-  }, [view, rights, boxes]);
+  }, [view, rights, boxes, shownAt]);
   const sent = useRef(send);
   sent.current = send;
   useEffect(send, [send]);
@@ -222,8 +226,10 @@ export function useReadingTicks({
 
   const tap = (given: Tapped) => {
     if (!shown || markdown === null || shownText === null) return;
-    // Nothing during an Undo, nor on the draft it took back: left as shown.
-    if (!ticks.takes(shown.asked)) {
+    // Nothing during an Undo, nor on the draft it took back, as the page
+    // shows it or as the boxes tapped were sent: left as shown.
+    const from = Math.min(given.at ?? 0, shown.asked);
+    if (!ticks.takes(from)) {
       send();
       return;
     }
@@ -239,7 +245,7 @@ export function useReadingTicks({
         // On the draft and publication the page shows, the text it was made
         // in being theirs, both from the same load.
         { version: shown.ticked?.version ?? null, publishedOn: shown.revision },
-        shown.asked,
+        from,
       );
       if (!taken) send();
       return;
