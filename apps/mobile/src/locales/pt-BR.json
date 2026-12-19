@@ -2417,5 +2417,11 @@
     "getting": "Buscando os modelos do provedor…",
     "typeModel": "Você ainda pode digitar o nome de um modelo.",
     "chooseToList": "Escolha o estilo de API e a URL base para listar os modelos do provedor."
+  },
+  "pictures": {
+    "tabImage": "Imagem",
+    "imageType": "Escolha uma imagem PNG, JPEG, WebP ou GIF.",
+    "imageUnreadable": "Esse arquivo não é uma imagem que este app consiga abrir.",
+    "imageTooDetailed": "Essa imagem tem detalhes demais para um ícone. Tente uma mais simples."
   }
 }

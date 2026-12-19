@@ -2417,5 +2417,11 @@
     "getting": "Getting the provider’s models…",
     "typeModel": "You can still type a model’s name.",
     "chooseToList": "Choose the API style and base URL to list the provider’s models."
+  },
+  "pictures": {
+    "tabImage": "Image",
+    "imageType": "Choose a PNG, JPEG, WebP or GIF image.",
+    "imageUnreadable": "That file isn’t an image this app can open.",
+    "imageTooDetailed": "That image has too much detail for an icon. Try a simpler one."
   }
 }

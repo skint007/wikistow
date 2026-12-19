@@ -2417,5 +2417,11 @@
     "getting": "Recupero dei modelli del provider…",
     "typeModel": "Puoi comunque digitare il nome di un modello.",
     "chooseToList": "Scegli lo stile dell’API e l’URL di base per elencare i modelli del provider."
+  },
+  "pictures": {
+    "tabImage": "Immagine",
+    "imageType": "Scegli un’immagine PNG, JPEG, WebP o GIF.",
+    "imageUnreadable": "Quel file non è un’immagine che questa app può aprire.",
+    "imageTooDetailed": "Quell’immagine ha troppi dettagli per un’icona. Provane una più semplice."
   }
 }

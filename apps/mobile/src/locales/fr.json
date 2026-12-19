@@ -2417,5 +2417,11 @@
     "getting": "Récupération des modèles du fournisseur…",
     "typeModel": "Vous pouvez quand même saisir le nom d’un modèle.",
     "chooseToList": "Choisissez le style d’API et l’URL de base pour lister les modèles du fournisseur."
+  },
+  "pictures": {
+    "tabImage": "Image",
+    "imageType": "Choisissez une image PNG, JPEG, WebP ou GIF.",
+    "imageUnreadable": "Ce fichier n’est pas une image que cette app peut ouvrir.",
+    "imageTooDetailed": "Cette image est trop détaillée pour une icône. Essayez-en une plus simple."
   }
 }

@@ -8,9 +8,12 @@ import { noteActivity } from '../activity';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { SpaceId } from '@wikistow/contracts';
+import { iconAddress } from '@wikistow/client/pictures';
 import { symbolWords } from '@wikistow/client/symbols';
+import { pickPicture } from '../device';
+import { iconImage, refusalText } from '../image-prep';
 import { storedImage } from '../looks';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -397,6 +400,9 @@ export function SpaceLookScreen({
   // saying so, as the folder's look does, so a save never writes it over
   // theirs. Not while saving, whose own change comes next.
   const head = current?.loaded.head;
+  // The version shown now, for an image still being made ready when it changes.
+  const headNow = useRef(head);
+  headNow.current = head;
   useEffect(() => {
     if (busy || head === undefined) return;
     const kept = editsAt(edits, head);
@@ -418,8 +424,13 @@ export function SpaceLookScreen({
     setError(null);
     setEdits(next && edited(current.opened, edits, next, current.loaded.head));
   };
-  const image = look.image ? storedImage(current.opened) : null;
-  const showsPicture = look.emoji !== null || look.symbol !== null || look.image;
+  const image =
+    look.image === 'kept'
+      ? storedImage(current.opened)
+      : look.image === null
+        ? null
+        : look.image.address;
+  const showsPicture = look.emoji !== null || look.symbol !== null || look.image !== null;
   const save = () =>
     run(async () => {
       const kept = editsAt(edits, current.loaded.head);
@@ -491,7 +502,7 @@ export function SpaceLookScreen({
             testID="space-initials"
             quiet
             label={words.spaces.initials}
-            onPress={() => setPicked({ ...look, emoji: null, symbol: null, image: false })}
+            onPress={() => setPicked({ ...look, emoji: null, symbol: null, image: null })}
           />
         )}
       </View>
@@ -508,15 +519,44 @@ export function SpaceLookScreen({
           words={words}
           current={look.emoji}
           // Choosing an emoji drops the icon or image, so it shows; removing it keeps them.
-          onPick={(emoji) => setPicked({ ...look, emoji, symbol: null, image: false })}
+          onPick={(emoji) => setPicked({ ...look, emoji, symbol: null, image: null })}
           onRemove={() => setPicked({ ...look, emoji: null })}
-          // Choosing an icon drops the image; the emoji stays to fall back on.
+          // Choosing an icon drops the image, and the other way round; the
+          // emoji stays to fall back on.
           symbol={{
             current: look.symbol,
-            onPick: (symbol) => setPicked({ ...look, symbol, image: false }),
+            onPick: (symbol) => setPicked({ ...look, symbol, image: null }),
             onRemove: () => setPicked({ ...look, symbol: null }),
           }}
-          onClose={() => setPicking(false)}
+          image={{
+            current: image,
+            onPick: async (wanted) => {
+              // Picked on this version: another owner's change meanwhile drops it, as the choice goes.
+              const began = current.loaded.head;
+              const picture = await pickPicture();
+              if (!picture) return false;
+              try {
+                const icon = await iconImage(picture);
+                if (!wanted()) return false;
+                if (headNow.current !== began) {
+                  // Changed meanwhile: nothing is kept, saying so, as for a choice made.
+                  setPicking(false);
+                  setError(words.spaces.lookStale);
+                  return false;
+                }
+                setPicked({ ...look, symbol: null, image: { icon, address: iconAddress(icon) } });
+                return true;
+              } catch (caught) {
+                throw new Error(refusalText(words, caught) ?? words.edit.fileNotAdded);
+              } finally {
+                picture.release();
+              }
+            },
+            ...(image && { onRemove: () => setPicked({ ...look, image: null }) }),
+          }}
+          onClose={() => {
+            setPicking(false);
+          }}
         />
       )}
     </Form>

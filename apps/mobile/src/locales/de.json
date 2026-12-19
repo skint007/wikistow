@@ -2417,5 +2417,11 @@
     "getting": "Modelle des Anbieters werden abgerufen…",
     "typeModel": "Du kannst den Namen eines Modells trotzdem eintippen.",
     "chooseToList": "Wähle API-Stil und Basis-URL, um die Modelle des Anbieters aufzulisten."
+  },
+  "pictures": {
+    "tabImage": "Bild",
+    "imageType": "Wähle ein PNG-, JPEG-, WebP- oder GIF-Bild.",
+    "imageUnreadable": "Diese Datei ist kein Bild, das diese App öffnen kann.",
+    "imageTooDetailed": "Dieses Bild ist zu detailreich für ein Symbol. Versuch es mit einem einfacheren."
   }
 }

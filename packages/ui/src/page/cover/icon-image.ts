@@ -1,12 +1,16 @@
-import { ICON_MAX_BYTES, type IconMediaType } from '@wikistow/client';
 import {
   BANNER_MAX_PIXELS,
   BANNER_MAX_UPLOAD,
   fitWithin,
+  ICON_MAX_BYTES,
+  ICON_SIZE,
+  ICON_SMALLER_SIZE,
+  iconName,
   imageSize,
-  toBlob,
+  type IconMediaType,
   type Size,
-} from './banner-image';
+} from '@wikistow/client/pictures';
+import { toBlob } from './banner-image';
 import { i18n } from '../../i18n';
 
 /** Why an image can't be used, in this app's words: the `page` catalog's `cover.image`. */
@@ -22,12 +26,6 @@ const refused = (
     | 'svgRefused',
 ) => i18n.t(`cover.image.${why}`, { ns: 'page' });
 
-/** The largest icon kept, in pixels, each way: twice the 72 px page badge. */
-export const ICON_SIZE = 144;
-
-// Tried when the image at full size is over ICON_MAX_BYTES.
-const SMALLER_SIZE = 96;
-
 /** The files the Image tab offers. */
 export const ICON_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml';
 
@@ -36,7 +34,7 @@ export type IconFile = { name: string; mediaType: IconMediaType; bytes: Uint8Arr
 
 /** Icon bytes as a file to keep, named for their type. */
 export const iconFile = (mediaType: IconMediaType, bytes: Uint8Array): IconFile => ({
-  name: `Icon.${mediaType.slice('image/'.length).replace('jpeg', 'jpg')}`,
+  name: iconName(mediaType),
   mediaType,
   bytes,
 });
@@ -141,7 +139,7 @@ export async function iconImage(file: Blob): Promise<IconFile> {
       source instanceof HTMLImageElement
         ? { width: source.naturalWidth, height: source.naturalHeight }
         : source;
-    for (const max of [ICON_SIZE, SMALLER_SIZE]) {
+    for (const max of [ICON_SIZE, ICON_SMALLER_SIZE]) {
       const size = svg ? fitSvg(natural, max) : fitWithin(natural, max);
       const { mediaType, blob } = await encode(source, size);
       if (!blob) throw new Error(refused('cantResize'));

@@ -2417,5 +2417,11 @@
     "getting": "제공자의 모델을 가져오는 중…",
     "typeModel": "모델 이름을 직접 입력할 수도 있습니다.",
     "chooseToList": "제공자의 모델 목록을 보려면 API 방식과 기본 URL을 선택하세요."
+  },
+  "pictures": {
+    "tabImage": "이미지",
+    "imageType": "PNG, JPEG, WebP 또는 GIF 이미지를 선택하세요.",
+    "imageUnreadable": "이 파일은 이 앱에서 열 수 있는 이미지가 아닙니다.",
+    "imageTooDetailed": "이 이미지는 아이콘으로 쓰기에 너무 세밀합니다. 더 단순한 이미지를 사용해 보세요."
   }
 }

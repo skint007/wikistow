@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { ICON_NAMESPACE, SYMBOL_NAMESPACE, type NodeMetadata } from '@wikistow/client';
+import {
+  folderIconChange,
+  ICON_NAMESPACE,
+  SYMBOL_NAMESPACE,
+  type NodeMetadata,
+} from '@wikistow/client';
 import type { SpaceId } from '@wikistow/contracts';
 import {
   confirmsDelete,
@@ -99,9 +104,9 @@ describe('Name and look…', () => {
       name: 'Garden',
       emoji: '🌱',
       symbol: 'leaf',
-      image: true,
+      image: 'kept',
     });
-    expect(lookOf(metadata())).toEqual({ name: 'Garden', emoji: null, symbol: null, image: false });
+    expect(lookOf(metadata())).toEqual({ name: 'Garden', emoji: null, symbol: null, image: null });
   });
 
   it('saves only what changed', () => {
@@ -123,17 +128,17 @@ describe('Name and look…', () => {
       extensions: { ...symbol, ...image, other: { kept: true } },
     });
     expect(lookChanges(current, { name: 'Plot' })).toEqual({ name: 'Plot' });
-    expect(lookChanges(current, { symbol: 'sprout', image: false })).toEqual({
+    expect(lookChanges(current, { symbol: 'sprout', image: null })).toEqual({
       extensions: {
         [SYMBOL_NAMESPACE]: { format: 1, name: 'sprout' },
         [ICON_NAMESPACE]: null,
       },
     });
     // An emoji chosen, even the same one, shows in place of the icon and image.
-    expect(lookChanges(current, { emoji: '🌱', symbol: null, image: false })).toEqual({
+    expect(lookChanges(current, { emoji: '🌱', symbol: null, image: null })).toEqual({
       extensions: { [SYMBOL_NAMESPACE]: null, [ICON_NAMESPACE]: null },
     });
-    expect(lookChanges(current, { emoji: null, symbol: null, image: false })).toEqual({
+    expect(lookChanges(current, { emoji: null, symbol: null, image: null })).toEqual({
       emoji: null,
       extensions: { [SYMBOL_NAMESPACE]: null, [ICON_NAMESPACE]: null },
     });
@@ -147,13 +152,13 @@ describe('Name and look…', () => {
       name: 'Plot',
       emoji: '🌱',
       symbol: 'leaf',
-      image: true,
+      image: 'kept',
     });
     expect(lookChanges(opened, edits)).toEqual({ name: 'Plot' });
     const more = edited(
       opened,
       edits,
-      { ...shownLook(opened, edits), emoji: '🌻', symbol: null, image: false },
+      { ...shownLook(opened, edits), emoji: '🌻', symbol: null, image: null },
       'm9',
     );
     expect(more.head).toBe('m1');
@@ -161,6 +166,20 @@ describe('Name and look…', () => {
       name: 'Plot',
       emoji: '🌻',
       extensions: { [SYMBOL_NAMESPACE]: null, [ICON_NAMESPACE]: null },
+    });
+  });
+
+  it('writes an image picked, dropping the icon', () => {
+    const current = metadata({ extensions: symbol });
+    const icon = { mediaType: 'image/png' as const, bytes: new Uint8Array([1, 2, 3]) };
+    const edits = edited(
+      current,
+      null,
+      { ...shownLook(current, null), symbol: null, image: { icon, address: 'data:x' } },
+      'm1',
+    );
+    expect(lookChanges(current, edits)).toEqual({
+      extensions: { [SYMBOL_NAMESPACE]: null, ...folderIconChange(icon) },
     });
   });
 

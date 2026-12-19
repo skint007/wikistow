@@ -2,7 +2,8 @@
 // check, its browser, its random bytes, its language, and the client
 // library once libsodium is ready. Everything else in `src` takes these as
 // arguments, so it runs in Node's tests without a phone.
-import { Directory, File, Paths } from 'expo-file-system';
+import { Directory, File, FileMode, Paths, type FileHandle } from 'expo-file-system';
+import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import * as Linking from 'expo-linking';
 import * as LocalAuthentication from 'expo-local-authentication';
@@ -19,6 +20,8 @@ import { js, ready, sodium } from './sodium';
 import type { PagesLibrary } from './pages';
 import type { PersonName } from './publish-elsewhere';
 import type { PickedImage } from './account-settings';
+import { ImageRefused, type Encoding, type ImageTools } from './image-prep';
+import { readInChunks, ReadTooLarge } from './transfer';
 import type { ReaderLibrary } from './reader';
 import type { GuardedText, KeyStores, VaultLibrary } from './unlock';
 
@@ -108,6 +111,108 @@ function fileSizeOf(uri: string): number | null {
   } catch {
     return null;
   }
+}
+
+/** An image picked for a banner or an icon (#1363), and the phone's own copy of it let go of. */
+export type PickedPicture = ImageTools & { release: () => void };
+
+const SAVE_FORMAT: Record<Encoding, SaveFormat> = {
+  webp: SaveFormat.WEBP,
+  jpeg: SaveFormat.JPEG,
+  png: SaveFormat.PNG,
+};
+
+/**
+ * An image from the phone's photos for a page's banner or icon, or a
+ * folder's or space's picture (#1363), or null if the person chose none.
+ * The picker hands over the file as it is, a HEIC photo as HEIC. It is
+ * read and re-encoded here (`image-prep.ts`), never sent as picked.
+ */
+export async function pickPicture(): Promise<PickedPicture | null> {
+  // The picker failing, as for a photo kept only in the cloud and not
+  // fetched, says the file can't be opened, in the app's words.
+  const picked = await ImagePicker.launchImageLibraryAsync({
+    mediaTypes: ['images'],
+    allowsEditing: false,
+    quality: 1,
+    exif: false,
+    // The file as it is, never decoded and written again by the picker
+    // first: the limits are checked before anything decodes it. A HEIC
+    // photo comes as HEIC, which the manipulator decodes (`isHeif`).
+    preferredAssetRepresentationMode:
+      ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current,
+  }).catch(() => {
+    throw new ImageRefused('unreadable');
+  });
+  const image = picked.canceled ? null : picked.assets[0];
+  if (!image) return null;
+  const { uri } = image;
+  return {
+    size: image.width > 0 && image.height > 0 ? { width: image.width, height: image.height } : null,
+    read: async (max) => {
+      const file = new File(uri);
+      // A piece at a time, where the file opens so: Android's whole read
+      // holds it twice in its heap.
+      let handle: FileHandle | null = null;
+      try {
+        handle = file.open(FileMode.ReadOnly);
+        const open = handle;
+        const read = await readInChunks((length) => open.readBytes(length), file.size, max);
+        if (read) return read;
+      } catch (error) {
+        if (error instanceof ReadTooLarge) throw new ImageRefused('tooBig');
+        // Not one that opens so: read whole, as below.
+      } finally {
+        try {
+          handle?.close();
+        } catch {
+          // Closed already.
+        }
+      }
+      if (file.size > max) throw new ImageRefused('tooBig');
+      return file.bytes();
+    },
+    encode: async (max, format, quality) => {
+      // Decoded no larger than it is kept, turned as its EXIF says, so a
+      // large photo never fills the phone's memory.
+      const context = ImageManipulator.manipulate(uri, { maxWidth: max, maxHeight: max });
+      try {
+        const rendered = await context.renderAsync();
+        try {
+          const saved = await rendered.saveAsync({
+            format: SAVE_FORMAT[format],
+            compress: quality,
+          });
+          const out = new File(saved.uri);
+          try {
+            return await out.bytes();
+          } finally {
+            try {
+              out.delete();
+            } catch {
+              // Gone already, or left for the system to clear from the cache.
+            }
+          }
+        } finally {
+          rendered.release();
+        }
+      } finally {
+        context.release();
+      }
+    },
+    // The picker's copy, in the app's cache: only the encoded image is kept.
+    // Where the picker hands over the person's own file instead, as a
+    // provider's document, it is left alone.
+    release: () => {
+      try {
+        if (!uri.startsWith(Paths.cache.uri)) return;
+        const file = new File(uri);
+        if (file.exists) file.delete();
+      } catch {
+        // Left for the system to clear from the cache.
+      }
+    },
+  };
 }
 
 /** A picked image's bytes, to upload. */

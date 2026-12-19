@@ -275,6 +275,15 @@ describe('the reader', () => {
     expect(html).not.toContain('bed.png</a></li>');
   });
 
+  it('leaves the images the cover shows out of that list', () => {
+    const { html } = render('Text.', { attachments: [NOTES, MAP], coverFiles: [MAP.id] });
+    expect(html).toContain('notes.pdf</a></li>');
+    expect(html).not.toContain('map.pdf</a></li>');
+    expect(render('Text.', { attachments: [MAP], coverFiles: [MAP.id] }).html).not.toContain(
+      '<h2>Attachments</h2>',
+    );
+  });
+
   it('shows the properties its frontmatter holds above the body, and not as text in it', () => {
     const page = read('---\nstatus: draft\ntags: [a, b]\n---\nBody text.');
     expect(page.box).toEqual({

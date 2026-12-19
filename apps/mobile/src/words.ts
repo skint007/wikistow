@@ -124,6 +124,7 @@ export function wordsFor(language: string): Words {
     spaceMoves: { ...en.spaceMoves, ...catalog.spaceMoves },
     agentWork: { ...en.agentWork, ...catalog.agentWork },
     symbols: { ...en.symbols, ...catalog.symbols },
+    pictures: { ...en.pictures, ...catalog.pictures },
   };
 }
 
