@@ -42,7 +42,6 @@ import {
 import { Button, Problem } from './parts';
 import { SmallButton } from './sharing-parts';
 import { Hint, LabelledField } from './settings-parts';
-import { aiSettingsSaving } from './AssistantScreen';
 import { reloaded } from './PagesTab';
 import type { YouTools } from './YouTab';
 
@@ -182,13 +181,9 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
     );
   };
 
-  const save = () => {
-    // The assistant sends nothing while this goes, and asks for the status again after (#1274).
-    // A sign-in prompt may send it twice; it is one save.
-    let end: (() => void) | null = null;
+  const save = () =>
     void run(
       async () => {
-        end ??= aiSettingsSaving.begin();
         // A save may replace the saved key, whatever comes of it, an answer lost
         // included: lists fetched before it or while it goes, on every screen, go.
         aiSaves.saved();
@@ -204,13 +199,9 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
       },
       // What the rest of the app shows, the assistant and its row under You (#1274),
       // read again whatever came of it: an answer lost may hide a change that landed.
-      () => {
-        end?.();
-        return reloaded(queries, ['ai-status']);
-      },
+      () => reloaded(queries, ['ai-status']),
       'save',
     );
-  };
   const check = () =>
     void run(
       async () => {
