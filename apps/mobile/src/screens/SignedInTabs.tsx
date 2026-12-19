@@ -42,7 +42,7 @@ import { DiagramFrameView } from './DiagramFrameView';
 import { PhonePlugins, type PluginTools } from '../plugins';
 import { pluginPagesTools } from './plugin-pages';
 import { pluginFrameText } from './page-plugins';
-import { WaitingChanges } from './WaitingChanges';
+import { useConfirm, WaitingChanges } from './WaitingChanges';
 import { WhatsNewRow } from './WhatsNew';
 import { KeepForOffline } from './KeepForOffline';
 import { ShowPropertiesCard } from './ShowPropertiesCard';
@@ -457,12 +457,21 @@ export function SignedInTabs({
   useEffect(() => () => diagrams.end(), [diagrams]);
   // The session's plugins (#1270), listed and read with the session, which go with the tabs.
   // Their page operations read the Pages tab's trees and the index (`pluginPagesTools`).
+  // Their trash prompt is asked here, in the tabs, so it goes with them at a lock.
+  const [trashPrompt, askTrash, cancelTrash] = useConfirm(given.words);
+  const trashConfirm = useRef({ ask: askTrash, cancel: cancelTrash });
+  trashConfirm.current = { ask: askTrash, cancel: cancelTrash };
   const pluginPages = useMemo(
     () =>
-      pluginPagesTools(() => {
-        if (!indexTools.current) throw new Error('The plugins’ pages are read before their tools');
-        return indexTools.current;
-      }, queries),
+      pluginPagesTools(
+        () => {
+          if (!indexTools.current)
+            throw new Error('The plugins’ pages are read before their tools');
+          return indexTools.current;
+        },
+        queries,
+        () => trashConfirm.current,
+      ),
     [queries],
   );
   const pluginTools = useRef<PluginTools>({
@@ -698,6 +707,7 @@ export function SignedInTabs({
               )}
             </Tab.Screen>
           </Tab.Navigator>
+          {trashPrompt}
           {share && (
             <ShareSheet
               key={share.progress.ids.pageId}

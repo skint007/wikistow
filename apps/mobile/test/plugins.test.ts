@@ -671,7 +671,7 @@ describe('the phone’s plugins', () => {
     expect(gone.heard.removed).toEqual(['page-in']);
   });
 
-  it('never starts a plugin from a listing that ended after a newer one left it out', async () => {
+  it('lists one at a time, so what the last listing that ended runs holds', async () => {
     state.approvals = [
       {
         id: 'tidy',
@@ -694,15 +694,18 @@ describe('the phone’s plugins', () => {
     // A call waits on a listing that still has it.
     const call = plugins.answer('tidy', 'pages.tree', [SPACE], place);
     await vi.waitFor(() => expect(gates).toHaveLength(1));
-    // Its version leaves the library; a newer listing, without it, ends first.
+    // Its version leaves the library: the next listing waits for the first.
     library.length = 0;
     plugins.changed();
     const newer = plugins.set();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(gates).toHaveLength(1);
+    gates[0]!();
+    expect(await refusal(call)).toBe('answered');
     await vi.waitFor(() => expect(gates).toHaveLength(2));
     gates[1]!();
     await newer;
-    gates[0]!();
-    expect(await refusal(call)).toBe('unloaded');
+    expect(await refusal(plugins.answer('tidy', 'pages.tree', [SPACE], place))).toBe('unloaded');
   });
 
   it('shows what a plugin wrote at once, and unloads one no longer installed', async () => {

@@ -6,13 +6,13 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { QueryClient } from '@tanstack/react-query';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import { pageRoutes, type SpaceId } from '@wikistow/contracts';
-import { Alert } from 'react-native';
 import { isolated, shown } from '../pages';
 import type { PluginPagesTools } from '../plugins';
 import { filled } from '../words';
 import { failureText } from './node-actions';
 import { showNotice } from './Notice';
 import { inTrash } from './TrashScreen';
+import type { Ask } from './WaitingChanges';
 import {
   live,
   reloaded,
@@ -27,7 +27,14 @@ import {
 const RESTORE_MS = 1000;
 
 /** The phone's part of plugins' page operations, with the session's tools as they are now. */
-export function pluginPagesTools(tools: () => PagesTools, queries: QueryClient): PluginPagesTools {
+export function pluginPagesTools(
+  tools: () => PagesTools,
+  queries: QueryClient,
+  /** The signed-in screens' own question (`useConfirm`), which goes with them. */
+  confirm: () => { ask: Ask; cancel: () => void },
+): PluginPagesTools {
+  /** The trash's questions, one at a time. */
+  let prompts: Promise<unknown> = Promise.resolve();
   /** What `options` holds, loaded again only once a change marked it, as the web's `latest`. */
   const latest = <T>(options: { queryKey: readonly unknown[]; queryFn: () => Promise<T> }) =>
     queries.fetchQuery({ ...options, staleTime: Infinity });
@@ -72,46 +79,43 @@ export function pluginPagesTools(tools: () => PagesTools, queries: QueryClient):
             (unconfirmed) => (unconfirmed ? 'unconfirmed' : 'owner'),
             (error: unknown) => (noAnswer(error) && !live(tools()) ? 'checking' : 'unconfirmed'),
           ),
-      ask: ({ plugin, pages }, signal) =>
-        new Promise<boolean>((resolve) => {
-          const words = tools().words.pluginTrash;
-          const one = pages.length === 1;
-          const count = String(pages.length);
-          // Each page by the folders it is in, then its title, as the web's prompt lists them.
-          // A folder it can't read is named so, as the web's prompt names it.
-          const list = pages
-            .map(({ title, folders }) => {
-              const path = folders.map((folder) => folder || words.unreadableFolder);
-              const names = [...path, title?.trim() ? title : untitled()];
-              return `• ${names.map((name) => isolated(shown(name))).join(' › ')}`;
-            })
-            .join('\n');
-          // Turned off before it shows: nothing is asked.
-          if (signal.aborted) return resolve(false);
-          let answered = false;
-          const answer = (yes: boolean) => {
-            if (answered) return;
-            answered = true;
-            signal.removeEventListener('abort', abort);
-            resolve(yes);
-          };
-          // Turned off while asked: the plugin is told no, whatever is tapped.
-          const abort = () => answer(false);
+      // In the signed-in screens, not a system alert, which on Android
+      // outlives a lock and would show the pages' names over it; gone with
+      // them, it is no. One at a time, as the web's prompts take turns.
+      ask: ({ plugin, pages }, signal) => {
+        const words = tools().words.pluginTrash;
+        const one = pages.length === 1;
+        const count = String(pages.length);
+        // Each page by the folders it is in, then its title, as the web's
+        // prompt lists them; a folder it can't read is named so.
+        const list = pages
+          .map(({ title, folders }) => {
+            const path = folders.map((folder) => folder || words.unreadableFolder);
+            const names = [...path, title?.trim() ? title : untitled()];
+            return `• ${names.map((name) => isolated(shown(name))).join(' › ')}`;
+          })
+          .join('\n');
+        const turn = prompts.then(async () => {
+          // Turned off before its turn: nothing is asked.
+          if (signal.aborted) return false;
+          const { ask, cancel } = confirm();
+          // Turned off while asked: the question goes, and the plugin is told no.
+          const abort = () => cancel();
           signal.addEventListener('abort', abort, { once: true });
-          Alert.alert(
-            filled(one ? words.titleOne : words.titleMany, { count }),
-            `${filled(one ? words.asksOne : words.asksMany, { name: isolated(shown(plugin)), count })}\n\n${list}`,
-            [
-              {
-                text: one ? words.keepOne : words.keepMany,
-                style: 'cancel',
-                onPress: () => answer(false),
-              },
-              { text: words.move, style: 'destructive', onPress: () => answer(true) },
-            ],
-            { cancelable: true, onDismiss: () => answer(false) },
-          );
-        }),
+          try {
+            return await ask(
+              filled(one ? words.titleOne : words.titleMany, { count }),
+              `${filled(one ? words.asksOne : words.asksMany, { name: isolated(shown(plugin)), count })}\n\n${list}`,
+              words.move,
+              one ? words.keepOne : words.keepMany,
+            );
+          } finally {
+            signal.removeEventListener('abort', abort);
+          }
+        });
+        prompts = turn.catch(() => {});
+        return turn;
+      },
       remove: (ctx, { spaceId, pageId, title }) =>
         tools()
           .library.pageWriter(ctx, () => live(tools()))

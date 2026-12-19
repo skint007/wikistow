@@ -125,18 +125,19 @@ export class PhonePlugins {
   #changes = 0;
   #ended = false;
   /**
+   * Listings one at a time, each after the one before: a listing never
+   * ends after a newer one, so the last that ended is what holds.
+   */
+  #listingQueue: Promise<unknown> = Promise.resolve();
+  /**
+   * What the last listing that ended runs, by plugin and version: a call
+   * answered from an older set never starts one it left out.
+   */
+  #running: ReadonlyMap<string, string> | null = null;
+  /**
    * Each running plugin's writes this minute and its unloading, as the web's
    * runtime keeps them for a loaded plugin: aborted once it no longer runs.
    */
-  /** How many listings were begun: only the newest unloads by what it lists. */
-  #listings = 0;
-  /** The listing the kept library (`#library`) came from. */
-  #libraryFrom = 0;
-  /**
-   * What the newest listing that finished runs, by plugin and version: a
-   * call answered from an older listing never starts one it left out.
-   */
-  #running: { from: number; keys: ReadonlyMap<string, string> } | null = null;
   readonly #callers = new Map<string, { key: string; write: () => void; stop: AbortController }>();
 
   constructor(tools: () => PluginTools, runtime: () => Promise<string>) {
@@ -162,10 +163,13 @@ export class PhonePlugins {
     const now = Date.now();
     if (this.#listed && now - this.#listed.at < LISTED_MS) return this.#listed.set;
     const before = this.#listed?.set;
-    const set = this.#list().catch((error: unknown) => {
-      if (before) return before;
-      throw error;
-    });
+    const set = this.#listingQueue
+      .then(() => this.#list())
+      .catch((error: unknown) => {
+        if (before) return before;
+        throw error;
+      });
+    this.#listingQueue = set.catch(() => {});
     this.#listed = { at: now, set };
     // One that fails isn't kept: the next page asks again.
     set.catch(() => {
@@ -175,14 +179,13 @@ export class PhonePlugins {
   }
 
   async #list(): Promise<PluginSet> {
-    const listing = (this.#listings += 1);
     const { ctx } = this.#tools();
     const { approvedPlugins, pluginOperations } = await client();
     const { pluginRoutes } = await contracts();
     const approvals = pluginOperations.listPluginApprovals(ctx);
     const runtime = this.#runtime();
     if (approvals.length === 0) {
-      this.#reconcile(pluginOperations.listPluginApprovals, listing, []);
+      this.#reconcile(pluginOperations.listPluginApprovals, []);
       return { runtime: await runtime, plugins: [] };
     }
     let library: pluginRoutes.LibraryPlugin[];
@@ -195,12 +198,7 @@ export class PhonePlugins {
           },
         })
       ).plugins;
-      // Kept only from a listing newer than the one kept: one that ends
-      // late never puts back what a newer one took out.
-      if (listing > this.#libraryFrom) {
-        this.#library = library;
-        this.#libraryFrom = listing;
-      }
+      this.#library = library;
     } catch (error) {
       if (!this.#library) throw error;
       library = this.#library;
@@ -235,7 +233,6 @@ export class PhonePlugins {
     const listed = plugins.filter((each) => each !== null);
     this.#reconcile(
       pluginOperations.listPluginApprovals,
-      listing,
       listed.map(({ plugin }) => plugin),
     );
     return { runtime: await runtime, plugins: listed };
@@ -243,32 +240,23 @@ export class PhonePlugins {
 
   /**
    * Unload every caller whose plugin the account's record, as it is now,
-   * no longer has turned on at the version it runs, and, from the newest
-   * listing (`listing`, its number), every one it no longer lists, as a
-   * version taken out of the library: what it does from now on fails, as
-   * the web unloads a plugin turned off, removed or replaced. An older
-   * listing that ends after a newer one unloads nothing by what it lists.
+   * no longer has turned on at the version it runs, or the last listing
+   * that ended doesn't run, as a version taken out of the library: what it
+   * does from now on fails, as the web unloads a plugin turned off, removed
+   * or replaced. `running`: what a listing that just ended runs, which
+   * holds from now on.
    */
   #reconcile(
     approvalsOf: (ctx: ClientContext) => readonly PluginApprovalNow[],
-    listing?: number,
     running?: readonly InstalledPlugin[],
   ) {
     if (this.#ended) return;
+    if (running) this.#running = new Map(running.map((plugin) => [plugin.manifest.id, plugin.key]));
     const approvals = approvalsOf(this.#tools().ctx);
-    const listed =
-      running && listing === this.#listings
-        ? new Map(running.map((plugin) => [plugin.manifest.id, plugin.key]))
-        : null;
-    if (running && listing !== undefined && listing > (this.#running?.from ?? 0))
-      this.#running = {
-        from: listing,
-        keys: new Map(running.map((plugin) => [plugin.manifest.id, plugin.key])),
-      };
     for (const [id, caller] of this.#callers) {
       const approval = approvals.find((each) => each.id === id);
       const approved = approval?.enabled && approval.hash === caller.key;
-      if (approved && (!listed || listed.get(id) === caller.key)) continue;
+      if (approved && (!this.#running || this.#running.get(id) === caller.key)) continue;
       caller.stop.abort();
       this.#callers.delete(id);
     }
@@ -417,8 +405,8 @@ export class PhonePlugins {
       .find(({ id }) => id === manifest.id);
     if (!approval?.enabled || approval.hash !== plugin.key)
       throw new PluginRefusal('unloaded', 'The plugin was turned off');
-    // Answered from a listing older than the newest that finished, which left it out.
-    if (this.#running && this.#running.keys.get(manifest.id) !== plugin.key)
+    // Answered from a set older than the last listing that ended, which left it out.
+    if (this.#running && this.#running.get(manifest.id) !== plugin.key)
       throw new PluginRefusal('unloaded', 'The plugin isn’t running');
     let own = this.#callers.get(manifest.id);
     if (own && own.key !== plugin.key) {

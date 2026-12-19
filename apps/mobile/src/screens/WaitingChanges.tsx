@@ -38,8 +38,8 @@ export async function homeSpace(tools: PagesTools): Promise<string | null> {
   }
 }
 
-/** Ask whether to go on, with `title` and `message`, `go` saying yes: true to go on. */
-export type Ask = (title: string, message: string, go: string) => Promise<boolean>;
+/** Ask whether to go on, with `title` and `message`, `go` saying yes (`keep` no): true to go on. */
+export type Ask = (title: string, message: string, go: string, keep?: string) => Promise<boolean>;
 
 /**
  * A question asked in the screen itself, not a system alert: it goes with
@@ -52,6 +52,7 @@ export function useConfirm(words: Words): [ReactNode, Ask, () => void] {
     title: string;
     message: string;
     go: string;
+    keep?: string;
     resolve: (go: boolean) => void;
   } | null>(null);
   const open = useRef<((go: boolean) => void) | null>(null);
@@ -65,12 +66,12 @@ export function useConfirm(words: Words): [ReactNode, Ask, () => void] {
     };
   }, []);
   const ask = useCallback<Ask>(
-    (title, message, go) =>
+    (title, message, go, keep) =>
       new Promise<boolean>((resolve) => {
         if (!mounted.current) return resolve(false);
         open.current?.(false);
         open.current = resolve;
-        setAsking({ title, message, go, resolve });
+        setAsking({ title, message, go, ...(keep !== undefined && { keep }), resolve });
       }),
     [],
   );
@@ -94,7 +95,7 @@ export function useConfirm(words: Words): [ReactNode, Ask, () => void] {
             <Text style={styles.detail}>{asking?.message}</Text>
           </ScrollView>
           <View style={styles.actions}>
-            <Button label={words.edit.cancel} quiet onPress={() => answer(false)} />
+            <Button label={asking?.keep ?? words.edit.cancel} quiet onPress={() => answer(false)} />
             <Button label={asking?.go ?? ''} onPress={() => answer(true)} />
           </View>
         </View>
