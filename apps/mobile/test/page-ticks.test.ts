@@ -257,7 +257,7 @@ describe('Undo of what ticks queued on the phone', () => {
     await letGo.started;
     // Made while the first is saving, then undone: it goes, unsaved.
     ticks.queue.add(water, made());
-    await ticks.undo(async () => {});
+    await ticks.undo(1, async () => {});
     expect(ticks.queue.get().changes.map(({ change }) => change)).toEqual([sow]);
     letGo();
     await first;
@@ -273,7 +273,7 @@ describe('Undo of what ticks queued on the phone', () => {
     ticks.focus(visit);
     ticks.queue.add(sow, made());
     await expect(
-      ticks.undo(async () => {
+      ticks.undo(1, async () => {
         throw new ApiError(409, 'stale-head', 'sending');
       }),
     ).rejects.toBeInstanceOf(ApiError);
@@ -287,7 +287,7 @@ describe('Undo of what ticks queued on the phone', () => {
     ticks.view(visit, 'published');
     ticks.focus(visit);
     ticks.queue.add(sow, made());
-    await ticks.undo(async () => {});
+    await ticks.undo(1, async () => {});
     ticks.queue.add(water, made());
     await ticks.queue.flush();
     expect(saved).toEqual([['water']]);
@@ -367,7 +367,7 @@ describe('round 2 cases', () => {
     const letGo = holdFlushes();
     const first = ticks.queue.flush();
     await letGo.started;
-    await ticks.undo(async () => {});
+    await ticks.undo(1, async () => {});
     letGo();
     await first;
     // Gone as the failure settles, before any flush tries it; why it failed is still said.
@@ -502,7 +502,7 @@ describe('round 4 cases', () => {
     const first = ticks.queue.flush();
     await letGo.started;
     let taken = false;
-    const undone = ticks.undo(async () => {
+    const undone = ticks.undo(1, async () => {
       taken = true;
     });
     // Asked of the phone's queue while the flush still runs.
@@ -522,7 +522,7 @@ describe('round 4 cases', () => {
     const letGo = holdFlushes();
     const first = ticks.queue.flush();
     await letGo.started;
-    await ticks.undo(async () => {});
+    await ticks.undo(1, async () => {});
     // Made after the Undo, and left out by the flush that takes it.
     ticks.queue.add(water, made());
     state.dropping = true;
@@ -544,7 +544,7 @@ describe('round 5 cases (PR #1381 round 1)', () => {
     ticks.queue.add(sow, made());
     // The phone's queue takes the draft back, slowly (its files' references).
     let answer = () => {};
-    const undone = ticks.undo(() => new Promise<void>((resolve) => (answer = resolve)));
+    const undone = ticks.undo(1, () => new Promise<void>((resolve) => (answer = resolve)));
     // The person leaves the page meanwhile: its leave flush starts.
     const leaving = ticks.blur(visit);
     await Promise.resolve();
@@ -552,6 +552,24 @@ describe('round 5 cases (PR #1381 round 1)', () => {
     await undone;
     await leaving;
     expect(saved).toEqual([]);
+    ticks.forget();
+  });
+});
+
+describe('round 6 cases (PR #1381 round 3)', () => {
+  it('a tick made after an Undo, before the queue says so again, is made on no draft', async () => {
+    const { ticks } = page('page-w1');
+    expect(ticks.madeOn(4)).toBe(4);
+    await expect(
+      ticks.undo(4, async () => {
+        throw new ApiError(409, 'stale-head', 'sending');
+      }),
+    ).rejects.toBeInstanceOf(ApiError);
+    // Refused: the draft is still there.
+    expect(ticks.madeOn(4)).toBe(4);
+    await ticks.undo(4, async () => {});
+    expect(ticks.madeOn(4)).toBeNull();
+    expect(ticks.madeOn(null)).toBeNull();
     ticks.forget();
   });
 });
