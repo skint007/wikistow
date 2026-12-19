@@ -1,6 +1,7 @@
 // The You tab as a stack (#1267): its settings on the first screen, and the
-// screens it opens, such as Administration's, pushed over them, as the
-// web's Settings and admin pages are pages of their own.
+// screens it opens, such as Administration's and the plugins' (#1271),
+// pushed over them, as the web's Settings and admin pages are pages of
+// their own.
 import { Ionicons } from '@expo/vector-icons';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { useNavigation } from '@react-navigation/native';
@@ -25,6 +26,14 @@ import { AdminInvitationsScreen } from './AdminInvitations';
 import { AdminSettingsScreen } from './AdminSettings';
 import type { OneAtATime } from '../account-security';
 import type { SecurityTools } from './SignInSettings';
+import { PagesToolsContext, type PagesTools } from './PagesTab';
+import {
+  AboutPluginScreen,
+  CatalogScreen,
+  InstalledScreen,
+  PluginPaneScreen,
+  ServerScreen,
+} from './PluginScreens';
 
 export type YouParams = {
   Home: undefined;
@@ -32,6 +41,16 @@ export type YouParams = {
   AdminAccounts: undefined;
   AdminInvitations: undefined;
   AdminSettings: undefined;
+  /** The plugins the person installed (#1271), as Settings → Installed. */
+  PluginsInstalled: undefined;
+  /** One installed plugin's screen, as the web's plugin pane. */
+  PluginPane: { pluginId: string };
+  /** The public plugin catalog's plugins on this server. */
+  PluginsCatalog: undefined;
+  /** The plugins people on this server uploaded. */
+  PluginsServer: undefined;
+  /** One plugin of the server's library, as the web's plugin dialog. */
+  AboutPlugin: { pluginId: string };
 };
 
 /** What the You tab's own screens need of the account screen. */
@@ -53,38 +72,67 @@ export type YouTools = {
 
 const Stack = createNativeStackNavigator<YouParams>();
 
-/** The You tab: `home` is its settings; the rest are pushed over them. */
-export function YouTab({ tools, home }: { tools: YouTools; home: ReactNode }) {
+/**
+ * The You tab: `home` is its settings; the rest are pushed over them. The
+ * plugins' screens load as the Pages tab's lists do, with its tools (`pages`).
+ */
+export function YouTab({
+  tools,
+  pages,
+  home,
+}: {
+  tools: YouTools;
+  pages: PagesTools;
+  home: ReactNode;
+}) {
   const colors = useColors();
   const { words } = tools;
+  const w = words.plugins;
   return (
-    <Stack.Navigator
-      screenOptions={{
-        headerTintColor: colors.primary,
-        headerTitleStyle: { color: colors.foreground },
-        headerStyle: { backgroundColor: colors.background },
-        contentStyle: { backgroundColor: colors.background },
-        headerShadowVisible: false,
-      }}
-    >
-      <Stack.Screen name="Home" options={{ title: words.pages.you }}>
-        {() => (
-          <YouScreen>
-            {tools.admin && <AdminRows words={words} />}
-            {home}
-          </YouScreen>
-        )}
-      </Stack.Screen>
-      <Stack.Screen name="AdminAccounts" options={{ title: words.admin.accounts }}>
-        {() => <AdminAccountsScreen tools={tools} />}
-      </Stack.Screen>
-      <Stack.Screen name="AdminInvitations" options={{ title: words.admin.invitations }}>
-        {() => <AdminInvitationsScreen tools={tools} />}
-      </Stack.Screen>
-      <Stack.Screen name="AdminSettings" options={{ title: words.admin.settings }}>
-        {() => <AdminSettingsScreen tools={tools} />}
-      </Stack.Screen>
-    </Stack.Navigator>
+    <PagesToolsContext value={pages}>
+      <Stack.Navigator
+        screenOptions={{
+          headerTintColor: colors.primary,
+          headerTitleStyle: { color: colors.foreground },
+          headerStyle: { backgroundColor: colors.background },
+          contentStyle: { backgroundColor: colors.background },
+          headerShadowVisible: false,
+        }}
+      >
+        <Stack.Screen name="Home" options={{ title: words.pages.you }}>
+          {() => (
+            <YouScreen>
+              {tools.admin && <AdminRows words={words} />}
+              {home}
+            </YouScreen>
+          )}
+        </Stack.Screen>
+        <Stack.Screen name="AdminAccounts" options={{ title: words.admin.accounts }}>
+          {() => <AdminAccountsScreen tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="AdminInvitations" options={{ title: words.admin.invitations }}>
+          {() => <AdminInvitationsScreen tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="AdminSettings" options={{ title: words.admin.settings }}>
+          {() => <AdminSettingsScreen tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="PluginsInstalled" options={{ title: w.installed }}>
+          {(props) => <InstalledScreen {...props} tools={pages} />}
+        </Stack.Screen>
+        <Stack.Screen name="PluginPane" options={{ title: w.installed }}>
+          {(props) => <PluginPaneScreen {...props} tools={pages} />}
+        </Stack.Screen>
+        <Stack.Screen name="PluginsCatalog" options={{ title: w.catalog }}>
+          {(props) => <CatalogScreen {...props} tools={pages} />}
+        </Stack.Screen>
+        <Stack.Screen name="PluginsServer" options={{ title: w.thisServer }}>
+          {(props) => <ServerScreen {...props} tools={pages} />}
+        </Stack.Screen>
+        <Stack.Screen name="AboutPlugin" options={{ title: w.plugin }}>
+          {(props) => <AboutPluginScreen {...props} tools={pages} />}
+        </Stack.Screen>
+      </Stack.Navigator>
+    </PagesToolsContext>
   );
 }
 
@@ -138,6 +186,41 @@ function AdminRows({ words }: { words: Words }) {
           testID="admin-settings"
           label={w.settings}
           onPress={() => navigation.navigate('AdminSettings')}
+          last
+        />
+      </View>
+    </View>
+  );
+}
+
+/** Plugins, as the web's Settings group of that name: Installed, Catalog and This server. */
+export function PluginRows({ words }: { words: Words }) {
+  const styles = useStyles();
+  const navigation = useNavigation<NativeStackNavigationProp<YouParams>>();
+  const w = words.plugins;
+  return (
+    <View style={styles.section} testID="plugins">
+      <Text style={styles.sectionTitle} accessibilityRole="header">
+        {w.title}
+      </Text>
+      <View style={styles.rows}>
+        <ScreenRow
+          testID="plugins-installed-row"
+          label={w.installed}
+          detail={w.installedRow}
+          onPress={() => navigation.navigate('PluginsInstalled')}
+        />
+        <ScreenRow
+          testID="plugins-catalog-row"
+          label={w.catalog}
+          detail={w.catalogRow}
+          onPress={() => navigation.navigate('PluginsCatalog')}
+        />
+        <ScreenRow
+          testID="plugins-server-row"
+          label={w.thisServer}
+          detail={w.thisServerRow}
+          onPress={() => navigation.navigate('PluginsServer')}
           last
         />
       </View>
