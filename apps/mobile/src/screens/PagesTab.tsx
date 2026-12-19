@@ -17,8 +17,8 @@ import type {
 } from '@wikistow/client';
 import { coverImages, coverShown } from '../cover';
 import { FolderLookScreen } from './LookScreens';
-import { AssistantEnds, AssistantScreen } from './AssistantScreen';
-import { AssistantMergeScreen } from './AssistantMergeScreen';
+import { AssistantScreen } from './AssistantScreen';
+import { AssistantHost } from './AssistantMerge';
 import { AddAssistantScreen } from './AddAssistantScreen';
 import {
   isUnpublishedCopy,
@@ -295,8 +295,6 @@ export type PagesParams = {
   FolderLook: { spaceId: SpaceId; folderId: FolderId };
   /** The assistant (#1274), from a page, which it offers to include. */
   Assistant: { page?: { spaceId: SpaceId; pageId: PageId; title: string } };
-  /** Merge… for the assistant's approved edit, the chat's `ask` it opened for (#1274). */
-  AssistantMerge: { ask: number };
   /** Add a chat assistant this app runs (#1274). */
   AddAssistant: undefined;
 };
@@ -407,18 +405,12 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         <Stack.Screen name="Assistant" options={{ title: tools.words.assistant.title }}>
           {(props) => <AssistantScreen {...props} tools={tools} />}
         </Stack.Screen>
-        <Stack.Screen
-          name="AssistantMerge"
-          options={{ title: tools.words.merge.merge, gestureEnabled: false }}
-        >
-          {(props) => <AssistantMergeScreen {...props} tools={tools} />}
-        </Stack.Screen>
         <Stack.Screen name="AddAssistant" options={{ title: tools.words.assistant.inAppTitle }}>
           {() => <AddAssistantScreen />}
         </Stack.Screen>
       </Stack.Navigator>
       <NoticeBar ctx={tools.ctx} words={tools.words} />
-      <AssistantEnds tools={tools} />
+      <AssistantHost tools={tools} />
     </Tools>
   );
 }

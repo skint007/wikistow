@@ -22,6 +22,8 @@ export type MdNode = {
   alt?: string | null;
   label?: string | null;
   heading?: string | null;
+  unsupported?: string | null;
+  source?: string;
   identifier?: string;
   align?: (string | null)[] | null;
   children?: MdNode[];
@@ -228,6 +230,8 @@ function inline(nodes: MdNode[] | undefined, links: ReplyLinks, look: Look): Rea
       }
       case 'wikilink': {
         const shown = node.value ?? '';
+        // A page embed or block reference stays its text, as the reader keeps it.
+        if (node.unsupported) return node.source ?? shown;
         const page = links.page(node);
         if (!page) return shown;
         return (
@@ -281,9 +285,9 @@ const useStyles = themed((colors) => ({
   rule: { height: 1, backgroundColor: colors.border },
   table: { borderWidth: 1, borderColor: colors.border },
   tableRow: { flexDirection: 'row' },
+  // One width for every cell, so each column lines up under its header.
   cell: {
-    minWidth: 80,
-    maxWidth: 260,
+    width: 160,
     padding: 6,
     borderWidth: 0.5,
     borderColor: colors.border,

@@ -5,20 +5,25 @@
 // payload to the chat, which saves it as the assistant's, outside any live
 // session, as every save of the phone's is; Cancel, Back or the chat
 // ending saves nothing, and the proposal waits to be approved again.
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+//
+// As the web's `ChatMerges`, it is kept apart from the chat's screen: one
+// host for the session (`AssistantHost`, drawn once in the Pages tab) holds
+// the chat's merges and shows Merge… over everything, whichever screen or
+// tab is in front, and whatever the chat's screen comes to meanwhile.
 import type { PagePayload } from '@wikistow/client';
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
-import { ActivityIndicator, Platform, View } from 'react-native';
+import { ActivityIndicator, Modal, Platform, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { noteActivity } from '../activity';
-import { assistantStore } from '../assistant';
+import { assistantStore, type Chat } from '../assistant';
 import { space, themed, useColors } from '../theme';
 import { filled, useShownLanguage } from '../words';
 import { base64, EDITOR_BASE, loadEditor } from './EditScreen';
-import type { PagesParams, PagesTools } from './PagesTab';
+import type { PagesTools } from './PagesTab';
 import { Problem } from './parts';
 
-type Props = NativeStackScreenProps<PagesParams, 'AssistantMerge'> & { tools: PagesTools };
+type Merging = NonNullable<ReturnType<Chat['state']>['merging']>;
 
 /** The largest picture the merge is given, as the editor's. */
 const IMAGE_LIMIT = 8 * 1024 * 1024;
@@ -60,17 +65,47 @@ function saidOf(data: string): Said | null {
   }
 }
 
-export function AssistantMergeScreen({ route, navigation, tools }: Props) {
+/**
+ * The session's chat, for as long as the Pages tab is: its conversation
+ * ends with the session (a lock, or another session in its place), and its
+ * Merge… shows here.
+ */
+export function AssistantHost({ tools }: { tools: PagesTools }) {
+  const { ctx } = tools;
+  useEffect(() => () => assistantStore.endFor(ctx), [ctx]);
+  const chat = useSyncExternalStore(assistantStore.subscribe, () => assistantStore.chatOf(ctx));
+  return chat ? <ChatMerges key={chat.state().agent.agentId} tools={tools} chat={chat} /> : null;
+}
+
+/** The chat's Merge…, held here while the chat is the session's, shown while one is open. */
+function ChatMerges({ tools, chat }: { tools: PagesTools; chat: Chat }) {
+  const styles = useStyles();
+  // The modal draws under the system's bars, edge to edge: room is made for them.
+  const insets = useSafeAreaInsets();
+  useEffect(() => chat.holdMerges(), [chat]);
+  const merging = useSyncExternalStore(chat.subscribe, () => chat.state().merging);
+  // Back, as the system's, cancels it: nothing is saved.
+  const cancel = () => {
+    if (chat.state().merging?.ask === merging?.ask) chat.settleMerge(null);
+  };
+  return (
+    <Modal visible={merging !== null} animationType="slide" onRequestClose={cancel}>
+      <View style={[styles.fill, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
+        <Text style={styles.title} accessibilityRole="header">
+          {tools.words.merge.merge}
+        </Text>
+        {merging && <AssistantMerge key={merging.ask} tools={tools} chat={chat} mine={merging} />}
+      </View>
+    </Modal>
+  );
+}
+
+function AssistantMerge({ tools, chat, mine }: { tools: PagesTools; chat: Chat; mine: Merging }) {
   const styles = useStyles();
   const colors = useColors();
   const language = useShownLanguage();
   const { ctx, library, words } = tools;
-  const chat = useSyncExternalStore(assistantStore.subscribe, () => assistantStore.chatOf(ctx));
-  const subscribe = (listener: () => void) => chat?.subscribe(listener) ?? (() => {});
-  const merging = useSyncExternalStore(subscribe, () => chat?.state().merging ?? null);
-  const agentName = chat?.state().agent.name ?? '';
-  // The merge this screen opened for: another, or none, and it has gone.
-  const mine = merging?.ask === route.params.ask ? merging : null;
+  const agentName = chat.state().agent.name;
   const [html, setHtml] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const view = useRef<ComponentRef<typeof WebView>>(null);
@@ -89,32 +124,12 @@ export function AssistantMergeScreen({ route, navigation, tools }: Props) {
     };
   }, [words]);
 
-  // Settled once: by the person, or, leaving any other way, as cancelled.
+  // Settled once, by the person; only while this merge is still the chat's open one.
   const settle = (payload: PagePayload | null) => {
     if (settled.current) return;
     settled.current = true;
-    if (chat?.state().merging?.ask === route.params.ask) chat.settleMerge(payload);
+    if (chat.state().merging?.ask === mine.ask) chat.settleMerge(payload);
   };
-  const settleRef = useRef(settle);
-  settleRef.current = settle;
-  useEffect(() => () => settleRef.current(null), []);
-  // Shown here, the merge is held here too, whatever happens to the chat's screen beneath.
-  useEffect(() => chat?.holdMerges(), [chat]);
-  // Back to the chat, once.
-  const left = useRef(false);
-  const leave = () => {
-    if (left.current) return;
-    left.current = true;
-    if (navigation.canGoBack()) navigation.goBack();
-  };
-  const leaveRef = useRef(leave);
-  leaveRef.current = leave;
-  // The chat ended, or settled it elsewhere, as Stop: nothing to merge here now.
-  useEffect(() => {
-    if (mine) return;
-    settled.current = true;
-    leaveRef.current();
-  }, [mine]);
 
   const post = (message: unknown) =>
     view.current?.injectJavaScript(
@@ -122,8 +137,8 @@ export function AssistantMergeScreen({ route, navigation, tools }: Props) {
     );
 
   const image = async (id: string): Promise<string | null> => {
-    const attachment = mine?.opened.attachments.find((each) => each.id === id);
-    if (!mine || !attachment || attachment.size > IMAGE_LIMIT) return null;
+    const attachment = mine.opened.attachments.find((each) => each.id === id);
+    if (!attachment || attachment.size > IMAGE_LIMIT) return null;
     try {
       const page = mine.opened.page;
       const bytes = await library.readAttachment(ctx, page, 'draft', attachment);
@@ -138,7 +153,7 @@ export function AssistantMergeScreen({ route, navigation, tools }: Props) {
     const { url } = event.nativeEvent;
     if (url !== EDITOR_BASE.slice(0, -1) && !url.startsWith(EDITOR_BASE)) return;
     const said = saidOf(event.nativeEvent.data);
-    if (!said || !mine || settled.current) return;
+    if (!said || settled.current) return;
     switch (said.type) {
       case 'activity':
         noteActivity();
@@ -169,7 +184,6 @@ export function AssistantMergeScreen({ route, navigation, tools }: Props) {
         return;
       case 'mergeCancelled':
         settle(null);
-        leave();
         return;
       case 'mergeRefused':
         setProblem(said.why === 'tooMany' ? words.merge.tooMany : words.merge.changed);
@@ -195,7 +209,6 @@ export function AssistantMergeScreen({ route, navigation, tools }: Props) {
           return;
         }
         settle(payload);
-        leave();
         return;
       }
     }
@@ -208,7 +221,7 @@ export function AssistantMergeScreen({ route, navigation, tools }: Props) {
           <Problem>{problem}</Problem>
         </View>
       )}
-      {html === null || !mine ? (
+      {html === null ? (
         <ActivityIndicator style={styles.loading} color={colors.primary} />
       ) : (
         <WebView
@@ -239,5 +252,12 @@ export function AssistantMergeScreen({ route, navigation, tools }: Props) {
 const useStyles = themed((colors) => ({
   fill: { flex: 1, backgroundColor: colors.background },
   loading: { marginTop: space.large },
+  title: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.foreground,
+    paddingHorizontal: space.medium,
+    paddingVertical: space.small,
+  },
   problem: { paddingHorizontal: space.medium, paddingTop: space.small },
 }));

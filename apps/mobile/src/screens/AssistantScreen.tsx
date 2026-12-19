@@ -13,7 +13,6 @@ import { aiRoutes, type IdentityId, type PageId, type SpaceId } from '@wikistow/
 import {
   memo,
   useCallback,
-  useEffect,
   useMemo,
   useRef,
   useState,
@@ -97,13 +96,6 @@ export function useAssistantAction({
   };
 }
 
-/** Ends the session's chat with the session, as at a lock: its conversation is forgotten. */
-export function AssistantEnds({ tools }: { tools: PagesTools }) {
-  const { ctx } = tools;
-  useEffect(() => () => assistantStore.endFor(ctx), [ctx]);
-  return null;
-}
-
 type Props = NativeStackScreenProps<PagesParams, 'Assistant'> & { tools: PagesTools };
 
 export function AssistantScreen({ route, navigation, tools }: Props) {
@@ -138,6 +130,8 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
           key={chat.state().agent.agentId}
           tools={tools}
           chat={chat}
+          // The provider may have changed since: nothing more is sent until the server says again.
+          stale={status.isError ? () => void status.refetch() : null}
           provider={data}
           page={route.params.page ?? null}
           navigation={navigation}
@@ -262,27 +256,20 @@ function Conversation({
   provider,
   page,
   navigation,
+  stale,
 }: {
   tools: PagesTools;
   chat: Chat;
   provider: Provider;
   page: PageRef | null;
   navigation: Navigation;
+  /** The server's AI status couldn't be read again: sending waits, and this tries again. */
+  stale: (() => void) | null;
 }) {
   const parts = useParts();
   const w = tools.words.assistant;
   const state = useSyncExternalStore(chat.subscribe, chat.state);
   const session = chat.session();
-  // Merge… is shown over this screen, which holds it while it is drawn.
-  useEffect(() => chat.holdMerges(), [chat]);
-  const focused = useIsFocused();
-  const asked = useRef(0);
-  useEffect(() => {
-    const { merging } = state;
-    if (!merging || !focused || asked.current === merging.ask) return;
-    asked.current = merging.ask;
-    navigation.push('AssistantMerge', { ask: merging.ask });
-  }, [state, focused, navigation]);
   const openPage = useCallback(
     (to: { spaceId: string; pageId: string; title?: string; heading?: string; draft?: boolean }) =>
       navigation.push('Page', {
@@ -325,6 +312,7 @@ function Conversation({
           host={provider.host}
           page={page}
           openPage={openPage}
+          stale={stale}
         />
       )}
     </View>
@@ -490,6 +478,7 @@ function Messages({
   host,
   page,
   openPage,
+  stale,
 }: {
   tools: PagesTools;
   session: AiSession;
@@ -498,6 +487,7 @@ function Messages({
   host: string;
   page: PageRef | null;
   openPage: OpenPage;
+  stale: (() => void) | null;
 }) {
   const parts = useParts();
   const styles = useStyles();
@@ -607,7 +597,8 @@ function Messages({
         page={page}
         replying={ai.status === 'running'}
         applying={state.applying}
-        disabled={state.phase !== 'ready'}
+        disabled={state.phase !== 'ready' || stale !== null}
+        stale={stale}
       />
     </>
   );
@@ -857,6 +848,7 @@ function Composer({
   replying,
   applying,
   disabled,
+  stale,
 }: {
   tools: PagesTools;
   chat: Chat;
@@ -864,6 +856,7 @@ function Composer({
   replying: boolean;
   applying: boolean;
   disabled: boolean;
+  stale: (() => void) | null;
 }) {
   const parts = useParts();
   const styles = useStyles();
@@ -924,6 +917,18 @@ function Composer({
             {filled(including ? w.including : w.include, { title: shown(page.title) })}
           </Text>
         </Pressable>
+      )}
+      {stale && (
+        <View style={styles.aboutLine}>
+          <View style={styles.grow}>
+            <Problem>{w.statusFailed}</Problem>
+          </View>
+          <SmallButton
+            testID="assistant-status-retry"
+            label={words.security.retry}
+            onPress={stale}
+          />
+        </View>
       )}
       {error && <Problem>{error}</Problem>}
       {(running || starting) && (

@@ -4,6 +4,7 @@
 // Settings), a check of the connection, and where a conversation goes.
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { aiRoutes } from '@wikistow/contracts';
+import type { z } from 'zod';
 import { View } from 'react-native';
 import { failureText } from '../assistant';
 import { filled } from '../words';
@@ -14,10 +15,24 @@ import { Hint, Notice, SettingRow, SettingsSection } from './settings-parts';
 import { Line, useStyles as useParts } from './sharing-parts';
 
 export function AiSettingsSection({ tools }: { tools: PagesTools }) {
+  const { data, error, dataUpdatedAt } = useQuery(aiStatusOptions(tools));
+  // Drawn afresh when the server's answer is read again, as after Administration
+  // saved the provider: a check of the one before says nothing of it.
+  return <AiRow key={dataUpdatedAt} tools={tools} data={data} error={error} />;
+}
+
+function AiRow({
+  tools,
+  data,
+  error,
+}: {
+  tools: PagesTools;
+  data: z.output<typeof aiRoutes.AiStatus> | undefined;
+  error: unknown;
+}) {
   const parts = useParts();
   const { words, ctx, library } = tools;
   const w = words.assistant;
-  const { data, error } = useQuery(aiStatusOptions(tools));
   const check = useMutation({ mutationFn: () => ctx.api.call(aiRoutes.check) });
   const lib = library.assistant;
   return (
