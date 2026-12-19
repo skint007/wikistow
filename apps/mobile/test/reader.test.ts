@@ -35,6 +35,7 @@ import {
   bodyHtml,
   claimedBlock,
   claimedInline,
+  commentTree,
   embedHtml,
   headingId,
   highlightCode,
@@ -111,6 +112,7 @@ const lib: ReaderLibrary = {
   claimedInline,
   linksAway,
   rowLinksAway,
+  commentTree,
 };
 
 const SERVER = 'https://wiki.example.com';

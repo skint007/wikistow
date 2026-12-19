@@ -1,12 +1,8 @@
-import {
-  markdownNodes,
-  parseMarkdown,
-  type LinkablePage,
-  type WikilinkNode,
-} from '@wikistow/client';
-import { headingId, readBody } from '@wikistow/client/reader';
 import { describe, expect, it } from 'vite-plus/test';
-import { wikilinkView, type WikilinkScope } from '../src/page/wikilink-model.ts';
+import { type LinkablePage } from '../src/links.ts';
+import { markdownNodes, parseMarkdown, type WikilinkNode } from '../src/markdown/index.ts';
+import { commentTree, headingId, readBody } from '../src/reader/index.ts';
+import { wikilinkView, type WikilinkScope } from '../src/wikilink-view.ts';
 
 const link = (source: string): WikilinkNode => {
   const node = [...markdownNodes(parseMarkdown(source))].find((n) => n.type === 'wikilink');
@@ -57,5 +53,46 @@ describe('the reader’s Markdown pipeline', () => {
   it('reads any wikilink-like text without failing', () => {
     for (const body of ['See [[\t]] here', 'ab[[\t|shown]]'])
       expect(() => readBody(body), JSON.stringify(body)).not.toThrow();
+  });
+});
+
+describe('commentTree', () => {
+  const pages: LinkablePage[] = [
+    { id: 'seeds', title: 'Seed list', folders: [] },
+    { id: 'here', title: 'Plan', folders: [] },
+  ];
+  const links = { pages, selfId: 'here', spaceOf: () => 'home' as never };
+  type Node = {
+    type: string;
+    url?: string;
+    title?: string | null;
+    value?: string;
+    children?: Node[];
+  };
+  const all = (node: Node): Node[] => [node, ...(node.children ?? []).flatMap(all)];
+
+  it('makes a wikilink to a page the viewer can open a link to its address', () => {
+    const tree = commentTree('See [[Seed list#Peas|the peas]] and [[Nowhere]].', links) as Node;
+    const found = all(tree).filter((node) => node.type === 'link');
+    expect(found).toEqual([
+      {
+        type: 'link',
+        url: `/s/home/p/seeds#${headingId('Peas')}`,
+        title: 'Seed list › Peas',
+        children: [{ type: 'text', value: 'the peas' }],
+      },
+    ]);
+    // A page nobody can open is its text.
+    expect(all(tree).some((node) => node.value?.includes('Nowhere'))).toBe(true);
+  });
+
+  it('keeps every link its text until the pages are known, and raw HTML as text', () => {
+    const tree = commentTree('[[Seed list]] <b>bold</b>', { ...links, pages: null }) as Node;
+    expect(all(tree).filter((node) => node.type === 'link' || node.type === 'html')).toEqual([]);
+    expect(
+      all(tree)
+        .filter((node) => node.type === 'text')
+        .map((node) => node.value),
+    ).toEqual(['Seed list', ' ', '<b>', 'bold', '</b>']);
   });
 });

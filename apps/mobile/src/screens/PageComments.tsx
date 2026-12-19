@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import type { CommentQuote, IdentityId } from '@wikistow/client';
+import type { CommentQuote, IdentityId, LinkablePage } from '@wikistow/client';
+import type { CommentLink } from '../comment-markdown';
 import {
   useCallback,
   useEffect,
@@ -49,6 +50,8 @@ export function useReaderComments({
   commentable,
   view,
   onNewComments,
+  pages,
+  onLink,
 }: {
   tools: PagesTools;
   /** Null while no version of the page shows. */
@@ -70,6 +73,10 @@ export function useReaderComments({
   /** The reader's WebView, whose script finds passages. */
   view: React.RefObject<React.ComponentRef<typeof WebView> | null>;
   onNewComments: () => void;
+  /** The pages the viewer can open in the space, which comments' wikilinks name; null until known. */
+  pages: readonly LinkablePage[] | null;
+  /** Follow a link in a comment: a page once the sheet has gone, the browser over it. */
+  onLink: (to: CommentLink) => void;
 }): {
   comments: PageComments | null;
   /** What the reader's script said that isn't the parts' (`usePartsIn`'s `said`). */
@@ -253,6 +260,12 @@ export function useReaderComments({
         onNewComments={() => {
           setSheet({ open: false, showing: null });
           onNewComments();
+        }}
+        pages={pages}
+        onLink={(to) => {
+          // A page opens in the sheet's place, as New comments does; the browser over it.
+          if (to.kind === 'page') setSheet({ open: false, showing: null });
+          onLink(to);
         }}
       />
     </>

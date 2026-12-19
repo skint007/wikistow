@@ -89,6 +89,7 @@ import { useQueuedPublish } from './queued-publish';
 import { pageNotes } from '../page-notes';
 import { usePageActions } from './PageActions';
 import { linksKey } from './PublicLinkSheet';
+import { PublicMarker, usePublicPages } from './public-marker';
 import { PageSheets, usePageSheet } from './PageSheets';
 import { TrashScreen } from './TrashScreen';
 import { MoveScreen } from './MoveScreen';
@@ -882,6 +883,8 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const { spaceId, folderId } = route.params;
   const [asking, ask] = useAskingFirst(tools.connection);
   const query = useQuery(treeOptions(tools, spaceId));
+  // The pages with a public link, marked on their rows as the web's tree marks them (#1356).
+  const publicPages = usePublicPages(tools, spaceId);
   // The page or folder whose sheet is open, from a long press on its row
   // (#1241), or the folder shown here, or the top, from the header's "…" (#1300).
   const [target, setTarget] = useState<Target | null>(null);
@@ -1068,6 +1071,8 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                 key={row.id}
                 row={row}
                 marks={words.treeExtras}
+                publicLink={row.kind === 'page' && !!publicPages?.has(row.id)}
+                publicLabel={words.pageLinks.marker}
                 last={index === listed.length - 1}
                 actionsLabel={filled(words.manage.actionsFor, { name: isolated(row.name) })}
                 onLongPress={() =>
@@ -2067,6 +2072,26 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         : opened.viewer.role !== 'reader' && !opened.onDevice && !opened.waiting),
     view: body,
     onNewComments: () => navigation.push('Comments'),
+    // A comment's wikilinks name the pages the reader's own links do (#1339).
+    pages,
+    onLink: (to) => {
+      if (to.kind === 'outside') {
+        void openInBrowser(to.url).catch(() => {});
+        return;
+      }
+      // A heading of this page is gone to, without opening it again, as the reader's own links go.
+      if (to.spaceId === pageSpace && to.pageId === pageId) {
+        if (to.heading) aim.go(to.heading);
+        return;
+      }
+      navigation.push('Page', {
+        spaceId: to.spaceId as SpaceId,
+        pageId: to.pageId as PageId,
+        title: '',
+        emoji: null,
+        ...(to.heading && { heading: to.heading }),
+      });
+    },
   });
   // New comments opens the page with its thread, once: the route lets it go.
   const { openThread } = comments;
@@ -2216,6 +2241,27 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // version shown's, else what its loads found, unless ticks made here wait
   // to be saved, which a draft that hasn't opened would go ahead of.
   const openedState = opened !== undefined ? stateOf(opened) : ticks.unsaved ? null : standing;
+  // Its public link's marker (#1356), for everyone who sees the page, as the web's page shows it.
+  const publicPages = usePublicPages(tools, pageSpace, openedState !== null);
+  const publisher =
+    openedState !== null &&
+    openedState.viewer.role !== 'reader' &&
+    openedState.viewer.canPublish &&
+    openedState.heads.publishedHead !== null;
+  const publicMarker = publicPages?.has(pageId)
+    ? {
+        label: words.pageLinks.marker,
+        open: words.publicMarker.open,
+        hint: words.publicMarker.hint,
+        // Share public link…, as the page's menu opens it: it needs the server.
+        onOpen: publisher
+          ? () =>
+              live(tools)
+                ? sheet.open('publicLink')
+                : Alert.alert(words.pageLinks.shareLink, words.pagePublish.needsConnection)
+          : null,
+      }
+    : null;
   // An action asks nothing once a version this screen's loads found was
   // refused: one that read the queue first, meanwhile, asks nothing (#1298).
   const standsNow = useRef(false);
@@ -2457,6 +2503,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                       : null
               }
               discard={words.edit.discard}
+              publicLink={publicMarker}
               onDiscardFailed={
                 publishes.stopped && !ticks.savingFirst ? () => letGo(publishes.stopped) : null
               }
@@ -2691,10 +2738,15 @@ function NodeItem({
   onPress,
   onLongPress,
   actionsLabel,
+  publicLink = false,
+  publicLabel = '',
 }: {
   row: TreeRow;
   /** What its marks say (#1245). */
   marks: Words['treeExtras'];
+  /** A page with a public link, which a globe marks (#1356), and what the globe says. */
+  publicLink?: boolean;
+  publicLabel?: string;
   last: boolean;
   onPress: () => void;
   /** Its sheet of actions (#1241), also a screen reader's action on the row. */
@@ -2709,6 +2761,7 @@ function NodeItem({
       accessibilityRole="button"
       accessibilityLabel={[
         row.name,
+        ...(publicLink ? [publicLabel] : []),
         ...(row.onDevice ? [marks.onDevice] : []),
         ...(row.unpublished ? [marks.unpublished] : []),
       ].join(', ')}
@@ -2760,6 +2813,7 @@ function NodeItem({
       <Text style={[styles.name, styles.grow]} numberOfLines={2}>
         {row.name}
       </Text>
+      {publicLink && <PublicMarker id={row.id} label={publicLabel} />}
       {/* Saved on this phone, not sent yet, as the web's `OnDeviceMarker`. */}
       {row.onDevice && (
         <Ionicons

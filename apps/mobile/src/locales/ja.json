@@ -305,6 +305,10 @@
     "newer": "このページは新しいバージョンの WikiStow で公開されています。アプリを更新してから共有してください。",
     "linkedNow": "このページには公開リンクがあるため、公開すると公開ページも更新されます。先に確認するには、もう一度「公開」を押してください。"
   },
+  "publicMarker": {
+    "open": "公開リンク ›",
+    "hint": "リンクを知っている人は誰でもこのページを読めます"
+  },
   "pageCopies": {
     "publishElsewhere": "別のスペースに公開…",
     "title": "「{{name}}」を別のスペースに公開",
@@ -1177,6 +1181,10 @@
     "sharedWithYou": "共有されたスペース",
     "newCount": "新着 {{count}} 件",
     "editors": "編集者"
+  },
+  "commentMarkdown": {
+    "image": "画像",
+    "footnotes": "脚注"
   },
   "moves": {
     "titleMove": "「{{name}}」を移動",
