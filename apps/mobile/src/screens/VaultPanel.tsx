@@ -692,6 +692,7 @@ export function VaultPanel({
 
   const dropKeys = useCallback(() => {
     dropRotation();
+    forgottenOn.current = null;
     landedOn.current = null;
     cancelReauth();
     changes.current?.close();
@@ -1525,12 +1526,14 @@ export function VaultPanel({
       now: () => Date.now(),
       setTimer: (run, ms) => setTimeout(run, ms),
       clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-      // Chosen as it fires: setup hands its keys to the open vault under
-      // the same timer. With nobody there to answer, an editor's text that
-      // can't be saved keeps the vault open.
+      // Only the keys held as it fires: the open vault's, or setup's, which
+      // hands them to the open vault under the same timer. With none held,
+      // as while Lock already took them, it does nothing and starts nothing.
+      // With nobody there to answer, an editor's text that can't be saved
+      // keeps the vault open.
       lock: async () => {
         if (unlocked.current) return lockWhenQuiet(() => settleEdits(async () => false));
-        endSetup();
+        if (setupHeld.current || openingKey.current) endSetup();
         return true;
       },
     });
