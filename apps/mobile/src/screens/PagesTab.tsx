@@ -332,7 +332,11 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
           {(props) => <ImportScreen {...props} tools={tools} />}
         </Stack.Screen>
         <Stack.Screen name="Members" options={{ title: tools.words.sharing.membersTitle }}>
-          {(props) => <MembersScreen {...props} tools={tools} />}
+          {(props) => (
+            // Another space's Members, opened over this one (as from a declined
+            // key's warnings, #1379), starts afresh, with nothing of this one's.
+            <MembersScreen key={props.route.params.spaceId} {...props} tools={tools} />
+          )}
         </Stack.Screen>
         <Stack.Screen name="Groups" options={{ title: tools.words.sharing.groupsTitle }}>
           {(props) => <GroupsScreen {...props} tools={tools} />}

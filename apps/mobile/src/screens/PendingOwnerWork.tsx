@@ -48,6 +48,24 @@ export async function ownerWorkChanged(queries: QueryClient) {
   await queries.invalidateQueries({ queryKey: WORK, refetchType: 'none' });
 }
 
+// The agent work of each unlock, by its session: run once, as the tabs'
+// queries are read again on coming back to the app, going online or after
+// a decline, which would otherwise seal again and replace a failure the
+// card shows before the next unlock.
+const agentWorkRuns = new WeakMap<object, Promise<AgentWork>>();
+
+function agentWorkOnce<Ctx extends object>(
+  ctx: Ctx,
+  agentWork: (ctx: Ctx) => Promise<Exclude<AgentWork, { failed: unknown }>>,
+): Promise<AgentWork> {
+  let run = agentWorkRuns.get(ctx);
+  if (!run) {
+    run = agentWork(ctx).catch((failed: unknown) => ({ failed }));
+    agentWorkRuns.set(ctx, run);
+  }
+  return run;
+}
+
 export function PendingOwnerWork({
   tools,
   navigation,
@@ -128,13 +146,7 @@ export function PendingOwnerWork({
   // failure is kept for the card, and tried again at the next unlock.
   const agents = useQuery({
     queryKey: ['agent-work'],
-    queryFn: async (): Promise<AgentWork> => {
-      try {
-        return await library.agents.agentWork(ctx);
-      } catch (failed) {
-        return { failed };
-      }
-    },
+    queryFn: () => agentWorkOnce(ctx, library.agents.agentWork),
     enabled: online && work.data !== undefined,
     staleTime: Infinity,
   });
