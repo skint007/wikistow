@@ -397,6 +397,13 @@ async function drawReplace() {
   const gen = replaceGen;
   const current = phone.runtime.get().replaced[now.region];
   replaceFor = current?.view ?? null;
+  // Another plugin replaces it now, or none: the one drawn goes at once, and
+  // the app's own list shows while this one's access is checked.
+  if (replaceDrawn && replaceDrawn.view !== current?.view) {
+    undrawView();
+    replaceDrawn = null;
+    sayReplace(false);
+  }
   const reach = current ? phone.runtime.pagesOf(current.pluginId) : null;
   const props =
     current && reach ? await searchResultsProps(reach, now.inputs).catch(() => null) : null;

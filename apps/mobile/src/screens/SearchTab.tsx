@@ -165,7 +165,7 @@ export function SearchTab({
         results: results.map((hit) => ({
           spaceId: hit.spaceId,
           pageId: hit.pageId,
-          title: hit.title.text,
+          title: hit.indexedTitle,
           draft: hit.inDraft,
         })),
       },
@@ -174,6 +174,14 @@ export function SearchTab({
   );
   const [shownFor, setShownFor] = useState<number | null>(null);
   const replaced = shownFor === replacePayload.gen;
+  // The query the person searched for (the keyboard's search key), which a
+  // replacing plugin draws, each in a document of its own; while they type,
+  // the app's own list shows (converge rule: a plugin's view live as they
+  // type raced between queries in one document).
+  const [submitted, setSubmitted] = useState<{ query: string; count: number } | null>(null);
+  // Only for a query found in an index with pages, as the web's search asks.
+  const indexReady = indexing?.state === 'ready' && indexing.index.size > 0;
+  const showReplacer = replacer !== null && submitted?.query === query && indexReady;
   // What its calls are answered with: no page is shown here; a page it opens
   // opens as a result does, in the Pages tab, only while Search is in front.
   const openRef = useRef(open);
@@ -212,6 +220,7 @@ export function SearchTab({
         autoCorrect={false}
         clearButtonMode="while-editing"
         returnKeyType="search"
+        onSubmitEditing={() => setSubmitted((was) => ({ query, count: (was?.count ?? 0) + 1 }))}
         accessibilityLabel={words.search.searchPages}
       />
       {indexing?.state === 'failed' ? (
@@ -266,12 +275,13 @@ export function SearchTab({
             )}
           </ScrollView>
         )
-      ) : replacer ? (
+      ) : replacer && showReplacer && submitted ? (
         // A plugin replaces the results (`search.results`, #1270): its view,
         // once it says it shows, over the app's own list, which shows while
         // it doesn't, as where it can't read every result.
         <View style={styles.fill}>
           <PluginSurface
+            key={submitted.count}
             plugins={replacer.plugins}
             entry="wikistowPluginReplace"
             payload={replacePayload}
