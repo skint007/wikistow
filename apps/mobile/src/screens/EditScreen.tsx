@@ -1326,6 +1326,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     } else {
       lookAtQueue();
     }
+    // A change waiting here for the space, made, moved, renamed or deleted
+    // here, or one that went or stopped: links follow the tree as it is now,
+    // with what waits applied (#1315), whether the Pages tab's tree loads
+    // again or not.
+    if ((event.kind === 'changed' || event.kind === 'sent') && event.spaceId) {
+      reloadLinksNow.current(event.spaceId);
+    }
   };
   // Opened again from the start, on the draft as it is now, this editor's
   // session closed first so nothing it holds is saved or asked about.
@@ -1380,6 +1387,23 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // The latest asked for stands: one asked before it waits for it, so an
   // older answer can't put an older tree back. Pages made here that it
   // lists are made: the links written for them mean them.
+  // For what the queue tells, heard by the listener set once for the
+  // screen: the latest render's, for the space it is editing in.
+  // A queue's events come in runs (`changed` then `sent`): one reload for each run.
+  const reloadQueued = useRef(false);
+  const reloadLinksNow = useRef((spaceId: string) => {
+    void spaceId;
+  });
+  const reloadLatest = useRef((): Promise<void> => Promise.resolve());
+  reloadLinksNow.current = (spaceId: string) => {
+    if (prepared?.kind !== 'draft' || prepared.ref.spaceId !== spaceId) return;
+    if (reloadQueued.current) return;
+    reloadQueued.current = true;
+    queueMicrotask(() => {
+      reloadQueued.current = false;
+      void reloadLatest.current();
+    });
+  };
   const reloadLinks = (): Promise<void> => {
     const editing = session.current;
     if (prepared?.kind !== 'draft' || !editing) return Promise.resolve();
@@ -1427,6 +1451,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       }
     })();
   };
+  reloadLatest.current = reloadLinks;
 
   // A page made for a link to one that doesn't exist, next to this one, as
   // the web's editor makes it; the link then means it, where it may.

@@ -541,7 +541,8 @@
     "savedHere": "Offline wird es auf diesem Gerät gespeichert und gesendet, sobald du wieder online bist.",
     "needsConnection": "Braucht die Verbindung",
     "name": "Name",
-    "moving": "„{{name}}“ wird verschoben…"
+    "moving": "„{{name}}“ wird verschoben…",
+    "dropChanges": "Meine auf diesem Gerät gespeicherten, noch nicht gesendeten Änderungen verwerfen. Sonst werden sie zuerst gesendet und landen mit im Papierkorb."
   },
   "security": {
     "title": "Anmeldung",

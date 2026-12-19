@@ -541,7 +541,8 @@
     "savedHere": "离线时，它会保存在此设备上，等你恢复在线后再发送。",
     "needsConnection": "需要联网",
     "name": "名称",
-    "moving": "正在移动“{{name}}”…"
+    "moving": "正在移动“{{name}}”…",
+    "dropChanges": "丢弃我保存在此设备上、尚未发送的更改。否则这些更改会先发送，再和它一起进入回收站。"
   },
   "security": {
     "title": "登录",

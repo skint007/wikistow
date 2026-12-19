@@ -225,6 +225,8 @@ export interface PagesLibrary {
     undoing: typeof orderOperations.undoing;
     /** Whether deleting a change waiting here drops it for good, made here and never sent. */
     droppedOnDelete: typeof queueOperations.droppedOnDelete;
+    /** Whether deleting a page offers to drop its changes waiting here, as the web's dialog (#1341). */
+    dropOffered: typeof queueOperations.dropOffered;
     /** Undo a delete: restore the trash item it is (`restoreDeleted`). */
     restoreDeleted: typeof trashOperations.restoreDeleted;
     /**
