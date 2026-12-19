@@ -155,6 +155,7 @@ const input = (
   over: Partial<DocumentInput> = {},
   extensions: Record<string, unknown> = {},
 ): DocumentInput => ({
+  palette: 'light',
   spaceId: 'space-1',
   pageId: 'page-self',
   server: SERVER,

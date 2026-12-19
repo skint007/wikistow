@@ -17,7 +17,7 @@ import { NeedsConnection, publishMessage } from '../publishing';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import { stepText } from './PublicLinkSheet';
-import { Sheet, sheetStyles, useMounted, type SheetProps } from './sheet-parts';
+import { Sheet, useSheetStyles, useMounted, type SheetProps } from './sheet-parts';
 
 /** A change of the page waits on this phone: Publish waits for it, as it goes after it. */
 class SendsFirst extends Error {
@@ -52,6 +52,7 @@ export function PublishLinkedSheet({
   reload,
   title,
 }: SheetProps) {
+  const sheetStyles = useSheetStyles();
   const { ctx, library, words } = tools;
   const said = words.pageLinks;
   // The draft as the sheet opened, for what the copy will show: worked out

@@ -66,11 +66,12 @@ import {
   submitted,
   type GroupChoice,
 } from '../sharing';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { live, type PagesTools } from './PagesTab';
 import { LabelledField } from './settings-parts';
+import { ownerWorkChanged } from './PendingOwnerWork';
 
 type SharingWords = Words['sharing'];
 
@@ -117,13 +118,19 @@ export function useSignedOutOn(tools: PagesTools, error: unknown) {
 }
 
 /** The space's keys as this app sees them, for its owners: who they are, and who added this one. */
-export function useSpaceKeys(tools: PagesTools, spaceId: SpaceId, enabled: boolean) {
+export function useSpaceKeys(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  enabled: boolean,
+  /** Only look at what another part of the screen reads; `refetch` still reads it. */
+  { observeOnly = false }: { observeOnly?: boolean } = {},
+) {
   const online = useLive(tools);
   const { ctx, library } = tools;
   return useSharingQuery(tools, {
     queryKey: ['sharing', 'keys', spaceId],
     queryFn: () => library.sharing.spaceKeys(ctx, spaceId, { refresh: true }),
-    enabled: enabled && online,
+    enabled: enabled && online && !observeOnly,
   });
 }
 
@@ -204,18 +211,29 @@ export function usePeople(tools: PagesTools, ids: readonly string[]) {
  * web's `refreshAccess`, and what the phone keeps follows: a page whose
  * access went is let go of, one shared is kept.
  */
-export async function refreshAccess(queries: QueryClient, tools: PagesTools, spaceId: SpaceId) {
+export async function refreshAccess(
+  queries: QueryClient,
+  tools: PagesTools,
+  /** The space whose access changed, kept anew; null for a change of whom the phone trusts. */
+  spaceId: SpaceId | null,
+) {
   tools.ctx.revisions.clear();
-  tools.keepSpace(spaceId);
+  if (spaceId) tools.keepSpace(spaceId);
+  // A read of the tree's owner check under way began before the change: given
+  // up, so its answer doesn't count as fresh (`useOwnerActs`).
+  await queries.cancelQueries({ queryKey: ['adder-to-confirm'] });
   await Promise.all([
     // Not the server's list of people, which a change of access leaves as it
     // is, and which the web keeps its minute, as the server limits its reads.
     queries.invalidateQueries({
       predicate: ({ queryKey }) => queryKey[0] === 'sharing' && queryKey[1] !== 'server-people',
     }),
-    ...[['tree'], ['spaces'], ['shared'], ['page']].map((queryKey) =>
+    // The tree's own owner check (`useOwnerActs`), which confirming who added you changes.
+    ...[['tree'], ['spaces'], ['shared'], ['page'], ['adder-to-confirm']].map((queryKey) =>
       queries.invalidateQueries({ queryKey }),
     ),
+    // Worked out again once the spaces show again (`PendingOwnerWork`).
+    ownerWorkChanged(queries),
   ]);
 }
 
@@ -323,6 +341,7 @@ export const ToTop = createContext<(() => void) | null>(null);
  * with screen-reader focus, as the web's dialog shows it at its top.
  */
 function Noticed({ notice }: { notice: Notice | null }) {
+  const styles = useStyles();
   const toTop = use(ToTop);
   const line = useRef<ComponentRef<typeof Text>>(null);
   useEffect(() => {
@@ -364,6 +383,7 @@ export type Choice = { id: string; label: string; destructive?: boolean; run: ()
  * nothing else while a sheet is closing.
  */
 export function useSheet(words: Words): [ReactNode, (title: string, choices: Choice[]) => void] {
+  const styles = useStyles();
   const [open, setOpen] = useState<{ title: string; choices: Choice[] } | null>(null);
   const [visible, setVisible] = useState(false);
   const chosen = useRef<Choice | null>(null);
@@ -443,6 +463,8 @@ export function AccessChoice({
   testID: string;
   sheet: (title: string, choices: Choice[]) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const w = words.sharing;
   return (
     <Pressable
@@ -477,6 +499,7 @@ export function Heading({
   children: ReactNode;
   ref?: Ref<ComponentRef<typeof Text>>;
 }) {
+  const styles = useStyles();
   return (
     <Text ref={ref} style={styles.heading} accessibilityRole="header">
       {children}
@@ -496,6 +519,7 @@ export function Line({
   bold?: boolean;
   testID?: string;
 }) {
+  const styles = useStyles();
   return (
     <Text testID={testID} style={[styles.line, muted && styles.muted, bold && styles.bold]}>
       {children}
@@ -505,6 +529,7 @@ export function Line({
 
 /** Something that is done, or going on, said to a screen reader as it appears. */
 export function Status({ children, testID }: { children: ReactNode; testID?: string }) {
+  const styles = useStyles();
   return (
     <Text
       testID={testID}
@@ -519,6 +544,7 @@ export function Status({ children, testID }: { children: ReactNode; testID?: str
 
 /** A boxed note, as the web's muted panels: what someone gets, or what a change does. */
 export function Note({ children }: { children: ReactNode }) {
+  const styles = useStyles();
   return (
     <View style={styles.note}>
       <Text style={styles.line}>{children}</Text>
@@ -528,6 +554,7 @@ export function Note({ children }: { children: ReactNode }) {
 
 /** "New", beside someone this app hasn't pinned yet, as the web's `NewMark`. */
 export function NewMark({ words }: { words: Words }) {
+  const styles = useStyles();
   return <Text style={styles.newMark}>{words.sharing.newMark}</Text>;
 }
 
@@ -548,6 +575,7 @@ export function PersonRow({
   children?: ReactNode;
   testID?: string;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.row} testID={testID}>
       <View style={styles.rowText}>
@@ -585,6 +613,7 @@ export function SmallButton({
   testID?: string;
   accessibilityLabel?: string;
 }) {
+  const styles = useStyles();
   return (
     <Pressable
       testID={testID}
@@ -616,7 +645,8 @@ export const needsKeyReview = needsReview;
  */
 export function useKeyReview(
   tools: PagesTools,
-  spaceId: SpaceId,
+  /** Where it is asked, for `refreshAccess`; null where shares of several spaces show. */
+  spaceId: SpaceId | null,
   hold?: (on: boolean) => void,
   /** Brings the screen's top into view, where the warning shows. */
   toTop?: () => void,
@@ -669,12 +699,13 @@ function KeyChangePanel({
   toTop,
 }: {
   tools: PagesTools;
-  spaceId: SpaceId;
+  spaceId: SpaceId | null;
   person: Person;
   onClose: (outcome: KeyOutcome) => void;
   hold: ((on: boolean) => void) | undefined;
   toTop: (() => void) | undefined;
 }) {
+  const styles = useStyles();
   const { words, library, ctx } = tools;
   const w = words.sharing;
   const queries = useQueryClient();
@@ -809,6 +840,8 @@ export function PersonFinder({
   onGroup?: (groupId: GroupChoice['groupId'], access: Access) => void;
   sheet: (title: string, choices: Choice[]) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { words, library } = tools;
   const w = words.sharing;
   const listing = useServerPeople(tools);
@@ -1019,7 +1052,6 @@ export type LabelledPlan = { label: string; plan: RotationPlan };
  */
 function RotationReview({
   tools,
-  spaceId,
   plans,
   ownerIds,
   busy,
@@ -1029,9 +1061,9 @@ function RotationReview({
   onTick,
 }: {
   tools: PagesTools;
-  spaceId: SpaceId;
   plans: readonly LabelledPlan[];
-  ownerIds: ReadonlySet<string>;
+  /** Who owns each plan's space, shown as owners: one confirmation may rotate shares of several. */
+  ownerIds: ReadonlySet<string> | ((spaceId: SpaceId) => ReadonlySet<string>);
   busy: boolean;
   onReviewKey: (person: Person) => void;
   plain: boolean;
@@ -1039,6 +1071,7 @@ function RotationReview({
   ticks?: Ticks | undefined;
   onTick?: OnTick | undefined;
 }) {
+  const styles = useStyles();
   const { words } = tools;
   const w = words.sharing;
   const person = usePeople(
@@ -1049,11 +1082,8 @@ function RotationReview({
     ]),
   );
   const [first] = plans;
-  // Publish rights don't change in a rotation; the share's list says who has them.
-  const shares = useShares(tools, spaceId, true);
-  const canPublish = (shareId: ShareId, id: string) =>
-    !!shares.data?.find((s) => s.shareId === shareId)?.members.find((m) => m.identityId === id)
-      ?.canPublish;
+  const ownersOf = (spaceId: SpaceId) =>
+    typeof ownerIds === 'function' ? ownerIds(spaceId) : ownerIds;
   const leftOut: Record<RotationPlan['leftOut'][number]['reason'], string> = {
     'left-out': w.leftOutLeftOut,
     'key-changed': w.leftOutKeyChanged,
@@ -1075,16 +1105,23 @@ function RotationReview({
             return (
               <PersonRow key={identity.id} words={words} person={kept}>
                 <Text style={styles.muted}>
-                  {ownerIds.has(identity.id)
-                    ? w.owner
-                    : role === 'reader'
-                      ? plan.demoted.includes(identity.id)
-                        ? w.becomesReader
-                        : w.reader
-                      : accessLabel(
-                          w,
-                          accessOf({ role, canPublish: canPublish(plan.shareId, identity.id) }),
-                        )}
+                  {ownersOf(plan.spaceId).has(identity.id) ? (
+                    w.owner
+                  ) : role === 'reader' ? (
+                    plan.demoted.includes(identity.id) ? (
+                      w.becomesReader
+                    ) : (
+                      w.reader
+                    )
+                  ) : (
+                    <KeptAccess
+                      tools={tools}
+                      spaceId={plan.spaceId}
+                      shareId={plan.shareId}
+                      identityId={identity.id}
+                      role={role}
+                    />
+                  )}
                 </Text>
               </PersonRow>
             );
@@ -1175,6 +1212,31 @@ function RotationReview({
 }
 
 /**
+ * The access someone keeps in a rotation: publish rights don't change in
+ * one, so the share's list says who has them, read in the plan's own space,
+ * as one confirmation may rotate shares of several (finishing, #1262).
+ */
+function KeptAccess({
+  tools,
+  spaceId,
+  shareId,
+  identityId,
+  role,
+}: {
+  tools: PagesTools;
+  spaceId: SpaceId;
+  shareId: ShareId;
+  identityId: string;
+  role: 'editor';
+}) {
+  const shares = useShares(tools, spaceId, true);
+  const canPublish = !!shares.data
+    ?.find((s) => s.shareId === shareId)
+    ?.members.find((m) => m.identityId === identityId)?.canPublish;
+  return <>{accessLabel(tools.words.sharing, accessOf({ role, canPublish }))}</>;
+}
+
+/**
  * Confirm a key rotation, or several (protocol section 7.5), as the web's
  * `RotationConfirm`: `make` works them out, the owner looks over who keeps
  * each share, and `apply` sends them. If someone else changed access
@@ -1185,7 +1247,6 @@ function RotationReview({
  */
 export function RotationConfirm<T>({
   tools,
-  spaceId,
   title,
   intro,
   confirmLabel,
@@ -1206,7 +1267,6 @@ export function RotationConfirm<T>({
   cancelLabel,
 }: {
   tools: PagesTools;
-  spaceId: SpaceId;
   title?: string;
   intro?: string;
   confirmLabel: string;
@@ -1216,7 +1276,7 @@ export function RotationConfirm<T>({
   plansOf: (made: T) => LabelledPlan[];
   summary?: (made: T) => ReactNode;
   apply: (made: T) => Promise<void>;
-  ownerIds: ReadonlySet<string>;
+  ownerIds: ReadonlySet<string> | ((spaceId: SpaceId) => ReadonlySet<string>);
   review: (person: Person) => Promise<KeyOutcome>;
   onCancel: () => void;
   onDone: () => Promise<void> | void;
@@ -1229,6 +1289,7 @@ export function RotationConfirm<T>({
   /** What it says while sending, instead of changing keys. */
   cancelLabel?: string;
 }) {
+  const styles = useStyles();
   const w = tools.words.sharing;
   const [made, setMade] = useState<{ value: T } | null>(null);
   const [notice, setNotice] = useNotice();
@@ -1271,7 +1332,6 @@ export function RotationConfirm<T>({
       {plans.length > 0 && (
         <RotationReview
           tools={tools}
-          spaceId={spaceId}
           plans={plans}
           ownerIds={ownerIds}
           busy={busy}
@@ -1334,6 +1394,7 @@ export function GrantConfirm({
   onDone: () => Promise<void> | void;
   onBusy?: (busy: boolean) => void;
 }) {
+  const styles = useStyles();
   const w = tools.words.sharing;
   const [change, setChange] = useState<groupOperations.GroupChange | null>(null);
   const [notice, setNotice] = useNotice();
@@ -1400,6 +1461,7 @@ export function ChangeReview({
   shareIds: readonly ShareId[];
   personIds: readonly string[];
 }) {
+  const styles = useStyles();
   const { words, library } = tools;
   const w = words.sharing;
   const person = usePeople(tools, personIds);
@@ -1484,6 +1546,8 @@ function Tickbox({
   onChange: (on: boolean) => void;
   testID: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Pressable
       testID={testID}
@@ -1502,6 +1566,8 @@ function Tickbox({
 
 /** Being worked out, with what is being done. */
 export function Working({ label }: { label: string }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.working} accessibilityRole="progressbar" accessibilityLabel={label}>
       <ActivityIndicator color={colors.primary} />
@@ -1520,7 +1586,7 @@ export const groupChoice = (
 /** The refusal of a change whose person the directory no longer lists. */
 export const notListed = () => new ApiError(404, 'not-found', 'The directory no longer lists them');
 
-export const styles = StyleSheet.create({
+export const useStyles = themed((colors) => ({
   screen: { padding: space.medium, gap: space.medium, paddingBottom: space.large * 2 },
   stack: { gap: space.small },
   heading: { fontSize: 18, fontWeight: '800', color: colors.foreground },
@@ -1642,4 +1708,4 @@ export const styles = StyleSheet.create({
   sheetLabel: { fontSize: 17, color: colors.foreground },
   cancel: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   cancelLabel: { fontSize: 17, fontWeight: '600', color: colors.primary },
-});
+}));

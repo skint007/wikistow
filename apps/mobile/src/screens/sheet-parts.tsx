@@ -19,7 +19,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { colors, space } from '../theme';
+import { space, themed } from '../theme';
 import type { PageState, PagesParams, PagesTools } from './PagesTab';
 
 /** What a page's sheet is given: the page as it opened, and the screen's tools. */
@@ -63,6 +63,7 @@ const HostLeave = createContext<{ current: () => void } | null>(null);
  * step, as `PageBar` waits for its menu to go for.
  */
 export function SheetHost({ children }: { children: ReactNode }) {
+  const styles = useStyles();
   const leave = useRef(() => {});
   return (
     <Modal visible transparent animationType="slide" onRequestClose={() => leave.current()}>
@@ -104,6 +105,7 @@ export function Sheet({
   /** Kept in reach below what scrolls, as a confirmation's choices. */
   footer?: ReactNode;
 }) {
+  const styles = useStyles();
   const leave = () => {
     if (!held) onClose();
   };
@@ -175,6 +177,7 @@ export function SmallButton({
   accessibilityLabel?: string;
   expanded?: boolean;
 }) {
+  const styles = useStyles();
   return (
     <Pressable
       testID={testID}
@@ -193,7 +196,7 @@ export function SmallButton({
   );
 }
 
-export const sheetStyles = StyleSheet.create({
+export const useSheetStyles = themed((colors) => ({
   note: { fontSize: 15, color: colors.muted },
   strong: { fontSize: 15, fontWeight: '700', color: colors.foreground },
   text: { fontSize: 15, color: colors.foreground },
@@ -204,9 +207,9 @@ export const sheetStyles = StyleSheet.create({
     borderRadius: 12,
     padding: space.small + 4,
   },
-});
+}));
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   frame: { flex: 1 },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)' },
   sheet: {
@@ -251,4 +254,4 @@ const styles = StyleSheet.create({
   smallLabel: { fontSize: 15, fontWeight: '600', color: colors.foreground },
   linkLabel: { color: colors.primary },
   dimmed: { opacity: 0.55 },
-});
+}));

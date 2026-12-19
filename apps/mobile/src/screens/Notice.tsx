@@ -1,8 +1,8 @@
 import type { ClientContext } from '@wikistow/client';
 import { Ionicons } from '@expo/vector-icons';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { colors, space } from '../theme';
+import { Pressable, ScrollView, Text, View } from 'react-native';
+import { space, themed, useColors } from '../theme';
 import type { Words } from '../words';
 import { Button } from './parts';
 
@@ -84,6 +84,8 @@ const SHOWN_MS = 10_000;
  * failed Undo says why in it.
  */
 export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) {
+  const colors = useColors();
+  const styles = useStyles();
   const notice = useSyncExternalStore(subscribe, () => shown);
   const above = useSyncExternalStore(onLift, () => lift);
   // An Undo's progress and failure belong to its own notice, not a later one.
@@ -168,7 +170,7 @@ export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) 
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   bar: {
     position: 'absolute',
     left: space.medium,
@@ -191,4 +193,4 @@ const styles = StyleSheet.create({
   message: { flex: 1, maxHeight: 200 },
   text: { fontSize: 15, color: colors.foreground },
   failed: { color: colors.problem },
-});
+}));

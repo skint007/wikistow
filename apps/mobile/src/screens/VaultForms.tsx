@@ -6,8 +6,8 @@
 // vault panel's; these only ask, and say what came of it.
 import type { PassphraseFields as Fields, PassphraseProblem } from '@wikistow/client';
 import { useCallback, useRef, useState } from 'react';
-import { Platform, StyleSheet, Text } from 'react-native';
-import { colors, space } from '../theme';
+import { Platform, Text } from 'react-native';
+import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { Hint, LabelledField, Notice } from './settings-parts';
@@ -160,6 +160,7 @@ export function RecoveryKeyForm({
   onOpen: (recoveryKey: string) => void;
   onBack: () => void;
 }) {
+  const styles = useStyles();
   const w = words.vaultKeys;
   const [key, setKey] = useState('');
   return (
@@ -189,12 +190,13 @@ export function RecoveryKeyForm({
   );
 }
 
-export const formStyles = StyleSheet.create({
+export const useFormStyles = themed((colors) => ({
   title: { fontSize: 18, fontWeight: '700', color: colors.foreground },
-});
+}));
 
-const styles = StyleSheet.create({
-  title: formStyles.title,
+const useStyles = themed((colors) => ({
+  // As the forms' title (`useFormStyles`).
+  title: { fontSize: 18, fontWeight: '700', color: colors.foreground },
   key: { backgroundColor: colors.background, borderRadius: 12, padding: space.medium },
   mono: {
     fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
@@ -202,4 +204,4 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     color: colors.foreground,
   },
-});
+}));

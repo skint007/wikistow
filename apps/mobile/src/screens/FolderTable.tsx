@@ -40,7 +40,7 @@ import {
 } from '../folder-table';
 import { editsAt, waitingFor } from '../manage';
 import { isolated, shown, type Tree } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
@@ -219,6 +219,7 @@ export function FolderCellSheet({
 
 /** List or Table, for the folder shown, as the web's folder view offers them. */
 export function LayoutSwitch({ tools, view }: { tools: PagesTools; view: FolderView }) {
+  const styles = useStyles();
   const words = tools.words.folderTable;
   const layouts: { layout: FolderLayout; label: string }[] = [
     { layout: 'list', label: words.list },
@@ -288,6 +289,8 @@ export function FolderTable({
   view: FolderView;
   openPage: (page: { pageId: PageId; title: string; draft: boolean }) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { library, words: all } = tools;
   const lib = library.folderTable;
   const words = all.folderTable;
@@ -470,6 +473,7 @@ function Table({
   openPage: (page: { pageId: PageId; title: string; draft: boolean }) => void;
   openCell: (row: TableRow, column: Column) => void;
 }) {
+  const styles = useStyles();
   const { words: all } = tools;
   const words = all.folderTable;
   const lib = tools.library.folderTable;
@@ -619,6 +623,8 @@ function CellSheet({
   close: () => void;
   openDraft: () => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { library, words: all } = tools;
   const lib = library.folderTable;
   const words = all.folderTable;
@@ -775,6 +781,7 @@ function TextField({
   save: (typed: string) => void;
   cancel: () => void;
 }) {
+  const styles = useStyles();
   const words = tools.words.folderTable;
   const typed = text;
   return (
@@ -817,6 +824,8 @@ function ListField({
   typed: string;
   onText: (text: string) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const words = tools.words.folderTable;
   const lib = tools.library.folderTable;
   const add = () => {
@@ -866,7 +875,7 @@ function ListField({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   switch: {
     flexDirection: 'row',
     alignSelf: 'flex-start',
@@ -958,4 +967,4 @@ const styles = StyleSheet.create({
   // Shrinks and wraps, so a long item keeps its remove button in reach.
   pillText: { flexShrink: 1, fontSize: 14, color: colors.foreground },
   pillRemove: { fontSize: 18, color: colors.muted },
-});
+}));

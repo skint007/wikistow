@@ -23,6 +23,7 @@ import { failureReason } from '../diagrams';
 import { queryShown } from '../page-query';
 import { shown, type Tree } from '../pages';
 import type { DiagramState, LinkingPage, PageDocument, PartState, ReadPage } from '../reader';
+import { diagramLook, useColors } from '../theme';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
 import type { PagesTools } from './PagesTab';
@@ -108,13 +109,15 @@ export function useReaderParts(
 ): Record<string, string> {
   const lib = tools.library.reader;
   const words = tools.words.reader;
+  const { palette } = useColors();
+  const look = useMemo(() => diagramLook(palette), [palette]);
   // Every page lists those linking to it (Linked from), as the web's do, from the index.
   const { indexing, keptRuns } = usePhoneIndex(tools.index, document !== null);
   const parts = document?.parts ?? [];
   // What the server took away since: the parts read again at once.
   const withdrawals = useSyncExternalStore(onWithdrawn, withdrawnCount);
 
-  // Each diagram, drawn in Mermaid's own light theme, as the reader's page is light.
+  // Each diagram, drawn in the palette's colours, as the reader's page is (#1263).
   const sources = useMemo(
     () => [...new Set(parts.flatMap((part) => (part.kind === 'diagram' ? [part.source] : [])))],
     [parts],
@@ -129,7 +132,7 @@ export function useReaderParts(
       locked: words.diagramLocked,
     };
     for (const source of sources) {
-      tools.diagrams.draw(source, null).then(
+      tools.diagrams.draw(source, look).then(
         (svg) => {
           if (!gone) setDrawn((now) => new Map(now).set(source, { kind: 'drawn', svg }));
         },
@@ -143,7 +146,7 @@ export function useReaderParts(
     return () => {
       gone = true;
     };
-  }, [sources, tools.diagrams, words]);
+  }, [sources, tools.diagrams, words, look]);
 
   return useMemo(() => {
     if (!document || !read) return {};

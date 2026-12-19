@@ -6,6 +6,7 @@ import {
   type IdentityId,
 } from '@wikistow/client';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { followKey } from '@wikistow/client/sharing-model';
 import { Trans } from 'react-i18next';
 import { Link } from '@tanstack/react-router';
 import { KeyRound, ShieldAlert } from 'lucide-react';
@@ -41,8 +42,8 @@ const setAsked = (id: IdentityId | null) => {
 /** How long the notice is on screen before its buttons take a click. */
 const ARMING_MS = 600;
 
-/** One follow: whom, and the key it reached. */
-export const followKey = (entry: FollowedEntry) => `${entry.from.identity.id} ${entry.to.keyHash}`;
+/** One follow: whom, and the key it reached (in the client). */
+export { followKey };
 
 /** Show again the details of a follow of `id`: both keys, and **Not them?** */
 export const showFollow = (id: IdentityId) => setAsked(id);

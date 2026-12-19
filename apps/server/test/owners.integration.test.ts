@@ -1,5 +1,6 @@
 import {
   ownerOperations as owners,
+  ownerWorkOperations as ownerWork,
   pageOperations as pages,
   sharingOperations as sharing,
   signOwnerStatement,
@@ -340,5 +341,49 @@ describe('a transfer', () => {
     // She made version 2 as she left, so knows it, but holds no envelope of it,
     // and version 3 is Bob's.
     expect(toAlice.map((v) => v.keyVersion)).toEqual([1]);
+  });
+});
+
+describe('the owner work after unlocking', () => {
+  const workOf = async (person: Person) =>
+    ownerWork.pendingOwnerWork(person.ctx, await spaceOperations.loadSpaces(person.ctx));
+
+  it('lists who to confirm, then a transfer to finish, and nothing once each is done', async () => {
+    const { alice, carol, lib } = await sharedLibrary();
+    const bob = await personWithVault(t);
+    await owners.addCoOwner(alice.ctx, { spaceId: lib.spaceId, person: await find(alice, bob) });
+
+    // Bob first confirms who added him; nothing else is offered meanwhile.
+    expect(await workOf(bob)).toEqual({
+      spaces: [{ spaceId: lib.spaceId, work: ['confirm-owner'], waiting: [], addAgain: [] }],
+      unchecked: 0,
+    });
+    // Carol only reads there: no space of hers waits on her.
+    expect(await workOf(carol)).toEqual({ spaces: [], unchecked: 0 });
+
+    const adder = await owners.ownerToConfirm(bob.ctx, lib.spaceId);
+    if (!adder) throw new Error('expected the co-owner dialog');
+    await owners.confirmOwner(bob.ctx, { spaceId: lib.spaceId, adder });
+    expect(await workOf(bob)).toEqual({ spaces: [], unchecked: 0 });
+
+    // Alice hands the space over by leaving: Bob renews the keys she knows.
+    await owners.applyOwnerRemoval(
+      alice.ctx,
+      await owners.planOwnerRemoval(alice.ctx, {
+        spaceId: lib.spaceId,
+        ownerId: alice.vault.identity.public.id,
+      }),
+    );
+    expect((await workOf(bob)).spaces).toEqual([
+      { spaceId: lib.spaceId, work: ['renew-keys'], waiting: [], addAgain: [] },
+    ]);
+    await owners.finishTransfer(
+      bob.ctx,
+      await owners.planTransferRenewal(bob.ctx, {
+        spaceId: lib.spaceId,
+        previousOwner: alice.vault.identity.public.id,
+      }),
+    );
+    expect(await workOf(bob)).toEqual({ spaces: [], unchecked: 0 });
   });
 });

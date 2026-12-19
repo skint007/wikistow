@@ -6,7 +6,7 @@ import { isolated, shown as shownName } from '../pages';
 import { byOthers, discardChanges, discardMessage } from '../restoring';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
-import { Sheet, sheetStyles, useMounted, type SheetProps } from './sheet-parts';
+import { Sheet, useSheetStyles, useMounted, type SheetProps } from './sheet-parts';
 
 /**
  * **Discard changes** (#945), as the web's dialog (`discard-dialog.tsx`):
@@ -17,6 +17,7 @@ import { Sheet, sheetStyles, useMounted, type SheetProps } from './sheet-parts';
  * since, or anyone else is in its live session (`discardChanges`).
  */
 export function DiscardSheet({ tools, page, opened, live, onClose, reload }: SheetProps) {
+  const sheetStyles = useSheetStyles();
   const { ctx, library, words } = tools;
   const said = words.pageDiscard;
   const restoring = library.restoring;

@@ -3,7 +3,7 @@
 // (`packages/ui/src/settings/vault.tsx`). Lock and the face or finger
 // switch stay on the vault's card above.
 import { Platform, Pressable, StyleSheet, Switch, Text, View } from 'react-native';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { IDLE_DELAYS } from '../vault-keys';
 import { filled, type Words } from '../words';
 import type { VaultKeysTools } from './VaultPanel';
@@ -40,6 +40,8 @@ function VaultSection({
   server: string;
   openInBrowser: (url: string) => Promise<void>;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const w = words.vaultKeys;
   const { lockChoice } = keys;
   // Kept with the vault panel, not the row's form: closing the row, or
@@ -149,7 +151,7 @@ function VaultSection({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small },
   choice: {
     minHeight: 40,
@@ -172,4 +174,4 @@ const styles = StyleSheet.create({
   },
   switchText: { flex: 1, gap: 2 },
   name: { fontSize: 16, fontWeight: '700', color: colors.foreground },
-});
+}));

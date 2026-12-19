@@ -118,6 +118,8 @@ export interface KeysLibrary {
   listAgents: typeof agentOperations.listAgents;
   readContacts: typeof contactsOperations.readContacts;
   ownedSpaces: typeof rotatedShareOperations.ownedSpaces;
+  /** What is left of moving the shares to the new keys (#1262). */
+  planFinishing: typeof rotatedShareOperations.planFinishing;
   listShares: typeof sharingOperations.listShares;
   loadSpaces: typeof spaceOperations.loadSpaces;
   /** People who replaced their keys. */

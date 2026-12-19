@@ -17,7 +17,14 @@ import {
   type Viewer,
 } from '@wikistow/client/page-view';
 import { ApiError, noAnswer } from '@wikistow/client/api';
-import type { FolderId, GroupId, PageId, RevisionId, SpaceId } from '@wikistow/contracts';
+import type {
+  FolderId,
+  GroupId,
+  IdentityId,
+  PageId,
+  RevisionId,
+  SpaceId,
+} from '@wikistow/contracts';
 import {
   createContext,
   use,
@@ -61,11 +68,10 @@ import {
   type Unnamed,
   readImages,
 } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed, tokensCss, useColors } from '../theme';
 import { treeRows, type TreeRow } from '../tree-rows';
 import { noteActivity } from '../activity';
-import { catalogFor, filled, type Words } from '../words';
-import { phoneLanguage } from '../device';
+import { filled, useShownLanguage, type Words } from '../words';
 import { FolderCellSheet, FolderTable, LayoutSwitch, useFolderView } from './FolderTable';
 import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
@@ -88,6 +94,10 @@ import { noAnswer as noServerAnswer } from '@wikistow/client/api';
 import { ShareScreen, ShareTreeButton, shareTitle } from './ShareScreen';
 import { MembersScreen } from './MembersScreen';
 import { GroupScreen, GroupsScreen } from './GroupsScreen';
+import { GiveAccessScreen } from './GiveAccess';
+import { FinishRotationScreen } from './FinishRotation';
+import { OwnerConfirm } from './OwnerConfirm';
+import { PendingOwnerWork } from './PendingOwnerWork';
 import { useOwnerStanding } from './sharing-parts';
 import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import { accessNow, onWithdrawn, takenAway, withdraw, withdrawnCount } from '../withdrawals';
@@ -98,6 +108,7 @@ import {
   pageDocument,
   pageLink,
   readPage,
+  TOKENS_ID,
   type Listed,
   type ReadPage,
 } from '../reader';
@@ -185,12 +196,19 @@ export type PagesParams = {
   Rename: { spaceId: SpaceId; pageId: PageId; title: string };
   /** Share… for a folder, or the whole space for a null root, for its owners (#1260). */
   Share: { spaceId: SpaceId; rootId: FolderId | null; title: string };
-  /** Members and owners of a space, for its owners (#1261). */
-  Members: { spaceId: SpaceId };
+  /**
+   * Members and owners of a space, for its owners (#1261); `start` opens it
+   * at one owner task, as the owner work card does (#1262).
+   */
+  Members: { spaceId: SpaceId; start?: { kind: 'add-again'; ownerId: IdentityId } | undefined };
   /** A space's groups, for its owners (#1261). */
   Groups: { spaceId: SpaceId };
   /** One of a space's groups, for its owners (#1261). */
   Group: { spaceId: SpaceId; groupId: GroupId };
+  /** Give access to who waits in a space, or to one person there (#1262). */
+  GiveAccess: { spaceId: SpaceId; personId?: string };
+  /** Finish replacing your keys: new keys for every share left (#1262). */
+  FinishRotation: undefined;
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
@@ -206,6 +224,7 @@ const newComments = (tools: PagesTools, queries: QueryClient) => ({
 
 /** The Pages tab: the spaces and what's shared, then a space's or folder's tree, then a page. */
 export function PagesTab({ tools }: { tools: PagesTools }) {
+  const colors = useColors();
   const queries = useQueryClient();
   return (
     <Tools value={tools}>
@@ -259,6 +278,12 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         </Stack.Screen>
         <Stack.Screen name="Group" options={{ title: tools.words.sharing.groupTitle }}>
           {(props) => <GroupScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="GiveAccess" options={{ title: tools.words.ownerWork.give }}>
+          {(props) => <GiveAccessScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="FinishRotation" options={{ title: tools.words.ownerWork.finishTitle }}>
+          {(props) => <FinishRotationScreen {...props} tools={tools} />}
         </Stack.Screen>
       </Stack.Navigator>
       <NoticeBar ctx={tools.ctx} words={tools.words} />
@@ -349,6 +374,7 @@ export function shownData<T>(query: UseQueryResult<T>): T | undefined {
 
 /** What went wrong, with Try again. */
 function Failed({ failure, retry }: { failure: Failure; retry: () => void }) {
+  const styles = useStyles();
   const { words, server } = useTools();
   return (
     <View style={styles.failed}>
@@ -378,6 +404,7 @@ function whenOf(at: Date): string {
  * last answered, or the phone last kept it, and Try again.
  */
 export function OfflineNote({ retry = true }: { retry?: boolean }) {
+  const styles = useStyles();
   const { ctx, words, connection, confirmed } = useTools();
   const state = useSyncExternalStore(connection.subscribe, connection.get);
   if (state.online && confirmed) return null;
@@ -403,6 +430,8 @@ export function OfflineNote({ retry = true }: { retry?: boolean }) {
 
 /** A list being loaded. */
 function Loading() {
+  const colors = useColors();
+  const styles = useStyles();
   const { words } = useTools();
   return (
     <View
@@ -430,6 +459,7 @@ export function Loaded<T>({
   /** What it loaded is no longer to be shown, as a draft the server took away. */
   hidden?: boolean;
 }) {
+  const styles = useStyles();
   const failure = useSignedOutBy(query);
   const { connection } = useTools();
   const retry = () => void askingFirst(connection, () => void query.refetch());
@@ -458,6 +488,7 @@ const unnamedIn = (words: Words): Unnamed => ({
 });
 
 function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Places'>) {
+  const styles = useStyles();
   const tools = useTools();
   const { words } = tools;
   const queries = useQueryClient();
@@ -520,6 +551,8 @@ function PlacesScreen({ navigation }: NativeStackScreenProps<PagesParams, 'Place
     >
       <OfflineNote />
       {problem && <Failed failure={problem} retry={both} />}
+      {/* What the spaces this person owns wait on from them (#1262). */}
+      <PendingOwnerWork tools={tools} navigation={navigation} />
       <NewCommentsRow
         {...newComments(tools, queries)}
         onPress={() => navigation.push('Comments')}
@@ -694,6 +727,8 @@ export function useOwnerActs(tools: PagesTools, spaceId: SpaceId, owner: boolean
 }
 
 function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Tree'>) {
+  const colors = useColors();
+  const styles = useStyles();
   const tools = useTools();
   const { library, words } = tools;
   const { spaceId, folderId } = route.params;
@@ -834,6 +869,10 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           }
         >
           <OfflineNote />
+          {/* Who added you as an owner, asked at the space's top (#1262). */}
+          {folderId === null && (
+            <OwnerConfirm tools={tools} spaceId={spaceId} tree={shownData(query)} atTop />
+          )}
           {view && <LayoutSwitch tools={tools} view={view} />}
           {/* The filter narrows the tree's list; the table lists the folder's pages. */}
           {!table && (
@@ -1501,6 +1540,13 @@ const NO_TABLE: ReadonlyMap<string, string> = new Map();
  * browser, and the WebView loads nothing else.
  */
 function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, 'Page'>) {
+  const styles = useStyles();
+  // The reader's page is drawn in the app's palette (#1263). A palette
+  // chosen while it shows restyles it in place (below), so the page isn't
+  // drawn afresh: where it was read and what was opened in it stay.
+  const { palette } = useColors();
+  const paletteNow = useRef(palette);
+  paletteNow.current = palette;
   const tools = useTools();
   const { library, words, server, openInBrowser } = tools;
   const { spaceId, pageId, title, emoji, view, moved, thread } = route.params;
@@ -1609,6 +1655,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // As the tree lists it now; the row's, until it has.
   const listed = tree.data?.pages.find((page) => page.id === pageId);
   const shownEmoji = listed ? listed.emoji : emoji;
+  // The palette a version of the page is drawn in: the one shown when it
+  // first was. The same version loaded again, as on coming back to the app,
+  // then draws the same page, which the WebView doesn't load afresh; a
+  // palette chosen since is put in place (`restyle`).
+  const drawnMark = opened?.kind === 'page' ? opened.read.mark : null;
+  const drawnPalette = useMemo(() => paletteNow.current, [drawnMark]);
   const document = useMemo(
     () =>
       opened?.kind === 'page'
@@ -1626,6 +1678,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               pages,
               table,
               showProperties,
+              palette: drawnPalette,
               words: {
                 imageNotLoaded: words.pages.imageNotLoaded,
                 properties: words.pages.properties,
@@ -1822,6 +1875,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // document loaded says so once, and is counted: what was given one is
   // never taken as given the next, whatever it holds.
   const [loads, setLoads] = useState(0);
+  // Plugins are told the language the app shows (#1263).
+  const shownLanguage = useShownLanguage();
   const readerShown = useMemo<ReaderShown | null>(
     () =>
       opened?.kind === 'page' && document
@@ -1832,10 +1887,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             // None, not an empty set, for a block that doesn't read, as the SDK says.
             properties: opened.read.box?.kind === 'text' ? null : opened.read.data,
             parts: document.plugins,
-            language: catalogFor(phoneLanguage()),
+            language: shownLanguage,
           }
         : null,
-    [opened, document, pageSpace, pageId],
+    [opened, document, pageSpace, pageId, shownLanguage],
   );
   const { heard: pluginHeard, given: pluginsIn } = useReaderPlugins(tools.plugins, {
     view: body,
@@ -1850,10 +1905,20 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         ...(page.version && { view: page.version }),
       }),
   });
+  const restyle = () =>
+    body.current?.injectJavaScript(
+      `(function(s){if(s)s.textContent=${JSON.stringify(tokensCss(paletteNow.current))};})(document.getElementById(${JSON.stringify(TOKENS_ID)})); true;`,
+    );
+  useEffect(() => {
+    restyle();
+    // Only when the palette changes: a page drawn afresh takes it as it is drawn.
+  }, [palette]);
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
     read: opened?.kind === 'page' ? opened.read.mark : null,
     ready: () => {
       setLoads((count) => count + 1);
+      // One chosen while the page loaded.
+      restyle();
       // A page drawn afresh has no highlights: what the find bar holds is found again.
       setFound(null);
       if (findTextNow.current) findIn(findTextNow.current);
@@ -2020,6 +2085,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                     // page's policy lets nothing in it run.
                     javaScriptEnabled
                     injectedJavaScript={script}
+                    // The palette as it is now, as when the reader's own script
+                    // couldn't load and the page never says it is ready.
+                    onLoadEnd={restyle}
                     onMessage={onMessage}
                     onShouldStartLoadWithRequest={follow}
                     // Android lets a link load itself when the app is slow to say
@@ -2108,6 +2176,7 @@ export function Refresh({
   RefreshControlProps,
   'refreshing' | 'onRefresh'
 >) {
+  const colors = useColors();
   return (
     <RefreshControl
       {...given}
@@ -2120,6 +2189,8 @@ export function Refresh({
 }
 
 function PlaceItem({ row, onPress }: { row: PlaceRow; onPress: () => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Pressable
       testID={`place-${row.key}`}
@@ -2165,6 +2236,8 @@ function NodeItem({
   onLongPress: () => void;
   actionsLabel: string;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <Pressable
       testID={`${row.kind}-${row.id}`}
@@ -2227,7 +2300,7 @@ const INDENT = 20;
 /** The most levels indented: deeper ones line up with the last. */
 const MOST_INDENTS = 4;
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   headerButtons: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
   failed: { gap: space.small, padding: space.medium },
   offline: {
@@ -2318,4 +2391,4 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.muted,
   },
-});
+}));

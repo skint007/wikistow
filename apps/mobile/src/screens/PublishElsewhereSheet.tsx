@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { FolderId, PageId, RevisionId, SpaceId } from '@wikistow/contracts';
 import type { publicationOperations } from '@wikistow/client';
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable, Switch, Text, View } from 'react-native';
 import { isolated, shown as shownName } from '../pages';
 import {
   endMessage,
@@ -18,13 +18,13 @@ import {
   type PublishPlace,
 } from '../publish-elsewhere';
 import { NeedsConnection } from '../publishing';
-import { colors, space } from '../theme';
+import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import {
   Sheet,
   SheetHost,
-  sheetStyles,
+  useSheetStyles,
   SmallButton,
   useMounted,
   type SheetProps,
@@ -62,6 +62,7 @@ export function PublishElsewhereSheet(props: SheetProps) {
 }
 
 function Steps(props: SheetProps) {
+  const sheetStyles = useSheetStyles();
   const { tools, opened, onClose } = props;
   // Named as the version that goes was, as the sheet opened: a rename since
   // belongs to a version this sheet doesn't send.
@@ -163,6 +164,8 @@ function Choice({
   onPress: () => void;
   testID?: string;
 }) {
+  const sheetStyles = useSheetStyles();
+  const styles = useStyles();
   return (
     <Pressable
       testID={testID}
@@ -187,6 +190,7 @@ function LoadFailed({
   message: string;
   retry: () => void;
 }) {
+  const styles = useStyles();
   return (
     <View style={styles.failed}>
       <Problem>{message}</Problem>
@@ -195,11 +199,14 @@ function LoadFailed({
   );
 }
 
-const Heading = ({ children }: { children: ReactNode }) => (
-  <Text style={styles.heading} accessibilityRole="header">
-    {children}
-  </Text>
-);
+function Heading({ children }: { children: ReactNode }) {
+  const styles = useStyles();
+  return (
+    <Text style={styles.heading} accessibilityRole="header">
+      {children}
+    </Text>
+  );
+}
 
 // Any space but this one, then anywhere there the person can publish.
 function Choose({
@@ -216,6 +223,8 @@ function Choose({
   chosen: Chosen | null;
   onChoose: (chosen: Chosen) => void;
 }) {
+  const sheetStyles = useSheetStyles();
+  const styles = useStyles();
   const { ctx, library, words } = tools;
   const said = words.pageCopies;
   // Asked afresh each time the sheet opens, and let go once it closes.
@@ -393,6 +402,8 @@ function Confirm({
   onBack: () => void;
   onDone: (copy: { spaceId: SpaceId; pageId: PageId; title: string }) => void;
 }) {
+  const sheetStyles = useSheetStyles();
+  const styles = useStyles();
   const { ctx, library, words } = tools;
   const said = words.pageCopies;
   const publication = library.publication;
@@ -676,7 +687,7 @@ function Confirm({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   heading: { fontSize: 15, fontWeight: '700', color: colors.muted, marginTop: space.small },
   list: { gap: space.small },
   choice: {
@@ -698,4 +709,4 @@ const styles = StyleSheet.create({
   attachment: { flexDirection: 'row', alignItems: 'center', gap: space.small + 4 },
   grow: { flex: 1 },
   outcome: { width: '100%' },
-});
+}));
