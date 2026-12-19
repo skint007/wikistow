@@ -100,6 +100,7 @@ import { RenamePageScreen } from './RenamePageScreen';
 import { ManageSheet, useManage, type Target } from './ManageSheet';
 import { NoticeBar } from './Notice';
 import { replaceOwn } from './own-route';
+import { useMovedPlaces } from './moved-places';
 import type * as act from './node-actions';
 import { noAnswer as noServerAnswer } from '@wikistow/client/api';
 import { ShareScreen, ShareTreeButton, shareTitle } from './ShareScreen';
@@ -1875,29 +1876,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     ],
     [resolved, library, pages, table, pageId],
   );
-  const moves = useQuery({
-    queryKey: ['moves', pageSpace, ...absent],
-    enabled: absent.length > 0 && live(tools),
-    queryFn: async () => {
-      const found = new Map<string, { spaceId: string; pageId: string }>();
-      for (const nodeId of absent) {
-        const place = await library
-          .movedTo(tools.ctx, { spaceId: pageSpace, nodeId })
-          .catch(() => null);
-        if (place?.kind === 'page')
-          found.set(nodeId, { spaceId: place.spaceId, pageId: place.nodeId });
-      }
-      return found;
-    },
-  });
+  const movedPlaces = useMovedPlaces(tools, pageSpace, absent);
   const linked = useMemo(
     () =>
       resolved.map((each) => {
         if (!each?.absent) return each;
-        const place = moves.data?.get(each.pageId);
+        const place = movedPlaces.get(each.pageId);
         return place ? { pageId: place.pageId, spaceId: place.spaceId, title: null } : each;
       }),
-    [resolved, moves.data],
+    [resolved, movedPlaces],
   );
   const shownTitle = opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : title;
   const script = useReaderScript();
@@ -1942,7 +1929,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               attachments: opened.attachments,
               pages,
               table,
-              moved: moves.data,
+              moved: movedPlaces,
               showProperties,
               palette: drawnPalette,
               words: {
@@ -1973,7 +1960,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       linked,
       pages,
       table,
-      moves.data,
+      movedPlaces,
       showProperties,
       words,
       library,

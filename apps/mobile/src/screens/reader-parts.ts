@@ -4,7 +4,6 @@
 // index, as this person may see each now. Each goes into the page in the
 // WebView by the reader's own script (`useReaderScript`), so the page isn't
 // drawn again, and its place in it kept, as a part changes.
-import { useQuery } from '@tanstack/react-query';
 import type { LinkablePage } from '@wikistow/client';
 import type { SpaceId } from '@wikistow/contracts';
 import {
@@ -27,6 +26,7 @@ import type { DiagramState, LinkingPage, PageDocument, PartState, ReadPage } fro
 import { diagramLook, useColors } from '../theme';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
+import { useMovedPlaces } from './moved-places';
 import type { PagesTools } from './PagesTab';
 
 /** The reader's own script, built by `apps/mobile-editor` (`src/reader-script.ts`) as text. */
@@ -191,21 +191,7 @@ export function useReaderParts(
       ),
     [lib, pages, queries],
   );
-  const { ctx, connection, library } = tools;
-  const moves = useQuery({
-    queryKey: ['moves', spaceId, 'rows', ...away],
-    enabled: away.length > 0 && connection.get().online && !ctx.unconfirmed,
-    queryFn: async () => {
-      const found = new Map<string, { spaceId: string; pageId: string }>();
-      for (const nodeId of away) {
-        const place = await library.movedTo(ctx, { spaceId, nodeId }).catch(() => null);
-        if (place?.kind === 'page')
-          found.set(nodeId, { spaceId: place.spaceId, pageId: place.nodeId });
-      }
-      return found;
-    },
-  });
-  const moved = moves.data;
+  const moved = useMovedPlaces(tools, spaceId, away);
 
   return useMemo(() => {
     if (!document || !read) return {};
