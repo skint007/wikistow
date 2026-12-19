@@ -152,6 +152,20 @@ export function NodeSheet({
     setBusy(true);
     setProblem(null);
     try {
+      // What the delete step said, read again: changed meanwhile, as a
+      // change that landed can no longer be dropped, it shows the new
+      // words, for the person to look at and confirm again, as the web's
+      // dialog follows the queue.
+      if (action === 'delete') {
+        const now = await deleteKind().catch(() => ({ kind: 'trash' as const, drop: false }));
+        if (gone.current) return;
+        if (now.kind !== kind || now.drop !== dropOffered) {
+          setKind(now.kind);
+          setDropOffered(now.drop);
+          if (!now.drop) setDropChanges(false);
+          return;
+        }
+      }
       await run(
         action,
         typed,
