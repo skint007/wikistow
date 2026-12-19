@@ -26,6 +26,7 @@ import {
   type PagesTools,
 } from './PagesTab';
 import { failureOf, spacesChanged, useHomeId } from './SpaceScreens';
+import { useSignedOutOn } from './sharing-parts';
 
 type Props = NativeStackScreenProps<PagesParams, 'MoveSpace'> & { tools: PagesTools };
 
@@ -78,6 +79,7 @@ function SpaceMoveFlow({ route, navigation, tools }: Props) {
   const queries = useQueryClient();
   const sourceQuery = useQuery(treeOptions(tools, spaceId));
   const source = shownData(sourceQuery);
+  useSignedOutOn(tools, sourceQuery.error);
   const opened = source?.space ? openedName(source.space.metadata) : null;
   const name = opened === null ? null : shown(opened);
   const homeId = useHomeId(tools);
@@ -304,6 +306,8 @@ function ChooseSpace({
     ...treeOptions(tools, toSpace ?? spaceId),
     enabled: chosenSpace !== undefined,
   });
+  // The session ended: the phone signs out, as the Move screen does.
+  useSignedOutOn(tools, destQuery.error ?? spacesQuery.error);
   const dest = chosenSpace ? shownData(destQuery) : undefined;
   const places = useMemo(
     () => (dest ? copyDestinations(dest, new Set(), (id) => waitingFor(entries, id)) : null),

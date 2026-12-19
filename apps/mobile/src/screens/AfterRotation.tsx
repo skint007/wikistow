@@ -12,7 +12,8 @@ import { useNavigation, type NavigationProp, type ParamListBase } from '@react-n
 import { useQuery } from '@tanstack/react-query';
 import type { rotatedShareOperations } from '@wikistow/client';
 import { leftToFinish, ownedGroups } from '@wikistow/client/sharing-model';
-import { Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
+import { editorOpen } from '../unsaved';
 import { isolated, openedName, shown } from '../pages';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
@@ -115,6 +116,12 @@ export function AfterRotation({
           online={online}
           onCopy={(spaceId) => {
             beforeLeaving?.();
+            // One editor at a time: the open one shows, to be left first, as Search does.
+            if (editorOpen()) {
+              navigation.navigate('Pages');
+              Alert.alert(words.search.leaveEditor);
+              return;
+            }
             navigation.navigate('Pages', {
               screen: 'MoveSpace',
               params: { spaceId, copy: true, alone: true },
