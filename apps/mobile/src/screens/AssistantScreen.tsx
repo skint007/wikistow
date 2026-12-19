@@ -351,9 +351,8 @@ function About({
   return (
     <View style={styles.about}>
       <View style={styles.aboutLine}>
-        <Text style={[parts.small, parts.bold]}>{shown(state.agent.name)}</Text>
-        <Text style={[parts.small, styles.grow]}>
-          {filled(w.aboutModel, { model: provider.model, host: provider.host })}
+        <Text style={[parts.small, parts.bold, styles.grow]} numberOfLines={1}>
+          {shown(state.agent.name)}
         </Text>
         <SmallButton
           testID="assistant-new"
@@ -361,6 +360,10 @@ function About({
           onPress={() => assistantStore.endFor(tools.ctx)}
         />
       </View>
+      {/* A row of its own, the screen's width, so where messages go always shows whole. */}
+      <Text style={parts.small} testID="assistant-provider">
+        {filled(w.aboutModel, { model: provider.model, host: provider.host })}
+      </Text>
     </View>
   );
 }
@@ -882,7 +885,12 @@ function Composer({
   const w = words.assistant;
   const lib = library.assistant;
   const [text, setText] = useState('');
-  const [including, setIncluding] = useState(false);
+  // Included for the next message only: chosen at a turn of the conversation, it
+  // lapses once any message goes, from this screen or another one over it.
+  const turns = useSyncExternalStore(chat.subscribe, () => chat.state().turns.length);
+  const [includedAt, setIncludedAt] = useState<number | null>(null);
+  const including = includedAt === turns;
+  const setIncluding = (on: boolean) => setIncludedAt(on ? turns : null);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [starting, setStarting] = useState(false);
