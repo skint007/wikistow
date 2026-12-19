@@ -35,7 +35,8 @@ import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import { live, pageInfo, shownData, treeChanged, treeOptions, type PagesTools } from './PagesTab';
-import { loadPlaces, pathText, placeKey } from './places';
+import { loadPlaces, pathText, placeKey, type Place } from './places';
+import { stoppedFolders } from '../manage';
 
 type Making = 'page' | 'folder' | 'template';
 
@@ -180,7 +181,7 @@ function MakeForm({
   const headerHeight = useHeaderHeight();
   const { words, ctx, library } = tools;
   const queries = useQueryClient();
-  const [places, setPlaces] = useState<SharePlace[] | null>(null);
+  const [loaded, setPlaces] = useState<Place[] | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -211,16 +212,39 @@ function MakeForm({
     [queries],
   );
   // And whenever what waits on this phone changes, from here or as it is
-  // sent: a folder made here offered as a place is let go once its
-  // creation stops, or it goes (#1292), whether the Pages tab's tree loads
-  // again or not.
+  // sent, whether the Pages tab's tree loads again or not. The folders made
+  // here that stopped are read from the queue at once, apart from the
+  // places: a place in one is left out as soon as it stops, whatever load
+  // shows, and the load after names the places anew (#1292).
   const queue = tools.ctx.keptContent?.queue ?? null;
-  useEffect(
-    () =>
-      queue?.subscribe((event) => {
-        if (event.kind !== 'saved' && event.kind !== 'recorded') reloadPlaces();
-      }),
-    [queue],
+  const [stopped, setStopped] = useState<ReadonlySet<string>>(() => new Set());
+  useEffect(() => {
+    if (!queue) return;
+    let gone = false;
+    let asked = 0;
+    const readStopped = () => {
+      const now = ++asked;
+      void queue
+        .entries()
+        .then((entries) => {
+          if (!gone && now === asked) setStopped(stoppedFolders(entries));
+        })
+        .catch(() => {});
+    };
+    readStopped();
+    const stop = queue.subscribe((event) => {
+      if (event.kind === 'saved' || event.kind === 'recorded') return;
+      readStopped();
+      reloadPlaces();
+    });
+    return () => {
+      gone = true;
+      stop();
+    };
+  }, [queue]);
+  const places = useMemo(
+    () => loaded?.filter((each) => !each.above.some((id) => stopped.has(id))) ?? null,
+    [loaded, stopped],
   );
   const loads = useRef(0);
   // One load at a time for changes, as following loads trees: changes while
@@ -245,22 +269,18 @@ function MakeForm({
     const mine = loads.current;
     const current = () => !gone.current && mine === loads.current;
     running.current = true;
-    // Changed while this load ran, as a folder made here that stopped: its
-    // answer, read before, is never shown; the load after it is.
-    let stale = false;
     void loadPlaces(toolsNow.current, { madeHere: making !== 'template' })
       .finally(() => {
         if (mine !== loads.current || gone.current) return;
         running.current = false;
         if (again.current) {
           again.current = false;
-          stale = true;
           setChanges((n) => n + 1);
         }
       })
       .then(
         ({ places: found, home }) => {
-          if (!current() || stale) return;
+          if (!current()) return;
           setPlaces(found);
           // Only the home space's top, the person's own: never another place,
           // as a shared folder others would read, without their choosing it.
@@ -293,6 +313,17 @@ function MakeForm({
   const chosenNow = useRef(chosen);
   chosenNow.current = chosen;
   const place = places?.find((each) => placeKey(each) === chosen) ?? null;
+  // A place chosen that is left out since, as its folder's creation
+  // stopped: let go, said so, never another chosen for the person.
+  const chosenLeftOut =
+    chosen !== null &&
+    place === null &&
+    (loaded?.some((each) => placeKey(each) === chosen) ?? false);
+  useEffect(() => {
+    if (!chosenLeftOut) return;
+    choose(null);
+    setPlaceNote(words.newTab.placeChanged);
+  }, [chosenLeftOut]);
 
   /** Make it, once: what the editor shows first, then what was made opens. */
   const make = async (work: () => Promise<Made>) => {

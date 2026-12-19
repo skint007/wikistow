@@ -11,6 +11,13 @@ import type { Words } from '../words';
 import { bareTree, live, type PagesTools } from './PagesTab';
 import { homeSpace } from './WaitingChanges';
 
+/**
+ * A place, with the folders it is in (`above`: its own, then those above
+ * it, by ID), so a form can leave out one under a folder that stops later
+ * without loading the places again.
+ */
+export type Place = SharePlace & { above: string[] };
+
 export const placeKey = (place: { spaceId: string; folderId: string | null }) =>
   `${place.spaceId}/${place.folderId ?? ''}`;
 
@@ -35,7 +42,7 @@ export const pathText = (place: SharePlace, words: Words) =>
 export async function loadPlaces(
   tools: PagesTools,
   { madeHere = false }: { madeHere?: boolean } = {},
-): Promise<{ places: SharePlace[]; home: SpaceId | null }> {
+): Promise<{ places: Place[]; home: SpaceId | null }> {
   const { ctx, library } = tools;
   const online = live(tools);
   const fromServer = async <T>(read: () => Promise<T>): Promise<T | null> =>
@@ -73,7 +80,7 @@ export async function loadPlaces(
     ]),
   ];
   const lists = await Promise.all(
-    ids.map(async (spaceId): Promise<SharePlace[]> => {
+    ids.map(async (spaceId): Promise<Place[]> => {
       // What the server says of the space stands: only with no answer from
       // it is what's kept read, whose roles may be older.
       let tree: Awaited<ReturnType<typeof library.loadStructure>> | null = null;
@@ -93,7 +100,7 @@ export async function loadPlaces(
         const own = spaces.find((each) => each.id === spaceId);
         const name = own ? openedName(own.metadata) : null;
         return own && name !== null && (own.role === 'editor' || own.role === 'owner')
-          ? [{ spaceId, folderId: null, path: [name] }]
+          ? [{ spaceId, folderId: null, path: [name], above: [] }]
           : [];
       }
       // Its folders only: the pages don't decide where a share can go. Not
@@ -104,6 +111,16 @@ export async function loadPlaces(
         changes,
       );
       const held = heldFolders(queued.folders, stopped);
+      const parents = new Map<string, string | null>(
+        queued.folders.map((folder) => [folder.id, folder.parentId]),
+      );
+      const above = (folderId: string | null): string[] => {
+        const ids: string[] = [];
+        for (let at = folderId; at !== null && !ids.includes(at); at = parents.get(at) ?? null) {
+          ids.push(at);
+        }
+        return ids;
+      };
       return sharePlaces(spaceId, {
         space: queued.space && { role: queued.space.role, name: openedName(queued.space.metadata) },
         shares: queued.shares,
@@ -112,7 +129,9 @@ export async function loadPlaces(
           parentId: folder.parentId as FolderId | null,
           name: openedName(folder.metadata),
         })),
-      }).filter((place) => place.folderId === null || !held.has(place.folderId));
+      })
+        .filter((place) => place.folderId === null || !held.has(place.folderId))
+        .map((place) => ({ ...place, above: above(place.folderId) }));
     }),
   );
   return { places: lists.flat(), home };
