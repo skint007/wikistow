@@ -33,6 +33,7 @@ import { shareName } from '../sharing';
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import {
+  isSignedOut,
   agentName,
   refreshAgents,
   useAgentAction,
@@ -182,7 +183,8 @@ function AgentCard({
       try {
         await action();
       } catch (caught) {
-        if (recorded() === before) throw caught;
+        // A session the server ended signs the phone out, whatever the record did.
+        if (recorded() === before || isSignedOut(caught)) throw caught;
         throw new RecordAhead(recordAheadText(w, repair), caught);
       }
       await refreshAgents(queries, tools, [spaceId]);

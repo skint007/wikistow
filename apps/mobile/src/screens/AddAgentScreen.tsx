@@ -4,7 +4,7 @@
 // agent and pick its folders, then approve behind a recent sign-in.
 // Leaving before approving turns the enrollment down, so the CLI stops
 // waiting.
-import { useFocusEffect, useIsFocused, useNavigation } from '@react-navigation/native';
+import { useIsFocused, useNavigation } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   checkAgentName,
@@ -19,7 +19,7 @@ import {
 } from '@wikistow/client/agent-model';
 import { accessOf } from '@wikistow/client/sharing-model';
 import * as Clipboard from 'expo-clipboard';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { useHeaderHeight } from '@react-navigation/elements';
 import {
@@ -63,10 +63,10 @@ export function AddAgentScreen() {
   const { pages: tools, you } = useAgentTools();
   const navigation = useNavigation();
   const headerHeight = useHeaderHeight();
-  const { withReauth, prompt, cancel } = useReauth(you.security);
-  // A prompt still asking as another tab is shown answers no, so it never
-  // shows over that tab; the claim or approval that asked says it failed.
-  useFocusEffect(useCallback(() => cancel, [cancel]));
+  const { withReauth, prompt } = useReauth(you.security);
+  // The prompt is drawn only while this screen is shown: one asked for while
+  // another tab is shows when the person comes back, never over that tab.
+  const focused = useIsFocused();
   const { hold, whenFree } = useHoldScreen();
   const [claimed, setClaimed] = useState<Claimed | null>(null);
   const [approved, setApproved] = useState<{ name: string; warning: string | null } | null>(null);
@@ -122,7 +122,7 @@ export function AddAgentScreen() {
             }}
           />
         )}
-        {prompt}
+        {focused ? prompt : null}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -258,8 +258,9 @@ function Compare({
   const state = useQuery({
     queryKey: ['agents', 'enrollment', claim.enrollmentId],
     queryFn: readState,
-    // Asked while the screen is shown, and at once on coming back to it.
-    refetchInterval: (query) => (focused ? enrollmentPoll(query.state.data) : false),
+    // Read only while the screen is shown, and afresh on coming back to it.
+    enabled: focused,
+    refetchInterval: (query) => enrollmentPoll(query.state.data),
     staleTime: 0,
     gcTime: 0,
   });

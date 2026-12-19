@@ -118,8 +118,8 @@ export function AgentRevokeScreen({
             testID="agent-revoke-confirm"
             label={w.cardRevoke}
             busy={busy}
-            // The shares it could read are known first, to offer new keys for each.
-            disabled={!listed || !groups.data}
+            // Reads what it could reach afresh first; a failed read says so, and
+            // tapping again tries again.
             onPress={revoke}
           />
           <Button

@@ -42,6 +42,10 @@ export function useAgentTools(): AgentTools {
   return tools;
 }
 
+/** Whether `error` is the server saying the session ended. */
+export const isSignedOut = (error: unknown) =>
+  error instanceof ApiError && error.code === 'unauthenticated';
+
 /**
  * An agent read that tells the Pages tools when the server says the session
  * ended: in the read itself, so it is heard after the screen that asked went.
@@ -49,7 +53,7 @@ export function useAgentTools(): AgentTools {
 export function agentRead<T>(tools: PagesTools, read: () => Promise<T>): () => Promise<T> {
   return () =>
     read().catch((error: unknown) => {
-      if (error instanceof ApiError && error.code === 'unauthenticated') tools.signedOut();
+      if (isSignedOut(error)) tools.signedOut();
       throw error;
     });
 }
@@ -115,9 +119,11 @@ export async function refreshAgents(
   tools: PagesTools,
   spaceIds: readonly SpaceId[],
 ) {
+  // Each space kept anew, then everything read again once, however many spaces.
+  for (const spaceId of new Set(spaceIds)) tools.keepSpace(spaceId);
   await Promise.all([
     queries.invalidateQueries({ queryKey: ['agents'] }),
-    ...[...new Set(spaceIds)].map((spaceId) => refreshAccess(queries, tools, spaceId)),
+    refreshAccess(queries, tools, null),
   ]);
 }
 
