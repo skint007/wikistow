@@ -2333,7 +2333,8 @@
     "noDraft": "Denne siden har ikke noe utkast å endre.",
     "noPublication": "Denne siden har ingen publisering å endre.",
     "savingFirst": "Lagrer endringene dine før utkastet åpnes…",
-    "tickedWaits": "Det du krysset av, venter på å bli sendt"
+    "tickedWaits": "Det du krysset av, venter på å bli sendt",
+    "undo": "Angre"
   },
   "pluginTrash": {
     "titleOne": "Flytte en side til papirkurven?",
@@ -2408,5 +2409,13 @@
   "pluginView": {
     "notAvailable": "Ikke tilgjengelig",
     "notRunning": "Denne siden kommer fra et programtillegg som ikke kjører nå. Det er kanskje slått av, eller starter."
+  },
+  "aiModels": {
+    "refresh": "Oppdater",
+    "count": "{{count}} modeller",
+    "matched": "{{matched}} av {{count}} modeller",
+    "getting": "Henter leverandørens modeller…",
+    "typeModel": "Du kan fortsatt skrive inn navnet på en modell.",
+    "chooseToList": "Velg API-stil og grunnadresse for å vise leverandørens modeller."
   }
 }

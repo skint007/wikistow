@@ -23,7 +23,15 @@ import {
   Text,
   View,
 } from 'react-native';
-import { adminApi, adminMessage, type AdminApi, type Secret } from '../admin';
+import { needsReauth } from '../account-security';
+import {
+  adminApi,
+  adminMessage,
+  sharedReauth,
+  type AdminApi,
+  type Reauth,
+  type Secret,
+} from '../admin';
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
@@ -143,10 +151,18 @@ export type AdminRunner = {
    * mutations load their lists again when they settle.
    */
   turn: <T>(work: () => Promise<T>, after?: () => Promise<unknown>) => Promise<Turned<T>>;
+  /**
+   * Sends `work` behind the screen's one sign-in prompt, outside the turns:
+   * for a lookup that must not hold up, or wait for, the screen's changes,
+   * as the AI model list (#1376).
+   */
+  reauth: Reauth;
 };
 
 export function useAdminRunner(tools: YouTools): AdminRunner {
-  const { withReauth, prompt } = useReauth(tools.security);
+  const { withReauth: asking, prompt } = useReauth(tools.security);
+  // One prompt for the screen's changes and its lookups alike, answered once for all that wait on it.
+  const withReauth = useMemo(() => sharedReauth(asking, needsReauth), [asking]);
   const { adminTurns } = tools;
   const busy = useSyncExternalStore(adminTurns.subscribe, adminTurns.busy);
   const mounted = useRef(true);
@@ -178,7 +194,16 @@ export function useAdminRunner(tools: YouTools): AdminRunner {
           if (!ran) resolve({ kind: 'skipped' });
         });
     });
-  return { busy, prompt, alive, turn };
+  // A lookup's refusal for want of a session is told to the account screen, as a change's is.
+  const reauth = useCallback<Reauth>(
+    (work) =>
+      withReauth(work).catch((error: unknown) => {
+        heardOut(tools, error);
+        throw error;
+      }),
+    [withReauth, tools],
+  );
+  return { busy, prompt, alive, turn, reauth };
 }
 
 /**

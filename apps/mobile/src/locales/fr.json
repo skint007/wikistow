@@ -2333,7 +2333,8 @@
     "noDraft": "Cette page n’a pas de brouillon à modifier.",
     "noPublication": "Cette page n’a pas de publication à modifier.",
     "savingFirst": "Enregistrement de vos modifications avant l’ouverture du brouillon…",
-    "tickedWaits": "Ce que vous avez coché attend d’être envoyé"
+    "tickedWaits": "Ce que vous avez coché attend d’être envoyé",
+    "undo": "Annuler"
   },
   "pluginTrash": {
     "titleOne": "Mettre une page à la corbeille ?",
@@ -2408,5 +2409,13 @@
   "pluginView": {
     "notAvailable": "Indisponible",
     "notRunning": "Cette page vient d’un plugin qui ne tourne pas en ce moment. Il est peut-être désactivé, ou en train de démarrer."
+  },
+  "aiModels": {
+    "refresh": "Actualiser",
+    "count": "{{count}} modèles",
+    "matched": "{{matched}} sur {{count}} modèles",
+    "getting": "Récupération des modèles du fournisseur…",
+    "typeModel": "Vous pouvez quand même saisir le nom d’un modèle.",
+    "chooseToList": "Choisissez le style d’API et l’URL de base pour lister les modèles du fournisseur."
   }
 }

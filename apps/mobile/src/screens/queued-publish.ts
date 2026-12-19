@@ -1,4 +1,5 @@
 import type { ClientContext, queueOperations } from '@wikistow/client';
+import { ticksQueued } from '../reading-ticks';
 import type { PageId } from '@wikistow/contracts';
 import { useEffect, useState } from 'react';
 
@@ -13,9 +14,14 @@ export type QueuedPublishes = {
   waiting: QueuedPublish | null;
   stopped: QueuedPublish | null;
   change: queueOperations.QueuedPage | null;
+  /**
+   * Whether they are what ticks waiting offline leave, and nothing else of
+   * the page's waits (`ticksQueued`): what Undo takes back (#1385).
+   */
+  undoable: boolean;
 };
 
-const NONE: QueuedPublishes = { waiting: null, stopped: null, change: null };
+const NONE: QueuedPublishes = { waiting: null, stopped: null, change: null, undoable: false };
 
 /**
  * The page's Publish in this phone's queue, followed from the queue
@@ -52,15 +58,17 @@ export function useQueuedPublish(
           const publishes = entries.filter(
             (entry): entry is QueuedPublish => entry.kind === 'publish',
           );
+          const waiting = publishes.find((entry) => entry.failure === null) ?? null;
+          const change =
+            entries.find((entry): entry is queueOperations.QueuedPage => entry.kind === 'page') ??
+            null;
           setShown({
             pageId,
             publishes: {
-              waiting: publishes.find((entry) => entry.failure === null) ?? null,
+              waiting,
               stopped: publishes.find((entry) => entry.failure !== null) ?? null,
-              change:
-                entries.find(
-                  (entry): entry is queueOperations.QueuedPage => entry.kind === 'page',
-                ) ?? null,
+              change,
+              undoable: ticksQueued(entries) !== null,
             },
           });
         })

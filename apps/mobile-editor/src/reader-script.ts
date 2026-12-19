@@ -8,12 +8,14 @@
 // From the app (`injectJavaScript`):
 //   wikistowParts({ id: html })   put each part, HTML the app made, in its place
 //   wikistowCopied(n, said)       a code block's Copy says it copied, a moment
-//   wikistowScroll(id)            go to the heading or anchor `id`, and stay
-//                                 there until the person touches the page
-//   wikistowTasks({ allowed, hint, boxes })
+//   wikistowScroll(id)            go to the heading or anchor `id`, the closed
+//                                 sections it is in opened, and stay there
+//                                 until the person touches the page
+//   wikistowTasks({ allowed, hint, boxes, at })
 //                                 each task's box as the page shows it now,
 //                                 by where its item starts (`data-task`),
-//                                 and whether a tap ticks it
+//                                 whether a tap ticks it, and the load of
+//                                 the page they are from, which a tap names
 //   wikistowFind(text | null)     find `text`, or stop finding
 //   wikistowFindStep(1 | -1)      the next match, or the one before
 //   wikistowPassages(passages)    find comments' passages, underlining those marked
@@ -25,7 +27,7 @@
 // { type: 'went', id } for a link to a heading of the page followed, and
 // { type: 'left' } once the person touches the page, or goes elsewhere
 // in it, after being sent to a heading (`reader-heading.ts` in the app),
-// and { type: 'tick', offset, checked } as a task's box is tapped.
+// and { type: 'tick', offset, checked, at } as a task's box is tapped.
 // Each names the read the document was made from (`read`).
 //
 // Passages are read from the page's own text by the web's rules
@@ -35,6 +37,7 @@ import { findQuote, quoteAt, type QuoteText } from '@wikistow/client/passages';
 import { offsetsOf, pointAt, rangeOf, readOwnText, selectedIn } from '@/comments/own-text';
 import type { FindSession } from '@/page/find/findable';
 import { pageText } from '@/page/find/page-text';
+import { openSectionsAround } from './reader-sections';
 
 type Reader = {
   ReactNativeWebView?: { postMessage(text: string): void };
@@ -45,6 +48,7 @@ type Reader = {
     allowed?: unknown;
     hint?: unknown;
     boxes?: Record<string, unknown>;
+    at?: unknown;
   }) => void;
   wikistowFind?: (text: string | null) => void;
   wikistowFindStep?: (by: 1 | -1) => void;
@@ -74,10 +78,10 @@ reader.wikistowParts = (parts) => {
 // Tasks ticked while reading (#1251): the app says how each box is, the
 // changes it queued made, and whether this person may tick them; a tap
 // asks the app, which saves it, and shows at once where it may.
-let ticking: { allowed: boolean } | null = null;
+let ticking: { allowed: boolean; at: number } | null = null;
 const boxes = () => Array.from(document.querySelectorAll<HTMLInputElement>('input[data-task]'));
 reader.wikistowTasks = (given) => {
-  ticking = { allowed: given.allowed === true };
+  ticking = { allowed: given.allowed === true, at: typeof given.at === 'number' ? given.at : 0 };
   const hint = typeof given.hint === 'string' ? given.hint : null;
   for (const box of boxes()) {
     const checked = given.boxes?.[box.getAttribute('data-task') ?? ''];
@@ -106,6 +110,8 @@ document.addEventListener(
       type: 'tick',
       offset: Number(box.getAttribute('data-task')),
       checked,
+      // The load of the page the boxes shown are from (#1385).
+      at: ticking.at,
     });
     // Put back after the click undoes itself, where the tap may tick it.
     if (ticking.allowed)
@@ -140,17 +146,24 @@ let holding: string | null = null;
 let saidLeft = false;
 
 /**
- * Go to the element `id` names, a heading or an anchor, at the top of the
- * window: by its ID, else as the reader names a heading (`heading-…`), so
- * `#dates` finds `## Dates`.
+ * The element `id` names, a heading or an anchor: by its ID, else as the
+ * reader names a heading (`heading-…`), so `#dates` finds `## Dates`.
  */
-const scrollTo = (id: string) =>
-  (document.getElementById(id) ?? document.getElementById(`heading-${id}`))?.scrollIntoView({
-    block: 'start',
-  });
+const named = (id: string) =>
+  document.getElementById(id) ?? document.getElementById(`heading-${id}`);
+/** Go to the element `id` names, at the top of the window. */
+const scrollTo = (id: string) => named(id)?.scrollIntoView({ block: 'start' });
+/**
+ * Send the person to `id` and hold them there: each closed section it is
+ * in opened first (#1338), each time they are sent, so a second link
+ * opens one they closed since. Holding there as the page changes size
+ * only scrolls (below), and never opens one.
+ */
 const goAndHold = (id: string) => {
   holding = id;
   saidLeft = false;
+  const element = named(id);
+  if (element) openSectionsAround<Element>(element);
   scrollTo(id);
 };
 reader.wikistowScroll = goAndHold;
@@ -166,6 +179,25 @@ const leave = () => {
 // the page's own scrolls, and the browser's, never do.
 for (const type of ['pointerdown', 'touchstart', 'wheel', 'keydown'])
   window.addEventListener(type, leave, { capture: true, passive: true });
+// A section opened or closed by its summary, as a screen reader's
+// activation does with a click alone: the person's own (#1338), so a
+// redraw doesn't open again one they closed. Only clicks, which the
+// script never makes; a heading link in a summary still goes there.
+document.addEventListener(
+  'click',
+  (event) => {
+    // Or the toggle a browser draws for a section with no summary, whose
+    // click names the section itself.
+    const target = event.target;
+    if (
+      target instanceof Element &&
+      (target.closest('summary') ||
+        (target instanceof HTMLDetailsElement && !target.querySelector(':scope > summary')))
+    )
+      leave();
+  },
+  { capture: true, passive: true },
+);
 // Kept there as the page changes size under it.
 new ResizeObserver(() => {
   if (holding !== null) scrollTo(holding);

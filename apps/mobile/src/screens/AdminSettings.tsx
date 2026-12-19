@@ -4,15 +4,18 @@
 // are read-only; secrets are write-only.
 import { useQueryClient } from '@tanstack/react-query';
 import { adminRoutes, type aiRoutes } from '@wikistow/contracts';
-import { useState } from 'react';
-import { Switch, Text, View } from 'react-native';
+import { modelsMatching, modelsRequest, ModelListing } from '@wikistow/client/ai-models';
+import { useMemo, useState, useSyncExternalStore } from 'react';
+import { Pressable, Switch, Text, View } from 'react-native';
 import {
   aiFailure,
   aiForm,
   countOf,
   mailForm,
   portOf,
+  adminMessage,
   secretFrom,
+  secretValue,
   urlInvalid,
   type Ai,
   type Mail,
@@ -36,7 +39,8 @@ import {
   useAdminRunner,
   type AdminRunner,
 } from './admin-parts';
-import { Button } from './parts';
+import { Button, Problem } from './parts';
+import { SmallButton } from './sharing-parts';
 import { Hint, LabelledField } from './settings-parts';
 import type { YouTools } from './YouTab';
 
@@ -130,9 +134,10 @@ function Registration({
 }
 
 /**
- * The AI provider, as the web's `AiSettingsCard`, with the model's name
- * typed (the provider’s list is #1376). Save and Check connection use
- * what the form holds now.
+ * The AI provider, as the web's `AiSettingsCard`. Save and Check
+ * connection use what the form holds now. The Model field lists the
+ * provider's models (#1376) once focused, or on Refresh, for the style,
+ * base URL and key the form holds; any name can still be typed.
  */
 function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunner; ai: Ai }) {
   const parts = usePartStyles();
@@ -145,6 +150,8 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
   const [baseUrl, setBaseUrl] = useState(ai.baseUrl ?? '');
   const [apiKey, setApiKey] = useState<Secret>(secretFrom(ai.apiKeySaved));
   const [model, setModel] = useState(ai.model ?? '');
+  // What the list is filtered by: what is typed, not the model saved, until typing starts.
+  const [filter, setFilter] = useState('');
   const [maxOutputTokens, setMaxOutputTokens] = useState(String(ai.maxOutputTokens ?? ''));
   const [requestsPerMinute, setRequestsPerMinute] = useState(String(ai.requestsPerMinute ?? ''));
   const badUrl = urlInvalid(baseUrl);
@@ -152,11 +159,39 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
   const perMinute = countOf(requestsPerMinute);
   const invalid = badUrl || tokens === undefined || perMinute === undefined;
   const form = () => aiForm({ style, baseUrl, apiKey, model, maxOutputTokens, requestsPerMinute });
+  // The provider's models, for the values the form holds when they were asked for (#1376):
+  // a listing of its own after each save, which may have replaced the saved key.
+  const saves = useSyncExternalStore(aiSaves.subscribe, aiSaves.count);
+  const listing = useMemo(() => {
+    void saves;
+    return new ModelListing();
+  }, [saves]);
+  const modelsAsked = modelsRequest(
+    { style, baseUrl, apiKey: secretValue(apiKey) },
+    { style: fixed('style'), baseUrl: fixed('baseUrl') },
+  );
+  // Outside the screen's turns, so Save and Check go on meanwhile, behind the one prompt.
+  const listModels = (again = false) => {
+    if (!modelsAsked || !runner.alive()) return;
+    void listing.list(
+      modelsAsked,
+      (body) => runner.reauth(() => api.call(adminRoutes.listAiModels, { body })),
+      { again },
+    );
+  };
 
   const save = () =>
     void run(
       async () => {
-        const saved = await api.call(adminRoutes.updateAiSettings, { body: form() });
+        // A save may replace the saved key, whatever comes of it, an answer lost
+        // included: lists fetched before it or while it goes, on every screen, go.
+        aiSaves.saved();
+        let saved;
+        try {
+          saved = await api.call(adminRoutes.updateAiSettings, { body: form() });
+        } finally {
+          aiSaves.saved();
+        }
         queries.setQueryData(['admin', 'ai-settings'], saved);
         setApiKey(secretFrom(saved.apiKeySaved));
         return w.aiSaved;
@@ -226,8 +261,30 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
             testID="ai-model"
             label={w.aiModel}
             value={model}
-            onChangeText={setModel}
+            onChangeText={(typed) => {
+              setModel(typed);
+              setFilter(typed);
+            }}
+            onFocus={() => {
+              // Every model again on focus, as the web's combobox: what is typed filters.
+              setFilter('');
+              listModels();
+            }}
             editable={!busy}
+          />
+          <ModelList
+            tools={tools}
+            request={modelsAsked}
+            badUrl={badUrl}
+            listing={listing}
+            model={model}
+            filter={filter}
+            onModel={(picked) => {
+              setModel(picked);
+              setFilter('');
+            }}
+            onRefresh={() => listModels(true)}
+            disabled={busy}
           />
           <Hint>{w.aiToolCalls}</Hint>
         </View>
@@ -287,6 +344,116 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
         />
       </View>
     </Card>
+  );
+}
+
+/**
+ * How many times the AI settings were saved while the app runs: the
+ * provider's models listed before a save, on this screen or one drawn
+ * since, are never shown after it, as the saved key may have changed.
+ */
+const aiSaves = (() => {
+  let count = 0;
+  const listeners = new Set<() => void>();
+  return {
+    count: () => count,
+    saved: () => {
+      count += 1;
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+})();
+
+/** How many of the provider's models show under the field at once. */
+const MODELS_SHOWN = 8;
+
+/**
+ * Under the Model field: what the lookup is doing, and the provider's
+ * models that match what is typed, to pick one; only those listed for the
+ * values the form holds now (`ModelListing.for`).
+ */
+function ModelList({
+  tools,
+  request,
+  badUrl,
+  listing,
+  model,
+  filter,
+  onModel,
+  onRefresh,
+  disabled,
+}: {
+  tools: YouTools;
+  request: ReturnType<typeof modelsRequest>;
+  badUrl: boolean;
+  listing: ModelListing;
+  model: string;
+  filter: string;
+  onModel: (model: string) => void;
+  onRefresh: () => void;
+  disabled: boolean;
+}) {
+  const styles = useStyles();
+  const colors = useColors();
+  const w = tools.words.aiModels;
+  const listed = useSyncExternalStore(listing.subscribe, () => listing.for(request));
+  const matching = listed.models ? modelsMatching(listed.models, filter, MODELS_SHOWN) : null;
+  return (
+    <View style={styles.models} testID="ai-models">
+      <View style={styles.modelsHead}>
+        <View style={styles.grow}>
+          {listed.pending ? (
+            <Hint testID="ai-models-status">{w.getting}</Hint>
+          ) : listed.reason !== null ? (
+            <Problem>{`${listed.reason} ${w.typeModel}`}</Problem>
+          ) : listed.error ? (
+            <Problem>{adminMessage(tools.words, listed.error)}</Problem>
+          ) : !request && !badUrl ? (
+            <Hint testID="ai-models-status">{w.chooseToList}</Hint>
+          ) : matching && listed.models ? (
+            <Hint testID="ai-models-status">
+              {matching.matched === null
+                ? filled(w.count, { count: String(listed.models.length) })
+                : filled(w.matched, {
+                    matched: String(matching.matched),
+                    count: String(listed.models.length),
+                  })}
+            </Hint>
+          ) : null}
+        </View>
+        <SmallButton
+          testID="ai-models-refresh"
+          label={w.refresh}
+          disabled={!request || listed.pending}
+          onPress={onRefresh}
+        />
+      </View>
+      {matching?.shown.map((each) => {
+        const chosen = each.id === model.trim();
+        return (
+          <Pressable
+            key={each.id}
+            testID={`ai-model-${each.id}`}
+            accessibilityRole="button"
+            accessibilityState={{ selected: chosen, disabled }}
+            disabled={disabled}
+            onPress={() => onModel(each.id)}
+            style={({ pressed }) => [styles.modelRow, pressed && { backgroundColor: colors.card }]}
+          >
+            <Text style={[styles.modelName, chosen && { color: colors.primary }]}>
+              {`${chosen ? '✓ ' : ''}${shown(each.name || each.id)}`}
+            </Text>
+            {each.name && each.name !== each.id ? (
+              <Text style={styles.modelId}>{each.id}</Text>
+            ) : null}
+          </Pressable>
+        );
+      })}
+    </View>
   );
 }
 
@@ -437,6 +604,17 @@ function MailSettings({
 }
 
 const useStyles = themed((colors) => ({
+  models: { gap: 4 },
+  modelsHead: { flexDirection: 'row', alignItems: 'center', gap: space.small },
+  grow: { flex: 1 },
+  modelRow: {
+    minHeight: 40,
+    justifyContent: 'center',
+    paddingHorizontal: space.small,
+    borderRadius: 8,
+  },
+  modelName: { fontSize: 15, color: colors.foreground },
+  modelId: { fontSize: 12, color: colors.muted },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
   switchLabel: { flex: 1, fontSize: 15, color: colors.foreground },
 }));
