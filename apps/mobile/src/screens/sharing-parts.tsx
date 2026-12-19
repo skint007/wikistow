@@ -69,7 +69,7 @@ import {
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
-import { live, type PagesTools } from './PagesTab';
+import { live, reloaded, type PagesTools } from './PagesTab';
 import { LabelledField } from './settings-parts';
 import { ownerWorkChanged } from './PendingOwnerWork';
 
@@ -234,6 +234,10 @@ export async function refreshAccess(
     ),
     // Worked out again once the spaces show again (`PendingOwnerWork`).
     ownerWorkChanged(queries),
+    // What the person's agents reach (#1266), which a group or share change
+    // moves: a first read still running is given up first, as it began before.
+    reloaded(queries, ['agents', 'list']),
+    reloaded(queries, ['agents', 'groups']),
   ]);
 }
 

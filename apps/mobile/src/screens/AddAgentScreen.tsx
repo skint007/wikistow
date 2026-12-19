@@ -145,7 +145,7 @@ function EnrollCommand({ tools }: { tools: PagesTools }) {
   const [copied, setCopied] = useState(false);
   return (
     <View style={[parts.note, styles.command]}>
-      <Text selectable style={parts.mono} testID="enroll-command">
+      <Text selectable style={[parts.mono, styles.commandText]} testID="enroll-command">
         {command}
       </Text>
       <SmallButton
@@ -512,6 +512,8 @@ function Approved({
 const useStyles = themed((colors) => ({
   fill: { flex: 1 },
   command: { flexDirection: 'row', alignItems: 'center', gap: space.small },
+  // A long server address wraps, leaving Copy room beside it.
+  commandText: { flex: 1 },
   code: { fontSize: 20, letterSpacing: 2 },
   fingerprint: {
     flexDirection: 'row',

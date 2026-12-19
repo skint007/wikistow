@@ -119,12 +119,10 @@ export async function refreshAgents(
   tools: PagesTools,
   spaceIds: readonly SpaceId[],
 ) {
-  // Each space kept anew, then everything read again once, however many spaces.
+  // Each space kept anew, then everything read again once, however many
+  // spaces: `refreshAccess` reads the agents' lists again too.
   for (const spaceId of new Set(spaceIds)) tools.keepSpace(spaceId);
-  await Promise.all([
-    queries.invalidateQueries({ queryKey: ['agents'] }),
-    refreshAccess(queries, tools, null),
-  ]);
+  await refreshAccess(queries, tools, null);
 }
 
 /** Agent work one at a time, as sharing's, saying what failed in the agents' words. */

@@ -2,7 +2,7 @@
 // enrolled, live or revoked, with what it can reach, the groups owners put
 // it in, and Revoke; adding one and the setup guide are a tap away.
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -16,7 +16,7 @@ import {
 } from '@wikistow/client/agent-model';
 import { accessChange, accessOf, grantOf, type Access } from '@wikistow/client/sharing-model';
 import type { FolderId, ShareId, SpaceId } from '@wikistow/contracts';
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import {
   agentMessage,
@@ -72,20 +72,6 @@ export function AgentsScreen() {
   const online = useLive(tools);
   const agents = useAgents(tools);
   const groups = useAgentGroups(tools);
-  // Read again each time the screen is shown again, as after a change made
-  // in another tab, such as adding an agent to a group.
-  const shownBefore = useRef(false);
-  const { refetch: refetchAgents } = agents;
-  const { refetch: refetchGroups } = groups;
-  useFocusEffect(
-    useCallback(() => {
-      if (shownBefore.current) {
-        void refetchAgents();
-        void refetchGroups();
-      }
-      shownBefore.current = true;
-    }, [refetchAgents, refetchGroups]),
-  );
   const [sheetElement, sheet] = useSheet(words);
   // Live ones first, each group oldest first, as the server lists them.
   const sorted = agents.data && [
@@ -128,10 +114,12 @@ export function AgentsScreen() {
         />
       </View>
       {!online && <Problem>{words.pagePublish.needsConnection}</Problem>}
-      {agents.error ? (
+      {/* A failed read again says so above the cards it had, which stay as they are. */}
+      {agents.error && (
         <Problem>{agentMessage(words, agents.error, tools.library.sharing)}</Problem>
-      ) : !sorted ? (
-        online && <Working label={w.screenLoading} />
+      )}
+      {!sorted ? (
+        !agents.error && online && <Working label={w.screenLoading} />
       ) : sorted.length === 0 ? (
         <Line muted>{w.screenEmpty}</Line>
       ) : (
