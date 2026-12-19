@@ -393,7 +393,8 @@ export function createPhoneRuntime({
             );
           }
           for (const { id, title } of now.commands) {
-            const key = `command:${id}:${title}`;
+            // Keyed by both, as JSON: `:` may be in either.
+            const key = `command:${JSON.stringify([id, title])}`;
             wanted.add(key);
             mirror(key, () =>
               host.commands.register({

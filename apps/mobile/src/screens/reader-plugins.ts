@@ -153,13 +153,21 @@ export function useReaderPlugins(
   const runCommand = useCallback(
     (pluginId: string, commandId: string) =>
       new Promise<void>((resolve, reject) => {
+        // On the version shown now, which its handle reads.
+        const now = latest.current;
+        if (!now) return reject(new Error(''));
         const id = (nextRun.current += 1);
         running.current.set(id, {
           doc: docNow.current,
           done: (error) => (error === undefined ? resolve() : reject(new Error(error))),
         });
         run(
-          `window.wikistowRunCommand && window.wikistowRunCommand(${JSON.stringify({ id, pluginId, commandId })})`,
+          `window.wikistowRunCommand && window.wikistowRunCommand(${JSON.stringify({
+            id,
+            pluginId,
+            commandId,
+            shown: { version: now.version, revision: now.revision },
+          })})`,
         );
       }),
     [run],

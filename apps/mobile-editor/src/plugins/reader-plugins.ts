@@ -14,7 +14,7 @@
 // From the app (`injectJavaScript`):
 //   wikistowPlugins({ set, page, version, revision, language, properties, blocks, spans })
 //   wikistowPluginAnswer({ id, value } | { id, error })
-//   wikistowRunCommand({ id, pluginId, commandId })
+//   wikistowRunCommand({ id, pluginId, commandId, shown: { version, revision } })
 // To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, call, args },
 // { type: 'commands', commands }, { type: 'commandDone', id, error? },
 // each with the read the document was made from (`read`), as the reader's
@@ -33,7 +33,13 @@ type Reader = {
   ReactNativeWebView?: { postMessage(text: string): void };
   wikistowPlugins?: (given: Given) => void;
   wikistowPluginAnswer?: (answer: Answer) => void;
-  wikistowRunCommand?: (asked: { id: number; pluginId: string; commandId: string }) => void;
+  wikistowRunCommand?: (asked: {
+    id: number;
+    pluginId: string;
+    commandId: string;
+    /** The version the app shows now, which the command's handle reads. */
+    shown: { version: 'draft' | 'published'; revision: string };
+  }) => void;
 };
 
 /** What the app gives the reader's plugins. */
@@ -223,12 +229,10 @@ phone.runtime.subscribe(() => {
   const nameOf = (pluginId: string) =>
     now.plugins.find(({ plugin }) => plugin.manifest.id === pluginId)?.plugin.manifest.name ??
     pluginId;
-  const commands = now.commands.map(({ pluginId, id, title }) => ({
-    pluginId,
-    id,
-    title,
-    name: nameOf(pluginId),
-  }));
+  // One registered wrongly (a script's title not text) is left out alone.
+  const commands = now.commands
+    .filter(({ id, title }) => typeof id === 'string' && typeof title === 'string')
+    .map(({ pluginId, id, title }) => ({ pluginId, id, title, name: nameOf(pluginId) }));
   const text = JSON.stringify(commands);
   if (text === toldCommands) return;
   toldCommands = text;
@@ -237,13 +241,15 @@ phone.runtime.subscribe(() => {
 
 // A command the person chose in the page's menu: run on the page as read,
 // as the web's runs on the page shown, and its end told.
-reader.wikistowRunCommand = ({ id, pluginId, commandId }) => {
+reader.wikistowRunCommand = ({ id, pluginId, commandId, shown }) => {
   const now = given;
+  // On the version the app shows as the person chose it, which may be newer
+  // than the one this document was last given while its plugins list again.
   const run = now
     ? phone.runtime.runCommand(pluginId, commandId, {
         page: { ...now.page },
-        version: now.version,
-        revision: now.revision,
+        version: shown.version,
+        revision: shown.revision,
         draft: null,
       })
     : Promise.reject(new PluginError('unloaded', 'The plugin isn’t running'));
