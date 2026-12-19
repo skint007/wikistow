@@ -142,10 +142,17 @@ export function ManageSheet({
   share,
   transfer,
   done,
+  filtered = false,
   extra,
 }: {
   tools: PagesTools;
   target: Target;
+  /**
+   * Opened from a row while **Filter pages** hides the rows around it
+   * (#1245): Move up and Move down aren't offered, as on the web, since
+   * they would step past rows not shown.
+   */
+  filtered?: boolean;
   /** The space's own actions, for the top's sheet (#1243). */
   extra?: readonly ExtraItem[];
   close: () => void;
@@ -247,7 +254,13 @@ export function ManageSheet({
       }
       folderName={folderName}
       currentName={acting.name}
-      offered={offersFor(target)}
+      offered={
+        filtered
+          ? offersFor(target).filter(
+              (each) => each.action !== 'moveUp' && each.action !== 'moveDown',
+            )
+          : offersFor(target)
+      }
       run={run}
       moveTo={(copy) => {
         close();
