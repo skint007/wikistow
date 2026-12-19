@@ -1,23 +1,26 @@
-import type { queueOperations } from '@wikistow/client';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { changeName, reviseMetadata, type queueOperations } from '@wikistow/client';
+import { useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Modal, ScrollView, Share, Text, View } from 'react-native';
 import { ApiError } from '@wikistow/client/api';
+import {
+  changeRows,
+  discardStrands,
+  pageFailureText,
+  type ChangeRow,
+  type Choice,
+} from '../offline-changes';
 import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
-import type { Words } from '../words';
+import { filled, type Words } from '../words';
 import { Button } from './parts';
-import { live, type PagesTools } from './PagesTab';
+import { live, shownData, treeOptions, type PagesTools } from './PagesTab';
 
-type QueueFailure = queueOperations.QueueFailure;
+type QueueEntry = queueOperations.QueueEntry;
 type QueuedPage = queueOperations.QueuedPage;
 
-/** Why a change waiting on this phone stopped, in the person's words. */
-export const failureText = (words: Words, failure: QueueFailure | null): string =>
-  failure?.kind === 'conflict'
-    ? words.edit.changedWhileAway
-    : failure?.kind === 'gone'
-      ? words.edit.goneWhileAway
-      : `${words.edit.notSent} ${failure?.kind === 'refused' ? failure.message : ''}`.trim();
+/** Why a page's change waiting on this phone stopped, in the person's words. */
+export const failureText = pageFailureText;
 
 /** The person's home space, from the server, or offline as kept: where a change saved as a new page goes. */
 export async function homeSpace(tools: PagesTools): Promise<string | null> {
@@ -226,31 +229,39 @@ export async function saveAsNew(
 
 /**
  * The changes made on this phone that wait to be sent, under You, as the
- * web's offline note lists them: each page's title, and why it stopped if
- * it did, with **Copy text**; one that stopped also has **Discard**, and
- * **Try again** unless someone else saved first (refused, or gone, as a page
- * restored since). One still waiting may be on its way, so it isn't dropped.
- * Reached whatever became of the page, as when it was deleted or this
- * person lost access to it while offline: the phone holds the only copy,
- * and only here can it be kept or dropped. Shown only while one waits.
+ * web's offline note lists them (#1286): every kind the phone makes, a
+ * page's text, a page or folder made here, a folder's rename, a delete, a
+ * move, an order and a publish, each with its name, what it is, and why it
+ * stopped if it did, with the web's choices (`changeRows`): **Try again**
+ * and **Discard**, or **OK** where nothing is left to save; for a page,
+ * **Copy text**, and **Save as a new page in my space** where its page is
+ * gone; for a rename someone else changed meanwhile, which stays. One still
+ * waiting may be on its way, so it isn't dropped; one waiting behind a
+ * folder made here that stopped says so. Reached whatever became of the
+ * page, as when it was deleted or this person lost access to it while
+ * offline: the phone holds the only copy, and only here can it be kept or
+ * dropped. Shown only while one waits.
  */
 export function WaitingChanges({ tools }: { tools: PagesTools }) {
   const styles = useStyles();
   const { ctx, words, library } = tools;
   const queue = ctx.keptContent?.queue ?? null;
-  const [entries, setEntries] = useState<QueuedPage[]>([]);
+  const [entries, setEntries] = useState<QueueEntry[]>([]);
   const [confirm, ask] = useConfirm(words);
   useEffect(() => {
     if (!queue) return;
     let gone = false;
-    const load = () =>
+    let asked = 0;
+    const load = () => {
+      // Only the newest read counts: an older one can't put back what went.
+      const now = ++asked;
       void queue
         .entries()
         .then((all) => {
-          if (gone) return;
-          setEntries(all.filter((entry): entry is QueuedPage => entry.kind === 'page'));
+          if (!gone && now === asked) setEntries(all);
         })
         .catch(() => {});
+    };
     load();
     const stop = queue.subscribe(load);
     return () => {
@@ -258,63 +269,169 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
       stop();
     };
   }, [queue]);
+  const rows = useMemo(() => changeRows(words, entries), [words, entries]);
   // A question still open stays, its list gone or not, until answered.
-  if (!queue || entries.length === 0) return confirm;
-  const discard = (entry: QueuedPage) =>
-    Alert.alert(words.edit.discard, failureText(words, entry.failure), [
-      { text: words.edit.cancel, style: 'cancel' },
-      {
-        text: words.edit.discard,
-        style: 'destructive',
-        // Only the version shown: one saved into since stays, to be looked at again.
-        onPress: () =>
-          void queue
-            .discard({ kind: 'page', id: entry.id }, { version: entry.version })
-            .catch(() => Alert.alert(words.edit.notSaved)),
-      },
-    ]);
+  if (!queue || rows.length === 0) return confirm;
+  const key = (entry: QueueEntry) => ({ kind: entry.kind, id: entry.id });
+  const dropped = (work: Promise<unknown>) =>
+    void work.catch(() => Alert.alert(words.edit.notSaved));
+  const discard = async (entry: QueueEntry) => {
+    if (entry.kind === 'page') {
+      Alert.alert(words.edit.discard, pageFailureText(words, entry.failure), [
+        { text: words.edit.cancel, style: 'cancel' },
+        {
+          text: words.edit.discard,
+          style: 'destructive',
+          // Only the version shown: one saved into since stays, to be looked at again.
+          onPress: () => dropped(queue.discard(key(entry), { version: entry.version })),
+        },
+      ]);
+      return;
+    }
+    // A folder made here with something made in it: what becomes of that is said first.
+    if (entry.kind === 'folder') {
+      const now = await queue.entries().catch(() => null);
+      if (!now) return;
+      if (discardStrands(entry, now)) {
+        const name = isolated(shown(entry.metadata.name));
+        const go = await ask(
+          filled(words.offlineChanges.discardFolderTitle, { name }),
+          words.offlineChanges.discardFolder,
+          words.edit.discard,
+        );
+        if (!go) return;
+      }
+    }
+    dropped(queue.discard(key(entry)));
+  };
+  const act = (row: ChangeRow, choice: Choice) => {
+    const { entry } = row;
+    switch (choice) {
+      case 'tryAgain':
+        return void queue.retry(key(entry)).catch(() => {});
+      case 'tryPublishAgain':
+        // Changed meanwhile, as by a Publish pressed again: nothing is tried.
+        return entry.kind === 'publish' && entry.draft
+          ? void queue.retryPublish(entry.id, entry.draft.version).catch(() => {})
+          : undefined;
+      case 'saveAsNew':
+        return entry.kind === 'page'
+          ? void oneRecovery(() => saveAsNew(tools, entry, ask))
+          : undefined;
+      case 'copyText':
+        return entry.kind === 'page'
+          ? void Share.share({ message: library.changeText(entry.payload) }).catch(() => {})
+          : undefined;
+      case 'discard':
+        return void discard(entry);
+      case 'ok':
+      case 'theirs':
+        return dropped(queue.discard(key(entry)));
+      case 'yours':
+        // Drawn by `RenameChoice`, which knows theirs.
+        return undefined;
+    }
+  };
   return (
     <View style={styles.card} testID="changes-here">
       {confirm}
       <Text style={styles.label}>{words.edit.changesHere}</Text>
-      {entries.map((entry) => (
-        <View key={entry.id} style={styles.change} testID={`change-${entry.id}`}>
-          <Text style={styles.title}>{shown(entry.payload.title) || words.pages.untitled}</Text>
-          <Text style={entry.failure ? styles.stopped : styles.detail}>
-            {entry.failure ? failureText(words, entry.failure) : words.edit.notSentYet}
-          </Text>
-          <View style={styles.actions}>
-            {/* Tried again where it may go now: refused, or gone, as a page restored since. */}
-            {(entry.failure?.kind === 'refused' || entry.failure?.kind === 'gone') && (
-              <Button
-                label={words.edit.tryAgain}
-                quiet
-                onPress={() => void queue.retry({ kind: 'page', id: entry.id }).catch(() => {})}
-              />
-            )}
-            {/* Kept as a page of its own where its page is gone, or out of reach. */}
-            {entry.failure?.kind === 'gone' && (
-              <Button
-                label={words.edit.saveAsNew}
-                quiet
-                onPress={() => void oneRecovery(() => saveAsNew(tools, entry, ask))}
-              />
-            )}
-            <Button
-              label={words.edit.copyText}
-              quiet
-              onPress={() =>
-                void Share.share({ message: library.changeText(entry.payload) }).catch(() => {})
-              }
-            />
-            {/* Only one that stopped, which nothing is sending: one that waits may be on its way. */}
-            {entry.failure && (
-              <Button label={words.edit.discard} quiet onPress={() => discard(entry)} />
-            )}
-          </View>
+      {rows.map((row) => (
+        <View key={row.key} style={styles.change} testID={`change-${row.entry.id}`}>
+          <Text style={styles.title}>{row.name}</Text>
+          {row.kind && <Text style={styles.detail}>{row.kind}</Text>}
+          <Text style={row.stopped ? styles.stopped : styles.detail}>{row.said}</Text>
+          {row.waitsFor && <Text style={styles.detail}>{row.waitsFor}</Text>}
+          {row.choices.length > 0 && (
+            <View style={styles.actions}>
+              {row.entry.kind === 'rename' && row.choices.includes('yours') ? (
+                <RenameChoice tools={tools} entry={row.entry} theirs={() => act(row, 'theirs')} />
+              ) : (
+                row.choices.map((choice) => (
+                  <Button
+                    key={choice}
+                    testID={`change-${choice}-${row.entry.id}`}
+                    label={choiceLabel(words, choice)}
+                    quiet
+                    onPress={() => act(row, choice)}
+                  />
+                ))
+              )}
+            </View>
+          )}
         </View>
       ))}
     </View>
+  );
+}
+
+function choiceLabel(words: Words, choice: Choice): string {
+  switch (choice) {
+    case 'tryAgain':
+    case 'tryPublishAgain':
+      return words.edit.tryAgain;
+    case 'saveAsNew':
+      return words.edit.saveAsNew;
+    case 'copyText':
+      return words.edit.copyText;
+    case 'discard':
+      return words.edit.discard;
+    case 'ok':
+      return words.offlineChanges.ok;
+    case 'yours':
+    case 'theirs':
+      return words.offlineChanges.theirsUnknown;
+  }
+}
+
+/**
+ * A folder renamed here that someone changed meanwhile: both names, and
+ * which stays, as the web's note asks. Theirs is the tree's, which leaves
+ * the waiting rename out while it waits for this choice; Yours sends the
+ * changes made here on top of theirs (`renameOnTop`).
+ */
+function RenameChoice({
+  tools,
+  entry,
+  theirs: keepTheirs,
+}: {
+  tools: PagesTools;
+  entry: queueOperations.QueuedRename;
+  theirs: () => void;
+}) {
+  const { words, ctx } = tools;
+  const tree = useQuery(treeOptions(tools, entry.spaceId));
+  const theirs = shownData(tree)?.folders.find((folder) => folder.id === entry.id)?.metadata;
+  const current = theirs?.opened.kind === 'current' ? theirs : null;
+  // As Yours sends it: the changes on top of theirs.
+  const mine = current
+    ? reviseMetadata(current.opened, entry.changes).name
+    : changeName(entry, words.pages.untitled);
+  return (
+    <>
+      <Button
+        testID={`change-yours-${entry.id}`}
+        label={filled(words.offlineChanges.yours, { name: isolated(shown(mine)) })}
+        quiet
+        disabled={!current}
+        onPress={() => {
+          if (!current) return;
+          void ctx.keptContent?.queue.renameOnTop(entry.id, current).catch(() => {});
+        }}
+      />
+      <Button
+        testID={`change-theirs-${entry.id}`}
+        label={
+          current && current.opened.kind === 'current'
+            ? filled(words.offlineChanges.theirs, {
+                name: isolated(shown(current.opened.metadata.name)),
+              })
+            : words.offlineChanges.theirsUnknown
+        }
+        quiet
+        onPress={keepTheirs}
+      />
+    </>
   );
 }
 

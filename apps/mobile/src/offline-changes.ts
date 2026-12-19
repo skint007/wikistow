@@ -1,0 +1,162 @@
+// What Changes made offline under You says of each change waiting on this
+// phone, and which choices it offers (#1286), by the web's offline note's
+// rules (`packages/client/src/offline-changes.ts`): every kind the phone
+// makes, pages, folders made here, renames, deletes, moves, orders and
+// publishes, waiting or stopped.
+import {
+  changeName,
+  goneKey,
+  nothingLeft,
+  publishTriedAgain,
+  REFUSED_KEY,
+  stoppedAbove,
+  waitingIn,
+  type GoneKey,
+  type queueOperations,
+  type RefusedKey,
+} from '@wikistow/client';
+import { isolated, shown } from './pages';
+import { filled, type Words } from './words';
+
+type Entry = queueOperations.QueueEntry;
+
+/** A choice a change offers, as the web's note offers it. */
+export type Choice =
+  /** Send it again (`retry`). */
+  | 'tryAgain'
+  /** Send a stopped publish again, with what was typed after (`retryPublish`). */
+  | 'tryPublishAgain'
+  /** Keep a page's change as a page of its own in the home space. */
+  | 'saveAsNew'
+  | 'copyText'
+  /** Drop it, asked first. */
+  | 'discard'
+  /** Nothing left to save of it: told, it goes (`discard`). */
+  | 'ok'
+  /** A folder's rename someone else changed meanwhile: which stays. */
+  | 'yours'
+  | 'theirs';
+
+export type ChangeRow = {
+  /** Unique in the list: an item has at most one entry of each kind. */
+  key: string;
+  entry: Entry;
+  name: string;
+  /** What kind of change it is, for a change that isn't a page's text. */
+  kind: string | null;
+  /** Why it stopped, or that it waits. */
+  said: string;
+  stopped: boolean;
+  /** For one waiting: the folder made here that stopped, which it waits behind. */
+  waitsFor: string | null;
+  choices: Choice[];
+};
+
+const capital = (key: string) => key[0]!.toUpperCase() + key.slice(1);
+
+const goneWords = (words: Words, key: GoneKey): string =>
+  words.offlineChanges[`gone${capital(key)}` as `gone${Capitalize<GoneKey>}`];
+
+const refusedWords = (words: Words, key: RefusedKey): string =>
+  words.offlineChanges[`refused${capital(key)}` as `refused${Capitalize<RefusedKey>}`];
+
+const KINDS = {
+  folder: 'kindFolder',
+  rename: 'kindRename',
+  delete: 'kindDelete',
+  move: 'kindMove',
+  order: 'kindOrder',
+  publish: 'kindPublish',
+} as const;
+
+/** What kind of change `entry` is, or null for a page's change, which its title says. */
+function kindOf(words: Words, entry: Entry): string | null {
+  if (entry.kind === 'page') return entry.newPage ? words.offlineChanges.kindNewPage : null;
+  return words.offlineChanges[KINDS[entry.kind]];
+}
+
+/**
+ * Why a page's change stopped, in the person's words, as its editor says
+ * it: someone saved first, the page is gone, or the server's reason.
+ */
+export const pageFailureText = (
+  words: Words,
+  failure: queueOperations.QueueFailure | null,
+): string =>
+  failure?.kind === 'conflict'
+    ? words.edit.changedWhileAway
+    : failure?.kind === 'gone'
+      ? words.edit.goneWhileAway
+      : `${words.edit.notSent} ${failure?.kind === 'refused' ? failure.message : ''}`.trim();
+
+/** Why a change stopped, in the web's note's words. */
+function stoppedText(words: Words, entry: Entry): string {
+  const { failure } = entry;
+  if (entry.kind === 'page' && !entry.newPage) return pageFailureText(words, failure);
+  if (failure?.kind === 'gone') return goneWords(words, goneKey(entry));
+  if (entry.kind === 'rename' && failure?.kind === 'conflict') return words.offlineChanges.renamed;
+  const reason = failure?.kind === 'refused' ? failure.message : '';
+  return `${refusedWords(words, REFUSED_KEY[entry.kind])} ${reason}`.trim();
+}
+
+/** The choices a stopped change offers, as the web's note offers them. */
+function choicesFor(entry: Entry, entries: readonly Entry[]): Choice[] {
+  const { failure } = entry;
+  if (entry.kind === 'page') {
+    // Its text is kept to copy, waiting or not.
+    if (!failure) return ['copyText'];
+    return [
+      // Sent again where it may go now: refused, or gone, as a page
+      // restored since. Not where someone else saved first, which only its
+      // editor settles.
+      ...(failure.kind !== 'conflict' ? (['tryAgain'] as const) : []),
+      // Kept as a page of its own where its page, or its folder, is gone.
+      ...(failure.kind === 'gone' ? (['saveAsNew'] as const) : []),
+      'copyText',
+      'discard',
+    ];
+  }
+  // One that waits may be on its way: it isn't dropped.
+  if (!failure) return [];
+  if (entry.kind === 'rename' && failure.kind === 'conflict') return ['yours', 'theirs'];
+  if (nothingLeft(entry)) {
+    return [
+      ...(entry.kind === 'publish' && publishTriedAgain(entry, entries)
+        ? (['tryPublishAgain'] as const)
+        : []),
+      'ok',
+    ];
+  }
+  return ['tryAgain', 'discard'];
+}
+
+/** Each change waiting on this phone, in the order made, as the list shows it. */
+export function changeRows(words: Words, entries: readonly Entry[]): ChangeRow[] {
+  return entries.map((entry) => {
+    const stopped = entry.failure !== null;
+    const above = stopped ? null : stoppedAbove(entry, entries);
+    return {
+      key: `${entry.kind} ${entry.id}`,
+      entry,
+      name: shown(changeName(entry, words.pages.untitled)),
+      kind: kindOf(words, entry),
+      said: stopped ? stoppedText(words, entry) : words.edit.notSentYet,
+      stopped,
+      waitsFor: above
+        ? filled(words.offlineChanges.waitsFor, {
+            name: isolated(shown(changeName(above, words.pages.untitled))),
+          })
+        : null,
+      choices: choicesFor(entry, entries),
+    };
+  });
+}
+
+/**
+ * Whether discarding `folder`, made here, leaves something made in it on
+ * this phone with nowhere to go, so the person is told first.
+ */
+export const discardStrands = (
+  folder: queueOperations.QueuedFolder,
+  entries: readonly Entry[],
+): boolean => waitingIn(folder, entries).length > 0;

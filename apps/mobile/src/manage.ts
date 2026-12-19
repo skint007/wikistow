@@ -165,6 +165,25 @@ export function stoppedFolders(
 }
 
 /**
+ * Whether `folderId`, or a folder above it as `folders` place them, is in
+ * `stopped` (`stoppedFolders`): what is made there waits behind a folder
+ * whose creation stopped. A loop in a lying tree ends the walk.
+ */
+export function underStopped(
+  folders: readonly { id: string; parentId: string | null }[],
+  stopped: ReadonlySet<string>,
+  folderId: string | null,
+): boolean {
+  const parents = new Map(folders.map((folder) => [folder.id, folder.parentId]));
+  const seen = new Set<string>();
+  for (let at = folderId; at !== null && !seen.has(at); at = parents.get(at) ?? null) {
+    if (stopped.has(at)) return true;
+    seen.add(at);
+  }
+  return false;
+}
+
+/**
  * Whether moving `node` under `parentId` takes it across a shared folder's
  * edge, which changes who can read it: the share covering where it sits
  * differs from the one where it goes, as the web's `crossesShare`. A shared

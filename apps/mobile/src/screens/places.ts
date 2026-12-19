@@ -3,6 +3,7 @@
 // (#1240).
 import type { FolderId, SpaceId } from '@wikistow/contracts';
 import { noWord } from '../connection';
+import { stoppedFolders, underStopped } from '../manage';
 import { openedName, shown, type Tree } from '../pages';
 import { sharePlaces, type SharePlace } from '../share';
 import { signedOutError } from '../share-save';
@@ -24,9 +25,16 @@ export const pathText = (place: SharePlace, words: Words) =>
  * from the server; else, or where it doesn't answer, as kept. A space of
  * their own whose tree the phone doesn't keep offers its top, if they
  * write there, and the server checks it once sent, as the clipper does.
+ *
+ * With `madeHere`, as the New tab's page and folder ask (#1292), folders
+ * made on this phone and not sent yet are places too, as the web's sidebar
+ * offers them: what is made there waits behind them (the page writer).
+ * Not one whose creation stopped, nor anything in one, which would wait
+ * behind it until the person tries it again or drops it under You.
  */
 export async function loadPlaces(
   tools: PagesTools,
+  { madeHere = false }: { madeHere?: boolean } = {},
 ): Promise<{ places: SharePlace[]; home: SpaceId | null }> {
   const { ctx, library } = tools;
   const online = live(tools);
@@ -48,11 +56,15 @@ export async function loadPlaces(
   const home = (await homeSpace(tools)) as SpaceId | null;
   // The changes waiting on this phone, applied as the Pages tab's tree
   // applies them (`withQueued`), so places are named and placed as it shows
-  // them: renamed, moved, or gone with a folder deleted here (#1241). Not
-  // folders made here, which the phone doesn't offer yet (#1292).
-  const changes = ((await ctx.keptContent?.queue.entries().catch(() => [])) ?? []).filter(
-    (entry) => !(entry.kind === 'folder' || (entry.kind === 'page' && entry.newPage)),
-  );
+  // them: renamed, moved, or gone with a folder deleted here (#1241). Folders
+  // made here only with `madeHere`.
+  const entries = (await ctx.keptContent?.queue.entries().catch(() => [])) ?? [];
+  const changes = madeHere
+    ? entries
+    : entries.filter(
+        (entry) => !(entry.kind === 'folder' || (entry.kind === 'page' && entry.newPage)),
+      );
+  const stopped = stoppedFolders(changes);
   const ids = [
     ...new Set<SpaceId>([
       ...(home ? [home] : []),
@@ -81,7 +93,8 @@ export async function loadPlaces(
           ? [{ spaceId, folderId: null, path: [name] }]
           : [];
       }
-      // Its folders only: the pages don't decide where a share can go.
+      // Its folders only: the pages don't decide where a share can go. Not
+      // in a folder made here that stopped, wherever it was put since.
       const queued = library.withQueued(
         { ...tree, pages: [] } as unknown as Tree,
         spaceId,
@@ -95,7 +108,7 @@ export async function loadPlaces(
           parentId: folder.parentId as FolderId | null,
           name: openedName(folder.metadata),
         })),
-      });
+      }).filter((place) => !underStopped(queued.folders, stopped, place.folderId));
     }),
   );
   return { places: lists.flat(), home };

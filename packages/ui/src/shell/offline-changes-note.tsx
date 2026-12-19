@@ -1,5 +1,10 @@
 import {
+  changeName,
+  goneKey,
+  nothingLeft,
+  publishTriedAgain,
   queueOperations,
+  REFUSED_KEY,
   reviseMetadata,
   type ClientContext,
   type PageId,
@@ -28,38 +33,10 @@ import { shellText } from '../lib/shell-text';
 
 type Entry = queueOperations.QueueEntry;
 
-function nameOf(entry: Entry): string {
-  const untitled = shellText('sidebar.untitled');
-  switch (entry.kind) {
-    case 'page':
-      return entry.payload.title || untitled;
-    case 'folder':
-      return entry.metadata.name;
-    case 'rename':
-      return queueOperations.renamedMetadata(entry).name;
-    case 'delete':
-    case 'move':
-    case 'order':
-      return entry.name || untitled;
-    case 'publish':
-      return entry.title || untitled;
-  }
-}
+const nameOf = (entry: Entry): string => changeName(entry, shellText('sidebar.untitled'));
 
 /** What the note says of a change the server refused as gone or out of reach. */
-const goneText = (entry: Entry): string =>
-  shellText(`offlineNote.gone.${entry.kind === 'page' && entry.newPage ? 'newPage' : entry.kind}`);
-
-/** What the note says of a change the server refused for another reason, before its reason. */
-const REFUSED = {
-  page: 'saved',
-  folder: 'saved',
-  rename: 'saved',
-  delete: 'saved',
-  move: 'moved',
-  publish: 'published',
-  order: 'ordered',
-} as const satisfies Record<Entry['kind'], string>;
+const goneText = (entry: Entry): string => shellText(`offlineNote.gone.${goneKey(entry)}`);
 
 /**
  * The changes made offline that stopped and wait for the person (ADR 0009,
@@ -92,25 +69,8 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
       entry.kind === 'rename' && entry.failure?.kind === 'conflict',
   );
   const others = stopped.filter((entry) => entry.failure?.kind !== 'conflict');
-  // Nothing is left to save of a rename or delete of what's gone: the
-  // person is told, and it goes. Nor of a move or publish: sent again, it
-  // would stop again, so the person moves or publishes it again, online.
-  const nothingLeft = (entry: Entry) =>
-    entry.kind === 'publish' ||
-    entry.kind === 'move' ||
-    entry.kind === 'order' ||
-    ((entry.kind === 'rename' || entry.kind === 'delete') && entry.failure?.kind === 'gone');
-  // What was typed after it, waiting behind it unstopped, not on its way
-  // yet, as the queue holds it (`heldBehind`).
-  const changeWaits = (publish: queueOperations.QueuedPublish) =>
-    (entries ?? []).some(
-      (other) =>
-        other.kind === 'page' &&
-        other.id === publish.id &&
-        other.failure === null &&
-        other.basedOn !== null &&
-        queueOperations.heldBehind(publish, other),
-    );
+  // Nothing is left to save of a rename or delete of what's gone, nor of a
+  // move or publish (`nothingLeft`): the person is told, and it goes.
   const copy = (entry: queueOperations.QueuedPage) =>
     navigator.clipboard.writeText(queueOperations.changeText(entry.payload));
   const act = (work: () => Promise<unknown>) =>
@@ -189,7 +149,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
             </span>{' '}
             {entry.failure?.kind === 'gone'
               ? goneText(entry)
-              : `${t(`offlineNote.refused.${REFUSED[entry.kind]}`)} ${entry.failure?.kind === 'refused' ? entry.failure.message : ''}`}
+              : `${t(`offlineNote.refused.${REFUSED_KEY[entry.kind]}`)} ${entry.failure?.kind === 'refused' ? entry.failure.message : ''}`}
           </p>
           {nothingLeft(entry) ? (
             <div className="flex flex-wrap gap-2">
@@ -199,7 +159,7 @@ export function OfflineChangesNote({ ctx }: { ctx: ClientContext }) {
                   Only beside that change, waiting and not stopped: one
                   stopped goes first, the publish then, and without one, as
                   an older app may leave it, it would stop again. */}
-              {entry.kind === 'publish' && changeWaits(entry) && (
+              {entry.kind === 'publish' && publishTriedAgain(entry, entries ?? []) && (
                 <Button
                   size="sm"
                   variant="outline"

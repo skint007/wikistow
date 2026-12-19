@@ -95,8 +95,9 @@ function failureText(error: unknown, tools: PagesTools, where = ''): string | nu
 /**
  * The New tab (#1240), as Navigation B planned it: New page, New folder and
  * New page from template…, as the web's sidebar makes them. Each asks
- * where it goes, among every place the person can make pages (`loadPlaces`;
- * not folders made on this phone and not sent yet, #1292), and its title or name. A page or
+ * where it goes, among every place the person can make pages (`loadPlaces`),
+ * folders made on this phone and not sent yet included for a page or
+ * folder (#1292), and its title or name. A page or
  * folder goes through the page writer, as the web's do: offline, or with
  * no answer, it is made on this phone and sent once the server answers. A
  * page made opens in the editor over its page; a folder, its tree (`opened`). From a template needs
@@ -209,6 +210,18 @@ function MakeForm({
       }),
     [queries],
   );
+  // And whenever what waits on this phone changes, from here or as it is
+  // sent: a folder made here offered as a place is let go once its
+  // creation stops, or it goes (#1292), whether the Pages tab's tree loads
+  // again or not.
+  const queue = tools.ctx.keptContent?.queue ?? null;
+  useEffect(
+    () =>
+      queue?.subscribe((event) => {
+        if (event.kind !== 'saved' && event.kind !== 'recorded') reloadPlaces();
+      }),
+    [queue],
+  );
   const loads = useRef(0);
   // One load at a time for changes, as following loads trees: changes while
   // one runs make one more once it is done, so a load always ends.
@@ -232,7 +245,7 @@ function MakeForm({
     const mine = loads.current;
     const current = () => !gone.current && mine === loads.current;
     running.current = true;
-    void loadPlaces(toolsNow.current)
+    void loadPlaces(toolsNow.current, { madeHere: making !== 'template' })
       .finally(() => {
         if (mine !== loads.current || gone.current) return;
         running.current = false;

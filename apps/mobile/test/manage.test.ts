@@ -12,6 +12,7 @@ import {
   ordersAt,
   spaceWaitsIn,
   topTransfers,
+  underStopped,
   waitingFor,
   type Node,
 } from '../src/manage.ts';
@@ -218,6 +219,28 @@ describe('moveDestinations, by the web’s rules', () => {
         (each) => each.parentId,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('underStopped', () => {
+  const folders = [
+    { id: 'a', parentId: null },
+    { id: 'b', parentId: 'a' },
+    { id: 'c', parentId: null },
+  ];
+  it('holds for a stopped folder and any folder under it, however it got there', () => {
+    const stopped = new Set(['a']);
+    expect(underStopped(folders, stopped, 'a')).toBe(true);
+    expect(underStopped(folders, stopped, 'b')).toBe(true);
+    expect(underStopped(folders, stopped, 'c')).toBe(false);
+    expect(underStopped(folders, stopped, null)).toBe(false);
+  });
+  it('ends a walk on a loop', () => {
+    const loop = [
+      { id: 'x', parentId: 'y' },
+      { id: 'y', parentId: 'x' },
+    ];
+    expect(underStopped(loop, new Set(['z']), 'x')).toBe(false);
   });
 });
 
