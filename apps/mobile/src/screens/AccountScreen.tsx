@@ -501,7 +501,14 @@ export function AccountScreen({
                   {signOutButton}
                 </>
               }
-              youTools={{ words, security: openSecurity, accountId: account.id, admin, adminTurns }}
+              youTools={{
+                words,
+                security: openSecurity,
+                accountId: account.id,
+                // Its reads go as a screen opens, so not before a session opened offline is confirmed.
+                admin: admin && open.confirmed,
+                adminTurns,
+              }}
             />
           ) : (
             lockedScreen(null)

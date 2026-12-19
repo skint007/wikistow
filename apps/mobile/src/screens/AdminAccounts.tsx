@@ -13,7 +13,7 @@ import {
   type AccountAction,
   type AdminAccount,
 } from '../admin';
-import { shown } from '../pages';
+import { isolated, shown } from '../pages';
 import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import {
@@ -59,7 +59,7 @@ function Accounts({ tools }: { tools: YouTools }) {
 
   const offer = (account: AdminAccount) =>
     choose(
-      filled(w.actionsFor, { name: shown(called(account)) }),
+      filled(w.actionsFor, { name: isolated(shown(called(account))) }),
       accountActions(w, account, tools.accountId).map((action) => ({
         id: action.id,
         label: action.label,
@@ -154,7 +154,7 @@ function AccountRow({
         <Pressable
           testID={`admin-account-actions-${account.email}`}
           accessibilityRole="button"
-          accessibilityLabel={filled(w.actionsFor, { name: shown(called(account)) })}
+          accessibilityLabel={filled(w.actionsFor, { name: isolated(shown(called(account))) })}
           accessibilityState={{ disabled: busy }}
           disabled={busy}
           hitSlop={8}
