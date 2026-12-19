@@ -2395,6 +2395,17 @@
     "itFailed": "失败了",
     "savesFirst": "等待你的更改保存完成"
   },
+  "symbols": {
+    "tabs": "图标",
+    "tabEmoji": "表情",
+    "tabIcons": "图标",
+    "search": "搜索图标",
+    "none": "没有匹配的图标。",
+    "remove": "移除图标",
+    "badge": "页面图标 {{name}}",
+    "change": "更换图标 {{name}}",
+    "picture": "表情符号、图标或图片"
+  },
   "pluginView": {
     "notAvailable": "不可用",
     "notRunning": "此页面来自一个当前未运行的插件。它可能已关闭，或正在启动。"

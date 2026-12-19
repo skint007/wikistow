@@ -2395,6 +2395,17 @@
     "itFailed": "It failed",
     "savesFirst": "Waits until your changes are saved"
   },
+  "symbols": {
+    "tabs": "Icon",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Icons",
+    "search": "Search icons",
+    "none": "No icons match.",
+    "remove": "Remove icon",
+    "badge": "Page icon {{name}}",
+    "change": "Change icon {{name}}",
+    "picture": "Emoji, icon or image"
+  },
   "pluginView": {
     "notAvailable": "Not available",
     "notRunning": "This page comes from a plugin that isn’t running now. It may be off, or starting."

@@ -2395,6 +2395,17 @@
     "itFailed": "실패했습니다",
     "savesFirst": "변경 사항이 저장될 때까지 기다립니다"
   },
+  "symbols": {
+    "tabs": "아이콘",
+    "tabEmoji": "이모지",
+    "tabIcons": "아이콘",
+    "search": "아이콘 검색",
+    "none": "일치하는 아이콘이 없습니다.",
+    "remove": "아이콘 제거",
+    "badge": "페이지 아이콘 {{name}}",
+    "change": "아이콘 {{name}} 변경",
+    "picture": "이모지, 아이콘 또는 이미지"
+  },
   "pluginView": {
     "notAvailable": "사용할 수 없음",
     "notRunning": "이 페이지는 지금 실행 중이 아닌 플러그인의 페이지입니다. 꺼져 있거나 시작하는 중일 수 있습니다."

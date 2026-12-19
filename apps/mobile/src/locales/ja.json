@@ -2395,6 +2395,17 @@
     "itFailed": "失敗しました",
     "savesFirst": "変更が保存されるのを待っています"
   },
+  "symbols": {
+    "tabs": "アイコン",
+    "tabEmoji": "絵文字",
+    "tabIcons": "アイコン",
+    "search": "アイコンを検索",
+    "none": "一致するアイコンはありません。",
+    "remove": "アイコンを削除",
+    "badge": "ページのアイコン {{name}}",
+    "change": "アイコン {{name}} を変更",
+    "picture": "絵文字、アイコン、画像"
+  },
   "pluginView": {
     "notAvailable": "利用できません",
     "notRunning": "このページは、いま動いていないプラグインのものです。オフになっているか、起動中の可能性があります。"
