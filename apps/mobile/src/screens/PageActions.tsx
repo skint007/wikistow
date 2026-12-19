@@ -56,6 +56,8 @@ export type PageShown = {
   pluginCommands?: {
     list: readonly PluginCommand[];
     run: (pluginId: string, commandId: string) => Promise<void>;
+    /** Ticks made while reading aren't saved yet: commands wait for them. */
+    ticksFirst: boolean;
   };
 };
 
@@ -109,7 +111,7 @@ function pluginCommands({
     // The draft shown has a change waiting on this phone: a command would read the one before.
     waits: !live()
       ? words.pagePublish.needsConnection
-      : opened.waiting
+      : opened.waiting || commands.ticksFirst
         ? words.pagePublish.sendsFirst
         : null,
     run: () =>

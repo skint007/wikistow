@@ -2169,21 +2169,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     // after the page's own Delete, wherever the stack is now.
     left: (page) => leavePage(navigation, page.pageId),
   });
-  const actions = usePageActions({
-    tools,
-    navigation,
-    page: { spaceId: pageSpace, pageId },
-    opened: stateOf(opened),
-    // Not the name of a draft, or a page, the server took away.
-    title: gone || refusedHere ? '' : shownTitle,
-    inBrowser,
-    live: () => live(tools),
-    ask: askHere,
-    onScreen: () => pageOnScreen.current,
-    openSheet: sheet.open,
-    comments: comments.comments,
-    pluginCommands: { list: pluginCommandList, run: runPluginCommand },
-  });
   const restyle = () =>
     body.current?.injectJavaScript(
       `(function(s){if(s)s.textContent=${JSON.stringify(tokensCss(paletteNow.current))};})(document.getElementById(${JSON.stringify(TOKENS_ID)})); true;`,
@@ -2256,6 +2241,26 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       if (!pluginHeard(message)) comments.said(message);
     },
     tick: ticks.tap,
+  });
+  const actions = usePageActions({
+    tools,
+    navigation,
+    page: { spaceId: pageSpace, pageId },
+    opened: stateOf(opened),
+    // Not the name of a draft, or a page, the server took away.
+    title: gone || refusedHere ? '' : shownTitle,
+    inBrowser,
+    live: () => live(tools),
+    ask: askHere,
+    onScreen: () => pageOnScreen.current,
+    openSheet: sheet.open,
+    comments: comments.comments,
+    pluginCommands: {
+      list: pluginCommandList,
+      run: runPluginCommand,
+      // Ticks not saved yet: a command would read the page without them.
+      ticksFirst: ticks.unsaved,
+    },
   });
   const headings = document?.headings ?? [];
   // None on a draft that waits for what was ticked to be saved first, which
