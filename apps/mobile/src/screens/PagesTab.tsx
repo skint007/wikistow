@@ -1627,23 +1627,27 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     table,
     tree: tree.data ?? (tree.isError ? undefined : null),
   });
+  const body = useRef<ComponentRef<typeof WebView>>(null);
+  // The heading the person is held at: the one a link named, to start (`reader-heading.ts`).
+  const aim = useReaderHeading(body, pageId, heading ?? null);
   // Moved meanwhile, or in another space than the link named: the page
   // where it is takes this one's place.
   useEffect(() => {
     if (opened?.kind === 'moved') {
+      const held = aim.held();
       navigation.replace('Page', {
         spaceId: opened.spaceId,
         pageId: opened.pageId,
         title,
         emoji,
         ...(view && { view }),
-        // Still at the heading a link named.
-        ...(heading && { heading }),
+        // At the heading held now: the link's, or one chosen since; none once let go.
+        ...(held && { heading: held }),
         // Where it is says it moved, as the web's page does (`useArrivedMoved`).
         moved: true,
       });
     }
-  }, [opened, navigation, title, emoji, view, heading]);
+  }, [opened, navigation, title, emoji, view, aim]);
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],
@@ -1662,7 +1666,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // it changes (`accessNow`), so a reader's History stays as pages load.
   const sheet = usePageSheet([pageId, accessNow(taken)].join(':'));
   // Its comments, against the version shown (#1259), while one does.
-  const body = useRef<ComponentRef<typeof WebView>>(null);
   const commentsPage = useMemo(
     () =>
       opened?.kind === 'page'
@@ -1770,8 +1773,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // Drawn afresh after a link loaded itself (`onError`).
   const [drawn, setDrawn] = useState(0);
   const script = useReaderScript();
-  // The heading the person is held at: the one a link named, to start (`reader-heading.ts`).
-  const aim = useReaderHeading(body, pageId, heading ?? null);
   const scrollTo = aim.go;
   const headerHeight = useHeaderHeight();
   // Find on page, and the page's contents, from the page's menu.

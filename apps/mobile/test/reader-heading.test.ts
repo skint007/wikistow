@@ -65,3 +65,14 @@ describe('HeadingAim', () => {
     expect(aim.opened('plan', null)).toBeNull();
   });
 });
+
+describe('HeadingAim held', () => {
+  it('is the heading chosen last, which a move takes to the page where it is', () => {
+    const aim = new HeadingAim('plan', 'dates');
+    expect(aim.held).toBe('dates');
+    aim.go('costs');
+    expect(aim.held).toBe('costs');
+    aim.left();
+    expect(aim.held).toBeNull();
+  });
+});

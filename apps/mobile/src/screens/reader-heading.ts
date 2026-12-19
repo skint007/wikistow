@@ -6,7 +6,7 @@
 // drawn is sent to the heading again, until the person touches the page or
 // finds in it. Nothing here guesses which redraw is the last. Keeping the
 // place the person scrolled to through later redraws is not this (#1380).
-import { useCallback, useEffect, useRef, type ComponentRef, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type ComponentRef, type RefObject } from 'react';
 import type { WebView } from 'react-native-webview';
 
 /**
@@ -43,6 +43,11 @@ export class HeadingAim {
     return heading;
   }
 
+  /** The heading held, if any: a move's screen opens at it. */
+  get held(): string | null {
+    return this.at;
+  }
+
   /** A document of the page was drawn: it goes to the heading held. */
   drawn(): string | null {
     return this.at;
@@ -73,7 +78,8 @@ const scrollScript = (id: string) =>
  * page `pageId` opened at `heading`: `drawn` once a document's script is
  * there, `said` for what the script says of it (true where it was about
  * this), `go` to a heading of the page, `left` as the person goes
- * elsewhere in it from outside the page, as Find on page does.
+ * elsewhere in it from outside the page, as Find on page does, and
+ * `held`, the heading held now.
  */
 export function useReaderHeading(
   view: RefObject<ComponentRef<typeof WebView> | null>,
@@ -84,6 +90,7 @@ export function useReaderHeading(
   said: (message: { type: string } & Record<string, unknown>) => boolean;
   go: (id: string) => void;
   left: () => void;
+  held: () => string | null;
 } {
   const aim = useRef<HeadingAim | null>(null);
   aim.current ??= new HeadingAim(pageId, heading);
@@ -99,6 +106,7 @@ export function useReaderHeading(
   const drawn = useCallback(() => scroll(aim.current!.drawn()), [scroll]);
   const go = useCallback((id: string) => scroll(aim.current!.go(id)), [scroll]);
   const left = useCallback(() => aim.current!.left(), []);
+  const held = useCallback(() => aim.current!.held, []);
   const said = useCallback((message: { type: string } & Record<string, unknown>) => {
     if (message.type === 'left') {
       aim.current!.left();
@@ -110,5 +118,5 @@ export function useReaderHeading(
     }
     return false;
   }, []);
-  return { drawn, said, go, left };
+  return useMemo(() => ({ drawn, said, go, left, held }), [drawn, said, go, left, held]);
 }
