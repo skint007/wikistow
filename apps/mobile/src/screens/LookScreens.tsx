@@ -4,6 +4,7 @@
 // blue. It goes through the page writer, so offline it waits on this phone.
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { MetadataRevisionId } from '@wikistow/contracts';
 import { ApiError } from '@wikistow/client/api';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Image, Pressable, ScrollView, Text, View } from 'react-native';
@@ -108,7 +109,10 @@ export function FolderLookScreen({
   const loaded = shownData(tree)?.folders.find((each) => each.id === folderId)?.metadata;
   const opened = loaded?.opened.kind === 'current' ? loaded.opened.metadata : null;
   const imageWaits = offline || waitingFor(queue.data ?? [], folderId) !== 'none';
-  const [choice, setChoice] = useState<FolderChoice | null>(null);
+  // What was chosen, with the version of the folder it was chosen on.
+  const [choice, setChoice] = useState<{ look: FolderChoice; head: MetadataRevisionId } | null>(
+    null,
+  );
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -119,6 +123,17 @@ export function FolderLookScreen({
     },
     [],
   );
+  // Someone changed the folder since: what was chosen goes, and saying so,
+  // so a save never writes a choice over what they changed. Not while
+  // saving, where the server refuses a stale one and this save's own change
+  // comes next.
+  const head = loaded?.head;
+  useEffect(() => {
+    if (!busy && choice && head !== undefined && choice.head !== head) {
+      setChoice(null);
+      setProblem(w.folderStale);
+    }
+  }, [busy, choice, head, w]);
   const name = opened ? isolated(shown(opened.name)) : null;
   useEffect(() => {
     navigation.setOptions({
@@ -133,8 +148,14 @@ export function FolderLookScreen({
     );
   }
   const current = folderChoice(opened);
-  const look = choice ?? current;
-  const pick = (next: FolderChoice) => setChoice(picked(current, next, imageWaits));
+  // Only a choice made on this version counts, and offline, or with a change
+  // of the folder waiting, the image stays as it is, however it was chosen.
+  const chosen = choice?.head === loaded.head ? choice.look : null;
+  const look = chosen ? picked(current, chosen, imageWaits) : current;
+  const pick = (next: FolderChoice) => {
+    setProblem(null);
+    setChoice({ look: next, head: loaded.head });
+  };
   // Leave this screen only, as a Search jump may have put others above it.
   const leave = () => {
     const routes = navigation.getState().routes.filter((each) => each.key !== route.key);
