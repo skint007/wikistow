@@ -9,10 +9,10 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery } from '@tanstack/react-query';
 import type { exportOperations } from '@wikistow/client';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { AppState, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { AppState, ScrollView, Switch, Text, View } from 'react-native';
 import { spaceWaitsIn } from '../manage';
 import { isolated, shown } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { exportStatus, exportSummary, exportToFile } from '../transfer';
 import { filled } from '../words';
 import type { Written } from '../file-sheet';
@@ -41,6 +41,8 @@ class TooLarge extends Error {}
 export function ExportScreen({ route, navigation, tools }: Props) {
   const { words, library, ctx } = tools;
   const { spaceId, folderId, pageId, name } = route.params;
+  const styles = useStyles();
+  const colors = useColors();
   const online = useSyncExternalStore(tools.connection.subscribe, () => live(tools));
   // What waits on this phone in the space: not in the zip, which says so.
   const queue = useQuery(queueQuery(tools));
@@ -254,6 +256,7 @@ export function ExportScreen({ route, navigation, tools }: Props) {
 
 /** How far it has got, as the web's progress bar. */
 export function Bar({ done, total }: { done: number; total: number }) {
+  const styles = useStyles();
   const part = total > 0 ? Math.min(1, done / total) : 0;
   return (
     <View
@@ -266,7 +269,7 @@ export function Bar({ done, total }: { done: number; total: number }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   screen: { padding: space.edge, gap: space.medium },
   note: { fontSize: 15, lineHeight: 21, color: colors.muted },
   strong: { fontSize: 15, lineHeight: 21, fontWeight: '700', color: colors.foreground },
@@ -276,4 +279,4 @@ const styles = StyleSheet.create({
   track: { height: 8, borderRadius: 4, backgroundColor: colors.border, overflow: 'hidden' },
   fill: { height: '100%', borderRadius: 4, backgroundColor: colors.primary },
   actions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: space.small },
-});
+}));

@@ -5,32 +5,14 @@
 import { Ionicons } from '@expo/vector-icons';
 import { highlightMatches, highlightParts, REPOSITORY } from '@wikistow/client/whats-new';
 import { useMemo, useState } from 'react';
-import {
-  FlatList,
-  Modal,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
+import { FlatList, Modal, Platform, Pressable, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { version } from '../../package.json';
 import { noteActivity } from '../activity';
 import { changelogReleases } from '../changelog';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { categoryText, listedFor, releaseDay, type Listed } from '../whats-new';
 import { filled, type Words } from '../words';
-
-// The web theme's status pills and highlight (`theme.css`), only drawn here.
-const tints = {
-  draft: '#fff3d6',
-  draftForeground: '#9a6200',
-  published: '#e3f6e9',
-  publishedForeground: '#1f7a45',
-  highlight: '#fff3a3',
-} as const;
 
 // A build between releases adds its commit, as `0.5.0+5b9e5ec4`.
 const installed = version.split('+')[0];
@@ -43,6 +25,8 @@ export function WhatsNewRow({
   words: Words;
   openInBrowser: (url: string) => Promise<void>;
 }) {
+  const styles = useStyles();
+  const colors = useColors();
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -72,6 +56,8 @@ function WhatsNew({
   openInBrowser: (url: string) => Promise<void>;
   close: () => void;
 }) {
+  const styles = useStyles();
+  const colors = useColors();
   const insets = useSafeAreaInsets();
   const releases = changelogReleases();
   const [query, setQuery] = useState('');
@@ -205,6 +191,8 @@ function ReleaseNotes({
   toggle: () => void;
   openInBrowser: (url: string) => Promise<void>;
 }) {
+  const styles = useStyles();
+  const colors = useColors();
   const { version: shown, date, prerelease, highlights } = release;
   const day = releaseDay(date);
   const changes = `${REPOSITORY}/releases/tag/v${shown}`;
@@ -263,6 +251,7 @@ function ReleaseNotes({
 
 /** A highlight's text, with what's between backticks shown as code, and `words` marked. */
 function Highlight({ text, words }: { text: string; words: readonly string[] }) {
+  const styles = useStyles();
   return highlightParts(text, words).map(({ code, pieces }, index) => (
     <Text key={index} style={code ? styles.code : undefined}>
       {pieces.map((piece, at) =>
@@ -278,7 +267,8 @@ function Highlight({ text, words }: { text: string; words: readonly string[] }) 
   ));
 }
 
-const styles = StyleSheet.create({
+// The pills and the found words' mark in the web theme's status and highlight colours.
+const useStyles = themed((colors) => ({
   row: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -342,8 +332,8 @@ const styles = StyleSheet.create({
     borderRadius: 999,
     overflow: 'hidden',
   },
-  prerelease: { backgroundColor: tints.draft, color: tints.draftForeground },
-  thisVersion: { backgroundColor: tints.published, color: tints.publishedForeground },
+  prerelease: { backgroundColor: colors.draft, color: colors.onDraft },
+  thisVersion: { backgroundColor: colors.published, color: colors.onPublished },
   body: { gap: space.medium, paddingHorizontal: space.medium, paddingBottom: space.medium },
   category: { gap: 6 },
   categoryTitle: { fontSize: 14, fontWeight: '700', color: colors.foreground },
@@ -351,7 +341,7 @@ const styles = StyleSheet.create({
   bullet: { fontSize: 14, lineHeight: 21, color: colors.muted },
   itemText: { flex: 1, fontSize: 14, lineHeight: 21, color: colors.foreground },
   code: { fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace', fontSize: 13 },
-  mark: { backgroundColor: tints.highlight },
+  mark: { backgroundColor: colors.highlight },
   link: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
   linkText: { fontSize: 14, fontWeight: '700', color: colors.primary },
-});
+}));
