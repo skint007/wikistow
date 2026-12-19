@@ -291,7 +291,7 @@ export class PageTicks<Now> {
       this.#setUndo({ undoing: false, undoneAt: this.#clock() });
       this.queue.discardWhere(({ on }) => this.#undone(on));
       // How a flush of what it took back went is said no more.
-      if (this.queue.get().changes.length === 0) this.queue.forget();
+      if (this.queue.get().changes.length === 0) this.queue.forget({ told: true });
     })();
     this.#undoing = undoing;
     return undoing;

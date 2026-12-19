@@ -146,7 +146,7 @@ import { ORDER } from '../page-actions';
 import { useFileSheet } from './FileSheet';
 import { followReaderLink } from './reader-links';
 import { useReaderHeading } from './reader-heading';
-import { shownWithTicks, tickedPublishOf, ticksWaiting } from '../reading-ticks';
+import { shownWithTicks, tickedPublishOf, ticksWaiting, undoOffered } from '../reading-ticks';
 import { useReadingTicks } from './reading-ticks-hook';
 import { useShowProperties } from './ShowPropertiesCard';
 import { useReaderComments } from './PageComments';
@@ -2071,6 +2071,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // said as what was ticked waiting to be sent (#1251).
   const tickedWaits =
     opened?.kind === 'page' && opened.audience === 'published' && tickedPublishOf(publishes);
+  // Undo, only where the page's own load found what was ticked waiting
+  // (`ticksWaiting`, as Undo reads it again), of the draft the queue holds
+  // now, with nothing else of the page's beside it (`ticksQueued`, #1385).
+  const undoable = tickedWaits && opened?.kind === 'page' && undoOffered(publishes, opened.ticked);
   // The page as it opened, its version shown or not: the switch, notes and
   // actions stay when the version asked for is a newer app's (`newer`), to go back.
   const notesOf = stateOf(opened);
@@ -2397,7 +2401,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                 ticks.savingFirst
                   ? null
                   : tickedWaits
-                    ? !publishes.undoable ||
+                    ? !undoable ||
                       ticks.undoing ||
                       publishes.waiting?.sending ||
                       publishes.change?.sending

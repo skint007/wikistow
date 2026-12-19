@@ -366,3 +366,16 @@ export function tickedPublishOf({
   if (!waiting?.publishedOn || !waiting.change || !change || change.newPage) return false;
   return waiting.draft?.version === change.version;
 }
+
+/**
+ * Whether Undo is offered for what was ticked offline (#1385): only where
+ * the page's own load found it waiting (`ticked`, from `ticksWaiting`,
+ * which Undo reads by again), of the draft the queue holds now, with
+ * nothing else of the page's beside it (`undoable`, from `ticksQueued`).
+ */
+export function undoOffered(
+  queued: { undoable: boolean; change: queueOperations.QueuedPage | null },
+  ticked: { version: number } | null,
+): boolean {
+  return queued.undoable && ticked !== null && ticked.version === queued.change?.version;
+}

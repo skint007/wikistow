@@ -13,6 +13,7 @@ import {
   tickAvailable,
   tickedPublishOf,
   ticksQueued,
+  undoOffered,
   type FlushSteps,
 } from '../src/reading-ticks.ts';
 import { wordsFor } from '../src/words.ts';
@@ -353,5 +354,18 @@ describe('what Undo takes back, as the queue holds it (#1385)', () => {
 
   it('is none with anything else of the page’s waiting, as a move', () => {
     expect(ticksQueued([change(), publish(), { kind: 'move', id: 'p' } as never])).toBeNull();
+  });
+});
+
+describe('when Undo is offered (#1385)', () => {
+  const change = { kind: 'page', version: 4 } as never;
+
+  it('only where the page’s load found the ticks waiting, at the version the queue holds', () => {
+    expect(undoOffered({ undoable: true, change }, { version: 4 })).toBe(true);
+    // The load found the draft holds more than ticks, or none waiting.
+    expect(undoOffered({ undoable: true, change }, null)).toBe(false);
+    // A newer draft saved since the load: offered once the page shows it.
+    expect(undoOffered({ undoable: true, change }, { version: 3 })).toBe(false);
+    expect(undoOffered({ undoable: false, change }, { version: 4 })).toBe(false);
   });
 });

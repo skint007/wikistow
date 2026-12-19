@@ -586,3 +586,14 @@ describe('round 2 of #1385', () => {
     ticks.forget();
   });
 });
+
+describe('round 3 of #1385', () => {
+  it('a successful Undo says no more how an earlier visit’s flush went either', async () => {
+    const { ticks, load } = page('page-y3');
+    ticks.add(sow, made(), load());
+    ticks.queue.told({ last: null, error: new Error('refused') });
+    await ticks.undo(async () => {});
+    expect(ticks.queue.get().before).toBeNull();
+    ticks.forget();
+  });
+});
