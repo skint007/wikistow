@@ -3,6 +3,7 @@ import { ApiError } from '../src/api/client.ts';
 import {
   accessChange,
   liveShares,
+  ownedGroups,
   shareCovering,
   shareTarget,
   standingFrom,
@@ -79,5 +80,38 @@ describe('owner standing', () => {
     expect(standingFrom({ status: 'success', data: { id: 'adder' }, error: null })).toBe(
       'unconfirmed',
     );
+  });
+});
+
+describe('owned spaces, by what replacing keys does there', () => {
+  const space = (
+    id: string,
+    fields: Partial<Record<'checked' | 'alone' | 'earlierKey' | 'sharing', boolean>>,
+  ) => ({
+    id,
+    checked: true,
+    alone: true,
+    earlierKey: true,
+    sharing: true,
+    ...fields,
+  });
+  const ids = (spaces: readonly { id: string }[]) => spaces.map((s) => s.id);
+
+  it('names each space once, by whether others own it, and leaves out one nobody else is in', () => {
+    const groups = ownedGroups([
+      space('alone', {}),
+      space('nobody', { sharing: false }),
+      space('shared', { alone: false }),
+      space('unchecked', { checked: false, alone: false }),
+    ]);
+    expect(ids(groups.alone)).toEqual(['alone']);
+    expect(ids(groups.shared)).toEqual(['shared']);
+    expect(ids(groups.unchecked)).toEqual(['unchecked']);
+  });
+
+  it('offers a copy only of a space owned alone at an earlier key', () => {
+    const groups = ownedGroups([space('before', {}), space('since', { earlierKey: false })]);
+    expect(ids(groups.alone)).toEqual(['before', 'since']);
+    expect(ids(groups.toCopy)).toEqual(['before']);
   });
 });

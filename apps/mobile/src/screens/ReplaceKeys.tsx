@@ -7,7 +7,6 @@
 // panel's (`RotationTools`): this asks, and says what came of it.
 // Types only from the client library: its calls come from `rotation.client`,
 // loaded once libsodium is ready, as this module is loaded before.
-import type { rotatedShareOperations } from '@wikistow/client';
 import { systemRoutes } from '@wikistow/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
@@ -21,15 +20,15 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { isolated, openedName, shown } from '../pages';
+import { isolated, shown } from '../pages';
 import { groupsTyped, pickGroups, type RotationOutcome } from '../replace-keys';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { dayOf, Hint, LabelledField, SettingRow } from './settings-parts';
 import { securityMessage } from './SignInSettings';
-import { AfterRotation, useFinishing } from './AfterRotation';
-import { leftToFinish } from '@wikistow/client/sharing-model';
+import { AfterRotation, useFinishing, useOwned, type OwnedNamed } from './AfterRotation';
+import { leftToFinish, ownedGroups } from '@wikistow/client/sharing-model';
 import type { RotationTools } from './VaultPanel';
 
 /** The Replace my keys row, where the server lets people replace their keys, or the person did. */
@@ -37,13 +36,11 @@ export function ReplaceKeysRow({
   words,
   rotation,
   online,
-  openInBrowser,
   server,
 }: {
   words: Words;
   rotation: RotationTools;
   online: boolean;
-  openInBrowser: (url: string) => Promise<void>;
   server: string;
 }) {
   const w = words.replaceKeys;
@@ -90,8 +87,7 @@ export function ReplaceKeysRow({
           words={words}
           rotation={rotation}
           canRotate={canRotate}
-          openInBrowser={openInBrowser}
-          server={server}
+          online={online}
           onClose={close}
         />
       )}
@@ -112,15 +108,13 @@ function ReplaceKeysScreen({
   words,
   rotation,
   canRotate,
-  openInBrowser,
-  server,
+  online,
   onClose,
 }: {
   words: Words;
   rotation: RotationTools;
   canRotate: boolean;
-  openInBrowser: (url: string) => Promise<void>;
-  server: string;
+  online: boolean;
   onClose: () => void;
 }) {
   const styles = useStyles();
@@ -181,9 +175,11 @@ function ReplaceKeysScreen({
             <Hint>{w.off}</Hint>
           )}
           {retired && (
-            <FinishInBrowser
+            <AfterRotation
               words={words}
-              onBrowser={() => void openInBrowser(`${server}/settings/vault`).catch(() => {})}
+              rotation={rotation}
+              online={online}
+              beforeLeaving={onClose}
             />
           )}
         </ScrollView>
@@ -191,51 +187,6 @@ function ReplaceKeysScreen({
       {rotation.prompt}
     </Modal>
   );
-}
-
-/** A space owned alone is copied in the browser, for now; the shares move on the phone (#1262). */
-function FinishInBrowser({ words, onBrowser }: { words: Words; onBrowser: () => void }) {
-  const styles = useStyles();
-  return (
-    <View style={styles.block}>
-      <Text style={styles.body}>{words.replaceKeys.finishInBrowser}</Text>
-      <Button
-        testID="replace-keys-browser"
-        quiet
-        label={words.unlock.openBrowser}
-        onPress={onBrowser}
-      />
-    </View>
-  );
-}
-
-/** A space this person owns, named, and what replacing their keys does there. */
-type OwnedNamed = rotatedShareOperations.OwnedSpace & { name: string; sharing: boolean };
-
-/** The spaces the person owns, and whether anyone else is in one owned alone. */
-function useOwned(rotation: RotationTools, words: Words) {
-  const { ctx, client } = rotation;
-  return useQuery({
-    queryKey: ['rotation', 'owned', ctx.identity.public.keyVersion],
-    queryFn: async (): Promise<OwnedNamed[]> => {
-      const [owned, spaces] = await Promise.all([client.ownedSpaces(ctx), client.loadSpaces(ctx)]);
-      return Promise.all(
-        owned.map(async (space) => {
-          // Unknown counts as shared: named, never hidden.
-          let sharing = true;
-          try {
-            const shares = await client.listShares(ctx, space.spaceId);
-            sharing = !space.alone || shares.some((share) => share.members.length > 0);
-          } catch {
-            // Left as unknown.
-          }
-          const metadata = spaces.find((s) => s.id === space.spaceId)?.metadata ?? null;
-          const name = (metadata && openedName(metadata)) ?? words.replaceKeys.aSpace;
-          return { ...space, name: isolated(shown(name)), sharing };
-        }),
-      );
-    },
-  });
 }
 
 const listed = (spaces: readonly OwnedNamed[]) => spaces.map((space) => space.name).join(', ');
@@ -257,10 +208,7 @@ function SpacesBefore({ words, rotation }: { words: Words; rotation: RotationToo
         <Button quiet label={w.retry} onPress={() => void owned.refetch()} />
       </View>
     );
-  const all = owned.data;
-  const alone = all.filter((space) => space.checked && space.alone && space.sharing);
-  const shared = all.filter((space) => space.checked && !space.alone);
-  const unchecked = all.filter((space) => !space.checked);
+  const { alone, shared, unchecked } = ownedGroups(owned.data);
   if (alone.length + shared.length + unchecked.length === 0) return null;
   return (
     <View style={styles.block} testID="rotation-spaces">
@@ -367,7 +315,6 @@ function Choose({
       <Text style={styles.body}>{w.introWhat}</Text>
       <Text style={styles.body}>{w.introShared}</Text>
       <Text style={styles.body}>{w.introUpdate}</Text>
-      <Text style={styles.body}>{w.browserNote}</Text>
       <SpacesBefore words={words} rotation={rotation} />
       <View style={styles.block}>
         <Text style={styles.name}>{w.agentsLegend}</Text>

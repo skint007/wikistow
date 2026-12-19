@@ -1,10 +1,9 @@
-import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@wikistow/client/api';
 import type { SpaceId } from '@wikistow/contracts';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
 import {
   crossesShare,
   foldersUnder,
@@ -39,6 +38,7 @@ import {
   type Running,
 } from './node-actions';
 import { showNotice } from './Notice';
+import { Choices, leaveRoute, RunningHere, useRunsHere } from './move-parts';
 import { Button, Problem } from './parts';
 import {
   queueQuery,
@@ -289,30 +289,11 @@ export function MoveScreen({ route, navigation, tools }: Props) {
           ? moveFailureText(tools, previewError, acting.kind)
           : copyFailureText(tools, previewError, copy, false);
 
-  /** Leave by this screen's own route, wherever the stack is now: never what is on top instead. */
-  const leave = () => {
-    const now = navigation.getState();
-    const routes = now.routes.filter((each) => each.key !== route.key);
-    if (routes.length < now.routes.length) {
-      navigation.reset({ ...now, routes, index: routes.length - 1 });
-    }
-  };
+  const leave = () => leaveRoute(navigation, route.key);
 
   // While a move worked out first, or a copy, runs on this screen: how far
   // it has got, and Stop while it still stops.
-  const [progress, setProgress] = useState<{ text: string; stop: (() => void) | null } | null>(
-    null,
-  );
-  const mounted = useRef(true);
-  // What the notice says if the person leaves while it runs: it goes on behind.
-  const going = useRef<string | null>(null);
-  useEffect(
-    () => () => {
-      mounted.current = false;
-      if (going.current !== null) showNotice({ ctx, message: going.current, running: true });
-    },
-    [ctx],
-  );
+  const runs = useRunsHere(ctx);
 
   /**
    * How a move or copy that runs on this screen tells how it goes, as the
@@ -321,28 +302,14 @@ export function MoveScreen({ route, navigation, tools }: Props) {
    * says how it went. Left meanwhile, it goes on behind, the notice saying
    * so, without Stop, as the web's quiet moves.
    */
-  const onScreen = (message: string, stop: (() => void) | null): Running => {
-    // Once pressed, Stop doesn't come back while it stops, as the web's `stopAsked`.
-    let asked = false;
-    const stopNow =
-      stop &&
-      (() => {
-        asked = true;
-        stop();
-      });
-    going.current = message;
-    setProgress({ text: message, stop: stopNow });
-    return {
-      progress: (text, stoppable = true) => {
-        if (mounted.current) setProgress({ text, stop: stoppable && !asked ? stopNow : null });
-      },
-      finish: (next) => {
-        going.current = null;
-        showNotice(next);
-        if (mounted.current) leave();
-      },
-    };
-  };
+  const onScreen = (message: string, stop: (() => void) | null): Running => ({
+    progress: runs.start(message, stop),
+    finish: (next) => {
+      const here = runs.end();
+      showNotice(next);
+      if (here) leave();
+    },
+  });
 
   /**
    * Move or Copy. A move that keeps who can read it closes this screen at
@@ -405,7 +372,7 @@ export function MoveScreen({ route, navigation, tools }: Props) {
       }
       const text = copyFailureText(tools, error, copy);
       if (text === null) {
-        going.current = null;
+        runs.end();
         return tools.signedOut();
       }
       const refused = error instanceof library.manage.PagesRefused ? error : null;
@@ -445,39 +412,22 @@ export function MoveScreen({ route, navigation, tools }: Props) {
           <Text style={styles.label} accessibilityRole="header">
             {words.moves.spaceLabel}
           </Text>
-          <View style={styles.group}>
-            {offered.map((each, index) => {
-              const on = each.spaceId === toSpace;
-              return (
-                <Pressable
-                  key={each.spaceId}
-                  testID={`move-space-${each.spaceId}`}
-                  accessibilityRole="radio"
-                  accessibilityState={{ checked: on, disabled: busy }}
-                  disabled={busy}
-                  onPress={() => {
-                    if (on) return;
-                    setToSpace(each.spaceId);
-                    setPicked(null);
-                    setLostPick(false);
-                    setSpaceLost(false);
-                  }}
-                  style={({ pressed }) => [
-                    styles.row,
-                    index < offered.length - 1 && styles.divided,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Ionicons
-                    name={on ? 'radio-button-on' : 'radio-button-off'}
-                    size={20}
-                    color={on ? colors.primary : colors.muted}
-                  />
-                  <Text style={[styles.rowText, styles.grow]}>{spaceLabel(each)}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <Choices
+            choices={offered.map((each) => ({
+              key: each.spaceId,
+              label: spaceLabel(each),
+              testID: `move-space-${each.spaceId}`,
+            }))}
+            picked={toSpace}
+            disabled={busy}
+            onPick={(key) => {
+              if (key === toSpace) return;
+              setToSpace(key as SpaceId);
+              setPicked(null);
+              setLostPick(false);
+              setSpaceLost(false);
+            }}
+          />
         </>
       )}
       {spaceLost && <Problem>{words.moves.spaceGone}</Problem>}
@@ -541,40 +491,20 @@ export function MoveScreen({ route, navigation, tools }: Props) {
                   : words.moves.nowhereToMake}
             </Text>
           ) : (
-            <View style={styles.group}>
-              {places.map((each, index) => {
-                const key = keyOf(each);
-                const on = key === picked;
-                return (
-                  <Pressable
-                    key={key || 'top'}
-                    testID={`move-to-${key || 'top'}`}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: on, disabled: busy }}
-                    disabled={busy}
-                    onPress={() => {
-                      setPicked(key);
-                      setLostPick(false);
-                      setSpaceLost(false);
-                    }}
-                    style={({ pressed }) => [
-                      styles.row,
-                      index < places.length - 1 && styles.divided,
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    <Ionicons
-                      name={on ? 'radio-button-on' : 'radio-button-off'}
-                      size={20}
-                      color={on ? colors.primary : colors.muted}
-                    />
-                    <Text style={[styles.rowText, styles.grow]}>
-                      {placeText(words, each, destName)}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <Choices
+              choices={places.map((each) => ({
+                key: keyOf(each),
+                label: placeText(words, each, destName),
+                testID: `move-to-${keyOf(each) || 'top'}`,
+              }))}
+              picked={picked}
+              disabled={busy}
+              onPick={(key) => {
+                setPicked(key);
+                setLostPick(false);
+                setSpaceLost(false);
+              }}
+            />
           )}
         </>
       )}
@@ -608,24 +538,7 @@ export function MoveScreen({ route, navigation, tools }: Props) {
           }}
         />
       )}
-      {progress && (
-        <View style={styles.note}>
-          <Text testID="move-progress" accessibilityRole="text" style={styles.progress}>
-            {progress.text}
-          </Text>
-          {progress.stop && (
-            <Button
-              testID="move-stop"
-              quiet
-              label={words.moves.stop}
-              onPress={() => {
-                progress.stop?.();
-                setProgress({ text: progress.text, stop: null });
-              }}
-            />
-          )}
-        </View>
-      )}
+      <RunningHere words={words} progress={runs.progress} onStop={runs.stopping} />
       <Button
         testID="move-confirm"
         label={copy ? words.moves.buttonCopy : words.moves.buttonMove}
@@ -642,25 +555,5 @@ const useStyles = themed((colors) => ({
   hint: { fontSize: 14, lineHeight: 20, color: colors.muted },
   label: { fontSize: 13, fontWeight: '600', color: colors.muted, marginTop: space.small },
   note: { gap: space.small },
-  progress: { fontSize: 15, fontWeight: '600', color: colors.foreground },
   line: { fontSize: 14, lineHeight: 20, color: colors.foreground },
-  group: {
-    backgroundColor: colors.card,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: colors.border,
-    overflow: 'hidden',
-  },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.medium,
-    minHeight: 48,
-    paddingHorizontal: space.medium,
-    paddingVertical: space.small,
-  },
-  rowText: { fontSize: 15, color: colors.foreground },
-  divided: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  pressed: { backgroundColor: colors.background },
-  grow: { flex: 1 },
 }));

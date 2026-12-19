@@ -108,6 +108,7 @@ import { ImportScreen } from './ImportScreen';
 import { GroupScreen, GroupsScreen } from './GroupsScreen';
 import { GiveAccessScreen } from './GiveAccess';
 import { FinishRotationScreen } from './FinishRotation';
+import { SpaceMoveScreen } from './SpaceMoveScreen';
 import { OwnerConfirm } from './OwnerConfirm';
 import { PendingOwnerWork } from './PendingOwnerWork';
 import { useOwnerStanding } from './sharing-parts';
@@ -262,6 +263,12 @@ export type PagesParams = {
   SpaceLook: { spaceId: SpaceId };
   /** Delete space… for its owners (#1243). */
   DeleteSpace: { spaceId: SpaceId };
+  /**
+   * Move space into…, or Copy space into… with `copy`, for its owners
+   * (#1368); with `alone`, a copy of a space owned alone into a new space,
+   * after replacing keys.
+   */
+  MoveSpace: { spaceId: SpaceId; copy?: boolean; alone?: boolean };
   /** A folder's Emoji and colour… (#1244). */
   FolderLook: { spaceId: SpaceId; folderId: FolderId };
 };
@@ -354,6 +361,9 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         </Stack.Screen>
         <Stack.Screen name="DeleteSpace" options={{ title: tools.words.spaces.deleteTitle }}>
           {(props) => <DeleteSpaceScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="MoveSpace" options={{ title: '' }}>
+          {(props) => <SpaceMoveScreen {...props} tools={tools} />}
         </Stack.Screen>
         <Stack.Screen name="FolderLook" options={{ title: tools.words.looks.folderTitleUnnamed }}>
           {(props) => <FolderLookScreen {...props} tools={tools} />}
@@ -904,7 +914,9 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     tree: shownData(query),
     owner: folderId === null && standing === 'owner',
     onPick: (action) =>
-      navigation.push(action === 'look' ? 'SpaceLook' : 'DeleteSpace', { spaceId }),
+      action === 'moveInto' || action === 'copyInto'
+        ? navigation.push('MoveSpace', { spaceId, ...(action === 'copyInto' && { copy: true }) })
+        : navigation.push(action === 'look' ? 'SpaceLook' : 'DeleteSpace', { spaceId }),
   });
   const actionsShown = headerOffers || spaceItems.length > 0;
   useEffect(() => {

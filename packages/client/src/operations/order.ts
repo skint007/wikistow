@@ -2,7 +2,7 @@
 // top of a space (protocol section 10, Order, #400). The order is shared: everyone
 // who sees the folder sees it, and anyone who can edit there changes it.
 import { structureRoutes, type FolderId, type Position, type SpaceId } from '@wikistow/contracts';
-import { positionsFor, type PositionWrite } from '../positions.ts';
+import { hasOwnOrder, positionsFor, type PositionWrite } from '../positions.ts';
 import type { ClientContext } from './session.ts';
 
 /**
@@ -59,6 +59,17 @@ export function placing(
     position: moving.position as Position | null,
   };
   return { own, others: writes.filter((write) => write.nodeId !== nodeId) };
+}
+
+/**
+ * In a folder with an order of its own, the writes that give what has no
+ * position yet one, in the order shown, after the rest, so what comes later
+ * goes after it: for a whole space copied or moved in, whose top the server
+ * places by ID alone. Null where there is nothing to fill.
+ */
+export function filling(shown: readonly Shown[]): PositionWrite[] | null {
+  if (!hasOwnOrder(shown) || shown.every((child) => child.position !== null)) return null;
+  return positionsFor(shown, null);
 }
 
 /**

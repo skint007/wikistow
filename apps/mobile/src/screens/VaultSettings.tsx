@@ -132,13 +132,7 @@ function VaultSection({
       </SettingRow>
       {keys.rotation && (
         <>
-          <ReplaceKeysRow
-            words={words}
-            rotation={keys.rotation}
-            online={online}
-            openInBrowser={openInBrowser}
-            server={server}
-          />
+          <ReplaceKeysRow words={words} rotation={keys.rotation} online={online} server={server} />
           <ReplacedKeysRow
             words={words}
             rotation={keys.rotation}
