@@ -44,6 +44,7 @@ export * from './page-view.ts';
 export * from './folder-table.ts';
 export * from './page-rename.ts';
 export * from './move-messages.ts';
+export * from './offline-changes.ts';
 export * from './people.ts';
 export * from './payload.ts';
 export * from './positions.ts';

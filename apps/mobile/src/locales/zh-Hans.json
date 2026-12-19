@@ -720,6 +720,32 @@
     "mayBeMade": "它可能已经创建，并带有能保存的内容。再试之前，请先查看 {{place}}。",
     "placeChanged": "你选择后位置已更改。请重新选择位置。"
   },
+  "offlineChanges": {
+    "ok": "确定",
+    "goneNewPage": "你离线期间，创建它所在的文件夹被删除了，或者你失去了访问权限。",
+    "goneFolder": "你离线期间，创建它所在的文件夹被删除了，或者你失去了访问权限。",
+    "goneRename": "你离线期间，此文件夹被删除了，或者你失去了访问权限，因此没有重命名。",
+    "goneDelete": "它已经被删除了，或者你失去了访问权限。",
+    "goneMove": "你离线期间，它或它要移入的文件夹被删除了，或者你失去了访问权限，因此没有移动。",
+    "gonePublish": "此页面已被删除，或者你已无法发布它，因此没有发布。",
+    "goneOrder": "你离线期间，此文件夹被删除了，或者你失去了访问权限，因此没有排序。",
+    "refusedSaved": "无法保存。",
+    "refusedMoved": "无法移动。",
+    "refusedPublished": "未发布。",
+    "refusedOrdered": "未排序。",
+    "renamedDiscard": "你离线时更改的文件夹在此期间被其他人更改了，所以你的更改未保存。请放弃它，如仍需要，再重新更改该文件夹。",
+    "kindFolder": "新建文件夹",
+    "kindNewPage": "新建页面",
+    "kindRename": "已重命名",
+    "kindLook": "已更改表情或颜色",
+    "kindDelete": "已删除",
+    "kindMove": "已移动",
+    "kindOrder": "已排序",
+    "kindPublish": "已发布",
+    "waitsFor": "正在等待“{{name}}”，其更改已停止。",
+    "discardFolderTitle": "要放弃“{{name}}”吗？",
+    "discardFolder": "这只会放弃文件夹本身的更改。在此设备上于其中创建的页面会保留；如果服务器上没有该文件夹，每个页面都会停止，可另存为新页面或放弃。"
+  },
   "pageRename": {
     "title": "重命名“{{name}}”",
     "label": "标题",
@@ -2395,6 +2421,10 @@
     "itFailed": "失败了",
     "savesFirst": "等待你的更改保存完成"
   },
+  "pluginView": {
+    "notAvailable": "不可用",
+    "notRunning": "此页面来自一个当前未运行的插件。它可能已关闭，或正在启动。"
+  },
   "symbols": {
     "tabs": "图标",
     "tabEmoji": "表情",
@@ -2405,10 +2435,6 @@
     "badge": "页面图标 {{name}}",
     "change": "更换图标 {{name}}",
     "picture": "表情符号、图标或图片"
-  },
-  "pluginView": {
-    "notAvailable": "不可用",
-    "notRunning": "此页面来自一个当前未运行的插件。它可能已关闭，或正在启动。"
   },
   "aiModels": {
     "refresh": "刷新",
