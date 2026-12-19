@@ -104,13 +104,11 @@ export const lookOf = (metadata: NodeMetadata): SpaceLook => ({
 });
 
 /**
- * What the person changed in Name and look…, part by part; the rest shows
- * the space as it is. A change of its picture (emoji, icon or image)
- * carries `head`, the version of the space's metadata it was made on.
+ * What the person changed in Name and look…, part by part, with `head`,
+ * the version of the space's metadata they began on; the rest shows the
+ * space as it is.
  */
 export type LookEdits = Partial<SpaceLook> & { head?: string };
-
-const PICTURE_PARTS = ['emoji', 'symbol', 'image'] as const;
 
 /** The look shown: `edits` over the space as it is now. */
 export function shownLook(current: NodeMetadata, edits: LookEdits | null): SpaceLook {
@@ -119,8 +117,8 @@ export function shownLook(current: NodeMetadata, edits: LookEdits | null): Space
 }
 
 /**
- * `edits` with what differs between `next` and the look shown added; a
- * picture changed first here is marked as made on `head`.
+ * `edits` with what differs between `next` and the look shown added, on
+ * the version the first edit was made on, `head` for none yet.
  */
 export function edited(
   current: NodeMetadata,
@@ -132,27 +130,25 @@ export function edited(
   const added = (Object.keys(next) as (keyof SpaceLook)[]).filter(
     (key) => next[key] !== shown[key],
   );
-  const picture = added.some((key) => (PICTURE_PARTS as readonly string[]).includes(key));
   return {
     ...edits,
     ...Object.fromEntries(added.map((key) => [key, next[key]])),
-    ...(picture && edits?.head === undefined && { head }),
+    head: edits?.head ?? head,
   };
 }
 
 /**
- * `edits` as they stand on the space's metadata at `head`: a picture
- * chosen on another version goes, as the folder's look does, so a save
- * never writes it over what another owner changed; a name typed stays.
- * Null for none left. `dropped` says a picture went.
+ * `edits` as they stand on the space's metadata at `head`: made on another
+ * version, they go, as the folder's look does, so a save never writes them
+ * over what another owner changed. `dropped` says they went.
  */
-export function editsAt(
+export const editsAt = (
   edits: LookEdits | null,
   head: string,
-): { edits: LookEdits | null; dropped: boolean } {
-  if (!edits || edits.head === undefined || edits.head === head) return { edits, dropped: false };
-  return { edits: edits.name === undefined ? null : { name: edits.name }, dropped: true };
-}
+): { edits: LookEdits | null; dropped: boolean } =>
+  edits?.head === undefined || edits.head === head
+    ? { edits, dropped: false }
+    : { edits: null, dropped: true };
 
 /**
  * The change Name and look… saves: only the parts the person changed, and

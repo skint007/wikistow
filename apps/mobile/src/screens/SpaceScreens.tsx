@@ -393,9 +393,9 @@ export function SpaceLookScreen({
     tools,
     (caught) => failureOf(tools, caught) ?? '',
   );
-  // Another owner changed the space since a picture was chosen here: the
-  // picture goes, saying so, as the folder's look does, so a save never
-  // writes it over theirs. Not while saving, whose own change comes next.
+  // Another owner changed the space since the choice began: it goes,
+  // saying so, as the folder's look does, so a save never writes it over
+  // theirs. Not while saving, whose own change comes next.
   const head = current?.loaded.head;
   useEffect(() => {
     if (busy || head === undefined) return;
