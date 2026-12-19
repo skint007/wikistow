@@ -16,10 +16,6 @@ import { Trans } from 'react-i18next';
 import { Name } from '@/components/name';
 import { cn } from '@/lib/utils';
 import { agentMessage } from '../agents/messages';
-import { picksOffRecord } from '../agents/model';
-import { resealAgents } from '../commands/agent-commands';
-import { runCommand } from '../commands/command';
-import { requirementsHere } from '../commands/ui-commands';
 import { useOffline } from '../data/connection';
 import { fetchLatest, invalidateAfresh, spacesQuery } from '../data/queries';
 import { useT } from '../i18n';
@@ -110,27 +106,17 @@ export function useWorkAfterFollows(
 }
 
 /**
- * At every unlock (protocol section 9.4): seal to this person's agents the
- * key versions they lack, then count the picks the server lists that their
- * own record doesn't back, which get no keys, and the groups owners put
- * their agents in that wait for them to confirm. A failure is kept as this
- * app's message, for the note to show; it is tried again at the next unlock.
+ * At every unlock (protocol section 9.4): the client's `agentWork`, which
+ * seals to this person's agents the key versions they lack and counts what
+ * the note shows. A failure is kept as this app's message, for the note to
+ * show; it is tried again at the next unlock.
  */
 const agentWorkQuery = (ctx: ClientContext) =>
   queryOptions({
     queryKey: [PLAIN, 'agent-work'],
     queryFn: async () => {
-      const recorded = ctx.contacts.book.payloads.shared.agents;
-      if (recorded.length === 0) return { failed: null, offRecord: 0, toConfirm: 0 };
       try {
-        await runCommand(resealAgents, {}, { satisfies: requirementsHere(), ctx });
-        const listed = await agentOperations.listAgents(ctx);
-        const groups = await agentOperations.listAgentGroups(ctx);
-        return {
-          failed: null,
-          offRecord: picksOffRecord(listed, ctx.contacts.book.payloads.shared.agents).length,
-          toConfirm: groups.filter((group) => !group.confirmed).length,
-        };
+        return { failed: null, ...(await agentOperations.agentWork(ctx)) };
       } catch (error) {
         return { failed: agentMessage(error), offRecord: 0, toConfirm: 0 };
       }

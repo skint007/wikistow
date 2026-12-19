@@ -2336,5 +2336,12 @@
     "noPublication": "Diese Seite hat keine Veröffentlichung, die geändert werden kann.",
     "savingFirst": "Deine Änderungen werden gespeichert, bevor der Entwurf öffnet…",
     "tickedWaits": "Was du abgehakt hast, wartet auf das Senden"
+  },
+  "agentWork": {
+    "agents": "Agenten",
+    "note": ": {{note}}",
+    "failed": "Deine Agenten haben die neuesten Schlüssel nicht bekommen. {{message}}",
+    "offRecord": "Der Server listet Zugriff für deine Agenten, den dein eigener Datensatz nicht enthält. Prüf das auf der Seite „Agenten“.",
+    "toConfirm": "Ein Eigentümer hat einen deiner Agenten in eine Gruppe aufgenommen. Bestätige oder lehne das auf der Seite „Agenten“ ab."
   }
 }

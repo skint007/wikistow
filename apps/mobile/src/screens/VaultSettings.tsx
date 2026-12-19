@@ -139,12 +139,7 @@ function VaultSection({
             openInBrowser={openInBrowser}
             server={server}
           />
-          <ReplacedKeysRow
-            words={words}
-            rotation={keys.rotation}
-            openInBrowser={openInBrowser}
-            server={server}
-          />
+          <ReplacedKeysRow words={words} rotation={keys.rotation} />
         </>
       )}
     </SettingsSection>

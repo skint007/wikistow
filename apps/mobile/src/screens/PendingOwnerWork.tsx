@@ -5,14 +5,23 @@
 // where a co-owner replaced their keys, and the folders left to finish after
 // replacing one's own keys. It is worked out by the client's
 // `pendingOwnerWork`, once per unlock, and again when the person comes back
-// to the spaces after changing access, or once a follow lands.
-import { useFocusEffect } from '@react-navigation/native';
+// to the spaces after changing access, or once a follow lands. After it, once
+// per unlock, the client's `agentWork` seals to the person's agents the key
+// versions they lack (#1387), and the card says if that failed, or what
+// waits on the Agents screen.
+import {
+  useFocusEffect,
+  useNavigation,
+  type NavigationProp,
+  type ParamListBase,
+} from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import type { IdentityId } from '@wikistow/client';
 import { followsNow, leftToFinish } from '@wikistow/client/sharing-model';
 import { useCallback, useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
+import { agentWorkNote, type AgentWork } from '../agents';
 import { workList } from '../owner-work';
 import { named, nameOf } from '../sharing';
 import { useColors } from '../theme';
@@ -114,6 +123,25 @@ export function PendingOwnerWork({
       if (online && stale) void queries.refetchQueries({ queryKey: WORK, stale: true });
     }, [online, stale, queries]),
   );
+  // At every unlock (section 9.4), once: the tabs' queries go on Lock. After
+  // the owner work, so the two don't write the contacts record at once. A
+  // failure is kept for the card, and tried again at the next unlock.
+  const agents = useQuery({
+    queryKey: ['agent-work'],
+    queryFn: async (): Promise<AgentWork> => {
+      try {
+        return await library.agents.agentWork(ctx);
+      } catch (failed) {
+        return { failed };
+      }
+    },
+    enabled: online && work.data !== undefined,
+    staleTime: Infinity,
+  });
+  useSignedOutOn(tools, agents.data && 'failed' in agents.data ? agents.data.failed : undefined);
+  const agentNote = agentWorkNote(words, agents.data, library.sharing);
+  // The Agents screen is the You tab's; Back there comes to the You tab.
+  const tabs = useNavigation<NavigationProp<ParamListBase>>();
   const toFinish = leftToFinish(finishing.data) ?? 0;
   const [dismissed, setDismissed] = useState(false);
   const spaces = work.data?.spaces ?? [];
@@ -124,7 +152,11 @@ export function PendingOwnerWork({
   );
   if (
     dismissed ||
-    (spaces.length === 0 && unchecked === 0 && toFinish === 0 && !finishing.isError)
+    (spaces.length === 0 &&
+      unchecked === 0 &&
+      toFinish === 0 &&
+      !finishing.isError &&
+      agentNote === null)
   ) {
     return null;
   }
@@ -225,6 +257,18 @@ export function PendingOwnerWork({
             </View>
           );
         })}
+        {agentNote !== null && (
+          <Text style={styles.line} testID="owner-work-agents">
+            <Text
+              style={[styles.bold, { color: colors.primary }]}
+              accessibilityRole="link"
+              onPress={() => tabs.navigate('You', { screen: 'Agents', initial: false })}
+            >
+              {words.agentWork.agents}
+            </Text>
+            {filled(words.agentWork.note, { note: agentNote })}
+          </Text>
+        )}
         {unchecked > 0 && (
           <Text style={styles.muted}>
             {unchecked === 1 ? w.uncheckedOne : filled(w.unchecked, { count: String(unchecked) })}
