@@ -187,6 +187,7 @@ function YouScreen({ children }: { children: ReactNode }) {
 
 /** Agents (#1266), as the web's rail has them, for everyone. */
 function AgentsRow({ words }: { words: Words }) {
+  const styles = useStyles();
   const navigation = useNavigation<NativeStackNavigationProp<YouParams>>();
   return (
     <View style={styles.rows}>

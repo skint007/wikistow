@@ -18,7 +18,7 @@ import {
 import { accessChange, accessOf, grantOf, type Access } from '@wikistow/client/sharing-model';
 import type { FolderId, ShareId, SpaceId } from '@wikistow/contracts';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import {
   agentMessage,
   ago,
@@ -31,7 +31,7 @@ import {
 } from '../agents';
 import { openedName, shown } from '../pages';
 import { shareName } from '../sharing';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import {
   agentName,
@@ -49,7 +49,7 @@ import {
   Line,
   SmallButton,
   Status,
-  styles as parts,
+  useStyles as useParts,
   useLive,
   useOwnerStanding,
   useSheet,
@@ -63,6 +63,8 @@ type Sheet = (title: string, choices: Choice[]) => void;
 type ShareRef = { spaceId: SpaceId; shareId: ShareId };
 
 export function AgentsScreen() {
+  const colors = useColors();
+  const parts = useParts();
   const { pages: tools } = useAgentTools();
   const { words } = tools;
   const w = words.agents;
@@ -177,6 +179,9 @@ function AgentCard({
   onRevoke: () => void;
   onRotate: (share: ShareRef) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
+  const parts = useParts();
   const { words, ctx, library } = tools;
   const w = words.agents;
   const queries = useQueryClient();
@@ -353,6 +358,7 @@ function Demoted({
   label: string;
   onRotate: () => void;
 }) {
+  const parts = useParts();
   const w = tools.words.agents;
   const tree = useQuery(treeOptions(tools, spaceId));
   const owner = useOwnerStanding(tools, spaceId, tree.data) === 'owner';
@@ -394,6 +400,9 @@ function GrantRow({
   ) => void;
   onRemove: (label: string, unrecorded: boolean) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
+  const parts = useParts();
   const { words } = tools;
   const w = words.agents;
   const tree = useQuery(treeOptions(tools, grant.spaceId)).data;
@@ -503,7 +512,8 @@ function GrantRow({
 
 /** A space's name, if this person owns it or holds it whole; null otherwise. */
 function useSpaceName(tools: PagesTools, spaceId: SpaceId): string | null {
-  const spaces = useQuery(spacesOptions(tools)).data;
+  const queries = useQueryClient();
+  const spaces = useQuery(spacesOptions(tools, queries)).data;
   const listed = spaces?.find((s) => s.id === spaceId);
   if (!listed) return null;
   return shown(openedName(listed.metadata) ?? tools.words.agents.pickUnreadableSpace);
@@ -536,6 +546,7 @@ function AgentGroups({
   agentId: string;
   groups: readonly AgentGroup[];
 }) {
+  const parts = useParts();
   const { words, ctx, library } = tools;
   const w = words.agents;
   const queries = useQueryClient();
@@ -610,6 +621,8 @@ function GroupEntry({
   onConfirm: () => void;
   onLeave: () => void;
 }) {
+  const styles = useStyles();
+  const parts = useParts();
   const { words } = tools;
   const w = words.agents;
   const tree = useQuery(treeOptions(tools, group.spaceId)).data;
@@ -664,7 +677,7 @@ function GroupEntry({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   card: { gap: space.small },
   head: { flexDirection: 'row', alignItems: 'center', gap: space.small },
   headText: { flex: 1, gap: 2 },
@@ -685,4 +698,4 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: colors.background,
   },
-});
+}));

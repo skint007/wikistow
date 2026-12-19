@@ -20,7 +20,7 @@ import {
 import { accessOf } from '@wikistow/client/sharing-model';
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from 'react-native';
 import { useHeaderHeight } from '@react-navigation/elements';
 import {
   agentAccessLabel,
@@ -36,7 +36,7 @@ import {
   type Claim,
 } from '../agents';
 import { shown } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { refreshAgents, useAgentAction, useAgentTools } from './agent-parts';
 import { PickForm, type ChosenPick } from './AgentPickForm';
@@ -48,7 +48,7 @@ import {
   Line,
   SmallButton,
   Status,
-  styles as parts,
+  useStyles as useParts,
   useHolding,
   useHoldScreen,
   useSheet,
@@ -58,6 +58,8 @@ import { useReauth } from './SignInSettings';
 type Claimed = { claim: Claim; code: string };
 
 export function AddAgentScreen() {
+  const styles = useStyles();
+  const parts = useParts();
   const { pages: tools, you } = useAgentTools();
   const navigation = useNavigation();
   const headerHeight = useHeaderHeight();
@@ -127,6 +129,8 @@ type Reauth = <T>(action: () => Promise<T>) => Promise<T>;
 
 /** What starts an enrollment against this server, with a button that copies it. */
 function EnrollCommand({ tools }: { tools: PagesTools }) {
+  const styles = useStyles();
+  const parts = useParts();
   const w = tools.words.agents;
   // The server names its own origin, as the web's `EnrollCommand` asks it.
   const origin = useQuery({
@@ -167,6 +171,8 @@ function EnterCode({
   hold: (on: boolean) => void;
   onClaim: (claimed: Claimed) => void;
 }) {
+  const styles = useStyles();
+  const parts = useParts();
   const w = tools.words.agents;
   const navigation = useNavigation();
   const [typed, setTyped] = useState('');
@@ -239,6 +245,8 @@ function Compare({
   onRejected: () => void;
   onClose: () => void;
 }) {
+  const styles = useStyles();
+  const parts = useParts();
   const { words, ctx, library } = tools;
   const w = words.agents;
   const queries = useQueryClient();
@@ -482,6 +490,7 @@ function Approved({
   warning: string | null;
   onClose: () => void;
 }) {
+  const parts = useParts();
   const w = tools.words.agents;
   return (
     <View style={parts.stack} testID="agent-approved">
@@ -493,7 +502,7 @@ function Approved({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   fill: { flex: 1 },
   command: { flexDirection: 'row', alignItems: 'center', gap: space.small },
   code: { fontSize: 20, letterSpacing: 2 },
@@ -514,4 +523,4 @@ const styles = StyleSheet.create({
     color: colors.foreground,
   },
   pick: { paddingHorizontal: 0 },
-});
+}));

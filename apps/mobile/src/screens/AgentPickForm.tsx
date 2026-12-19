@@ -3,7 +3,7 @@
 // the person's own there. A place in the owner region is explained as
 // becoming a share.
 import { Ionicons } from '@expo/vector-icons';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { accessUpTo, ancestorsOf, placesIn, type Place } from '@wikistow/client/agent-model';
 import { grantOf, type Access } from '@wikistow/client/sharing-model';
 import type { FolderId, ShareId, SpaceId } from '@wikistow/contracts';
@@ -11,11 +11,11 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { agentAccessLabel, placeLabel, spaceChoices } from '../agents';
 import { openedName, shown } from '../pages';
-import { colors } from '../theme';
+import { themed, useColors } from '../theme';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import { sharedOptions, spacesOptions, treeOptions, type PagesTools } from './PagesTab';
-import { Line, Note, styles, useOwnerStanding, type Choice } from './sharing-parts';
+import { Line, Note, useStyles, useOwnerStanding, type Choice } from './sharing-parts';
 
 /** A folder or space picked for an agent, with its access, and how it is named on screen. */
 export type ChosenPick = {
@@ -47,6 +47,8 @@ export function SheetChoice({
   testID: string;
   onPress: () => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   return (
     <View style={styles.stack}>
       <Text style={[styles.line, styles.bold]}>{label}</Text>
@@ -100,9 +102,11 @@ export function PickForm({
   disabled?: boolean;
   onPick: (pick: ChosenPick) => void;
 }) {
+  const styles = useStyles();
   const { words } = tools;
   const w = words.agents;
-  const spaces = useQuery(spacesOptions(tools));
+  const queries = useQueryClient();
+  const spaces = useQuery(spacesOptions(tools, queries));
   const shared = useQuery(sharedOptions(tools));
   const options = useMemo(
     () =>

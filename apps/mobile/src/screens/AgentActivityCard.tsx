@@ -5,10 +5,10 @@
 // only an agent on this person's own record is named, by their own name
 // for it; any other is "an agent", with whom it is for.
 import { Ionicons } from '@expo/vector-icons';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { ago } from '../agents';
 import { shown, type Tree } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import type { PagesTools } from './PagesTab';
 import { dayOf } from './settings-parts';
@@ -50,6 +50,8 @@ export function AgentActivityCard({
     draftOnly: boolean;
   }) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const activity = tree?.agentActivity;
   if (!tree || !activity) return null;
   const w = tools.words.agents;
@@ -84,7 +86,7 @@ export function AgentActivityCard({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   card: {
     flexDirection: 'row',
     gap: space.small,
@@ -101,4 +103,4 @@ const styles = StyleSheet.create({
   who: { fontSize: 15, fontWeight: '700', color: colors.foreground },
   line: { fontSize: 15, color: colors.foreground },
   small: { fontSize: 12, color: colors.muted },
-});
+}));

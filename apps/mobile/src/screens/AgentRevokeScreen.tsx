@@ -18,7 +18,7 @@ import {
   Line,
   SmallButton,
   Status,
-  styles as parts,
+  useStyles as useParts,
   useHolding,
   useHoldOpen,
   useOwnerStanding,
@@ -34,6 +34,7 @@ export function AgentRevokeScreen({
   route,
   navigation,
 }: NativeStackScreenProps<YouParams, 'AgentRevoke'>) {
+  const parts = useParts();
   const { pages: tools } = useAgentTools();
   const { words, ctx, library } = tools;
   const w = words.agents;
@@ -113,6 +114,7 @@ function ShareRow({
   rotated: boolean;
   onRotate: () => void;
 }) {
+  const parts = useParts();
   const { words } = tools;
   const w = words.agents;
   const tree = useQuery(treeOptions(tools, share.spaceId)).data;
@@ -151,6 +153,7 @@ export function AgentKeysScreen({
   route,
   navigation,
 }: NativeStackScreenProps<YouParams, 'AgentKeys'>) {
+  const parts = useParts();
   const { pages: tools } = useAgentTools();
   const { words, ctx, library } = tools;
   const w = words.agents;
@@ -172,7 +175,6 @@ export function AgentKeysScreen({
         {standing === 'owner' && keys.data ? (
           <RotationConfirm
             tools={tools}
-            spaceId={spaceId}
             title={w.rotateWhoKeeps}
             confirmLabel={w.cardRotate}
             none={w.rotateNone}

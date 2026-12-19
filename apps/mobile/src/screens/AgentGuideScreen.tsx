@@ -9,13 +9,13 @@ import { Asset } from 'expo-asset';
 import * as Clipboard from 'expo-clipboard';
 import { File } from 'expo-file-system';
 import { useState, type ReactNode } from 'react';
-import { Linking, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Linking, Platform, ScrollView, Text, View } from 'react-native';
 import { GUIDE_FILES, GUIDE_SYSTEMS, type GuideSystem } from '../agent-guide';
 import { phoneLanguage } from '../device';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { catalogFor, filled } from '../words';
 import { useAgentTools } from './agent-parts';
-import { Heading, Line, SmallButton, styles as parts } from './sharing-parts';
+import { Heading, Line, SmallButton, useStyles as useParts } from './sharing-parts';
 
 const LABELS: Record<GuideSystem, string> = { linux: 'Linux', macos: 'macOS', windows: 'Windows' };
 
@@ -30,6 +30,8 @@ async function stepsFor(language: string, system: GuideSystem): Promise<string> 
 }
 
 export function AgentGuideScreen() {
+  const styles = useStyles();
+  const parts = useParts();
   const { pages: tools } = useAgentTools();
   const { words } = tools;
   const w = words.agents;
@@ -110,21 +112,33 @@ type Node = {
 /** The guide's Markdown, drawn with the few kinds of block it has. */
 function Markdown({ source, copy, copied }: { source: string; copy: string; copied: string }) {
   const root = parseMarkdown(source) as unknown as Node;
-  return <>{(root.children ?? []).map((node, index) => block(node, index, { copy, copied }))}</>;
+  const look: Look = { styles: useStyles(), parts: useParts() };
+  return (
+    <>{(root.children ?? []).map((node, index) => block(node, index, { copy, copied }, look))}</>
+  );
 }
 
-function block(node: Node, key: number, labels: { copy: string; copied: string }): ReactNode {
+/** The sheets a palette draws the guide with, handed down to the plain functions below. */
+type Look = { styles: ReturnType<typeof useStyles>; parts: ReturnType<typeof useParts> };
+
+function block(
+  node: Node,
+  key: number,
+  labels: { copy: string; copied: string },
+  look: Look,
+): ReactNode {
+  const { styles, parts } = look;
   switch (node.type) {
     case 'heading':
       return (
         <Text key={key} style={styles.heading} accessibilityRole="header">
-          {inline(node.children)}
+          {inline(node.children, look)}
         </Text>
       );
     case 'paragraph':
       return (
         <Text key={key} style={parts.line}>
-          {inline(node.children)}
+          {inline(node.children, look)}
         </Text>
       );
     case 'code':
@@ -136,7 +150,7 @@ function block(node: Node, key: number, labels: { copy: string; copied: string }
             <View key={index} style={styles.item}>
               <Text style={parts.line}>{node.ordered ? `${(node.start ?? 1) + index}.` : '•'}</Text>
               <View style={styles.itemBody}>
-                {(item.children ?? []).map((child, at) => block(child, at, labels))}
+                {(item.children ?? []).map((child, at) => block(child, at, labels, look))}
               </View>
             </View>
           ))}
@@ -145,13 +159,14 @@ function block(node: Node, key: number, labels: { copy: string; copied: string }
     default:
       return node.children ? (
         <Text key={key} style={parts.line}>
-          {inline(node.children)}
+          {inline(node.children, look)}
         </Text>
       ) : null;
   }
 }
 
-function inline(nodes: Node[] | undefined): ReactNode[] {
+function inline(nodes: Node[] | undefined, look: Look): ReactNode[] {
+  const { styles, parts } = look;
   return (nodes ?? []).map((node, index) => {
     switch (node.type) {
       case 'text':
@@ -165,13 +180,13 @@ function inline(nodes: Node[] | undefined): ReactNode[] {
       case 'strong':
         return (
           <Text key={index} style={parts.bold}>
-            {inline(node.children)}
+            {inline(node.children, look)}
           </Text>
         );
       case 'emphasis':
         return (
           <Text key={index} style={styles.italic}>
-            {inline(node.children)}
+            {inline(node.children, look)}
           </Text>
         );
       case 'link':
@@ -182,19 +197,21 @@ function inline(nodes: Node[] | undefined): ReactNode[] {
             accessibilityRole="link"
             onPress={() => node.url && void Linking.openURL(node.url)}
           >
-            {inline(node.children)}
+            {inline(node.children, look)}
           </Text>
         );
       case 'break':
         return '\n';
       default:
-        return node.value ?? inline(node.children);
+        return node.value ?? inline(node.children, look);
     }
   });
 }
 
 /** A command to run, with a button that copies it, as the web's reader gives code blocks. */
 function CodeBlock({ code, copy, copied }: { code: string; copy: string; copied: string }) {
+  const styles = useStyles();
+  const parts = useParts();
   const [done, setDone] = useState(false);
   return (
     <View style={styles.code}>
@@ -216,7 +233,7 @@ function CodeBlock({ code, copy, copied }: { code: string; copy: string; copied:
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   heading: { fontSize: 18, fontWeight: '800', color: colors.foreground, marginTop: space.small },
   list: { gap: 6 },
   item: { flexDirection: 'row', gap: space.small },
@@ -251,4 +268,4 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   chosen: { backgroundColor: colors.primary, borderColor: colors.primary, color: colors.onPrimary },
-});
+}));
