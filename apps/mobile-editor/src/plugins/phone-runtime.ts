@@ -19,6 +19,7 @@ import {
   PluginError,
   type AppHost,
   type AppPlugin,
+  type AppViewProps,
   type BlockProps,
   type Disposer,
   type InlineProps,
@@ -82,6 +83,13 @@ if (typeof Promise.withResolvers !== 'function') {
 
 /** How long a page waits for a plugin to start before it shows its page and draws on. */
 const START_MS = 5_000;
+
+/**
+ * How long a plugin's own page may take to start and draw before it says
+ * it failed: its plugin's start, and a view frame's wait for a late
+ * registration (`LATE_MS` in `frame.ts`), and some.
+ */
+const PAGE_DRAWN_MS = 20_000;
 
 const unsupported = () => new PluginError('unsupported', 'The phone can’t do that yet');
 const unloaded = () => new PluginError('unloaded', 'The plugin was turned off');
@@ -250,6 +258,8 @@ export function createPhoneRuntime({
       call: (call: string, args: unknown[]) => Promise<unknown>;
       heard: (message: ToPage) => void;
       inline?: boolean;
+      sized?: () => void;
+      fill?: boolean;
     },
   ) => {
     const { manifest } = plugin.plugin;
@@ -278,6 +288,8 @@ export function createPhoneRuntime({
       }),
       call: options.call,
       heard: options.heard,
+      ...(options.sized && { sized: options.sized }),
+      ...(options.fill && { fill: true }),
     });
   };
 
@@ -387,7 +399,7 @@ export function createPhoneRuntime({
                 {
                   id,
                   ...(title === undefined ? {} : { title }),
-                  view: regionView(region, id),
+                  view: region === 'app.view' ? appView(id) : regionView(region, id),
                 } as never,
               ),
             );
@@ -472,9 +484,16 @@ export function createPhoneRuntime({
           extra: (name: string, args: unknown[]) => Promise<unknown> | null,
           handles: Map<number, PageHandle>,
           inline = false,
+          /**
+           * For a view that is all a screen shows (a plugin's own page): how
+           * long it may take to start and draw, failed if it hasn't drawn by
+           * then. Its frame fills the window and scrolls in itself.
+           */
+          page?: { drawnWithin: number },
         ) => {
           const general = asked(handles);
           let frame: Frame | null = null;
+          let timer: ReturnType<typeof setTimeout> | undefined;
           const fail = () => {
             if (frame) {
               frame.close();
@@ -495,15 +514,39 @@ export function createPhoneRuntime({
           let note: ReturnType<typeof createRoot> | null = null;
           frame = frameFor(plugin, element, draw, {
             inline,
-            call: (name, args) => extra(name, args) ?? general(name, args),
+            call: (name, args) => {
+              // A view opens no plugin page (#1270): only its commands do, in its home.
+              const [to] = args;
+              if (
+                name === 'app.navigate' &&
+                typeof to === 'object' &&
+                to !== null &&
+                'kind' in to &&
+                to.kind === 'plugin'
+              )
+                return Promise.reject(
+                  new PluginError('unsupported', 'Open a plugin’s page from its command'),
+                );
+              return extra(name, args) ?? general(name, args);
+            },
             heard(message) {
               if (message.type !== 'failed' && message.type !== 'startFailed') return;
+              clearTimeout(timer);
               own().viewFailed(pluginId, new Error(message.message));
               note = fail();
             },
+            sized: () => clearTimeout(timer),
+            ...(page && { fill: true }),
           });
           frames.add(frame);
+          if (page)
+            timer = setTimeout(() => {
+              if (!frame) return;
+              own().viewFailed(pluginId, new Error('It didn’t draw its page'));
+              note = fail();
+            }, page.drawnWithin);
           return () => {
+            clearTimeout(timer);
             if (frame) {
               frame.close();
               frames.delete(frame);
@@ -573,6 +616,32 @@ export function createPhoneRuntime({
               inline,
             );
           };
+
+        /**
+         * A plugin's own page (`app.view`), in a frame of its own, whose
+         * `openPage` the frame asks of this page, checked as a page's
+         * reference before the app is told.
+         */
+        const appView =
+          (id: string): View<AppViewProps> =>
+          (element, props) =>
+            viewIn(
+              element,
+              { kind: 'appView', id },
+              (name, args) => {
+                if (name !== 'view.openPage') return null;
+                const [page] = args;
+                const ref = typeof page === 'object' && page !== null ? page : {};
+                const { spaceId, pageId } = ref as Record<string, unknown>;
+                if (typeof spaceId !== 'string' || typeof pageId !== 'string')
+                  return Promise.reject(new PluginError('invalid', 'Invalid arguments or ID'));
+                props.openPage({ spaceId, pageId });
+                return Promise.resolve(null);
+              },
+              new Map(),
+              false,
+              { drawnWithin: PAGE_DRAWN_MS },
+            );
 
         close = () => {
           for (const frame of frames) frame.close();

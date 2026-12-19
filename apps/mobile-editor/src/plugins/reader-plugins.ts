@@ -15,8 +15,11 @@
 //   wikistowPlugins({ set, page, version, revision, language, properties, blocks, spans })
 //   wikistowPluginAnswer({ id, value } | { id, error })
 //   wikistowRunCommand({ id, pluginId, commandId, shown: { version, revision } })
+//   wikistowPluginView({ set, language, pluginId, viewId }), in a plugin
+//   page's own document (`viewDocument`): its `app.view` drawn there.
 // To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, call, args },
 // { type: 'commands', commands }, { type: 'commandDone', id, error? },
+// { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
 // each with the read the document was made from (`read`), as the reader's
 // script says it: only the page's own script knows it, never a frame.
 import css from './reader-plugins.css?inline';
@@ -33,6 +36,7 @@ type Reader = {
   ReactNativeWebView?: { postMessage(text: string): void };
   wikistowPlugins?: (given: Given) => void;
   wikistowPluginAnswer?: (answer: Answer) => void;
+  wikistowPluginView?: (given: ViewGiven) => void;
   wikistowRunCommand?: (asked: {
     id: number;
     pluginId: string;
@@ -56,6 +60,9 @@ type Given = {
   /** Each span a plugin claims (`plugin:<id>/<type> …`), by its element's ID. */
   spans: { id: string; code: string }[];
 };
+
+/** What the app gives a plugin page's document: the plugins, and which view to draw. */
+type ViewGiven = { set: PluginSet | null; language: string; pluginId: string; viewId: string };
 
 type Answer =
   | { id: number; value: unknown }
@@ -276,5 +283,67 @@ reader.wikistowPlugins = (next) => {
     await showLanguage(next.language as ShownLanguage).catch(() => {});
     await phone.set(next.set);
     claim();
+  });
+};
+
+// A plugin's own page (`app.view`), in a document of its own (#1270), as
+// the web's plugin route draws it: in a shadow root with the app's styles,
+// its `openPage` asking the app, and its title told; or the app told it
+// isn't there, once the plugins started, as the web's says.
+let viewGiven: ViewGiven | null = null;
+let viewStarted = false;
+let viewDrawn: { view: unknown; host: HTMLElement; cleanup: void | (() => void) } | null = null;
+
+function undrawView() {
+  const was = viewDrawn;
+  viewDrawn = null;
+  if (!was) return;
+  try {
+    if (typeof was.cleanup === 'function') was.cleanup();
+  } finally {
+    was.host.remove();
+  }
+}
+
+function drawView() {
+  const now = viewGiven;
+  if (!now) return;
+  const item = phone.runtime
+    .get()
+    .regions['app.view'].find(({ pluginId, id }) => pluginId === now.pluginId && id === now.viewId);
+  if (!item) {
+    undrawView();
+    if (viewStarted) tell({ type: 'viewMissing' });
+    return;
+  }
+  if (viewDrawn?.view === item.view) return;
+  undrawView();
+  const place = document.getElementById('plugin-view') ?? document.body;
+  const host = document.createElement('div');
+  host.className = 'plugin-block';
+  const root = host.attachShadow({ mode: 'closed' });
+  const style = document.createElement('style');
+  style.textContent = css.replaceAll(':root', ':root, :host');
+  const element = document.createElement('div');
+  root.append(style, element);
+  place.append(host);
+  const cleanup = item.view(element, {
+    openPage: (page: { spaceId: string; pageId: string }) =>
+      tell({ type: 'openPage', page: { spaceId: page.spaceId, pageId: page.pageId } }),
+  });
+  viewDrawn = { view: item.view, host, cleanup };
+  tell({ type: 'viewShown', title: item.title });
+}
+
+phone.runtime.subscribe(drawView);
+
+reader.wikistowPluginView = (next) => {
+  viewGiven = next;
+  phone.location.routed({ kind: 'plugin', pluginId: next.pluginId, viewId: next.viewId });
+  giving = giving.then(async () => {
+    await showLanguage(next.language as ShownLanguage).catch(() => {});
+    await phone.set(next.set);
+    viewStarted = true;
+    drawView();
   });
 };

@@ -2393,5 +2393,9 @@
     "commandFailed": "{{name}}: {{title}} mislyktes. {{message}}",
     "itFailed": "Det mislyktes",
     "savesFirst": "Venter til endringene dine er lagret"
+  },
+  "pluginView": {
+    "notAvailable": "Ikke tilgjengelig",
+    "notRunning": "Denne siden kommer fra et programtillegg som ikke kjører nå. Det er kanskje slått av, eller starter."
   }
 }
