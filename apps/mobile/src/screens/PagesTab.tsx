@@ -1780,6 +1780,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     queryFn: skipToken,
     enabled: false,
   });
+  // When this screen opened the page, on the clock loads are asked on
+  // (`tick`): only what a load it started found counts, never an earlier
+  // visit's, which access may have changed since unheard.
+  const openedOn = useRef<{ pageId: PageId; at: number } | null>(null);
+  if (openedOn.current?.pageId !== pageId) openedOn.current = { pageId, at: tick() };
+  const since = openedOn.current.at;
   // A draft the server took away isn't drawn while the publication opens.
   useSyncExternalStore(onWithdrawn, withdrawnCount);
   // Drawn again as the connection comes and goes: what needs the server says so.
@@ -1815,6 +1821,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const standing =
     basis &&
     basisState &&
+    basis.asked > since &&
     !basis.refused &&
     !versionRefused &&
     !stateGone(taken, basisState, basis.asked)
