@@ -379,13 +379,12 @@ function draw(start: FrameStart) {
       break;
     case 'appView':
       props = {
-        // Leaves the plugin's page for a page of the app, as the page decides.
-        openPage: unlessDrawing(
-          (page: PageRef) =>
-            void ask('view.openPage', [{ spaceId: page?.spaceId, pageId: page?.pageId }]).catch(
-              () => {},
-            ),
-        ),
+        // Leaves the plugin's page for a page of the app, as the page decides;
+        // as on the web, even as it draws, as a page that goes straight on.
+        openPage: (page: PageRef) =>
+          void ask('view.openPage', [{ spaceId: page?.spaceId, pageId: page?.pageId }]).catch(
+            () => {},
+          ),
       } satisfies AppViewProps;
       break;
   }

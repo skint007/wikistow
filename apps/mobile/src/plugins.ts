@@ -361,7 +361,7 @@ export class PhonePlugins {
               .object({
                 kind: z.literal('plugin'),
                 pluginId: z.string(),
-                viewId: z.string().min(1).max(200),
+                viewId: z.string().min(1),
               })
               .safeParse(first);
             if (!view.success) throw invalid();

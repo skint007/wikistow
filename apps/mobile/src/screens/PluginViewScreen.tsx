@@ -16,6 +16,7 @@ import { viewDocument } from '../reader';
 import { space, useColors } from '../theme';
 import { useShownLanguage } from '../words';
 import { pluginCallOf } from './page-plugins';
+import { leavePage } from './plugin-pages';
 import { readerPluginsText } from './reader-plugins';
 import type { PagesParams, PagesTools } from './PagesTab';
 
@@ -26,8 +27,12 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
   const { plugins, words } = tools;
   const colors = useColors();
   const language = useShownLanguage();
-  // A document of its own for each palette: drawn afresh as it changes.
-  const doc = useMemo(() => viewDocument(colors.palette), [colors.palette]);
+  // A document of its own for each palette and language: drawn afresh as
+  // either changes, so one document never runs the plugins twice.
+  const doc = useMemo(
+    () => ({ ...viewDocument(colors.palette), language }),
+    [colors.palette, language],
+  );
   const view = useRef<ComponentRef<typeof WebView>>(null);
   const [missing, setMissing] = useState(false);
   // How many times the document loaded: what is given goes to the one loaded now.
@@ -46,7 +51,7 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
         const script = scripted ? '' : await readerPluginsText();
         if (gone) return;
         scripted = true;
-        const given = { set, language, pluginId, viewId };
+        const given = { set, language: doc.language, pluginId, viewId };
         run(
           `${script};window.wikistowPluginView && window.wikistowPluginView(${JSON.stringify(given)})`,
         );
@@ -59,7 +64,8 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
       gone = true;
       stop();
     };
-  }, [plugins, loads, language, pluginId, viewId, run]);
+    // The document's own language: a new one comes with a new document.
+  }, [plugins, loads, pluginId, viewId, run]);
 
   // What its calls are answered with: no page is shown here.
   const place = useMemo<CallPlace>(
@@ -75,6 +81,8 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
           ...(page.version && { view: page.version }),
         }),
       openView: (other) => navigation.push('PluginView', other),
+      // A plugin moved a page to the trash: every screen reading it goes.
+      left: (page) => leavePage(navigation, page.pageId),
     }),
     [navigation],
   );
@@ -123,6 +131,7 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
           return;
         case 'viewMissing':
           setMissing(true);
+          navigation.setOptions({ title: '' });
           return;
       }
     },
@@ -140,7 +149,30 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
     return url === 'about:blank' || url.startsWith('about:blank#') || url.startsWith('data:');
   };
 
-  if (missing || !plugins)
+  if (!plugins) return <Missing />;
+  return (
+    <View style={styles.fill}>
+      <WebView
+        key={doc.mark}
+        ref={view}
+        testID="plugin-view"
+        style={{ backgroundColor: colors.background }}
+        source={{ html: doc.html }}
+        originWhitelist={['*']}
+        javaScriptEnabled
+        onLoadEnd={() => setLoads((count) => count + 1)}
+        onMessage={onMessage}
+        onShouldStartLoadWithRequest={follow}
+        setSupportMultipleWindows={false}
+        {...(Platform.OS === 'ios' && { allowsLinkPreview: false })}
+      />
+      {/* Over the page, which stays: a view registered late, or its plugin
+          turned on again, still shows there and takes the note away. */}
+      {missing && <Missing />}
+    </View>
+  );
+
+  function Missing() {
     return (
       <View style={[styles.note, { backgroundColor: colors.background }]}>
         <Text style={[styles.title, { color: colors.foreground }]}>
@@ -149,25 +181,19 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
         <Text style={{ color: colors.muted }}>{words.pluginView.notRunning}</Text>
       </View>
     );
-  return (
-    <WebView
-      key={doc.mark}
-      ref={view}
-      testID="plugin-view"
-      style={{ backgroundColor: colors.background }}
-      source={{ html: doc.html }}
-      originWhitelist={['*']}
-      javaScriptEnabled
-      onLoadEnd={() => setLoads((count) => count + 1)}
-      onMessage={onMessage}
-      onShouldStartLoadWithRequest={follow}
-      setSupportMultipleWindows={false}
-      {...(Platform.OS === 'ios' && { allowsLinkPreview: false })}
-    />
-  );
+  }
 }
 
 const styles = StyleSheet.create({
-  note: { flex: 1, padding: space.edge, gap: space.small },
+  fill: { flex: 1 },
+  note: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    padding: space.edge,
+    gap: space.small,
+  },
   title: { fontSize: 24, fontWeight: '800' },
 });

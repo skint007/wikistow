@@ -84,6 +84,13 @@ if (typeof Promise.withResolvers !== 'function') {
 /** How long a page waits for a plugin to start before it shows its page and draws on. */
 const START_MS = 5_000;
 
+/**
+ * How long a plugin's own page may take to start and draw before it says
+ * it failed: its plugin's start, and a view frame's wait for a late
+ * registration (`LATE_MS` in `frame.ts`), and some.
+ */
+const PAGE_DRAWN_MS = 20_000;
+
 const unsupported = () => new PluginError('unsupported', 'The phone can’t do that yet');
 const unloaded = () => new PluginError('unloaded', 'The plugin was turned off');
 
@@ -251,6 +258,7 @@ export function createPhoneRuntime({
       call: (call: string, args: unknown[]) => Promise<unknown>;
       heard: (message: ToPage) => void;
       inline?: boolean;
+      sized?: () => void;
     },
   ) => {
     const { manifest } = plugin.plugin;
@@ -279,6 +287,7 @@ export function createPhoneRuntime({
       }),
       call: options.call,
       heard: options.heard,
+      ...(options.sized && { sized: options.sized }),
     });
   };
 
@@ -473,9 +482,15 @@ export function createPhoneRuntime({
           extra: (name: string, args: unknown[]) => Promise<unknown> | null,
           handles: Map<number, PageHandle>,
           inline = false,
+          /**
+           * How long it may take to start and draw, for a view that is all
+           * a screen shows (a plugin's own page): failed if it hasn't drawn by then.
+           */
+          drawnWithin?: number,
         ) => {
           const general = asked(handles);
           let frame: Frame | null = null;
+          let timer: ReturnType<typeof setTimeout> | undefined;
           const fail = () => {
             if (frame) {
               frame.close();
@@ -499,12 +514,21 @@ export function createPhoneRuntime({
             call: (name, args) => extra(name, args) ?? general(name, args),
             heard(message) {
               if (message.type !== 'failed' && message.type !== 'startFailed') return;
+              clearTimeout(timer);
               own().viewFailed(pluginId, new Error(message.message));
               note = fail();
             },
+            sized: () => clearTimeout(timer),
           });
           frames.add(frame);
+          if (drawnWithin !== undefined)
+            timer = setTimeout(() => {
+              if (!frame) return;
+              own().viewFailed(pluginId, new Error('It didn’t draw its page'));
+              note = fail();
+            }, drawnWithin);
           return () => {
+            clearTimeout(timer);
             if (frame) {
               frame.close();
               frames.delete(frame);
@@ -597,6 +621,8 @@ export function createPhoneRuntime({
                 return Promise.resolve(null);
               },
               new Map(),
+              false,
+              PAGE_DRAWN_MS,
             );
 
         close = () => {
