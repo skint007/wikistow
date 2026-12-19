@@ -8,8 +8,14 @@ import type { PayloadChanges } from '@wikistow/client';
 /** The editor's draft, as a plugin's page operations reach it. */
 export type PluginDraft = {
   page: { spaceId: string; pageId: string };
-  /** Save what is typed, as a plugin's read then gets it. */
+  /** Save what is typed, as a plugin's read then gets it; refused if it can't be saved. */
   flush(): Promise<void>;
+  /**
+   * Save what is typed, as `flush`, and keep the editor held, so nothing is
+   * typed until the returned function lets it go: as the page goes to the
+   * trash, what was typed goes with it, and nothing after.
+   */
+  hold(): Promise<() => void>;
   /**
    * Make `changes` the person's next edit, on top of `base`, the draft the
    * plugin read: the revision saved. Refused as a conflict once the draft

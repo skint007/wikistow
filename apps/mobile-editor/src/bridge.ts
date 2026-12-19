@@ -76,7 +76,7 @@ export type ToEditor =
   /** An image the editor asked for, as a `data:` address, or null if it can't be shown. */
   | { type: 'attachment'; id: string; url: string | null }
   /** Say the text as it is now (`text`), as before leaving: an edit may not have been said yet. */
-  | { type: 'read'; id: number }
+  | { type: 'read'; id: number; settled?: boolean }
   /** Take no edits while `on`, as while leaving saves what was said. */
   | { type: 'hold'; on: boolean }
   /** A file the editor gave (`upload`), added to the page, or null if it couldn't be. */
@@ -133,10 +133,12 @@ export type ToEditor =
   | { type: 'cover'; cover: unknown }
   /**
    * A plugin's change to the draft (#1270), which the app saves as the
-   * person's next edit: shown in place, and said back as an edit, so it is
-   * the last the app hears of the text.
+   * person's next edit, once the editor took it (`revised`): only while the
+   * text is still `from`, as the app read it, with no paste still being
+   * checked; then shown in place, and said back as an edit, so it is the
+   * last the app hears of the text.
    */
-  | { type: 'revise'; title?: string; markdown?: string };
+  | { type: 'revise'; id: number; from: string; title?: string; markdown?: string };
 
 /** To the app. */
 export type FromEditor =
@@ -151,6 +153,8 @@ export type FromEditor =
   | { type: 'attachment'; id: string }
   /** The text as it is now, for the app's `read`. */
   | { type: 'text'; id: number; markdown: string }
+  /** Whether the editor took a plugin's change (`revise`): false if its text moved meanwhile. */
+  | { type: 'revised'; id: number; ok: boolean }
   /** A file the person chose, to add to the page (`uploaded`); its bytes in base64. */
   | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
   /** A file the person chose that isn't sent: too large, or it couldn't be read. */

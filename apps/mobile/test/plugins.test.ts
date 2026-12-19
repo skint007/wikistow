@@ -392,6 +392,7 @@ describe('the phone’s plugins', () => {
     const closeDraft = draftOpened({
       page: { spaceId: SPACE, pageId: 'page-in' },
       flush: flushed,
+      hold: async () => () => {},
       revise: async (base, changes) => {
         revised.push([base, changes]);
         if (base !== 'rev-1') throw new PluginRefusal('conflict', 'Changed');
@@ -444,6 +445,7 @@ describe('the phone’s plugins', () => {
     const closeDraft = draftOpened({
       page: { spaceId: SPACE, pageId: 'page-in' },
       flush: async () => {},
+      hold: async () => () => {},
       revise: async () => 'rev-2',
       gone: () => {},
     });
@@ -511,6 +513,118 @@ describe('the phone’s plugins', () => {
       ),
     ).toBe('not-found');
     expect(heard.asked).toHaveLength(1);
+  });
+
+  it('keeps an editor holding a page held until it went, and lets it go if it didn’t', async () => {
+    state.approvals = [
+      {
+        id: 'tidy',
+        hash: HASH,
+        enabled: true,
+        access: [{ spaceId: SPACE, folderId: null, access: 'write' }],
+        ownParts: [],
+        settings: {},
+      },
+    ];
+    const library = [
+      { id: 'tidy', versions: [{ hash: HASH, manifest: manifest('tidy', { access: 'write' }) }] },
+    ];
+    const steps: string[] = [];
+    const closeDraft = draftOpened({
+      page: { spaceId: SPACE, pageId: 'page-in' },
+      flush: async () => {},
+      hold: async () => {
+        steps.push('held');
+        return () => void steps.push('let go');
+      },
+      revise: async () => 'rev',
+      gone: () => void steps.push('gone'),
+    });
+    try {
+      const one = [[{ spaceId: SPACE, pageId: 'page-in' }]];
+      const went = phonePages({
+        remove: async () => {
+          steps.push('removed');
+          return 'trashed';
+        },
+      });
+      expect(
+        await session(library, went.pages).plugins.answer('tidy', 'pages.trash', one, place),
+      ).toBe(true);
+      expect(steps).toEqual(['held', 'removed', 'gone']);
+      steps.length = 0;
+      const failing = phonePages({
+        remove: async () => {
+          throw new Error('offline');
+        },
+      });
+      expect(
+        await refusal(
+          session(library, failing.pages).plugins.answer('tidy', 'pages.trash', one, place),
+        ),
+      ).toBe('failed');
+      expect(steps).toEqual(['held', 'let go']);
+    } finally {
+      closeDraft();
+    }
+  });
+
+  it('shows what a plugin wrote at once, and unloads one no longer installed', async () => {
+    state.approvals = [
+      {
+        id: 'tidy',
+        hash: HASH,
+        enabled: true,
+        access: [{ spaceId: SPACE, folderId: null, access: 'write' }],
+        ownParts: [],
+        settings: {},
+      },
+    ];
+    const library = [
+      { id: 'tidy', versions: [{ hash: HASH, manifest: manifest('tidy', { access: 'write' }) }] },
+    ];
+    const closeDraft = draftOpened({
+      page: { spaceId: SPACE, pageId: 'page-in' },
+      flush: async () => {},
+      hold: async () => () => {},
+      revise: async () => 'rev-2',
+      gone: () => {},
+    });
+    let asked: (() => void) | null = null;
+    const waiting = phonePages({
+      ask: (_asked, signal) =>
+        new Promise<boolean>((resolve) => {
+          asked = () => {};
+          signal.addEventListener('abort', () => resolve(false), { once: true });
+        }),
+    });
+    const { plugins } = session(library, waiting.pages);
+    try {
+      await plugins.answer(
+        'tidy',
+        'pages.saveDraft',
+        [
+          { spaceId: SPACE, pageId: 'page-in' },
+          { base: 'rev-1', markdown: 'x' },
+        ],
+        place,
+      );
+      expect(waiting.heard.changed).toEqual([SPACE]);
+      const trashing = plugins.answer(
+        'tidy',
+        'pages.trash',
+        [[{ spaceId: SPACE, pageId: 'page-top' }]],
+        place,
+      );
+      await vi.waitFor(() => expect(asked).not.toBeNull());
+      // Removed under You, the only one installed: listed afresh, it is unloaded.
+      state.approvals = [];
+      plugins.changed();
+      await plugins.set();
+      expect(await refusal(trashing)).toBe('unloaded');
+    } finally {
+      closeDraft();
+    }
   });
 
   it('moves nothing to the trash where the person isn’t an owner, or says no', async () => {

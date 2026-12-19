@@ -125,7 +125,7 @@ export class PhonePlugins {
    * Each running plugin's writes this minute and its unloading, as the web's
    * runtime keeps them for a loaded plugin: aborted once it no longer runs.
    */
-  readonly #callers = new Map<string, { write: () => void; stop: AbortController }>();
+  readonly #callers = new Map<string, { key: string; write: () => void; stop: AbortController }>();
 
   constructor(tools: () => PluginTools, runtime: () => Promise<string>) {
     this.#tools = tools;
@@ -168,7 +168,10 @@ export class PhonePlugins {
     const { pluginRoutes } = await contracts();
     const approvals = pluginOperations.listPluginApprovals(ctx);
     const runtime = this.#runtime();
-    if (approvals.length === 0) return { runtime: await runtime, plugins: [] };
+    if (approvals.length === 0) {
+      this.#unloadOthers([]);
+      return { runtime: await runtime, plugins: [] };
+    }
     let library: pluginRoutes.LibraryPlugin[];
     try {
       library = (
@@ -212,14 +215,22 @@ export class PhonePlugins {
       }),
     );
     const listed = plugins.filter((each) => each !== null);
-    // One that no longer runs is unloaded: what it does from now on fails.
-    const ids = new Set(listed.map(({ plugin }) => plugin.manifest.id));
+    this.#unloadOthers(listed.map(({ plugin }) => plugin));
+    return { runtime: await runtime, plugins: listed };
+  }
+
+  /**
+   * Unload every caller but those of `running`, at the version they run:
+   * what one no longer running, or replaced by another version, does from
+   * now on fails, as the web unloads a plugin whose version changed.
+   */
+  #unloadOthers(running: readonly InstalledPlugin[]) {
+    const keys = new Map(running.map((plugin) => [plugin.manifest.id, plugin.key]));
     for (const [id, caller] of this.#callers) {
-      if (ids.has(id)) continue;
+      if (keys.get(id) === caller.key) continue;
       caller.stop.abort();
       this.#callers.delete(id);
     }
-    return { runtime: await runtime, plugins: listed };
   }
 
   /** A plugin's file, as text, read once in the session. */
@@ -354,8 +365,13 @@ export class PhonePlugins {
     const { pluginFailure, pluginOperations } = await client();
     const { manifest } = plugin;
     let own = this.#callers.get(manifest.id);
+    if (own && own.key !== plugin.key) {
+      // Another version: the one before is unloaded.
+      own.stop.abort();
+      own = undefined;
+    }
     if (!own) {
-      own = { write: h.writeLimit(), stop: new AbortController() };
+      own = { key: plugin.key, write: h.writeLimit(), stop: new AbortController() };
       this.#callers.set(manifest.id, own);
     }
     const { write, stop } = own;
@@ -375,13 +391,14 @@ export class PhonePlugins {
           ?.access ?? [],
       live: () => !this.#ended && !stop.signal.aborted,
       write,
-      // Events aren't told to plugins on the phone yet: nothing to leave out.
-      wrote: () => {},
+      // Events aren't told to plugins on the phone yet: what it saved shows at once.
+      wrote: (page) => tools().pages.changed(page.spaceId),
       changed: (spaceId) => tools().pages.changed(spaceId),
       async open(page, base, change) {
         const draft = draftOf(page.pageId);
         if (!draft || draft.page.spaceId !== page.spaceId) return null;
         const revision = await draft.revise(base, h.payloadChanges(caller, change));
+        tools().pages.changed(page.spaceId);
         return h.readShown(caller, tools().ctx, page, { version: 'draft', revision });
       },
       tree: (_ctx, spaceId) => tools().pages.tree(spaceId),
@@ -391,6 +408,9 @@ export class PhonePlugins {
       },
       trash: (ctx, pages, mayStill) => {
         const { trash } = tools().pages;
+        // An editor holding a page about to go stays held until it went,
+        // so nothing typed after its last save is lost with it; let go if not.
+        const holding = new Map<string, () => void>();
         return h.trashFor(
           caller,
           ctx,
@@ -399,13 +419,21 @@ export class PhonePlugins {
           {
             ...trash,
             tree: (spaceId) => tools().pages.tree(spaceId),
-            flush: caller.flush,
+            flush: async (page) => {
+              const draft = draftOf(page.pageId);
+              if (draft) holding.set(page.pageId, await draft.hold());
+            },
             went: (page) => {
+              holding.delete(page.pageId);
               draftOf(page.pageId)?.gone();
               place.left?.(page);
             },
           },
-          (done) => trash.after(manifest.name, done),
+          (done) => {
+            for (const release of holding.values()) release();
+            holding.clear();
+            trash.after(manifest.name, done);
+          },
           failure,
         );
       },

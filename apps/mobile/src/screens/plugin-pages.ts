@@ -5,7 +5,7 @@
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { QueryClient } from '@tanstack/react-query';
 import { ApiError, noAnswer } from '@wikistow/client/api';
-import type { PageId, SpaceId } from '@wikistow/contracts';
+import { pageRoutes, type SpaceId } from '@wikistow/contracts';
 import { Alert } from 'react-native';
 import { shown } from '../pages';
 import type { PluginPagesTools } from '../plugins';
@@ -33,11 +33,16 @@ export function pluginPagesTools(tools: () => PagesTools, queries: QueryClient):
     queries.fetchQuery({ ...options, staleTime: Infinity });
   const untitled = () => tools().words.pages.untitled;
 
-  /** What changed: the spaces' trees, the trash and the queue, and what's kept of them online. */
+  /**
+   * What changed: the spaces' trees (which mark the index changed too), the
+   * pages shown, the trash and the queue, and what's kept of them online,
+   * as the web's `contentChanged` shows a plugin's change at once.
+   */
   const shows = async (spaceIds: readonly string[]) => {
     const now = tools();
     await Promise.all([
       ...spaceIds.map((spaceId) => treeChanged(queries, spaceId)),
+      reloaded(queries, ['page']),
       reloaded(queries, ['trash']),
       reloaded(queries, ['queue']),
     ]);
@@ -71,20 +76,25 @@ export function pluginPagesTools(tools: () => PagesTools, queries: QueryClient):
           const one = pages.length === 1;
           const count = String(pages.length);
           // Each page by the folders it is in, then its title, as the web's prompt lists them.
+          // A folder it can't read is named so, as the web's prompt names it.
           const list = pages
-            .map(
-              ({ title, folders }) =>
-                `• ${[...folders, title?.trim() ? title : untitled()].map(shown).join(' › ')}`,
-            )
+            .map(({ title, folders }) => {
+              const path = folders.map((folder) => folder || words.unreadableFolder);
+              return `• ${[...path, title?.trim() ? title : untitled()].map(shown).join(' › ')}`;
+            })
             .join('\n');
+          // Turned off before it shows: nothing is asked.
+          if (signal.aborted) return resolve(false);
           let answered = false;
           const answer = (yes: boolean) => {
             if (answered) return;
             answered = true;
+            signal.removeEventListener('abort', abort);
             resolve(yes);
           };
           // Turned off while asked: the plugin is told no, whatever is tapped.
-          signal.addEventListener('abort', () => answer(false), { once: true });
+          const abort = () => answer(false);
+          signal.addEventListener('abort', abort, { once: true });
           Alert.alert(
             filled(one ? words.titleOne : words.titleMany, { count }),
             `${filled(one ? words.asksOne : words.asksMany, { name: shown(plugin), count })}\n\n${list}`,
@@ -134,19 +144,30 @@ export function pluginPagesTools(tools: () => PagesTools, queries: QueryClient):
             count: String(trashed.length),
           })}${later}`,
           // Back as the page's own Delete takes one back, a second apart,
-          // one action in the session's trash at a time.
+          // one action in the session's trash at a time: those still in the
+          // trash, listed once each time, so Undo again after a failure
+          // takes back what is left.
           undo: async () => {
             const back = tools();
             // The trash is the server's: offline nothing is sent.
             if (!live(back)) throw new ApiError(0, 'network', 'Offline');
             const ran = await inTrash(back.ctx, async () => {
-              for (const [at, pageId] of trashed.entries()) {
-                if (at > 0) await new Promise((resolve) => setTimeout(resolve, RESTORE_MS));
-                await back.library.manage.restoreDeleted(back.ctx, pageId as PageId);
+              try {
+                const { items } = await back.ctx.api.call(pageRoutes.listTrash);
+                const wanted = new Set<string>(trashed);
+                let first = true;
+                for (const { trashId, nodeId } of items) {
+                  if (!wanted.has(nodeId)) continue;
+                  if (!first) await new Promise((resolve) => setTimeout(resolve, RESTORE_MS));
+                  first = false;
+                  await back.library.trash.restore(back.ctx, trashId);
+                }
+              } finally {
+                // What came back shows, even when the rest didn't.
+                await shows(spaceIds);
               }
             });
             if (!ran) throw new Error('Busy');
-            await shows(spaceIds);
           },
           undoFailed: (error) => failureText(tools(), error),
           signedOut: () => tools().signedOut(),
@@ -166,9 +187,11 @@ export function leavePage(
   pageId: string,
 ): void {
   const state = navigation.getState();
-  const routes = state.routes.filter(
-    (each) => !(each.params && 'pageId' in each.params && each.params.pageId === pageId),
-  );
+  // A page's own screens name it as `pageId`, its sheets (Move, Rename) as `id`.
+  const names = (params: object | undefined) =>
+    !!params &&
+    (('pageId' in params && params.pageId === pageId) || ('id' in params && params.id === pageId));
+  const routes = state.routes.filter((each) => !names(each.params));
   if (routes.length === state.routes.length || routes.length === 0) return;
   navigation.reset({ ...state, routes, index: routes.length - 1 });
 }

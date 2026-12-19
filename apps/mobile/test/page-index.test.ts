@@ -29,9 +29,24 @@ function harness() {
     connection: { get: () => ({ online: true }), subscribe: () => () => {} },
     signedOut: () => {},
   };
-  const queries = { getQueryCache: () => ({ subscribe: () => () => {} }) };
+  // The query cache's listener: a tree marked changed, as after a plugin's write.
+  let heard: ((event: unknown) => void) | null = null;
+  const queries = {
+    getQueryCache: () => ({
+      subscribe: (listener: (event: unknown) => void) => {
+        heard = listener;
+        return () => {};
+      },
+    }),
+  };
   const index = new PhoneIndex(() => tools as never, queries as never);
-  return { index, builds };
+  const changed = () =>
+    heard?.({
+      type: 'updated',
+      action: { type: 'invalidate' },
+      query: { queryKey: ['tree', 's'] },
+    });
+  return { index, builds, changed };
 }
 
 const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -73,11 +88,13 @@ describe('the phone’s search index, reset', () => {
   });
 
   it('gives a plugin the index built after what changed, and refuses one that fails', async () => {
-    const { index, builds } = harness();
+    const { index, builds, changed } = harness();
+    const stop = index.want();
+    expect(builds).toHaveLength(1);
+    // Changed while the first is built: given only one built after the change.
+    changed();
     let given: unknown = null;
     const latest = index.latest().then((built) => (given = built));
-    expect(builds).toHaveLength(1);
-    // Asked again while the first is built: once that one is built.
     index.build();
     builds[0]!.finish('first');
     await settled();
@@ -96,5 +113,26 @@ describe('the phone’s search index, reset', () => {
     const waiting = index.latest();
     index.end();
     await expect(waiting).rejects.toThrow('The session ended');
+    stop();
+  });
+
+  it('gives what waits an index built since it asked, however the changes run on', async () => {
+    const { index, builds, changed } = harness();
+    const stop = index.want();
+    builds[0]!.finish('first');
+    await settled();
+    // A plugin wrote: the tree is marked changed, so the index shown is old.
+    changed();
+    const latest = index.latest();
+    let given: unknown = null;
+    void latest.then((built) => (given = built));
+    // Built afresh, and changes keep coming while each build runs.
+    index.build();
+    changed();
+    builds[1]!.finish('second');
+    await settled();
+    expect(await latest).toBe('second');
+    expect(given).toBe('second');
+    stop();
   });
 });

@@ -348,10 +348,16 @@ export class EditSession {
    */
   revise(changes: PayloadChanges): Promise<void> {
     if (this.#closed) return Promise.resolve();
-    const { base, yours } = this.mergeVersions();
+    const { base } = this.mergeVersions();
+    return this.saveMerged(base, this.fits(changes));
+  }
+
+  /** The draft `revise` would save with `changes`; refused (`PageTooLarge`) if it can't be saved. */
+  fits(changes: PayloadChanges): PagePayload {
+    const { yours } = this.mergeVersions();
     const next = this.#library.revisePayload({ kind: 'current', payload: yours }, changes);
     this.#library.checkPayloadSize(this.#library.withoutLinkTable(next));
-    return this.saveMerged(base, next);
+    return next;
   }
 
   /** Whether another file may be listed: under the count, and the draft still small enough to save. */

@@ -265,6 +265,7 @@ type Message =
   | { type: 'wantIndex' }
   | { type: 'attachment'; id: string }
   | { type: 'text'; id: number; markdown: string }
+  | { type: 'revised'; id: number; ok: boolean }
   | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
   | { type: 'fileRefused'; name: string }
   | { type: 'pick'; key: string; pageId: string }
@@ -307,6 +308,10 @@ function messageOf(data: string): Message | null {
     case 'text':
       return typeof message['id'] === 'number' && typeof message['markdown'] === 'string'
         ? { type: 'text', id: message['id'], markdown: message['markdown'] }
+        : null;
+    case 'revised':
+      return typeof message['id'] === 'number' && typeof message['ok'] === 'boolean'
+        ? { type: 'revised', id: message['id'], ok: message['ok'] }
         : null;
     case 'upload': {
       const { id, name, mediaType, data } = message;
@@ -752,6 +757,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           emoji: null,
           ...(page.version && { view: page.version }),
         }),
+      // A page a plugin moved to the trash: every screen showing it goes,
+      // this editor's own through its draft (`gone`).
+      left: (page) => {
+        if (page.pageId !== pageId) leavePage(navigation, page.pageId);
+      },
     },
   });
   // A palette chosen while the editor is open: its page follows.
@@ -772,19 +782,24 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
   // The editor's text as it is now: the visual editor says an edit only once checked.
   const reads = useRef(new Map<number, (markdown: string | null) => void>());
+  // The text the editor said when `settle` last asked: what a plugin's change is made on.
+  const lastRead = useRef<string | null>(null);
   const readText = useCallback(
-    () =>
+    // `settled`: a long paste still being checked goes in first (a plugin's change, #1270).
+    (settled = false) =>
       new Promise<string | null>((resolve) => {
         if (!readied.current) return resolve(null);
         const id = reads.current.size + Date.now();
         reads.current.set(id, resolve);
-        post({ type: 'read', id });
+        post({ type: 'read', id, ...(settled && { settled }) });
         setTimeout(() => {
           if (reads.current.delete(id)) resolve(null);
         }, READ_MS);
       }),
     [post],
   );
+  // What the editor's page said of a plugin's change (`revise`), by its number.
+  const revisions = useRef(new Map<number, (ok: boolean) => void>());
   /**
    * Wait for files being added, until their links are in the text; true if
    * some are still being added, as when `hurry` (Lock and Sign out) waits
@@ -824,7 +839,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
    * what it holds may not be saved, whatever the session says.
    */
   const settle = useCallback(
-    async (hurry = false): Promise<boolean> => {
+    async (hurry = false, settled = false): Promise<boolean> => {
       const editing = session.current;
       if (!editing) return true;
       // Files being added first: their links then go in before the text is read.
@@ -833,7 +848,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       const stalled = await filesIn(hurry);
       // Held while it saves, so nothing typed meanwhile is left out; `resume` lets go.
       post({ type: 'hold', on: true });
-      const text = await readText();
+      const text = await readText(settled);
+      lastRead.current = text;
       if (text !== null) editing.edit(text);
       await editing.flush();
       return !stalled && (text !== null || !readied.current);
@@ -844,8 +860,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
   // The page leaves the stack once a plugin moved it to the trash, its
   // reader too, as the web goes to the space, wherever the stack is now.
+  const trashed = useRef(false);
   const leaveGone = useCallback(() => {
-    // Nothing more is saved to a page in the trash.
+    // Nothing more is saved to a page in the trash, and leaving asks nothing.
+    trashed.current = true;
     session.current?.close();
     setFree(true);
     leavePage(navigation, pageId);
@@ -857,53 +875,78 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   useEffect(() => {
     if (!draftRef) return;
     const closed = () => new PluginRefusal('unloaded', 'The draft view was closed');
+    const changedSince = () =>
+      new PluginRefusal('conflict', 'This draft changed since that revision; read it again');
+    /** Why what the editor holds isn't saved, as the plugin is told. */
+    const notSaved = (editing: EditSession) =>
+      editing.status === 'conflict'
+        ? new PluginRefusal('conflict', 'Someone saved this page since that revision')
+        : new PluginRefusal('failed', 'The draft couldn’t be saved');
+    /**
+     * Save what the editor holds, a paste still being checked first, and
+     * keep it held: the session, once all of it is saved; refused (and let
+     * go) otherwise, or while a merge is open, the person's choices.
+     */
+    const held = async () => {
+      const editing = session.current;
+      if (!editing || editing.closed) throw closed();
+      try {
+        const spoke = await settle(false, true);
+        if (editing.closed || session.current !== editing) throw closed();
+        if (mergePhase.current) throw changedSince();
+        if (!spoke || !editing.done) throw notSaved(editing);
+        return editing;
+      } catch (error) {
+        resume();
+        throw error;
+      }
+    };
     return draftOpened({
       page: draftRef,
       flush: async () => {
-        try {
-          await settle();
-        } finally {
-          resume();
-        }
+        await held();
+        resume();
+      },
+      hold: async () => {
+        await held();
+        return resume;
       },
       revise: async (base, changes) => {
-        const editing = session.current;
-        if (!editing || editing.closed) throw closed();
+        const editing = await held();
         try {
-          const spoke = await settle();
-          if (editing.closed || session.current !== editing) throw closed();
-          // A merge open is the person's choices: it decides the draft first.
-          if (mergePhase.current)
-            throw new PluginRefusal(
-              'conflict',
-              'This draft changed since that revision; read it again',
-            );
           if (editing.onDevice)
             throw new PluginRefusal(
               'unsupported',
               'This draft has changes saved on this device only. Try again once they are sent.',
             );
-          const saved = spoke ? editing.savedVersion() : null;
-          if (!saved) throw new PluginRefusal('failed', 'The draft couldn’t be saved');
-          if (saved.revisionId !== base)
-            throw new PluginRefusal(
-              'conflict',
-              'This draft changed since that revision; read it again',
-            );
-          // Saved before the editor's page shows it: one too large is refused, changing nothing.
-          const saving = editing.revise(changes);
-          post({
-            type: 'revise',
-            ...(changes.title !== undefined && { title: changes.title }),
-            ...(changes.markdown !== undefined && { markdown: changes.markdown }),
+          const saved = editing.savedVersion();
+          if (!saved) throw notSaved(editing);
+          if (saved.revisionId !== base) throw changedSince();
+          const from = lastRead.current;
+          if (from === null) throw notSaved(editing);
+          // One too large is refused before the editor's page shows it.
+          editing.fits(changes);
+          // The editor's page takes it only while its text is what was read,
+          // with no paste still being checked: else nothing changes.
+          const id = Date.now() + revisions.current.size;
+          const took = await new Promise<boolean>((resolve) => {
+            revisions.current.set(id, resolve);
+            post({
+              type: 'revise',
+              id,
+              from,
+              ...(changes.title !== undefined && { title: changes.title }),
+              ...(changes.markdown !== undefined && { markdown: changes.markdown }),
+            });
+            setTimeout(() => {
+              if (revisions.current.delete(id)) resolve(false);
+            }, READ_MS);
           });
+          if (!took) throw changedSince();
           if (changes.title !== undefined) titled.current = true;
-          await saving;
+          await editing.revise(changes);
           const now = editing.savedVersion();
-          if (!now)
-            throw editing.status === 'conflict'
-              ? new PluginRefusal('conflict', 'Someone saved this page since that revision')
-              : new PluginRefusal('failed', 'The draft couldn’t be saved');
+          if (!now) throw notSaved(editing);
           return now.revisionId;
         } finally {
           resume();
@@ -950,6 +993,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // (`released`, then `free`), as the recovery asks.
   const guarding = prepared?.kind === 'draft' && !free;
   usePreventRemove(guarding, ({ data }) => {
+    // Gone to the trash by a plugin, what it held saved first: nothing to ask.
+    if (trashed.current) return navigation.dispatch(data.action);
     if (withdrawn) return;
     void settle().then((spoke) => {
       // Taken away, or signed out, meanwhile: the recovery decides.
@@ -1491,6 +1536,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       commentOn(message);
     } else if (message.type === 'plugin') {
       pluginHeard(message);
+    } else if (message.type === 'revised') {
+      const took = revisions.current.get(message.id);
+      revisions.current.delete(message.id);
+      took?.(message.ok);
     } else {
       const resolve = reads.current.get(message.id);
       if (reads.current.delete(message.id)) resolve?.(message.markdown);

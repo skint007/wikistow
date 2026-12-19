@@ -74,6 +74,10 @@ export class PhoneIndex {
   #ended = false;
   /** What waits for the latest index (`latest`), told as a build ends and as the session does. */
   readonly #latestWaiting = new Set<() => void>();
+  /** How many changes it has heard of (`#changed`, `reset`), which a build covers from its start. */
+  #changes = 0;
+  /** The changes the index shown covers: those heard of before its build began. */
+  #covers = -1;
 
   readonly #tools: () => PagesTools;
   readonly #queries: QueryClient;
@@ -90,7 +94,13 @@ export class PhoneIndex {
     this.#stops = [
       this.#queries.getQueryCache().subscribe((event) => {
         const [kind] = event.query.queryKey as unknown[];
-        if (event.type === 'updated' && event.action.type === 'success' && kind === 'tree') {
+        // Marked changed too, as after a plugin's write: what is built after
+        // it holds the change, which the tree's reload will show.
+        if (
+          event.type === 'updated' &&
+          (event.action.type === 'success' || event.action.type === 'invalidate') &&
+          kind === 'tree'
+        ) {
           this.#changed();
         }
       }),
@@ -139,12 +149,15 @@ export class PhoneIndex {
 
   /**
    * The index as up to date as the trees, as a plugin's `index` and
-   * `query` read it (#1270): wanted until it is built after every change
-   * known now, then given; refused if that build fails, or the session ends.
+   * `query` read it (#1270): wanted until an index built since every change
+   * heard of now is shown, then given, whatever changed meanwhile, so a run
+   * of changes never keeps it waiting. Refused if a build fails with none
+   * running after it, or as the session ends.
    */
   latest(): Promise<PageIndex> {
     return new Promise((resolve, reject) => {
       if (this.#ended) return reject(new Error('The session ended'));
+      const wanted = this.#changes;
       const release = this.want();
       let stop = () => {};
       const settled = () => {
@@ -156,16 +169,15 @@ export class PhoneIndex {
           settled();
           return reject(new Error('The session ended'));
         }
-        if (this.#running) return;
         const indexing = this.#shown.indexing;
-        if (indexing?.state === 'failed') {
+        if (indexing?.state === 'ready' && this.#covers >= wanted) {
           settled();
-          return reject(new Error(indexing.why));
+          return resolve(indexing.index);
         }
-        // Built since every change known: the one shown holds them all.
-        if (this.#stale || indexing?.state !== 'ready') return;
-        settled();
-        resolve(indexing.index);
+        if (indexing?.state === 'failed' && !this.#running) {
+          settled();
+          reject(new Error(indexing.why));
+        }
       };
       const unsubscribe = this.subscribe(check);
       this.#latestWaiting.add(check);
@@ -178,6 +190,7 @@ export class PhoneIndex {
   }
 
   #changed() {
+    this.#changes += 1;
     this.#stale = true;
     // The first of a run of changes sets when: later ones don't put it off.
     if (this.#wanted === 0 || this.#timer !== undefined || this.#ended) return;
@@ -198,6 +211,7 @@ export class PhoneIndex {
     const stop = new AbortController();
     this.#building = stop;
     this.#stale = false;
+    const covers = this.#changes;
     const tools = this.#tools();
     const { ctx: opened, library } = tools;
     // What the server takes away from now on holds against this index (`allowed`),
@@ -245,6 +259,7 @@ export class PhoneIndex {
         (index) => {
           if (stop.signal.aborted) return;
           this.#last = index;
+          this.#covers = covers;
           this.#set({
             ...this.#shown,
             indexing: { state: 'ready', index, builtAt, startedAt, keptThen },
@@ -351,6 +366,8 @@ export class PhoneIndex {
     this.#again = false;
     this.#last = null;
     this.#stale = true;
+    this.#changes += 1;
+    this.#covers = -1;
     clearTimeout(this.#timer);
     this.#timer = undefined;
     this.#set({ ...this.#shown, indexing: null });
