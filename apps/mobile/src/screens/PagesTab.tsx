@@ -1609,10 +1609,12 @@ async function openPage(
   };
   let lastPublished: string | null = null;
   try {
-    lastPublished =
-      online && isUnpublishedCopy(viewer, shownHeads)
-        ? ((await library.loadHistory(ctx, ref))[0]?.revisionId ?? null)
-        : null;
+    if (online && isUnpublishedCopy(viewer, shownHeads)) {
+      // Told first with no last publication, which shows no state, so a
+      // History that fails leaves no earlier load's in its place.
+      if (!signal?.aborted) told?.({ ...foundHere, lastPublished: null });
+      lastPublished = (await library.loadHistory(ctx, ref))[0]?.revisionId ?? null;
+    }
   } catch (error) {
     refused(error);
     throw error;

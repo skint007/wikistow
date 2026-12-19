@@ -554,9 +554,17 @@ function Confirm({
       (caught) => endMessage(words, caught),
     );
 
+  // Named as the version that goes, once its preview is in: the page's
+  // title on screen may be another version's, as the draft's while the
+  // publication failed to open (#1298).
+  const named = current
+    ? filled(said.title, {
+        name: isolated(shownName(current.preview.title || words.pages.untitled)),
+      })
+    : heading;
   return (
     <Sheet
-      title={heading}
+      title={named}
       onClose={onClose}
       held={busy}
       testID="publish-elsewhere"
