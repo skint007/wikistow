@@ -909,7 +909,8 @@ function Composer({
       setIncluding(false);
       await sent;
     } catch (caught) {
-      setText(message);
+      // Back in the box, unless something new was typed meanwhile, which stays.
+      setText((now) => (now.trim() === '' ? message : now));
       const refusal = caught instanceof Error ? lib.refusalOf(caught.message) : null;
       setError(
         caught instanceof lib.ChatUnreadable
