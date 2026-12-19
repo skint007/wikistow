@@ -720,6 +720,32 @@
     "mayBeMade": "Es wurde vielleicht schon erstellt, mit dem, was davon gespeichert werden konnte. Sieh in {{place}} nach, bevor du es noch einmal versuchst.",
     "placeChanged": "Der Ort hat sich geändert, seit du ihn gewählt hast. Wähle erneut, wohin es kommt."
   },
+  "offlineChanges": {
+    "ok": "OK",
+    "goneNewPage": "Der Ordner, in dem das erstellt wurde, wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst.",
+    "goneFolder": "Der Ordner, in dem das erstellt wurde, wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst.",
+    "goneRename": "Dieser Ordner wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst, deshalb wurde er nicht umbenannt.",
+    "goneDelete": "Das wurde schon gelöscht, oder du hast den Zugriff verloren.",
+    "goneMove": "Das hier oder der Zielordner wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst, deshalb wurde es nicht verschoben.",
+    "gonePublish": "Diese Seite wurde gelöscht, oder du kannst sie nicht mehr veröffentlichen, deshalb wurde sie nicht veröffentlicht.",
+    "goneOrder": "Dieser Ordner wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst, deshalb wurde er nicht geordnet.",
+    "refusedSaved": "Konnte nicht gespeichert werden.",
+    "refusedMoved": "Konnte nicht verschoben werden.",
+    "refusedPublished": "Wurde nicht veröffentlicht.",
+    "refusedOrdered": "Wurde nicht geordnet.",
+    "renamedDiscard": "Ein Ordner, den du offline geändert hast, wurde inzwischen von jemand anderem geändert, deshalb wurde deine Änderung nicht gespeichert. Verwirf sie und ändere den Ordner erneut, wenn du das noch möchtest.",
+    "kindFolder": "Neuer Ordner",
+    "kindNewPage": "Neue Seite",
+    "kindRename": "Umbenannt",
+    "kindLook": "Emoji oder Farbe geändert",
+    "kindDelete": "Gelöscht",
+    "kindMove": "Verschoben",
+    "kindOrder": "Neu angeordnet",
+    "kindPublish": "Veröffentlicht",
+    "waitsFor": "Wartet auf „{{name}}“, dessen Änderung angehalten wurde.",
+    "discardFolderTitle": "„{{name}}“ verwerfen?",
+    "discardFolder": "Damit wird nur die Änderung am Ordner selbst verworfen. Seiten, die auf diesem Gerät darin angelegt wurden, bleiben; gibt es den Ordner auf dem Server nicht, hält jede an und kann als neue Seite gespeichert oder verworfen werden."
+  },
   "pageRename": {
     "title": "„{{name}}“ umbenennen",
     "label": "Titel",
@@ -2333,7 +2359,8 @@
     "noDraft": "Diese Seite hat keinen Entwurf, der geändert werden kann.",
     "noPublication": "Diese Seite hat keine Veröffentlichung, die geändert werden kann.",
     "savingFirst": "Deine Änderungen werden gespeichert, bevor der Entwurf öffnet…",
-    "tickedWaits": "Was du abgehakt hast, wartet auf das Senden"
+    "tickedWaits": "Was du abgehakt hast, wartet auf das Senden",
+    "undo": "Rückgängig"
   },
   "pluginTrash": {
     "titleOne": "Eine Seite in den Papierkorb verschieben?",
@@ -2394,34 +2421,27 @@
     "itFailed": "Es ist fehlgeschlagen",
     "savesFirst": "Wartet, bis deine Änderungen gespeichert sind"
   },
-  "offlineChanges": {
-    "ok": "OK",
-    "goneNewPage": "Der Ordner, in dem das erstellt wurde, wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst.",
-    "goneFolder": "Der Ordner, in dem das erstellt wurde, wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst.",
-    "goneRename": "Dieser Ordner wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst, deshalb wurde er nicht umbenannt.",
-    "goneDelete": "Das wurde schon gelöscht, oder du hast den Zugriff verloren.",
-    "goneMove": "Das hier oder der Zielordner wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst, deshalb wurde es nicht verschoben.",
-    "gonePublish": "Diese Seite wurde gelöscht, oder du kannst sie nicht mehr veröffentlichen, deshalb wurde sie nicht veröffentlicht.",
-    "goneOrder": "Dieser Ordner wurde gelöscht, oder du hast den Zugriff verloren, während du offline warst, deshalb wurde er nicht geordnet.",
-    "refusedSaved": "Konnte nicht gespeichert werden.",
-    "refusedMoved": "Konnte nicht verschoben werden.",
-    "refusedPublished": "Wurde nicht veröffentlicht.",
-    "refusedOrdered": "Wurde nicht geordnet.",
-    "renamedDiscard": "Ein Ordner, den du offline geändert hast, wurde inzwischen von jemand anderem geändert, deshalb wurde deine Änderung nicht gespeichert. Verwirf sie und ändere den Ordner erneut, wenn du das noch möchtest.",
-    "kindFolder": "Neuer Ordner",
-    "kindNewPage": "Neue Seite",
-    "kindRename": "Umbenannt",
-    "kindLook": "Emoji oder Farbe geändert",
-    "kindDelete": "Gelöscht",
-    "kindMove": "Verschoben",
-    "kindOrder": "Neu angeordnet",
-    "kindPublish": "Veröffentlicht",
-    "waitsFor": "Wartet auf „{{name}}“, dessen Änderung angehalten wurde.",
-    "discardFolderTitle": "„{{name}}“ verwerfen?",
-    "discardFolder": "Damit wird nur die Änderung am Ordner selbst verworfen. Seiten, die auf diesem Gerät darin angelegt wurden, bleiben; gibt es den Ordner auf dem Server nicht, hält jede an und kann als neue Seite gespeichert oder verworfen werden."
-  },
   "pluginView": {
     "notAvailable": "Nicht verfügbar",
     "notRunning": "Diese Seite stammt von einem Plugin, das gerade nicht läuft. Vielleicht ist es aus oder startet noch."
+  },
+  "symbols": {
+    "tabs": "Symbol",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Symbole",
+    "search": "Symbole suchen",
+    "none": "Keine Symbole passen.",
+    "remove": "Symbol entfernen",
+    "badge": "Seitensymbol {{name}}",
+    "change": "Symbol {{name}} ändern",
+    "picture": "Emoji, Symbol oder Bild"
+  },
+  "aiModels": {
+    "refresh": "Aktualisieren",
+    "count": "{{count}} Modelle",
+    "matched": "{{matched}} von {{count}} Modellen",
+    "getting": "Modelle des Anbieters werden abgerufen…",
+    "typeModel": "Du kannst den Namen eines Modells trotzdem eintippen.",
+    "chooseToList": "Wähle API-Stil und Basis-URL, um die Modelle des Anbieters aufzulisten."
   }
 }

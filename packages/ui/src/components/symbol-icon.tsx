@@ -10,7 +10,7 @@ const DrawnSymbol = lazy(() =>
 );
 
 /** An icon set name as words, for labels: `square terminal`. */
-export const symbolWords = (name: string) => name.replaceAll('-', ' ');
+export { symbolWords } from '@wikistow/client/symbols';
 
 /**
  * A folder's, space's or page's icon from the icon set, Lucide, by name:

@@ -25,6 +25,7 @@ import {
   type Viewer,
 } from '@wikistow/client/page-view';
 import { ApiError, noAnswer } from '@wikistow/client/api';
+import { symbolWords } from '@wikistow/client/symbols';
 import type {
   FolderId,
   GroupId,
@@ -48,7 +49,6 @@ import {
 import {
   ActivityIndicator,
   Alert,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -87,6 +87,7 @@ import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
 import { PageBar } from './PageBar';
+import { Picture, symbolMarkup } from './Picture';
 import { PageNotices } from './PageNotices';
 import { useConfirm } from './WaitingChanges';
 import { useQueuedPublish } from './queued-publish';
@@ -146,7 +147,7 @@ import { ORDER } from '../page-actions';
 import { useFileSheet } from './FileSheet';
 import { followReaderLink } from './reader-links';
 import { useReaderHeading } from './reader-heading';
-import { shownWithTicks, tickedPublishOf, ticksWaiting } from '../reading-ticks';
+import { shownWithTicks, tickedPublishOf, ticksWaiting, undoOffered } from '../reading-ticks';
 import { useReadingTicks } from './reading-ticks-hook';
 import { useShowProperties } from './ShowPropertiesCard';
 import { useReaderComments } from './PageComments';
@@ -1929,7 +1930,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               // The version shown's own, as the web's badge: a publication
               // shows its emoji, though the tree lists the draft's.
               emoji: opened.cover.emoji ? shown(opened.cover.emoji) : null,
-              cover: coverShown(opened.cover, opened.images, opened.attachments),
+              cover: {
+                ...coverShown(opened.cover, opened.images, opened.attachments),
+                // An image beside the icon shows in its place, or the emoji where it isn't loaded.
+                symbol: symbolMarkup(
+                  opened.cover.icon ? null : (opened.cover.symbol?.name ?? null),
+                  (name) => filled(words.symbols.badge, { name: symbolWords(name) }),
+                ),
+              },
               linked,
               images: opened.images,
               attachments: opened.attachments,
@@ -2071,6 +2079,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // said as what was ticked waiting to be sent (#1251).
   const tickedWaits =
     opened?.kind === 'page' && opened.audience === 'published' && tickedPublishOf(publishes);
+  // Undo, only where the page's own load found what was ticked waiting
+  // (`ticksWaiting`, as Undo reads it again), of the draft the queue holds
+  // now, with nothing else of the page's beside it (`ticksQueued`, #1385).
+  const undoable = tickedWaits && opened?.kind === 'page' && undoOffered(publishes, opened.ticked);
   // The page as it opened, its version shown or not: the switch, notes and
   // actions stay when the version asked for is a newer app's (`newer`), to go back.
   const notesOf = stateOf(opened);
@@ -2383,17 +2395,29 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               notes={notes}
               when={(iso) => whenOf(new Date(iso))}
               onSwitch={(next) => navigation.setParams({ view: next })}
-              cancel={words.pagePublish.cancel}
+              cancel={tickedWaits ? words.reading.undo : words.pagePublish.cancel}
               // None while the draft waits for ticks to be saved first, as the
               // web's page shows none: a flush under way may queue it again.
-              // None on the publication for a Publish ticks queued, which
-              // more ticks go into: Cancel it from the draft (#1251).
+              // On the publication, a Publish ticks queued has Undo, which
+              // takes back their draft with it, as the web's (#1385): only
+              // where the queue holds them as Undo reads them (`ticksQueued`),
+              // with nothing else of the page's beside them, else none, as
+              // before; not while either is being sent, which may have
+              // landed already, nor during an Undo, until the page shows
+              // what it left.
               onCancelPublish={
-                ticks.savingFirst || tickedWaits
+                ticks.savingFirst
                   ? null
-                  : publishes.waiting
-                    ? () => letGo(publishes.waiting)
-                    : null
+                  : tickedWaits
+                    ? !undoable ||
+                      ticks.undoing ||
+                      publishes.waiting?.sending ||
+                      publishes.change?.sending
+                      ? null
+                      : ticks.undo
+                    : publishes.waiting
+                      ? () => letGo(publishes.waiting)
+                      : null
               }
               discard={words.edit.discard}
               onDiscardFailed={
@@ -2597,17 +2621,16 @@ function PlaceItem({
       style={({ pressed }) => [styles.place, pressed && styles.pressed]}
     >
       <View style={styles.tile}>
-        {row.image ? (
-          <Image
-            source={{ uri: row.image }}
-            style={styles.tileImage}
-            accessibilityIgnoresInvertColors
-          />
-        ) : (
-          <Text style={styles.tileText} numberOfLines={1}>
-            {row.badge}
-          </Text>
-        )}
+        <Picture
+          image={row.image}
+          symbol={row.symbol}
+          size={24}
+          emoji={
+            <Text style={styles.tileText} numberOfLines={1}>
+              {row.badge}
+            </Text>
+          }
+        />
       </View>
       <View style={styles.grow}>
         <Text style={styles.name} numberOfLines={1}>
@@ -2684,17 +2707,18 @@ function NodeItem({
           ],
         ]}
       >
-        {row.kind === 'folder' && row.image ? (
-          <Image
-            source={{ uri: row.image }}
-            style={styles.tileImage}
-            accessibilityIgnoresInvertColors
-          />
-        ) : row.emoji ? (
-          <Text style={styles.emoji}>{row.emoji}</Text>
-        ) : (
-          <Ionicons name="document-text-outline" size={20} color={colors.muted} />
-        )}
+        <Picture
+          image={row.kind === 'folder' ? row.image : null}
+          symbol={row.symbol}
+          size={22}
+          emoji={
+            row.emoji ? (
+              <Text style={styles.emoji}>{row.emoji}</Text>
+            ) : (
+              <Ionicons name="document-text-outline" size={20} color={colors.muted} />
+            )
+          }
+        />
       </View>
       <Text style={[styles.name, styles.grow]} numberOfLines={2}>
         {row.name}
@@ -2766,7 +2790,6 @@ const useStyles = themed((colors) => ({
     justifyContent: 'center',
   },
   tileText: { fontSize: 20, fontWeight: '700', color: colors.foreground },
-  tileImage: { width: '100%', height: '100%' },
   // A folder's tile, its emoji or image on its tint, as the web's tree draws one.
   folderTile: {
     height: 32,

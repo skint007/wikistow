@@ -1,9 +1,11 @@
 // A page's cover as its editor changes it on the phone (#1244), as the
-// web's draft view does (`packages/ui/src/page/cover/*`): its emoji, the
-// image in its place taken out, and its banner, the theme's gradient or a
-// preset, an image's focal point, height and fade, or none. Each change
-// goes into the draft with the editor's next save (`EditSession.setCover`).
+// web's draft view does (`packages/ui/src/page/cover/*`): its emoji or
+// icon of the icon set (#1363), the image in their place taken out, and
+// its banner, the theme's gradient or a preset, an image's focal point,
+// height and fade, or none. Each change goes into the draft with the
+// editor's next save (`EditSession.setCover`).
 import type { BannerChoice, BannerPreset, CoverChanges, ShownCover } from '@wikistow/client';
+import { symbolWords } from '@wikistow/client/symbols';
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,6 +14,7 @@ import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { EmojiSheet } from './EmojiSheet';
 import { Button } from './parts';
+import { Picture } from './Picture';
 
 const presetLabel = (words: Words, name: BannerPreset | 'theme') =>
   words.looks[`banner${name[0]!.toUpperCase()}${name.slice(1)}` as keyof Words['looks']];
@@ -124,6 +127,9 @@ export function CoverSheet({
   const insets = useSafeAreaInsets();
   const [picking, setPicking] = useState(false);
   const { banner } = cover;
+  const symbol = cover.symbol?.name ?? null;
+  // An image an older app added beside the icon shows in its place, as on the web.
+  const drawnSymbol = cover.icon ? null : symbol;
   const chosen = banner.kind === 'preset' ? banner.name : banner.kind === 'theme' ? 'theme' : null;
   const setBanner = (next: BannerChoice | null) => change({ banner: next });
   return (
@@ -155,13 +161,24 @@ export function CoverSheet({
                 testID="cover-emoji"
                 accessibilityRole="button"
                 accessibilityLabel={
-                  cover.emoji ? filled(w.changeEmoji, { emoji: cover.emoji }) : w.addEmoji
+                  cover.icon
+                    ? w.changeImage
+                    : drawnSymbol
+                      ? filled(words.symbols.change, { name: symbolWords(drawnSymbol) })
+                      : cover.emoji
+                        ? filled(w.changeEmoji, { emoji: cover.emoji })
+                        : w.addEmoji
                 }
                 onPress={() => setPicking(true)}
                 style={({ pressed }) => [styles.pick, pressed && styles.dimmed]}
               >
                 <View style={styles.badge}>
-                  <Text style={styles.badgeEmoji}>{cover.emoji ?? '+'}</Text>
+                  <Picture
+                    image={null}
+                    symbol={drawnSymbol}
+                    size={38}
+                    emoji={<Text style={styles.badgeEmoji}>{cover.emoji ?? '+'}</Text>}
+                  />
                 </View>
               </Pressable>
               {cover.icon && (
@@ -243,6 +260,12 @@ export function CoverSheet({
           // Choosing an emoji drops the image or icon in its place, so it shows.
           onPick={(emoji) => change({ emoji, icon: null, symbol: null })}
           {...(cover.emoji && { onRemove: () => change({ emoji: null }) })}
+          // Choosing an icon drops the image in its place; the emoji stays to fall back on.
+          symbol={{
+            current: symbol,
+            onPick: (name) => change({ symbol: { name }, icon: null }),
+            onRemove: () => change({ symbol: null }),
+          }}
           onClose={() => setPicking(false)}
         />
       )}

@@ -720,6 +720,32 @@
     "mayBeMade": "Talvez já tenha sido criado, com o que foi possível salvar. Veja em {{place}} antes de tentar de novo.",
     "placeChanged": "O local mudou desde que você o escolheu. Escolha de novo onde colocar."
   },
+  "offlineChanges": {
+    "ok": "OK",
+    "goneNewPage": "A pasta onde isto foi criado foi apagada, ou você perdeu o acesso a ela, enquanto estava offline.",
+    "goneFolder": "A pasta onde isto foi criado foi apagada, ou você perdeu o acesso a ela, enquanto estava offline.",
+    "goneRename": "Esta pasta foi apagada, ou você perdeu o acesso a ela, enquanto estava offline, então ela não foi renomeada.",
+    "goneDelete": "Isto já tinha sido apagado, ou você perdeu o acesso.",
+    "goneMove": "Isto, ou a pasta para onde foi movido, foi apagado, ou você perdeu o acesso, enquanto estava offline, então não foi movido.",
+    "gonePublish": "Esta página foi apagada, ou você não pode mais publicá-la, então ela não foi publicada.",
+    "goneOrder": "Esta pasta foi apagada, ou você perdeu o acesso a ela, enquanto estava offline, então ela não foi ordenada.",
+    "refusedSaved": "Não foi possível salvar.",
+    "refusedMoved": "Não foi possível mover.",
+    "refusedPublished": "Não foi publicado.",
+    "refusedOrdered": "Não foi ordenado.",
+    "renamedDiscard": "Uma pasta que você alterou offline foi alterada por outra pessoa nesse meio-tempo, então sua alteração não foi salva. Descarte-a e altere a pasta de novo se ainda quiser.",
+    "kindFolder": "Nova pasta",
+    "kindNewPage": "Nova página",
+    "kindRename": "Renomeada",
+    "kindLook": "Emoji ou cor alterados",
+    "kindDelete": "Excluído",
+    "kindMove": "Movido",
+    "kindOrder": "Reordenado",
+    "kindPublish": "Publicada",
+    "waitsFor": "Aguarda “{{name}}”, cuja alteração parou.",
+    "discardFolderTitle": "Descartar “{{name}}”?",
+    "discardFolder": "Isso descarta só a alteração da própria pasta. As páginas criadas dentro dela neste dispositivo continuam; se a pasta não estiver no servidor, cada uma para, para ser salva como nova página ou descartada."
+  },
   "pageRename": {
     "title": "Renomear “{{name}}”",
     "label": "Título",
@@ -2333,7 +2359,8 @@
     "noDraft": "Esta página não tem rascunho para alterar.",
     "noPublication": "Esta página não tem publicação para alterar.",
     "savingFirst": "Salvando suas alterações antes de abrir o rascunho…",
-    "tickedWaits": "O que você marcou aguarda envio"
+    "tickedWaits": "O que você marcou aguarda envio",
+    "undo": "Desfazer"
   },
   "pluginTrash": {
     "titleOne": "Mover uma página para a lixeira?",
@@ -2394,34 +2421,27 @@
     "itFailed": "Falhou",
     "savesFirst": "Aguarda até que suas alterações sejam salvas"
   },
-  "offlineChanges": {
-    "ok": "OK",
-    "goneNewPage": "A pasta onde isto foi criado foi apagada, ou você perdeu o acesso a ela, enquanto estava offline.",
-    "goneFolder": "A pasta onde isto foi criado foi apagada, ou você perdeu o acesso a ela, enquanto estava offline.",
-    "goneRename": "Esta pasta foi apagada, ou você perdeu o acesso a ela, enquanto estava offline, então ela não foi renomeada.",
-    "goneDelete": "Isto já tinha sido apagado, ou você perdeu o acesso.",
-    "goneMove": "Isto, ou a pasta para onde foi movido, foi apagado, ou você perdeu o acesso, enquanto estava offline, então não foi movido.",
-    "gonePublish": "Esta página foi apagada, ou você não pode mais publicá-la, então ela não foi publicada.",
-    "goneOrder": "Esta pasta foi apagada, ou você perdeu o acesso a ela, enquanto estava offline, então ela não foi ordenada.",
-    "refusedSaved": "Não foi possível salvar.",
-    "refusedMoved": "Não foi possível mover.",
-    "refusedPublished": "Não foi publicado.",
-    "refusedOrdered": "Não foi ordenado.",
-    "renamedDiscard": "Uma pasta que você alterou offline foi alterada por outra pessoa nesse meio-tempo, então sua alteração não foi salva. Descarte-a e altere a pasta de novo se ainda quiser.",
-    "kindFolder": "Nova pasta",
-    "kindNewPage": "Nova página",
-    "kindRename": "Renomeada",
-    "kindLook": "Emoji ou cor alterados",
-    "kindDelete": "Excluído",
-    "kindMove": "Movido",
-    "kindOrder": "Reordenado",
-    "kindPublish": "Publicada",
-    "waitsFor": "Aguarda “{{name}}”, cuja alteração parou.",
-    "discardFolderTitle": "Descartar “{{name}}”?",
-    "discardFolder": "Isso descarta só a alteração da própria pasta. As páginas criadas dentro dela neste dispositivo continuam; se a pasta não estiver no servidor, cada uma para, para ser salva como nova página ou descartada."
-  },
   "pluginView": {
     "notAvailable": "Indisponível",
     "notRunning": "Esta página vem de um plugin que não está rodando agora. Talvez esteja desligado ou iniciando."
+  },
+  "symbols": {
+    "tabs": "Ícone",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Ícones",
+    "search": "Pesquisar ícones",
+    "none": "Nenhum ícone corresponde.",
+    "remove": "Remover ícone",
+    "badge": "Ícone da página {{name}}",
+    "change": "Alterar ícone {{name}}",
+    "picture": "Emoji, ícone ou imagem"
+  },
+  "aiModels": {
+    "refresh": "Atualizar",
+    "count": "{{count}} modelos",
+    "matched": "{{matched}} de {{count}} modelos",
+    "getting": "Buscando os modelos do provedor…",
+    "typeModel": "Você ainda pode digitar o nome de um modelo.",
+    "chooseToList": "Escolha o estilo de API e a URL base para listar os modelos do provedor."
   }
 }

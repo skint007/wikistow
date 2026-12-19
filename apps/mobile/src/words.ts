@@ -109,6 +109,7 @@ export function wordsFor(language: string): Words {
     files: { ...en.files, ...catalog.files },
     ownerWork: { ...en.ownerWork, ...catalog.ownerWork },
     comments: { ...en.comments, ...catalog.comments },
+    aiModels: { ...en.aiModels, ...catalog.aiModels },
     admin: { ...en.admin, ...catalog.admin },
     you: { ...en.you, ...catalog.you },
     look: { ...en.look, ...catalog.look },
@@ -123,6 +124,7 @@ export function wordsFor(language: string): Words {
     reading: { ...en.reading, ...catalog.reading },
     spaceMoves: { ...en.spaceMoves, ...catalog.spaceMoves },
     agentWork: { ...en.agentWork, ...catalog.agentWork },
+    symbols: { ...en.symbols, ...catalog.symbols },
   };
 }
 

@@ -15,6 +15,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./agent-model": "./src/agent-model.ts",
+    "./ai-models": "./src/ai-models.ts",
     "./api": "./src/api/client.ts",
     "./app-sign-in": "./src/app-sign-in.ts",
     "./copy-places": "./src/copy-places.ts",
@@ -28,11 +29,13 @@
     "./plugin-catalog": "./src/plugin-catalog.ts",
     "./plugin-host": "./src/plugin-host/index.ts",
     "./plugin-manage": "./src/plugin-manage.ts",
+    "./pictures": "./src/pictures.ts",
     "./reader": "./src/reader/index.ts",
     "./reader/math": "./src/reader/math.ts",
     "./reading-changes": "./src/reading-changes.ts",
     "./restore": "./src/restore.ts",
     "./sharing-model": "./src/sharing-model.ts",
+    "./symbols": "./src/symbols.ts",
     "./send-later": "./src/send-later.ts",
     "./whats-new": "./src/whats-new/index.ts",
     "./testing": "./test/support/testing.ts"

@@ -1,3 +1,4 @@
+import { modelsKey, modelsRequest } from '@wikistow/client/ai-models';
 import { queryOptions, useMutation, useQueryClient } from '@tanstack/react-query';
 import { adminRoutes, type aiRoutes } from '@wikistow/contracts';
 import { RefreshCw } from 'lucide-react';
@@ -110,10 +111,12 @@ export function AiSettingsCard({ ai }: { ai: Ai }) {
   const listedFor = useRef<string | null>(null);
   const canList = (fixed('style') || style !== null) && (fixed('baseUrl') || baseUrl.trim() !== '');
   function listModels(again = false) {
-    if (!canList || urlInvalid) return;
-    const { style, baseUrl, apiKey } = form();
-    const body = { style, baseUrl, apiKey };
-    const key = JSON.stringify(body);
+    const body = modelsRequest(
+      { style, baseUrl, apiKey: secretValue(apiKey) },
+      { style: fixed('style'), baseUrl: fixed('baseUrl') },
+    );
+    if (!body) return;
+    const key = modelsKey(body);
     if (!again && key === listedFor.current) return;
     listedFor.current = key;
     models.mutate(body);

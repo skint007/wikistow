@@ -720,6 +720,32 @@
     "mayBeMade": "Puede que ya se haya creado, con lo que se pudo guardar. Mira en {{place}} antes de volver a intentarlo.",
     "placeChanged": "El lugar cambió desde que lo elegiste. Vuelve a elegir dónde va."
   },
+  "offlineChanges": {
+    "ok": "Aceptar",
+    "goneNewPage": "La carpeta donde se creó esto se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión.",
+    "goneFolder": "La carpeta donde se creó esto se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión.",
+    "goneRename": "Esta carpeta se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión, así que no se le cambió el nombre.",
+    "goneDelete": "Esto ya se había eliminado, o perdiste el acceso.",
+    "goneMove": "Esto, o la carpeta a la que se movió, se eliminó, o perdiste el acceso, mientras estabas sin conexión, así que no se movió.",
+    "gonePublish": "Esta página se eliminó, o ya no puedes publicarla, así que no se publicó.",
+    "goneOrder": "Esta carpeta se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión, así que no se ordenó.",
+    "refusedSaved": "No se pudo guardar.",
+    "refusedMoved": "No se pudo mover.",
+    "refusedPublished": "No se publicó.",
+    "refusedOrdered": "No se ordenó.",
+    "renamedDiscard": "Otra persona cambió entretanto una carpeta que cambiaste sin conexión, así que tu cambio no se guardó. Descártalo y vuelve a cambiar la carpeta si aún quieres.",
+    "kindFolder": "Carpeta nueva",
+    "kindNewPage": "Página nueva",
+    "kindRename": "Renombrada",
+    "kindLook": "Emoji o color cambiados",
+    "kindDelete": "Eliminado",
+    "kindMove": "Movido",
+    "kindOrder": "Reordenado",
+    "kindPublish": "Publicada",
+    "waitsFor": "Espera a «{{name}}», cuyo cambio se detuvo.",
+    "discardFolderTitle": "¿Descartar «{{name}}»?",
+    "discardFolder": "Esto descarta solo el cambio de la propia carpeta. Las páginas creadas dentro en este dispositivo se quedan; si la carpeta no está en el servidor, cada una se detiene, para guardarla como página nueva o descartarla."
+  },
   "pageRename": {
     "title": "Cambiar nombre de «{{name}}»",
     "label": "Título",
@@ -2333,7 +2359,8 @@
     "noDraft": "Esta página no tiene borrador que cambiar.",
     "noPublication": "Esta página no tiene publicación que cambiar.",
     "savingFirst": "Guardando tus cambios antes de abrir el borrador…",
-    "tickedWaits": "Lo que marcaste espera a enviarse"
+    "tickedWaits": "Lo que marcaste espera a enviarse",
+    "undo": "Deshacer"
   },
   "pluginTrash": {
     "titleOne": "¿Mover una página a la papelera?",
@@ -2394,34 +2421,27 @@
     "itFailed": "Falló",
     "savesFirst": "Espera a que se guarden tus cambios"
   },
-  "offlineChanges": {
-    "ok": "Aceptar",
-    "goneNewPage": "La carpeta donde se creó esto se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión.",
-    "goneFolder": "La carpeta donde se creó esto se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión.",
-    "goneRename": "Esta carpeta se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión, así que no se le cambió el nombre.",
-    "goneDelete": "Esto ya se había eliminado, o perdiste el acceso.",
-    "goneMove": "Esto, o la carpeta a la que se movió, se eliminó, o perdiste el acceso, mientras estabas sin conexión, así que no se movió.",
-    "gonePublish": "Esta página se eliminó, o ya no puedes publicarla, así que no se publicó.",
-    "goneOrder": "Esta carpeta se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión, así que no se ordenó.",
-    "refusedSaved": "No se pudo guardar.",
-    "refusedMoved": "No se pudo mover.",
-    "refusedPublished": "No se publicó.",
-    "refusedOrdered": "No se ordenó.",
-    "renamedDiscard": "Otra persona cambió entretanto una carpeta que cambiaste sin conexión, así que tu cambio no se guardó. Descártalo y vuelve a cambiar la carpeta si aún quieres.",
-    "kindFolder": "Carpeta nueva",
-    "kindNewPage": "Página nueva",
-    "kindRename": "Renombrada",
-    "kindLook": "Emoji o color cambiados",
-    "kindDelete": "Eliminado",
-    "kindMove": "Movido",
-    "kindOrder": "Reordenado",
-    "kindPublish": "Publicada",
-    "waitsFor": "Espera a «{{name}}», cuyo cambio se detuvo.",
-    "discardFolderTitle": "¿Descartar «{{name}}»?",
-    "discardFolder": "Esto descarta solo el cambio de la propia carpeta. Las páginas creadas dentro en este dispositivo se quedan; si la carpeta no está en el servidor, cada una se detiene, para guardarla como página nueva o descartarla."
-  },
   "pluginView": {
     "notAvailable": "No disponible",
     "notRunning": "Esta página viene de un plugin que ahora no se está ejecutando. Puede que esté desactivado o arrancando."
+  },
+  "symbols": {
+    "tabs": "Icono",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Iconos",
+    "search": "Buscar iconos",
+    "none": "Ningún icono coincide.",
+    "remove": "Quitar icono",
+    "badge": "Icono de la página {{name}}",
+    "change": "Cambiar icono {{name}}",
+    "picture": "Emoji, icono o imagen"
+  },
+  "aiModels": {
+    "refresh": "Actualizar",
+    "count": "{{count}} modelos",
+    "matched": "{{matched}} de {{count}} modelos",
+    "getting": "Obteniendo los modelos del proveedor…",
+    "typeModel": "Aún puedes escribir el nombre de un modelo.",
+    "chooseToList": "Elige el estilo de API y la URL base para ver los modelos del proveedor."
   }
 }
