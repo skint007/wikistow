@@ -2231,6 +2231,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         ? shownTitle
         : '';
   const tickedWaits = openedState?.audience === 'published' && tickedPublishOf(publishes);
+  // Undo, only where the page's own load found what was ticked waiting
+  // (`ticksWaiting`, as Undo reads it again), of the draft the queue holds
+  // now, with nothing else of the page's beside it (`ticksQueued`, #1385).
+  const undoable = tickedWaits && opened?.kind === 'page' && undoOffered(publishes, opened.ticked);
   // The page as it opened, its version shown or not: the switch, notes and
   // actions stay when the version asked for is a newer app's (`newer`), to go back.
   const notesOf = openedState;
