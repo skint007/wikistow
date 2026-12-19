@@ -90,7 +90,7 @@ import {
   StandingBadge,
   usePluginActs,
 } from './plugin-parts';
-import { useSheet, useSignedOutOn } from './sharing-parts';
+import { useLive, useSheet, useSignedOutOn } from './sharing-parts';
 import { SmallButton } from './sheet-parts';
 import { dayOf } from './settings-parts';
 import { useConfirm } from './WaitingChanges';
@@ -114,8 +114,10 @@ function usePluginData(tools: PagesTools) {
   useSyncExternalStore(plugins?.subscribe ?? NO_SUBSCRIBE, plugins?.changes ?? NO_CHANGES);
   const approvals = approvalsOf(ctx);
   // Nothing is asked of the server while a session opened offline waits for
-  // it: what the person installed is theirs to tell only once it is confirmed.
-  const ready = tools.confirmed && !ctx.unconfirmed;
+  // it, as what the person installed is theirs to tell only once it is
+  // confirmed, nor while the phone is offline, where a failing read would
+  // only ask again as the connection comes and goes.
+  const ready = useLive(tools) && tools.confirmed;
   const library = useQuery({
     ...libraryOptions(ctx),
     placeholderData: keepPreviousData,
@@ -128,7 +130,17 @@ function usePluginData(tools: PagesTools) {
   useSignedOutOn(tools, catalog.error);
   useSignedOutOn(tools, onlyMe.error);
   useSignedOutOn(tools, admin.error);
-  return { ctx, ready, approvals, library, catalog, onlyMe, admin: admin.data === true };
+  return {
+    ctx,
+    ready,
+    approvals,
+    library,
+    catalog,
+    onlyMe,
+    /** The person's own Only me plugins, unless reading them again failed: then not known. */
+    onlyMeKnown: onlyMe.isError ? undefined : onlyMe.data,
+    admin: admin.data === true,
+  };
 }
 
 /**
@@ -168,7 +180,7 @@ function entriesOf(w: PluginWords, data: PluginData, library: LibraryPlugin[]): 
     approvals,
     library,
     catalog: data.catalog.data,
-    onlyMe: data.onlyMe.data,
+    onlyMe: data.onlyMeKnown,
     unavailable: {},
     unavailableText: unavailableText(w),
     offHere: [],
@@ -977,12 +989,12 @@ export function ServerScreen({ tools, navigation }: Screen<'PluginsServer'>) {
                   running: [],
                   approvals: data.approvals,
                   catalog: catalog.data,
-                  onlyMe: data.onlyMe.data,
+                  onlyMe: data.onlyMeKnown,
                   unavailable: {},
                   unavailableText: unavailableText(w),
                 });
                 const standing = installed && standingOf(installed);
-                const visibility = data.onlyMe.data?.has(plugin.id) ? 'private' : 'shared';
+                const visibility = data.onlyMeKnown?.has(plugin.id) ? 'private' : 'shared';
                 const elsewhere = forOtherDevices(w, manifest);
                 const line = [
                   filled(plugin.mine ? w.serverRowMine : w.serverRow, {
@@ -1024,7 +1036,7 @@ export function ServerScreen({ tools, navigation }: Screen<'PluginsServer'>) {
                     </Pressable>
                     <View style={styles.rowActions}>
                       {/* Known only from an answer that stands: one whose refresh failed may be stale. */}
-                      {plugin.mine && data.onlyMe.data && !data.onlyMe.isError && (
+                      {plugin.mine && data.onlyMeKnown && (
                         <SmallButton
                           testID={`server-${plugin.id}-sees`}
                           label={visibility === 'private' ? w.onlyMe : w.shared}
@@ -1155,6 +1167,8 @@ export function AboutPluginScreen({ tools, navigation, route }: Screen<'AboutPlu
       );
       if (!go || left.signal.aborted) return UNCHANGED;
       await removeFromLibrary(tools.ctx, target.id, hash);
+      // Gone for everyone: not run again from a listing kept from before.
+      tools.plugins?.removedFromLibrary(target.id, hash);
       return null;
     });
 
@@ -1165,13 +1179,13 @@ export function AboutPluginScreen({ tools, navigation, route }: Screen<'AboutPlu
         const [newest] = plugin.versions;
         if (!newest) return null;
         const { manifest } = newest;
-        const from = libraryFrom(plugin.id, plugin, data.catalog.data, data.onlyMe.data);
+        const from = libraryFrom(plugin.id, plugin, data.catalog.data, data.onlyMeKnown);
         const listed = from.kind === 'catalog' ? from.listed : null;
         const installed = installedOf(plugin, {
           running: [],
           approvals: data.approvals,
           catalog: data.catalog.data,
-          onlyMe: data.onlyMe.data,
+          onlyMe: data.onlyMeKnown,
           unavailable: {},
           unavailableText: unavailableText(w),
         });
@@ -1320,9 +1334,10 @@ function Readme({
 }): ReactNode {
   const w = tools.words.plugins;
   const styles = useStyles();
+  const live = useLive(tools) && tools.confirmed;
   const readme = useQuery({
     ...readmeOptions(tools.ctx, pluginId, hash),
-    enabled: has && tools.confirmed && !tools.ctx.unconfirmed,
+    enabled: has && live,
   });
   useSignedOutOn(tools, readme.error);
   if (!has) return null;
