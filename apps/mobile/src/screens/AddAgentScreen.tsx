@@ -343,7 +343,6 @@ function Compare({
   return (
     <View style={styles.fill}>
       <View style={[parts.stack, styles.fixedTop]}>
-        <Heading>{w.compareTitle}</Heading>
         <View
           style={[parts.note, styles.fingerprint]}
           accessible
@@ -351,7 +350,15 @@ function Compare({
           testID="enrollment-fingerprint"
         >
           {fingerprintGroups(claim.fingerprint).map((part, index) => (
-            <Text key={index} style={styles.group}>
+            // Each group on one line, and the text grows only so far, so the
+            // fixed fingerprint never takes the screen at the largest text.
+            <Text
+              key={index}
+              style={styles.group}
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              maxFontSizeMultiplier={1.5}
+            >
               {part}
             </Text>
           ))}
@@ -362,6 +369,7 @@ function Compare({
         contentContainerStyle={[parts.stack, styles.scrolled]}
         keyboardShouldPersistTaps="handled"
       >
+        <Heading>{w.compareTitle}</Heading>
         <Status testID="enrollment-state">
           {ended ??
             (state.error

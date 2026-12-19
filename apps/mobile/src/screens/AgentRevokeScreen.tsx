@@ -155,7 +155,8 @@ function ShareRow({
   const parts = useParts();
   const { words } = tools;
   const w = words.agents;
-  const tree = useQuery(treeOptions(tools, share.spaceId)).data;
+  const treeQuery = useQuery(treeOptions(tools, share.spaceId));
+  const tree = treeQuery.data;
   const standing = useOwnerStanding(tools, share.spaceId, tree);
   return (
     <View style={parts.row} testID={`agent-revoke-share-${share.shareId}`}>
@@ -174,9 +175,16 @@ function ShareRow({
         )
       ) : standing === 'unconfirmed' ? (
         <Text style={parts.small}>{w.revokeUnconfirmed}</Text>
-      ) : standing === 'checking' ? null : (
+      ) : standing === 'checking' ? null : tree ? (
         <Text style={parts.small}>{w.revokeOwners}</Text>
-      )}
+      ) : treeQuery.isError ? (
+        // Who owns it is known from the space's tree: without it, nothing is said yet.
+        <SmallButton
+          testID={`agent-revoke-retry-${share.shareId}`}
+          label={words.account.retry}
+          onPress={() => void treeQuery.refetch()}
+        />
+      ) : null}
     </View>
   );
 }
@@ -197,7 +205,8 @@ export function AgentKeysScreen({
   const w = words.agents;
   const { spaceId, shareId, revocation } = route.params;
   const queries = useQueryClient();
-  const tree = useQuery(treeOptions(tools, spaceId)).data;
+  const treeQuery = useQuery(treeOptions(tools, spaceId));
+  const tree = treeQuery.data;
   const standing = useOwnerStanding(tools, spaceId, tree);
   const keys = useSpaceKeys(tools, spaceId, standing === 'owner');
   const { hold, whenFree } = useHoldScreen();
@@ -240,8 +249,18 @@ export function AgentKeysScreen({
             <Line muted>{w.revokeUnconfirmed}</Line>
           ) : standing === null && tree ? (
             <Line muted>{w.revokeOwners}</Line>
-          ) : keys.error ? (
-            <Problem>{words.sharing.failed}</Problem>
+          ) : keys.error || (!tree && treeQuery.isError) ? (
+            <View style={parts.stack}>
+              <Problem>{words.sharing.failed}</Problem>
+              <SmallButton
+                testID="agent-keys-retry"
+                label={words.account.retry}
+                onPress={() => {
+                  void treeQuery.refetch();
+                  void keys.refetch();
+                }}
+              />
+            </View>
           ) : (
             <Line muted>{words.sharing.loading}</Line>
           )}
