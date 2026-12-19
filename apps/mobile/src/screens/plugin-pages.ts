@@ -1,0 +1,155 @@
+// What plugins' page operations need of the phone (#1270), as the web's
+// host gives its own (`packages/ui/src/plugins/app-plugins.ts`): the Pages
+// tab's trees and the session's index, the tree's names, and the trash as
+// the page's own Delete takes a page: asked first, then a notice with Undo.
+import type { QueryClient } from '@tanstack/react-query';
+import { ApiError, noAnswer } from '@wikistow/client/api';
+import type { PageId, SpaceId } from '@wikistow/contracts';
+import { Alert } from 'react-native';
+import { shown } from '../pages';
+import type { PluginPagesTools } from '../plugins';
+import { filled } from '../words';
+import { failureText } from './node-actions';
+import { showNotice } from './Notice';
+import { inTrash } from './TrashScreen';
+import {
+  live,
+  reloaded,
+  spacesOptions,
+  treeChanged,
+  treeOptions,
+  type PagesTools,
+} from './PagesTab';
+
+/** How far apart Undo restores each page, as a plugin's batch moved them (`BATCH_INTERVAL_MS`). */
+const RESTORE_MS = 1000;
+
+/** The phone's part of plugins' page operations, with the session's tools as they are now. */
+export function pluginPagesTools(tools: () => PagesTools, queries: QueryClient): PluginPagesTools {
+  /** What `options` holds, loaded again only once a change marked it, as the web's `latest`. */
+  const latest = <T>(options: { queryKey: readonly unknown[]; queryFn: () => Promise<T> }) =>
+    queries.fetchQuery({ ...options, staleTime: Infinity });
+  const untitled = () => tools().words.pages.untitled;
+
+  /** What changed: the spaces' trees, the trash and the queue, and what's kept of them online. */
+  const shows = async (spaceIds: readonly string[]) => {
+    const now = tools();
+    await Promise.all([
+      ...spaceIds.map((spaceId) => treeChanged(queries, spaceId)),
+      reloaded(queries, ['trash']),
+      reloaded(queries, ['queue']),
+    ]);
+    if (live(now)) for (const spaceId of spaceIds) now.keepSpace(spaceId as SpaceId);
+  };
+
+  return {
+    tree: (spaceId) => latest(treeOptions(tools(), spaceId as SpaceId)),
+    index: () => tools().index.latest(),
+    labels: {
+      folder: (folder) =>
+        folder.metadata?.opened.kind === 'current'
+          ? folder.metadata.opened.metadata.name
+          : tools().words.pages.unreadableFolder,
+      page: (page) => (page.title?.trim() ? page.title : untitled()),
+    },
+    changed: (spaceId) => void shows([spaceId]),
+    trash: {
+      spaces: () => latest(spacesOptions(tools(), queries)),
+      // As the page's own Delete asks (`useOwnerActs`): offline, the check waits for the server.
+      adder: (spaceId) =>
+        tools()
+          .library.manage.adderToConfirm(tools().ctx, spaceId)
+          .then(
+            (unconfirmed) => (unconfirmed ? 'unconfirmed' : 'owner'),
+            (error: unknown) => (noAnswer(error) ? 'checking' : 'unconfirmed'),
+          ),
+      ask: ({ plugin, pages }, signal) =>
+        new Promise<boolean>((resolve) => {
+          const words = tools().words.pluginTrash;
+          const one = pages.length === 1;
+          const count = String(pages.length);
+          // Each page by the folders it is in, then its title, as the web's prompt lists them.
+          const list = pages
+            .map(
+              ({ title, folders }) =>
+                `• ${[...folders, title?.trim() ? title : untitled()].map(shown).join(' › ')}`,
+            )
+            .join('\n');
+          let answered = false;
+          const answer = (yes: boolean) => {
+            if (answered) return;
+            answered = true;
+            resolve(yes);
+          };
+          // Turned off while asked: the plugin is told no, whatever is tapped.
+          signal.addEventListener('abort', () => answer(false), { once: true });
+          Alert.alert(
+            filled(one ? words.titleOne : words.titleMany, { count }),
+            `${filled(one ? words.asksOne : words.asksMany, { name: shown(plugin), count })}\n\n${list}`,
+            [
+              {
+                text: one ? words.keepOne : words.keepMany,
+                style: 'cancel',
+                onPress: () => answer(false),
+              },
+              { text: words.move, style: 'destructive', onPress: () => answer(true) },
+            ],
+            { cancelable: true, onDismiss: () => answer(false) },
+          );
+        }),
+      remove: (ctx, { spaceId, pageId, title }) =>
+        tools()
+          .library.pageWriter(ctx, () => live(tools()))
+          .deleteNode({
+            spaceId,
+            nodeId: pageId,
+            node: 'page',
+            name: title?.trim() ? title : untitled(),
+          }),
+      after: (plugin, { spaceIds, trashed, waiting }) => {
+        const now = tools();
+        const words = now.words.pluginTrash;
+        void shows(spaceIds);
+        const name = shown(plugin);
+        const later =
+          waiting === 0
+            ? ''
+            : ` ${filled(waiting === 1 ? words.laterOne : words.laterMany, { count: String(waiting) })}`;
+        if (trashed.length === 0 && waiting > 0) {
+          showNotice({
+            ctx: now.ctx,
+            message: filled(waiting === 1 ? words.waitingOne : words.waitingMany, {
+              name,
+              count: String(waiting),
+            }),
+          });
+        }
+        if (trashed.length === 0) return;
+        showNotice({
+          ctx: now.ctx,
+          message: `${filled(trashed.length === 1 ? words.movedOne : words.movedMany, {
+            name,
+            count: String(trashed.length),
+          })}${later}`,
+          // Back as the page's own Delete takes one back, a second apart,
+          // one action in the session's trash at a time.
+          undo: async () => {
+            const back = tools();
+            // The trash is the server's: offline nothing is sent.
+            if (!live(back)) throw new ApiError(0, 'network', 'Offline');
+            const ran = await inTrash(back.ctx, async () => {
+              for (const [at, pageId] of trashed.entries()) {
+                if (at > 0) await new Promise((resolve) => setTimeout(resolve, RESTORE_MS));
+                await back.library.manage.restoreDeleted(back.ctx, pageId as PageId);
+              }
+            });
+            if (!ran) throw new Error('Busy');
+            await shows(spaceIds);
+          },
+          undoFailed: (error) => failureText(tools(), error),
+          signedOut: () => tools().signedOut(),
+        });
+      },
+    },
+  };
+}

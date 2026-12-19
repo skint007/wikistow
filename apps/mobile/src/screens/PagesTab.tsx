@@ -2147,6 +2147,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         emoji: null,
         ...(page.version && { view: page.version }),
       }),
+    // A plugin moved the page shown to the trash: its screen goes, as after
+    // the page's own Delete, wherever the stack is now.
+    left: (page) => {
+      if (page.pageId !== pageId) return;
+      const state = navigation.getState();
+      const routes = state.routes.filter((each) => each.key !== route.key);
+      if (routes.length < state.routes.length)
+        navigation.reset({ ...state, routes, index: routes.length - 1 });
+    },
   });
   const restyle = () =>
     body.current?.injectJavaScript(

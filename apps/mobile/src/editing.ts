@@ -338,6 +338,22 @@ export class EditSession {
     return this.#autosave.flush();
   }
 
+  /**
+   * A plugin's change (#1270) as the person's next edit, as the web's
+   * draft view takes one (`revise`): on top of what this session holds
+   * now, saved whole at once, as a merge the person saved is, so a change
+   * to its data alone is saved too. Refused (`PageTooLarge`) before
+   * anything changes if it can't be saved. Resolves once it is saved, or
+   * saving failed.
+   */
+  revise(changes: PayloadChanges): Promise<void> {
+    if (this.#closed) return Promise.resolve();
+    const { base, yours } = this.mergeVersions();
+    const next = this.#library.revisePayload({ kind: 'current', payload: yours }, changes);
+    this.#library.checkPayloadSize(this.#library.withoutLinkTable(next));
+    return this.saveMerged(base, next);
+  }
+
   /** Whether another file may be listed: under the count, and the draft still small enough to save. */
   canAttach(ref?: AttachmentRef): boolean {
     if (this.#closed) return false;

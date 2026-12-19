@@ -72,6 +72,8 @@ export class PhoneIndex {
   readonly #seen = new Set<string>();
   #stops: (() => void)[] | null = null;
   #ended = false;
+  /** What waits for the latest index (`latest`), told as a build ends and as the session does. */
+  readonly #latestWaiting = new Set<() => void>();
 
   readonly #tools: () => PagesTools;
   readonly #queries: QueryClient;
@@ -133,6 +135,46 @@ export class PhoneIndex {
       clearTimeout(this.#timer);
       this.#timer = undefined;
     };
+  }
+
+  /**
+   * The index as up to date as the trees, as a plugin's `index` and
+   * `query` read it (#1270): wanted until it is built after every change
+   * known now, then given; refused if that build fails, or the session ends.
+   */
+  latest(): Promise<PageIndex> {
+    return new Promise((resolve, reject) => {
+      if (this.#ended) return reject(new Error('The session ended'));
+      const release = this.want();
+      let stop = () => {};
+      const settled = () => {
+        stop();
+        release();
+      };
+      const check = () => {
+        if (this.#ended) {
+          settled();
+          return reject(new Error('The session ended'));
+        }
+        if (this.#running) return;
+        const indexing = this.#shown.indexing;
+        if (indexing?.state === 'failed') {
+          settled();
+          return reject(new Error(indexing.why));
+        }
+        // Built since every change known: the one shown holds them all.
+        if (this.#stale || indexing?.state !== 'ready') return;
+        settled();
+        resolve(indexing.index);
+      };
+      const unsubscribe = this.subscribe(check);
+      this.#latestWaiting.add(check);
+      stop = () => {
+        unsubscribe();
+        this.#latestWaiting.delete(check);
+      };
+      check();
+    });
   }
 
   #changed() {
@@ -230,11 +272,13 @@ export class PhoneIndex {
         if (this.#building !== stop) return;
         this.#building = null;
         this.#running = false;
-        if (stop.signal.aborted || !this.#again) return;
-        this.#again = false;
-        // Built again now if wanted, or when next wanted.
-        this.#stale = true;
-        if (this.#wanted > 0) this.build();
+        if (!stop.signal.aborted && this.#again) {
+          this.#again = false;
+          // Built again now if wanted, or when next wanted.
+          this.#stale = true;
+          if (this.#wanted > 0) this.build();
+        }
+        for (const waiting of [...this.#latestWaiting]) waiting();
       });
   };
 
@@ -320,6 +364,7 @@ export class PhoneIndex {
     clearTimeout(this.#timer);
     for (const stop of this.#stops ?? []) stop();
     this.#listeners.clear();
+    for (const waiting of [...this.#latestWaiting]) waiting();
   }
 }
 

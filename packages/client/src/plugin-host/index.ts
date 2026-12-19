@@ -5,3 +5,6 @@ export * from './block-properties.ts';
 export * from './page-rows.ts';
 export * from './pages.ts';
 export * from './relink.ts';
+export * from './trash.ts';
+// The SDK's refusal, for an app that doesn't depend on the SDK itself (the phone).
+export { PluginError } from '@wikistow/plugin-sdk';

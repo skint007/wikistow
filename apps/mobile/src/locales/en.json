@@ -2336,5 +2336,21 @@
     "noPublication": "This page has no publication to change.",
     "savingFirst": "Saving your changes before the draft opens…",
     "tickedWaits": "What you ticked waits to be sent"
+  },
+  "pluginTrash": {
+    "titleOne": "Move a page to the trash?",
+    "titleMany": "Move {{count}} pages to the trash?",
+    "asksOne": "{{name}} asks to move this page to the trash. It stays there for 30 days, and you can restore it from Trash until then. Any public link to it ends.",
+    "asksMany": "{{name}} asks to move these {{count}} pages to the trash. They stay there for 30 days, and you can restore them from Trash until then. Any public links to them end.",
+    "keepOne": "Keep it",
+    "keepMany": "Keep them",
+    "move": "Move to trash",
+    "unreadableFolder": "Unreadable folder",
+    "movedOne": "{{name}} moved a page to the trash.",
+    "movedMany": "{{name}} moved {{count}} pages to the trash.",
+    "waitingOne": "{{name}}: a page goes once you’re back online.",
+    "waitingMany": "{{name}}: {{count}} pages go once you’re back online.",
+    "laterOne": "A page goes once you’re back online.",
+    "laterMany": "{{count}} pages go once you’re back online."
   }
 }

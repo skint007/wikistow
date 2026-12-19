@@ -40,6 +40,7 @@ import { PhoneIndex } from './page-index';
 import { Diagrams } from '../diagrams';
 import { DiagramFrameView } from './DiagramFrameView';
 import { PhonePlugins, type PluginTools } from '../plugins';
+import { pluginPagesTools } from './plugin-pages';
 import { pluginFrameText } from './page-plugins';
 import { WaitingChanges } from './WaitingChanges';
 import { WhatsNewRow } from './WhatsNew';
@@ -455,12 +456,27 @@ export function SignedInTabs({
   const diagrams = useMemo(() => new Diagrams(), []);
   useEffect(() => () => diagrams.end(), [diagrams]);
   // The session's plugins (#1270), listed and read with the session, which go with the tabs.
+  // Their page operations read the Pages tab's trees and the index (`pluginPagesTools`).
+  const pluginPages = useMemo(
+    () =>
+      pluginPagesTools(() => {
+        if (!indexTools.current) throw new Error('The plugins’ pages are read before their tools');
+        return indexTools.current;
+      }, queries),
+    [queries],
+  );
   const pluginTools = useRef<PluginTools>({
     ctx: given.ctx,
     server: given.server,
     fetch: following.fetch,
+    pages: pluginPages,
   });
-  pluginTools.current = { ctx: given.ctx, server: given.server, fetch: following.fetch };
+  pluginTools.current = {
+    ctx: given.ctx,
+    server: given.server,
+    fetch: following.fetch,
+    pages: pluginPages,
+  };
   const plugins = useMemo(() => new PhonePlugins(() => pluginTools.current, pluginFrameText), []);
   useEffect(() => () => plugins.end(), [plugins]);
   // The files decrypted for the share sheet go as a session starts and

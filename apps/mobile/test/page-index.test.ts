@@ -71,4 +71,30 @@ describe('the phone’s search index, reset', () => {
     index.want();
     expect(builds[2]!.kept).toBeNull();
   });
+
+  it('gives a plugin the index built after what changed, and refuses one that fails', async () => {
+    const { index, builds } = harness();
+    let given: unknown = null;
+    const latest = index.latest().then((built) => (given = built));
+    expect(builds).toHaveLength(1);
+    // Asked again while the first is built: once that one is built.
+    index.build();
+    builds[0]!.finish('first');
+    await settled();
+    expect(given).toBeNull();
+    builds[1]!.finish('second');
+    await latest;
+    expect(given).toBe('second');
+    // Built and nothing changed since: given at once, building nothing.
+    expect(await index.latest()).toBe('second');
+    expect(builds).toHaveLength(2);
+    index.reset();
+    const failing = index.latest();
+    builds[2]!.finish(Promise.reject(new Error('no server')));
+    await expect(failing).rejects.toThrow('no server');
+    // Ended with the session: what still waits is refused.
+    const waiting = index.latest();
+    index.end();
+    await expect(waiting).rejects.toThrow('The session ended');
+  });
 });

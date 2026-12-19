@@ -31,13 +31,7 @@ import * as searchOperations from '../operations/search.ts';
 import type { ClientContext } from '../operations/session.ts';
 import * as spaceOperations from '../operations/spaces.ts';
 import { revisePayload, type OpenedPayload, type PayloadChanges } from '../payload.ts';
-import {
-  pluginAccessIn,
-  pluginFailure,
-  pluginVersionOf,
-  readPluginPage,
-  readShownPage,
-} from '../plugin-pages.ts';
+import { pluginAccessIn, pluginVersionOf, readPluginPage, readShownPage } from '../plugin-pages.ts';
 import { childrenInOrder, treeInOrder, type TreeLabels } from '../tree.ts';
 import {
   pageRows,
@@ -153,7 +147,7 @@ export type EditingCaller = Caller & {
    */
   trash: (
     ctx: ClientContext,
-    pages: readonly PageRef[],
+    pages: readonly { spaceId: SpaceId; pageId: PageId }[],
     mayStill: (page: { spaceId: SpaceId; pageId: PageId }) => Promise<void>,
   ) => Promise<boolean>;
 };

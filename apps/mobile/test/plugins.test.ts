@@ -1,6 +1,14 @@
 import { pluginRoutes, structureRoutes } from '@wikistow/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
-import { claimsAny, PhonePlugins, PluginRefusal, refusalOf, runsOnPhone } from '../src/plugins.ts';
+import { draftOpened } from '../src/plugin-drafts.ts';
+import {
+  claimsAny,
+  PhonePlugins,
+  PluginRefusal,
+  refusalOf,
+  runsOnPhone,
+  type PluginPagesTools,
+} from '../src/plugins.ts';
 
 // The record's approvals and what the client library reads and writes, as
 // the account would have them: only what `PhonePlugins` asks of it.
@@ -14,6 +22,7 @@ const state = vi.hoisted(() => ({
     settings: object;
   }[],
   read: [] as unknown[],
+  shown: [] as unknown[],
   enabled: [] as unknown[],
 }));
 
@@ -28,9 +37,22 @@ vi.mock('@wikistow/client', async (original) => {
         state.enabled.push([id, on]);
       },
     },
+  };
+});
+
+// How a plugin reads a page, which every app's page operations call
+// (`@wikistow/client/plugin-host`): the version named, as plain data.
+vi.mock('../../../packages/client/src/plugin-pages.ts', async (original) => {
+  const real = await original<typeof import('../../../packages/client/src/plugin-pages.ts')>();
+  return {
+    ...real,
     readPluginPage: async (pluginId: string, _ctx: unknown, ref: unknown) => {
       state.read.push([pluginId, ref]);
       return { version: { title: 'Read', pluginId } };
+    },
+    readShownPage: async (pluginId: string, _ctx: unknown, ref: unknown, shown: unknown) => {
+      state.shown.push([pluginId, ref, shown]);
+      return { title: 'Shown', pluginId, ...(shown as object) };
     },
   };
 });
@@ -54,8 +76,64 @@ const manifest = (id: string, more: object = {}) => ({
   ...more,
 });
 
+/** The space's tree as the Pages tab shows it: a folder with a page in it, and a page at the top. */
+const TREE = {
+  space: null,
+  shares: [],
+  folders: [
+    {
+      id: 'folder-1',
+      parentId: null,
+      metadata: { opened: { kind: 'current', metadata: { name: 'Notes' } } },
+    },
+  ],
+  pages: [
+    { id: 'page-in', parentId: 'folder-1', title: 'Inside' },
+    { id: 'page-top', parentId: null, title: 'Top' },
+  ],
+  agentActivity: null,
+};
+
+/** The phone's part of the page operations, each call heard. */
+function phonePages(more: Partial<PluginPagesTools['trash']> = {}) {
+  const heard = {
+    changed: [] as string[],
+    asked: [] as unknown[],
+    removed: [] as unknown[],
+    after: [] as unknown[],
+  };
+  const pages: PluginPagesTools = {
+    tree: async () => TREE as never,
+    index: async () => ({ list: () => [], linksTo: () => [] }) as never,
+    labels: {
+      folder: (folder) =>
+        folder.metadata?.opened.kind === 'current' ? folder.metadata.opened.metadata.name : '?',
+      page: (page) => page.title ?? 'Untitled',
+    },
+    changed: (spaceId) => void heard.changed.push(spaceId),
+    trash: {
+      spaces: async () => [{ id: SPACE, role: 'owner' }],
+      adder: async () => 'owner',
+      ask: async (asked) => {
+        heard.asked.push(asked);
+        return true;
+      },
+      remove: async (_ctx, page) => {
+        heard.removed.push(page.pageId);
+        return 'trashed';
+      },
+      after: (plugin, done) => void heard.after.push([plugin, done]),
+      ...more,
+    },
+  };
+  return { pages, heard };
+}
+
 /** A session whose server lists `library` and the space's tree, and serves each file as its path. */
-function session(library: { id: string; versions: { hash: string; manifest: object }[] }[]) {
+function session(
+  library: { id: string; versions: { hash: string; manifest: object }[] }[],
+  pages = phonePages().pages,
+) {
   const asked: string[] = [];
   const ctx = {
     api: {
@@ -78,7 +156,7 @@ function session(library: { id: string; versions: { hash: string; manifest: obje
     return new Response(`/* ${url.split('/').at(-1)} */`);
   }) as unknown as typeof fetch;
   const plugins = new PhonePlugins(
-    () => ({ ctx: ctx as never, server: 'https://wiki.example', fetch: send }),
+    () => ({ ctx: ctx as never, server: 'https://wiki.example', fetch: send, pages }),
     async () => 'runtime',
   );
   return { plugins, asked };
@@ -205,7 +283,7 @@ describe('the phone’s plugins', () => {
       { id: 'one', versions: [{ hash: HASH, manifest: manifest('one') }] },
     ]);
     expect(await refusal(plugins.answer('other', 'pages.read', [], place))).toBe('unloaded');
-    expect(await refusal(plugins.answer('one', 'pages.saveDraft', [], place))).toBe('unsupported');
+    expect(await refusal(plugins.answer('one', 'pages.toString', [], place))).toBe('unsupported');
     expect(
       await refusal(plugins.answer('one', 'app.navigate', [{ kind: 'settings' }], place)),
     ).toBe('unsupported');
@@ -268,6 +346,196 @@ describe('the phone’s plugins', () => {
     expect(state.enabled).toEqual([['one', false]]);
     expect(told).toHaveBeenCalledOnce();
     expect(await refusal(plugins.answer('one', 'enable', ['no'], place))).toBe('invalid');
+  });
+
+  it('lists a space’s tree as the Pages tab shows it, only where its page access reaches', async () => {
+    state.approvals = [
+      {
+        id: 'reader',
+        hash: HASH,
+        enabled: true,
+        access: [{ spaceId: SPACE, folderId: 'folder-1', access: 'read' }],
+        ownParts: [],
+        settings: {},
+      },
+    ];
+    const { plugins } = session([
+      { id: 'reader', versions: [{ hash: HASH, manifest: manifest('reader') }] },
+    ]);
+    expect(await plugins.answer('reader', 'pages.tree', [SPACE], place)).toEqual([
+      { kind: 'folder', spaceId: SPACE, folderId: 'folder-1', name: 'Notes', parentId: null },
+      { kind: 'page', spaceId: SPACE, pageId: 'page-in', title: 'Inside', parentId: 'folder-1' },
+    ]);
+    expect(await plugins.answer('reader', 'pages.tree', [OTHER], place)).toEqual([]);
+    expect(await plugins.answer('reader', 'pages.index', [SPACE], place)).toEqual([]);
+  });
+
+  it('saves a draft open in the editor through it, as the person’s next edit', async () => {
+    state.approvals = [
+      {
+        id: 'writer',
+        hash: HASH,
+        enabled: true,
+        access: [{ spaceId: SPACE, folderId: null, access: 'write' }],
+        ownParts: [],
+        settings: {},
+      },
+    ];
+    const { plugins } = session([
+      {
+        id: 'writer',
+        versions: [{ hash: HASH, manifest: manifest('writer', { access: 'write' }) }],
+      },
+    ]);
+    const revised: unknown[] = [];
+    const flushed = vi.fn(async () => {});
+    const closeDraft = draftOpened({
+      page: { spaceId: SPACE, pageId: 'page-in' },
+      flush: flushed,
+      revise: async (base, changes) => {
+        revised.push([base, changes]);
+        if (base !== 'rev-1') throw new PluginRefusal('conflict', 'Changed');
+        return 'rev-2';
+      },
+      gone: () => {},
+    });
+    try {
+      const page = { spaceId: SPACE, pageId: 'page-in' };
+      expect(
+        await plugins.answer(
+          'writer',
+          'pages.saveDraft',
+          [page, { base: 'rev-1', markdown: 'New', data: { n: 1 } }],
+          place,
+        ),
+      ).toEqual({ title: 'Shown', pluginId: 'writer', version: 'draft', revision: 'rev-2' });
+      // Its data in its own namespace only, as the web's draft view takes it.
+      expect(revised).toEqual([
+        ['rev-1', { markdown: 'New', extensions: { 'plugin.writer': { n: 1 } } }],
+      ]);
+      // On a draft that changed since: the editor's refusal, as the SDK's.
+      expect(
+        await refusal(
+          plugins.answer('writer', 'pages.saveDraft', [page, { base: 'rev-0', title: 'T' }], place),
+        ),
+      ).toBe('conflict');
+    } finally {
+      closeDraft();
+    }
+  });
+
+  it('saves at most 30 times a minute for a plugin, as the web’s host', async () => {
+    state.approvals = [
+      {
+        id: 'writer',
+        hash: HASH,
+        enabled: true,
+        access: [{ spaceId: SPACE, folderId: null, access: 'write' }],
+        ownParts: [],
+        settings: {},
+      },
+    ];
+    const { plugins } = session([
+      {
+        id: 'writer',
+        versions: [{ hash: HASH, manifest: manifest('writer', { access: 'write' }) }],
+      },
+    ]);
+    const closeDraft = draftOpened({
+      page: { spaceId: SPACE, pageId: 'page-in' },
+      flush: async () => {},
+      revise: async () => 'rev-2',
+      gone: () => {},
+    });
+    try {
+      const save = () =>
+        refusal(
+          plugins.answer(
+            'writer',
+            'pages.saveDraft',
+            [
+              { spaceId: SPACE, pageId: 'page-in' },
+              { base: 'rev-1', markdown: 'x' },
+            ],
+            place,
+          ),
+        );
+      for (let at = 0; at < 30; at += 1) expect(await save()).toBe('answered');
+      expect(await save()).toBe('rate-limited');
+    } finally {
+      closeDraft();
+    }
+  });
+
+  it('moves pages to the trash once the person agrees, and leaves a page it took', async () => {
+    state.approvals = [
+      {
+        id: 'tidy',
+        hash: HASH,
+        enabled: true,
+        access: [{ spaceId: SPACE, folderId: null, access: 'write' }],
+        ownParts: [],
+        settings: {},
+      },
+    ];
+    const library = [
+      { id: 'tidy', versions: [{ hash: HASH, manifest: manifest('tidy', { access: 'write' }) }] },
+    ];
+    const { pages, heard } = phonePages();
+    const { plugins } = session(library, pages);
+    const left = vi.fn();
+    const here = { ...place, left };
+    const both = [
+      { spaceId: SPACE, pageId: 'page-in' },
+      { spaceId: SPACE, pageId: 'page-top' },
+    ];
+    expect(await plugins.answer('tidy', 'pages.trash', [both], here)).toBe(true);
+    expect(heard.asked).toEqual([
+      {
+        plugin: 'tidy',
+        pages: [
+          { title: 'Inside', folders: ['Notes'] },
+          { title: 'Top', folders: [] },
+        ],
+      },
+    ]);
+    expect(heard.removed).toEqual(['page-in', 'page-top']);
+    expect(left).toHaveBeenCalledWith(expect.objectContaining({ pageId: 'page-in' }));
+    expect(heard.after).toEqual([
+      ['tidy', expect.objectContaining({ trashed: ['page-in', 'page-top'], waiting: 0 })],
+    ]);
+    // A folder's ID would take what is in it: refused before anything is asked.
+    expect(
+      await refusal(
+        plugins.answer('tidy', 'pages.trash', [[{ spaceId: SPACE, pageId: 'folder-1' }]], here),
+      ),
+    ).toBe('not-found');
+    expect(heard.asked).toHaveLength(1);
+  });
+
+  it('moves nothing to the trash where the person isn’t an owner, or says no', async () => {
+    state.approvals = [
+      {
+        id: 'tidy',
+        hash: HASH,
+        enabled: true,
+        access: [{ spaceId: SPACE, folderId: null, access: 'write' }],
+        ownParts: [],
+        settings: {},
+      },
+    ];
+    const library = [
+      { id: 'tidy', versions: [{ hash: HASH, manifest: manifest('tidy', { access: 'write' }) }] },
+    ];
+    const one = [[{ spaceId: SPACE, pageId: 'page-in' }]];
+    const member = phonePages({ spaces: async () => [{ id: SPACE, role: 'editor' }] });
+    const asMember = session(library, member.pages).plugins;
+    expect(await refusal(asMember.answer('tidy', 'pages.trash', one, place))).toBe('forbidden');
+    const no = phonePages({ ask: async () => false });
+    expect(await session(library, no.pages).plugins.answer('tidy', 'pages.trash', one, place)).toBe(
+      false,
+    );
+    expect([...member.heard.removed, ...no.heard.removed]).toEqual([]);
   });
 
   it('answers nothing once the session ended', async () => {

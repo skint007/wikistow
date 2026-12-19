@@ -62,6 +62,7 @@ import {
 } from './PagesTab';
 import { noteActivity } from '../activity';
 import { PluginRefusal } from '../plugins';
+import { draftOpened } from '../plugin-drafts';
 import { pluginCallOf, usePagePlugins, type PluginCall } from './page-plugins';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
@@ -839,6 +840,81 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     [readText, post, filesIn],
   );
   const resume = useCallback(() => post({ type: 'hold', on: false }), [post]);
+
+  // The page leaves the stack once a plugin moved it to the trash, as the
+  // page's own Delete takes its screen, wherever the stack is now.
+  const leaveGone = useCallback(() => {
+    const now = navigation.getState();
+    const routes = now.routes.filter((each) => each.key !== route.key);
+    if (routes.length < now.routes.length) {
+      // Nothing more is saved to a page in the trash.
+      session.current?.close();
+      setFree(true);
+      navigation.reset({ ...now, routes, index: routes.length - 1 });
+    }
+  }, [navigation, route.key]);
+  // Plugins change the draft through the editor (#1270), as the web's change
+  // one open in its draft view: what is typed is saved first, and the
+  // change is the person's next edit, saved at once, shown in the editor.
+  const draftRef = prepared?.kind === 'draft' ? prepared.ref : null;
+  useEffect(() => {
+    if (!draftRef) return;
+    const closed = () => new PluginRefusal('unloaded', 'The draft view was closed');
+    return draftOpened({
+      page: draftRef,
+      flush: async () => {
+        try {
+          await settle();
+        } finally {
+          resume();
+        }
+      },
+      revise: async (base, changes) => {
+        const editing = session.current;
+        if (!editing || editing.closed) throw closed();
+        try {
+          const spoke = await settle();
+          if (editing.closed || session.current !== editing) throw closed();
+          // A merge open is the person's choices: it decides the draft first.
+          if (mergePhase.current)
+            throw new PluginRefusal(
+              'conflict',
+              'This draft changed since that revision; read it again',
+            );
+          if (editing.onDevice)
+            throw new PluginRefusal(
+              'unsupported',
+              'This draft has changes saved on this device only. Try again once they are sent.',
+            );
+          const saved = spoke ? editing.savedVersion() : null;
+          if (!saved) throw new PluginRefusal('failed', 'The draft couldn’t be saved');
+          if (saved.revisionId !== base)
+            throw new PluginRefusal(
+              'conflict',
+              'This draft changed since that revision; read it again',
+            );
+          // Saved before the editor's page shows it: one too large is refused, changing nothing.
+          const saving = editing.revise(changes);
+          post({
+            type: 'revise',
+            ...(changes.title !== undefined && { title: changes.title }),
+            ...(changes.markdown !== undefined && { markdown: changes.markdown }),
+          });
+          if (changes.title !== undefined) titled.current = true;
+          await saving;
+          const now = editing.savedVersion();
+          if (!now)
+            throw editing.status === 'conflict'
+              ? new PluginRefusal('conflict', 'Someone saved this page since that revision')
+              : new PluginRefusal('failed', 'The draft couldn’t be saved');
+          return now.revisionId;
+        } finally {
+          resume();
+        }
+      },
+      gone: leaveGone,
+    });
+  }, [draftRef, settle, resume, post, leaveGone]);
 
   // Whether the editor said its text when last asked.
   const answered = useRef(true);

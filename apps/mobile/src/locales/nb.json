@@ -2336,5 +2336,21 @@
     "noPublication": "Denne siden har ingen publisering å endre.",
     "savingFirst": "Lagrer endringene dine før utkastet åpnes…",
     "tickedWaits": "Det du krysset av, venter på å bli sendt"
+  },
+  "pluginTrash": {
+    "titleOne": "Flytte en side til papirkurven?",
+    "titleMany": "Flytte {{count}} sider til papirkurven?",
+    "asksOne": "{{name}} ber om å flytte denne siden til papirkurven. Den blir der i 30 dager, og til da kan du gjenopprette den fra papirkurven. En offentlig lenke til den slutter å virke.",
+    "asksMany": "{{name}} ber om å flytte disse {{count}} sidene til papirkurven. De blir der i 30 dager, og til da kan du gjenopprette dem fra papirkurven. Offentlige lenker til dem slutter å virke.",
+    "keepOne": "Behold den",
+    "keepMany": "Behold dem",
+    "move": "Flytt til papirkurven",
+    "unreadableFolder": "Uleselig mappe",
+    "movedOne": "{{name}} flyttet en side til papirkurven.",
+    "movedMany": "{{name}} flyttet {{count}} sider til papirkurven.",
+    "waitingOne": "{{name}}: en side flyttes når du er på nett igjen.",
+    "waitingMany": "{{name}}: {{count}} sider flyttes når du er på nett igjen.",
+    "laterOne": "En side flyttes når du er på nett igjen.",
+    "laterMany": "{{count}} sider flyttes når du er på nett igjen."
   }
 }

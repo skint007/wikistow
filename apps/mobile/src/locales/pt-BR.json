@@ -2336,5 +2336,21 @@
     "noPublication": "Esta página não tem publicação para alterar.",
     "savingFirst": "Salvando suas alterações antes de abrir o rascunho…",
     "tickedWaits": "O que você marcou aguarda envio"
+  },
+  "pluginTrash": {
+    "titleOne": "Mover uma página para a lixeira?",
+    "titleMany": "Mover {{count}} páginas para a lixeira?",
+    "asksOne": "{{name}} pede para mover esta página para a lixeira. Ela fica lá por 30 dias, e até lá você pode restaurá-la da lixeira. Qualquer link público para ela deixa de funcionar.",
+    "asksMany": "{{name}} pede para mover estas {{count}} páginas para a lixeira. Elas ficam lá por 30 dias, e até lá você pode restaurá-las da lixeira. Os links públicos para elas deixam de funcionar.",
+    "keepOne": "Manter",
+    "keepMany": "Manter",
+    "move": "Mover para a lixeira",
+    "unreadableFolder": "Pasta ilegível",
+    "movedOne": "{{name}} moveu uma página para a lixeira.",
+    "movedMany": "{{name}} moveu {{count}} páginas para a lixeira.",
+    "waitingOne": "{{name}}: uma página vai quando você voltar a ficar online.",
+    "waitingMany": "{{name}}: {{count}} páginas vão quando você voltar a ficar online.",
+    "laterOne": "Uma página vai quando você voltar a ficar online.",
+    "laterMany": "{{count}} páginas vão quando você voltar a ficar online."
   }
 }

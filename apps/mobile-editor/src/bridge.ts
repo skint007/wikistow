@@ -130,7 +130,13 @@ export type ToEditor =
    * `wikistow.cover` extension: the files it shows leave the Attachments
    * panel, and one it no longer shows comes back to it.
    */
-  | { type: 'cover'; cover: unknown };
+  | { type: 'cover'; cover: unknown }
+  /**
+   * A plugin's change to the draft (#1270), which the app saves as the
+   * person's next edit: shown in place, and said back as an edit, so it is
+   * the last the app hears of the text.
+   */
+  | { type: 'revise'; title?: string; markdown?: string };
 
 /** To the app. */
 export type FromEditor =

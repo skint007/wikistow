@@ -2336,5 +2336,21 @@
     "noPublication": "Cette page n’a pas de publication à modifier.",
     "savingFirst": "Enregistrement de vos modifications avant l’ouverture du brouillon…",
     "tickedWaits": "Ce que vous avez coché attend d’être envoyé"
+  },
+  "pluginTrash": {
+    "titleOne": "Mettre une page à la corbeille ?",
+    "titleMany": "Mettre {{count}} pages à la corbeille ?",
+    "asksOne": "{{name}} demande à mettre cette page à la corbeille. Elle y reste 30 jours, et vous pouvez la restaurer depuis la corbeille jusque-là. Tout lien public vers elle prend fin.",
+    "asksMany": "{{name}} demande à mettre ces {{count}} pages à la corbeille. Elles y restent 30 jours, et vous pouvez les restaurer depuis la corbeille jusque-là. Les liens publics vers elles prennent fin.",
+    "keepOne": "La garder",
+    "keepMany": "Les garder",
+    "move": "Mettre à la corbeille",
+    "unreadableFolder": "Dossier illisible",
+    "movedOne": "{{name}} a mis une page à la corbeille.",
+    "movedMany": "{{name}} a mis {{count}} pages à la corbeille.",
+    "waitingOne": "{{name}} : une page suivra dès que vous serez de nouveau en ligne.",
+    "waitingMany": "{{name}} : {{count}} pages suivront dès que vous serez de nouveau en ligne.",
+    "laterOne": "Une page suivra dès que vous serez de nouveau en ligne.",
+    "laterMany": "{{count}} pages suivront dès que vous serez de nouveau en ligne."
   }
 }

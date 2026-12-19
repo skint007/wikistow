@@ -447,6 +447,25 @@ function Editor({
       }),
     [],
   );
+  // A plugin's change, as the app saves it (#1270): in place, and said back,
+  // after anything the editor said before it.
+  useEffect(
+    () =>
+      listen((message) => {
+        if (message.type !== 'revise' || merged.current) return;
+        if (message.title !== undefined) {
+          setTitle(message.title);
+          titleNow.current = message.title;
+          send({ type: 'title', title: message.title });
+        }
+        const handle = surface.current;
+        if (message.markdown !== undefined && handle) {
+          handle.replace(message.markdown);
+          send({ type: 'changed', markdown: message.markdown });
+        }
+      }),
+    [],
+  );
   // Find on page, with replace, over the editor, as the web's page has it:
   // the editor shown is what it searches (`useFindTarget`), and the app's
   // Find button opens it.

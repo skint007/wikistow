@@ -2336,5 +2336,21 @@
     "noPublication": "Questa pagina non ha una pubblicazione da modificare.",
     "savingFirst": "Salvataggio delle modifiche prima che si apra la bozza…",
     "tickedWaits": "Ciò che hai spuntato aspetta di essere inviato"
+  },
+  "pluginTrash": {
+    "titleOne": "Spostare una pagina nel cestino?",
+    "titleMany": "Spostare {{count}} pagine nel cestino?",
+    "asksOne": "{{name}} chiede di spostare questa pagina nel cestino. Ci resta per 30 giorni, e fino ad allora puoi ripristinarla dal cestino. Ogni link pubblico a essa smette di funzionare.",
+    "asksMany": "{{name}} chiede di spostare queste {{count}} pagine nel cestino. Ci restano per 30 giorni, e fino ad allora puoi ripristinarle dal cestino. I link pubblici a esse smettono di funzionare.",
+    "keepOne": "Tienila",
+    "keepMany": "Tienile",
+    "move": "Sposta nel cestino",
+    "unreadableFolder": "Cartella illeggibile",
+    "movedOne": "{{name}} ha spostato una pagina nel cestino.",
+    "movedMany": "{{name}} ha spostato {{count}} pagine nel cestino.",
+    "waitingOne": "{{name}}: una pagina seguirà quando sarai di nuovo online.",
+    "waitingMany": "{{name}}: {{count}} pagine seguiranno quando sarai di nuovo online.",
+    "laterOne": "Una pagina seguirà quando sarai di nuovo online.",
+    "laterMany": "{{count}} pagine seguiranno quando sarai di nuovo online."
   }
 }
