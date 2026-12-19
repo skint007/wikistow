@@ -4,6 +4,7 @@
 // index, as this person may see each now. Each goes into the page in the
 // WebView by the reader's own script (`useReaderScript`), so the page isn't
 // drawn again, and its place in it kept, as a part changes.
+import { useQuery } from '@tanstack/react-query';
 import type { LinkablePage } from '@wikistow/client';
 import type { SpaceId } from '@wikistow/contracts';
 import {
@@ -20,7 +21,7 @@ import type { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import { failureReason } from '../diagrams';
-import { queryShown } from '../page-query';
+import { queryShown, type QueryShown } from '../page-query';
 import { shown, type Tree } from '../pages';
 import type { DiagramState, LinkingPage, PageDocument, PartState, ReadPage } from '../reader';
 import { diagramLook, useColors } from '../theme';
@@ -148,6 +149,64 @@ export function useReaderParts(
     };
   }, [sources, tools.diagrams, words, look]);
 
+  // Each query block's table, from the index as this person may see it now.
+  const queries = useMemo(() => {
+    const shownOf = new Map<string, QueryShown>();
+    if (!document) return shownOf;
+    const ready = indexing?.state === 'ready' ? indexing : null;
+    const allowed = ready ? tools.index.allowed(ready) : () => false;
+    for (const part of document.parts) {
+      if (part.kind !== 'query') continue;
+      shownOf.set(
+        part.id,
+        queryShown(
+          part.source,
+          {
+            index: ready?.index ?? null,
+            failed: indexing?.state === 'failed',
+            allowed,
+            spaceId,
+            folders: tree === undefined ? undefined : (tree?.folders ?? null),
+          },
+          lib,
+        ),
+      );
+    }
+    return shownOf;
+    // `withdrawals` and `keptRuns`: read again when something is taken
+    // away, or the keeper kept what changed.
+  }, [document, indexing, tools.index, lib, spaceId, tree, withdrawals, keptRuns]);
+  // Where the pages their rows' values link to went, by each row's entry,
+  // when a move took them into another space this person can open, as the
+  // web's `useMovedRows` (#1316): one lookup for every table of the page.
+  const away = useMemo(
+    () =>
+      lib.rowLinksAway(
+        pages,
+        [...queries.values()].flatMap((shown) =>
+          shown.kind === 'table'
+            ? shown.rows.map((row) => ({ page: row, values: row.values }))
+            : [],
+        ),
+      ),
+    [lib, pages, queries],
+  );
+  const { ctx, connection, library } = tools;
+  const moves = useQuery({
+    queryKey: ['moves', spaceId, 'rows', ...away],
+    enabled: away.length > 0 && connection.get().online && !ctx.unconfirmed,
+    queryFn: async () => {
+      const found = new Map<string, { spaceId: string; pageId: string }>();
+      for (const nodeId of away) {
+        const place = await library.movedTo(ctx, { spaceId, nodeId }).catch(() => null);
+        if (place?.kind === 'page')
+          found.set(nodeId, { spaceId: place.spaceId, pageId: place.nodeId });
+      }
+      return found;
+    },
+  });
+  const moved = moves.data;
+
   return useMemo(() => {
     if (!document || !read) return {};
     const ready = indexing?.state === 'ready' ? indexing : null;
@@ -189,18 +248,7 @@ export function useReaderParts(
       if (part.kind === 'diagram') {
         state = { kind: 'diagram', state: drawn.get(part.source) ?? { kind: 'drawing' } };
       } else if (part.kind === 'query') {
-        const shown = queryShown(
-          part.source,
-          {
-            index: ready?.index ?? null,
-            failed: indexing?.state === 'failed',
-            allowed,
-            spaceId,
-            folders: tree === undefined ? undefined : (tree?.folders ?? null),
-          },
-          lib,
-        );
-        state = { kind: 'query', shown };
+        state = { kind: 'query', shown: queries.get(part.id) ?? { kind: 'building' }, moved };
       } else if (part.kind === 'linkedFrom') {
         state = { kind: 'linkedFrom', pages: linking };
       } else {
@@ -221,10 +269,11 @@ export function useReaderParts(
     pageId,
     pages,
     table,
-    tree,
     drawn,
     withdrawals,
     keptRuns,
+    queries,
+    moved,
   ]);
 }
 

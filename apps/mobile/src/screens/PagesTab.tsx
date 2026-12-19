@@ -1850,11 +1850,30 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         : [],
     [opened, tree.data, pageId, library],
   );
+  // What values' page links resolve against: the space's pages, then the page's own table.
+  const pages = useMemo(
+    () => (tree.data ? library.reader.linkablePages(tree.data) : null),
+    [tree.data, library],
+  );
+  const table = useMemo(
+    () =>
+      opened?.kind === 'page'
+        ? library.reader.linkTableOf({ extensions: opened.extensions as never })
+        : NO_TABLE,
+    [opened, library],
+  );
   // Entries of the page's link table the tree doesn't list: a link only to
   // a page a move took where this person can open it, as the web links one.
+  // Its body's links', and its values' too (#1316), as the web's
+  // `useMovedLinks` looks for every entry the tree doesn't list.
   const absent = useMemo(
-    () => [...new Set(resolved.flatMap((each) => (each?.absent ? [each.pageId] : [])))],
-    [resolved],
+    () => [
+      ...new Set([
+        ...resolved.flatMap((each) => (each?.absent ? [each.pageId] : [])),
+        ...library.reader.linksAway(pages, table, pageId),
+      ]),
+    ],
+    [resolved, library, pages, table, pageId],
   );
   const moves = useQuery({
     queryKey: ['moves', pageSpace, ...absent],
@@ -1879,18 +1898,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         return place ? { pageId: place.pageId, spaceId: place.spaceId, title: null } : each;
       }),
     [resolved, moves.data],
-  );
-  // What values' page links resolve against: the space's pages, then the page's own table.
-  const pages = useMemo(
-    () => (tree.data ? library.reader.linkablePages(tree.data) : null),
-    [tree.data, library],
-  );
-  const table = useMemo(
-    () =>
-      opened?.kind === 'page'
-        ? library.reader.linkTableOf({ extensions: opened.extensions as never })
-        : NO_TABLE,
-    [opened, library],
   );
   const shownTitle = opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : title;
   const script = useReaderScript();
@@ -1935,6 +1942,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               attachments: opened.attachments,
               pages,
               table,
+              moved: moves.data,
               showProperties,
               palette: drawnPalette,
               words: {
@@ -1965,6 +1973,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       linked,
       pages,
       table,
+      moves.data,
       showProperties,
       words,
       library,
