@@ -29,10 +29,11 @@ import { failureOf, spacesChanged, useHomeId } from './SpaceScreens';
 
 type Props = NativeStackScreenProps<PagesParams, 'MoveSpace'> & { tools: PagesTools };
 
-// Worked out once for where it goes, and again only by Look again.
+// Worked out once for where it goes, and again only by Look again: never
+// when every query is marked stale, as when the app comes back to the front.
 const ONCE = {
   gcTime: 0,
-  staleTime: Infinity,
+  staleTime: 'static',
   retry: false,
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
@@ -46,11 +47,14 @@ const staleError = (error: unknown) =>
     error.code === 'permission-version');
 
 /**
- * The new space made for a space owned alone, by person and space, so a
- * second try copies into it rather than making another, as the web's
- * Settings keeps it (`CopyAloneDialog`'s `made`). For as long as the app runs.
+ * The new space made for a space owned alone, by its ID only, by person,
+ * key version and space, so a second try after the same replacement of
+ * keys copies into it rather than making another, as the web's Settings
+ * keeps it (`CopyAloneDialog`'s `made`). For as long as the app runs.
+ * `making` holds one being made, which a second Make waits for.
  */
-const madeFor = new Map<string, Chosen>();
+const madeFor = new Map<string, SpaceId>();
+const making = new Map<string, Promise<SpaceId>>();
 
 /**
  * Move space into… and Copy space into… (#1368), from the space's "…" at
@@ -65,8 +69,16 @@ const madeFor = new Map<string, Chosen>();
  * (the web's `CopyAloneDialog`), a space owned alone is copied into a new
  * space, named first, shared with nobody.
  */
-export function SpaceMoveScreen({ route, navigation, tools }: Props) {
+export function SpaceMoveScreen(props: Props) {
+  const { spaceId, copy, alone } = props.route.params;
+  // Afresh for each space and operation: opened again from elsewhere, the
+  // route is reused with new params, and nothing chosen for another carries.
+  return <SpaceMoveFlow key={`${spaceId} ${copy === true} ${alone === true}`} {...props} />;
+}
+
+function SpaceMoveFlow({ route, navigation, tools }: Props) {
   const styles = useStyles();
+  const colors = useColors();
   const { words, ctx, connection } = tools;
   const w = words.spaceMoves;
   const { spaceId } = route.params;
@@ -89,14 +101,32 @@ export function SpaceMoveScreen({ route, navigation, tools }: Props) {
       ? words.manage.sendsFirst
       : null;
 
-  const madeKey = `${ctx.identity.public.id} ${spaceId}`;
-  const [chosen, setChosen] = useState<Chosen | null>(() =>
-    alone ? (madeFor.get(madeKey) ?? null) : null,
-  );
+  const madeKey = `${ctx.identity.public.id} ${ctx.identity.public.keyVersion} ${spaceId}`;
+  const [chosen, setChosen] = useState<Chosen | null>(null);
   type Step = 'choose' | 'name' | 'confirm' | 'moved';
-  const [step, setStep] = useState<Step>(() =>
-    !alone ? 'choose' : madeFor.has(madeKey) ? 'confirm' : 'name',
-  );
+  const [step, setStep] = useState<Step>(alone ? 'name' : 'choose');
+  // A new space made on an earlier try, by the name the spaces list has now;
+  // one no longer listed is forgotten, and a new one is made.
+  const spacesQuery = useQuery({ ...spacesOptions(tools, queries), enabled: alone });
+  // Only as the server lists them now: a list kept from before may not have it yet.
+  const spaces = spacesQuery.isFetching ? undefined : shownData(spacesQuery);
+  const remembered = alone ? madeFor.get(madeKey) : undefined;
+  const earlier = remembered && spaces?.find((each) => each.id === remembered);
+  const waitsForEarlier =
+    remembered !== undefined && step === 'name' && spaces === undefined && !spacesQuery.isError;
+  useEffect(() => {
+    if (!remembered || step !== 'name' || !spaces) return;
+    if (!earlier) {
+      madeFor.delete(madeKey);
+      return;
+    }
+    setChosen({
+      spaceId: earlier.id,
+      spaceName: shown(openedName(earlier.metadata) ?? words.replaceKeys.aSpace),
+      place: { parentId: null, path: [] },
+    });
+    setStep('confirm');
+  }, [remembered, earlier, step, spaces, madeKey, words]);
 
   useEffect(() => {
     navigation.setOptions({
@@ -131,19 +161,27 @@ export function SpaceMoveScreen({ route, navigation, tools }: Props) {
       <Text style={styles.hint}>
         {alone ? w.newDescription : copy ? w.describeCopy : w.describeMove}
       </Text>
-      {step === 'name' && (
-        <NameNewSpace
-          tools={tools}
-          name={opened}
-          held={held}
-          onCancel={() => leave()}
-          onMade={(made) => {
-            madeFor.set(madeKey, made);
-            setChosen(made);
-            setStep('confirm');
-          }}
-        />
-      )}
+      {step === 'name' &&
+        (waitsForEarlier ? (
+          <ActivityIndicator color={colors.primary} />
+        ) : (
+          <NameNewSpace
+            tools={tools}
+            // Until the tree is read, or fails to be; then the space's name, or "A space".
+            name={
+              source === undefined && !sourceQuery.isError
+                ? null
+                : (opened ?? words.replaceKeys.aSpace)
+            }
+            held={held}
+            madeKey={madeKey}
+            onCancel={() => leave()}
+            onMade={(made) => {
+              setChosen(made);
+              setStep('confirm');
+            }}
+          />
+        ))}
       {step === 'choose' && (
         <ChooseSpace
           tools={tools}
@@ -172,9 +210,14 @@ export function SpaceMoveScreen({ route, navigation, tools }: Props) {
           entries={queue.data ?? []}
           onBack={alone ? null : () => setStep('choose')}
           onClose={() => leave()}
-          onDone={(to) => {
-            if (copy) openPlace(to);
-            else setStep('moved');
+          onDone={(to, said) => {
+            if (!copy) setStep('moved');
+            // Not over what the person went on to meanwhile, as another tab or a page opened.
+            else if (navigation.isFocused()) openPlace(to);
+            else {
+              leave();
+              showNotice({ ctx, message: said });
+            }
           }}
           queries={queries}
         />
@@ -418,7 +461,8 @@ function ConfirmSpace({
   /** Back to choosing; null where there is no choosing, as for a copy into a new space. */
   onBack: (() => void) | null;
   onClose: () => void;
-  onDone: (to: Chosen) => void;
+  /** Done, while still shown: where it went, and what a notice says of it. */
+  onDone: (to: Chosen, said: string) => void;
   queries: ReturnType<typeof useQueryClient>;
 }) {
   const styles = useStyles();
@@ -474,8 +518,13 @@ function ConfirmSpace({
   // A preview's copy is tried once: after it fails or stops, it's worked out again.
   const [spent, setSpent] = useState<string | null>(null);
   const settled = !preview.isFetching && !preview.isError;
+  // A finish that may have made it is never offered again, whatever is worked out since.
   const confirmable =
-    shownPreview !== undefined && settled && shownPreview.copyId !== spent && held === null;
+    shownPreview !== undefined &&
+    settled &&
+    shownPreview.copyId !== spent &&
+    held === null &&
+    !unsure;
   const offerLookAgain =
     !busy &&
     !unsure &&
@@ -550,7 +599,7 @@ function ConfirmSpace({
     }
     const here = runs.end();
     setBusy(false);
-    if (here) onDone(chosen);
+    if (here) onDone(chosen, said);
     else showNotice({ ctx, message: said });
   };
 
@@ -656,13 +705,16 @@ function NameNewSpace({
   tools,
   name,
   held,
+  madeKey,
   onCancel,
   onMade,
 }: {
   tools: PagesTools;
-  /** The space's name as it opened; null until its tree loads. */
+  /** The space's name as it opened, or "A space"; null until its tree is read. */
   name: string | null;
   held: string | null;
+  /** Whose new space this is: person, key version and space (`madeFor`). */
+  madeKey: string;
   onCancel: () => void;
   onMade: (made: Chosen) => void;
 }) {
@@ -675,13 +727,28 @@ function NameNewSpace({
   const value = typed ?? fallback;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const ready = !busy && held === null && name !== null;
   const make = async () => {
-    if (busy || held !== null) return;
+    if (!ready) return;
     setBusy(true);
     setError(null);
     const newName = value.trim() || fallback;
     try {
-      const made = await tools.library.spaces.createSpace(ctx, { name: newName });
+      // One being made already, as before leaving and coming back, is the one.
+      let pending = making.get(madeKey);
+      if (!pending) {
+        pending = tools.library.spaces.createSpace(ctx, { name: newName }).then((made) => {
+          madeFor.set(madeKey, made);
+          return made;
+        });
+        making.set(madeKey, pending);
+        const mine = pending;
+        void mine.then(
+          () => making.delete(madeKey),
+          () => making.delete(madeKey),
+        );
+      }
+      const made = await pending;
       tools.keepSpace(made);
       await spacesChanged(queries);
       onMade({ spaceId: made, spaceName: shown(newName), place: { parentId: null, path: [] } });
@@ -722,7 +789,7 @@ function NameNewSpace({
         testID="move-space-make"
         label={w.make}
         busy={busy}
-        disabled={held !== null || name === null}
+        disabled={!ready}
         onPress={() => void make()}
       />
     </>
