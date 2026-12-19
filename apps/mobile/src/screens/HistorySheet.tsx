@@ -6,10 +6,10 @@ import { changeLabel, historyLines, LISTED, publisherName, type Version } from '
 import { doneOn, onRunning, runningChanges, runningOn, startOn } from '../page-running';
 import { isolated, shown as shownName } from '../pages';
 import { restoreMessage, restoreVersion } from '../restoring';
-import { colors, space } from '../theme';
+import { space, themed } from '../theme';
 import { filled } from '../words';
 import { Problem } from './parts';
-import { Sheet, sheetStyles, SmallButton, useMounted, type SheetProps } from './sheet-parts';
+import { Sheet, useSheetStyles, SmallButton, useMounted, type SheetProps } from './sheet-parts';
 
 /**
  * History, as the web's sheet (`history-sheet.tsx`, ADR 0008): the page's
@@ -28,6 +28,8 @@ export function HistorySheet({
   onClose,
   reload,
 }: SheetProps) {
+  const sheetStyles = useSheetStyles();
+  const styles = useStyles();
   const { ctx, library, words } = tools;
   const said = words.pageHistory;
   // Asked afresh each time the sheet opens, and let go once it closes:
@@ -219,7 +221,7 @@ export function HistorySheet({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   version: {
     gap: space.small,
     padding: space.small + 4,
@@ -234,4 +236,4 @@ const styles = StyleSheet.create({
   readersStart: { flexDirection: 'row', alignItems: 'center', gap: space.small },
   rule: { flex: 1, height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
   readersLabel: { fontSize: 13, fontWeight: '700', color: colors.muted },
-});
+}));

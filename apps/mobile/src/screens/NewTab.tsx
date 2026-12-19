@@ -29,7 +29,7 @@ import { tick } from '../access';
 import { noteActivity } from '../activity';
 import { isolated, shown } from '../pages';
 import type { SharePlace } from '../share';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { editorOpen } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { filled } from '../words';
@@ -104,6 +104,8 @@ function failureText(error: unknown, tools: PagesTools, where = ''): string | nu
  * shows, to be left first, as one editor at a time is open.
  */
 export function NewTab({ tools, opened }: { tools: PagesTools; opened: (made: Made) => void }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { words, connection } = tools;
   const [making, setMaking] = useState<Making | null>(null);
   const online = useSyncExternalStore(connection.subscribe, () => connection.get().online);
@@ -172,6 +174,8 @@ function MakeForm({
   /** Made, or given up (null). */
   done: (made: Made | null) => void;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const headerHeight = useHeaderHeight();
   const { words, ctx, library } = tools;
   const queries = useQueryClient();
@@ -465,6 +469,8 @@ function ChooseTemplate({
   busy: boolean;
   make: (work: () => Promise<Made>) => Promise<void>;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { words, library } = tools;
   const tree = useQuery(treeOptions(tools, place.spaceId as SpaceId));
   // As the Pages tab shows it: not a tree the server refused since, nor
@@ -624,6 +630,8 @@ function FillTemplate({
   busy: boolean;
   make: (work: () => Promise<Made>) => Promise<void>;
 }) {
+  const colors = useColors();
+  const styles = useStyles();
   const { words, library, ctx } = tools;
   const spaceId = place.spaceId as SpaceId;
   const reachable = useSyncExternalStore(tools.connection.subscribe, () => live(tools));
@@ -756,7 +764,7 @@ function FillTemplate({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   list: { padding: space.medium, gap: space.small },
   group: {
     backgroundColor: colors.card,
@@ -801,4 +809,4 @@ const styles = StyleSheet.create({
     fontSize: 16,
     color: colors.foreground,
   },
-});
+}));

@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useHeaderHeight } from '@react-navigation/elements';
 import {
+  DarkTheme,
   DefaultTheme,
   NavigationContainer,
   useNavigationContainerRef,
@@ -29,7 +30,7 @@ import {
 import { changeResolved } from '../access';
 import { AccessChanged } from './access-changed';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
-import { colors, space } from '../theme';
+import { space, useColors, type Colors } from '../theme';
 // Not the client library's root, which loads only once libsodium is ready (`src/sodium.ts`).
 import { sendLaterDeadline } from '@wikistow/client/send-later';
 import type { PageId, SpaceId } from '@wikistow/contracts';
@@ -46,6 +47,8 @@ import { NewTab, openMade } from './NewTab';
 import { PhoneIndex } from './page-index';
 import { Diagrams } from '../diagrams';
 import { DiagramFrameView } from './DiagramFrameView';
+import { PhonePlugins, type PluginTools } from '../plugins';
+import { pluginFrameText } from './page-plugins';
 import { WaitingChanges } from './WaitingChanges';
 import { WhatsNewRow } from './WhatsNew';
 import { KeepForOffline } from './KeepForOffline';
@@ -326,17 +329,27 @@ type TabParams = {
 
 const Tab = createBottomTabNavigator<TabParams>();
 
-const THEME: Theme = {
-  ...DefaultTheme,
-  colors: {
-    ...DefaultTheme.colors,
-    primary: colors.primary,
-    background: colors.background,
-    card: colors.card,
-    text: colors.foreground,
-    border: colors.border,
-  },
-};
+// Each palette's tabs and headers, made once, on React Navigation's light or dark base.
+const THEMES = new Map<Colors, Theme>();
+function navigationTheme(colors: Colors): Theme {
+  let theme = THEMES.get(colors);
+  if (!theme) {
+    const base = colors.scheme === 'dark' ? DarkTheme : DefaultTheme;
+    theme = {
+      ...base,
+      colors: {
+        ...base.colors,
+        primary: colors.primary,
+        background: colors.background,
+        card: colors.card,
+        text: colors.foreground,
+        border: colors.border,
+      },
+    };
+    THEMES.set(colors, theme);
+  }
+  return theme;
+}
 
 /**
  * The app once the vault is open: tabs at the bottom (#1013, Navigation B),
@@ -350,12 +363,13 @@ export function SignedInTabs({
   you,
   notice,
 }: {
-  pages: Omit<PagesTools, 'keepSpace' | 'index' | 'diagrams'>;
+  pages: Omit<PagesTools, 'keepSpace' | 'index' | 'diagrams' | 'plugins'>;
   following: Following;
   you: ReactNode;
   /** Shown over the tabs, with their access refresh (`AccessChanged`), as a decline's owed warnings. */
   notice?: ReactNode;
 }) {
+  const colors = useColors();
   const [queries] = useState(
     () =>
       new QueryClient({
@@ -443,6 +457,15 @@ export function SignedInTabs({
   // The session's diagram frame, which goes with the tabs, and what it drew.
   const diagrams = useMemo(() => new Diagrams(), []);
   useEffect(() => () => diagrams.end(), [diagrams]);
+  // The session's plugins (#1270), listed and read with the session, which go with the tabs.
+  const pluginTools = useRef<PluginTools>({
+    ctx: given.ctx,
+    server: given.server,
+    fetch: following.fetch,
+  });
+  pluginTools.current = { ctx: given.ctx, server: given.server, fetch: following.fetch };
+  const plugins = useMemo(() => new PhonePlugins(() => pluginTools.current, pluginFrameText), []);
+  useEffect(() => () => plugins.end(), [plugins]);
   // The files decrypted for the share sheet go as a session starts and
   // ends (#1319), but for the one handed out last, which its app may still
   // be reading as the vault locks behind the share sheet.
@@ -455,6 +478,7 @@ export function SignedInTabs({
       ...given,
       index,
       diagrams,
+      plugins,
       keepSpace: (spaceId) => keeper.changed(given.ctx, [spaceId]),
       onKept: (listener) => {
         kept.add(listener);
@@ -479,7 +503,7 @@ export function SignedInTabs({
           .catch(() => {});
       },
     }),
-    [given, keeper, kept, index, diagrams],
+    [given, keeper, kept, index, diagrams, plugins],
   );
   indexTools.current = pages;
   // Chosen under You: kept on the phone, and what's kept follows at once.
@@ -551,7 +575,7 @@ export function SignedInTabs({
   return (
     <QueryClientProvider client={queries}>
       <AccessChanged.Provider value={accessChanged}>
-        <NavigationContainer theme={THEME} ref={navigation}>
+        <NavigationContainer theme={navigationTheme(colors)} ref={navigation}>
           <Tab.Navigator
             screenOptions={{
               tabBarActiveTintColor: colors.primary,

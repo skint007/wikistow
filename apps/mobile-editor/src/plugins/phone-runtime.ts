@@ -1,0 +1,676 @@
+// The plugin runtime of a page on the phone (#1270): the web's own
+// (`createRuntime`), run in the page that shows plugins (the editor's, the
+// reader's), with what the phone gives it. The app sends the plugins the
+// person approved and turned on, each with its files' text (`PluginSet`),
+// and does what they ask of the host (`AppCalls`), checking each against
+// the plugin's page access as the web's `pagesFor` does; nothing here holds
+// a key or reaches the server.
+//
+// A plugin's app code never runs in this page, where the app's bridge is:
+// the runtime is given a stand-in for it (`proxyPlugin`), whose home is a
+// hidden sandboxed frame running the real code (`frames.ts`), and which
+// registers here what the code registers there. Each view the runtime
+// draws, a block, a span, a toolbar button, is a frame of its own that
+// runs the plugin's code again and draws that one view. A script runs as
+// on the web, in a worker in a sandboxed frame (`scriptFrame`), and its
+// blocks' forms are drawn here, by the app.
+import type { InstalledPlugin, PluginScope } from '@wikistow/contracts';
+import {
+  PluginError,
+  type AppHost,
+  type AppPlugin,
+  type BlockProps,
+  type Disposer,
+  type InlineProps,
+  type PageHandle,
+  type PageViewProps,
+  type Settings,
+  type View,
+} from '@wikistow/plugin-sdk';
+import { createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { createLocation } from '@/plugins/location';
+import type { Caller, HostPages } from '@/plugins/pages';
+import {
+  createRuntime,
+  type PluginRuntime,
+  type PluginSession,
+  type ShownPage,
+} from '@/plugins/runtime';
+import type { ScriptHandlers } from '@/plugins/script-worker';
+import type { AnyPluginStore } from '@/plugins/store';
+import { FailedNote } from '@/plugins/views';
+import pluginHost from '../../../web/public/plugin-host.js?raw';
+import type { Drawing, HandleData, Registered, ToPage } from './frame-protocol';
+import { lookOf, openFrame, type Frame } from './frames';
+
+/** A plugin as the app gives it: approved, turned on, its files read. */
+export type PhonePlugin = {
+  plugin: InstalledPlugin;
+  /** Its page access, as the person set it. */
+  access: PluginScope[];
+  settings: Settings;
+  /** Its `ui` file, its `script` file and its stylesheets, as text. */
+  ui: string | null;
+  script: string | null;
+  styles: string[];
+};
+
+/** The plugins to run, and the frame's runtime (`frame.ts`, built) they run with. */
+export type PluginSet = { runtime: string; plugins: PhonePlugin[] };
+
+/** What the page asks of the app for a plugin, which answers or refuses as the web's host would. */
+export type AppCalls = (pluginId: string, call: string, args: unknown[]) => Promise<unknown>;
+
+// The web's script runner (`script-worker.ts`) uses `Promise.withResolvers`,
+// which WebViews on iOS before 17.4 lack.
+if (typeof Promise.withResolvers !== 'function') {
+  Object.defineProperty(Promise, 'withResolvers', {
+    configurable: true,
+    writable: true,
+    value<T>() {
+      let resolve!: (value: T | PromiseLike<T>) => void;
+      let reject!: (reason?: unknown) => void;
+      const promise = new Promise<T>((yes, no) => {
+        resolve = yes;
+        reject = no;
+      });
+      return { promise, resolve, reject };
+    },
+  });
+}
+
+/** How long a page waits for a plugin to start before it shows its page and draws on. */
+const START_MS = 5_000;
+
+const unsupported = () => new PluginError('unsupported', 'The phone can’t do that yet');
+const unloaded = () => new PluginError('unloaded', 'The plugin was turned off');
+
+/** The page operations a plugin gets, each asked of the app as the plugin, while it runs. */
+const PAGE_CALLS = [
+  'read',
+  'list',
+  'tree',
+  'search',
+  'index',
+  'query',
+  'create',
+  'createFolder',
+  'saveDraft',
+  'saveDrafts',
+  'move',
+  'trash',
+  'relink',
+] as const satisfies readonly (keyof HostPages)[];
+
+/**
+ * A script's worker in a sandboxed frame of its own, as the web's
+ * (`script-frame.ts`): the web's own host script (`plugin-host.js`) in place
+ * of the frame's runtime, given its script's text rather than fetching it,
+ * as this page has no address. Once it is ready, the script goes with a
+ * port, over which its worker's messages come and go.
+ */
+function scriptFrame(plugin: PhonePlugin, on: ScriptHandlers) {
+  const source = plugin.script;
+  if (source === null) throw new Error('It has no script');
+  const { id, name } = plugin.plugin.manifest;
+  const holder = document.createElement('div');
+  holder.hidden = true;
+  document.body.append(holder);
+  const channel = new MessageChannel();
+  let open = true;
+  channel.port1.onmessage = (event: MessageEvent<unknown>) => {
+    const data = event.data;
+    if (!open || typeof data !== 'object' || data === null) return;
+    if ('error' in data && typeof data.error === 'string') on.error(data.error);
+    else if ('message' in data) on.message(data.message);
+  };
+  const frame = openFrame(holder, {
+    runtime: pluginHost,
+    title: name,
+    pluginId: id,
+    // Its messages are `start` and `end`, numbered, which `ToFrame` doesn't name.
+    ready: (ready) =>
+      ready.post({ type: 'start', id: 0, name: id, source } as never, [channel.port2]),
+    call: () => Promise.reject(unsupported()),
+    heard: () => {},
+  });
+  return {
+    post: (message: unknown) => channel.port1.postMessage(message),
+    close: () => {
+      if (!open) return;
+      open = false;
+      channel.port1.close();
+      frame.close();
+      holder.remove();
+    },
+  };
+}
+
+/** The page's plugin runtime, and how the app gives it plugins. */
+export type PhoneRuntime = {
+  runtime: PluginRuntime;
+  /**
+   * The plugins to run now, or null for none, as while the app has none for
+   * this page: listed again, as the web lists again after a change, so what
+   * still runs keeps running and is told of its settings' change; settled
+   * once each has started, so what it registers as it starts is in place.
+   */
+  set(next: PluginSet | null): Promise<void>;
+  /** Where the person is, which plugins read and are told of. */
+  location: ReturnType<typeof createLocation>;
+};
+
+export function createPhoneRuntime({
+  call,
+  language,
+  handle,
+}: {
+  call: AppCalls;
+  language: () => string;
+  /** The page handle a view or command gets for the page shown: the editor's or the reader's. */
+  handle: (caller: Caller, shown: ShownPage) => PageHandle;
+}): PhoneRuntime {
+  let current: PluginSet | null = null;
+  // Another object for each set given: the runtime ends what runs and starts afresh.
+  let token: object | null = null;
+  const listeners = new Set<() => void>();
+  const session: PluginSession = {
+    get: () => token,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+  const entry = (id: string) => current?.plugins.find(({ plugin }) => plugin.manifest.id === id);
+
+  const store: AnyPluginStore = {
+    async list() {
+      const plugins = current?.plugins ?? null;
+      return {
+        safeMode: false,
+        plugins: plugins?.map(({ plugin }) => plugin) ?? null,
+        access: Object.fromEntries((plugins ?? []).map((p) => [p.plugin.manifest.id, p.access])),
+        settings: Object.fromEntries(
+          (plugins ?? []).map((p) => [p.plugin.manifest.id, p.settings]),
+        ),
+        offHere: [],
+        unavailable: {},
+      };
+    },
+    approve: () => Promise.reject(unsupported()),
+    async enable({ id }, on) {
+      await call(id, 'enable', [on]);
+      const found = entry(id);
+      if (found) found.plugin = { ...found.plugin, enabled: on };
+    },
+    async setSettings({ id }, settings) {
+      await call(id, 'settings.set', [settings]);
+      const found = entry(id);
+      if (found) found.settings = settings;
+    },
+    setAccess: () => Promise.reject(unsupported()),
+    setOwnParts: () => Promise.reject(unsupported()),
+    setOffHere: () => Promise.reject(unsupported()),
+    remove: () => Promise.reject(unsupported()),
+  };
+
+  const location = createLocation();
+  location.navigateWith(async (to) => {
+    await call('', 'app.navigate', [to]);
+  });
+
+  /** The page operations for `caller`, each asked of the app while it runs. */
+  const pages = (caller: Caller): HostPages =>
+    Object.fromEntries(
+      PAGE_CALLS.map((name) => [
+        name,
+        async (...args: unknown[]) => {
+          if (!caller.live()) throw unloaded();
+          const answer = await call(caller.id, `pages.${name}`, args);
+          // Done after it unloaded: whatever it did stands, but the plugin isn't told.
+          if (!caller.live()) throw unloaded();
+          return answer;
+        },
+      ]),
+    ) as unknown as HostPages;
+
+  let runtime: PluginRuntime | null = null;
+  const own = () => {
+    if (!runtime) throw new Error('No runtime yet');
+    return runtime;
+  };
+
+  /** What starts a frame for `plugin` with `start`'s role and drawing, in `parent`. */
+  const frameFor = (
+    plugin: PhonePlugin,
+    parent: HTMLElement,
+    draw: Drawing | null,
+    options: {
+      call: (call: string, args: unknown[]) => Promise<unknown>;
+      heard: (message: ToPage) => void;
+      inline?: boolean;
+    },
+  ) => {
+    const { manifest } = plugin.plugin;
+    const code = plugin.ui;
+    if (!current || code === null) throw unloaded();
+    return openFrame(parent, {
+      runtime: current.runtime,
+      title: manifest.name,
+      pluginId: manifest.id,
+      inline: options.inline ?? false,
+      start: () => ({
+        role: draw ? 'view' : 'home',
+        manifest: {
+          id: manifest.id,
+          name: manifest.name,
+          blocks: manifest.blocks,
+          inline: manifest.inline,
+          replaces: manifest.replaces,
+        },
+        code,
+        // The page's look where the view goes, read as it starts, once its element is placed.
+        styles: [lookOf(parent), ...plugin.styles],
+        language: language(),
+        location: location.get(),
+        draw,
+      }),
+      call: options.call,
+      heard: options.heard,
+    });
+  };
+
+  /**
+   * The stand-in for `plugin`'s app code: activated, it opens the plugin's
+   * home frame, and registers here, through the host the runtime gave it,
+   * whatever the code registers there, each view drawn in a frame of its own.
+   */
+  const proxyPlugin = (plugin: PhonePlugin): AppPlugin => {
+    const frames = new Set<Frame>();
+    let close: () => void = () => {};
+    return {
+      activate(host: AppHost) {
+        const pluginId = plugin.plugin.manifest.id;
+        const holder = document.createElement('div');
+        holder.hidden = true;
+        document.body.append(holder);
+        /** Each frame's page handles, by its number for them: a frame reaches only those it was given. */
+        let nextHandle = 0;
+        const handleData = (handles: Map<number, PageHandle>, page: PageHandle): HandleData => {
+          const id = nextHandle++;
+          handles.set(id, page);
+          return { id, page: page.page, edit: page.edit !== null, editor: !!page.editor };
+        };
+
+        /** What any of the plugin's frames asks: the host's answer, as the web's host gives it. */
+        const asked = (handles: Map<number, PageHandle>) => (name: string, args: unknown[]) => {
+          if (host.signal.aborted) return Promise.reject(unloaded());
+          const [first, second] = args;
+          if (name.startsWith('pages.')) {
+            const method = name.slice('pages.'.length) as (typeof PAGE_CALLS)[number];
+            if (!PAGE_CALLS.includes(method)) return Promise.reject(unsupported());
+            const run = (host.pages as unknown as Record<string, (...a: unknown[]) => unknown>)[
+              method
+            ];
+            return run ? Promise.resolve().then(() => run(...args)) : Promise.reject(unsupported());
+          }
+          switch (name) {
+            case 'settings.get':
+              return host.settings?.get() ?? Promise.reject(unsupported());
+            case 'settings.set':
+              return host.settings?.set(first as Settings) ?? Promise.reject(unsupported());
+            case 'settings.update':
+              return host.settings?.update(first as Settings) ?? Promise.reject(unsupported());
+            case 'app.navigate':
+              return host.app?.navigate(first as never) ?? Promise.reject(unsupported());
+            case 'app.spaces':
+              return host.app?.spaces.list() ?? Promise.reject(unsupported());
+          }
+          const page = typeof first === 'number' ? handles.get(first) : undefined;
+          if (!name.startsWith('handle.')) return Promise.reject(unsupported());
+          if (!page) return Promise.reject(new PluginError('invalid', 'Invalid arguments or ID'));
+          const { editor } = page;
+          switch (name) {
+            case 'handle.read':
+              return page.read();
+            case 'handle.edit':
+              return page.edit
+                ? page.edit(second as never)
+                : Promise.reject(new PluginError('forbidden', 'It can’t change this page'));
+            case 'handle.selection':
+              return editor
+                ? editor.selection()
+                : Promise.reject(new PluginError('unsupported', 'No editor here'));
+            case 'handle.insert':
+              return editor
+                ? editor.insert(second as string)
+                : Promise.reject(new PluginError('unsupported', 'No editor here'));
+          }
+          return Promise.reject(unsupported());
+        };
+
+        // Events aren't told to a plugin's frames on the phone yet (#1270's
+        // next part): its handlers there are kept, and never run.
+
+        // The home: what the code registers, mirrored here, and its commands run there.
+        const homeHandles = new Map<number, PageHandle>();
+        const commandsWaiting = new Map<
+          number,
+          (error?: { code: string; message: string }) => void
+        >();
+        let nextCommand = 0;
+        const mirrored = new Map<string, Disposer>();
+        const registered = (now: Registered) => {
+          const wanted = new Set<string>();
+          /** What to register, once what it no longer has, or had before, is gone. */
+          const adding: [string, () => Disposer][] = [];
+          const mirror = (key: string, register: () => Disposer) => {
+            if (!mirrored.has(key)) adding.push([key, register]);
+          };
+          for (const type of now.blocks) {
+            const key = `block:${type}`;
+            wanted.add(key);
+            mirror(key, () => host.blocks.register({ type, view: blockView(type) }));
+          }
+          for (const type of now.inline) {
+            const key = `inline:${type}`;
+            wanted.add(key);
+            mirror(key, () => host.inline.register({ type, view: inlineView(type) }));
+          }
+          for (const { region, id, title } of now.regions) {
+            const key = `region:${region}:${id}`;
+            wanted.add(key);
+            mirror(key, () =>
+              host.ui.register(
+                region as never,
+                {
+                  id,
+                  ...(title === undefined ? {} : { title }),
+                  view: regionView(region, id),
+                } as never,
+              ),
+            );
+          }
+          for (const { id, title } of now.commands) {
+            const key = `command:${id}:${title}`;
+            wanted.add(key);
+            mirror(key, () =>
+              host.commands.register({
+                id,
+                title,
+                run: ({ page }) =>
+                  new Promise<void>((resolve, reject) => {
+                    const call = nextCommand++;
+                    commandsWaiting.set(call, (error) =>
+                      error
+                        ? reject(new PluginError(error.code as never, error.message))
+                        : resolve(),
+                    );
+                    home.post({
+                      type: 'command',
+                      id: call,
+                      commandId: id,
+                      page: handleData(homeHandles, page),
+                    });
+                  }),
+              }),
+            );
+          }
+          // Gone first: one registered again in its place takes its name.
+          for (const [key, off] of mirrored) {
+            if (wanted.has(key)) continue;
+            off();
+            mirrored.delete(key);
+          }
+          for (const [key, register] of adding) {
+            try {
+              mirrored.set(key, register());
+            } catch {
+              // Refused here as there (a block its manifest doesn't claim): nothing to mirror.
+            }
+          }
+        };
+
+        let resolveStarted: () => void = () => {};
+        let rejectStarted: (error: Error) => void = () => {};
+        const started = new Promise<void>((resolve, reject) => {
+          resolveStarted = resolve;
+          rejectStarted = reject;
+        });
+        const home = frameFor(plugin, holder, null, {
+          call: asked(homeHandles),
+          heard(message) {
+            switch (message.type) {
+              case 'registered':
+                registered(message);
+                return;
+              case 'started':
+                resolveStarted();
+                return;
+              case 'startFailed':
+                rejectStarted(new Error(message.message));
+                return;
+              case 'commandDone': {
+                const done = commandsWaiting.get(message.id);
+                commandsWaiting.delete(message.id);
+                done?.(message.error);
+                return;
+              }
+            }
+          },
+        });
+        frames.add(home);
+
+        /** A view drawn in a frame of its own in `element`, its frame's calls answered for `props`. */
+        const viewIn = (
+          element: HTMLElement,
+          draw: Drawing,
+          extra: (name: string, args: unknown[]) => Promise<unknown> | null,
+          handles: Map<number, PageHandle>,
+          inline = false,
+        ) => {
+          const general = asked(handles);
+          let frame: Frame | null = null;
+          const fail = () => {
+            if (frame) {
+              frame.close();
+              frames.delete(frame);
+            }
+            frame = null;
+            const box = document.createElement('div');
+            element.replaceChildren(box);
+            const note = createRoot(box);
+            note.render(
+              createElement(FailedNote, {
+                name: plugin.plugin.manifest.name,
+                disable: () => void own().disable(pluginId),
+              }),
+            );
+            return note;
+          };
+          let note: ReturnType<typeof createRoot> | null = null;
+          frame = frameFor(plugin, element, draw, {
+            inline,
+            call: (name, args) => extra(name, args) ?? general(name, args),
+            heard(message) {
+              if (message.type !== 'failed' && message.type !== 'startFailed') return;
+              own().viewFailed(pluginId, new Error(message.message));
+              note = fail();
+            },
+          });
+          frames.add(frame);
+          return () => {
+            if (frame) {
+              frame.close();
+              frames.delete(frame);
+            }
+            element.replaceChildren();
+            const shown = note;
+            if (shown) queueMicrotask(() => shown.unmount());
+          };
+        };
+
+        const blockView =
+          (type: string): View<BlockProps> =>
+          (element, props) =>
+            viewIn(
+              element,
+              {
+                kind: 'block',
+                type,
+                props: {
+                  source: props.source,
+                  page: { spaceId: props.page.spaceId, pageId: props.page.pageId },
+                  properties: props.properties ?? null,
+                  setSource: props.setSource !== null,
+                  setProperty: !!props.setProperty,
+                },
+              },
+              (name, args) => setters(name, args, props.setSource, props.setProperty),
+              new Map(),
+            );
+        const inlineView =
+          (type: string): View<InlineProps> =>
+          (element, props) =>
+            viewIn(
+              element,
+              {
+                kind: 'inline',
+                type,
+                props: {
+                  text: props.text,
+                  page: { spaceId: props.page.spaceId, pageId: props.page.pageId },
+                  properties: props.properties ?? null,
+                  setText: props.setText !== null,
+                  setProperty: !!props.setProperty,
+                },
+              },
+              (name, args) => setters(name, args, props.setText, props.setProperty),
+              new Map(),
+              true,
+            );
+        const regionView =
+          (region: string, id: string): View<PageViewProps> =>
+          (element, props) => {
+            const handles = new Map<number, PageHandle>();
+            // A toolbar's view is a button or two in a row: sized to them both ways.
+            const inline = region === 'editor.toolbar' || region === 'page.toolbar';
+            return viewIn(
+              element,
+              {
+                kind: 'region',
+                region,
+                id,
+                props: { page: handleData(handles, props.page) },
+                inline,
+              },
+              () => null,
+              handles,
+              inline,
+            );
+          };
+
+        close = () => {
+          for (const frame of frames) frame.close();
+          frames.clear();
+          holder.remove();
+          for (const done of commandsWaiting.values())
+            done({ code: 'unloaded', message: 'The plugin was turned off' });
+          commandsWaiting.clear();
+        };
+        // Where the person is, kept current in each frame for `host.app.location.get`.
+        const stopLocation = location.subscribe(() => {
+          const now = location.get();
+          for (const frame of frames) frame.post({ type: 'location', location: now });
+        });
+        const closeFrames = close;
+        close = () => {
+          stopLocation();
+          closeFrames();
+        };
+        host.signal.addEventListener('abort', () => close(), { once: true });
+        return started;
+      },
+      deactivate: () => close(),
+    };
+  };
+
+  /** A view's own setters, as its frame asks for them; null for anything else. */
+  const setters = (
+    name: string,
+    args: unknown[],
+    setSource: ((text: string) => void) | null,
+    setProperty: BlockProps['setProperty'],
+  ): Promise<unknown> | null => {
+    if (name === 'view.setSource') {
+      if (!setSource)
+        return Promise.reject(new PluginError('forbidden', 'Its text can’t change here'));
+      if (typeof args[0] !== 'string')
+        return Promise.reject(new PluginError('invalid', 'Text is text'));
+      setSource(args[0]);
+      return Promise.resolve(null);
+    }
+    if (name === 'view.setProperty') {
+      if (!setProperty)
+        return Promise.reject(
+          new PluginError('forbidden', 'The page’s properties can’t change here'),
+        );
+      // Checked as the web checks it, which throws for one it refuses.
+      return Promise.resolve().then(() => setProperty(String(args[0]), args[1] as never));
+    }
+    return null;
+  };
+
+  runtime = createRuntime(store, {
+    session,
+    pages,
+    handle,
+    changed: () => {},
+    location,
+    spaces: (caller) => call(caller.id, 'app.spaces', []) as never,
+    renderMarkdown: () => {
+      throw unsupported();
+    },
+    code: {
+      app: async (plugin) => {
+        const found = entry(plugin.manifest.id);
+        if (!found?.ui) throw new Error('It has no ui file here');
+        return { default: proxyPlugin(found) };
+      },
+      script: (plugin) => (on) => {
+        const found = entry(plugin.manifest.id);
+        if (!found || !current) throw new Error('It has no script here');
+        return scriptFrame(found, on);
+      },
+    },
+  });
+  runtime.start();
+
+  return {
+    runtime,
+    location,
+    async set(next) {
+      const opening = (current === null) !== (next === null);
+      current = next;
+      // Opened or ended: what ran ends, and what is listed starts afresh.
+      if (opening) {
+        token = next ? {} : null;
+        for (const listener of listeners) listener();
+      }
+      const own = runtime;
+      if (!own) return;
+      await own.refresh();
+      // Each one's start, or its time up: one whose `activate` waits on
+      // something, as the page shown, holds up nothing.
+      await Promise.all(
+        (next?.plugins ?? []).map(({ plugin }) =>
+          Promise.race([
+            own.started(plugin.manifest.id),
+            new Promise<void>((resolve) => setTimeout(resolve, START_MS)),
+          ]),
+        ),
+      );
+    },
+  };
+}

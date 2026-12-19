@@ -18,7 +18,6 @@ import {
   Modal,
   Platform,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
@@ -42,7 +41,7 @@ import {
   type TwoFactorSetup,
 } from '../account-security';
 import { sessionFetch, type Session } from '../session';
-import { colors, space } from '../theme';
+import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { dayOf, Hint, LabelledField, Notice, SettingRow, SettingsSection } from './settings-parts';
@@ -76,7 +75,7 @@ export function securityMessage(words: Words, error: unknown): string {
 }
 
 /** A refusal for want of a session is the account screen's to judge. */
-function heard(recheck: () => void, error: unknown) {
+export function heard(recheck: () => void, error: unknown) {
   if (
     codeOf(error) === 'unauthenticated' ||
     (error instanceof Error && 'status' in error && error.status === 401)
@@ -98,6 +97,7 @@ export function useReauth(tools: SecurityTools): {
   /** Close a prompt still asking, which answers no, and drop what was typed. */
   cancel: () => void;
 } {
+  const styles = useStyles();
   const { words } = tools;
   const w = words.security;
   const [asking, setAsking] = useState(false);
@@ -470,6 +470,7 @@ export const reloadApps = (queries: ReturnType<typeof useQueryClient>) => reload
 
 /** Set two-factor up, get new backup codes, or turn it off, as the web's `TwoFactorFlow`. */
 function TwoFactor({ tools, withReauth }: { tools: SecurityTools; withReauth: Reauth }) {
+  const styles = useStyles();
   const { words } = tools;
   const w = words.security;
   const state = useQuery({
@@ -560,6 +561,7 @@ function TwoFactorForm({
   setCodes: (codes: string[] | null) => void;
   guard: Guard;
 }) {
+  const styles = useStyles();
   const { words } = tools;
   const w = words.security;
   const queries = useQueryClient();
@@ -732,6 +734,7 @@ function TwoFactorForm({
  * was built, as the desktop app says.
  */
 function Passkeys({ tools }: { tools: SecurityTools }) {
+  const styles = useStyles();
   const { words } = tools;
   const w = words.security;
   const queries = useQueryClient();
@@ -850,6 +853,7 @@ function Passkeys({ tools }: { tools: SecurityTools }) {
  * questions about what isn't saved.
  */
 function Apps({ tools }: { tools: SecurityTools }) {
+  const styles = useStyles();
   const { words } = tools;
   const w = words.security;
   const queries = useQueryClient();
@@ -930,7 +934,7 @@ function Apps({ tools }: { tools: SecurityTools }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
   backdropContent: { flexGrow: 1, justifyContent: 'center', padding: space.edge },
   dialog: {
@@ -956,4 +960,4 @@ const styles = StyleSheet.create({
   item: { flexDirection: 'row', alignItems: 'center', gap: space.small },
   itemText: { flex: 1, gap: 2 },
   itemName: { fontSize: 15, fontWeight: '600', color: colors.foreground },
-});
+}));

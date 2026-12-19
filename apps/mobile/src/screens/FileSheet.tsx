@@ -24,14 +24,13 @@ import {
   Platform,
   Pressable,
   ScrollView,
-  StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { FileSheet, type Written } from '../file-sheet';
 import type { ExportSink } from '../transfer';
 import { fileName } from '../reader';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { Button } from './parts';
 // Types only: PagesTab reads this module, and a cycle shows a warning over the tabs.
@@ -163,6 +162,8 @@ export function useFileSheet(
   tools: PagesTools,
   shown: ShownFiles | null,
 ): { open: (id: string) => void; sheet: ReactNode } {
+  const colors = useColors();
+  const styles = useStyles();
   const { ctx, library, words } = tools;
   // Read as each file is: the tools change as the connection comes and
   // goes, which mustn't close a sheet open on the same page.
@@ -355,7 +356,7 @@ export function useFileSheet(
   };
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)' },
   sheet: {
     maxHeight: '85%',
@@ -373,4 +374,4 @@ const styles = StyleSheet.create({
   saidInside: { gap: space.medium },
   saying: { fontSize: 15, color: colors.muted, flexShrink: 1 },
   buttons: { gap: space.small },
-});
+}));

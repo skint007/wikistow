@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Alert, StyleSheet, Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { version } from '../../package.json';
 import { sizeText } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed } from '../theme';
 import { filled } from '../words';
 import { Button } from './parts';
 import type { PagesTools } from './PagesTab';
@@ -26,6 +26,7 @@ export function KeepForOffline({
   /** How far the keeper is while it runs. */
   progress: { pages: number; total: number } | null;
 }) {
+  const styles = useStyles();
   const { ctx, words } = tools;
   const [usage, setUsage] = useState<{ pages: number; bytes: number } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -93,7 +94,7 @@ export function KeepForOffline({
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   card: {
     backgroundColor: colors.card,
     borderRadius: 12,
@@ -107,4 +108,4 @@ const styles = StyleSheet.create({
   choices: { gap: space.small },
   hint: { fontSize: 13, lineHeight: 18, color: colors.muted },
   version: { fontSize: 13, color: colors.muted, textAlign: 'center' },
-});
+}));

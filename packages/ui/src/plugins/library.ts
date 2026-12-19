@@ -1,15 +1,11 @@
 import {
+  approvedPlugins,
   pluginOperations,
   toBase64,
   type ClientContext,
   type PluginApproval,
 } from '@wikistow/client';
-import {
-  libraryInstall,
-  pluginRoutes,
-  type InstalledPlugin,
-  type PluginUploadFile,
-} from '@wikistow/contracts';
+import { pluginRoutes, type PluginUploadFile } from '@wikistow/contracts';
 import { checkPlugin, noManifest } from '@wikistow/plugin-sdk/files';
 import { MANIFEST_FILE, trustLevel, type Manifest } from '@wikistow/plugin-sdk/manifest';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
@@ -198,21 +194,8 @@ export async function uploadAndInstall(
   return version;
 }
 
-/**
- * Each approval whose version the library still has, in the record's
- * order, as the runtime runs it. An approval whose version was removed is
- * left out: Settings says it is no longer in the library.
- */
-export const approvedPlugins = (
-  library: readonly LibraryPlugin[],
-  approvals: readonly PluginApproval[],
-): InstalledPlugin[] =>
-  approvals.flatMap(({ id, hash, enabled, ownParts }) => {
-    const version = library
-      .find((plugin) => plugin.id === id)
-      ?.versions.find((each) => each.hash === hash);
-    return version ? [libraryInstall(version.manifest, hash, enabled, ownParts)] : [];
-  });
+/** Each approval whose version the library still has, as the runtime runs it. */
+export { approvedPlugins };
 
 const openCtx = () => {
   const vault = vaultStore.get();

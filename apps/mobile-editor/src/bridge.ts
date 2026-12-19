@@ -7,6 +7,7 @@ import type {
   PropertyData,
 } from '@wikistow/client';
 import type { Theirs } from '@/page/merge/merge-model';
+import type { PluginSet } from './plugins/phone-runtime';
 
 /**
  * The pages of the page's space as the phone's search index holds them, as
@@ -61,11 +62,17 @@ export type Opening = {
   parentId?: string | null | undefined;
   /** The language the app shows, as the web names it. */
   language: string;
+  /** The draft revision opened, which plugins are told is shown (#1270). */
+  revision?: string | undefined;
+  /** The palette the app shows (`data-theme`), as the web names it (#1263). */
+  palette: string;
 };
 
 /** From the app. */
 export type ToEditor =
   | { type: 'open'; opening: Opening }
+  /** The app's palette changed while the editor is open. */
+  | { type: 'look'; palette: string }
   /** An image the editor asked for, as a `data:` address, or null if it can't be shown. */
   | { type: 'attachment'; id: string; url: string | null }
   /** Say the text as it is now (`text`), as before leaving: an edit may not have been said yet. */
@@ -112,7 +119,12 @@ export type ToEditor =
    */
   | { type: 'commentable'; on: boolean }
   /** The app has taken a `comment`: the toolbar's Comment may be pressed again. */
-  | { type: 'commented'; id: number };
+  | { type: 'commented'; id: number }
+  /** The plugins to run, or null for none (#1270): approved, turned on, their files read. */
+  | { type: 'plugins'; set: PluginSet | null }
+  /** The app's answer to a plugin's call (`plugin`), or its refusal. */
+  | { type: 'pluginAnswer'; id: number; value: unknown }
+  | { type: 'pluginAnswer'; id: number; error: { code: string; message: string } };
 
 /** To the app. */
 export type FromEditor =
@@ -157,7 +169,13 @@ export type FromEditor =
    * the app saves the draft, so the version the quote names holds its text,
    * and opens the page's comments with it (`commented` once done).
    */
-  | { type: 'comment'; id: number; quote: QuoteText };
+  | { type: 'comment'; id: number; quote: QuoteText }
+  /**
+   * A plugin asks the host for `call` with `args` (#1270), as the page's
+   * runtime asks for it, never the plugin's own frame: answered with
+   * `pluginAnswer`, checked against its page access there.
+   */
+  | { type: 'plugin'; id: number; pluginId: string; call: string; args: unknown[] };
 
 declare global {
   interface Window {
@@ -278,4 +296,41 @@ export function drawInApp(source: string, look: unknown): Promise<string> {
   const drawn = new Promise<string>((resolve, reject) => drawings.set(id, { resolve, reject }));
   send({ type: 'diagram', id, source, look });
   return drawn;
+}
+
+const pluginCalls = new Map<
+  number,
+  { resolve: (value: unknown) => void; reject: (error: Error) => void }
+>();
+let pluginCallsAsked = 0;
+listen((message) => {
+  if (message.type !== 'pluginAnswer') return;
+  const waiting = pluginCalls.get(message.id);
+  pluginCalls.delete(message.id);
+  if (!waiting) return;
+  if ('error' in message) {
+    const error = new Error(message.error.message);
+    // As the SDK's `PluginError`, which goes by its name and code (`hasInstance`).
+    error.name = 'PluginError';
+    Object.assign(error, { code: message.error.code });
+    waiting.reject(error);
+  } else waiting.resolve(message.value);
+});
+
+/** Ask the app to do `call` for the plugin `pluginId` (#1270): its answer, or its refusal as a `PluginError`. */
+export function askApp(pluginId: string, call: string, args: unknown[]): Promise<unknown> {
+  const id = (pluginCallsAsked += 1);
+  const answered = new Promise<unknown>((resolve, reject) =>
+    pluginCalls.set(id, { resolve, reject }),
+  );
+  try {
+    send({ type: 'plugin', id, pluginId, call, args });
+  } catch {
+    // What no message can carry, as a cycle: nothing a host call takes.
+    pluginCalls.delete(id);
+    const error = Object.assign(new Error('Invalid arguments or ID'), { code: 'invalid' });
+    error.name = 'PluginError';
+    return Promise.reject(error);
+  }
+  return answered;
 }
