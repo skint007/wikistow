@@ -387,7 +387,11 @@ describe('reading a picked file a piece at a time', () => {
     const read = async (length: number) => {
       asked.push(length);
       const end = Math.min(at + length, size);
-      const piece = Uint8Array.from({ length: end - at }, (_, i) => (at + i) % 251);
+      // Filled by doubling copies, not a callback per byte: the
+      // over-the-limit case reads more than 100 MB.
+      const piece = new Uint8Array(end - at);
+      for (let i = 0; i < Math.min(251, piece.length); i++) piece[i] = (at + i) % 251;
+      for (let n = 251; n < piece.length; n *= 2) piece.copyWithin(n, 0, n);
       at = end;
       return piece;
     };

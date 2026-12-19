@@ -32,13 +32,11 @@ function VaultSection({
   keys,
   online,
   server,
-  openInBrowser,
 }: {
   words: Words;
   keys: VaultKeysTools;
   online: boolean;
   server: string;
-  openInBrowser: (url: string) => Promise<void>;
 }) {
   const colors = useColors();
   const styles = useStyles();
@@ -133,12 +131,7 @@ function VaultSection({
       {keys.rotation && (
         <>
           <ReplaceKeysRow words={words} rotation={keys.rotation} online={online} server={server} />
-          <ReplacedKeysRow
-            words={words}
-            rotation={keys.rotation}
-            openInBrowser={openInBrowser}
-            server={server}
-          />
+          <ReplacedKeysRow words={words} rotation={keys.rotation} />
         </>
       )}
     </SettingsSection>

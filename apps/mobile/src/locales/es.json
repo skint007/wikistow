@@ -2365,5 +2365,12 @@
     "newName": "{{name}} (copia)",
     "make": "Crear el espacio nuevo",
     "cancel": "Cancelar"
+  },
+  "agentWork": {
+    "agents": "Agentes",
+    "note": ": {{note}}",
+    "failed": "Tus agentes no recibieron las claves más recientes. {{message}}",
+    "offRecord": "El servidor muestra accesos de tus agentes que tu propio registro no tiene. Revísalo en la página Agentes.",
+    "toConfirm": "Un propietario puso a uno de tus agentes en un grupo. Confírmalo o recházalo en la página Agentes."
   }
 }

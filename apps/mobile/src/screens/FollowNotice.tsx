@@ -42,15 +42,11 @@ export function FollowNotice({
   words,
   rotation,
   held,
-  openInBrowser,
-  server,
 }: {
   words: Words;
   rotation: RotationTools;
   /** A decline's owed warnings show, or may yet: this waits for them. */
   held: boolean;
-  openInBrowser: (url: string) => Promise<void>;
-  server: string;
 }) {
   const styles = useBannerStyles();
   const colors = useColors();
@@ -82,8 +78,6 @@ export function FollowNotice({
         words={words}
         rotation={rotation}
         follow={open}
-        openInBrowser={openInBrowser}
-        server={server}
         onDone={() => {
           close(open);
           setOpen(null);
@@ -134,14 +128,10 @@ export function KeyNotices({
   words,
   rotation,
   confirmed,
-  openInBrowser,
-  server,
 }: {
   words: Words;
   rotation: RotationTools;
   confirmed: boolean;
-  openInBrowser: (url: string) => Promise<void>;
-  server: string;
 }) {
   const [owedShowing, setOwedShowing] = useState(false);
   return (
@@ -152,17 +142,9 @@ export function KeyNotices({
         client={rotation.client}
         declined={rotation.declined}
         confirmed={confirmed}
-        openInBrowser={openInBrowser}
-        server={server}
         onShowing={setOwedShowing}
       />
-      <FollowNotice
-        words={words}
-        rotation={rotation}
-        held={owedShowing}
-        openInBrowser={openInBrowser}
-        server={server}
-      />
+      <FollowNotice words={words} rotation={rotation} held={owedShowing} />
     </>
   );
 }

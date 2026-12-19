@@ -475,8 +475,6 @@ export function AccountScreen({
                     words={words}
                     rotation={open.keys.rotation}
                     confirmed={open.confirmed}
-                    openInBrowser={vault.openInBrowser}
-                    server={session.server}
                   />
                 )
               }
@@ -490,7 +488,6 @@ export function AccountScreen({
                     keys={open.keys}
                     online={online}
                     server={session.server}
-                    openInBrowser={vault.openInBrowser}
                   />
                   <SignInSettings tools={openSecurity} />
                   <AppearanceSettings

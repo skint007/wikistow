@@ -2365,5 +2365,12 @@
     "newName": "{{name}} (kopi)",
     "make": "Lag det nye området",
     "cancel": "Avbryt"
+  },
+  "agentWork": {
+    "agents": "Agenter",
+    "note": ": {{note}}",
+    "failed": "Agentene dine fikk ikke de nyeste nøklene. {{message}}",
+    "offRecord": "Serveren viser tilgang for agentene dine som din egen oversikt ikke har. Sjekk det på Agenter-siden.",
+    "toConfirm": "En eier la en av agentene dine i en gruppe. Bekreft eller avvis det på Agenter-siden."
   }
 }

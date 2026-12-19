@@ -2365,5 +2365,12 @@
     "newName": "{{name}} (Kopie)",
     "make": "Neuen Bereich erstellen",
     "cancel": "Abbrechen"
+  },
+  "agentWork": {
+    "agents": "Agenten",
+    "note": ": {{note}}",
+    "failed": "Deine Agenten haben die neuesten Schlüssel nicht bekommen. {{message}}",
+    "offRecord": "Der Server listet Zugriff für deine Agenten, den dein eigener Datensatz nicht enthält. Prüf das auf der Seite „Agenten“.",
+    "toConfirm": "Ein Eigentümer hat einen deiner Agenten in eine Gruppe aufgenommen. Bestätige oder lehne das auf der Seite „Agenten“ ab."
   }
 }
