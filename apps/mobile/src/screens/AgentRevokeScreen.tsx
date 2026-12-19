@@ -68,9 +68,11 @@ export function AgentRevokeScreen({
 
   const revoke = () =>
     void run(async () => {
+      // Read here, not through the screen's lists, so a read that began
+      // earlier can't stand in for this one.
       const [fresh, freshGroups] = await Promise.all([
-        queries.fetchQuery({ ...agentsQuery(tools), staleTime: 0 }),
-        queries.fetchQuery({ ...agentGroupsQuery(tools), staleTime: 0 }),
+        agentsQuery(tools).queryFn(),
+        agentGroupsQuery(tools).queryFn(),
       ]);
       const agent = fresh.find((each) => each.agentId === agentId);
       const before = agent ? sharesOfAgent(tools, agent, freshGroups) : [];
