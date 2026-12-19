@@ -6,7 +6,6 @@ import { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   SectionList,
   Text,
@@ -87,10 +86,7 @@ export function EmojiSheet({
   };
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.backdrop}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <KeyboardAvoidingView style={styles.backdrop} behavior="padding">
         <Pressable style={styles.grow} accessibilityLabel={words.edit.cancel} onPress={onClose} />
         <View
           testID="emoji-sheet"

@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -252,10 +251,7 @@ export function ShareSheet({
 
   return (
     <Modal visible animationType="slide" statusBarTranslucent onRequestClose={dismiss}>
-      <KeyboardAvoidingView
-        style={styles.screen}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <KeyboardAvoidingView style={styles.screen} behavior="padding">
         <ScrollView
           contentContainerStyle={[
             styles.body,
