@@ -1,7 +1,8 @@
+import { Ionicons } from '@expo/vector-icons';
 import type { View } from '@wikistow/client';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View as Box } from 'react-native';
 import type { PageNotes } from '../page-notes';
-import { space, themed } from '../theme';
+import { space, themed, useColors } from '../theme';
 
 /**
  * What the page says above its body (`pageNotes`), as the web's pills and
@@ -17,6 +18,7 @@ export function PageNotices({
   cancel,
   onDiscardFailed = null,
   discard = '',
+  publicLink = null,
 }: {
   notes: PageNotes;
   /** When something was, as the phone writes a day and time. */
@@ -34,15 +36,30 @@ export function PageNotices({
   onDiscardFailed?: (() => void) | null;
   /** The words of Discard. */
   discard?: string;
+  /**
+   * The page has a public link (#1356), as the web's page says to everyone
+   * who sees it: its words and hint, and for someone who can publish the
+   * page, opening Share public link….
+   */
+  publicLink?: { label: string; open: string; hint: string; onOpen: (() => void) | null } | null;
 }) {
   const styles = useStyles();
+  const colors = useColors();
   const { pills, agent, moved, changedHere, publishWaits, publishFailed } = notes;
-  if (pills.length === 0 && !agent && !moved && !changedHere && !publishWaits && !publishFailed)
+  if (
+    pills.length === 0 &&
+    !agent &&
+    !publicLink &&
+    !moved &&
+    !changedHere &&
+    !publishWaits &&
+    !publishFailed
+  )
     return null;
   return (
     // However large the text: the page and its bar stay in reach below.
     <ScrollView style={styles.scroll} contentContainerStyle={styles.notes}>
-      {(pills.length > 0 || agent || publishWaits) && (
+      {(pills.length > 0 || agent || publishWaits || publicLink) && (
         <Box style={styles.pills} testID="page-pills">
           {pills.map((pill) => {
             if (pill.kind === 'not-published') {
@@ -96,6 +113,22 @@ export function PageNotices({
                 </Pressable>
               )}
             </Box>
+          )}
+          {/* Everyone who sees the page; only those who can publish it get the link. */}
+          {publicLink && (
+            <Pressable
+              testID="page-public-link"
+              accessibilityRole="button"
+              accessibilityLabel={publicLink.onOpen ? publicLink.open : publicLink.label}
+              accessibilityHint={publicLink.onOpen ? undefined : publicLink.hint}
+              onPress={publicLink.onOpen ?? (() => Alert.alert(publicLink.label, publicLink.hint))}
+              style={({ pressed }) => [styles.pill, styles.withIcon, pressed && styles.pressed]}
+            >
+              <Ionicons name="globe-outline" size={14} color={colors.muted} />
+              <Text style={styles.pillLabel}>
+                {publicLink.onOpen ? publicLink.open : publicLink.label}
+              </Text>
+            </Pressable>
           )}
           {agent && (
             <Box style={styles.pill} testID="page-agent-edit" accessible>
@@ -156,6 +189,7 @@ const useStyles = themed((colors) => ({
   current: { backgroundColor: colors.foreground, borderColor: colors.foreground },
   other: { backgroundColor: colors.card },
   pressed: { opacity: 0.7 },
+  withIcon: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   pillLabel: { fontSize: 14, color: colors.muted },
   currentLabel: { color: colors.background, fontWeight: '600' },
   note: { fontSize: 14, color: colors.muted },

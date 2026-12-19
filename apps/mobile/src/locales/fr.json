@@ -305,6 +305,10 @@
     "newer": "Cette page a été publiée par une version plus récente de WikiStow. Mettez à jour l’app pour la partager.",
     "linkedNow": "Cette page a maintenant un lien public : la publier met aussi à jour sa page publique. Touchez à nouveau « Publier » pour vérifier d’abord."
   },
+  "publicMarker": {
+    "open": "Lien public ›",
+    "hint": "Toute personne ayant le lien peut lire cette page"
+  },
   "pageCopies": {
     "publishElsewhere": "Publier dans un autre espace…",
     "title": "Publier « {{name}} » dans un autre espace",
@@ -1203,6 +1207,10 @@
     "sharedWithYou": "Partagé avec vous",
     "newCount": "{{count}} nouveaux",
     "editors": "Éditeurs"
+  },
+  "commentMarkdown": {
+    "image": "image",
+    "footnotes": "Notes de bas de page"
   },
   "moves": {
     "titleMove": "Déplacer « {{name}} »",

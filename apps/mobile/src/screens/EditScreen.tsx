@@ -511,6 +511,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
               ? current.current.library.draftLinkTargets(draft.tree, { id: pageId }, draft.title)
               : null,
           };
+          setLinkPages(draft.pages);
           // Saves go as the web's do (`createPageWriter`): to the server, or
           // into this phone's queue offline, with no answer, or while the
           // page has a change waiting, which this opened on.
@@ -1404,6 +1405,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         pages: library.reader.linkablePages(fresh),
         targets: library.draftLinkTargets(fresh, { id: prepared.ref.pageId }, prepared.title),
       };
+      setLinkPages(linking.current.pages);
       // A query's folders as this tree names them, folders renamed since included.
       parts.treeChanged();
       for (const [key, made] of making.current) {
@@ -1688,6 +1690,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     quote: boolean;
     owner: boolean;
   } | null>(null);
+  // The pages the comments' wikilinks name: the space's, as the editor's links have them now.
+  const [linkPages, setLinkPages] = useState<readonly LinkablePage[] | null>(null);
   /**
    * The draft is saved first, so the version the quote names holds its
    * text, as the web's `commentOn`; then the page's comments open with it.
@@ -2042,6 +2046,28 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           showing={null}
           // None from over the editor: another page's editor could open above this one.
           onNewComments={null}
+          pages={linkPages}
+          onLink={(to) => {
+            if (to.kind === 'outside') {
+              void current.current.openInBrowser(to.url).catch(() => {});
+              return;
+            }
+            // In the editor's place, as a plugin's page opens, so leaving
+            // saves and asks as it does (`usePreventRemove`); never a page
+            // above it, from which another editor could open.
+            setCommenting(null);
+            // This page itself, at its top: only the sheet goes.
+            if (to.spaceId === spaceId && to.pageId === pageId && !to.heading) return;
+            navigation.replace('Page', {
+              spaceId: to.spaceId as SpaceId,
+              pageId: to.pageId as PageId,
+              title: '',
+              emoji: null,
+              // A heading of this page is the draft's: the publication may not have it.
+              ...(to.spaceId === spaceId && to.pageId === pageId && { view: 'draft' as const }),
+              ...(to.heading && { heading: to.heading }),
+            });
+          }}
         />
       )}
       {coverOpen && merging === null && session.current && (

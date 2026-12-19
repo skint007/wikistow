@@ -768,6 +768,7 @@ async function readerLibrary(): Promise<ReaderLibrary> {
     claimedInline: reader.claimedInline,
     linksAway: client.linksAway,
     rowLinksAway: client.rowLinksAway,
+    commentTree: reader.commentTree,
   };
 }
 

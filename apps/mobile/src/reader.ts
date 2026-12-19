@@ -74,6 +74,8 @@ export interface ReaderLibrary extends QueryLibrary {
   /** The pages of link-table entries, and of query rows' links, a move may have taken elsewhere (#1316). */
   linksAway: typeof import('@wikistow/client').linksAway;
   rowLinksAway: typeof import('@wikistow/client').rowLinksAway;
+  /** A comment's text read, its wikilinks resolved among the pages the viewer can open (#1339). */
+  commentTree: typeof import('@wikistow/client/reader').commentTree;
 }
 
 // The tree's types, as the library's own calls take them.
