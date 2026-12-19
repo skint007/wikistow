@@ -150,6 +150,8 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
   const [baseUrl, setBaseUrl] = useState(ai.baseUrl ?? '');
   const [apiKey, setApiKey] = useState<Secret>(secretFrom(ai.apiKeySaved));
   const [model, setModel] = useState(ai.model ?? '');
+  // What the list is filtered by: what is typed, not the model saved, until typing starts.
+  const [filter, setFilter] = useState('');
   const [maxOutputTokens, setMaxOutputTokens] = useState(String(ai.maxOutputTokens ?? ''));
   const [requestsPerMinute, setRequestsPerMinute] = useState(String(ai.requestsPerMinute ?? ''));
   const badUrl = urlInvalid(baseUrl);
@@ -181,10 +183,16 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
   const save = () =>
     void run(
       async () => {
-        const saved = await api.call(adminRoutes.updateAiSettings, { body: form() });
-        queries.setQueryData(['admin', 'ai-settings'], saved);
-        // The saved key may be another now: lists fetched with the one before go, on every screen.
+        // A save may replace the saved key, whatever comes of it, an answer lost
+        // included: lists fetched before it or while it goes, on every screen, go.
         aiSaves.saved();
+        let saved;
+        try {
+          saved = await api.call(adminRoutes.updateAiSettings, { body: form() });
+        } finally {
+          aiSaves.saved();
+        }
+        queries.setQueryData(['admin', 'ai-settings'], saved);
         setApiKey(secretFrom(saved.apiKeySaved));
         return w.aiSaved;
       },
@@ -253,8 +261,15 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
             testID="ai-model"
             label={w.aiModel}
             value={model}
-            onChangeText={setModel}
-            onFocus={() => listModels()}
+            onChangeText={(typed) => {
+              setModel(typed);
+              setFilter(typed);
+            }}
+            onFocus={() => {
+              // Every model again on focus, as the web's combobox: what is typed filters.
+              setFilter('');
+              listModels();
+            }}
             editable={!busy}
           />
           <ModelList
@@ -263,6 +278,7 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
             badUrl={badUrl}
             listing={listing}
             model={model}
+            filter={filter}
             onModel={setModel}
             onRefresh={() => listModels(true)}
             disabled={busy}
@@ -363,6 +379,7 @@ function ModelList({
   badUrl,
   listing,
   model,
+  filter,
   onModel,
   onRefresh,
   disabled,
@@ -372,6 +389,7 @@ function ModelList({
   badUrl: boolean;
   listing: ModelListing;
   model: string;
+  filter: string;
   onModel: (model: string) => void;
   onRefresh: () => void;
   disabled: boolean;
@@ -380,7 +398,7 @@ function ModelList({
   const colors = useColors();
   const w = tools.words.aiModels;
   const listed = useSyncExternalStore(listing.subscribe, () => listing.for(request));
-  const matching = listed.models ? modelsMatching(listed.models, model, MODELS_SHOWN) : null;
+  const matching = listed.models ? modelsMatching(listed.models, filter, MODELS_SHOWN) : null;
   return (
     <View style={styles.models} testID="ai-models">
       <View style={styles.modelsHead}>
