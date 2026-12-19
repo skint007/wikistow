@@ -2160,7 +2160,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           }
         : null,
     waiting: publishes.waiting !== null,
-    draftVersion: publishes.change?.version ?? null,
     publicLink,
     view: body,
   });

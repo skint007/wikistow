@@ -556,20 +556,20 @@ describe('round 5 cases (PR #1381 round 1)', () => {
   });
 });
 
-describe('round 6 cases (PR #1381 round 3)', () => {
-  it('a tick made after an Undo, before the queue says so again, is made on no draft', async () => {
+describe('round 6 cases (PR #1381 rounds 3 and 4)', () => {
+  it('knows a draft an Undo took back, and not one a refused Undo left', async () => {
     const { ticks } = page('page-w1');
-    expect(ticks.madeOn(4)).toBe(4);
+    expect(ticks.undone(4)).toBe(false);
     await expect(
       ticks.undo(4, async () => {
         throw new ApiError(409, 'stale-head', 'sending');
       }),
     ).rejects.toBeInstanceOf(ApiError);
-    // Refused: the draft is still there.
-    expect(ticks.madeOn(4)).toBe(4);
+    // Refused: the draft is still there, and takes ticks.
+    expect(ticks.undone(4)).toBe(false);
     await ticks.undo(4, async () => {});
-    expect(ticks.madeOn(4)).toBeNull();
-    expect(ticks.madeOn(null)).toBeNull();
+    expect(ticks.undone(4)).toBe(true);
+    expect(ticks.undone(5)).toBe(false);
     ticks.forget();
   });
 });
