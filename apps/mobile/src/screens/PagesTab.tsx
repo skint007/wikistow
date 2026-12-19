@@ -146,7 +146,7 @@ import { ORDER } from '../page-actions';
 import { useFileSheet } from './FileSheet';
 import { followReaderLink } from './reader-links';
 import { useReaderHeading } from './reader-heading';
-import { shownWithTicks, tickedPublishOf, ticksWaiting } from '../reading-ticks';
+import { shownWithTicks, tickedPublishOf, ticksWaiting, undoOffered } from '../reading-ticks';
 import { useReadingTicks } from './reading-ticks-hook';
 import { useShowProperties } from './ShowPropertiesCard';
 import { useReaderComments } from './PageComments';
@@ -2071,6 +2071,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // said as what was ticked waiting to be sent (#1251).
   const tickedWaits =
     opened?.kind === 'page' && opened.audience === 'published' && tickedPublishOf(publishes);
+  // Undo, only where the page's own load found what was ticked waiting
+  // (`ticksWaiting`, as Undo reads it again), of the draft the queue holds
+  // now, with nothing else of the page's beside it (`ticksQueued`, #1385).
+  const undoable = tickedWaits && opened?.kind === 'page' && undoOffered(publishes, opened.ticked);
   // The page as it opened, its version shown or not: the switch, notes and
   // actions stay when the version asked for is a newer app's (`newer`), to go back.
   const notesOf = stateOf(opened);
@@ -2383,17 +2387,29 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               notes={notes}
               when={(iso) => whenOf(new Date(iso))}
               onSwitch={(next) => navigation.setParams({ view: next })}
-              cancel={words.pagePublish.cancel}
+              cancel={tickedWaits ? words.reading.undo : words.pagePublish.cancel}
               // None while the draft waits for ticks to be saved first, as the
               // web's page shows none: a flush under way may queue it again.
-              // None on the publication for a Publish ticks queued, which
-              // more ticks go into: Cancel it from the draft (#1251).
+              // On the publication, a Publish ticks queued has Undo, which
+              // takes back their draft with it, as the web's (#1385): only
+              // where the queue holds them as Undo reads them (`ticksQueued`),
+              // with nothing else of the page's beside them, else none, as
+              // before; not while either is being sent, which may have
+              // landed already, nor during an Undo, until the page shows
+              // what it left.
               onCancelPublish={
-                ticks.savingFirst || tickedWaits
+                ticks.savingFirst
                   ? null
-                  : publishes.waiting
-                    ? () => letGo(publishes.waiting)
-                    : null
+                  : tickedWaits
+                    ? !undoable ||
+                      ticks.undoing ||
+                      publishes.waiting?.sending ||
+                      publishes.change?.sending
+                      ? null
+                      : ticks.undo
+                    : publishes.waiting
+                      ? () => letGo(publishes.waiting)
+                      : null
               }
               discard={words.edit.discard}
               onDiscardFailed={
