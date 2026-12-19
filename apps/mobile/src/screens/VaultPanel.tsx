@@ -33,6 +33,7 @@ import {
   open,
   openRemembered,
   registerPrepared,
+  type Registered,
   remember,
   rememberedFor,
   keepSentRotation,
@@ -406,7 +407,10 @@ export function VaultPanel({
   // Whether setup holds keys, for the locks.
   const [setupKeys, setSetupKeys] = useState(false);
   // A registration under way: a lock waits for it before looking again.
-  const registering = useRef<Promise<unknown> | null>(null);
+  const registering = useRef<Promise<Registered> | null>(null);
+  // The open vault whose remembered key a passphrase change forgot, until
+  // the switch keeps one again: a later change on it still says so (#1324).
+  const forgottenOn = useRef<Unlocked | null>(null);
 
   useEffect(
     () => () => {
@@ -585,10 +589,14 @@ export function VaultPanel({
     setSetupKeys(false);
     setState({ kind: 'checking' });
     const mine = step.current;
-    void (registering.current ?? Promise.resolve())
-      .catch(() => {})
-      .then(() => {
-        if (!gone.current && mine === step.current) void start();
+    void (registering.current ?? Promise.resolve(null))
+      .catch(() => null)
+      .then((registered) => {
+        if (gone.current || mine !== step.current) return;
+        // What the server answered stands: a session it ended signs out, and
+        // another vault registered meanwhile is said, as when nothing locked.
+        if (registered?.kind === 'signedOut') return signedOutNow.current();
+        void start(registered?.kind === 'exists' ? 'setUpElsewhere' : undefined);
       });
   }, [start]);
 
@@ -843,6 +851,8 @@ export function VaultPanel({
       }
     }
     if (gone.current || mine !== step.current) return;
+    // Kept again: a later change on this vault has nothing forgotten to say.
+    if (on && kept) forgottenOn.current = null;
     // The locked screen's switch says the same after Lock, so the next
     // passphrase doesn't quietly undo what was chosen here.
     setRememberNext(kept);
@@ -946,7 +956,8 @@ export function VaultPanel({
             const forgot = await forgetRemembered();
             if (unlocked.current === open)
               setState((now) => (now.kind === 'open' ? { ...now, remembered: false } : now));
-            return forgot ? 'unknownForgot' : 'unknown';
+            if (forgot) forgottenOn.current = open;
+            return forgot || forgottenOn.current === open ? 'unknownForgot' : 'unknown';
           }
           // From here it is changed, whatever the phone manages next. A session
           // opened offline compares the version once the server answers: this
@@ -959,7 +970,8 @@ export function VaultPanel({
           const forgot = await forgetRemembered();
           if (unlocked.current === open)
             setState((now) => (now.kind === 'open' ? { ...now, remembered: false } : now));
-          return forgot ? 'changedForgot' : 'changed';
+          if (forgot) forgottenOn.current = open;
+          return forgot || forgottenOn.current === open ? 'changedForgot' : 'changed';
         });
       });
     },
@@ -1499,6 +1511,8 @@ export function VaultPanel({
     [tools.autoLock],
   );
 
+  // Keys held, open or setup's: one stretch for the locks, across the handoff.
+  const keysHeld = keysOpen !== null || setupKeys;
   // Locks the open vault by itself, as chosen (`AutoLock`): after the
   // delay with nobody using the app, and on leaving it. What an editor holds
   // is saved first; if it can't be, the vault stays open, as on the web.
@@ -1506,18 +1520,19 @@ export function VaultPanel({
   // its new passphrase. Setup's keys too (#1299), from the moment they are
   // made until the vault they registered opens: a lock then drops them.
   useEffect(() => {
-    if (!keysOpen && !setupKeys) return;
+    if (!keysHeld) return;
     const auto = new AutoLock({
       now: () => Date.now(),
       setTimer: (run, ms) => setTimeout(run, ms),
       clearTimer: (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
-      lock: keysOpen
-        ? // With nobody there to answer: an editor's text that can't be saved keeps it open.
-          () => lockWhenQuiet(() => settleEdits(async () => false))
-        : async () => {
-            endSetup();
-            return true;
-          },
+      // Chosen as it fires: setup hands its keys to the open vault under
+      // the same timer. With nobody there to answer, an editor's text that
+      // can't be saved keeps the vault open.
+      lock: async () => {
+        if (unlocked.current) return lockWhenQuiet(() => settleEdits(async () => false));
+        endSetup();
+        return true;
+      },
     });
     auto.choose(lockChoice);
     autoLock.current = auto;
@@ -1532,7 +1547,7 @@ export function VaultPanel({
       listening.remove();
       if (autoLock.current === auto) autoLock.current = null;
     };
-  }, [keysOpen, setupKeys, lockChoice, lockWhenQuiet, endSetup]);
+  }, [keysHeld, lockChoice, lockWhenQuiet, endSetup]);
 
   const checkName = check ? words.biometrics[check] : '';
   const noticeText = (notice: Notice, keptAt?: string): string => {
