@@ -310,7 +310,31 @@ export async function ticksWaiting(
   const queue = ctx.keptContent?.queue;
   if (!queue) return null;
   const waiting = await queue.waiting(page.pageId).catch(() => null);
-  if (!waiting) return null;
+  const queued = waiting ? ticksQueued(waiting) : null;
+  if (!queued) return null;
+  const { change } = queued;
+  if (!change.basedOn) return null;
+  const base = await library.openRevisionOf(ctx, page, 'draft', change.basedOn).catch(() => null);
+  if (base?.opened.kind !== 'current') return null;
+  const based = library.editing.revisePayload(base.opened, {});
+  return reading.onlyTicked(based, change.payload)
+    ? { markdown: change.payload.markdown, version: change.version }
+    : null;
+}
+
+/**
+ * What the page's entries in the phone's queue hold, as ticks waiting
+ * offline leave them: the draft, saved over one of the server's and not
+ * stopped, and the Publish its ticks queued, over the publication, of the
+ * draft as it is (#700), with nothing else of the page's beside them, as
+ * the web's `ticksOnly` asks. Null for anything else. Whether the draft
+ * holds only ticks is for its text to say (`ticksWaiting`). Undo is
+ * offered only where this holds, as it reads the draft by the same rule.
+ */
+export function ticksQueued(waiting: readonly queueOperations.QueueEntry[]): {
+  change: queueOperations.QueuedPage;
+  publish: queueOperations.QueuedPublish;
+} | null {
   const change = waiting.find((each) => each.kind === 'page');
   const publish = waiting.find((each) => each.kind === 'publish');
   if (change?.kind !== 'page' || publish?.kind !== 'publish') return null;
@@ -319,12 +343,7 @@ export async function ticksWaiting(
   if (!publish.publishedOn || publish.draft?.version !== change.version || publish.failure)
     return null;
   if (waiting.some((each) => each !== change && each !== publish)) return null;
-  const base = await library.openRevisionOf(ctx, page, 'draft', change.basedOn).catch(() => null);
-  if (base?.opened.kind !== 'current') return null;
-  const based = library.editing.revisePayload(base.opened, {});
-  return reading.onlyTicked(based, change.payload)
-    ? { markdown: change.payload.markdown, version: change.version }
-    : null;
+  return { change, publish };
 }
 
 /**
@@ -340,14 +359,10 @@ export async function ticksWaiting(
 export function tickedPublishOf({
   waiting,
   change,
-  alone,
 }: {
   waiting: queueOperations.QueuedPublish | null;
   change: queueOperations.QueuedPage | null;
-  /** Whether they are all of the page's that waits, as the web's `ticksOnly` asks: no move, no stopped Publish. */
-  alone: boolean;
 }): boolean {
-  if (!alone) return false;
   if (!waiting?.publishedOn || !waiting.change || !change || change.newPage) return false;
   return waiting.draft?.version === change.version;
 }

@@ -572,3 +572,17 @@ describe('round 1 of #1385', () => {
     ticks.forget();
   });
 });
+
+describe('round 2 of #1385', () => {
+  it('a successful Undo says no more how a flush of what it took back went', async () => {
+    const { ticks, state, load } = page('page-y2');
+    state.failing = true;
+    ticks.add(sow, made(), load());
+    await ticks.queue.flush().catch(() => {});
+    expect(ticks.queue.get().error).not.toBeNull();
+    await ticks.undo(async () => {});
+    expect(ticks.queue.get().changes).toEqual([]);
+    expect(ticks.queue.get().error).toBeNull();
+    ticks.forget();
+  });
+});

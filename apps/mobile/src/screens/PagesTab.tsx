@@ -2387,14 +2387,20 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               // None while the draft waits for ticks to be saved first, as the
               // web's page shows none: a flush under way may queue it again.
               // On the publication, a Publish ticks queued has Undo, which
-              // takes back their draft with it, as the web's (#1385): not
-              // while either is being sent, which may have landed already,
-              // nor during an Undo, until the page shows what it left.
+              // takes back their draft with it, as the web's (#1385): only
+              // where the queue holds them as Undo reads them (`ticksQueued`),
+              // with nothing else of the page's beside them, else none, as
+              // before; not while either is being sent, which may have
+              // landed already, nor during an Undo, until the page shows
+              // what it left.
               onCancelPublish={
                 ticks.savingFirst
                   ? null
                   : tickedWaits
-                    ? ticks.undoing || publishes.waiting?.sending || publishes.change?.sending
+                    ? !publishes.undoable ||
+                      ticks.undoing ||
+                      publishes.waiting?.sending ||
+                      publishes.change?.sending
                       ? null
                       : ticks.undo
                     : publishes.waiting

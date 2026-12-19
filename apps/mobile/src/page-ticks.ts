@@ -290,6 +290,8 @@ export class PageTicks<Now> {
       this.#undos += 1;
       this.#setUndo({ undoing: false, undoneAt: this.#clock() });
       this.queue.discardWhere(({ on }) => this.#undone(on));
+      // How a flush of what it took back went is said no more.
+      if (this.queue.get().changes.length === 0) this.queue.forget();
     })();
     this.#undoing = undoing;
     return undoing;

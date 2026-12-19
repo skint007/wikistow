@@ -12,6 +12,7 @@ import {
   tapped,
   tickAvailable,
   tickedPublishOf,
+  ticksQueued,
   type FlushSteps,
 } from '../src/reading-ticks.ts';
 import { wordsFor } from '../src/words.ts';
@@ -302,36 +303,55 @@ describe('a Publish waiting on the phone that ticks queued', () => {
   const summary = { added: 0, removed: 0 };
 
   it('is told from the queue: over its publication, of the draft as it is, saying what changed', () => {
-    expect(tickedPublishOf({ waiting: publish({ change: summary }), change, alone: true })).toBe(
-      true,
-    );
+    expect(tickedPublishOf({ waiting: publish({ change: summary }), change })).toBe(true);
   });
 
   it('is not an offline rename’s, nor one of the person’s own, nor of an older draft', () => {
     // A rename's Publish says nothing of what changed: it keeps Cancel.
-    expect(tickedPublishOf({ waiting: publish({}), change, alone: true })).toBe(false);
+    expect(tickedPublishOf({ waiting: publish({}), change })).toBe(false);
     expect(
-      tickedPublishOf({
-        waiting: publish({ change: summary, publishedOn: undefined }),
-        change,
-        alone: true,
-      }),
+      tickedPublishOf({ waiting: publish({ change: summary, publishedOn: undefined }), change }),
     ).toBe(false);
     expect(
-      tickedPublishOf({
-        waiting: publish({ change: summary, draft: { version: 3 } }),
-        change,
-        alone: true,
-      }),
+      tickedPublishOf({ waiting: publish({ change: summary, draft: { version: 3 } }), change }),
     ).toBe(false);
-    expect(
-      tickedPublishOf({ waiting: publish({ change: summary }), change: null, alone: true }),
-    ).toBe(false);
+    expect(tickedPublishOf({ waiting: publish({ change: summary }), change: null })).toBe(false);
+  });
+});
+
+describe('what Undo takes back, as the queue holds it (#1385)', () => {
+  const change = (more: object = {}) =>
+    ({
+      kind: 'page',
+      id: 'p',
+      version: 4,
+      basedOn: 'd1',
+      newPage: false,
+      failure: null,
+      ...more,
+    }) as never;
+  const publish = (more: object = {}) =>
+    ({
+      kind: 'publish',
+      id: 'p',
+      publishedOn: 'p1',
+      draft: { version: 4 },
+      failure: null,
+      ...more,
+    }) as never;
+
+  it('is the ticks’ draft and the Publish they queued, alone', () => {
+    const entries = [change(), publish()];
+    expect(ticksQueued(entries)).toEqual({ change: entries[0], publish: entries[1] });
   });
 
-  it('is not one with anything else of the page waiting, as a move, as the web’s `ticksOnly` (#1385)', () => {
-    expect(tickedPublishOf({ waiting: publish({ change: summary }), change, alone: false })).toBe(
-      false,
-    );
+  it('is none with the draft stopped, as a refusal stops it, nor of another draft', () => {
+    expect(ticksQueued([change({ failure: { kind: 'refused' } }), publish()])).toBeNull();
+    expect(ticksQueued([change(), publish({ draft: { version: 3 } })])).toBeNull();
+    expect(ticksQueued([change({ newPage: true }), publish()])).toBeNull();
+  });
+
+  it('is none with anything else of the page’s waiting, as a move', () => {
+    expect(ticksQueued([change(), publish(), { kind: 'move', id: 'p' } as never])).toBeNull();
   });
 });
