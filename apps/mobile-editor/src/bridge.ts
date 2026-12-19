@@ -188,6 +188,8 @@ export type FromEditor =
   | { type: 'create'; title: string }
   /** Draw a Mermaid diagram in the app's diagram frame, in `look`'s colours (`drawInApp`). */
   | { type: 'diagram'; id: number; source: string; look: unknown }
+  /** The person typed in a merge shown on its own (`mergeOnly`): someone using the app, for locking when idle. */
+  | { type: 'activity' }
   /** The merge the person reviewed, to save on top of theirs: the editor holds its text now. */
   | { type: 'merged'; payload: PagePayload }
   /**

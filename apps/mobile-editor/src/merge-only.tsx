@@ -8,6 +8,9 @@ import { pageMerge } from '@wikistow/client';
 import { useEffect, useState } from 'react';
 import { imageUrl, send, type ToEditor } from './bridge';
 
+/** How often typing is said to the app: often enough for any idle lock it has. */
+const ACTIVITY_EVERY_MS = 10_000;
+
 export type MergeOnlyMessage = Extract<ToEditor, { type: 'mergeOnly' }>;
 
 export function MergeOnly({ message }: { message: MergeOnlyMessage }) {
@@ -23,6 +26,22 @@ export function MergeOnly({ message }: { message: MergeOnlyMessage }) {
   useEffect(() => {
     if (!merge) send({ type: 'mergeCancelled', why: 'failed' });
   }, [merge]);
+  // Typing in an Edit… box is someone using the app, which locks when idle: said now and then.
+  useEffect(() => {
+    let last = 0;
+    const typed = () => {
+      const now = Date.now();
+      if (now - last < ACTIVITY_EVERY_MS) return;
+      last = now;
+      send({ type: 'activity' });
+    };
+    document.addEventListener('input', typed, true);
+    document.addEventListener('keydown', typed, true);
+    return () => {
+      document.removeEventListener('input', typed, true);
+      document.removeEventListener('keydown', typed, true);
+    };
+  }, []);
   if (!merge) return null;
   return (
     <main aria-label={t('draft.merge')} className="bg-background p-4 text-foreground">

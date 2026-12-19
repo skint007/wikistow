@@ -242,6 +242,7 @@ function inline(nodes: MdNode[] | undefined, links: ReplyLinks, look: Look): Rea
         );
       }
       case 'image':
+      case 'imageReference':
         return node.alt ?? '';
       case 'footnoteReference':
         return `[${node.label ?? ''}]`;

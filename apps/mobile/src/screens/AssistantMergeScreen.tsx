@@ -10,6 +10,7 @@ import type { PagePayload } from '@wikistow/client';
 import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
 import { ActivityIndicator, Platform, View } from 'react-native';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { noteActivity } from '../activity';
 import { assistantStore } from '../assistant';
 import { space, themed, useColors } from '../theme';
 import { filled, useShownLanguage } from '../words';
@@ -28,7 +29,9 @@ type Said =
   | { type: 'attachment'; id: string }
   | { type: 'merged'; payload: unknown }
   | { type: 'mergeCancelled' }
-  | { type: 'mergeRefused'; why: string };
+  | { type: 'mergeRefused'; why: string }
+  /** The person typed in the merge, as into an Edit… box: someone using the app. */
+  | { type: 'activity' };
 
 function saidOf(data: string): Said | null {
   let message: unknown;
@@ -48,6 +51,8 @@ function saidOf(data: string): Said | null {
       return { type: 'merged', payload: fields['payload'] };
     case 'mergeCancelled':
       return { type: 'mergeCancelled' };
+    case 'activity':
+      return { type: 'activity' };
     case 'mergeRefused':
       return { type: 'mergeRefused', why: String(fields['why']) };
     default:
@@ -93,6 +98,8 @@ export function AssistantMergeScreen({ route, navigation, tools }: Props) {
   const settleRef = useRef(settle);
   settleRef.current = settle;
   useEffect(() => () => settleRef.current(null), []);
+  // Shown here, the merge is held here too, whatever happens to the chat's screen beneath.
+  useEffect(() => chat?.holdMerges(), [chat]);
   // Back to the chat, once.
   const left = useRef(false);
   const leave = () => {
@@ -133,6 +140,9 @@ export function AssistantMergeScreen({ route, navigation, tools }: Props) {
     const said = saidOf(event.nativeEvent.data);
     if (!said || !mine || settled.current) return;
     switch (said.type) {
+      case 'activity':
+        noteActivity();
+        return;
       case 'ready': {
         if (readied.current) return;
         readied.current = true;

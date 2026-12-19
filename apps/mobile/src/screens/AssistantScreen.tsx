@@ -48,6 +48,7 @@ import {
   type PageRef,
   type ProposalItem,
 } from '../assistant';
+import { noteActivity } from '../activity';
 import { answerWithin } from '../deadline';
 import { ORDER, type PageAction } from '../page-actions';
 import { isolated, shown } from '../pages';
@@ -121,7 +122,8 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
       keyboardVerticalOffset={headerHeight}
       testID="assistant"
     >
-      {status.error ? (
+      {/* What the server last said: a refresh that fails meanwhile, as offline, takes nothing away. */}
+      {!data && status.error ? (
         <View style={parts.screen}>
           <Problem>{w.statusFailed}</Problem>
         </View>
@@ -282,13 +284,15 @@ function Conversation({
     navigation.push('AssistantMerge', { ask: merging.ask });
   }, [state, focused, navigation]);
   const openPage = useCallback(
-    (to: { spaceId: string; pageId: string; title?: string; heading?: string }) =>
+    (to: { spaceId: string; pageId: string; title?: string; heading?: string; draft?: boolean }) =>
       navigation.push('Page', {
         spaceId: to.spaceId as SpaceId,
         pageId: to.pageId as PageId,
         title: to.title ?? '',
         emoji: null,
-        view: 'draft',
+        // What it changed or looked at, in the draft, as the web links them; a
+        // reply's wikilink as the page opens itself, as the web's do.
+        ...(to.draft && { view: 'draft' as const }),
         ...(to.heading && { heading: to.heading }),
       }),
     [navigation],
@@ -332,6 +336,7 @@ type OpenPage = (page: {
   pageId: string;
   title?: string;
   heading?: string;
+  draft?: boolean;
 }) => void;
 
 /** Which assistant and model this chat uses, and New conversation: in sight above the conversation. */
@@ -399,7 +404,11 @@ function Scope({
                     style={styles.link}
                     accessibilityRole="link"
                     onPress={() =>
-                      openPage({ spaceId: changed.spaceId, pageId: changed.pageId as string })
+                      openPage({
+                        spaceId: changed.spaceId,
+                        pageId: changed.pageId as string,
+                        draft: true,
+                      })
                     }
                   >
                     {shown(changed.label)}
@@ -573,7 +582,11 @@ function Messages({
               pages: state.seen.map((seen, index) => (
                 <Text key={seen.pageId}>
                   {index > 0 ? ', ' : ''}
-                  <Text style={styles.link} accessibilityRole="link" onPress={() => openPage(seen)}>
+                  <Text
+                    style={styles.link}
+                    accessibilityRole="link"
+                    onPress={() => openPage({ ...seen, draft: true })}
+                  >
                     {shown(seen.title)}
                   </Text>
                 </Text>
@@ -925,7 +938,11 @@ function Composer({
           accessibilityLabel={w.message}
           style={styles.input}
           value={text}
-          onChangeText={setText}
+          onChangeText={(typed) => {
+            // Typing is someone using the app, for locking when idle.
+            noteActivity();
+            setText(typed);
+          }}
           placeholder={w.placeholder}
           placeholderTextColor={colors.muted}
           multiline

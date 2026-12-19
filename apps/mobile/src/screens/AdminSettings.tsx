@@ -193,6 +193,8 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
           aiSaves.saved();
         }
         queries.setQueryData(['admin', 'ai-settings'], saved);
+        // What the rest of the app shows: the assistant and its row under You (#1274).
+        void queries.invalidateQueries({ queryKey: ['ai-status'] });
         setApiKey(secretFrom(saved.apiKeySaved));
         return w.aiSaved;
       },
