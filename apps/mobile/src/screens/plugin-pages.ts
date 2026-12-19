@@ -63,13 +63,14 @@ export function pluginPagesTools(tools: () => PagesTools, queries: QueryClient):
     changed: (spaceId) => void shows([spaceId]),
     trash: {
       spaces: () => latest(spacesOptions(tools(), queries)),
-      // As the page's own Delete asks (`useOwnerActs`): offline, the check waits for the server.
+      // As the page's own Delete asks (`useOwnerActs`): only offline does the
+      // check wait for the server; online, no answer refuses.
       adder: (spaceId) =>
         tools()
           .library.manage.adderToConfirm(tools().ctx, spaceId)
           .then(
             (unconfirmed) => (unconfirmed ? 'unconfirmed' : 'owner'),
-            (error: unknown) => (noAnswer(error) ? 'checking' : 'unconfirmed'),
+            (error: unknown) => (noAnswer(error) && !live(tools()) ? 'checking' : 'unconfirmed'),
           ),
       ask: ({ plugin, pages }, signal) =>
         new Promise<boolean>((resolve) => {
@@ -180,9 +181,10 @@ export function pluginPagesTools(tools: () => PagesTools, queries: QueryClient):
 }
 
 /**
- * Every screen of the stack showing `pageId` goes (its reader and its
- * editor alike), as the web leaves a page a plugin moved to the trash for
- * its space: what is left in the stack shows.
+ * Every screen of the stack reading `pageId` goes, as the web leaves a page
+ * a plugin moved to the trash for its space: what is left in the stack
+ * shows. An editor of it stays, and takes its page as taken away
+ * (`PluginDraft.gone`), keeping what wasn't saved to copy before it goes.
  */
 export function leavePage(
   navigation: NativeStackNavigationProp<PagesParams>,
@@ -193,7 +195,7 @@ export function leavePage(
   const names = (params: object | undefined) =>
     !!params &&
     (('pageId' in params && params.pageId === pageId) || ('id' in params && params.id === pageId));
-  const routes = state.routes.filter((each) => !names(each.params));
+  const routes = state.routes.filter((each) => each.name === 'Edit' || !names(each.params));
   if (routes.length === state.routes.length || routes.length === 0) return;
   navigation.reset({ ...state, routes, index: routes.length - 1 });
 }

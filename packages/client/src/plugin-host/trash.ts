@@ -135,6 +135,8 @@ export async function trashFor(
         await mayStill({ spaceId: page.spaceId, pageId: page.pageId });
         // What is typed in it here goes with it, as its draft.
         await ports.flush({ spaceId: page.spaceId, pageId: page.pageId });
+        // Turned off while that saved: it doesn't go.
+        if (!caller.live()) throw unloaded();
         return ports.remove(waiting, page);
       });
       if (done === 'trashed') trashed.push(page.pageId);

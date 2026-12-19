@@ -14,7 +14,7 @@
 import type { ClientContext, searchOperations, spaceOperations } from '@wikistow/client';
 import type { EditingCaller, HostPages, TrashDone, TrashPorts } from '@wikistow/client/plugin-host';
 import type { InstalledPlugin, PluginScope, pluginRoutes } from '@wikistow/contracts';
-import { draftOf, type PluginDraft } from './plugin-drafts';
+import { draftOf } from './plugin-drafts';
 import type { PluginParts } from './reader';
 import { z } from 'zod';
 
@@ -25,6 +25,9 @@ const contracts = () => import('@wikistow/contracts');
 const host = () => import('@wikistow/client/plugin-host');
 
 type Tree = Awaited<ReturnType<typeof spaceOperations.loadTree>>;
+
+/** What the record says of an installed plugin, as callers are checked against it. */
+type PluginApprovalNow = { id: string; hash: string; enabled: boolean };
 
 /** A plugin as the phone gives it to a page: approved, turned on, its files read (`PhonePlugin`). */
 export type PhonePlugin = {
@@ -169,7 +172,7 @@ export class PhonePlugins {
     const approvals = pluginOperations.listPluginApprovals(ctx);
     const runtime = this.#runtime();
     if (approvals.length === 0) {
-      this.#unloadOthers([]);
+      this.#reconcile(pluginOperations.listPluginApprovals);
       return { runtime: await runtime, plugins: [] };
     }
     let library: pluginRoutes.LibraryPlugin[];
@@ -215,19 +218,23 @@ export class PhonePlugins {
       }),
     );
     const listed = plugins.filter((each) => each !== null);
-    this.#unloadOthers(listed.map(({ plugin }) => plugin));
+    this.#reconcile(pluginOperations.listPluginApprovals);
     return { runtime: await runtime, plugins: listed };
   }
 
   /**
-   * Unload every caller but those of `running`, at the version they run:
-   * what one no longer running, or replaced by another version, does from
-   * now on fails, as the web unloads a plugin whose version changed.
+   * Unload every caller whose plugin the account's record, as it is now,
+   * no longer has turned on at the version it runs: what it does from now
+   * on fails, as the web unloads a plugin turned off, removed or replaced.
+   * Read from the record each time, never from a listing, which may be
+   * older than a change made since.
    */
-  #unloadOthers(running: readonly InstalledPlugin[]) {
-    const keys = new Map(running.map((plugin) => [plugin.manifest.id, plugin.key]));
+  #reconcile(approvalsOf: (ctx: ClientContext) => readonly PluginApprovalNow[]) {
+    if (this.#ended) return;
+    const approvals = approvalsOf(this.#tools().ctx);
     for (const [id, caller] of this.#callers) {
-      if (keys.get(id) === caller.key) continue;
+      const approval = approvals.find((each) => each.id === id);
+      if (approval?.enabled && approval.hash === caller.key) continue;
       caller.stop.abort();
       this.#callers.delete(id);
     }
@@ -266,16 +273,7 @@ export class PhonePlugins {
     // One turned off, removed or replaced is unloaded at once, as the web
     // unloads it, whether or not a page lists them again.
     void client()
-      .then(({ pluginOperations }) => {
-        if (this.#ended) return;
-        const approvals = pluginOperations.listPluginApprovals(this.#tools().ctx);
-        for (const [id, caller] of this.#callers) {
-          const approval = approvals.find((each) => each.id === id);
-          if (approval?.enabled && approval.hash === caller.key) continue;
-          caller.stop.abort();
-          this.#callers.delete(id);
-        }
-      })
+      .then(({ pluginOperations }) => this.#reconcile(pluginOperations.listPluginApprovals))
       .catch(() => {});
     this.#listed = null;
     this.#changes += 1;
@@ -378,6 +376,13 @@ export class PhonePlugins {
     const h = await host();
     const { pluginFailure, pluginOperations } = await client();
     const { manifest } = plugin;
+    // As the record has it now: a listing made before it was turned off,
+    // removed or replaced never starts it again.
+    const approval = pluginOperations
+      .listPluginApprovals(this.#tools().ctx)
+      .find(({ id }) => id === manifest.id);
+    if (!approval?.enabled || approval.hash !== plugin.key)
+      throw new PluginRefusal('unloaded', 'The plugin was turned off');
     let own = this.#callers.get(manifest.id);
     if (own && own.key !== plugin.key) {
       // Another version: the one before is unloaded.
@@ -411,7 +416,7 @@ export class PhonePlugins {
       async open(page, base, change) {
         const draft = draftOf(page.pageId);
         if (!draft || draft.page.spaceId !== page.spaceId) return null;
-        const revision = await draft.revise(base, h.payloadChanges(caller, change));
+        const revision = await draft.revise(base, h.payloadChanges(caller, change), caller.live);
         tools().pages.changed(page.spaceId);
         return h.readShown(caller, tools().ctx, page, { version: 'draft', revision });
       },
@@ -422,11 +427,6 @@ export class PhonePlugins {
       },
       trash: (ctx, pages, mayStill) => {
         const { trash } = tools().pages;
-        // An editor holding a page about to go stays held until it went,
-        // so nothing typed after its last save is lost with it; let go if
-        // not. Only that editor leaves with it: one opened meanwhile acts
-        // as when someone else deleted its page, keeping what it holds.
-        const holding = new Map<string, { draft: PluginDraft; release: () => void }>();
         return h.trashFor(
           caller,
           ctx,
@@ -435,25 +435,16 @@ export class PhonePlugins {
           {
             ...trash,
             tree: (spaceId) => tools().pages.tree(spaceId),
-            flush: async (page) => {
-              const draft = draftOf(page.pageId);
-              if (draft) holding.set(page.pageId, { draft, release: await draft.hold() });
-            },
+            // What an editor of it holds is saved first, and goes with it;
+            // the editor then learns its page is gone, as when anyone else
+            // deletes it, keeping what was typed after to copy.
+            flush: caller.flush,
             went: (page) => {
-              const held = holding.get(page.pageId);
-              holding.delete(page.pageId);
-              if (held) {
-                held.draft.gone();
-                held.release();
-              }
+              draftOf(page.pageId)?.gone();
               place.left?.(page);
             },
           },
-          (done) => {
-            for (const { release } of holding.values()) release();
-            holding.clear();
-            trash.after(manifest.name, done);
-          },
+          (done) => trash.after(manifest.name, done),
           failure,
         );
       },

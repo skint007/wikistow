@@ -11,18 +11,16 @@ export type PluginDraft = {
   /** Save what is typed, as a plugin's read then gets it; refused if it can't be saved. */
   flush(): Promise<void>;
   /**
-   * Save what is typed, as `flush`, and keep the editor held, so nothing is
-   * typed until the returned function lets it go: as the page goes to the
-   * trash, what was typed goes with it, and nothing after.
-   */
-  hold(): Promise<() => void>;
-  /**
    * Make `changes` the person's next edit, on top of `base`, the draft the
    * plugin read: the revision saved. Refused as a conflict once the draft
-   * changed since `base`.
+   * changed since `base`, and as `unloaded` if the plugin no longer runs
+   * (`live`) once its turn comes.
    */
-  revise(base: string, changes: PayloadChanges): Promise<string>;
-  /** The page went to the trash: the editor leaves it, so nothing is typed into it. */
+  revise(base: string, changes: PayloadChanges, live: () => boolean): Promise<string>;
+  /**
+   * A plugin moved the page to the trash: the editor takes it as taken
+   * away, as when anyone else deletes it, keeping what wasn't saved to copy.
+   */
   gone(): void;
 };
 

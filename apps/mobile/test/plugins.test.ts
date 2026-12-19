@@ -392,7 +392,6 @@ describe('the phone’s plugins', () => {
     const closeDraft = draftOpened({
       page: { spaceId: SPACE, pageId: 'page-in' },
       flush: flushed,
-      hold: async () => () => {},
       revise: async (base, changes) => {
         revised.push([base, changes]);
         if (base !== 'rev-1') throw new PluginRefusal('conflict', 'Changed');
@@ -445,7 +444,6 @@ describe('the phone’s plugins', () => {
     const closeDraft = draftOpened({
       page: { spaceId: SPACE, pageId: 'page-in' },
       flush: async () => {},
-      hold: async () => () => {},
       revise: async () => 'rev-2',
       gone: () => {},
     });
@@ -515,7 +513,7 @@ describe('the phone’s plugins', () => {
     expect(heard.asked).toHaveLength(1);
   });
 
-  it('keeps an editor holding a page held until it went, and lets it go if it didn’t', async () => {
+  it('saves what an open editor holds before its page goes, and moves nothing if it can’t', async () => {
     state.approvals = [
       {
         id: 'tidy',
@@ -530,15 +528,15 @@ describe('the phone’s plugins', () => {
       { id: 'tidy', versions: [{ hash: HASH, manifest: manifest('tidy', { access: 'write' }) }] },
     ];
     const steps: string[] = [];
+    let saves = true;
     const closeDraft = draftOpened({
       page: { spaceId: SPACE, pageId: 'page-in' },
-      flush: async () => {},
-      hold: async () => {
-        steps.push('held');
-        return () => void steps.push('let go');
+      flush: async () => {
+        steps.push('saved');
+        if (!saves) throw new PluginRefusal('conflict', 'Someone saved this page since');
       },
       revise: async () => 'rev',
-      gone: () => void steps.push('gone'),
+      gone: () => {},
     });
     try {
       const one = [[{ spaceId: SPACE, pageId: 'page-in' }]];
@@ -548,28 +546,19 @@ describe('the phone’s plugins', () => {
           return 'trashed';
         },
       });
-      expect(
-        await session(library, went.pages).plugins.answer('tidy', 'pages.trash', one, place),
-      ).toBe(true);
-      expect(steps).toEqual(['held', 'removed', 'gone', 'let go']);
+      const { plugins } = session(library, went.pages);
+      expect(await plugins.answer('tidy', 'pages.trash', one, place)).toBe(true);
+      expect(steps).toEqual(['saved', 'removed']);
       steps.length = 0;
-      const failing = phonePages({
-        remove: async () => {
-          throw new Error('offline');
-        },
-      });
-      expect(
-        await refusal(
-          session(library, failing.pages).plugins.answer('tidy', 'pages.trash', one, place),
-        ),
-      ).toBe('failed');
-      expect(steps).toEqual(['held', 'let go']);
+      saves = false;
+      expect(await refusal(plugins.answer('tidy', 'pages.trash', one, place))).toBe('conflict');
+      expect(steps).toEqual(['saved']);
     } finally {
       closeDraft();
     }
   });
 
-  it('leaves an editor opened while its page went to the trash as it is', async () => {
+  it('never starts a plugin again from a listing made before it was turned off', async () => {
     state.approvals = [
       {
         id: 'tidy',
@@ -583,32 +572,11 @@ describe('the phone’s plugins', () => {
     const library = [
       { id: 'tidy', versions: [{ hash: HASH, manifest: manifest('tidy', { access: 'write' }) }] },
     ];
-    const gone = vi.fn();
-    let closeDraft = () => {};
-    const opening = phonePages({
-      // The person opens its editor while the delete is under way.
-      remove: async () => {
-        closeDraft = draftOpened({
-          page: { spaceId: SPACE, pageId: 'page-in' },
-          flush: async () => {},
-          hold: async () => () => {},
-          revise: async () => 'rev',
-          gone,
-        });
-        return 'trashed';
-      },
-    });
-    try {
-      await session(library, opening.pages).plugins.answer(
-        'tidy',
-        'pages.trash',
-        [[{ spaceId: SPACE, pageId: 'page-in' }]],
-        place,
-      );
-      expect(gone).not.toHaveBeenCalled();
-    } finally {
-      closeDraft();
-    }
+    const { plugins } = session(library);
+    // Listed while it was on; turned off on another device since.
+    await plugins.set();
+    state.approvals = [{ ...state.approvals[0]!, enabled: false }];
+    expect(await refusal(plugins.answer('tidy', 'pages.tree', [SPACE], place))).toBe('unloaded');
   });
 
   it('unloads a plugin turned off under You at once, with no page listing again', async () => {
@@ -663,7 +631,6 @@ describe('the phone’s plugins', () => {
     const closeDraft = draftOpened({
       page: { spaceId: SPACE, pageId: 'page-in' },
       flush: async () => {},
-      hold: async () => () => {},
       revise: async () => 'rev-2',
       gone: () => {},
     });

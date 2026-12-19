@@ -760,11 +760,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           emoji: null,
           ...(page.version && { view: page.version }),
         }),
-      // A page a plugin moved to the trash: every screen showing it goes,
-      // this editor's own through its draft (`gone`).
-      left: (page) => {
-        if (page.pageId !== pageId) leavePage(navigation, page.pageId);
-      },
+      // A page a plugin moved to the trash: every screen reading it goes;
+      // an editor of it learns it is gone as when anyone deletes it.
+      left: (page) => leavePage(navigation, page.pageId),
     },
   });
   // A palette chosen while the editor is open: its page follows.
@@ -863,16 +861,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   );
   const resume = useCallback(() => post({ type: 'hold', on: false }), [post]);
 
-  // The page leaves the stack once a plugin moved it to the trash, its
-  // reader too, as the web goes to the space, wherever the stack is now.
-  const trashed = useRef(false);
-  const leaveGone = useCallback(() => {
-    // Nothing more is saved to a page in the trash, and leaving asks nothing.
-    trashed.current = true;
-    session.current?.close();
-    setFree(true);
-    leavePage(navigation, pageId);
-  }, [navigation, pageId]);
   // Plugins change the draft through the editor (#1270), as the web's change
   // one open in its draft view: what is typed is saved first, and the
   // change is the person's next edit, saved at once, shown in the editor.
@@ -931,22 +919,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           end();
         }
       },
-      hold: async () => {
+      revise: async (base, changes, live) => {
         const end = await nextTurn();
         try {
-          await held();
-        } catch (error) {
-          end();
-          throw error;
-        }
-        return () => {
-          resume();
-          end();
-        };
-      },
-      revise: async (base, changes) => {
-        const end = await nextTurn();
-        try {
+          // Turned off while it waited its turn: nothing changes.
+          if (!live()) throw new PluginRefusal('unloaded', 'The plugin was turned off');
           const editing = await held();
           try {
             if (editing.onDevice)
@@ -988,7 +965,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           end();
         }
       },
-      gone: leaveGone,
+      // Taken away, as when anyone deletes it: what isn't saved is kept to copy.
+      gone: () => setLost(true),
     });
     return () => {
       closeDraft();
@@ -996,7 +974,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       for (const took of revisions.current.values()) took(false);
       revisions.current.clear();
     };
-  }, [draftRef, settle, resume, post, leaveGone]);
+  }, [draftRef, settle, resume, post]);
 
   // Whether the editor said its text when last asked.
   const answered = useRef(true);
@@ -1035,8 +1013,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // (`released`, then `free`), as the recovery asks.
   const guarding = prepared?.kind === 'draft' && !free;
   usePreventRemove(guarding, ({ data }) => {
-    // Gone to the trash by a plugin, what it held saved first: nothing to ask.
-    if (trashed.current) return navigation.dispatch(data.action);
     if (withdrawn) return;
     void settle().then((spoke) => {
       // Taken away, or signed out, meanwhile: the recovery decides.

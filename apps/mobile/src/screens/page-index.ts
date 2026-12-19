@@ -148,8 +148,9 @@ export class PhoneIndex {
   }
 
   /**
-   * The index as up to date as the trees, as a plugin's `index` and
-   * `query` read it (#1270): wanted until an index built since every change
+   * The index as up to date as the trees, as far as this person may see
+   * it now, as a plugin's `index` and `query` read it (#1270): wanted until
+   * an index built since every change
    * heard of now is shown, then given, whatever changed meanwhile, so a run
    * of changes never keeps it waiting. Refused if a build fails with none
    * running after it, or as the session ends.
@@ -172,7 +173,7 @@ export class PhoneIndex {
         const indexing = this.#shown.indexing;
         if (indexing?.state === 'ready' && this.#covers >= wanted) {
           settled();
-          return resolve(indexing.index);
+          return resolve(this.#shownTo(indexing));
         }
         if (indexing?.state === 'failed' && !this.#running) {
           settled();
@@ -195,6 +196,25 @@ export class PhoneIndex {
    */
   changed() {
     if (!this.#ended) this.#changed();
+  }
+
+  /**
+   * `indexing`'s index as far as this person may see it now (`allowed`),
+   * as Search and query tables read it: what a plugin's `index`, `query`
+   * and `relink` read (#1270), which read pages through these alone.
+   */
+  #shownTo(indexing: Extract<Indexing, { state: 'ready' }>): PageIndex {
+    const { index } = indexing;
+    const allowed = this.allowed(indexing);
+    const shown: Pick<PageIndex, 'list' | 'linksTo' | 'page'> = {
+      list: (scope) => index.list(scope).filter(allowed),
+      linksTo: (spaceId, pageId) => index.linksTo(spaceId, pageId).filter(allowed),
+      page: (spaceId, pageId) => {
+        const entry = index.page(spaceId, pageId);
+        return entry && allowed(entry) ? entry : undefined;
+      },
+    };
+    return shown as PageIndex;
   }
 
   #changed() {
