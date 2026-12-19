@@ -1,6 +1,7 @@
 import type {
   AttachmentRef,
   Autosave,
+  CoverChanges,
   OpenedPayload,
   Pace,
   PageId,
@@ -30,6 +31,9 @@ export interface EditLibrary {
   parsePayload(json: unknown): OpenedPayload;
   /** A payload's link table, key → page (`linkTableOf`). */
   linkTableOf(payload: Pick<PagePayload, 'extensions'>): ReadonlyMap<string, PageId>;
+  /** A version's cover as shown (`coverOf`), and one changed (`reviseCover`), as the cover's pickers change it (#1244). */
+  coverOf: typeof import('@wikistow/client').coverOf;
+  reviseCover: typeof import('@wikistow/client').reviseCover;
 }
 
 /**
@@ -95,6 +99,8 @@ export class EditSession {
   #removed = new Set<string>();
   /** The title as typed in the editor, or null while it is the draft's. */
   #title: string | null = null;
+  /** The cover's changes chosen here (#1244), each part as last chosen, or null while it is the draft's. */
+  #cover: CoverChanges | null = null;
   // Those whose link the text has had: no room is kept for them after.
   #placed = new Set<string>();
   /** The text as the editor last said it, which an added file is saved with. */
@@ -288,6 +294,7 @@ export class EditSession {
         markdown,
         ...(title !== from.title && { title }),
         ...(!sameFiles(files, from.attachments) && { attachments: files }),
+        ...(this.#cover && { extensions: this.#library.reviseCover(from.extensions, this.#cover) }),
       },
     );
   }
@@ -321,6 +328,7 @@ export class EditSession {
     this.#added = [];
     this.#removed.clear();
     this.#title = null;
+    this.#cover = null;
     this.#placed.clear();
     this.#attempt = null;
     this.#attemptMerged = null;
@@ -393,9 +401,36 @@ export class EditSession {
     return this.#title ?? (this.#merged ?? this.#base.payload).title;
   }
 
-  /** The extensions of the draft the next save builds on, as its cover. */
+  /** The extensions of the draft the next save builds on, with the cover as chosen here. */
   get extensions(): PagePayload['extensions'] {
-    return (this.#merged ?? this.#base.payload).extensions;
+    const { extensions } = this.#merged ?? this.#base.payload;
+    return this.#cover
+      ? { ...extensions, ...this.#library.reviseCover(extensions, this.#cover) }
+      : extensions;
+  }
+
+  /** The cover as the next save gives it, its images among the files listed. */
+  get cover() {
+    return this.#library.coverOf({ extensions: this.extensions, attachments: this.#files() });
+  }
+
+  /**
+   * Change the cover, saved with the next draft, as the web's cover pickers
+   * revise it (`useCoverEditor`): `added`, an image uploaded for it, is
+   * listed with it. An image the cover no longer shows stays in the
+   * draft's files, where the Attachments panel shows it and Remove takes it
+   * out: the text, as the editor holds it, may show it too, in ways a check
+   * here can't see. Throws on a cover that isn't valid (`reviseCover`),
+   * changing nothing.
+   */
+  setCover(changes: CoverChanges, added?: AttachmentRef) {
+    if (this.#closed) return;
+    const next = { ...this.#cover, ...changes };
+    // Checked before anything changes: an emoji or banner that isn't valid is refused.
+    this.#library.reviseCover(this.extensions, next);
+    if (added) this.#added = [...this.#added, added];
+    this.#cover = next;
+    this.#autosave.schedule(this.#latest ?? (this.#merged ?? this.#base.payload).markdown);
   }
 
   /** The files the next save lists, as the Attachments panel shows them. */
@@ -519,4 +554,8 @@ const sameFiles = (a: readonly AttachmentRef[], b: readonly AttachmentRef[]) =>
 const sameContent = (next: PagePayload, saved: PagePayload) =>
   next.markdown === saved.markdown &&
   next.title === saved.title &&
-  sameFiles(next.attachments, saved.attachments);
+  sameFiles(next.attachments, saved.attachments) &&
+  JSON.stringify(next.extensions[COVER]) === JSON.stringify(saved.extensions[COVER]);
+
+/** The extension a page's cover is kept in (`COVER_NAMESPACE`). */
+const COVER = 'wikistow.cover';

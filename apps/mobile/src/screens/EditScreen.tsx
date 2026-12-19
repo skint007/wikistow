@@ -5,11 +5,13 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import type {
   AttachmentRef,
+  CoverChanges,
   DraftWriter,
   LinkablePage,
   queueOperations,
   QuoteText,
   RevisionId,
+  ShownCover,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
@@ -38,6 +40,7 @@ import {
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { accessOfPage, tick } from '../access';
 import { EditSession, type EditBase } from '../editing';
+import { CoverSheet } from './CoverSheet';
 import { isolated, pageAddress, type Tree } from '../pages';
 import { space, themed, useColors } from '../theme';
 import { editorOpened, rescueEdits, type OpenEditor } from '../unsaved';
@@ -745,6 +748,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   useEffect(() => {
     if (pageOpen) post({ type: 'look', palette: colors.palette });
   }, [pageOpen, colors.palette, post]);
+  // The cover's sheet (#1244), and the cover as last changed there, which it shows.
+  const [coverOpen, setCoverOpen] = useState(false);
+  const [, setCoverShown] = useState<ShownCover | null>(null);
   const parts = useEditorParts(tools, {
     post,
     spaceId: prepared?.kind === 'draft' ? prepared.ref.spaceId : null,
@@ -906,18 +912,55 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // once the editor has opened on the draft and can take it.
       headerRight: () =>
         openedIn === drawn && (
-          <Pressable
-            testID="edit-find"
-            accessibilityRole="button"
-            accessibilityLabel={words.reader.find}
-            onPress={() => post({ type: 'find' })}
-            hitSlop={12}
-          >
-            <Ionicons name="search-outline" size={22} color={colors.primary} />
-          </Pressable>
+          <View style={styles.headerButtons}>
+            {/* The page's emoji and banner, as the web's draft view changes them (#1244):
+                not during a merge, whose save decides what the draft is. */}
+            {merging === null && (
+              <Pressable
+                testID="edit-cover"
+                accessibilityRole="button"
+                accessibilityLabel={`${words.looks.icon}, ${words.looks.banner}`}
+                onPress={() => setCoverOpen(true)}
+                hitSlop={12}
+              >
+                <Ionicons name="image-outline" size={22} color={colors.primary} />
+              </Pressable>
+            )}
+            <Pressable
+              testID="edit-find"
+              accessibilityRole="button"
+              accessibilityLabel={words.reader.find}
+              onPress={() => post({ type: 'find' })}
+              hitSlop={12}
+            >
+              <Ionicons name="search-outline" size={22} color={colors.primary} />
+            </Pressable>
+          </View>
         ),
     });
-  }, [navigation, words, post, openedIn, drawn, colors.primary]);
+  }, [navigation, words, post, openedIn, drawn, colors.primary, merging]);
+
+  // A change of the cover, into the draft with the next save, as the web's
+  // pickers revise it (`useCoverEditor`): not while saving has stopped, as
+  // at a conflict, nor while a merge opens or shows, where the merge decides
+  // what the draft is.
+  const changeCover = (changes: CoverChanges) => {
+    const editing = session.current;
+    if (!editing || editing.status === 'conflict' || stoppedByRefusal.current) return;
+    if (mergePhase.current) return;
+    try {
+      editing.setCover(changes);
+    } catch {
+      // Not valid, as an emoji this app doesn't take: nothing changed.
+      return;
+    }
+    noteActivity();
+    // The page's emoji shows in the space's tree, which lists the draft's.
+    if ('emoji' in changes) titled.current = true;
+    // The editor's Attachments panel leaves out what the cover shows, and only that.
+    post({ type: 'cover', cover: editing.extensions['wikistow.cover'] ?? null });
+    setCoverShown(editing.cover);
+  };
 
   // A file the person chose in the editor: sealed and uploaded for the
   // draft, then listed in its next save (`EditSession.attach`).
@@ -1743,6 +1786,14 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           onNewComments={null}
         />
       )}
+      {coverOpen && merging === null && session.current && (
+        <CoverSheet
+          words={words}
+          cover={session.current.cover}
+          change={changeCover}
+          onClose={() => setCoverOpen(false)}
+        />
+      )}
       <View style={[styles.status, stopped && styles.stopped]} testID="edit-status">
         <Text style={[styles.statusText, stopped && styles.stoppedText]}>{said}</Text>
         {status === 'error' && !refusal && (
@@ -1836,6 +1887,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
 const useStyles = themed((colors) => ({
   grow: { flex: 1, backgroundColor: colors.background },
+  headerButtons: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
   middle: {
     flexGrow: 1,
     alignItems: 'center',

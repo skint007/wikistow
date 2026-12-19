@@ -114,6 +114,7 @@ export function wordsFor(language: string): Words {
     spaces: { ...en.spaces, ...catalog.spaces },
     emoji: { ...en.emoji, ...catalog.emoji },
     agents: { ...en.agents, ...catalog.agents },
+    looks: { ...en.looks, ...catalog.looks },
     plugins: { ...en.plugins, ...catalog.plugins },
   };
 }
