@@ -13,7 +13,7 @@ import {
 } from '../manage';
 import { shownChildren, type Tree, type Unnamed } from '../pages';
 import * as act from './node-actions';
-import { NodeSheet } from './NodeSheet';
+import { NodeSheet, type ExtraItem } from './NodeSheet';
 import { useOwnerStanding } from './sharing-parts';
 import { queueQuery, shownData, treeOptions, useOwnerActs, type PagesTools } from './PagesTab';
 
@@ -136,9 +136,12 @@ export function ManageSheet({
   moveTo,
   share,
   done,
+  extra,
 }: {
   tools: PagesTools;
   target: Target;
+  /** The space's own actions, for the top's sheet (#1243). */
+  extra?: readonly ExtraItem[];
   close: () => void;
   /** Move to…, or Copy to… for `copy`, opens its screen for the node, as the tree lists it now. */
   moveTo: (acting: act.Acting, copy: boolean) => void;
@@ -244,6 +247,7 @@ export function ManageSheet({
         share(acting);
       }}
       close={close}
+      {...(target.kind === 'top' && extra && { extra })}
     />
   );
 }
