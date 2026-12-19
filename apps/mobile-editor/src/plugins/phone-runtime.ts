@@ -514,7 +514,21 @@ export function createPhoneRuntime({
           let note: ReturnType<typeof createRoot> | null = null;
           frame = frameFor(plugin, element, draw, {
             inline,
-            call: (name, args) => extra(name, args) ?? general(name, args),
+            call: (name, args) => {
+              // A view opens no plugin page (#1270): only its commands do, in its home.
+              const [to] = args;
+              if (
+                name === 'app.navigate' &&
+                typeof to === 'object' &&
+                to !== null &&
+                'kind' in to &&
+                to.kind === 'plugin'
+              )
+                return Promise.reject(
+                  new PluginError('unsupported', 'Open a plugin’s page from its command'),
+                );
+              return extra(name, args) ?? general(name, args);
+            },
             heard(message) {
               if (message.type !== 'failed' && message.type !== 'startFailed') return;
               clearTimeout(timer);

@@ -362,6 +362,9 @@ describe('the phone’s plugins', () => {
     );
     // A place that can't show one.
     expect(await refusal(plugins.answer('', 'app.navigate', to({}), place))).toBe('unsupported');
+    // Turned off since it was listed, as the record says now.
+    state.approvals = [{ ...state.approvals[0]!, enabled: false }];
+    expect(await refusal(plugins.answer('', 'app.navigate', to({}), here))).toBe('unloaded');
     // No page is shown on a plugin's own page: its handle reads nothing.
     expect(
       await refusal(

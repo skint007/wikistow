@@ -367,8 +367,10 @@ export class PhonePlugins {
             if (!view.success) throw invalid();
             if (!place.openView) throw unsupported();
             const named = view.data.pluginId;
-            if (!set.plugins.some((each) => each.plugin.manifest.id === named))
-              throw new PluginRefusal('unloaded', 'The plugin isn’t running');
+            const running = set.plugins.find((each) => each.plugin.manifest.id === named);
+            if (!running) throw new PluginRefusal('unloaded', 'The plugin isn’t running');
+            // As the record has it now, as its page operations are checked.
+            await this.#callerOf(running.plugin);
             place.openView({ pluginId: named, viewId: view.data.viewId });
             return null;
           }
