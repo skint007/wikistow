@@ -1860,8 +1860,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       .catch(() => Alert.alert(words.pagePublish.generic))
       .finally(() => void queries.invalidateQueries({ queryKey: ['page', pageSpace] }));
   };
-  // A Publish the person's ticks queued with their draft (`tickedPublish`):
-  // Undo takes both back at once, as the web's does (#1251).
+  // A Publish the person's ticks queued with their draft (`tickedPublishOf`),
+  // said as what was ticked waiting to be sent (#1251).
   const tickedPublish =
     opened?.kind === 'page' && opened.audience === 'published' ? tickedPublishOf(publishes) : null;
   const tickedWaits = tickedPublish !== null;
@@ -2010,15 +2010,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     publicLink,
     view: body,
   });
-  /** Undo what was ticked offline, the draft and its Publish at once, as the web's Undo. */
-  const undoTicks = (version: number) => {
-    void ticks
-      .undo(version, async () =>
-        tools.ctx.keptContent?.queue.undoTicked({ spaceId: pageSpace, pageId }, version),
-      )
-      .catch(() => Alert.alert(words.pagePublish.generic))
-      .finally(() => void queries.invalidateQueries({ queryKey: ['page', pageSpace] }));
-  };
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
     read: opened?.kind === 'page' ? opened.read.mark : null,
     ready: () => {
@@ -2146,19 +2137,17 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               notes={notes}
               when={(iso) => whenOf(new Date(iso))}
               onSwitch={(next) => navigation.setParams({ view: next })}
-              cancel={tickedPublish ? words.reading.undo : words.pagePublish.cancel}
+              cancel={words.pagePublish.cancel}
               // None while the draft waits for ticks to be saved first, as the
               // web's page shows none: a flush under way may queue it again.
+              // None on the publication for a Publish ticks queued, which
+              // more ticks go into: Cancel it from the draft (#1251).
               onCancelPublish={
-                ticks.savingFirst
+                ticks.savingFirst || tickedPublish
                   ? null
-                  : tickedPublish
-                    ? tickedPublish.sending
-                      ? null
-                      : () => undoTicks(tickedPublish.version)
-                    : publishes.waiting
-                      ? () => letGo(publishes.waiting)
-                      : null
+                  : publishes.waiting
+                    ? () => letGo(publishes.waiting)
+                    : null
               }
               discard={words.edit.discard}
               onDiscardFailed={

@@ -21,14 +21,7 @@ import {
 } from 'react';
 import { Alert, AppState } from 'react-native';
 import type { WebView } from 'react-native-webview';
-import {
-  forgetPageTicks,
-  leaveAll,
-  madeNow,
-  PageTicks,
-  pageTicks,
-  type Visit,
-} from '../page-ticks';
+import { forgetPageTicks, leaveAll, PageTicks, pageTicks, type Visit } from '../page-ticks';
 import { publishMessage } from '../publishing';
 import {
   boxesOf,
@@ -96,7 +89,6 @@ export function useReadingTicks({
   tap: (tap: Tapped) => void;
   ready: () => void;
   notices: string[];
-  undo: (version: number, take: () => Promise<unknown>) => Promise<void>;
   /** Whether the draft shown waits for what was ticked to be saved first. */
   savingFirst: boolean;
 } {
@@ -211,12 +203,6 @@ export function useReadingTicks({
 
   const tap = (given: Tapped) => {
     if (!shown || markdown === null || shownText === null) return;
-    // The page still shows a draft an Undo took back, until it loads again:
-    // a tick there would be made in text and on a version that are gone.
-    if (shown.ticked !== null && ticks.undone(shown.ticked.version)) {
-      send();
-      return;
-    }
     const result = tapped(
       given,
       { mark: shown.mark, read: markdown, shown: shownText },
@@ -228,7 +214,7 @@ export function useReadingTicks({
         result.change as ReadingChange,
         // On the draft and publication the page shows, the text it was made
         // in being theirs, both from the same load.
-        madeNow({ version: shown.ticked?.version ?? null, publishedOn: shown.revision }),
+        { version: shown.ticked?.version ?? null, publishedOn: shown.revision },
       );
       return;
     }
@@ -238,11 +224,6 @@ export function useReadingTicks({
   };
 
   const notices = readingNotices(state, !online, words, (error) => publishMessage(words, error));
-  /** Undo what the page's ticks queued on the phone, as `take` takes it back (`PageTicks.undo`). */
-  const undo = useCallback(
-    (version: number, take: () => Promise<unknown>) => ticks.undo(version, take),
-    [ticks],
-  );
   // Turning to the draft saves what waits first: the draft, and what can
   // be done to it, wait until that's done, as the web's page waits.
   const [, flushed] = useReducer((n: number) => n + 1, 0);
@@ -258,7 +239,7 @@ export function useReadingTicks({
     shown !== null &&
     shown.audience !== 'published' &&
     (earlier !== undefined || state.saving || (state.changes.length > 0 && state.error === null));
-  return { tap, ready, notices, undo, savingFirst };
+  return { tap, ready, notices, savingFirst };
 }
 
 /**

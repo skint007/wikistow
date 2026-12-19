@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vite-plus/test';
 import {
   forgetPageTicks,
   leaveAll,
-  madeNow,
   pageTicks,
   PageTicks,
   readingSettled,
@@ -26,7 +25,7 @@ const water: ReadingChange = {
   line: 'water',
   checked: true,
 };
-const made = (): MadeOn => madeNow({ version: null, publishedOn: 'p1' });
+const made = (): MadeOn => ({ version: null, publishedOn: 'p1' });
 
 /** A page's ticks whose flushes the test answers: each saves, or fails while `failing`. */
 function page(pageId: string) {
@@ -245,56 +244,6 @@ describe('what the editor waits for', () => {
   });
 });
 
-describe('Undo of what ticks queued on the phone', () => {
-  it('never saves a tick made before it, one a flush under way kept included', async () => {
-    const { ticks, saved, holdFlushes } = page('page-h');
-    const visit: Visit = {};
-    ticks.view(visit, 'published');
-    ticks.focus(visit);
-    ticks.queue.add(sow, made());
-    const letGo = holdFlushes();
-    const first = ticks.queue.flush();
-    await letGo.started;
-    // Made while the first is saving, then undone: it goes, unsaved.
-    ticks.queue.add(water, made());
-    await ticks.undo(1, async () => {});
-    expect(ticks.queue.get().changes.map(({ change }) => change)).toEqual([sow]);
-    letGo();
-    await first;
-    await ticks.queue.flush();
-    expect(saved).toEqual([['sow peas']]);
-    ticks.forget();
-  });
-
-  it('leaves every tick where the undo is refused', async () => {
-    const { ticks } = page('page-h2');
-    const visit: Visit = {};
-    ticks.view(visit, 'published');
-    ticks.focus(visit);
-    ticks.queue.add(sow, made());
-    await expect(
-      ticks.undo(1, async () => {
-        throw new ApiError(409, 'stale-head', 'sending');
-      }),
-    ).rejects.toBeInstanceOf(ApiError);
-    expect(ticks.queue.get().changes).toHaveLength(1);
-    ticks.forget();
-  });
-
-  it('saves a tick made after it', async () => {
-    const { ticks, saved } = page('page-h3');
-    const visit: Visit = {};
-    ticks.view(visit, 'published');
-    ticks.focus(visit);
-    ticks.queue.add(sow, made());
-    await ticks.undo(1, async () => {});
-    ticks.queue.add(water, made());
-    await ticks.queue.flush();
-    expect(saved).toEqual([['water']]);
-    ticks.forget();
-  });
-});
-
 describe('the session’s pages', () => {
   it('give every visit to a page its one queue, and a new session a new one', () => {
     const session = {};
@@ -357,25 +306,6 @@ describe('round 1 cases', () => {
 });
 
 describe('round 2 cases', () => {
-  it('drops a tick whose save failed under way once it settles, after an Undo', async () => {
-    const { ticks, state, holdFlushes } = page('page-s1');
-    const visit: Visit = {};
-    ticks.view(visit, 'published');
-    ticks.focus(visit);
-    state.failing = true;
-    ticks.queue.add(sow, made());
-    const letGo = holdFlushes();
-    const first = ticks.queue.flush();
-    await letGo.started;
-    await ticks.undo(1, async () => {});
-    letGo();
-    await first;
-    // Gone as the failure settles, before any flush tries it; why it failed is still said.
-    expect(ticks.queue.get().changes).toHaveLength(0);
-    expect(ticks.queue.get().error).toBeInstanceOf(ApiError);
-    ticks.forget();
-  });
-
   it('says an outcome from out of sight on one visit, not on every one after', async () => {
     const { ticks } = page('page-s2');
     const visit: Visit = {};
@@ -490,86 +420,5 @@ describe('round 4 cases', () => {
     await opening;
     expect(ticks.queue.get().changes.map(({ change }) => change)).toEqual([sow, water]);
     forgetPageTicks();
-  });
-
-  it('Undo takes back the draft at once, never after a flush under way', async () => {
-    const { ticks, holdFlushes } = page('page-u2');
-    const visit: Visit = {};
-    ticks.view(visit, 'published');
-    ticks.focus(visit);
-    ticks.queue.add(sow, made());
-    const letGo = holdFlushes();
-    const first = ticks.queue.flush();
-    await letGo.started;
-    let taken = false;
-    const undone = ticks.undo(1, async () => {
-      taken = true;
-    });
-    // Asked of the phone's queue while the flush still runs.
-    expect(taken).toBe(true);
-    await undone;
-    letGo();
-    await first;
-    ticks.forget();
-  });
-
-  it('Undo keeps what the page says of a tick made after it', async () => {
-    const { ticks, state, holdFlushes } = page('page-u3');
-    const visit: Visit = {};
-    ticks.view(visit, 'published');
-    ticks.focus(visit);
-    ticks.queue.add(sow, made());
-    const letGo = holdFlushes();
-    const first = ticks.queue.flush();
-    await letGo.started;
-    await ticks.undo(1, async () => {});
-    // Made after the Undo, and left out by the flush that takes it.
-    ticks.queue.add(water, made());
-    state.dropping = true;
-    letGo();
-    await first;
-    await ticks.queue.flush();
-    expect(ticks.queue.get().changes).toHaveLength(0);
-    expect(ticks.queue.get().last?.dropped).toHaveLength(1);
-    ticks.forget();
-  });
-});
-
-describe('round 5 cases (PR #1381 round 1)', () => {
-  it('a flush that starts while an Undo is under way saves nothing made before it', async () => {
-    const { ticks, saved } = page('page-v1');
-    const visit: Visit = {};
-    ticks.view(visit, 'published');
-    ticks.focus(visit);
-    ticks.queue.add(sow, made());
-    // The phone's queue takes the draft back, slowly (its files' references).
-    let answer = () => {};
-    const undone = ticks.undo(1, () => new Promise<void>((resolve) => (answer = resolve)));
-    // The person leaves the page meanwhile: its leave flush starts.
-    const leaving = ticks.blur(visit);
-    await Promise.resolve();
-    answer();
-    await undone;
-    await leaving;
-    expect(saved).toEqual([]);
-    ticks.forget();
-  });
-});
-
-describe('round 6 cases (PR #1381 rounds 3 and 4)', () => {
-  it('knows a draft an Undo took back, and not one a refused Undo left', async () => {
-    const { ticks } = page('page-w1');
-    expect(ticks.undone(4)).toBe(false);
-    await expect(
-      ticks.undo(4, async () => {
-        throw new ApiError(409, 'stale-head', 'sending');
-      }),
-    ).rejects.toBeInstanceOf(ApiError);
-    // Refused: the draft is still there, and takes ticks.
-    expect(ticks.undone(4)).toBe(false);
-    await ticks.undo(4, async () => {});
-    expect(ticks.undone(4)).toBe(true);
-    expect(ticks.undone(5)).toBe(false);
-    ticks.forget();
   });
 });
