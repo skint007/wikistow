@@ -522,6 +522,12 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
           await client.spaceKeys(ctx, spaceId, { refresh: true }),
         ) !== null,
     },
+    spaces: {
+      createSpace: client.spaceOperations.createSpace,
+      saveSpaceOrder: client.spaceOperations.saveSpaceOrder,
+      updateMetadata: client.spaceOperations.updateMetadata,
+      deleteSpace: client.spaceOperations.deleteSpace,
+    },
     withQueued: client.queueOperations.withQueued,
     queuedPageInfo: client.queueOperations.queuedPageInfo,
     templates: {

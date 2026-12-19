@@ -139,6 +139,14 @@ export interface PagesLibrary {
   sharing: SharingLibrary;
   /** Owner work: Give access, Add again, renewing and finishing rotations (#1262). */
   owner: OwnerLibrary;
+  /** Making, renaming, ordering and deleting the person's spaces (#1243), as the web's rail and space menu do. */
+  spaces: {
+    createSpace: typeof spaceOperations.createSpace;
+    saveSpaceOrder: typeof spaceOperations.saveSpaceOrder;
+    /** A space's name and emoji (`updateMetadata` with `subject: { kind: 'space' }`). */
+    updateMetadata: typeof spaceOperations.updateMetadata;
+    deleteSpace: typeof spaceOperations.deleteSpace;
+  };
   /** The trash of the spaces this person owns (protocol section 10), as the web's Trash reads and empties it. */
   trash: {
     load: typeof trashOperations.loadTrash;
