@@ -9,10 +9,10 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
 import type { importOperations } from '@wikistow/client';
 import { File, FileMode, type FileHandle } from 'expo-file-system';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { ActivityIndicator, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { ActivityIndicator, Platform, ScrollView, Text, View } from 'react-native';
 import { isolated, shown } from '../pages';
-import { colors, space } from '../theme';
+import { space, themed, useColors } from '../theme';
 import {
   doneStatus,
   foundStatus,
@@ -25,8 +25,6 @@ import {
   skipReason,
   type ImportStage,
 } from '../transfer';
-import { readAutoLock } from '../vault-keys';
-import { autoLockChoice } from '../device';
 import { filled, type Words } from '../words';
 import { Bar } from './ExportScreen';
 import { failureText } from './node-actions';
@@ -41,6 +39,7 @@ const REPORT_LINES = 300;
 export function ImportScreen({ route, navigation, tools }: Props) {
   const { words, library, ctx } = tools;
   const { spaceId, folderId, name } = route.params;
+  const styles = useStyles();
   const queries = useQueryClient();
   const online = useSyncExternalStore(tools.connection.subscribe, () => live(tools));
   // Read as the import goes: the tools change as the connection comes and goes.
@@ -126,19 +125,10 @@ export function ImportScreen({ route, navigation, tools }: Props) {
   useEffect(() => () => flow.close(), [flow]);
   // On Android the picker is another app's screen: with Lock when you leave
   // the app on, choosing a file locks the vault and loses it. The screen
-  // says so, and Choose waits for the setting to be turned off.
-  const [locksOnLeave, setLocksOnLeave] = useState(false);
-  useEffect(() => {
-    if (Platform.OS !== 'android') return;
-    let gone = false;
-    void readAutoLock(autoLockChoice).then(
-      (choice) => !gone && setLocksOnLeave(choice.background),
-      () => {},
-    );
-    return () => {
-      gone = true;
-    };
-  }, []);
+  // says so, and Choose waits for the setting to be turned off. Read live,
+  // the choice the vault's lock follows: the screen stays mounted while
+  // the person changes it under You.
+  const locksOnLeave = Platform.OS === 'android' && tools.locksOnLeave;
   const { stage, error } = useSyncExternalStore(flow.subscribe, flow.get);
   useEffect(() => {
     navigation.setOptions({
@@ -254,6 +244,7 @@ function Footer({
   online: boolean;
   leave: () => void;
 }) {
+  const styles = useStyles();
   const stop = stage.kind === 'importing' ? stage.stop : undefined;
   if (stop === 'asking') {
     return (
@@ -294,6 +285,8 @@ function Footer({
 
 /** Says work is going on. */
 function Working({ text, testID }: { text: string; testID: string }) {
+  const styles = useStyles();
+  const colors = useColors();
   return (
     <View style={styles.working}>
       <ActivityIndicator color={colors.primary} />
@@ -314,6 +307,7 @@ function Report({
   summary: importOperations.ImportSummary;
   maxPage: string;
 }) {
+  const styles = useStyles();
   const { unresolved, skipped } = summary;
   return (
     <View style={styles.group}>
@@ -357,6 +351,7 @@ function Report({
 }
 
 function Lines({ lines }: { lines: string[] }) {
+  const styles = useStyles();
   return (
     <View style={styles.box}>
       {lines.slice(0, REPORT_LINES).map((line, at) => (
@@ -369,7 +364,7 @@ function Lines({ lines }: { lines: string[] }) {
   );
 }
 
-const styles = StyleSheet.create({
+const useStyles = themed((colors) => ({
   screen: { padding: space.edge, gap: space.medium },
   note: { fontSize: 15, lineHeight: 21, color: colors.muted },
   strong: { fontSize: 15, lineHeight: 21, fontWeight: '700', color: colors.foreground },
@@ -384,4 +379,4 @@ const styles = StyleSheet.create({
     padding: space.small + 4,
   },
   line: { fontSize: 14, color: colors.foreground },
-});
+}));

@@ -156,6 +156,11 @@ export type PagesTools = {
   plugins?: PhonePlugins;
   /** The signed-in person's name, as a template's `{{me}}` fills in (#1240). */
   accountName: string;
+  /**
+   * Lock when you leave the app is on, as the vault's lock follows it now
+   * (`VaultPanel`'s choice): Import on Android waits while it is (#1273).
+   */
+  locksOnLeave: boolean;
 };
 
 /** Online, and the session confirmed: what reads and writes the server go by. */
