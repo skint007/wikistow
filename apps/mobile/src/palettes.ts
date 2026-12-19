@@ -55,6 +55,7 @@ const TOKENS = {
     strong: '#2d2a26',
     'strong-foreground': '#ffffff',
     'update-dot': '#2563eb',
+    'draft-dot': '#d97706',
     line: '#d9d1c4',
   },
   slate: {
@@ -96,6 +97,7 @@ const TOKENS = {
     strong: '#e2e8f0',
     'strong-foreground': '#0a0f1c',
     'update-dot': '#60a5fa',
+    'draft-dot': '#f59e0b',
     line: '#1f2a3d',
   },
   warm: {
@@ -137,6 +139,7 @@ const TOKENS = {
     strong: '#eee7df',
     'strong-foreground': '#131110',
     'update-dot': '#60a5fa',
+    'draft-dot': '#f59e0b',
     line: '#2c2825',
   },
   oled: {
@@ -178,6 +181,7 @@ const TOKENS = {
     strong: '#f4f4f5',
     'strong-foreground': '#000000',
     'update-dot': '#60a5fa',
+    'draft-dot': '#f59e0b',
     line: '#1f1f23',
   },
 } as const satisfies Record<Palette, Record<string, string>>;
@@ -271,6 +275,8 @@ export interface Colors {
   onStrong: string;
   /** A dot that says something is new, as the web's update dot. */
   dot: string;
+  /** The tree's mark for unpublished changes, as the web's draft dot. */
+  draftDot: string;
 }
 
 const colorsOf = (palette: Palette): Colors => {
@@ -290,6 +296,7 @@ const colorsOf = (palette: Palette): Colors => {
     strong: t.strong,
     onStrong: t['strong-foreground'],
     dot: t['update-dot'],
+    draftDot: t['draft-dot'],
   };
 };
 
