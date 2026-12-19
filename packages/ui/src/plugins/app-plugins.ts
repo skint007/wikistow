@@ -1,10 +1,4 @@
-import {
-  linkablePages,
-  ownerOperations,
-  patient,
-  searchOperations,
-  trashOperations,
-} from '@wikistow/client';
+import { ownerOperations, patient, searchOperations, trashOperations } from '@wikistow/client';
 import { PageId, pageRoutes, SpaceId } from '@wikistow/contracts';
 import { PluginError, type PageRef } from '@wikistow/plugin-sdk';
 import {
@@ -18,7 +12,6 @@ import { contentChanged } from '../data/content-changed';
 import { pageWriter } from '../data/offline-changes';
 import { noAnswer } from '../data/connection';
 import {
-  queueOf,
   searchIndexQuery,
   spaceKeysQuery,
   spacesQuery,
@@ -34,7 +27,7 @@ import { editorDrafts } from './drafts';
 import { browserStore } from './library';
 import { createLocation } from './location';
 import { createMarkdownDrawings } from './markdown-drawings';
-import { indexChanges } from './page-rows';
+import { indexChanges, trashFor } from '@wikistow/client/plugin-host';
 import { batchTurn, pagesFor, pluginError, session, type Caller } from './pages';
 import { createRuntime, type OpenDraft, type PluginSession } from './runtime';
 import { isSafeModeKey, tabSafeMode } from './safe-mode';
@@ -113,130 +106,80 @@ export function startAppPlugins(queryClient: QueryClient) {
    * app. Only a space's owners delete there, which is checked before
    * anything is asked.
    */
-  const trash = async (
+  const trash = (
     caller: Caller,
     ctx: ReturnType<typeof session>,
-    pages: readonly PageRef[],
+    pages: readonly { spaceId: SpaceId; pageId: PageId }[],
     mayStill: (page: { spaceId: SpaceId; pageId: PageId }) => Promise<void>,
-  ): Promise<boolean> => {
-    const spaceIds = [...new Set(pages.map(({ spaceId }) => SpaceId.parse(spaceId)))];
-    const spaces = await latest(spacesQuery(ctx));
-    if (!spaceIds.every((id) => spaces.find((space) => space.id === id)?.role === 'owner'))
-      throw new PluginError('forbidden', 'Only a space’s owners move its pages to the trash');
-    // As the app's own Delete (`mayDelete`): not while the person has yet to
-    // confirm who added them as an owner; offline, the check waits for the
-    // server. From the owner check's read (`ownerToConfirmQuery` shares
-    // `spaceKeysQuery`'s), so an adder known to be unconfirmed still blocks
-    // when the server doesn't answer.
-    for (const spaceId of spaceIds) {
-      const adder = await latest(spaceKeysQuery(ctx, spaceId)).then(
-        (keys) => (ownerOperations.adderToConfirm(ctx, keys) ? 'unconfirmed' : 'owner'),
-        (error: unknown) => (noAnswer(error) ? 'checking' : 'unconfirmed'),
-      );
-      if (adder === 'unconfirmed')
-        throw new PluginError(
-          'forbidden',
-          'The person has yet to confirm who added them as an owner of that space',
-        );
-    }
-    const titles = new Map<string, { title: string | null; folders: readonly string[] }>();
-    for (const spaceId of spaceIds) {
-      for (const { id, title, folders } of linkablePages(await latest(treeQuery(ctx, spaceId))))
-        titles.set(id, { title, folders });
-    }
-    // A page only: a folder's ID would take everything in it, which the prompt wouldn't list.
-    if (!pages.every(({ pageId }) => titles.has(pageId)))
-      throw new PluginError('not-found', 'There is no such page');
-    // One with changes waiting on this device would go for good if made
-    // here, or after them: once they are sent, it goes as any other.
-    const queue = queueOf(ctx);
-    for (const { pageId } of pages) {
-      if (await queue?.entry(PageId.parse(pageId)).catch(() => null))
-        throw new PluginError(
-          'unsupported',
-          'A page has changes saved on this device only. Try again once they are sent.',
-        );
-    }
-    const named = pages.map((page) => ({
-      ...page,
-      title: titles.get(page.pageId)?.title ?? null,
-      folders: titles.get(page.pageId)?.folders ?? [],
-    }));
-    const agreed = await pluginTrashPrompts.ask(
-      { plugin: caller.name, pages: named.map(({ title, folders }) => ({ title, folders })) },
-      caller.signal,
-    );
-    if (!agreed || !caller.live()) return false;
-    const unloaded = () => new PluginError('unloaded', 'The plugin was turned off');
-    const writer = pageWriter(patient(ctx, unloaded, caller.signal));
-    const trashed: PageId[] = [];
-    // Offline, a delete waits on this device, to go once back online.
-    let waiting = 0;
-    try {
-      for (const { spaceId, pageId, title } of named) {
-        // Turned off meanwhile: the rest stay, as the batches stop.
-        if (!caller.live()) throw unloaded();
-        const nodeId = PageId.parse(pageId);
-        const done = await batchTurn(async () => {
-          await mayStill({ spaceId: SpaceId.parse(spaceId), pageId: nodeId });
-          // What is typed in it here goes with it, as its draft.
-          await drafts.flush(caller, { spaceId, pageId });
-          return writer.deleteNode({
-            spaceId: SpaceId.parse(spaceId),
-            nodeId,
+  ): Promise<boolean> =>
+    trashFor(
+      caller,
+      ctx,
+      pages,
+      mayStill,
+      {
+        spaces: () => latest(spacesQuery(ctx)),
+        // As the app's own Delete (`mayDelete`): not while the person has yet to
+        // confirm who added them as an owner; offline, the check waits for the
+        // server. From the owner check's read (`ownerToConfirmQuery` shares
+        // `spaceKeysQuery`'s), so an adder known to be unconfirmed still blocks
+        // when the server doesn't answer.
+        adder: (spaceId) =>
+          latest(spaceKeysQuery(ctx, spaceId)).then(
+            (keys) => (ownerOperations.adderToConfirm(ctx, keys) ? 'unconfirmed' : 'owner'),
+            (error: unknown) => (noAnswer(error) ? 'checking' : 'unconfirmed'),
+          ),
+        tree: (spaceId) => latest(treeQuery(ctx, spaceId)),
+        ask: (asked, signal) => pluginTrashPrompts.ask(asked, signal),
+        flush: (page) => drafts.flush(caller, page),
+        remove: (waiting, { spaceId, pageId, title }) =>
+          pageWriter(waiting).deleteNode({
+            spaceId,
+            nodeId: pageId,
             node: 'page',
             name: pageTitle(title),
-          });
-        });
-        if (done === 'trashed') trashed.push(nodeId);
-        else waiting += 1;
+          }),
         // Off it at once if shown, trashed or waiting to be, as the app's own
         // Delete goes to the space, so nothing is typed into it.
-        const shown = where.shown()?.page;
-        if (shown?.pageId === pageId)
-          void where.navigate({ kind: 'space', spaceId: shown.spaceId });
-      }
-    } catch (error) {
-      // Those before it went: the plugin is told how many, and the notice offers Undo.
-      const { code, message } = pluginError(error);
-      throw new PluginError(
-        code,
-        trashed.length === 0
-          ? message
-          : `${message} ${trashed.length} of ${named.length} pages went to the trash first.`,
-      );
-    } finally {
-      for (const spaceId of spaceIds) void contentChanged(queryClient, ctx, { spaceId });
-      for (const pageId of trashed) {
-        const spaceId = SpaceId.parse(named.find((page) => page.pageId === pageId)?.spaceId);
-        void contentChanged(queryClient, ctx, { spaceId, pageId });
-      }
-      void queryClient.invalidateQueries({ queryKey: trashQuery(ctx).queryKey });
-      const said = i18n.getFixedT(null, 'plugins', 'trashNotice');
-      const later = waiting === 0 ? '' : ` ${said('later', { count: waiting })}`;
-      if (trashed.length === 0 && waiting > 0)
-        showNotice({ ctx, message: said('waiting', { name: caller.name, count: waiting }) });
-      if (trashed.length > 0) {
-        showNotice({
-          ctx,
-          message: `${said('moved', { name: caller.name, count: trashed.length })}${later}`,
-          // Back at the batches' pace too, the trash listed once.
-          undo: async () => {
-            const waiting = patient(ctx, unloaded);
-            const { items } = await waiting.api.call(pageRoutes.listTrash);
-            const back = new Set<string>(trashed);
-            for (const { trashId, nodeId } of items) {
-              if (back.has(nodeId))
-                await batchTurn(() => trashOperations.restoreTrash(waiting, trashId));
-            }
-            for (const spaceId of spaceIds) await contentChanged(queryClient, ctx, { spaceId });
-            await queryClient.invalidateQueries({ queryKey: trashQuery(ctx).queryKey });
-          },
-        });
-      }
-    }
-    return true;
-  };
+        went: ({ pageId }) => {
+          const shown = where.shown()?.page;
+          if (shown?.pageId === pageId)
+            void where.navigate({ kind: 'space', spaceId: shown.spaceId });
+        },
+      },
+      ({ spaceIds, named, trashed, waiting }) => {
+        for (const spaceId of spaceIds) void contentChanged(queryClient, ctx, { spaceId });
+        for (const pageId of trashed) {
+          const spaceId = SpaceId.parse(named.find((page) => page.pageId === pageId)?.spaceId);
+          void contentChanged(queryClient, ctx, { spaceId, pageId });
+        }
+        void queryClient.invalidateQueries({ queryKey: trashQuery(ctx).queryKey });
+        const said = i18n.getFixedT(null, 'plugins', 'trashNotice');
+        const later = waiting === 0 ? '' : ` ${said('later', { count: waiting })}`;
+        if (trashed.length === 0 && waiting > 0)
+          showNotice({ ctx, message: said('waiting', { name: caller.name, count: waiting }) });
+        if (trashed.length > 0) {
+          showNotice({
+            ctx,
+            message: `${said('moved', { name: caller.name, count: trashed.length })}${later}`,
+            // Back at the batches' pace too, the trash listed once.
+            undo: async () => {
+              const unloaded = () => new PluginError('unloaded', 'The plugin was turned off');
+              const waiting = patient(ctx, unloaded);
+              const { items } = await waiting.api.call(pageRoutes.listTrash);
+              const back = new Set<string>(trashed);
+              for (const { trashId, nodeId } of items) {
+                if (back.has(nodeId))
+                  await batchTurn(() => trashOperations.restoreTrash(waiting, trashId));
+              }
+              for (const spaceId of spaceIds) await contentChanged(queryClient, ctx, { spaceId });
+              await queryClient.invalidateQueries({ queryKey: trashQuery(ctx).queryKey });
+            },
+          });
+        }
+      },
+      pluginError,
+    );
 
   const own = createRuntime(store, {
     session: vaultSession,

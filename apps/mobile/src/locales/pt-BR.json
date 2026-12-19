@@ -2335,6 +2335,29 @@
     "savingFirst": "Salvando suas alterações antes de abrir o rascunho…",
     "tickedWaits": "O que você marcou aguarda envio"
   },
+  "pluginTrash": {
+    "titleOne": "Mover uma página para a lixeira?",
+    "titleMany": "Mover {{count}} páginas para a lixeira?",
+    "asksOne": "{{name}} pede para mover esta página para a lixeira. Ela fica lá por 30 dias, e até lá você pode restaurá-la da lixeira. Qualquer link público para ela deixa de funcionar.",
+    "asksMany": "{{name}} pede para mover estas {{count}} páginas para a lixeira. Elas ficam lá por 30 dias, e até lá você pode restaurá-las da lixeira. Os links públicos para elas deixam de funcionar.",
+    "keepOne": "Manter",
+    "keepMany": "Manter",
+    "move": "Mover para a lixeira",
+    "unreadableFolder": "Pasta ilegível",
+    "movedOne": "{{name}} moveu uma página para a lixeira.",
+    "movedMany": "{{name}} moveu {{count}} páginas para a lixeira.",
+    "waitingOne": "{{name}}: uma página vai quando você voltar a ficar online.",
+    "waitingMany": "{{name}}: {{count}} páginas vão quando você voltar a ficar online.",
+    "laterOne": "Uma página vai quando você voltar a ficar online.",
+    "laterMany": "{{count}} páginas vão quando você voltar a ficar online."
+  },
+  "agentWork": {
+    "agents": "Agentes",
+    "note": ": {{note}}",
+    "failed": "Seus agentes não receberam as chaves mais recentes. {{message}}",
+    "offRecord": "O servidor lista acessos dos seus agentes que o seu próprio registro não tem. Confira na página Agentes.",
+    "toConfirm": "Um proprietário colocou um dos seus agentes em um grupo. Confirme ou recuse na página Agentes."
+  },
   "spaceMoves": {
     "moveInto": "Mover espaço para…",
     "copyInto": "Copiar espaço para…",
@@ -2365,12 +2388,5 @@
     "newName": "{{name}} (cópia)",
     "make": "Criar o novo espaço",
     "cancel": "Cancelar"
-  },
-  "agentWork": {
-    "agents": "Agentes",
-    "note": ": {{note}}",
-    "failed": "Seus agentes não receberam as chaves mais recentes. {{message}}",
-    "offRecord": "O servidor lista acessos dos seus agentes que o seu próprio registro não tem. Confira na página Agentes.",
-    "toConfirm": "Um proprietário colocou um dos seus agentes em um grupo. Confirme ou recuse na página Agentes."
   }
 }

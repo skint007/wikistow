@@ -13,7 +13,7 @@ import { z } from 'zod';
 import { api } from '../api';
 import { errorMessage } from '../errors';
 import { desktop } from '../desktop';
-import { pageBlockProperties } from '../plugins/block-properties';
+import { pageBlockProperties } from '@wikistow/client/plugin-host';
 import { vaultSession } from '../plugins/app-plugins';
 import { createLocation } from '../plugins/location';
 import { createMarkdownDrawings } from '../plugins/markdown-drawings';

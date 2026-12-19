@@ -14,7 +14,7 @@ import {
 } from '@wikistow/plugin-sdk';
 import type { OutputResult } from '@wikistow/plugin-sdk/protocol';
 import type { ReadField } from './block-form';
-import type { BlockProperties } from './block-properties';
+import type { BlockProperties } from '@wikistow/client/plugin-host';
 
 /** Which of a plugin's code registered something: what goes wrong with it is said as that part's. */
 export type Part = 'app' | 'script';

@@ -12,7 +12,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { drawnByApp, updatedBy } from './in-place';
 import { createRoot } from 'react-dom/client';
 import { cn } from '@/lib/utils';
-import { propertyNamed, type BlockProperties } from './block-properties';
+import { propertyNamed, type BlockProperties } from '@wikistow/client/plugin-host';
 import { boundSet, checkField, FieldControl, type Checked, type FieldText } from './field-control';
 import { ErrorLine } from '@/components/use-action';
 import { i18n, useT } from '../i18n';

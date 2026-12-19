@@ -2335,6 +2335,29 @@
     "savingFirst": "Deine Änderungen werden gespeichert, bevor der Entwurf öffnet…",
     "tickedWaits": "Was du abgehakt hast, wartet auf das Senden"
   },
+  "pluginTrash": {
+    "titleOne": "Eine Seite in den Papierkorb verschieben?",
+    "titleMany": "{{count}} Seiten in den Papierkorb verschieben?",
+    "asksOne": "{{name}} möchte diese Seite in den Papierkorb verschieben. Sie bleibt dort 30 Tage, und bis dahin kannst du sie aus dem Papierkorb wiederherstellen. Ein öffentlicher Link darauf endet.",
+    "asksMany": "{{name}} möchte diese {{count}} Seiten in den Papierkorb verschieben. Sie bleiben dort 30 Tage, und bis dahin kannst du sie aus dem Papierkorb wiederherstellen. Öffentliche Links darauf enden.",
+    "keepOne": "Behalten",
+    "keepMany": "Behalten",
+    "move": "In den Papierkorb",
+    "unreadableFolder": "Unlesbarer Ordner",
+    "movedOne": "{{name}} hat eine Seite in den Papierkorb verschoben.",
+    "movedMany": "{{name}} hat {{count}} Seiten in den Papierkorb verschoben.",
+    "waitingOne": "{{name}}: Eine Seite folgt, sobald du wieder online bist.",
+    "waitingMany": "{{name}}: {{count}} Seiten folgen, sobald du wieder online bist.",
+    "laterOne": "Eine Seite folgt, sobald du wieder online bist.",
+    "laterMany": "{{count}} Seiten folgen, sobald du wieder online bist."
+  },
+  "agentWork": {
+    "agents": "Agenten",
+    "note": ": {{note}}",
+    "failed": "Deine Agenten haben die neuesten Schlüssel nicht bekommen. {{message}}",
+    "offRecord": "Der Server listet Zugriff für deine Agenten, den dein eigener Datensatz nicht enthält. Prüf das auf der Seite „Agenten“.",
+    "toConfirm": "Ein Eigentümer hat einen deiner Agenten in eine Gruppe aufgenommen. Bestätige oder lehne das auf der Seite „Agenten“ ab."
+  },
   "spaceMoves": {
     "moveInto": "Bereich verschieben nach…",
     "copyInto": "Bereich kopieren nach…",
@@ -2365,12 +2388,5 @@
     "newName": "{{name}} (Kopie)",
     "make": "Neuen Bereich erstellen",
     "cancel": "Abbrechen"
-  },
-  "agentWork": {
-    "agents": "Agenten",
-    "note": ": {{note}}",
-    "failed": "Deine Agenten haben die neuesten Schlüssel nicht bekommen. {{message}}",
-    "offRecord": "Der Server listet Zugriff für deine Agenten, den dein eigener Datensatz nicht enthält. Prüf das auf der Seite „Agenten“.",
-    "toConfirm": "Ein Eigentümer hat einen deiner Agenten in eine Gruppe aufgenommen. Bestätige oder lehne das auf der Seite „Agenten“ ab."
   }
 }

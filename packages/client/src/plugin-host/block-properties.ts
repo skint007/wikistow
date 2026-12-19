@@ -1,10 +1,10 @@
+import { splitFrontmatter } from '../markdown/frontmatter.ts';
 import {
   foldPropertyName,
   isPropertyName,
   readProperties,
-  splitFrontmatter,
   type PropertyData,
-} from '@wikistow/client';
+} from '../markdown/properties.ts';
 import { PluginError, type PropertyValue } from '@wikistow/plugin-sdk';
 
 // A page's properties as a plugin block sees and sets them (#212): its

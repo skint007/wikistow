@@ -8,7 +8,7 @@ import type { Literal, Nodes, Root } from 'mdast';
 import type { Options } from 'mdast-util-to-markdown';
 import type { Processor } from 'unified';
 import { drawBlock, type BlockDrawing, type BlockInputs } from '../../../plugins/block-drawing';
-import { blockProperties } from '../../../plugins/block-properties';
+import { blockProperties } from '@wikistow/client/plugin-host';
 import type { PluginBlock } from '../../../plugins/runtime';
 import type { VisualHost } from './host';
 import { changedRanges, EXTERNAL } from './plugins';

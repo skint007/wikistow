@@ -2335,6 +2335,29 @@
     "savingFirst": "Guardando tus cambios antes de abrir el borrador…",
     "tickedWaits": "Lo que marcaste espera a enviarse"
   },
+  "pluginTrash": {
+    "titleOne": "¿Mover una página a la papelera?",
+    "titleMany": "¿Mover {{count}} páginas a la papelera?",
+    "asksOne": "{{name}} pide mover esta página a la papelera. Se queda allí 30 días, y hasta entonces puedes restaurarla desde la papelera. Cualquier enlace público a ella deja de funcionar.",
+    "asksMany": "{{name}} pide mover estas {{count}} páginas a la papelera. Se quedan allí 30 días, y hasta entonces puedes restaurarlas desde la papelera. Los enlaces públicos a ellas dejan de funcionar.",
+    "keepOne": "Conservarla",
+    "keepMany": "Conservarlas",
+    "move": "Mover a la papelera",
+    "unreadableFolder": "Carpeta ilegible",
+    "movedOne": "{{name}} movió una página a la papelera.",
+    "movedMany": "{{name}} movió {{count}} páginas a la papelera.",
+    "waitingOne": "{{name}}: una página irá cuando vuelvas a estar en línea.",
+    "waitingMany": "{{name}}: {{count}} páginas irán cuando vuelvas a estar en línea.",
+    "laterOne": "Una página irá cuando vuelvas a estar en línea.",
+    "laterMany": "{{count}} páginas irán cuando vuelvas a estar en línea."
+  },
+  "agentWork": {
+    "agents": "Agentes",
+    "note": ": {{note}}",
+    "failed": "Tus agentes no recibieron las claves más recientes. {{message}}",
+    "offRecord": "El servidor muestra accesos de tus agentes que tu propio registro no tiene. Revísalo en la página Agentes.",
+    "toConfirm": "Un propietario puso a uno de tus agentes en un grupo. Confírmalo o recházalo en la página Agentes."
+  },
   "spaceMoves": {
     "moveInto": "Mover espacio a…",
     "copyInto": "Copiar espacio a…",
@@ -2365,12 +2388,5 @@
     "newName": "{{name}} (copia)",
     "make": "Crear el espacio nuevo",
     "cancel": "Cancelar"
-  },
-  "agentWork": {
-    "agents": "Agentes",
-    "note": ": {{note}}",
-    "failed": "Tus agentes no recibieron las claves más recientes. {{message}}",
-    "offRecord": "El servidor muestra accesos de tus agentes que tu propio registro no tiene. Revísalo en la página Agentes.",
-    "toConfirm": "Un propietario puso a uno de tus agentes en un grupo. Confírmalo o recházalo en la página Agentes."
   }
 }

@@ -40,8 +40,12 @@ import { PhoneIndex } from './page-index';
 import { Diagrams } from '../diagrams';
 import { DiagramFrameView } from './DiagramFrameView';
 import { PhonePlugins, type PluginTools } from '../plugins';
+import { pluginPagesTools } from './plugin-pages';
 import { pluginFrameText } from './page-plugins';
-import { WaitingChanges } from './WaitingChanges';
+import { useConfirm, WaitingChanges } from './WaitingChanges';
+
+/** How long a plugin's trash question waits before it takes a tap, as the web's (`SETTLE_MS`). */
+const TRASH_SETTLE_MS = 600;
 import { WhatsNewRow } from './WhatsNew';
 import { KeepForOffline } from './KeepForOffline';
 import { ShowPropertiesCard } from './ShowPropertiesCard';
@@ -455,12 +459,37 @@ export function SignedInTabs({
   const diagrams = useMemo(() => new Diagrams(), []);
   useEffect(() => () => diagrams.end(), [diagrams]);
   // The session's plugins (#1270), listed and read with the session, which go with the tabs.
+  // Their page operations read the Pages tab's trees and the index (`pluginPagesTools`).
+  // Their trash prompt is asked here, in the tabs, so it goes with them at a lock.
+  // A new question's buttons wait a moment, as the web's: a double tap answers one only.
+  const [trashPrompt, askTrash, cancelTrash] = useConfirm(given.words, TRASH_SETTLE_MS);
+  const trashConfirm = useRef({ ask: askTrash, cancel: cancelTrash });
+  trashConfirm.current = { ask: askTrash, cancel: cancelTrash };
+  const pluginPages = useMemo(
+    () =>
+      pluginPagesTools(
+        () => {
+          if (!indexTools.current)
+            throw new Error('The plugins’ pages are read before their tools');
+          return indexTools.current;
+        },
+        queries,
+        () => trashConfirm.current,
+      ),
+    [queries],
+  );
   const pluginTools = useRef<PluginTools>({
     ctx: given.ctx,
     server: given.server,
     fetch: following.fetch,
+    pages: pluginPages,
   });
-  pluginTools.current = { ctx: given.ctx, server: given.server, fetch: following.fetch };
+  pluginTools.current = {
+    ctx: given.ctx,
+    server: given.server,
+    fetch: following.fetch,
+    pages: pluginPages,
+  };
   const plugins = useMemo(() => new PhonePlugins(() => pluginTools.current, pluginFrameText), []);
   useEffect(() => () => plugins.end(), [plugins]);
   // The files decrypted for the share sheet go as a session starts and
@@ -682,6 +711,7 @@ export function SignedInTabs({
               )}
             </Tab.Screen>
           </Tab.Navigator>
+          {trashPrompt}
           {share && (
             <ShareSheet
               key={share.progress.ids.pageId}

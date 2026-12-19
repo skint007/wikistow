@@ -106,6 +106,30 @@ describe('editing a page on the phone', () => {
     expect(editing.unsaved()).toBeNull();
   });
 
+  it('saves a plugin’s change on top of what was typed, its data alone too', async () => {
+    const { sent, save } = server();
+    const { editing } = session(save);
+    editing.edit('# Beds\n\nPeas');
+    editing.setTitle('Garden');
+    await editing.flush();
+    await editing.revise({ extensions: { 'plugin.counter': { n: 1 } } });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.basedOn).toBe(sent[0]!.revisionId);
+    expect(sent[1]!.payload).toMatchObject({
+      title: 'Garden',
+      markdown: '# Beds\n\nPeas',
+      extensions: { 'plugin.counter': { n: 1 } },
+    });
+    await editing.revise({ markdown: '# Beds\n\nPeas and beans' });
+    expect(sent[2]!.payload.extensions['plugin.counter']).toEqual({ n: 1 });
+    expect(editing.savedVersion()?.revisionId).toBe(sent[2]!.revisionId);
+    // Too large to save: refused, nothing changed or sent.
+    expect(() =>
+      editing.revise({ markdown: 'x'.repeat(pageRoutes.MAX_MARKDOWN_BYTES + 1) }),
+    ).toThrow(PageTooLarge);
+    expect(sent).toHaveLength(3);
+  });
+
   it('stops at a save someone else made first, keeping the text', async () => {
     const { sent, save } = server(() => new ApiError(409, 'stale-head', 'Saved elsewhere'));
     const { editing } = session(save);

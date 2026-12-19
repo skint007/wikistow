@@ -116,6 +116,7 @@ export function wordsFor(language: string): Words {
     agents: { ...en.agents, ...catalog.agents },
     looks: { ...en.looks, ...catalog.looks },
     plugins: { ...en.plugins, ...catalog.plugins },
+    pluginTrash: { ...en.pluginTrash, ...catalog.pluginTrash },
     reading: { ...en.reading, ...catalog.reading },
     spaceMoves: { ...en.spaceMoves, ...catalog.spaceMoves },
     agentWork: { ...en.agentWork, ...catalog.agentWork },

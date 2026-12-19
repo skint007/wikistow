@@ -54,17 +54,22 @@ export function useReaderPlugins(
     shown,
     doc,
     open,
+    left,
   }: {
     view: RefObject<ComponentRef<typeof WebView> | null>;
     shown: ReaderShown | null;
     doc: number | null;
     open: CallPlace['open'];
+    /** A plugin moved a page to the trash: the screen goes if it shows it. */
+    left: NonNullable<CallPlace['left']>;
   },
 ) {
   const latest = useRef(shown);
   latest.current = shown;
   const opener = useRef(open);
   opener.current = open;
+  const leaving = useRef(left);
+  leaving.current = left;
   /** The document loaded now, which answers and links go by. */
   const docNow = useRef(doc);
   docNow.current = doc;
@@ -130,6 +135,7 @@ export function useReaderPlugins(
         page: now.page,
         read: (pluginId) => plugins.readVersion(pluginId, now.page, now.version, now.revision),
         open: (page) => opener.current(page),
+        left: (page) => leaving.current(page),
       };
       const answer = (reply: object) => {
         if (docNow.current === from)

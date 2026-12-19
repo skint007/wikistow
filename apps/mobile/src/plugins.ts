@@ -8,10 +8,13 @@
 // keys, and gives a plugin only what the web's plugin API gives it.
 //
 // A plugin whose manifest says it doesn't work on a phone (`platforms`)
-// doesn't run here. Writing pages, and the page operations beyond reading
-// one, aren't on the phone yet: they are refused as `unsupported`.
-import type { ClientContext } from '@wikistow/client';
+// doesn't run here. Its page operations (`host.pages`) are every app's
+// (`@wikistow/client/plugin-host`), given the phone's tree, index, editor
+// and trash prompt (`PluginPagesTools`).
+import type { ClientContext, searchOperations, spaceOperations } from '@wikistow/client';
+import type { EditingCaller, HostPages, TrashDone, TrashPorts } from '@wikistow/client/plugin-host';
 import type { InstalledPlugin, PluginScope, pluginRoutes } from '@wikistow/contracts';
+import { draftOf } from './plugin-drafts';
 import type { PluginParts } from './reader';
 import { z } from 'zod';
 
@@ -19,6 +22,12 @@ import { z } from 'zod';
 // libsodium is ready (`sodium.ts`), after this module is.
 const client = () => import('@wikistow/client');
 const contracts = () => import('@wikistow/contracts');
+const host = () => import('@wikistow/client/plugin-host');
+
+type Tree = Awaited<ReturnType<typeof spaceOperations.loadTree>>;
+
+/** What the record says of an installed plugin, as callers are checked against it. */
+type PluginApprovalNow = { id: string; hash: string; enabled: boolean };
 
 /** A plugin as the phone gives it to a page: approved, turned on, its files read (`PhonePlugin`). */
 export type PhonePlugin = {
@@ -56,6 +65,29 @@ export const LISTED_MS = 60_000;
 /** Whether a plugin says it works on a phone: one that doesn't say runs, as on the web. */
 export const runsOnPhone = (plugin: InstalledPlugin) => plugin.manifest.platforms?.phone !== 'none';
 
+/**
+ * What plugins' page operations need of the app beyond the session, as the
+ * web's host gives them its sidebar's tree, its index and its prompts.
+ */
+export type PluginPagesTools = {
+  /** A space's tree as the Pages tab shows it, with what waits on this phone. */
+  tree: (spaceId: string) => Promise<Tree>;
+  /** The session's search index, as up to date as the trees (`PhoneIndex.latest`). */
+  index: () => Promise<searchOperations.PageIndex>;
+  /** What the tree lists folders and pages by where names decide the order, in the app's words. */
+  labels: {
+    folder: (folder: Tree['folders'][number]) => string;
+    page: (page: Tree['pages'][number]) => string;
+  };
+  /** A plugin changed a space's tree (a page or folder made, something moved): it shows. */
+  changed: (spaceId: string) => void;
+  /** The trash's lists, prompt and Delete, as the phone's own (`trashFor`). */
+  trash: Pick<TrashPorts, 'spaces' | 'adder' | 'ask' | 'remove'> & {
+    /** How it went, once anything was tried: the trees show it, and a notice says so, with Undo. */
+    after: (plugin: string, done: TrashDone) => void;
+  };
+};
+
 /** What the plugins need of the session. */
 export type PluginTools = {
   ctx: ClientContext;
@@ -63,6 +95,8 @@ export type PluginTools = {
   server: string;
   /** `fetch` with the session, as its requests are sent. */
   fetch: typeof fetch;
+  /** What their page operations need of the app. */
+  pages: PluginPagesTools;
 };
 
 /** Where a call came from, which answers what only it can: the page shown. */
@@ -73,6 +107,8 @@ export type CallPlace = {
   read: (pluginId: string) => Promise<unknown>;
   /** Open a page, in the version named if one is, as `host.app.navigate` goes to one. */
   open: (page: { spaceId: string; pageId: string; version?: 'draft' | 'published' }) => void;
+  /** A plugin moved `page` to the trash: the place leaves it if it shows it. */
+  left?: (page: { spaceId: string; pageId: string }) => void;
 };
 
 /** The session's plugins: listed, their files read, kept for the session. */
@@ -88,6 +124,21 @@ export class PhonePlugins {
   /** How many times the plugins changed in this session, for what draws them (`changes`). */
   #changes = 0;
   #ended = false;
+  /**
+   * Listings one at a time, each after the one before: a listing never
+   * ends after a newer one, so the last that ended is what holds.
+   */
+  #listingQueue: Promise<unknown> = Promise.resolve();
+  /**
+   * What the last listing that ended runs, by plugin and version: a call
+   * answered from an older set never starts one it left out.
+   */
+  #running: ReadonlyMap<string, string> | null = null;
+  /**
+   * Each running plugin's writes this minute and its unloading, as the web's
+   * runtime keeps them for a loaded plugin: aborted once it no longer runs.
+   */
+  readonly #callers = new Map<string, { key: string; write: () => void; stop: AbortController }>();
 
   constructor(tools: () => PluginTools, runtime: () => Promise<string>) {
     this.#tools = tools;
@@ -112,10 +163,13 @@ export class PhonePlugins {
     const now = Date.now();
     if (this.#listed && now - this.#listed.at < LISTED_MS) return this.#listed.set;
     const before = this.#listed?.set;
-    const set = this.#list().catch((error: unknown) => {
-      if (before) return before;
-      throw error;
-    });
+    const set = this.#listingQueue
+      .then(() => this.#list())
+      .catch((error: unknown) => {
+        if (before) return before;
+        throw error;
+      });
+    this.#listingQueue = set.catch(() => {});
     this.#listed = { at: now, set };
     // One that fails isn't kept: the next page asks again.
     set.catch(() => {
@@ -130,7 +184,10 @@ export class PhonePlugins {
     const { pluginRoutes } = await contracts();
     const approvals = pluginOperations.listPluginApprovals(ctx);
     const runtime = this.#runtime();
-    if (approvals.length === 0) return { runtime: await runtime, plugins: [] };
+    if (approvals.length === 0) {
+      this.#reconcile(pluginOperations.listPluginApprovals, []);
+      return { runtime: await runtime, plugins: [] };
+    }
     let library: pluginRoutes.LibraryPlugin[];
     try {
       library = (
@@ -173,7 +230,36 @@ export class PhonePlugins {
         }
       }),
     );
-    return { runtime: await runtime, plugins: plugins.filter((each) => each !== null) };
+    const listed = plugins.filter((each) => each !== null);
+    this.#reconcile(
+      pluginOperations.listPluginApprovals,
+      listed.map(({ plugin }) => plugin),
+    );
+    return { runtime: await runtime, plugins: listed };
+  }
+
+  /**
+   * Unload every caller whose plugin the account's record, as it is now,
+   * no longer has turned on at the version it runs, or the last listing
+   * that ended doesn't run, as a version taken out of the library: what it
+   * does from now on fails, as the web unloads a plugin turned off, removed
+   * or replaced. `running`: what a listing that just ended runs, which
+   * holds from now on.
+   */
+  #reconcile(
+    approvalsOf: (ctx: ClientContext) => readonly PluginApprovalNow[],
+    running?: readonly InstalledPlugin[],
+  ) {
+    if (this.#ended) return;
+    if (running) this.#running = new Map(running.map((plugin) => [plugin.manifest.id, plugin.key]));
+    const approvals = approvalsOf(this.#tools().ctx);
+    for (const [id, caller] of this.#callers) {
+      const approval = approvals.find((each) => each.id === id);
+      const approved = approval?.enabled && approval.hash === caller.key;
+      if (approved && (!this.#running || this.#running.get(id) === caller.key)) continue;
+      caller.stop.abort();
+      this.#callers.delete(id);
+    }
   }
 
   /** A plugin's file, as text, read once in the session. */
@@ -206,6 +292,11 @@ export class PhonePlugins {
    */
   changed() {
     if (this.#ended) return;
+    // One turned off, removed or replaced is unloaded at once, as the web
+    // unloads it, whether or not a page lists them again.
+    void client()
+      .then(({ pluginOperations }) => this.#reconcile(pluginOperations.listPluginApprovals))
+      .catch(() => {});
     this.#listed = null;
     this.#changes += 1;
     for (const listener of [...this.#listeners]) listener();
@@ -231,17 +322,19 @@ export class PhonePlugins {
       throw new PluginRefusal('unloaded', 'The plugin isn’t running');
     const { ctx } = this.#tools();
     const [first] = args;
-    const { pluginFailure, pluginOperations, readPluginPage } = await client();
+    const { pluginFailure, pluginOperations } = await client();
     const { PageId, SpaceId } = await contracts();
     const Ref = z.object({ spaceId: SpaceId, pageId: PageId });
     try {
+      if (call.startsWith('pages.')) {
+        if (!plugin) throw invalid();
+        const pages = await this.#pages(plugin, place);
+        const name = call.slice('pages.'.length) as keyof HostPages;
+        if (!Object.hasOwn(pages, name)) throw unsupported();
+        const run = pages[name] as (...given: unknown[]) => Promise<unknown>;
+        return await run(...args);
+      }
       switch (call) {
-        case 'pages.read': {
-          const ref = Ref.parse(first);
-          if (!plugin) throw invalid();
-          await this.#require(plugin, ref.spaceId, ref.pageId);
-          return (await readPluginPage(pluginId, ctx, ref as never)).version;
-        }
         case 'handle.read': {
           const ref = Ref.parse(first);
           if (ref.spaceId !== place.page.spaceId || ref.pageId !== place.page.pageId)
@@ -271,6 +364,8 @@ export class PhonePlugins {
         }
         case 'settings.set':
           if (!plugin) throw invalid();
+          // One of its writes this minute, as its page writes are (`writeLimit`).
+          (await this.#callerOf(plugin)).write();
           await pluginOperations.setPluginSettings(ctx, pluginId, first as never);
           // Every page running it hears of it, as the web's other windows do.
           this.changed();
@@ -278,6 +373,11 @@ export class PhonePlugins {
         case 'enable':
           if (!plugin || typeof first !== 'boolean') throw invalid();
           await pluginOperations.setPluginEnabled(ctx, pluginId, first);
+          // Turned off: unloaded at once, as the web unloads it.
+          if (!first) {
+            this.#callers.get(pluginId)?.stop.abort();
+            this.#callers.delete(pluginId);
+          }
           this.changed();
           return null;
       }
@@ -289,25 +389,125 @@ export class PhonePlugins {
     throw unsupported();
   }
 
-  /** Refuse unless `plugin` may read `pageId` in `spaceId`, by its access there now. */
-  async #require(plugin: InstalledPlugin, spaceId: string, pageId: string) {
-    const { ctx } = this.#tools();
-    const { pluginAccessIn } = await client();
-    const { structureRoutes } = await contracts();
-    // As the person set it now, not as the page was listed.
-    const scopes = (await this.#scopes(plugin)).filter((scope) => scope.spaceId === spaceId);
-    if (scopes.length === 0 || plugin.manifest.access === 'none')
-      throw new PluginRefusal('not-granted', 'This plugin may not read there');
-    const tree = await ctx.api.call(structureRoutes.tree, {
-      params: { spaceId: spaceId as never },
+  /**
+   * `plugin`'s caller, made once it runs: its writes this minute, which its
+   * page operations and its settings share, as the web counts them, and its
+   * unloading. Refused `unloaded` unless the account's record has it on at
+   * the version it runs, and the last listing that ended runs it.
+   */
+  async #callerOf(plugin: InstalledPlugin) {
+    const h = await host();
+    const { pluginOperations } = await client();
+    const { manifest } = plugin;
+    // As the record has it now: a listing made before it was turned off,
+    // removed or replaced never starts it again.
+    const approval = pluginOperations
+      .listPluginApprovals(this.#tools().ctx)
+      .find(({ id }) => id === manifest.id);
+    if (!approval?.enabled || approval.hash !== plugin.key) {
+      // What it still has under way stops too, as a trash it is asking.
+      this.#reconcile(pluginOperations.listPluginApprovals);
+      throw new PluginRefusal('unloaded', 'The plugin was turned off');
+    }
+    // Answered from a set older than the last listing that ended, which left it out.
+    if (this.#running && this.#running.get(manifest.id) !== plugin.key)
+      throw new PluginRefusal('unloaded', 'The plugin isn’t running');
+    let own = this.#callers.get(manifest.id);
+    if (own && own.key !== plugin.key) {
+      // Another version: the one before is unloaded.
+      own.stop.abort();
+      own = undefined;
+    }
+    if (!own) {
+      own = { key: plugin.key, write: h.writeLimit(), stop: new AbortController() };
+      this.#callers.set(manifest.id, own);
+    }
+    return own;
+  }
+
+  /**
+   * `plugin`'s page operations, as the web's host gives them (`pagesFor`):
+   * each checked against its page access as the person set it now, capped
+   * by its manifest, at most 30 writes a minute, and failing once it no
+   * longer runs. A draft open in the phone's editor changes through it
+   * (`draftOf`), and `place` leaves a page the plugin moved to the trash.
+   */
+  async #pages(plugin: InstalledPlugin, place: CallPlace): Promise<HostPages> {
+    const h = await host();
+    const { pluginFailure, pluginOperations } = await client();
+    const { manifest } = plugin;
+    const own = await this.#callerOf(plugin);
+    const { write, stop } = own;
+    const tools = () => this.#tools();
+    // What the phone's own refusals say, as the SDK's.
+    const failure = (error: unknown) =>
+      error instanceof PluginRefusal
+        ? new h.PluginError(error.code as never, error.message)
+        : pluginFailure(error);
+    const caller: EditingCaller = {
+      id: manifest.id,
+      name: manifest.name,
+      signal: stop.signal,
+      access: manifest.access,
+      scopes: () =>
+        pluginOperations.listPluginApprovals(tools().ctx).find(({ id }) => id === manifest.id)
+          ?.access ?? [],
+      // Still running as the record has it now, whoever changed it: turned
+      // off on another device, and heard in any later read, it is unloaded.
+      live: () => {
+        if (this.#ended || stop.signal.aborted) return false;
+        this.#reconcile(pluginOperations.listPluginApprovals);
+        return !stop.signal.aborted;
+      },
+      write,
+      // Events aren't told to plugins on the phone yet: what it saved shows at once.
+      wrote: (page) => tools().pages.changed(page.spaceId),
+      changed: (spaceId) => tools().pages.changed(spaceId),
+      async open(page, base, change) {
+        const draft = draftOf(page.pageId);
+        if (!draft || draft.page.spaceId !== page.spaceId) return null;
+        // Refused before the editor gets it, which would hold a draft it can't save.
+        const text = (value: unknown) => value === undefined || typeof value === 'string';
+        if (!text(change.title) || !text(change.markdown))
+          throw new PluginRefusal('invalid', 'Invalid arguments or ID');
+        const revision = await draft.revise(base, h.payloadChanges(caller, change), caller.live);
+        tools().pages.changed(page.spaceId);
+        return h.readShown(caller, tools().ctx, page, { version: 'draft', revision });
+      },
+      tree: (_ctx, spaceId) => tools().pages.tree(spaceId),
+      index: () => tools().pages.index(),
+      flush: async (page) => {
+        await draftOf(page.pageId)?.flush();
+      },
+      trash: (ctx, pages, mayStill) => {
+        const { trash } = tools().pages;
+        return h.trashFor(
+          caller,
+          ctx,
+          pages,
+          mayStill,
+          {
+            ...trash,
+            tree: (spaceId) => tools().pages.tree(spaceId),
+            // What an editor of it holds is saved first, and goes with it;
+            // the editor then learns its page is gone, as when anyone else
+            // deletes it, keeping what was typed after to copy.
+            flush: caller.flush,
+            went: (page) => {
+              draftOf(page.pageId)?.gone();
+              place.left?.(page);
+            },
+          },
+          (done) => trash.after(manifest.name, done),
+          failure,
+        );
+      },
+    };
+    return h.pagesFor(caller, {
+      session: () => tools().ctx,
+      failure,
+      labels: tools().pages.labels,
     });
-    const parents = new Map<string, string | null>(
-      [...tree.folders, ...tree.pages].map((node) => [node.id, node.parentId]),
-    );
-    if (!parents.has(pageId))
-      throw new PluginRefusal('not-found', 'There is no such page or folder');
-    if (pluginAccessIn(scopes, plugin.manifest.access, parents, pageId) === 'none')
-      throw new PluginRefusal('not-granted', 'This plugin may not read there');
   }
 
   /** `plugin`'s page access as the open account's record holds it now. */
@@ -356,6 +556,8 @@ export class PhonePlugins {
   /** The session ended: nothing more is answered. */
   end() {
     this.#ended = true;
+    for (const caller of this.#callers.values()) caller.stop.abort();
+    this.#callers.clear();
     this.#files.clear();
     this.#listed = null;
     this.#listeners.clear();

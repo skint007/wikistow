@@ -62,6 +62,8 @@ import {
 } from './PagesTab';
 import { noteActivity } from '../activity';
 import { PluginRefusal } from '../plugins';
+import { draftOpened } from '../plugin-drafts';
+import { leavePage } from './plugin-pages';
 import { pluginCallOf, usePagePlugins, type PluginCall } from './page-plugins';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
@@ -257,12 +259,13 @@ const base64 = (bytes: Uint8Array): string => {
 
 type Message =
   | { type: 'ready' }
-  | { type: 'changed'; markdown: string }
-  | { type: 'title'; title: string }
+  | { type: 'changed'; markdown: string; plugin: boolean }
+  | { type: 'title'; title: string; plugin: boolean }
   | { type: 'remove'; id: string }
   | { type: 'wantIndex' }
   | { type: 'attachment'; id: string }
   | { type: 'text'; id: number; markdown: string }
+  | { type: 'revised'; id: number; ok: boolean }
   | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
   | { type: 'fileRefused'; name: string }
   | { type: 'pick'; key: string; pageId: string }
@@ -290,11 +293,11 @@ function messageOf(data: string): Message | null {
       return { type: 'ready' };
     case 'changed':
       return typeof message['markdown'] === 'string'
-        ? { type: 'changed', markdown: message['markdown'] }
+        ? { type: 'changed', markdown: message['markdown'], plugin: message['plugin'] === true }
         : null;
     case 'title':
       return typeof message['title'] === 'string'
-        ? { type: 'title', title: message['title'] }
+        ? { type: 'title', title: message['title'], plugin: message['plugin'] === true }
         : null;
     case 'remove':
       return typeof message['id'] === 'string' ? { type: 'remove', id: message['id'] } : null;
@@ -305,6 +308,10 @@ function messageOf(data: string): Message | null {
     case 'text':
       return typeof message['id'] === 'number' && typeof message['markdown'] === 'string'
         ? { type: 'text', id: message['id'], markdown: message['markdown'] }
+        : null;
+    case 'revised':
+      return typeof message['id'] === 'number' && typeof message['ok'] === 'boolean'
+        ? { type: 'revised', id: message['id'], ok: message['ok'] }
         : null;
     case 'upload': {
       const { id, name, mediaType, data } = message;
@@ -688,6 +695,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const renderer = useRef(0);
   const redraw = () => {
     renderer.current += 1;
+    // A plugin's change the page that went never answered: not taken.
+    for (const took of revisions.current.values()) took(false);
+    revisions.current.clear();
     readied.current = false;
     setReady(false);
     loaded.current = false;
@@ -750,6 +760,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           emoji: null,
           ...(page.version && { view: page.version }),
         }),
+      // A page a plugin moved to the trash: every screen reading it goes;
+      // an editor of it learns it is gone as when anyone deletes it.
+      left: (page) => leavePage(navigation, page.pageId),
     },
   });
   // A palette chosen while the editor is open: its page follows.
@@ -770,19 +783,26 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
   // The editor's text as it is now: the visual editor says an edit only once checked.
   const reads = useRef(new Map<number, (markdown: string | null) => void>());
+  // The text the editor said when `settle` last asked: what a plugin's change is made on.
+  const lastRead = useRef<string | null>(null);
   const readText = useCallback(
-    () =>
+    // `settled`: a long paste still being checked goes in first (a plugin's change, #1270).
+    (settled = false) =>
       new Promise<string | null>((resolve) => {
         if (!readied.current) return resolve(null);
         const id = reads.current.size + Date.now();
         reads.current.set(id, resolve);
-        post({ type: 'read', id });
+        post({ type: 'read', id, ...(settled && { settled }) });
         setTimeout(() => {
           if (reads.current.delete(id)) resolve(null);
         }, READ_MS);
       }),
     [post],
   );
+  // What the editor's page said of a plugin's change (`revise`), by its number.
+  const revisions = useRef(new Map<number, (ok: boolean) => void>());
+  // The plugins' calls on the draft, taken in turn (`nextTurn`).
+  const turns = useRef<Promise<void>>(Promise.resolve());
   /**
    * Wait for files being added, until their links are in the text; true if
    * some are still being added, as when `hurry` (Lock and Sign out) waits
@@ -822,7 +842,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
    * what it holds may not be saved, whatever the session says.
    */
   const settle = useCallback(
-    async (hurry = false): Promise<boolean> => {
+    async (hurry = false, settled = false): Promise<boolean> => {
       const editing = session.current;
       if (!editing) return true;
       // Files being added first: their links then go in before the text is read.
@@ -831,7 +851,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       const stalled = await filesIn(hurry);
       // Held while it saves, so nothing typed meanwhile is left out; `resume` lets go.
       post({ type: 'hold', on: true });
-      const text = await readText();
+      const text = await readText(settled);
+      lastRead.current = text;
       if (text !== null) editing.edit(text);
       await editing.flush();
       return !stalled && (text !== null || !readied.current);
@@ -839,6 +860,135 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     [readText, post, filesIn],
   );
   const resume = useCallback(() => post({ type: 'hold', on: false }), [post]);
+
+  // Plugins change the draft through the editor (#1270), as the web's change
+  // one open in its draft view: what is typed is saved first, and the
+  // change is the person's next edit, saved at once, shown in the editor.
+  const draftRef = prepared?.kind === 'draft' ? prepared.ref : null;
+  useEffect(() => {
+    if (!draftRef) return;
+    const closed = () => new PluginRefusal('unloaded', 'The draft view was closed');
+    const changedSince = () =>
+      new PluginRefusal('conflict', 'This draft changed since that revision; read it again');
+    /** Why what the editor holds isn't saved, as the plugin is told. */
+    const notSaved = (editing: EditSession) =>
+      editing.status === 'conflict'
+        ? new PluginRefusal('conflict', 'Someone saved this page since that revision')
+        : new PluginRefusal('failed', 'The draft couldn’t be saved');
+    /**
+     * Save what the editor holds, a paste still being checked first, and
+     * keep it held: the session, once all of it is saved; refused (and let
+     * go) otherwise, or while a merge is open, the person's choices.
+     */
+    const held = async () => {
+      const editing = session.current;
+      if (!editing || editing.closed) throw closed();
+      try {
+        const spoke = await settle(false, true);
+        if (editing.closed || session.current !== editing) throw closed();
+        if (mergePhase.current) throw changedSince();
+        if (!spoke || !editing.done) throw notSaved(editing);
+        return editing;
+      } catch (error) {
+        resume();
+        throw error;
+      }
+    };
+    /**
+     * The plugins' calls on this draft, one at a time, each to its end, so
+     * one never checks a base another is about to change: the turn they
+     * wait for, and what ends this one.
+     */
+    const nextTurn = (): Promise<() => void> => {
+      let end!: () => void;
+      const mine = new Promise<void>((resolve) => {
+        end = resolve;
+      });
+      const before = turns.current;
+      turns.current = before.then(() => mine);
+      return before.then(() => end);
+    };
+    const closeDraft = draftOpened({
+      page: draftRef,
+      flush: async () => {
+        const end = await nextTurn();
+        try {
+          await held();
+          resume();
+        } finally {
+          end();
+        }
+      },
+      revise: async (base, changes, live) => {
+        const end = await nextTurn();
+        try {
+          // Turned off while it waited its turn: nothing changes.
+          if (!live()) throw new PluginRefusal('unloaded', 'The plugin was turned off');
+          // The editor's page it reads: one drawn afresh meanwhile never got its text.
+          const drawnAt = renderer.current;
+          const editing = await held().catch((error: unknown) => {
+            // Its read cut short by the page going: the draft is to be read again.
+            throw renderer.current !== drawnAt ? changedSince() : error;
+          });
+          // Drawn afresh while it read, its new page still opening: read again.
+          if (renderer.current !== drawnAt) {
+            resume();
+            throw changedSince();
+          }
+          try {
+            if (editing.onDevice)
+              throw new PluginRefusal(
+                'unsupported',
+                'This draft has changes saved on this device only. Try again once they are sent.',
+              );
+            const saved = editing.savedVersion();
+            if (!saved) throw notSaved(editing);
+            if (saved.revisionId !== base) throw changedSince();
+            const from = lastRead.current;
+            if (from === null) throw notSaved(editing);
+            // One too large is refused before the editor's page shows it.
+            editing.fits(changes);
+            // Turned off while what was typed saved: nothing changes.
+            if (!live()) throw new PluginRefusal('unloaded', 'The plugin was turned off');
+            // Drawn afresh meanwhile, as after its WebView went: what was read is gone.
+            if (renderer.current !== drawnAt || !readied.current) throw changedSince();
+            // The editor's page takes it only while its text is what was
+            // read, with no paste still being checked, and says so: its
+            // answer decides, or the page going (`redraw`), never a timer.
+            const id = Date.now() + revisions.current.size;
+            const took = await new Promise<boolean>((resolve) => {
+              revisions.current.set(id, resolve);
+              post({
+                type: 'revise',
+                id,
+                from,
+                ...(changes.title !== undefined && { title: changes.title }),
+                ...(changes.markdown !== undefined && { markdown: changes.markdown }),
+              });
+            });
+            if (!took || editing.closed || session.current !== editing) throw changedSince();
+            if (changes.title !== undefined) titled.current = true;
+            await editing.revise(changes);
+            const now = editing.savedVersion();
+            if (!now) throw notSaved(editing);
+            return now.revisionId;
+          } finally {
+            resume();
+          }
+        } finally {
+          end();
+        }
+      },
+      // Taken away, as when anyone deletes it: what isn't saved is kept to copy.
+      gone: () => setLost(true),
+    });
+    return () => {
+      closeDraft();
+      // Closed with a change asked of its page: not taken.
+      for (const took of revisions.current.values()) took(false);
+      revisions.current.clear();
+    };
+  }, [draftRef, settle, resume, post]);
 
   // Whether the editor said its text when last asked.
   const answered = useRef(true);
@@ -1328,12 +1478,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       );
       setOpenedIn(drawn);
     } else if (message.type === 'changed') {
-      // Typing in the editor makes no touch: it is someone using the app all the same.
-      noteActivity();
+      // Typing in the editor makes no touch: it is someone using the app all
+      // the same. A plugin's change said back (#1270) isn't.
+      if (!message.plugin) noteActivity();
       session.current?.edit(message.markdown);
       parts.text(message.markdown);
     } else if (message.type === 'title') {
-      noteActivity();
+      if (!message.plugin) noteActivity();
       titled.current = true;
       session.current?.setTitle(message.title);
     } else if (message.type === 'remove') {
@@ -1418,6 +1569,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       commentOn(message);
     } else if (message.type === 'plugin') {
       pluginHeard(message);
+    } else if (message.type === 'revised') {
+      const took = revisions.current.get(message.id);
+      revisions.current.delete(message.id);
+      took?.(message.ok);
     } else {
       const resolve = reads.current.get(message.id);
       if (reads.current.delete(message.id)) resolve?.(message.markdown);

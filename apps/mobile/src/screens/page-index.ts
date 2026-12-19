@@ -72,6 +72,12 @@ export class PhoneIndex {
   readonly #seen = new Set<string>();
   #stops: (() => void)[] | null = null;
   #ended = false;
+  /** What waits for the latest index (`latest`), told as a build ends and as the session does. */
+  readonly #latestWaiting = new Set<() => void>();
+  /** How many changes it has heard of (`#changed`, `reset`), which a build covers from its start. */
+  #changes = 0;
+  /** The changes the index shown covers: those heard of before its build began. */
+  #covers = -1;
 
   readonly #tools: () => PagesTools;
   readonly #queries: QueryClient;
@@ -88,7 +94,13 @@ export class PhoneIndex {
     this.#stops = [
       this.#queries.getQueryCache().subscribe((event) => {
         const [kind] = event.query.queryKey as unknown[];
-        if (event.type === 'updated' && event.action.type === 'success' && kind === 'tree') {
+        // Marked changed too, as after a plugin's write: what is built after
+        // it holds the change, which the tree's reload will show.
+        if (
+          event.type === 'updated' &&
+          (event.action.type === 'success' || event.action.type === 'invalidate') &&
+          kind === 'tree'
+        ) {
           this.#changed();
         }
       }),
@@ -135,7 +147,78 @@ export class PhoneIndex {
     };
   }
 
+  /**
+   * The index as up to date as the trees, as far as this person may see
+   * it now, as a plugin's `index` and `query` read it (#1270): wanted until
+   * an index built since every change
+   * heard of now is shown, then given, whatever changed meanwhile, so a run
+   * of changes never keeps it waiting. Refused if a build fails with none
+   * running after it, or as the session ends.
+   */
+  latest(): Promise<PageIndex> {
+    return new Promise((resolve, reject) => {
+      if (this.#ended) return reject(new Error('The session ended'));
+      const wanted = this.#changes;
+      const release = this.want();
+      let stop = () => {};
+      const settled = () => {
+        stop();
+        release();
+      };
+      const check = () => {
+        if (this.#ended) {
+          settled();
+          return reject(new Error('The session ended'));
+        }
+        const indexing = this.#shown.indexing;
+        if (indexing?.state === 'ready' && this.#covers >= wanted) {
+          settled();
+          return resolve(this.#shownTo(indexing));
+        }
+        if (indexing?.state === 'failed' && !this.#running) {
+          settled();
+          reject(new Error(indexing.why));
+        }
+      };
+      const unsubscribe = this.subscribe(check);
+      this.#latestWaiting.add(check);
+      stop = () => {
+        unsubscribe();
+        this.#latestWaiting.delete(check);
+      };
+      check();
+    });
+  }
+
+  /**
+   * Something changed what it holds, as a plugin's write (#1270): built
+   * again, as for any change it follows, whether or not a tree showed it.
+   */
+  changed() {
+    if (!this.#ended) this.#changed();
+  }
+
+  /**
+   * `indexing`'s index as far as this person may see it now (`allowed`),
+   * as Search and query tables read it: what a plugin's `index`, `query`
+   * and `relink` read (#1270), which read pages through these alone.
+   */
+  #shownTo(indexing: Extract<Indexing, { state: 'ready' }>): PageIndex {
+    const { index } = indexing;
+    const allowed = this.allowed(indexing);
+    const shown: Pick<PageIndex, 'list' | 'linksTo' | 'page'> = {
+      list: (scope) => index.list(scope).filter(allowed),
+      linksTo: (spaceId, pageId) => index.linksTo(spaceId, pageId).filter(allowed),
+      page: (spaceId, pageId) => {
+        const entry = index.page(spaceId, pageId);
+        return entry && allowed(entry) ? entry : undefined;
+      },
+    };
+    return shown as PageIndex;
+  }
+
   #changed() {
+    this.#changes += 1;
     this.#stale = true;
     // The first of a run of changes sets when: later ones don't put it off.
     if (this.#wanted === 0 || this.#timer !== undefined || this.#ended) return;
@@ -156,6 +239,7 @@ export class PhoneIndex {
     const stop = new AbortController();
     this.#building = stop;
     this.#stale = false;
+    const covers = this.#changes;
     const tools = this.#tools();
     const { ctx: opened, library } = tools;
     // What the server takes away from now on holds against this index (`allowed`),
@@ -203,6 +287,7 @@ export class PhoneIndex {
         (index) => {
           if (stop.signal.aborted) return;
           this.#last = index;
+          this.#covers = covers;
           this.#set({
             ...this.#shown,
             indexing: { state: 'ready', index, builtAt, startedAt, keptThen },
@@ -230,11 +315,13 @@ export class PhoneIndex {
         if (this.#building !== stop) return;
         this.#building = null;
         this.#running = false;
-        if (stop.signal.aborted || !this.#again) return;
-        this.#again = false;
-        // Built again now if wanted, or when next wanted.
-        this.#stale = true;
-        if (this.#wanted > 0) this.build();
+        if (!stop.signal.aborted && this.#again) {
+          this.#again = false;
+          // Built again now if wanted, or when next wanted.
+          this.#stale = true;
+          if (this.#wanted > 0) this.build();
+        }
+        for (const waiting of [...this.#latestWaiting]) waiting();
       });
   };
 
@@ -307,6 +394,8 @@ export class PhoneIndex {
     this.#again = false;
     this.#last = null;
     this.#stale = true;
+    this.#changes += 1;
+    this.#covers = -1;
     clearTimeout(this.#timer);
     this.#timer = undefined;
     this.#set({ ...this.#shown, indexing: null });
@@ -320,6 +409,7 @@ export class PhoneIndex {
     clearTimeout(this.#timer);
     for (const stop of this.#stops ?? []) stop();
     this.#listeners.clear();
+    for (const waiting of [...this.#latestWaiting]) waiting();
   }
 }
 

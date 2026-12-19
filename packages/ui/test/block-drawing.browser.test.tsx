@@ -11,7 +11,7 @@ import {
   type BlockInputs,
   type BlockRuntime,
 } from '../src/plugins/block-drawing.ts';
-import { blockProperties } from '../src/plugins/block-properties.ts';
+import { blockProperties } from '@wikistow/client/plugin-host';
 import type { PluginBlock } from '../src/plugins/runtime.ts';
 
 // How a plugin block is drawn in the reader and the visual editor alike

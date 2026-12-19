@@ -1,11 +1,6 @@
-import {
-  FolderId,
-  PageId,
-  RevisionId,
-  searchOperations,
-  SpaceId,
-  type PropertyData,
-} from '@wikistow/client';
+import { FolderId, PageId, RevisionId, SpaceId } from '@wikistow/contracts';
+import type { PropertyData } from '../src/markdown/properties.ts';
+import * as searchOperations from '../src/operations/search.ts';
 import { PluginError } from '@wikistow/plugin-sdk';
 import { describe, expect, it } from 'vite-plus/test';
 import {
@@ -14,7 +9,7 @@ import {
   queryRows,
   readableSpace,
   readPluginQuery,
-} from '../src/plugins/page-rows.ts';
+} from '../src/plugin-host/page-rows.ts';
 
 // What `host.pages.index` and `host.pages.query` give a plugin (#401),
 // from the person's search index and the app's tree.

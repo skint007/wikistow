@@ -2335,6 +2335,29 @@
     "savingFirst": "正在保存你的更改，然后打开草稿…",
     "tickedWaits": "你勾选的内容等待发送"
   },
+  "pluginTrash": {
+    "titleOne": "将 1 个页面移到回收站？",
+    "titleMany": "将 {{count}} 个页面移到回收站？",
+    "asksOne": "{{name}} 请求将 1 个页面移到回收站。它们会在那里保留 30 天，在此之前你可以从回收站恢复。指向它们的公开链接将失效。",
+    "asksMany": "{{name}} 请求将 {{count}} 个页面移到回收站。它们会在那里保留 30 天，在此之前你可以从回收站恢复。指向它们的公开链接将失效。",
+    "keepOne": "保留",
+    "keepMany": "保留",
+    "move": "移到回收站",
+    "unreadableFolder": "无法读取的文件夹",
+    "movedOne": "{{name}} 将 1 个页面移到了回收站。",
+    "movedMany": "{{name}} 将 {{count}} 个页面移到了回收站。",
+    "waitingOne": "{{name}}：重新联网后，1 个页面会被移走。",
+    "waitingMany": "{{name}}：重新联网后，{{count}} 个页面会被移走。",
+    "laterOne": "重新联网后，1 个页面会被移走。",
+    "laterMany": "重新联网后，{{count}} 个页面会被移走。"
+  },
+  "agentWork": {
+    "agents": "智能体",
+    "note": "：{{note}}",
+    "failed": "你的智能体没有获得最新的密钥。{{message}}",
+    "offRecord": "服务器列出的智能体访问权限与你自己的记录不符。请在“智能体”页面查看。",
+    "toConfirm": "一位所有者把你的一个智能体加入了某个群组。请在“智能体”页面确认或拒绝。"
+  },
   "spaceMoves": {
     "moveInto": "将空间移入…",
     "copyInto": "将空间复制到…",
@@ -2365,12 +2388,5 @@
     "newName": "{{name}}（副本）",
     "make": "创建新空间",
     "cancel": "取消"
-  },
-  "agentWork": {
-    "agents": "智能体",
-    "note": "：{{note}}",
-    "failed": "你的智能体没有获得最新的密钥。{{message}}",
-    "offRecord": "服务器列出的智能体访问权限与你自己的记录不符。请在“智能体”页面查看。",
-    "toConfirm": "一位所有者把你的一个智能体加入了某个群组。请在“智能体”页面确认或拒绝。"
   }
 }

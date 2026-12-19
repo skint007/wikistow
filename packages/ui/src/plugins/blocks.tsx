@@ -5,7 +5,7 @@ import { PageProperties } from '../page/body-context';
 import { ReadingChanges } from '../page/reading-changes';
 import { applyChange, type ReadingChange } from '../page/reading-changes-model';
 import { drawBlock, type BlockDrawing, type BlockInputs } from './block-drawing';
-import { blockProperties } from './block-properties';
+import { blockProperties } from '@wikistow/client/plugin-host';
 import { usePluginRuntime, type PluginBlock } from './runtime';
 
 /** A fence's text from the reader's tree: its code, without the final line break the tree adds. */

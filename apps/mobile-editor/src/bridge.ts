@@ -76,7 +76,7 @@ export type ToEditor =
   /** An image the editor asked for, as a `data:` address, or null if it can't be shown. */
   | { type: 'attachment'; id: string; url: string | null }
   /** Say the text as it is now (`text`), as before leaving: an edit may not have been said yet. */
-  | { type: 'read'; id: number }
+  | { type: 'read'; id: number; settled?: boolean }
   /** Take no edits while `on`, as while leaving saves what was said. */
   | { type: 'hold'; on: boolean }
   /** A file the editor gave (`upload`), added to the page, or null if it couldn't be. */
@@ -130,14 +130,23 @@ export type ToEditor =
    * `wikistow.cover` extension: the files it shows leave the Attachments
    * panel, and one it no longer shows comes back to it.
    */
-  | { type: 'cover'; cover: unknown };
+  | { type: 'cover'; cover: unknown }
+  /**
+   * A plugin's change to the draft (#1270), which the app saves as the
+   * person's next edit, once the editor took it (`revised`): only while the
+   * text is still `from`, as the app read it, with no paste still being
+   * checked; then shown in place, and said back as an edit, so it is the
+   * last the app hears of the text.
+   */
+  | { type: 'revise'; id: number; from: string; title?: string; markdown?: string };
 
 /** To the app. */
 export type FromEditor =
   | { type: 'ready' }
-  | { type: 'changed'; markdown: string }
+  /** `plugin`: a plugin's change said back (`revise`), not the person's typing. */
+  | { type: 'changed'; markdown: string; plugin?: boolean }
   /** The title as typed, said with each change, as the web's title field saves it. */
-  | { type: 'title'; title: string }
+  | { type: 'title'; title: string; plugin?: boolean }
   /** Take this file out of the page's list (the Attachments panel's Remove). */
   | { type: 'remove'; id: string }
   /** The space's pages are wanted, as for Add property's key suggestions (`PropertyKeys.load`). */
@@ -145,6 +154,8 @@ export type FromEditor =
   | { type: 'attachment'; id: string }
   /** The text as it is now, for the app's `read`. */
   | { type: 'text'; id: number; markdown: string }
+  /** Whether the editor took a plugin's change (`revise`): false if its text moved meanwhile. */
+  | { type: 'revised'; id: number; ok: boolean }
   /** A file the person chose, to add to the page (`uploaded`); its bytes in base64. */
   | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
   /** A file the person chose that isn't sent: too large, or it couldn't be read. */

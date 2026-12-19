@@ -412,12 +412,26 @@ function Editor({
     () =>
       listen((message) => {
         if (message.type !== 'read') return;
-        const focused = document.activeElement;
-        if (focused instanceof HTMLElement) focused.blur();
-        setTimeout(() => {
+        const blur = () => {
+          const focused = document.activeElement;
+          if (focused instanceof HTMLElement) focused.blur();
+        };
+        const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+        blur();
+        void (async () => {
+          await turn();
+          // For a plugin's change (#1270): a long paste still being checked
+          // goes in first, as for a merge, so the text read holds it.
+          if (message.settled) {
+            for (let handle = surface.current; handle?.pending?.(); handle = surface.current) {
+              await handle.settled?.();
+              blur();
+              await turn();
+            }
+          }
           const markdown = surface.current?.read() ?? opening.markdown;
           send({ type: 'text', id: message.id, markdown });
-        }, 0);
+        })();
       }),
     [opening],
   );
@@ -444,6 +458,31 @@ function Editor({
         const id = (nextComment += 1);
         comments.current.set(id, resolve);
         send({ type: 'comment', id, quote });
+      }),
+    [],
+  );
+  // A plugin's change, as the app saves it (#1270): in place, and said back,
+  // after anything the editor said before it.
+  useEffect(
+    () =>
+      listen((message) => {
+        if (message.type !== 'revise') return;
+        const handle = surface.current;
+        // Typed, pasted or merged since the app read it: the app refuses the change.
+        if (merged.current || !handle || handle.pending?.() || handle.read() !== message.from) {
+          send({ type: 'revised', id: message.id, ok: false });
+          return;
+        }
+        send({ type: 'revised', id: message.id, ok: true });
+        if (message.title !== undefined) {
+          setTitle(message.title);
+          titleNow.current = message.title;
+          send({ type: 'title', title: message.title, plugin: true });
+        }
+        if (message.markdown !== undefined) {
+          handle.replace(message.markdown);
+          send({ type: 'changed', markdown: message.markdown, plugin: true });
+        }
       }),
     [],
   );
