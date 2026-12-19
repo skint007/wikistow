@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   ScrollView,
   Text,
@@ -191,10 +190,7 @@ export function NodeSheet({
         if (!busy) close();
       }}
     >
-      <KeyboardAvoidingView
-        style={styles.backdrop}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <KeyboardAvoidingView style={styles.backdrop} behavior="padding">
         <Pressable
           style={styles.grow}
           accessibilityLabel={words.edit.cancel}

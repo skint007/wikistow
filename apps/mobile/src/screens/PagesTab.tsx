@@ -99,6 +99,7 @@ import { MoveScreen } from './MoveScreen';
 import { RenamePageScreen } from './RenamePageScreen';
 import { ManageSheet, useManage, type Target } from './ManageSheet';
 import { NoticeBar } from './Notice';
+import { replaceOwn } from './own-route';
 import type * as act from './node-actions';
 import { noAnswer as noServerAnswer } from '@wikistow/client/api';
 import { ShareScreen, ShareTreeButton, shareTitle } from './ShareScreen';
@@ -139,6 +140,7 @@ import type { PhonePlugins } from '../plugins';
 import { usePartsIn, useReaderParts, useReaderScript } from './reader-parts';
 import { useReaderPlugins, type ReaderShown } from './reader-plugins';
 import { leavePage } from './plugin-pages';
+import { PluginViewScreen } from './PluginViewScreen';
 import { ContentsSheet, FindBar, type Found } from './PageFind';
 import { ORDER } from '../page-actions';
 import { useFileSheet } from './FileSheet';
@@ -229,6 +231,8 @@ export type PagesParams = {
   };
   /** New comments (#1259), as the web's Comments page lists them. */
   Comments: undefined;
+  /** A plugin's own page (`app.view`, #1270), as `host.app.navigate` opens one. */
+  PluginView: { pluginId: string; viewId: string };
   Edit: { spaceId: SpaceId; pageId: PageId };
   /** A space's trash, for its owner (#1242); `title` is the space's name. */
   Trash: { spaceId: SpaceId; title: string };
@@ -326,6 +330,9 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         />
         <Stack.Screen name="Edit">
           {(props) => <EditScreen {...props} tools={tools} pageInfo={pageInfo} />}
+        </Stack.Screen>
+        <Stack.Screen name="PluginView" options={{ title: '' }}>
+          {(props) => <PluginViewScreen {...props} tools={tools} />}
         </Stack.Screen>
         <Stack.Screen name="Comments" options={{ title: tools.words.comments.newTitle }}>
           {(props) => <CommentsScreen {...props} {...newComments(tools, queries)} />}
@@ -1981,7 +1988,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   useEffect(() => {
     if (opened?.kind === 'moved') {
       const held = aim.held();
-      navigation.replace('Page', {
+      // Its own route: another screen may be in front of it now.
+      replaceOwn(navigation, route, 'Page', {
         spaceId: opened.spaceId,
         pageId: opened.pageId,
         title,
@@ -1993,7 +2001,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         moved: true,
       });
     }
-  }, [opened, navigation, title, emoji, view, aim]);
+  }, [opened, navigation, route, title, emoji, view, aim]);
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],
@@ -2168,6 +2176,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     // A plugin moved a page to the trash: every screen showing it goes, as
     // after the page's own Delete, wherever the stack is now.
     left: (page) => leavePage(navigation, page.pageId),
+    // Only while it is the screen in front, as a command that ends late.
+    openView: (view) => navigation.isFocused() && navigation.push('PluginView', view),
   });
   const restyle = () =>
     body.current?.injectJavaScript(
