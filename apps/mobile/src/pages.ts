@@ -25,6 +25,7 @@ import type { SharingLibrary } from './sharing';
 import { noWord } from './connection';
 import { UNSAFE_TEXT, type FolderId, type PageId, type SpaceId } from '@wikistow/contracts';
 import { filled } from './words';
+import { storedImage, tintOf, type Tint } from './looks';
 
 type Space = Awaited<ReturnType<typeof spaceOperations.loadSpaces>>[number];
 type SharedItem = sharingOperations.SharedItem;
@@ -284,12 +285,22 @@ export type PlaceRow = {
   name: string;
   /** Its emoji, or the initials of its name. */
   badge: string;
+  /** Its own image, as a `data:` address, shown in place of the badge (#1244). */
+  image: string | null;
   /** A line under the name: who shared it. */
   detail?: string;
 };
 
 export type NodeRow =
-  | { kind: 'folder'; id: FolderId; name: string; emoji: string }
+  | {
+      kind: 'folder';
+      id: FolderId;
+      name: string;
+      emoji: string;
+      /** Its tint (`tintOf`), which the palette shown paints, and its own image in place of the emoji (#1244). */
+      tint: Tint;
+      image: string | null;
+    }
   | { kind: 'page'; id: PageId; name: string; emoji: string | null };
 
 // Invisible code points `UNSAFE_TEXT` lets through, which can hide part of a
@@ -355,6 +366,7 @@ function place(
     folderId,
     name: text,
     badge: name?.emoji ? shown(name.emoji) : name ? initials(text) : '⚠️',
+    image: name ? storedImage(name) : null,
   };
 }
 
@@ -425,6 +437,8 @@ export function nodeRows(
           id: child.node.id,
           name: shown(child.label),
           emoji: name ? shown(name.emoji ?? FOLDER_EMOJI) : '⚠️',
+          tint: tintOf(name?.tint),
+          image: name ? storedImage(name) : null,
         };
       }
       return {

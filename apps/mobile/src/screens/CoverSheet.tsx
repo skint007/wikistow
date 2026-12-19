@@ -1,0 +1,307 @@
+// A page's cover as its editor changes it on the phone (#1244), as the
+// web's draft view does (`packages/ui/src/page/cover/*`): its emoji, the
+// image in its place taken out, and its banner, the theme's gradient or a
+// preset, an image's focal point, height and fade, or none. Each change
+// goes into the draft with the editor's next save (`EditSession.setCover`).
+import type { BannerChoice, BannerPreset, CoverChanges, ShownCover } from '@wikistow/client';
+import { useState } from 'react';
+import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PRESET_COLOURS, PRESET_NAMES } from '../cover';
+import { space, themed, useColors } from '../theme';
+import { filled, type Words } from '../words';
+import { EmojiSheet } from './EmojiSheet';
+import { Button } from './parts';
+
+const presetLabel = (words: Words, name: BannerPreset | 'theme') =>
+  words.looks[`banner${name[0]!.toUpperCase()}${name.slice(1)}` as keyof Words['looks']];
+
+/** An image banner as this app writes it, with `patch` over its focal point, height or fade. */
+const imageBanner = (
+  banner: Extract<ShownCover['banner'], { kind: 'image' }>,
+  patch: { focal?: number; height?: number; fade?: number },
+): BannerChoice => {
+  const height = patch.height ?? banner.height;
+  const fade = patch.fade ?? banner.fade;
+  return {
+    kind: 'image',
+    attachmentId: banner.attachmentId,
+    focal: patch.focal ?? banner.focal,
+    ...(height !== undefined && { height }),
+    ...(fade !== undefined && { fade }),
+  };
+};
+
+/** A swatch of a banner, its colours side by side, as a native view can't draw a CSS gradient. */
+function Swatch({ colours }: { colours: readonly string[] }) {
+  const styles = useStyles();
+  return (
+    <View style={styles.swatch}>
+      {colours.map((colour, at) => (
+        <View key={at} style={[styles.band, { backgroundColor: colour }]} />
+      ))}
+    </View>
+  );
+}
+
+/** −, the value, + for one of an image banner's settings, 0 to 100 in tens, as the web's slider moves. */
+function Stepper({
+  label,
+  value,
+  text,
+  onChange,
+  testID,
+}: {
+  label: string;
+  value: number;
+  text: string;
+  onChange: (value: number) => void;
+  testID: string;
+}) {
+  const styles = useStyles();
+  const step = (by: number) =>
+    onChange(Math.min(100, Math.max(0, Math.round((value + by) / 10) * 10)));
+  return (
+    <View style={styles.stepper} accessible={false}>
+      <Text style={styles.stepLabel}>{label}</Text>
+      <View
+        style={styles.stepLine}
+        accessible
+        accessibilityRole="adjustable"
+        accessibilityLabel={label}
+        accessibilityValue={{ min: 0, max: 100, now: value, text }}
+        accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+        onAccessibilityAction={({ nativeEvent }) =>
+          step(nativeEvent.actionName === 'increment' ? 10 : -10)
+        }
+      >
+        <Pressable
+          testID={`${testID}-less`}
+          onPress={() => step(-10)}
+          disabled={value <= 0}
+          style={({ pressed }) => [styles.stepButton, (pressed || value <= 0) && styles.dimmed]}
+          hitSlop={8}
+        >
+          <Text style={styles.stepSign}>−</Text>
+        </Pressable>
+        <Text style={styles.stepValue}>{text}</Text>
+        <Pressable
+          testID={`${testID}-more`}
+          onPress={() => step(10)}
+          disabled={value >= 100}
+          style={({ pressed }) => [styles.stepButton, (pressed || value >= 100) && styles.dimmed]}
+          hitSlop={8}
+        >
+          <Text style={styles.stepSign}>+</Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The cover's sheet: the page's emoji, from the emoji picker, or none; its
+ * image taken out, so the emoji shows again; and its banner. Choosing an
+ * emoji drops the image or icon in its place, as the web's picker does.
+ */
+export function CoverSheet({
+  words,
+  cover,
+  change,
+  onClose,
+}: {
+  words: Words;
+  /** The cover as the next save gives it (`EditSession.cover`). */
+  cover: ShownCover;
+  /** Make a change, as `EditSession.setCover` takes it. */
+  change: (changes: CoverChanges) => void;
+  onClose: () => void;
+}) {
+  const styles = useStyles();
+  // The palette's own band, as the reader draws it in the palette shown.
+  const { cover: themeColours } = useColors();
+  const w = words.looks;
+  const insets = useSafeAreaInsets();
+  const [picking, setPicking] = useState(false);
+  const { banner } = cover;
+  const chosen = banner.kind === 'preset' ? banner.name : banner.kind === 'theme' ? 'theme' : null;
+  const setBanner = (next: BannerChoice | null) => change({ banner: next });
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <View style={styles.backdrop}>
+        {/* Each choice is in the draft at once, as the web's: Close, never Cancel. */}
+        <Pressable style={styles.grow} accessibilityLabel={words.files.close} onPress={onClose} />
+        <View
+          testID="cover-sheet"
+          style={[styles.sheet, { paddingBottom: insets.bottom + space.medium }]}
+          accessibilityViewIsModal
+        >
+          <View style={styles.header}>
+            <Text style={styles.title} accessibilityRole="header">
+              {w.icon}
+            </Text>
+            <Pressable
+              testID="cover-close"
+              accessibilityRole="button"
+              onPress={onClose}
+              style={styles.close}
+            >
+              <Text style={styles.closeLabel}>{words.files.close}</Text>
+            </Pressable>
+          </View>
+          <ScrollView contentContainerStyle={styles.body}>
+            <View style={styles.line}>
+              <Pressable
+                testID="cover-emoji"
+                accessibilityRole="button"
+                accessibilityLabel={
+                  cover.emoji ? filled(w.changeEmoji, { emoji: cover.emoji }) : w.addEmoji
+                }
+                onPress={() => setPicking(true)}
+                style={({ pressed }) => [styles.pick, pressed && styles.dimmed]}
+              >
+                <View style={styles.badge}>
+                  <Text style={styles.badgeEmoji}>{cover.emoji ?? '+'}</Text>
+                </View>
+              </Pressable>
+              {cover.icon && (
+                <Button
+                  testID="cover-remove-image"
+                  quiet
+                  label={w.imageRemove}
+                  onPress={() => change({ icon: null })}
+                />
+              )}
+            </View>
+            <Text style={styles.title} accessibilityRole="header">
+              {w.banner}
+            </Text>
+            <View style={styles.swatches}>
+              {(['theme', ...PRESET_NAMES] as const).map((name) => (
+                <Pressable
+                  key={name}
+                  testID={`cover-banner-${name}`}
+                  accessibilityRole="button"
+                  accessibilityLabel={presetLabel(words, name)}
+                  accessibilityState={{ selected: chosen === name }}
+                  onPress={() =>
+                    setBanner(name === 'theme' ? { kind: 'theme' } : { kind: 'preset', name })
+                  }
+                  style={styles.choice}
+                >
+                  <View style={[styles.ring, chosen === name && styles.ringChosen]}>
+                    <Swatch colours={name === 'theme' ? themeColours : PRESET_COLOURS[name]} />
+                  </View>
+                  <Text style={styles.choiceName}>{presetLabel(words, name)}</Text>
+                </Pressable>
+              ))}
+            </View>
+            {banner.kind === 'image' && (
+              <>
+                <Stepper
+                  testID="cover-focal"
+                  label={w.focal}
+                  value={banner.focal}
+                  text={filled(w.focalValue, { n: String(banner.focal) })}
+                  onChange={(focal) => setBanner(imageBanner(banner, { focal }))}
+                />
+                <Stepper
+                  testID="cover-height"
+                  label={w.height}
+                  value={banner.height ?? 0}
+                  text={filled(w.heightValue, { n: String(banner.height ?? 0) })}
+                  onChange={(height) => setBanner(imageBanner(banner, { height }))}
+                />
+                <Stepper
+                  testID="cover-fade"
+                  label={w.fade}
+                  value={banner.fade ?? 0}
+                  text={filled(w.fadeValue, { n: String(banner.fade ?? 0) })}
+                  onChange={(fade) => setBanner(imageBanner(banner, { fade }))}
+                />
+              </>
+            )}
+            {banner.kind !== 'theme' && (
+              <View style={styles.line}>
+                <Button
+                  testID="cover-remove-banner"
+                  quiet
+                  label={w.bannerRemove}
+                  onPress={() => setBanner(null)}
+                />
+              </View>
+            )}
+          </ScrollView>
+        </View>
+      </View>
+      {picking && (
+        <EmojiSheet
+          words={words}
+          current={cover.emoji}
+          // Choosing an emoji drops the image or icon in its place, so it shows.
+          onPick={(emoji) => change({ emoji, icon: null, symbol: null })}
+          {...(cover.emoji && { onRemove: () => change({ emoji: null }) })}
+          onClose={() => setPicking(false)}
+        />
+      )}
+    </Modal>
+  );
+}
+
+const useStyles = themed((colors) => ({
+  backdrop: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.4)' },
+  grow: { flex: 1 },
+  sheet: {
+    maxHeight: '85%',
+    backgroundColor: colors.card,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    paddingHorizontal: space.medium,
+    paddingTop: space.medium,
+  },
+  header: { flexDirection: 'row', alignItems: 'center', gap: space.small },
+  title: { flex: 1, fontSize: 17, fontWeight: '700', color: colors.foreground },
+  close: { minHeight: 44, justifyContent: 'center', paddingHorizontal: space.small },
+  closeLabel: { fontSize: 17, fontWeight: '600', color: colors.primary },
+  body: { gap: space.small + 4, paddingBottom: space.medium },
+  line: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.medium },
+  note: { fontSize: 14, lineHeight: 20, color: colors.muted },
+  pick: {
+    padding: 4,
+    borderRadius: 16,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: colors.border,
+  },
+  badge: {
+    width: 56,
+    height: 56,
+    borderRadius: 14,
+    backgroundColor: colors.background,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeEmoji: { fontSize: 32, color: colors.muted },
+  swatches: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small + 4 },
+  choice: { alignItems: 'center', gap: 4, width: 76 },
+  ring: { padding: 3, borderRadius: 12, borderWidth: 2, borderColor: 'transparent' },
+  ringChosen: { borderColor: colors.primary },
+  swatch: { width: 64, height: 36, borderRadius: 8, overflow: 'hidden', flexDirection: 'row' },
+  band: { flex: 1 },
+  choiceName: { fontSize: 13, fontWeight: '600', color: colors.foreground },
+  stepper: { gap: 4 },
+  stepLabel: { fontSize: 15, fontWeight: '700', color: colors.foreground },
+  stepLine: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
+  stepButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepSign: { fontSize: 22, fontWeight: '700', color: colors.foreground },
+  stepValue: { flex: 1, fontSize: 15, color: colors.foreground },
+  dimmed: { opacity: 0.5 },
+}));

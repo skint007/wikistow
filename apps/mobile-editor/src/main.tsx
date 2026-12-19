@@ -220,6 +220,20 @@ function Editor({
     }),
   );
   const listed = useMemo(() => files.filter((ref) => !cover.includes(ref.id)), [files, cover]);
+  // The cover changed in the app's sheet: the panel follows at once.
+  useEffect(
+    () =>
+      listen((message) => {
+        if (message.type !== 'cover') return;
+        setCover(
+          coverFiles({
+            extensions: { [COVER_NAMESPACE]: message.cover } as PagePayload['extensions'],
+            attachments: filesNow.current,
+          }),
+        );
+      }),
+    [],
+  );
   const attachments = useMemo<AttachmentAssist>(
     () => ({ list: files, listed, url: (ref) => imageUrl(ref.id) }),
     [files, listed],

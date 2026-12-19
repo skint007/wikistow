@@ -124,7 +124,13 @@ export type ToEditor =
   | { type: 'plugins'; set: PluginSet | null }
   /** The app's answer to a plugin's call (`plugin`), or its refusal. */
   | { type: 'pluginAnswer'; id: number; value: unknown }
-  | { type: 'pluginAnswer'; id: number; error: { code: string; message: string } };
+  | { type: 'pluginAnswer'; id: number; error: { code: string; message: string } }
+  /**
+   * The cover as changed in the app's cover sheet (#1244), its
+   * `wikistow.cover` extension: the files it shows leave the Attachments
+   * panel, and one it no longer shows comes back to it.
+   */
+  | { type: 'cover'; cover: unknown };
 
 /** To the app. */
 export type FromEditor =

@@ -8,7 +8,15 @@ import {
   type QueryClient,
   type UseQueryResult,
 } from '@tanstack/react-query';
-import type { AttachmentRef, ClientContext, queueOperations, Region } from '@wikistow/client';
+import type {
+  AttachmentRef,
+  ClientContext,
+  queueOperations,
+  Region,
+  ShownCover,
+} from '@wikistow/client';
+import { coverImages, coverShown } from '../cover';
+import { FolderLookScreen } from './LookScreens';
 import {
   isUnpublishedCopy,
   pageView,
@@ -40,6 +48,7 @@ import {
 import {
   ActivityIndicator,
   Alert,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -221,6 +230,8 @@ export type PagesParams = {
   SpaceLook: { spaceId: SpaceId };
   /** Delete space… for its owners (#1243). */
   DeleteSpace: { spaceId: SpaceId };
+  /** A folder's Emoji and colour… (#1244). */
+  FolderLook: { spaceId: SpaceId; folderId: FolderId };
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
@@ -305,6 +316,9 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         </Stack.Screen>
         <Stack.Screen name="DeleteSpace" options={{ title: tools.words.spaces.deleteTitle }}>
           {(props) => <DeleteSpaceScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="FolderLook" options={{ title: tools.words.looks.folderTitleUnnamed }}>
+          {(props) => <FolderLookScreen {...props} tools={tools} />}
         </Stack.Screen>
       </Stack.Navigator>
       <NoticeBar ctx={tools.ctx} words={tools.words} />
@@ -967,6 +981,9 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       extra={spaceItems}
       close={closeSheet}
       moveTo={(acting, copy) => navigation.push('Move', { ...acting, ...(copy && { copy }) })}
+      restyle={(acting) =>
+        navigation.push('FolderLook', { spaceId, folderId: acting.id as FolderId })
+      }
       share={(acting) =>
         navigation.push('Share', {
           spaceId,
@@ -1049,6 +1066,8 @@ type Opened =
       /** What `read` was read from: the text, and the files as the reader takes them. */
       source: { markdown: string; files: string };
       images: Map<string, string>;
+      /** Its banner and image icon (`coverOf`), their images in `images` where fetched. */
+      cover: ShownCover;
       attachments: Listed[];
       /** The version's files, as the sheet that opens one reads them (`useFileSheet`). */
       files: AttachmentRef[];
@@ -1447,8 +1466,12 @@ async function openPage(
     const held = await ctx.keptContent?.queue.held(payload.attachments).catch(() => []);
     for (const ref of held ?? []) queued.add(ref.blobHash);
   }
+  // The cover's images too, its banner's and its icon's (#1244).
+  const cover = library.reader.coverOf(payload);
+  const shownImages = new Map(read.images);
+  for (const id of coverImages(cover)) shownImages.set(id, (shownImages.get(id) ?? 0) + 1);
   // Offline, only those kept or queued: one not kept shows as not loaded at once.
-  const wanted = [...read.images].flatMap(([id, uses]) => {
+  const wanted = [...shownImages].flatMap(([id, uses]) => {
     const attachment = payload.attachments.find((each) => each.id === id);
     if (!attachment) return [];
     const here = ctx.keptContent?.hasBlob(attachment.blobHash) || queued.has(attachment.blobHash);
@@ -1473,6 +1496,7 @@ async function openPage(
     read,
     source,
     images,
+    cover,
     attachments,
     files: payload.attachments,
     // A waiting change's links mean the pages picked for them, as its editor shows them.
@@ -1653,7 +1677,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               pageId,
               server,
               title: shown(shownTitle),
-              emoji: shownEmoji ? shown(shownEmoji) : null,
+              // The version shown's own, as the web's badge: a publication
+              // shows its emoji, though the tree lists the draft's.
+              emoji: opened.cover.emoji ? shown(opened.cover.emoji) : null,
+              cover: coverShown(opened.cover, opened.images, opened.attachments),
               linked,
               images: opened.images,
               attachments: opened.attachments,
@@ -1667,6 +1694,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                 attachments: words.pages.attachments,
                 untitled: words.pages.untitled,
                 parts: words.reader,
+                cover: { badgeEmoji: words.looks.badgeEmoji, badgeImage: words.looks.badgeImage },
                 alerts: {
                   note: words.pages.alertNote,
                   tip: words.pages.alertTip,
@@ -2203,9 +2231,17 @@ function PlaceItem({
       style={({ pressed }) => [styles.place, pressed && styles.pressed]}
     >
       <View style={styles.tile}>
-        <Text style={styles.tileText} numberOfLines={1}>
-          {row.badge}
-        </Text>
+        {row.image ? (
+          <Image
+            source={{ uri: row.image }}
+            style={styles.tileImage}
+            accessibilityIgnoresInvertColors
+          />
+        ) : (
+          <Text style={styles.tileText} numberOfLines={1}>
+            {row.badge}
+          </Text>
+        )}
       </View>
       <View style={styles.grow}>
         <Text style={styles.name} numberOfLines={1}>
@@ -2257,8 +2293,22 @@ function NodeItem({
       onLongPress={onLongPress}
       style={({ pressed }) => [styles.node, !last && styles.divided, pressed && styles.pressed]}
     >
-      <View style={styles.icon}>
-        {row.emoji ? (
+      <View
+        style={[
+          styles.icon,
+          row.kind === 'folder' && [
+            styles.folderTile,
+            { backgroundColor: colors.folder[row.tint] },
+          ],
+        ]}
+      >
+        {row.kind === 'folder' && row.image ? (
+          <Image
+            source={{ uri: row.image }}
+            style={styles.tileImage}
+            accessibilityIgnoresInvertColors
+          />
+        ) : row.emoji ? (
           <Text style={styles.emoji}>{row.emoji}</Text>
         ) : (
           <Ionicons name="document-text-outline" size={20} color={colors.muted} />
@@ -2313,11 +2363,22 @@ const useStyles = themed((colors) => ({
     width: 40,
     height: 40,
     borderRadius: 10,
+    overflow: 'hidden',
     backgroundColor: colors.background,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tileText: { fontSize: 20, fontWeight: '700', color: colors.foreground },
+  tileImage: { width: '100%', height: '100%' },
+  // A folder's tile, its emoji or image on its tint, as the web's tree draws one.
+  folderTile: {
+    height: 32,
+    width: 32,
+    borderRadius: 8,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   group: {
     backgroundColor: colors.card,
     borderRadius: 12,
@@ -2334,7 +2395,7 @@ const useStyles = themed((colors) => ({
     paddingVertical: space.small,
   },
   divided: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
-  icon: { width: 28, alignItems: 'center' },
+  icon: { width: 32, alignItems: 'center' },
   emoji: { fontSize: 20 },
   pressed: { backgroundColor: colors.background },
   grow: { flex: 1 },

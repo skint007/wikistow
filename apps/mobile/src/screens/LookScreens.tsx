@@ -1,0 +1,271 @@
+// A folder's Emoji and colour… (#1244), as the web's folder menu changes
+// them (`packages/ui/src/shell/folder-look.tsx`): its emoji from the emoji
+// picker and its colour, one of the design's tints, with a way back to ⭐ on
+// blue. It goes through the page writer, so offline it waits on this phone.
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ApiError } from '@wikistow/client/api';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Image, Pressable, ScrollView, Text, View } from 'react-native';
+import {
+  DEFAULT_CHOICE,
+  TINTS,
+  folderChoice,
+  folderLookChanges,
+  picked,
+  sameChoice,
+  storedImage,
+  tintOf,
+  type FolderChoice,
+  type Tint,
+} from '../looks';
+import { waitingFor } from '../manage';
+import { isolated, shown } from '../pages';
+import { space, themed, useColors } from '../theme';
+import { filled, type Words } from '../words';
+import { EmojiSheet } from './EmojiSheet';
+import { failureText } from './node-actions';
+import { Button, Problem } from './parts';
+import {
+  live,
+  queueQuery,
+  reloaded,
+  shownData,
+  treeChanged,
+  treeOptions,
+  type PagesParams,
+  type PagesTools,
+} from './PagesTab';
+
+const tintLabel = (words: Words, tint: Tint) => {
+  switch (tint) {
+    case 'green':
+      return words.looks.tintGreen;
+    case 'orange':
+      return words.looks.tintOrange;
+    case 'blue':
+      return words.looks.tintBlue;
+    case 'pink':
+      return words.looks.tintPink;
+    case 'purple':
+      return words.looks.tintPurple;
+  }
+};
+
+/** A folder's tile: its own image, else its emoji, on its tint. */
+export function FolderTile({
+  emoji,
+  tint,
+  image,
+  size = 48,
+}: {
+  emoji: string;
+  tint: string;
+  image: string | null;
+  size?: number;
+}) {
+  const styles = useStyles();
+  const colors = useColors();
+  return (
+    <View
+      style={[
+        styles.tile,
+        { width: size, height: size, backgroundColor: colors.folder[tintOf(tint)] },
+      ]}
+    >
+      {image ? (
+        <Image source={{ uri: image }} style={styles.fill} accessibilityIgnoresInvertColors />
+      ) : (
+        <Text style={{ fontSize: size * 0.55 }}>{shown(emoji)}</Text>
+      )}
+    </View>
+  );
+}
+
+/**
+ * Emoji and colour… for a folder, read from the tree each time, so a save
+ * after someone's change is based on what it loaded again. Offline, or with
+ * a change of the folder waiting, it is saved on this phone and its image
+ * stays as it is, as the web's.
+ */
+export function FolderLookScreen({
+  navigation,
+  route,
+  tools,
+}: NativeStackScreenProps<PagesParams, 'FolderLook'> & { tools: PagesTools }) {
+  const styles = useStyles();
+  const { words } = tools;
+  const w = words.looks;
+  const { spaceId, folderId } = route.params;
+  const queries = useQueryClient();
+  const tree = useQuery(treeOptions(tools, spaceId));
+  const queue = useQuery(queueQuery(tools));
+  const online = useSyncExternalStore(
+    tools.connection.subscribe,
+    () => tools.connection.get().online,
+  );
+  const offline = !(online && tools.confirmed);
+  const loaded = shownData(tree)?.folders.find((each) => each.id === folderId)?.metadata;
+  const opened = loaded?.opened.kind === 'current' ? loaded.opened.metadata : null;
+  const imageWaits = offline || waitingFor(queue.data ?? [], folderId) !== 'none';
+  const [choice, setChoice] = useState<FolderChoice | null>(null);
+  const [picking, setPicking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+  const name = opened ? isolated(shown(opened.name)) : null;
+  useEffect(() => {
+    navigation.setOptions({
+      title: name === null ? w.folderTitleUnnamed : filled(w.folderTitle, { name }),
+    });
+  }, [navigation, name, w]);
+  if (!loaded || !opened) {
+    return (
+      <ScrollView contentContainerStyle={styles.form}>
+        {tree.isPending ? null : <Text style={styles.note}>{w.folderUnreadable}</Text>}
+      </ScrollView>
+    );
+  }
+  const current = folderChoice(opened);
+  const look = choice ?? current;
+  const pick = (next: FolderChoice) => setChoice(picked(current, next, imageWaits));
+  // Leave this screen only, as a Search jump may have put others above it.
+  const leave = () => {
+    const routes = navigation.getState().routes.filter((each) => each.key !== route.key);
+    navigation.reset({ routes, index: routes.length - 1 } as never);
+  };
+  const save = async () => {
+    if (busy) return;
+    const changes = folderLookChanges(opened, look);
+    if (!changes) return leave();
+    setBusy(true);
+    setProblem(null);
+    try {
+      await tools.library
+        .pageWriter(tools.ctx, () => live(tools))
+        .renameFolder({
+          spaceId,
+          folderId,
+          current: loaded,
+          changes,
+        });
+      await Promise.all([treeChanged(queries, spaceId), reloaded(queries, ['queue'])]);
+      if (live(tools)) tools.keepSpace(spaceId);
+      if (mounted.current) leave();
+    } catch (error) {
+      if (!mounted.current) return;
+      // Someone changed it meanwhile: show what it is now, to choose again from.
+      if (error instanceof ApiError && error.code === 'stale-head') {
+        await treeChanged(queries, spaceId);
+        setChoice(null);
+        setProblem(w.folderStale);
+        return;
+      }
+      const text = failureText(tools, error);
+      if (text === null) tools.signedOut();
+      else setProblem(text);
+    } finally {
+      if (mounted.current) setBusy(false);
+    }
+  };
+  const image = look.image ? storedImage(opened) : null;
+  return (
+    <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
+      <Text style={styles.note}>
+        {w.folderNote}
+        {offline ? ` ${words.manage.savedHere}` : ''}
+      </Text>
+      <Text style={styles.label}>{w.emoji}</Text>
+      <View style={styles.line}>
+        <Pressable
+          testID="folder-emoji"
+          accessibilityRole="button"
+          accessibilityLabel={
+            image ? w.changeImage : filled(w.changeEmoji, { emoji: shown(look.emoji) })
+          }
+          onPress={() => setPicking(true)}
+          style={({ pressed }) => [styles.pick, pressed && styles.pressed]}
+        >
+          <FolderTile emoji={look.emoji} tint={look.tint} image={image} />
+        </Pressable>
+      </View>
+      {imageWaits && look.image && <Text style={styles.note}>{w.imageStays}</Text>}
+      <Text style={styles.label} accessibilityRole="header">
+        {w.colour}
+      </Text>
+      <View style={styles.tints}>
+        {TINTS.map((tint) => {
+          const chosen = look.tint === tint;
+          return (
+            <Pressable
+              key={tint}
+              testID={`folder-tint-${tint}`}
+              accessibilityRole="button"
+              accessibilityLabel={tintLabel(words, tint)}
+              accessibilityState={{ selected: chosen }}
+              onPress={() => pick({ ...look, tint })}
+              style={styles.tintChoice}
+            >
+              <View style={[styles.ring, chosen && styles.ringChosen]}>
+                <FolderTile emoji={look.emoji} tint={tint} image={null} size={36} />
+              </View>
+              <Text style={[styles.tintName, chosen && styles.tintNameChosen]}>
+                {tintLabel(words, tint)}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+      {!sameChoice(look, DEFAULT_CHOICE) && (
+        <View style={styles.line}>
+          <Button
+            testID="folder-reset"
+            quiet
+            label={w.reset}
+            onPress={() => pick(DEFAULT_CHOICE)}
+          />
+        </View>
+      )}
+      {problem ? <Problem>{problem}</Problem> : null}
+      <Button testID="folder-look-save" label={w.save} busy={busy} onPress={() => void save()} />
+      {picking && (
+        <EmojiSheet
+          words={words}
+          current={look.emoji}
+          // Choosing an emoji drops the icon or image, so it shows.
+          onPick={(emoji) => pick({ ...look, emoji, symbol: false, image: false })}
+          onClose={() => setPicking(false)}
+        />
+      )}
+    </ScrollView>
+  );
+}
+
+const useStyles = themed((colors) => ({
+  form: { padding: space.edge, gap: space.small + 4 },
+  note: { fontSize: 15, lineHeight: 21, color: colors.muted },
+  label: { fontSize: 15, fontWeight: '700', color: colors.foreground, marginTop: space.small },
+  line: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.medium },
+  tile: { borderRadius: 12, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  fill: { width: '100%', height: '100%' },
+  pick: {
+    padding: 4,
+    borderRadius: 16,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: colors.border,
+  },
+  pressed: { opacity: 0.7 },
+  tints: { flexDirection: 'row', flexWrap: 'wrap', gap: space.medium },
+  tintChoice: { alignItems: 'center', gap: 4, minWidth: 52 },
+  ring: { padding: 3, borderRadius: 15, borderWidth: 2, borderColor: 'transparent' },
+  ringChosen: { borderColor: colors.primary },
+  tintName: { fontSize: 13, fontWeight: '700', color: colors.muted },
+  tintNameChosen: { color: colors.foreground },
+}));
