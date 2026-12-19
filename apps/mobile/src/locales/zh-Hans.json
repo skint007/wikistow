@@ -2419,5 +2419,9 @@
     "waitsFor": "正在等待“{{name}}”，其更改已停止。",
     "discardFolderTitle": "要放弃“{{name}}”吗？",
     "discardFolder": "这只会放弃文件夹本身的更改。在此设备上于其中创建的页面会保留；如果服务器上没有该文件夹，每个页面都会停止，可另存为新页面或放弃。"
+  },
+  "pluginView": {
+    "notAvailable": "不可用",
+    "notRunning": "此页面来自一个当前未运行的插件。它可能已关闭，或正在启动。"
   }
 }

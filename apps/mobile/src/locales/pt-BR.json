@@ -2419,5 +2419,9 @@
     "waitsFor": "Aguarda “{{name}}”, cuja alteração parou.",
     "discardFolderTitle": "Descartar “{{name}}”?",
     "discardFolder": "Isso descarta só a alteração da própria pasta. As páginas criadas dentro dela neste dispositivo continuam; se a pasta não estiver no servidor, cada uma para, para ser salva como nova página ou descartada."
+  },
+  "pluginView": {
+    "notAvailable": "Indisponível",
+    "notRunning": "Esta página vem de um plugin que não está rodando agora. Talvez esteja desligado ou iniciando."
   }
 }

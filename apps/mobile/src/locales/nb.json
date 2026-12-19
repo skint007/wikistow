@@ -2419,5 +2419,9 @@
     "waitsFor": "Venter på «{{name}}», der endringen stoppet.",
     "discardFolderTitle": "Forkaste «{{name}}»?",
     "discardFolder": "Dette forkaster bare endringen av selve mappen. Sider som ble laget i den på denne enheten, blir værende; finnes ikke mappen på serveren, stopper hver av dem, og kan lagres som en ny side eller forkastes."
+  },
+  "pluginView": {
+    "notAvailable": "Ikke tilgjengelig",
+    "notRunning": "Denne siden kommer fra et programtillegg som ikke kjører nå. Det er kanskje slått av, eller starter."
   }
 }

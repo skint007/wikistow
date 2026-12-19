@@ -26,7 +26,7 @@ import { pluginCallOf } from './page-plugins';
 const SCRIPT = require('../../assets/editor/reader-plugins.txt') as number;
 
 let scriptText: Promise<string> | null = null;
-function readerPluginsText(): Promise<string> {
+export function readerPluginsText(): Promise<string> {
   scriptText ??= (async () => {
     const asset = Asset.fromModule(SCRIPT);
     await asset.downloadAsync();
@@ -64,6 +64,7 @@ export function useReaderPlugins(
     doc,
     open,
     left,
+    openView,
   }: {
     view: RefObject<ComponentRef<typeof WebView> | null>;
     shown: ReaderShown | null;
@@ -71,6 +72,8 @@ export function useReaderPlugins(
     open: CallPlace['open'];
     /** A plugin moved a page to the trash: the screen goes if it shows it. */
     left: NonNullable<CallPlace['left']>;
+    /** Open one of a plugin's own pages, as `host.app.navigate` goes to one. */
+    openView: NonNullable<CallPlace['openView']>;
   },
 ) {
   const latest = useRef(shown);
@@ -79,6 +82,8 @@ export function useReaderPlugins(
   opener.current = open;
   const leaving = useRef(left);
   leaving.current = left;
+  const viewing = useRef(openView);
+  viewing.current = openView;
   /** The document loaded now, which answers and links go by. */
   const docNow = useRef(doc);
   docNow.current = doc;
@@ -140,7 +145,9 @@ export function useReaderPlugins(
     list: PluginCommand[];
   } | null>(null);
   /** Commands run, waiting for the document to say they're done, by number. */
-  const running = useRef(new Map<number, { doc: number | null; done: (error?: string) => void }>());
+  const running = useRef(
+    new Map<number, { doc: number | null; pluginId: string; done: (error?: string) => void }>(),
+  );
   const nextRun = useRef(0);
   // A document gone: the commands it ran never say they're done.
   useEffect(() => {
@@ -161,6 +168,7 @@ export function useReaderPlugins(
         const id = (nextRun.current += 1);
         running.current.set(id, {
           doc: docNow.current,
+          pluginId,
           done: (error) => (error === undefined ? resolve() : reject(new Error(error))),
         });
         run(
@@ -207,6 +215,11 @@ export function useReaderPlugins(
       if (!call || !plugins || !now) return true;
       // Answered to the document that asked: one loaded since asks again.
       const from = docNow.current;
+      // The plugins whose command the person chose runs in this document as
+      // this call comes: only they may open their own page, whenever it ends.
+      const commanding = new Set(
+        [...running.current.values()].flatMap((each) => (each.doc === from ? [each.pluginId] : [])),
+      );
       const place: CallPlace = {
         page: now.page,
         read: (pluginId, asked) => {
@@ -219,6 +232,15 @@ export function useReaderPlugins(
         },
         open: (page) => opener.current(page),
         left: (page) => leaving.current(page),
+        // Only for the plugin whose command the person chose in the page's
+        // menu, running as the call came: no plugin opens one by itself,
+        // from a block or as it starts, nor in another plugin's command.
+        openView: (view) => {
+          if (!commanding.has(view.pluginId))
+            throw new PluginRefusal('unsupported', 'Open a plugin’s page from its command');
+          // Still the document it came from.
+          if (docNow.current === from) viewing.current(view);
+        },
       };
       const answer = (reply: object) => {
         if (docNow.current === from)

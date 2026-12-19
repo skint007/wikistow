@@ -2419,5 +2419,9 @@
     "waitsFor": "Espera a «{{name}}», cuyo cambio se detuvo.",
     "discardFolderTitle": "¿Descartar «{{name}}»?",
     "discardFolder": "Esto descarta solo el cambio de la propia carpeta. Las páginas creadas dentro en este dispositivo se quedan; si la carpeta no está en el servidor, cada una se detiene, para guardarla como página nueva o descartarla."
+  },
+  "pluginView": {
+    "notAvailable": "No disponible",
+    "notRunning": "Esta página viene de un plugin que ahora no se está ejecutando. Puede que esté desactivado o arrancando."
   }
 }

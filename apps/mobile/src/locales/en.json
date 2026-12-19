@@ -2419,5 +2419,9 @@
     "waitsFor": "Waits for “{{name}}”, whose change stopped.",
     "discardFolderTitle": "Discard “{{name}}”?",
     "discardFolder": "This drops only the folder’s own change. Pages made in it on this device stay; if the folder isn’t on the server, each stops, to be saved as a new page or discarded."
+  },
+  "pluginView": {
+    "notAvailable": "Not available",
+    "notRunning": "This page comes from a plugin that isn’t running now. It may be off, or starting."
   }
 }

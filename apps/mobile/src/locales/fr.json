@@ -2419,5 +2419,9 @@
     "waitsFor": "Attend « {{name}} », dont la modification s’est arrêtée.",
     "discardFolderTitle": "Abandonner « {{name}} » ?",
     "discardFolder": "Seule la modification du dossier lui-même est abandonnée. Les pages créées dedans sur cet appareil restent ; si le dossier n’est pas sur le serveur, chacune s’arrête, pour être enregistrée comme nouvelle page ou abandonnée."
+  },
+  "pluginView": {
+    "notAvailable": "Indisponible",
+    "notRunning": "Cette page vient d’un plugin qui ne tourne pas en ce moment. Il est peut-être désactivé, ou en train de démarrer."
   }
 }

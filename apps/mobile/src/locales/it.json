@@ -2419,5 +2419,9 @@
     "waitsFor": "Attende «{{name}}», la cui modifica si è fermata.",
     "discardFolderTitle": "Scartare «{{name}}»?",
     "discardFolder": "Viene scartata solo la modifica della cartella stessa. Le pagine create al suo interno su questo dispositivo restano; se la cartella non è sul server, ognuna si ferma, per essere salvata come nuova pagina o scartata."
+  },
+  "pluginView": {
+    "notAvailable": "Non disponibile",
+    "notRunning": "Questa pagina viene da un plugin che ora non è in esecuzione. Forse è disattivato, o si sta avviando."
   }
 }

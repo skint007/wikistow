@@ -2419,5 +2419,9 @@
     "waitsFor": "Wartet auf „{{name}}“, dessen Änderung angehalten wurde.",
     "discardFolderTitle": "„{{name}}“ verwerfen?",
     "discardFolder": "Damit wird nur die Änderung am Ordner selbst verworfen. Seiten, die auf diesem Gerät darin angelegt wurden, bleiben; gibt es den Ordner auf dem Server nicht, hält jede an und kann als neue Seite gespeichert oder verworfen werden."
+  },
+  "pluginView": {
+    "notAvailable": "Nicht verfügbar",
+    "notRunning": "Diese Seite stammt von einem Plugin, das gerade nicht läuft. Vielleicht ist es aus oder startet noch."
   }
 }
