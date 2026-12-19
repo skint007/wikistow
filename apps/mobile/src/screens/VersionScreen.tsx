@@ -30,13 +30,13 @@ import {
 } from '../reader';
 import { restoreMessage, restoreVersion } from '../restoring';
 import { space, themed, useColors } from '../theme';
-import { openVersion, versionGone, type VersionOpened } from '../version';
+import { openVersion, versionGone, type VersionShown } from '../version';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { useFileSheet } from './FileSheet';
 import {
   live,
   Loaded,
-  shownData,
+  refusal,
   treeOptions,
   type PageInfoOf,
   type PagesParams,
@@ -124,10 +124,11 @@ export function VersionScreen({
   const query = useQuery({
     queryKey,
     queryFn: ({ signal, client }) => {
-      // Only as its last load left it: a load that failed since, as History
-      // no longer listing it, leaves nothing to keep, offline either.
-      const last = client.getQueryState<VersionOpened<VersionBody>>(queryKey);
-      const before = last?.status === 'success' ? last.data : undefined;
+      // What it shows now, the server's last word on it: a load that merely
+      // failed since changes nothing. Read afresh once anything was taken away.
+      const shown = client.getQueryData<VersionShown<VersionBody>>(queryKey);
+      const before =
+        shown?.kind === 'version' && versionGone(takenAway(ctx, pageId), shown) ? undefined : shown;
       return openVersion(
         { spaceId, revisionId },
         {
@@ -136,22 +137,22 @@ export function VersionScreen({
           history: () => library.loadHistory(ctx, { spaceId, pageId }),
           body: () => versionBody(tools, { spaceId, pageId }, revisionId, signal),
           offline: () => new library.NotKept(),
+          refused: refusal,
         },
-        // Kept while nothing was taken away since: else read afresh.
-        before && !versionGone(takenAway(ctx, pageId), before) ? before : undefined,
+        before,
       );
     },
     gcTime: 0,
     retry: false,
   });
-  const gone = versionGone(taken, query.data);
+  const version = query.data?.kind === 'version' ? query.data : undefined;
+  const gone = versionGone(taken, version);
   // Asked again once, before it shows again; a refusal then stays, with Try again.
   const { refetch } = query;
   useEffect(() => {
     if (gone) void refetch();
   }, [gone, refetch]);
-  // As the page shows a load (`shownData`): not after a refusal, as History no longer listing it.
-  const opened = gone ? undefined : shownData(query);
+  const opened = gone ? undefined : version;
   // Its number as the server's History lists it now, which a change of role renumbers.
   const seq = opened?.seq;
   useEffect(() => {
@@ -259,6 +260,10 @@ export function VersionScreen({
   // Restore as draft, as History's, holding the page's one-action guard.
   const queries = useQueryClient();
   const mounted = useMounted();
+  // Each time the screen leaves the front, as for a page opened from it or
+  // another tab: a restore started before then sends nothing more.
+  const left = useRef(0);
+  useEffect(() => navigation.addListener('blur', () => void (left.current += 1)), [navigation]);
   useSyncExternalStore(onRunning, runningChanges);
   const running = runningOn(ctx, pageId);
   const [restoring, setRestoring] = useState(false);
@@ -267,6 +272,7 @@ export function VersionScreen({
     if (!startOn(ctx, pageId, 'restore')) return;
     // Stopped, nothing more sent, once the screen goes or access changes.
     const since = takenAway(ctx, pageId)?.at;
+    const away = left.current;
     setRestoring(true);
     setError(null);
     void restoreVersion(
@@ -279,7 +285,7 @@ export function VersionScreen({
         live: () => live(tools),
         waiting: async () => ((await ctx.keptContent?.queue.waitingNow(pageId)) ?? []).length > 0,
         stillOpen: () => {
-          if (!mounted.current || takenAway(ctx, pageId)?.at !== since)
+          if (!mounted.current || left.current !== away || takenAway(ctx, pageId)?.at !== since)
             throw new library.restoring.RestoreStopped('Version closed');
         },
       },
@@ -288,7 +294,7 @@ export function VersionScreen({
       .then(() => {
         // The draft restored shows, as the web's does: only from this
         // screen in front, never over a page opened from it meanwhile.
-        if (mounted.current && navigation.isFocused()) toPage('draft');
+        if (mounted.current && left.current === away) toPage('draft');
       })
       .catch((caught: unknown) => {
         if (mounted.current) setError(restoreMessage(words, library.restoring, caught));
@@ -362,77 +368,89 @@ export function VersionScreen({
   return (
     <View style={styles.grow}>
       <Loaded query={query} hidden={gone}>
-        {(shownVersion) => (
-          <View style={styles.grow}>
-            <View style={styles.top}>
-              <View style={styles.pills} testID="version-pills">
-                <View style={[styles.pill, styles.current]} accessible>
-                  <Text style={styles.currentLabel}>{said.olderVersion}</Text>
+        {(shownVersion) =>
+          shownVersion.kind === 'refused' ? (
+            // The server's word that it isn't this person's to read now.
+            <View style={styles.page} testID="version-refused">
+              <Problem>{words.pages.failed}</Problem>
+              <SmallButton
+                testID="version-retry"
+                label={words.account.retry}
+                onPress={() => void refetch()}
+              />
+            </View>
+          ) : (
+            <View style={styles.grow}>
+              <View style={styles.top}>
+                <View style={styles.pills} testID="version-pills">
+                  <View style={[styles.pill, styles.current]} accessible>
+                    <Text style={styles.currentLabel}>{said.olderVersion}</Text>
+                  </View>
+                  {shownVersion.actions.latest && (
+                    <Pressable
+                      testID="version-latest"
+                      accessibilityRole="button"
+                      onPress={() => toPage('published')}
+                      style={({ pressed }) => [styles.pill, pressed && styles.pressed]}
+                    >
+                      <Text style={styles.pillLabel}>{said.latestVersion} ›</Text>
+                    </Pressable>
+                  )}
                 </View>
-                {shownVersion.actions.latest && (
-                  <Pressable
-                    testID="version-latest"
-                    accessibilityRole="button"
-                    onPress={() => toPage('published')}
-                    style={({ pressed }) => [styles.pill, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.pillLabel}>{said.latestVersion} ›</Text>
-                  </Pressable>
+                {shownVersion.actions.restore && (
+                  <View style={styles.row}>
+                    <SmallButton
+                      testID="version-restore"
+                      label={restoring ? said.restoring : said.restore}
+                      // Another action on the page runs: not now.
+                      disabled={restoring || running !== null}
+                      onPress={restore}
+                    />
+                  </View>
                 )}
+                {error && <Problem>{error}</Problem>}
               </View>
-              {shownVersion.actions.restore && (
-                <View style={styles.row}>
+              {shownVersion.body === null ? (
+                <View style={styles.page}>
+                  <Text style={styles.hint}>{words.pages.newerFormat}</Text>
                   <SmallButton
-                    testID="version-restore"
-                    label={restoring ? said.restoring : said.restore}
-                    // Another action on the page runs: not now.
-                    disabled={restoring || running !== null}
-                    onPress={restore}
+                    testID="version-open-browser"
+                    label={words.unlock.openBrowser}
+                    onPress={inBrowser}
                   />
                 </View>
-              )}
-              {error && <Problem>{error}</Problem>}
-            </View>
-            {shownVersion.body === null ? (
-              <View style={styles.page}>
-                <Text style={styles.hint}>{words.pages.newerFormat}</Text>
-                <SmallButton
-                  testID="version-open-browser"
-                  label={words.unlock.openBrowser}
-                  onPress={inBrowser}
+              ) : document !== null && script !== null ? (
+                <WebView
+                  key={drawn}
+                  ref={view}
+                  testID="version-body"
+                  style={styles.reader}
+                  source={{ html: document.html }}
+                  originWhitelist={['*']}
+                  // Only for the reader's own script: the page's policy lets nothing in it run.
+                  javaScriptEnabled
+                  injectedJavaScript={script}
+                  onMessage={onMessage}
+                  onShouldStartLoadWithRequest={follow}
+                  // As the page's: a link Android let load itself draws the version again.
+                  onError={({ nativeEvent }) => {
+                    if (ownLink(nativeEvent.url)) setDrawn((count) => count + 1);
+                  }}
+                  setSupportMultipleWindows={false}
+                  // iOS's own: Android's renderer refuses props it doesn't have.
+                  {...(Platform.OS === 'ios' && {
+                    allowsLinkPreview: false,
+                    dataDetectorTypes: 'none' as const,
+                  })}
                 />
-              </View>
-            ) : document !== null && script !== null ? (
-              <WebView
-                key={drawn}
-                ref={view}
-                testID="version-body"
-                style={styles.reader}
-                source={{ html: document.html }}
-                originWhitelist={['*']}
-                // Only for the reader's own script: the page's policy lets nothing in it run.
-                javaScriptEnabled
-                injectedJavaScript={script}
-                onMessage={onMessage}
-                onShouldStartLoadWithRequest={follow}
-                // As the page's: a link Android let load itself draws the version again.
-                onError={({ nativeEvent }) => {
-                  if (ownLink(nativeEvent.url)) setDrawn((count) => count + 1);
-                }}
-                setSupportMultipleWindows={false}
-                // iOS's own: Android's renderer refuses props it doesn't have.
-                {...(Platform.OS === 'ios' && {
-                  allowsLinkPreview: false,
-                  dataDetectorTypes: 'none' as const,
-                })}
-              />
-            ) : (
-              <View style={styles.middle}>
-                <ActivityIndicator accessibilityLabel={words.pages.loading} />
-              </View>
-            )}
-          </View>
-        )}
+              ) : (
+                <View style={styles.middle}>
+                  <ActivityIndicator accessibilityLabel={words.pages.loading} />
+                </View>
+              )}
+            </View>
+          )
+        }
       </Loaded>
       {fileSheet.sheet}
     </View>

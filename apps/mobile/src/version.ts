@@ -69,6 +69,16 @@ export type VersionOpened<Body> = {
   body: Body | null;
 };
 
+/**
+ * What the screen shows: the version, or the server's last word that it
+ * isn't this person's to read. A refusal is a result, not a failure, so
+ * it stands, as the version would, until a later answer says otherwise:
+ * a load that merely fails (offline, a 429, a 5xx) changes neither.
+ */
+export type VersionShown<Body> =
+  | ({ kind: 'version' } & VersionOpened<Body>)
+  | { kind: 'refused'; error: unknown };
+
 /** What the page's info came to (`pageInfo`): only the server's counts here. */
 export type InfoFound =
   | {
@@ -91,42 +101,54 @@ export type VersionSteps<Body> = {
   body: () => Promise<Body | null>;
   /** What the reader shows as "can't be reached" (`NotKept`). */
   offline: () => Error;
+  /** Whether `error` is the server's refusal: gone, or closed to this person (403, 404, 410). */
+  refused: (error: unknown) => boolean;
 };
 
 /**
  * Open `revisionId` of the page in `spaceId`: online only, once the
- * server's History lists it for this person, else it fails; never another
- * version. `before`, the same version as this screen shows it now, with
- * nothing taken away since (`versionGone`), keeps its body (a version
- * never changes) while access is asked again, and stays as it is offline,
- * where nothing can be asked.
+ * server's History lists it for this person; refused where the server
+ * refuses the page or the version, or History doesn't list it; never
+ * another version. `before`, what this screen shows now (with nothing
+ * taken away since, `versionGone`), stays as it is offline, where nothing
+ * can be asked; a version's body is kept (a version never changes) while
+ * access is asked again.
  */
 export async function openVersion<Body>(
   { spaceId, revisionId }: { spaceId: SpaceId; revisionId: RevisionId },
   steps: VersionSteps<Body>,
-  before?: VersionOpened<Body>,
-): Promise<VersionOpened<Body>> {
+  before?: VersionShown<Body>,
+): Promise<VersionShown<Body>> {
   if (!steps.live()) {
     if (before) return before;
     throw steps.offline();
   }
-  const found = await steps.info();
-  // What's kept stood in for the server, as the connection went meanwhile.
-  if (found.kind === 'info' && !found.served) throw steps.offline();
-  // Moved to another space, where this screen's address no longer names it.
-  if (found.kind !== 'info' || found.info.spaceId !== spaceId) {
-    throw new ApiError(404, 'not-found', 'The page is no longer where this version was');
+  try {
+    const found = await steps.info();
+    // What's kept stood in for the server, as the connection went meanwhile.
+    if (found.kind === 'info' && !found.served) {
+      if (before) return before;
+      throw steps.offline();
+    }
+    // Moved to another space, where this screen's address no longer names it.
+    if (found.kind !== 'info' || found.info.spaceId !== spaceId) {
+      throw new ApiError(404, 'not-found', 'The page is no longer where this version was');
+    }
+    const listed = listedVersion(await steps.history(), revisionId);
+    if (!listed) throw new ApiError(404, 'not-found', 'History doesn’t list that version');
+    const body = before?.kind === 'version' ? before.body : await steps.body();
+    return {
+      kind: 'version',
+      asked: found.asked,
+      reader: found.info.role === 'reader',
+      seq: listed.seq,
+      actions: versionActions(found.info, listed),
+      body,
+    };
+  } catch (error) {
+    if (steps.refused(error)) return { kind: 'refused', error };
+    throw error;
   }
-  const listed = listedVersion(await steps.history(), revisionId);
-  if (!listed) throw new ApiError(404, 'not-found', 'History doesn’t list that version');
-  const body = before ? before.body : await steps.body();
-  return {
-    asked: found.asked,
-    reader: found.info.role === 'reader',
-    seq: listed.seq,
-    actions: versionActions(found.info, listed),
-    body,
-  };
 }
 
 /**

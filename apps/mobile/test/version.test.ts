@@ -49,6 +49,9 @@ function steps(over: Partial<VersionSteps<string>> = {}) {
     history: vi.fn(async () => history),
     body: vi.fn(async () => 'version 2'),
     offline: () => new Offline(),
+    // The server's refusal, as the screen tells it (`refusal`).
+    refused: (error: unknown) =>
+      error instanceof ApiError && [403, 404, 410].includes(error.status),
     ...over,
   } satisfies VersionSteps<string>;
 }
@@ -92,15 +95,18 @@ describe('what the version’s screen offers', () => {
 });
 
 describe('opening a version', () => {
+  const opened = {
+    kind: 'version',
+    asked: 7,
+    reader: false,
+    seq: 2,
+    actions: { restore: true, latest: true },
+    body: 'version 2',
+  } as const;
+
   it('shows exactly the version History lists, with the page as it opened', async () => {
     const given = steps();
-    await expect(openVersion(at, given)).resolves.toEqual({
-      asked: 7,
-      reader: false,
-      seq: 2,
-      actions: { restore: true, latest: true },
-      body: 'version 2',
-    });
+    await expect(openVersion(at, given)).resolves.toEqual(opened);
     expect(given.body).toHaveBeenCalledOnce();
   });
 
@@ -124,18 +130,16 @@ describe('opening a version', () => {
     expect(given.body).not.toHaveBeenCalled();
   });
 
-  it('fails, with no other version, when History doesn’t list it for this person', async () => {
+  it('is refused, with no other version, when History doesn’t list it for this person', async () => {
     // A reader, whose History starts after it, or one the page lost.
     const given = steps({ history: async () => history.slice(0, 1) });
-    const failed = await openVersion(at, given).catch((error: unknown) => error);
-    expect(failed).toBeInstanceOf(ApiError);
-    expect((failed as ApiError).status).toBe(404);
+    await expect(openVersion(at, given)).resolves.toMatchObject({ kind: 'refused' });
     expect(given.body).not.toHaveBeenCalled();
   });
 
-  it('fails when the page moved to another space, or refuses as the page does', async () => {
+  it('is refused when the page moved to another space, or the server refuses it', async () => {
     const moved = steps({ info: async () => ({ kind: 'moved' }) });
-    await expect(openVersion(at, moved)).rejects.toBeInstanceOf(ApiError);
+    await expect(openVersion(at, moved)).resolves.toMatchObject({ kind: 'refused' });
     const elsewhere = steps({
       info: async () => ({
         kind: 'info',
@@ -144,15 +148,25 @@ describe('opening a version', () => {
         asked: 7,
       }),
     });
-    await expect(openVersion(at, elsewhere)).rejects.toBeInstanceOf(ApiError);
+    await expect(openVersion(at, elsewhere)).resolves.toMatchObject({ kind: 'refused' });
     const refusal = new ApiError(403, 'forbidden', 'No');
     const refused = steps({
       info: async () => {
         throw refusal;
       },
     });
-    await expect(openVersion(at, refused)).rejects.toBe(refusal);
+    await expect(openVersion(at, refused)).resolves.toEqual({ kind: 'refused', error: refusal });
     expect(refused.history).not.toHaveBeenCalled();
+  });
+
+  it('fails, refusing nothing, when an answer merely didn’t come', async () => {
+    const busy = new ApiError(429, 'rate-limited', 'Slow down');
+    const given = steps({
+      history: async () => {
+        throw busy;
+      },
+    });
+    await expect(openVersion(at, given)).rejects.toBe(busy);
   });
 
   it('says a version a newer app saved, rather than another', async () => {
@@ -171,23 +185,41 @@ describe('opening a version', () => {
       }),
     });
     await expect(openVersion(at, given, before)).resolves.toEqual({
+      ...opened,
       asked: 9,
       reader: true,
-      seq: 2,
       actions: { restore: false, latest: true },
-      body: 'version 2',
     });
     expect(given.body).not.toHaveBeenCalled();
-    // Still checked: one History no longer lists fails, its body with it.
+    // Still checked: one History no longer lists is refused, its body with it.
     const unlisted = steps({ history: async () => history.slice(0, 1) });
-    await expect(openVersion(at, unlisted, before)).rejects.toBeInstanceOf(ApiError);
+    await expect(openVersion(at, unlisted, before)).resolves.toMatchObject({ kind: 'refused' });
   });
 
-  it('keeps what it shows offline, where nothing can be asked', async () => {
+  it('opens a refused version afresh once History lists it again', async () => {
+    const refused = await openVersion(at, steps({ history: async () => [] }));
+    const given = steps();
+    await expect(openVersion(at, given, refused)).resolves.toEqual(opened);
+    expect(given.body).toHaveBeenCalledOnce();
+  });
+
+  it('keeps what it shows offline, where nothing can be asked: a version, or a refusal', async () => {
     const before = await openVersion(at, steps());
     const given = steps({ live: () => false });
     await expect(openVersion(at, given, before)).resolves.toBe(before);
     expect(given.info).not.toHaveBeenCalled();
+    const refused = await openVersion(at, steps({ history: async () => [] }));
+    await expect(openVersion(at, steps({ live: () => false }), refused)).resolves.toBe(refused);
+    // Gone mid-load, what's kept standing in: as it was.
+    const dropped = steps({
+      info: async () => ({
+        kind: 'info',
+        info: { ...editor, spaceId: SPACE },
+        served: false,
+        asked: 9,
+      }),
+    });
+    await expect(openVersion(at, dropped, refused)).resolves.toBe(refused);
   });
 });
 

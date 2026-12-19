@@ -472,7 +472,7 @@ function useSignedOutBy(query: UseQueryResult<unknown>) {
  * The server's own refusal: gone, or closed to this person. Not a page a
  * proxy between answered with, which WikiStow's error body doesn't come in.
  */
-const refusal = (error: unknown): error is ApiError =>
+export const refusal = (error: unknown): error is ApiError =>
   error instanceof ApiError &&
   [403, 404, 410].includes(error.status) &&
   error.code !== 'unreadable-response';

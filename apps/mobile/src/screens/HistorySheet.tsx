@@ -63,10 +63,13 @@ export function HistorySheet({
     opened?.audience === 'published' ? (opened.heads.publishedHead ?? opened.lastPublished) : null;
   const isShowing = (version: Version, index: number) =>
     showing === version.revisionId || (showing === null && index === 0);
-  /** As the web's View: the newest on the page itself, any other on its own screen. */
-  const view = (version: Version, index: number) => {
+  // The publication the page has now, which History may not list yet when
+  // someone published since it opened.
+  const publication = opened?.heads.publishedHead ?? opened?.lastPublished ?? null;
+  /** As the web's View: the page's own publication on the page, any other on its own screen. */
+  const view = (version: Version) => {
     onClose();
-    if (index === 0) navigation.setParams({ view: 'published' });
+    if (version.revisionId === publication) navigation.setParams({ view: 'published' });
     else
       navigation.push('Version', {
         spaceId: page.spaceId,
@@ -209,7 +212,7 @@ export function HistorySheet({
                 label={isShowing(version, index) ? said.showing : said.view}
                 // Not while a restore runs: the sheet stays for its outcome.
                 disabled={isShowing(version, index) || restoring !== null}
-                onPress={() => view(version, index)}
+                onPress={() => view(version)}
               />
               {canRestore && index > 0 && (
                 <SmallButton
