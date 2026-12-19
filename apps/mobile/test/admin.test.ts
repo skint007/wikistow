@@ -277,6 +277,30 @@ describe('one prompt for changes and lookups (#1376)', () => {
     expect(await again).toBe('again');
   });
 
+  it('sends again unasked a request refused late, for a prompt confirmed while it went', async () => {
+    const { state, shared } = prompt();
+    const confirmed = { now: false };
+    // The lookup reaches the server before the confirmation, its refusal comes after.
+    let refuseLookup!: () => void;
+    let lookups = 0;
+    const lookup = shared(async () => {
+      lookups++;
+      if (lookups === 1) {
+        await new Promise<void>((resolve) => (refuseLookup = resolve));
+        throw refused;
+      }
+      return 'listed';
+    });
+    const save = shared(request(confirmed, 'saved'));
+    await vi.waitFor(() => expect(state.asks).toBe(1));
+    confirmed.now = true;
+    state.answer(true);
+    expect(await save).toBe('saved');
+    refuseLookup();
+    expect(await lookup).toBe('listed');
+    expect(state.asks).toBe(1);
+  });
+
   it('passes other failures straight on', async () => {
     const { state, shared } = prompt();
     await expect(

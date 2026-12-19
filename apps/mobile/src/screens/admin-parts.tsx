@@ -194,7 +194,16 @@ export function useAdminRunner(tools: YouTools): AdminRunner {
           if (!ran) resolve({ kind: 'skipped' });
         });
     });
-  return { busy, prompt, alive, turn, reauth: withReauth };
+  // A lookup's refusal for want of a session is told to the account screen, as a change's is.
+  const reauth = useCallback<Reauth>(
+    (work) =>
+      withReauth(work).catch((error: unknown) => {
+        heardOut(tools, error);
+        throw error;
+      }),
+    [withReauth, tools],
+  );
+  return { busy, prompt, alive, turn, reauth };
 }
 
 /**

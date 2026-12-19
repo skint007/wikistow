@@ -178,6 +178,8 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
       async () => {
         const saved = await api.call(adminRoutes.updateAiSettings, { body: form() });
         queries.setQueryData(['admin', 'ai-settings'], saved);
+        // The saved key may be another now: a list fetched with the one before goes.
+        listing.clear();
         setApiKey(secretFrom(saved.apiKeySaved));
         return w.aiSaved;
       },

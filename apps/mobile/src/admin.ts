@@ -255,11 +255,16 @@ export type Reauth = <T>(action: () => Promise<T>) => Promise<T>;
  */
 export function sharedReauth(withReauth: Reauth, needsReauth: (error: unknown) => boolean): Reauth {
   let asking: Promise<boolean> | null = null;
+  // How many prompts were confirmed: a request refused for one confirmed
+  // while it was under way, as its refusal came late, goes again unasked.
+  let confirmed = 0;
   return async (action) => {
+    const started = confirmed;
     try {
       return await action();
     } catch (error) {
       if (!needsReauth(error)) throw error;
+      if (confirmed > started) return action();
       if (!asking) {
         // The prompt, asked through `withReauth` by a request that needs it once.
         let asked = false;
@@ -267,7 +272,13 @@ export function sharedReauth(withReauth: Reauth, needsReauth: (error: unknown) =
           if (asked) return true;
           asked = true;
           throw error;
-        }).catch(() => false);
+        }).then(
+          () => {
+            confirmed += 1;
+            return true;
+          },
+          () => false,
+        );
         asking = now;
         void now.finally(() => {
           if (asking === now) asking = null;
