@@ -764,7 +764,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // an editor of it learns it is gone as when anyone deletes it.
       left: (page) => leavePage(navigation, page.pageId),
       // In the editor's place, as a page it opens is, so leaving saves and asks first.
-      openView: (view) => navigation.replace('PluginView', view),
+      openView: (view) => navigation.isFocused() && navigation.replace('PluginView', view),
     },
   });
   // A palette chosen while the editor is open: its page follows.

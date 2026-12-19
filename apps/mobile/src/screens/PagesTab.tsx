@@ -2174,7 +2174,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     // A plugin moved a page to the trash: every screen showing it goes, as
     // after the page's own Delete, wherever the stack is now.
     left: (page) => leavePage(navigation, page.pageId),
-    openView: (view) => navigation.push('PluginView', view),
+    // Only while it is the screen in front, as a command that ends late.
+    openView: (view) => navigation.isFocused() && navigation.push('PluginView', view),
   });
   const restyle = () =>
     body.current?.injectJavaScript(

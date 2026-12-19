@@ -63,6 +63,8 @@ export type FrameOptions = {
   sized?: () => void;
   /** The tallest it grows to, in pixels: a page of its own's view may be long. */
   tallest?: number;
+  /** At least as tall as the page's window, for a view that is all a screen shows, sized to it. */
+  fill?: boolean;
   /** CSS the frame's document starts with: the page's look, for what it draws. */
   look?: string;
 };
@@ -109,6 +111,7 @@ export function openFrame(parent: HTMLElement, options: FrameOptions): Frame {
   iframe.setAttribute('scrolling', 'no');
   iframe.setAttribute('title', options.title);
   iframe.dataset['pluginFrame'] = options.pluginId;
+  if (options.fill) iframe.style.minHeight = '100vh';
   Object.assign(iframe.style, {
     border: '0',
     display: options.inline ? 'inline-block' : 'block',

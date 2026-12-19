@@ -263,6 +263,7 @@ export function createPhoneRuntime({
       inline?: boolean;
       sized?: () => void;
       tallest?: number;
+      fill?: boolean;
     },
   ) => {
     const { manifest } = plugin.plugin;
@@ -293,6 +294,7 @@ export function createPhoneRuntime({
       heard: options.heard,
       ...(options.sized && { sized: options.sized }),
       ...(options.tallest !== undefined && { tallest: options.tallest }),
+      ...(options.fill && { fill: true }),
     });
   };
 
@@ -525,7 +527,7 @@ export function createPhoneRuntime({
               note = fail();
             },
             sized: () => clearTimeout(timer),
-            ...(page && { tallest: page.tallest }),
+            ...(page && { tallest: page.tallest, fill: true }),
           });
           frames.add(frame);
           if (page)
