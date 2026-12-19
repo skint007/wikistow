@@ -57,6 +57,7 @@ export function pageNotes({
   agentEdit,
   waiting,
   publishWaiting = false,
+  tickedWaiting = false,
   publishFailed = null,
   moved,
   name,
@@ -77,6 +78,8 @@ export function pageNotes({
   waiting: boolean;
   /** A Publish of this person's waits on this phone, not failed. */
   publishWaiting?: boolean;
+  /** That Publish is one the person's ticks queued, with their draft (`ticksOnly`, #1251). */
+  tickedWaiting?: boolean;
   /** Why a Publish of this person's on this phone stopped, if one did. */
   publishFailed?: queueOperations.QueueFailure | null;
   /** Opened where a move took it (`moved`), in the space named so, or null if it has no name to say. */
@@ -118,7 +121,12 @@ export function pageNotes({
       editor && waiting && model.found && model.view === 'published'
         ? words.pageView.changedHere
         : null,
-    publishWaits: editor && publishWaiting ? words.pagePublish.publishWaits : null,
+    publishWaits:
+      editor && publishWaiting
+        ? tickedWaiting
+          ? words.reading.tickedWaits
+          : words.pagePublish.publishWaits
+        : null,
     publishFailed: editor && publishFailed ? publishFailedText(words, publishFailed) : null,
   };
 }

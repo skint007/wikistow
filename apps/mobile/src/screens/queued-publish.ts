@@ -4,10 +4,18 @@ import { useEffect, useState } from 'react';
 
 type QueuedPublish = queueOperations.QueuedPublish;
 
-/** A page's Publish in this phone's queue: one waiting to be sent, and one that stopped. */
-export type QueuedPublishes = { waiting: QueuedPublish | null; stopped: QueuedPublish | null };
+/**
+ * A page's Publish in this phone's queue: one waiting to be sent, and one
+ * that stopped; and the page's change waiting with it, which a Publish its
+ * ticks queued publishes (#1251).
+ */
+export type QueuedPublishes = {
+  waiting: QueuedPublish | null;
+  stopped: QueuedPublish | null;
+  change: queueOperations.QueuedPage | null;
+};
 
-const NONE: QueuedPublishes = { waiting: null, stopped: null };
+const NONE: QueuedPublishes = { waiting: null, stopped: null, change: null };
 
 /**
  * The page's Publish in this phone's queue, followed from the queue
@@ -49,6 +57,10 @@ export function useQueuedPublish(
             publishes: {
               waiting: publishes.find((entry) => entry.failure === null) ?? null,
               stopped: publishes.find((entry) => entry.failure !== null) ?? null,
+              change:
+                entries.find(
+                  (entry): entry is queueOperations.QueuedPage => entry.kind === 'page',
+                ) ?? null,
             },
           });
         })

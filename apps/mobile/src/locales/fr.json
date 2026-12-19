@@ -2127,5 +2127,30 @@
     "accessOnWeb": "Choisissez les pages qu’il peut lire dans l’application web, sous Réglages → Installés.",
     "forbidden": "Vous ne pouvez pas modifier cela, donc rien n’a changé.",
     "notFound": "Il n’est plus dans la bibliothèque, donc rien n’a changé."
+  },
+  "reading": {
+    "hintCopy": "Cette page est une copie d’une autre page, elle ne peut donc pas être modifiée ici",
+    "hintOlder": "Ceci est une version antérieure. Ouvrez la plus récente pour cocher ceci",
+    "hintPinned": "Ouvrez la version la plus récente pour cocher ceci",
+    "hintCantPublish": "Ouvrez le brouillon pour cocher ceci : vous ne pouvez pas publier cette page",
+    "hintPublicLink": "Cette page a un lien public : ouvrez le brouillon pour la modifier",
+    "hintDraftChanges": "Ouvrez le brouillon pour cocher ceci : il contient des modifications non publiées",
+    "hintDraftRestored": "Ouvrez le brouillon pour cocher ceci : il a été restauré, et cette app ne peut pas confirmer qu’il correspond à ce que voient les lecteurs",
+    "sendsFirst": "Attend l’envoi de votre modification faite hors ligne",
+    "cantChange": "Impossible de modifier {{key}} : {{reason}}",
+    "savingHere": "Enregistrement de vos modifications sur cet appareil…",
+    "publishing": "Publication de vos modifications…",
+    "published": "Vos modifications sont publiées.",
+    "failed": "Impossible d’enregistrer votre modification : {{reason}}",
+    "inDraftPublicLink": "Cette page a un lien public, votre modification est donc allée dans le brouillon : publiez-le depuis celui-ci.",
+    "inDraft": "Votre modification est allée dans le brouillon : publiez-le pour l’afficher.",
+    "leftOut": "Une modification a été laissée de côté. {{reason}}",
+    "leftOutElsewhere": "La page a été modifiée ailleurs entre-temps.",
+    "leftOutWaiting": "Une autre modification de cette page attend d’être envoyée depuis cet appareil.",
+    "noDraft": "Cette page n’a pas de brouillon à modifier.",
+    "noPublication": "Cette page n’a pas de publication à modifier.",
+    "savingFirst": "Enregistrement de vos modifications avant l’ouverture du brouillon…",
+    "tickedWaits": "Ce que vous avez coché attend d’être envoyé",
+    "undo": "Annuler"
   }
 }
