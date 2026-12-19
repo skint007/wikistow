@@ -2395,6 +2395,17 @@
     "itFailed": "Es ist fehlgeschlagen",
     "savesFirst": "Wartet, bis deine Änderungen gespeichert sind"
   },
+  "symbols": {
+    "tabs": "Symbol",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Symbole",
+    "search": "Symbole suchen",
+    "none": "Keine Symbole passen.",
+    "remove": "Symbol entfernen",
+    "badge": "Seitensymbol {{name}}",
+    "change": "Symbol {{name}} ändern",
+    "picture": "Emoji, Symbol oder Bild"
+  },
   "pluginView": {
     "notAvailable": "Nicht verfügbar",
     "notRunning": "Diese Seite stammt von einem Plugin, das gerade nicht läuft. Vielleicht ist es aus oder startet noch."

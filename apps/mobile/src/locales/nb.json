@@ -2395,6 +2395,17 @@
     "itFailed": "Det mislyktes",
     "savesFirst": "Venter til endringene dine er lagret"
   },
+  "symbols": {
+    "tabs": "Ikon",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Ikoner",
+    "search": "Søk etter ikoner",
+    "none": "Ingen ikoner passer.",
+    "remove": "Fjern ikon",
+    "badge": "Sidens ikon {{name}}",
+    "change": "Endre ikonet {{name}}",
+    "picture": "Emoji, ikon eller bilde"
+  },
   "pluginView": {
     "notAvailable": "Ikke tilgjengelig",
     "notRunning": "Denne siden kommer fra et programtillegg som ikke kjører nå. Det er kanskje slått av, eller starter."

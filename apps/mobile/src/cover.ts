@@ -108,22 +108,32 @@ export type CoverWords = { badgeEmoji: string; badgeImage: string };
 
 /**
  * The band and its badge, as the web's published view draws them
- * (`CoverBand`, `PageBadge`): the page's image, else its emoji, else no
- * badge. An icon of the icon set shows its emoji, as an app whose set
- * doesn't have the icon does (`ShownCover`). `emoji` is shown already.
+ * (`CoverBand`, `PageBadge`): the page's image, else its icon of the icon
+ * set, else its emoji, else no badge. `symbol` is the icon's drawing, as
+ * SVG markup named for a screen reader (`symbolSvg`), or null where there
+ * is none or the phone's set hasn't it, which shows the emoji, as an app
+ * whose set doesn't have the icon does (`ShownCover`). `emoji` is shown
+ * already.
  */
 export function coverHtml(
-  cover: { banner: Banner; bannerImage: string | null; iconImage: string | null },
+  cover: {
+    banner: Banner;
+    bannerImage: string | null;
+    iconImage: string | null;
+    symbol?: string | null;
+  },
   emoji: string | null,
   words: CoverWords,
 ): string {
   const badge = cover.iconImage
     ? `<span class="badge"><img src="${escape(cover.iconImage)}" alt="${escape(words.badgeImage)}"></span>`
-    : emoji
-      ? `<span class="badge"><span role="img" aria-label="${escape(
-          words.badgeEmoji.replace('{{emoji}}', emoji),
-        )}">${escape(emoji)}</span></span>`
-      : '';
+    : cover.symbol
+      ? `<span class="badge symbol">${cover.symbol}</span>`
+      : emoji
+        ? `<span class="badge"><span role="img" aria-label="${escape(
+            words.badgeEmoji.replace('{{emoji}}', emoji),
+          )}">${escape(emoji)}</span></span>`
+        : '';
   return `<div class="cover${badge ? ' badged' : ''}" style="${escape(bandStyle(cover.banner, cover.bannerImage))}">${badge}</div>`;
 }
 
@@ -135,4 +145,6 @@ export const COVER_STYLE = `
   place-items: center; overflow: hidden; border-radius: 14px; background: var(--card); font-size: 36px; line-height: 1;
   box-shadow: 0 2px 8px rgba(45, 42, 38, 0.18); }
 .cover .badge img { width: 100%; height: 100%; object-fit: cover; border-radius: 0; }
+.cover .badge.symbol { color: var(--foreground); }
+.cover .badge svg { width: 40px; height: 40px; }
 `;

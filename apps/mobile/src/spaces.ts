@@ -5,6 +5,7 @@
 // screens, so it runs in Node's tests.
 import { peopleIn } from '@wikistow/client/sharing-model';
 import type { groupOperations, MetadataChanges, NodeMetadata } from '@wikistow/client';
+import { folderSymbolChange, folderSymbolOf, ICON_NAMESPACE } from '@wikistow/client/pictures';
 import type { SpaceId } from '@wikistow/contracts';
 
 /** What a space's sheet offers. */
@@ -82,47 +83,94 @@ export function moved<T>(ids: readonly T[], from: number, to: number): T[] {
   return next;
 }
 
-/** A space's Name and look… choice: its name, and its emoji, or null for its initials. */
-export type SpaceLook = { name: string; emoji: string | null };
+/**
+ * A space's Name and look… choice, as the web's: its name, its emoji, or
+ * null for its initials, its icon of the icon set by name, or null, and
+ * whether its own image stays.
+ */
+export type SpaceLook = {
+  name: string;
+  emoji: string | null;
+  symbol: string | null;
+  image: boolean;
+};
 
 /** What the space's metadata shows now, to start from. */
 export const lookOf = (metadata: NodeMetadata): SpaceLook => ({
   name: metadata.name,
   emoji: metadata.emoji ?? null,
+  symbol: folderSymbolOf(metadata),
+  image: metadata.extensions[ICON_NAMESPACE] != null,
 });
 
-// The extensions holding a space's icon of the icon set and its image
-// (protocol section 5.5, `SYMBOL_NAMESPACE` and `ICON_NAMESPACE`), which
-// choosing an emoji or going back to initials drops, as the web's do.
-export const PICTURE_KEYS = ['wikistow.symbol', 'wikistow.icon'] as const;
+/**
+ * What the person changed in Name and look…, part by part, with `head`,
+ * the version of the space's metadata they began on; the rest shows the
+ * space as it is.
+ */
+export type LookEdits = Partial<SpaceLook> & { head?: string };
 
-/** Whether the space shows an icon or image of its own, which the web's Name and look… sets. */
-export const hasPicture = (metadata: NodeMetadata) =>
-  PICTURE_KEYS.some((key) => metadata.extensions[key] != null);
+/** The look shown: `edits` over the space as it is now. */
+export function shownLook(current: NodeMetadata, edits: LookEdits | null): SpaceLook {
+  const { head: _head, ...parts } = edits ?? {};
+  return { ...lookOf(current), ...parts };
+}
 
 /**
- * The change Name and look… saves: only what was changed, so the rest stays
- * as another owner may have left it, as the web's does. Choosing an emoji,
- * or going back to initials, drops the space's icon or image as the web's
- * picker does, so the emoji shows; a name alone keeps them. Null when
+ * `edits` with what differs between `next` and the look shown added, on
+ * the version the first edit was made on, `head` for none yet.
+ */
+export function edited(
+  current: NodeMetadata,
+  edits: LookEdits | null,
+  next: SpaceLook,
+  head: string,
+): LookEdits {
+  const shown = shownLook(current, edits);
+  const added = (Object.keys(next) as (keyof SpaceLook)[]).filter(
+    (key) => next[key] !== shown[key],
+  );
+  return {
+    ...edits,
+    ...Object.fromEntries(added.map((key) => [key, next[key]])),
+    head: edits?.head ?? head,
+  };
+}
+
+/**
+ * `edits` as they stand on the space's metadata at `head`: made on another
+ * version, they go, as the folder's look does, so a save never writes them
+ * over what another owner changed. `dropped` says they went.
+ */
+export const editsAt = (
+  edits: LookEdits | null,
+  head: string,
+): { edits: LookEdits | null; dropped: boolean } =>
+  edits?.head === undefined || edits.head === head
+    ? { edits, dropped: false }
+    : { edits: null, dropped: true };
+
+/**
+ * The change Name and look… saves: only the parts the person changed, and
+ * only where they differ from `current`, so the rest stays as another
+ * owner may have left it, even one who changed it while the form was
+ * open: the name, the emoji, the icon, and the image dropped. Null when
  * nothing changed, or the name is empty.
  */
-export function lookChanges(
-  current: NodeMetadata,
-  look: SpaceLook,
-  /** An emoji was chosen, or Back to initials pressed: the icon or image goes. Removing the emoji alone keeps them. */
-  dropPictures: boolean,
-): MetadataChanges | null {
-  const name = look.name.trim();
-  if (!name) return null;
-  const emoji = current.emoji ?? null;
-  const pictures = PICTURE_KEYS.filter((key) => current.extensions[key] != null);
+export function lookChanges(current: NodeMetadata, edits: LookEdits): MetadataChanges | null {
+  const now = lookOf(current);
+  const name = edits.name?.trim();
+  if (name === '') return null;
+  const changed = <K extends keyof SpaceLook>(key: K) =>
+    edits[key] !== undefined && edits[key] !== now[key];
+  const extensions = {
+    ...(changed('symbol') ? folderSymbolChange(edits.symbol ?? null) : {}),
+    ...(changed('image') && !edits.image ? { [ICON_NAMESPACE]: null } : {}),
+  };
   const changes: MetadataChanges = {
-    ...(name === current.name ? {} : { name }),
-    ...(look.emoji === emoji ? {} : { emoji: look.emoji }),
-    ...(dropPictures && pictures.length > 0
-      ? { extensions: Object.fromEntries(pictures.map((key) => [key, null])) }
-      : {}),
+    ...(name !== undefined && name !== current.name ? { name } : {}),
+    ...(changed('emoji') ? { emoji: edits.emoji ?? null } : {}),
+    ...(Object.keys(extensions).length === 0 ? {} : { extensions }),
   };
   return Object.keys(changes).length === 0 ? null : changes;
 }

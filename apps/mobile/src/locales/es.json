@@ -2395,6 +2395,17 @@
     "itFailed": "Falló",
     "savesFirst": "Espera a que se guarden tus cambios"
   },
+  "symbols": {
+    "tabs": "Icono",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Iconos",
+    "search": "Buscar iconos",
+    "none": "Ningún icono coincide.",
+    "remove": "Quitar icono",
+    "badge": "Icono de la página {{name}}",
+    "change": "Cambiar icono {{name}}",
+    "picture": "Emoji, icono o imagen"
+  },
   "pluginView": {
     "notAvailable": "No disponible",
     "notRunning": "Esta página viene de un plugin que ahora no se está ejecutando. Puede que esté desactivado o arrancando."

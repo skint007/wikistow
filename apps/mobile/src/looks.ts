@@ -3,6 +3,13 @@
 // emoji on its tint, or its own image, and what Emoji and colour… saves.
 // Kept apart from the screens, so it runs in Node's tests.
 import type { NodeMetadata } from '@wikistow/client';
+import {
+  folderSymbolChange,
+  folderSymbolOf,
+  ICON_NAMESPACE,
+  storedIcon,
+  SYMBOL_NAMESPACE,
+} from '@wikistow/client/pictures';
 
 import { FOLDER_TINT_NAMES, type FolderTint } from './palettes';
 
@@ -18,13 +25,9 @@ export const tintOf = (tint: string | undefined): Tint =>
   (TINTS as readonly string[]).includes(tint ?? '') ? (tint as Tint) : 'blue';
 
 // The extensions a folder's or space's image and icon of the icon set are
-// kept in (protocol section 5.5, `ICON_NAMESPACE` and `SYMBOL_NAMESPACE`).
-export const ICON_KEY = 'wikistow.icon';
-export const SYMBOL_KEY = 'wikistow.symbol';
-
-/** The image types and size an icon is kept in (`ICON_MEDIA_TYPES`, `ICON_MAX_BYTES`). */
-const ICON_TYPES = ['image/webp', 'image/jpeg', 'image/png'];
-const ICON_MAX_BYTES = 16 * 1024;
+// kept in (protocol section 5.5), as the client keeps them.
+export const ICON_KEY = ICON_NAMESPACE;
+export const SYMBOL_KEY = SYMBOL_NAMESPACE;
 
 /**
  * A folder's or space's own image as a `data:` address, or null for none:
@@ -32,35 +35,30 @@ const ICON_MAX_BYTES = 16 * 1024;
  * none, so it shows its emoji, as the web's `folderIconOf`.
  */
 export function storedImage(metadata: Pick<NodeMetadata, 'extensions'>): string | null {
-  const stored = metadata.extensions[ICON_KEY];
-  if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return null;
-  const { format, mediaType, data } = stored as Record<string, unknown>;
-  if (format !== 1 || typeof mediaType !== 'string' || typeof data !== 'string') return null;
-  if (!ICON_TYPES.includes(mediaType)) return null;
+  const stored = storedIcon(metadata.extensions);
+  if (!stored) return null;
   // Kept as base64url without padding (protocol section 3.2); a `data:` address takes base64.
-  if (!/^[A-Za-z0-9_-]+$/.test(data) || data.length % 4 === 1) return null;
-  const bytes = Math.floor((data.length * 3) / 4);
-  if (bytes > ICON_MAX_BYTES) return null;
-  const base64 = data.replaceAll('-', '+').replaceAll('_', '/');
-  return `data:${mediaType};base64,${base64}${'='.repeat((4 - (base64.length % 4)) % 4)}`;
+  const base64 = stored.data.replaceAll('-', '+').replaceAll('_', '/');
+  return `data:${stored.mediaType};base64,${base64}${'='.repeat((4 - (base64.length % 4)) % 4)}`;
 }
 
-/** Whether it has an icon of the icon set, which the phone draws as its emoji. */
-export const hasSymbol = (metadata: Pick<NodeMetadata, 'extensions'>) =>
-  metadata.extensions[SYMBOL_KEY] != null;
+/** Its icon of the icon set, by name, or null for none: the phone draws it if its set has it. */
+export const storedSymbol = (metadata: Pick<NodeMetadata, 'extensions'>): string | null =>
+  folderSymbolOf(metadata);
 
 /**
- * What Emoji and colour… shows and changes: the emoji and tint, and
- * whether the folder's own icon and image stay. Choosing an emoji drops
- * them, as the web's picker does, so the emoji shows.
+ * What Emoji and colour… shows and changes: the emoji and tint, the icon
+ * of the icon set by name, or none, and whether the folder's own image
+ * stays. Choosing an emoji drops the icon and image, as the web's picker
+ * does, so the emoji shows; choosing an icon drops the image.
  */
-export type FolderChoice = { emoji: string; tint: string; symbol: boolean; image: boolean };
+export type FolderChoice = { emoji: string; tint: string; symbol: string | null; image: boolean };
 
 /** The folder as it is, to start from: ⭐ on blue for what it doesn't name. */
 export const folderChoice = (metadata: NodeMetadata): FolderChoice => ({
   emoji: metadata.emoji ?? DEFAULT_LOOK.emoji,
   tint: metadata.tint ?? DEFAULT_LOOK.tint,
-  symbol: hasSymbol(metadata),
+  symbol: storedSymbol(metadata),
   image: storedImage(metadata) !== null || metadata.extensions[ICON_KEY] != null,
 });
 
@@ -73,24 +71,24 @@ export const picked = (current: FolderChoice, next: FolderChoice, imageWaits: bo
   imageWaits ? { ...next, image: current.image } : next;
 
 /** Back to ⭐ on blue, with no icon or image. */
-export const DEFAULT_CHOICE: FolderChoice = { ...DEFAULT_LOOK, symbol: false, image: false };
+export const DEFAULT_CHOICE: FolderChoice = { ...DEFAULT_LOOK, symbol: null, image: false };
 
 export const sameChoice = (a: FolderChoice, b: FolderChoice) =>
   a.emoji === b.emoji && a.tint === b.tint && a.symbol === b.symbol && a.image === b.image;
 
 /**
  * What saving `look` writes over `current`, as the web's: the emoji and
- * tint, and the icon or image dropped where they were and aren't now.
- * Null when nothing changed.
+ * tint, the icon where it changed, and the image dropped where it was and
+ * isn't now. Null when nothing changed.
  */
 export function folderLookChanges(
   current: NodeMetadata,
   look: FolderChoice,
-): { emoji: string; tint: string; extensions: Record<string, null> } | null {
+): { emoji: string; tint: string; extensions: NodeMetadata['extensions'] } | null {
   const was = folderChoice(current);
   if (sameChoice(was, look)) return null;
   const extensions = {
-    ...(was.symbol && !look.symbol && { [SYMBOL_KEY]: null }),
+    ...(was.symbol !== look.symbol && folderSymbolChange(look.symbol)),
     ...(was.image && !look.image && { [ICON_KEY]: null }),
   };
   return { emoji: look.emoji, tint: look.tint, extensions };
