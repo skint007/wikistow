@@ -379,3 +379,21 @@ export function undoOffered(
 ): boolean {
   return queued.undoable && ticked !== null && ticked.version === queued.change?.version;
 }
+
+/**
+ * Whether what was ticked on the draft at `version`, which Undo was pressed
+ * on, is taken back already: this app's own flush took it back, its ticks
+ * unticked again (`ticksOnDevice`, through `ownSaves`), and nothing of the
+ * page's waits in the queue (`waiting`, read strictly). Not where another
+ * window or the sender took it: Undo is then refused, as it can't say
+ * what became of the ticks.
+ */
+export function undoneAlready(
+  reading: Pick<ReadingLibrary, 'ownSaves' | 'reaches'>,
+  pageId: string,
+  version: number | null,
+  waiting: readonly unknown[],
+): boolean {
+  if (version === null || waiting.length > 0) return false;
+  return reading.reaches(reading.ownSaves(pageId), version, null);
+}

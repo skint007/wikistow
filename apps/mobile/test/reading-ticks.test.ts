@@ -14,6 +14,7 @@ import {
   tickedPublishOf,
   ticksQueued,
   undoOffered,
+  undoneAlready,
   type FlushSteps,
 } from '../src/reading-ticks.ts';
 import { wordsFor } from '../src/words.ts';
@@ -367,5 +368,21 @@ describe('when Undo is offered (#1385)', () => {
     // A newer draft saved since the load: offered once the page shows it.
     expect(undoOffered({ undoable: true, change }, { version: 3 })).toBe(false);
     expect(undoOffered({ undoable: false, change }, { version: 4 })).toBe(false);
+  });
+});
+
+describe('an Undo whose draft a flush took back already (#1385)', () => {
+  it('is done where this app’s own flush took the draft shown back, and nothing waits', () => {
+    reading.ownSaves('page-u1').set(4, 5);
+    reading.ownSaves('page-u1').set(5, null);
+    expect(undoneAlready(reading, 'page-u1', 4, [])).toBe(true);
+  });
+
+  it('is not where something of the page waits, or another took it', () => {
+    reading.ownSaves('page-u2').set(4, null);
+    expect(undoneAlready(reading, 'page-u2', 4, [{ kind: 'move' }])).toBe(false);
+    // Sent, or taken by another window: no own flush took it back.
+    expect(undoneAlready(reading, 'page-u3', 4, [])).toBe(false);
+    expect(undoneAlready(reading, 'page-u2', null, [])).toBe(false);
   });
 });

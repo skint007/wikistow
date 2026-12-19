@@ -34,6 +34,7 @@ import {
   tapped,
   tickAvailable,
   ticksWaiting,
+  undoneAlready,
   type ReadingLibrary,
   type Tapped,
 } from '../reading-ticks';
@@ -272,22 +273,31 @@ export function useReadingTicks({
     shown.audience !== 'published' &&
     (earlier !== undefined || state.saving || (state.changes.length > 0 && state.error === null));
   const unsaved = earlier !== undefined || state.saving || state.changes.length > 0;
+  // The draft Undo is pressed on, as the page shows it.
+  const shownDraft = shown?.ticked?.version ?? null;
   const undo = useCallback(() => {
     const page = { spaceId, pageId };
+    const pressedOn = shownDraft;
     void ticks
       .undo(async () => {
         // The draft as the queue holds it now, in turn after the page's
         // flushes under way: ticks made before Undo was pressed included.
         const ticked = await ticksWaiting(ctx, page, library, reading);
         const kept = ctx.keptContent?.queue;
-        if (!ticked || !kept) throw new Error('Nothing ticked waits to be undone');
+        if (!kept) throw new Error('Nothing ticked waits to be undone');
+        if (!ticked) {
+          // A flush under way took it back already, its ticks unticked
+          // again: done, and what was ticked since goes too. Read strictly.
+          if (undoneAlready(reading, pageId, pressedOn, await kept.waitingNow(pageId))) return;
+          throw new Error('Nothing ticked waits to be undone');
+        }
         // Both at once, refused where either is being sent or changed since.
         await kept.undoTicked(page, ticked.version);
       })
       .catch(() => Alert.alert(words.pagePublish.generic))
       // Shown again from the queue as the Undo left it, or as it was.
       .finally(() => void reloadPage(queries, spaceId, pageId).catch(() => {}));
-  }, [ticks, ctx, library, reading, words, queries, spaceId, pageId]);
+  }, [ticks, ctx, library, reading, words, queries, spaceId, pageId, shownDraft]);
   return { tap, ready, notices, savingFirst, unsaved, undo, undoing };
 }
 
