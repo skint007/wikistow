@@ -1,0 +1,319 @@
+import { ApiError } from '@wikistow/client/api';
+import * as reading from '@wikistow/client/reading-changes';
+import { describe, expect, it } from 'vite-plus/test';
+import {
+  boxesOf,
+  shownByTicks,
+  shownWithTicks,
+  forgetReading,
+  flushOf,
+  readingNotices,
+  rightsHint,
+  tapped,
+  tickAvailable,
+  tickedPublishOf,
+  type FlushSteps,
+} from '../src/reading-ticks.ts';
+import { wordsFor } from '../src/words.ts';
+
+const words = wordsFor('en');
+const TEXT = '# Jobs\n\n- [ ] sow peas\n- [x] rake beds\n- [ ] water\n';
+const SOW = TEXT.indexOf('- [ ] sow');
+const RAKE = TEXT.indexOf('- [x] rake');
+const shown = { mark: 'wl1', read: TEXT, shown: TEXT };
+const ALLOWED = { allowed: true } as const;
+
+describe('a box tapped while reading', () => {
+  it('ticks the task the text shown has there, made in that text', () => {
+    const result = tapped({ read: 'wl1', offset: SOW, checked: true }, shown, ALLOWED, reading);
+    expect(result).toEqual({
+      kind: 'change',
+      change: {
+        kind: 'task',
+        offset: SOW,
+        line: 'sow peas',
+        checked: true,
+        madeIn: { markdown: TEXT, repeated: false },
+      },
+    });
+  });
+
+  it('does nothing for a page drawn from another read, or a box no task has', () => {
+    expect(tapped({ read: 'wl0', offset: SOW, checked: true }, shown, ALLOWED, reading)).toEqual({
+      kind: 'none',
+    });
+    expect(tapped({ read: 'wl1', offset: 3, checked: true }, shown, ALLOWED, reading)).toEqual({
+      kind: 'none',
+    });
+  });
+
+  it('names only a task the text’s items have, not a task-shaped line in code', () => {
+    const text = '```\n- [ ] sow peas\n```\n\n- [ ] sow peas\n';
+    const inCode = text.indexOf('- [ ] sow');
+    const tasks = { mark: 'wl1', read: text, shown: text };
+    expect(tapped({ read: 'wl1', offset: inCode, checked: true }, tasks, ALLOWED, reading)).toEqual(
+      {
+        kind: 'none',
+      },
+    );
+    expect(
+      tapped(
+        { read: 'wl1', offset: text.lastIndexOf('- [ ]'), checked: true },
+        tasks,
+        ALLOWED,
+        reading,
+      ).kind,
+    ).toBe('change');
+  });
+
+  it('says why where it can’t be ticked', () => {
+    const refused = { allowed: false, hint: 'Open the draft' } as const;
+    expect(tapped({ read: 'wl1', offset: SOW, checked: true }, shown, refused, reading)).toEqual({
+      kind: 'refused',
+      hint: 'Open the draft',
+    });
+  });
+});
+
+describe('the boxes the page shows', () => {
+  it('are the text shown’s, by where each item starts in the text read', () => {
+    const ticked = reading.applyChanges(TEXT, [
+      { kind: 'task', offset: SOW, line: 'sow peas', checked: true },
+      { kind: 'task', offset: RAKE, line: 'rake beds', checked: false },
+    ]).markdown;
+    expect(boxesOf(TEXT, ticked, reading)).toEqual({
+      [SOW]: true,
+      [RAKE]: false,
+      [TEXT.indexOf('- [ ] water')]: false,
+    });
+  });
+});
+
+describe('who may tick', () => {
+  const page = {
+    viewer: { role: 'editor', canPublish: true } as const,
+    heads: { draftHead: 'd1', publishedHead: 'p1', draftChanges: false, draftRestored: false },
+    view: 'published' as const,
+    revision: 'p1',
+    publicLink: false,
+    hint: rightsHint(words),
+  };
+
+  it('waits behind another change waiting on the phone, in the phone’s words', () => {
+    const rights = reading.readingRights({ ...page, available: tickAvailable(true, words) });
+    expect(rights).toEqual({ allowed: false, hint: words.reading.sendsFirst });
+    expect(reading.readingRights({ ...page, available: tickAvailable(false, words) })).toEqual({
+      allowed: true,
+    });
+  });
+
+  it('says why in the phone’s words', () => {
+    const rights = reading.readingRights({
+      ...page,
+      publicLink: true,
+      available: tickAvailable(false, words),
+    });
+    expect(rights.allowed === false && rights.hint).toBe(words.reading.hintPublicLink);
+  });
+});
+
+describe('what the queue says', () => {
+  const quiet = { changes: [], saving: false, last: null, error: null, before: null };
+
+  it('says it publishes, then that it did, and what it left out', () => {
+    expect(readingNotices({ ...quiet, saving: true }, false, words, String)).toEqual([
+      words.reading.publishing,
+    ]);
+    expect(readingNotices({ ...quiet, saving: true }, true, words, String)).toEqual([
+      words.reading.savingHere,
+    ]);
+    const last = {
+      outcome: 'published' as const,
+      dropped: [
+        { change: { kind: 'task' as const, offset: 0, line: 'a', checked: true }, reason: 'Gone.' },
+      ],
+    };
+    expect(readingNotices({ ...quiet, last }, false, words, String)).toEqual([
+      words.reading.published,
+      'A change was left out. Gone.',
+    ]);
+  });
+});
+
+/** A page on a fake server: its heads, drafts and publications. */
+function server(text: string) {
+  const drafts = new Map([['d1', text]]);
+  const heads = { draftHead: 'd1', publishedHead: 'p1' as string | null, draftChanges: false };
+  const calls: string[] = [];
+  let next = 1;
+  const library = {
+    loadPage: async () => ({ heads: { ...heads } }),
+    openRevisionOf: async (_ctx: unknown, _page: unknown, _audience: unknown, id: string) => ({
+      opened: { kind: 'current', payload: { markdown: drafts.get(id) } },
+      region: { kind: 'owner' },
+    }),
+    saveDraft: async (_ctx: unknown, input: { basedOn: string; payload: { markdown: string } }) => {
+      if (input.basedOn !== heads.draftHead) throw new ApiError(409, 'stale-head', 'moved');
+      const id = `d${++next}`;
+      drafts.set(id, input.payload.markdown);
+      heads.draftHead = id;
+      calls.push(`save ${id}`);
+      return { revisionId: id };
+    },
+    publishPage: async () => {
+      const id = `p${next}`;
+      heads.publishedHead = id;
+      calls.push(`publish ${id}`);
+      return { revisionId: id };
+    },
+    publicLinks: async () => [],
+    editing: {
+      revisePayload: (opened: { payload: { markdown: string } }) => ({ ...opened.payload }),
+    },
+  } as unknown as FlushSteps['library'];
+  return { library, drafts, heads, calls };
+}
+
+describe('a flush of what was ticked', () => {
+  const page = { spaceId: 'space-1', pageId: 'page-1' } as FlushSteps['page'];
+  const sow = { kind: 'task' as const, offset: SOW, line: 'sow peas', checked: true };
+
+  it('saves the draft and publishes it online, then shows the page again', async () => {
+    const at = server(TEXT);
+    let refreshed = 0;
+    const flush = flushOf({
+      ctx: {} as FlushSteps['ctx'],
+      page,
+      title: () => 'Jobs',
+      library: at.library,
+      reading,
+      online: () => true,
+      heads: () => undefined,
+      words,
+      refreshed: async () => {
+        refreshed += 1;
+      },
+    });
+    const flushed = await flush([sow], [null]);
+    expect(flushed).toEqual({ outcome: 'published', dropped: [] });
+    expect(at.calls).toEqual(['save d2', 'publish p2']);
+    expect(at.drafts.get('d2')).toContain('- [x] sow peas');
+    expect(refreshed).toBe(1);
+  });
+
+  it('shows the page again when the flush fails too', async () => {
+    const at = server(TEXT);
+    let refreshed = 0;
+    const flush = flushOf({
+      ctx: {} as FlushSteps['ctx'],
+      page,
+      title: () => 'Jobs',
+      library: {
+        ...at.library,
+        saveDraft: async () => {
+          throw new ApiError(403, 'forbidden', 'no');
+        },
+      } as FlushSteps['library'],
+      reading,
+      online: () => true,
+      heads: () => undefined,
+      words,
+      refreshed: async () => {
+        refreshed += 1;
+      },
+    });
+    await expect(flush([sow], [null])).rejects.toThrow('no');
+    expect(refreshed).toBe(1);
+  });
+});
+
+describe('a page whose text differs only in its boxes', () => {
+  it('is told apart from one that differs in anything else', () => {
+    const ticked = TEXT.replace('- [ ] sow', '- [x] sow');
+    expect(reading.onlyBoxesDiffer(TEXT, ticked)).toBe(true);
+    expect(reading.onlyBoxesDiffer(TEXT, TEXT.replace('Jobs', 'Jabs'))).toBe(false);
+    // An `x` where no box is: not a tick.
+    expect(reading.onlyBoxesDiffer('a b', 'a x')).toBe(false);
+  });
+});
+
+describe('the texts this phone’s ticks showed', () => {
+  it('are kept per page, the last few, and go with the session', () => {
+    shownByTicks('page-s', 'one');
+    expect(shownWithTicks('page-s', 'one')).toBe(true);
+    expect(shownWithTicks('page-other', 'one')).toBe(false);
+    for (let at = 0; at < 8; at++) shownByTicks('page-s', `text ${at}`);
+    expect(shownWithTicks('page-s', 'one')).toBe(false);
+    forgetReading(reading);
+    expect(shownWithTicks('page-s', 'text 7')).toBe(false);
+  });
+});
+
+describe('a tick saved on the phone', () => {
+  it('is left out over a draft waiting with no Publish its ticks queued, as after a Cancel', async () => {
+    const sow = { kind: 'task' as const, offset: SOW, line: 'sow peas', checked: true };
+    const draft = { kind: 'page', basedOn: 'd1', version: 2, payload: { markdown: TEXT } };
+    let saved = 0;
+    const flushed = await reading.ticksOnDevice(
+      {
+        page: { spaceId: 'space-1', pageId: 'page-d' } as FlushSteps['page'],
+        title: () => 'Jobs',
+        queue: {
+          waiting: async () => [draft],
+          saveTicked: async () => {
+            saved += 1;
+            return 3;
+          },
+        } as unknown as Parameters<typeof reading.ticksOnDevice>[0]['queue'],
+        online: () => false,
+        heads: () => ({ draftHead: 'd1', publishedHead: 'p1', draftChanges: false }) as never,
+        openDraft: async () => {
+          throw new Error('not opened');
+        },
+        queueChanged: async () => {},
+        words: {
+          ...reading.ENGLISH,
+          elsewhere: () => 'elsewhere',
+          waiting: () => 'waiting',
+          noPublication: () => 'none',
+        },
+      },
+      [sow],
+      [null],
+    );
+    expect(flushed).toEqual({
+      outcome: 'unchanged',
+      dropped: [{ change: sow, reason: 'waiting' }],
+    });
+    expect(saved).toBe(0);
+  });
+});
+
+describe('a Publish waiting on the phone that ticks queued', () => {
+  const change = { kind: 'page', version: 4, newPage: false, sending: null } as never;
+  const publish = (more: object) =>
+    ({
+      kind: 'publish',
+      publishedOn: 'p1',
+      draft: { version: 4 },
+      sending: null,
+      ...more,
+    }) as never;
+  const summary = { added: 0, removed: 0 };
+
+  it('is told from the queue: over its publication, of the draft as it is, saying what changed', () => {
+    expect(tickedPublishOf({ waiting: publish({ change: summary }), change })).toBe(true);
+  });
+
+  it('is not an offline rename’s, nor one of the person’s own, nor of an older draft', () => {
+    // A rename's Publish says nothing of what changed: it keeps Cancel.
+    expect(tickedPublishOf({ waiting: publish({}), change })).toBe(false);
+    expect(
+      tickedPublishOf({ waiting: publish({ change: summary, publishedOn: undefined }), change }),
+    ).toBe(false);
+    expect(
+      tickedPublishOf({ waiting: publish({ change: summary, draft: { version: 3 } }), change }),
+    ).toBe(false);
+    expect(tickedPublishOf({ waiting: publish({ change: summary }), change: null })).toBe(false);
+  });
+});

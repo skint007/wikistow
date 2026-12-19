@@ -29,6 +29,7 @@
     "./plugin-manage": "./src/plugin-manage.ts",
     "./reader": "./src/reader/index.ts",
     "./reader/math": "./src/reader/math.ts",
+    "./reading-changes": "./src/reading-changes.ts",
     "./restore": "./src/restore.ts",
     "./sharing-model": "./src/sharing-model.ts",
     "./send-later": "./src/send-later.ts",
