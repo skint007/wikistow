@@ -913,16 +913,19 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       headerRight: () =>
         openedIn === drawn && (
           <View style={styles.headerButtons}>
-            {/* The page's emoji and banner, as the web's draft view changes them (#1244). */}
-            <Pressable
-              testID="edit-cover"
-              accessibilityRole="button"
-              accessibilityLabel={`${words.looks.icon}, ${words.looks.banner}`}
-              onPress={() => setCoverOpen(true)}
-              hitSlop={12}
-            >
-              <Ionicons name="image-outline" size={22} color={colors.primary} />
-            </Pressable>
+            {/* The page's emoji and banner, as the web's draft view changes them (#1244):
+                not during a merge, whose save decides what the draft is. */}
+            {merging === null && (
+              <Pressable
+                testID="edit-cover"
+                accessibilityRole="button"
+                accessibilityLabel={`${words.looks.icon}, ${words.looks.banner}`}
+                onPress={() => setCoverOpen(true)}
+                hitSlop={12}
+              >
+                <Ionicons name="image-outline" size={22} color={colors.primary} />
+              </Pressable>
+            )}
             <Pressable
               testID="edit-find"
               accessibilityRole="button"
@@ -935,14 +938,16 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           </View>
         ),
     });
-  }, [navigation, words, post, openedIn, drawn, colors.primary]);
+  }, [navigation, words, post, openedIn, drawn, colors.primary, merging]);
 
   // A change of the cover, into the draft with the next save, as the web's
   // pickers revise it (`useCoverEditor`): not while saving has stopped, as
-  // at a conflict, where the merge decides what the draft is.
+  // at a conflict, nor while a merge opens or shows, where the merge decides
+  // what the draft is.
   const changeCover = (changes: CoverChanges) => {
     const editing = session.current;
     if (!editing || editing.status === 'conflict' || stoppedByRefusal.current) return;
+    if (mergePhase.current) return;
     try {
       editing.setCover(changes);
     } catch {
@@ -1781,7 +1786,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           onNewComments={null}
         />
       )}
-      {coverOpen && session.current && (
+      {coverOpen && merging === null && session.current && (
         <CoverSheet
           words={words}
           cover={session.current.cover}

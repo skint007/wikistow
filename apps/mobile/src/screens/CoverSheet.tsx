@@ -184,7 +184,9 @@ export function CoverSheet({
                   accessibilityRole="button"
                   accessibilityLabel={presetLabel(words, name)}
                   accessibilityState={{ selected: chosen === name }}
+                  // The one chosen already changes nothing, so the draft isn't touched.
                   onPress={() =>
+                    chosen !== name &&
                     setBanner(name === 'theme' ? { kind: 'theme' } : { kind: 'preset', name })
                   }
                   style={styles.choice}

@@ -152,6 +152,9 @@ export function FolderLookScreen({
   // of the folder waiting, the image stays as it is, however it was chosen.
   const chosen = choice?.head === loaded.head ? choice.look : null;
   const look = chosen ? picked(current, chosen, imageWaits) : current;
+  // Each pick changes the choice as made, not as shown: an image kept only
+  // while offline isn't written into it.
+  const base = chosen ?? current;
   const pick = (next: FolderChoice) => {
     setProblem(null);
     setChoice({ look: next, head: loaded.head });
@@ -230,7 +233,7 @@ export function FolderLookScreen({
               accessibilityRole="button"
               accessibilityLabel={tintLabel(words, tint)}
               accessibilityState={{ selected: chosen }}
-              onPress={() => pick({ ...look, tint })}
+              onPress={() => pick({ ...base, tint })}
               style={styles.tintChoice}
             >
               <View style={[styles.ring, chosen && styles.ringChosen]}>
@@ -260,7 +263,7 @@ export function FolderLookScreen({
           words={words}
           current={look.emoji}
           // Choosing an emoji drops the icon or image, so it shows.
-          onPick={(emoji) => pick({ ...look, emoji, symbol: false, image: false })}
+          onPick={(emoji) => pick({ ...base, emoji, symbol: false, image: false })}
           onClose={() => setPicking(false)}
         />
       )}
