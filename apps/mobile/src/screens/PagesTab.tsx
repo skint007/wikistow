@@ -25,6 +25,7 @@ import {
   type Viewer,
 } from '@wikistow/client/page-view';
 import { ApiError, noAnswer } from '@wikistow/client/api';
+import { symbolWords } from '@wikistow/client/symbols';
 import type {
   FolderId,
   GroupId,
@@ -48,7 +49,6 @@ import {
 import {
   ActivityIndicator,
   Alert,
-  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -87,6 +87,7 @@ import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
 import { PageBar } from './PageBar';
+import { Picture, symbolMarkup } from './Picture';
 import { PageNotices } from './PageNotices';
 import { useConfirm } from './WaitingChanges';
 import { useQueuedPublish } from './queued-publish';
@@ -1923,7 +1924,12 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               // The version shown's own, as the web's badge: a publication
               // shows its emoji, though the tree lists the draft's.
               emoji: opened.cover.emoji ? shown(opened.cover.emoji) : null,
-              cover: coverShown(opened.cover, opened.images, opened.attachments),
+              cover: {
+                ...coverShown(opened.cover, opened.images, opened.attachments),
+                symbol: symbolMarkup(opened.cover.symbol?.name ?? null, (name) =>
+                  filled(words.symbols.badge, { name: symbolWords(name) }),
+                ),
+              },
               linked,
               images: opened.images,
               attachments: opened.attachments,
@@ -2589,17 +2595,16 @@ function PlaceItem({
       style={({ pressed }) => [styles.place, pressed && styles.pressed]}
     >
       <View style={styles.tile}>
-        {row.image ? (
-          <Image
-            source={{ uri: row.image }}
-            style={styles.tileImage}
-            accessibilityIgnoresInvertColors
-          />
-        ) : (
-          <Text style={styles.tileText} numberOfLines={1}>
-            {row.badge}
-          </Text>
-        )}
+        <Picture
+          image={row.image}
+          symbol={row.symbol}
+          size={24}
+          emoji={
+            <Text style={styles.tileText} numberOfLines={1}>
+              {row.badge}
+            </Text>
+          }
+        />
       </View>
       <View style={styles.grow}>
         <Text style={styles.name} numberOfLines={1}>
@@ -2676,17 +2681,18 @@ function NodeItem({
           ],
         ]}
       >
-        {row.kind === 'folder' && row.image ? (
-          <Image
-            source={{ uri: row.image }}
-            style={styles.tileImage}
-            accessibilityIgnoresInvertColors
-          />
-        ) : row.emoji ? (
-          <Text style={styles.emoji}>{row.emoji}</Text>
-        ) : (
-          <Ionicons name="document-text-outline" size={20} color={colors.muted} />
-        )}
+        <Picture
+          image={row.kind === 'folder' ? row.image : null}
+          symbol={row.symbol}
+          size={22}
+          emoji={
+            row.emoji ? (
+              <Text style={styles.emoji}>{row.emoji}</Text>
+            ) : (
+              <Ionicons name="document-text-outline" size={20} color={colors.muted} />
+            )
+          }
+        />
       </View>
       <Text style={[styles.name, styles.grow]} numberOfLines={2}>
         {row.name}
@@ -2758,7 +2764,6 @@ const useStyles = themed((colors) => ({
     justifyContent: 'center',
   },
   tileText: { fontSize: 20, fontWeight: '700', color: colors.foreground },
-  tileImage: { width: '100%', height: '100%' },
   // A folder's tile, its emoji or image on its tint, as the web's tree draws one.
   folderTile: {
     height: 32,

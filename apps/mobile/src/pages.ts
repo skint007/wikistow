@@ -28,7 +28,7 @@ import type { AgentsLibrary } from './agents';
 import { noWord } from './connection';
 import { UNSAFE_TEXT, type FolderId, type PageId, type SpaceId } from '@wikistow/contracts';
 import { filled } from './words';
-import { storedImage, tintOf, type Tint } from './looks';
+import { storedImage, storedSymbol, tintOf, type Tint } from './looks';
 
 type Space = Awaited<ReturnType<typeof spaceOperations.loadSpaces>>[number];
 type SharedItem = sharingOperations.SharedItem;
@@ -320,6 +320,8 @@ export type PlaceRow = {
   badge: string;
   /** Its own image, as a `data:` address, shown in place of the badge (#1244). */
   image: string | null;
+  /** Its icon of the icon set, by name, shown in place of the badge where the phone's set has it (#1363). */
+  symbol: string | null;
   /** A line under the name: who shared it. */
   detail?: string;
 };
@@ -333,8 +335,17 @@ export type NodeRow =
       /** Its tint (`tintOf`), which the palette shown paints, and its own image in place of the emoji (#1244). */
       tint: Tint;
       image: string | null;
+      /** Its icon of the icon set, by name, in place of the emoji where the phone's set has it (#1363). */
+      symbol: string | null;
     }
-  | { kind: 'page'; id: PageId; name: string; emoji: string | null };
+  | {
+      kind: 'page';
+      id: PageId;
+      name: string;
+      emoji: string | null;
+      /** Its icon of the icon set, by name, as the version shown names it (#1363). */
+      symbol: string | null;
+    };
 
 // Invisible code points `UNSAFE_TEXT` lets through, which can hide part of a
 // name: the soft hyphen (`pay\u00ADroll` reads as payroll), zero-width space,
@@ -400,6 +411,7 @@ function place(
     name: text,
     badge: name?.emoji ? shown(name.emoji) : name ? initials(text) : '⚠️',
     image: name ? storedImage(name) : null,
+    symbol: name ? storedSymbol(name) : null,
   };
 }
 
@@ -472,6 +484,7 @@ export function nodeRows(
           emoji: name ? shown(name.emoji ?? FOLDER_EMOJI) : '⚠️',
           tint: tintOf(name?.tint),
           image: name ? storedImage(name) : null,
+          symbol: name ? storedSymbol(name) : null,
         };
       }
       return {
@@ -479,6 +492,7 @@ export function nodeRows(
         id: child.node.id,
         name: shown(child.label),
         emoji: child.node.emoji ? shown(child.node.emoji) : null,
+        symbol: child.node.symbol ?? null,
       };
     });
 }

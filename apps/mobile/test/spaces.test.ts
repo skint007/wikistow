@@ -2,10 +2,9 @@ import { describe, expect, it } from 'vite-plus/test';
 import { ICON_NAMESPACE, SYMBOL_NAMESPACE, type NodeMetadata } from '@wikistow/client';
 import type { SpaceId } from '@wikistow/contracts';
 import {
-  PICTURE_KEYS,
   confirmsDelete,
-  hasPicture,
   lookChanges,
+  lookOf,
   moved,
   orderOffers,
   personalFirst,
@@ -90,44 +89,51 @@ describe('the space’s own actions', () => {
 
 describe('Name and look…', () => {
   const symbol = { [SYMBOL_NAMESPACE]: { format: 1, name: 'leaf' } };
+  const image = { [ICON_NAMESPACE]: { format: 1, mediaType: 'image/png', data: 'AAAA' } };
 
-  it('names the extensions the client writes a space’s icon and image in', () => {
-    expect([...PICTURE_KEYS].sort()).toEqual([ICON_NAMESPACE, SYMBOL_NAMESPACE].sort());
-    expect(hasPicture(metadata({ extensions: symbol }))).toBe(true);
-    expect(hasPicture(metadata({ extensions: { [ICON_NAMESPACE]: null } }))).toBe(false);
+  it('starts from the space as it is: its emoji, icon and image', () => {
+    expect(lookOf(metadata({ emoji: '🌱', extensions: { ...symbol, ...image } }))).toEqual({
+      name: 'Garden',
+      emoji: '🌱',
+      symbol: 'leaf',
+      image: true,
+    });
+    expect(lookOf(metadata())).toEqual({ name: 'Garden', emoji: null, symbol: null, image: false });
   });
 
   it('saves only what changed', () => {
     const current = metadata({ emoji: '🌱' });
-    expect(lookChanges(current, { name: 'Garden', emoji: '🌱' }, false)).toBeNull();
-    expect(lookChanges(current, { name: '  Plot ', emoji: '🌱' }, false)).toEqual({
-      name: 'Plot',
-    });
-    expect(lookChanges(current, { name: 'Garden', emoji: '🌻' }, true)).toEqual({ emoji: '🌻' });
-    expect(lookChanges(current, { name: 'Garden', emoji: null }, false)).toEqual({ emoji: null });
+    const look = lookOf(current);
+    expect(lookChanges(current, look)).toBeNull();
+    expect(lookChanges(current, { ...look, name: '  Plot ' })).toEqual({ name: 'Plot' });
+    expect(lookChanges(current, { ...look, emoji: '🌻' })).toEqual({ emoji: '🌻' });
+    expect(lookChanges(current, { ...look, emoji: null })).toEqual({ emoji: null });
   });
 
   it('saves nothing for an empty name', () => {
-    expect(lookChanges(metadata(), { name: '   ', emoji: '🌻' }, true)).toBeNull();
+    expect(lookChanges(metadata(), { ...lookOf(metadata()), name: '   ', emoji: '🌻' })).toBeNull();
   });
 
-  it('drops the icon or image for an emoji chosen or initials, and keeps them for a name alone', () => {
+  it('writes an icon chosen, and drops the icon or image where they go', () => {
     const current = metadata({
       emoji: '🌱',
-      extensions: { ...symbol, other: { kept: true } },
+      extensions: { ...symbol, ...image, other: { kept: true } },
     });
-    expect(lookChanges(current, { name: 'Plot', emoji: '🌱' }, false)).toEqual({ name: 'Plot' });
-    expect(lookChanges(current, { name: 'Garden', emoji: '🌻' }, true)).toEqual({
-      emoji: '🌻',
-      extensions: { [SYMBOL_NAMESPACE]: null },
+    const look = lookOf(current);
+    expect(lookChanges(current, { ...look, name: 'Plot' })).toEqual({ name: 'Plot' });
+    expect(lookChanges(current, { ...look, symbol: 'sprout', image: false })).toEqual({
+      extensions: {
+        [SYMBOL_NAMESPACE]: { format: 1, name: 'sprout' },
+        [ICON_NAMESPACE]: null,
+      },
     });
-    // The same emoji chosen again still shows it in place of the icon.
-    expect(lookChanges(current, { name: 'Garden', emoji: '🌱' }, true)).toEqual({
-      extensions: { [SYMBOL_NAMESPACE]: null },
+    // An emoji chosen, even the same one, shows in place of the icon and image.
+    expect(lookChanges(current, { ...look, symbol: null, image: false })).toEqual({
+      extensions: { [SYMBOL_NAMESPACE]: null, [ICON_NAMESPACE]: null },
     });
-    expect(lookChanges(current, { name: 'Garden', emoji: null }, true)).toEqual({
+    expect(lookChanges(current, { ...look, emoji: null, symbol: null, image: false })).toEqual({
       emoji: null,
-      extensions: { [SYMBOL_NAMESPACE]: null },
+      extensions: { [SYMBOL_NAMESPACE]: null, [ICON_NAMESPACE]: null },
     });
   });
 });

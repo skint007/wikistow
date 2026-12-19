@@ -2393,5 +2393,16 @@
     "commandFailed": "{{name}} : {{title}} a échoué. {{message}}",
     "itFailed": "Ça a échoué",
     "savesFirst": "Attend l’enregistrement de vos modifications"
+  },
+  "symbols": {
+    "tabs": "Icône",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Icônes",
+    "search": "Rechercher une icône",
+    "none": "Aucune icône ne correspond.",
+    "remove": "Retirer l’icône",
+    "badge": "Icône de la page {{name}}",
+    "change": "Changer l’icône {{name}}",
+    "picture": "Emoji, icône ou image"
   }
 }

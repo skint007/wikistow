@@ -2393,5 +2393,16 @@
     "commandFailed": "{{name}}: {{title}} 실패. {{message}}",
     "itFailed": "실패했습니다",
     "savesFirst": "변경 사항이 저장될 때까지 기다립니다"
+  },
+  "symbols": {
+    "tabs": "아이콘",
+    "tabEmoji": "이모지",
+    "tabIcons": "아이콘",
+    "search": "아이콘 검색",
+    "none": "일치하는 아이콘이 없습니다.",
+    "remove": "아이콘 제거",
+    "badge": "페이지 아이콘 {{name}}",
+    "change": "아이콘 {{name}} 변경",
+    "picture": "이모지, 아이콘 또는 이미지"
   }
 }

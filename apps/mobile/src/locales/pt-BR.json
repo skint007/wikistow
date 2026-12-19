@@ -2393,5 +2393,16 @@
     "commandFailed": "{{name}}: {{title}} falhou. {{message}}",
     "itFailed": "Falhou",
     "savesFirst": "Aguarda até que suas alterações sejam salvas"
+  },
+  "symbols": {
+    "tabs": "Ícone",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Ícones",
+    "search": "Pesquisar ícones",
+    "none": "Nenhum ícone corresponde.",
+    "remove": "Remover ícone",
+    "badge": "Ícone da página {{name}}",
+    "change": "Alterar ícone {{name}}",
+    "picture": "Emoji, ícone ou imagem"
   }
 }
