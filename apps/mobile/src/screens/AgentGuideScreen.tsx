@@ -5,9 +5,7 @@
 // a Copy button on each command.
 import { useQuery } from '@tanstack/react-query';
 import { parseMarkdown } from '@wikistow/client/markdown';
-import { Asset } from 'expo-asset';
 import * as Clipboard from 'expo-clipboard';
-import { File } from 'expo-file-system';
 import { useState, type ReactNode } from 'react';
 import { Linking, Platform, ScrollView, Text, View } from 'react-native';
 import { GUIDE_FILES, GUIDE_SYSTEMS, type GuideSystem } from '../agent-guide';
@@ -18,14 +16,10 @@ import { Heading, Line, SmallButton, useStyles as useParts } from './sharing-par
 
 const LABELS: Record<GuideSystem, string> = { linux: 'Linux', macos: 'macOS', windows: 'Windows' };
 
-/** A system's steps in the phone's language, or in English where it has none. */
+/** A system's steps in the app's language, or in English where it has none. */
 async function stepsFor(language: string, system: GuideSystem): Promise<string> {
   const files = GUIDE_FILES[language] ?? GUIDE_FILES['en'];
-  const module = files?.[system] ?? GUIDE_FILES['en']![system];
-  const asset = Asset.fromModule(module);
-  await asset.downloadAsync();
-  if (!asset.localUri) throw new Error('The guide is missing');
-  return new File(asset.localUri).text();
+  return files?.[system] ?? GUIDE_FILES['en']![system];
 }
 
 export function AgentGuideScreen() {
