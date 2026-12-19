@@ -65,6 +65,7 @@ import { PluginRefusal } from '../plugins';
 import { draftOpened } from '../plugin-drafts';
 import { leavePage } from './plugin-pages';
 import { pluginCallOf, usePagePlugins, type PluginCall } from './page-plugins';
+import { replaceOwn } from './own-route';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
 const EDITOR = require('../../assets/editor/index.html') as number;
@@ -580,7 +581,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         if (draft.kind === 'readOnly') setLost(true);
         // Elsewhere now: edited there.
         if (draft.kind === 'moved') {
-          navigation.replace('Edit', { spaceId: draft.spaceId, pageId: draft.pageId });
+          replaceOwn(navigation, route, 'Edit', { spaceId: draft.spaceId, pageId: draft.pageId });
         }
       },
       (error: unknown) => {
