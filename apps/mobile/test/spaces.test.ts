@@ -60,22 +60,22 @@ describe('the space’s own actions', () => {
       ...fields,
     }).map((o) => o.action);
 
-  it('offers Name and look… and Delete space… to an owner who has confirmed who added them', () => {
-    expect(offers()).toEqual(['look', 'delete']);
+  it('offers Name and look…, the space’s moves and Delete space… to an owner who has confirmed who added them', () => {
+    expect(offers()).toEqual(['look', 'moveInto', 'copyInto', 'delete']);
     expect(offers({ owner: false })).toEqual([]);
   });
 
   it('never deletes the home space, nor any until the home space is known', () => {
-    expect(offers({ homeId: 's1' as SpaceId })).toEqual(['look']);
-    expect(offers({ homeId: undefined })).toEqual(['look']);
-    expect(offers({ homeId: null })).toEqual(['look', 'delete']);
+    expect(offers({ homeId: 's1' as SpaceId })).toEqual(['look', 'moveInto', 'copyInto']);
+    expect(offers({ homeId: undefined })).toEqual(['look', 'moveInto', 'copyInto']);
+    expect(offers({ homeId: null })).toEqual(['look', 'moveInto', 'copyInto', 'delete']);
   });
 
-  it('offers no Name and look… where the name doesn’t open', () => {
+  it('offers no Name and look…, nor the space’s moves, where the name doesn’t open', () => {
     expect(offers({ named: false })).toEqual(['delete']);
   });
 
-  it('holds both offline', () => {
+  it('holds them all offline', () => {
     expect(
       spaceOffers({
         owner: true,

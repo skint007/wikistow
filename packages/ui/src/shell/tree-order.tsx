@@ -1,7 +1,5 @@
 import {
   childrenInOrder,
-  hasOwnOrder,
-  positionsFor,
   orderOperations,
   type ClientContext,
   type FolderId,
@@ -193,16 +191,9 @@ export async function fillOrder(
     waiting,
   }: { tree: Tree; spaceId: SpaceId; parentId: FolderId | null; offline: boolean } & Waits,
 ) {
-  const shown = ordered(tree, parentId, { waiting });
-  if (!hasOwnOrder(shown) || shown.every((child) => child.position !== null)) return;
-  await writePositions(ctx, {
-    tree,
-    spaceId,
-    parentId,
-    writes: positionsFor(shown, null),
-    offline,
-    waiting,
-  });
+  const writes = orderOperations.filling(ordered(tree, parentId, { waiting }));
+  if (!writes) return;
+  await writePositions(ctx, { tree, spaceId, parentId, writes, offline, waiting });
 }
 
 const reloaded = (queryClient: QueryClient, ctx: ClientContext, spaceId: SpaceId) =>

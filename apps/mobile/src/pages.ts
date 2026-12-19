@@ -209,6 +209,8 @@ export interface PagesLibrary {
     /** What a failed `makeCopy` means to the person (`FinishUnknown`, `PagesRefused`). */
     copyFailure: typeof import('@wikistow/client').copyFailure;
     PagesRefused: typeof import('@wikistow/client').PagesRefused;
+    /** A finish that may have made it, which isn't offered again (#1368). */
+    FinishUnknown: typeof import('@wikistow/client').FinishUnknown;
     /** What a failed move, copy, or move into another space says, as the web's (`move-messages.ts`). */
     moveSaid: typeof import('@wikistow/client').moveSaid;
     copySaid: typeof import('@wikistow/client').copySaid;
@@ -216,6 +218,8 @@ export interface PagesLibrary {
     arrange: typeof orderOperations.arrange;
     sortByName: typeof orderOperations.sortByName;
     stepping: typeof orderOperations.stepping;
+    /** Positions for what a whole space brought into a folder with an order of its own (#1368). */
+    filling: typeof orderOperations.filling;
     undoing: typeof orderOperations.undoing;
     /** Whether deleting a change waiting here drops it for good, made here and never sent. */
     droppedOnDelete: typeof queueOperations.droppedOnDelete;

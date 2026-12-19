@@ -488,7 +488,6 @@ export function AccountScreen({
                     keys={open.keys}
                     online={online}
                     server={session.server}
-                    openInBrowser={vault.openInBrowser}
                   />
                   <SignInSettings tools={openSecurity} />
                   <AppearanceSettings

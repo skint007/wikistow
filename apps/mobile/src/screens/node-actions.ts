@@ -15,7 +15,7 @@ import {
   type Shown,
 } from '../manage';
 import { chosenText, saidText, unreadableText, type Chosen } from '../moves';
-import { isolated, shown as shownText, type Tree } from '../pages';
+import { isolated, shown as shownText, shownChildren, type Tree } from '../pages';
 import { unreadableIn } from '../sharing';
 import { filled } from '../words';
 import { showNotice, type Notice } from './Notice';
@@ -63,7 +63,7 @@ export function failureText(tools: PagesTools, error: unknown): string | null {
 }
 
 /** What changed: the space's tree, the trash, what's kept of the space, and the queue. */
-async function reload({ tools, queries }: Here, spaceId: SpaceId) {
+async function reload({ tools, queries }: Pick<Here, 'tools' | 'queries'>, spaceId: SpaceId) {
   await Promise.all([
     treeChanged(queries, spaceId),
     reloaded(queries, ['trash']),
@@ -436,6 +436,41 @@ export async function moveTo(
 export class Stopped extends Error {}
 
 /**
+ * Make a copy or move as `worked` worked it out, `notice` saying how far it
+ * has got, and `stopping` stopping it until its finish is sent (`Stopped`).
+ * A failure is the web's (`copyFailure`): a finish that may have made it,
+ * or a refusal naming pages.
+ */
+async function makeCopy(
+  tools: PagesTools,
+  worked: copyOperations.CopyPreview,
+  notice: Pick<Running, 'progress'>,
+  stopping?: AbortSignal,
+): Promise<copyOperations.MadeCopy> {
+  const { library, ctx, words } = tools;
+  const counted = worked.kind === 'copy' ? words.moves.copyCounted : words.moves.moveAcrossCounted;
+  // Once its finish is sent, it no longer stops: the finish decides.
+  const onProgress = ({ stage, sent, total }: copyOperations.CopyProgress) =>
+    stage === 'finishing'
+      ? notice.progress(words.moves.finishing, false)
+      : notice.progress(
+          filled(counted, { done: sent.toLocaleString(), total: total.toLocaleString() }),
+        );
+  try {
+    return await library.manage.makeCopy(ctx, worked, {
+      onProgress,
+      ...(stopping && { signal: stopping }),
+    });
+  } catch (caught) {
+    if (caught instanceof library.manage.CopyStopped) throw new Stopped();
+    throw await library.manage.copyFailure(
+      caught,
+      async () => (await library.loadTree(ctx, worked.source.spaceId)).pages,
+    );
+  }
+}
+
+/**
  * Copy to…, or Move to… into another space (the web's `ConfirmCopy`): the
  * copy or move as `preview` worked it out, whose notes the person saw,
  * sealed again for where it goes and sent, `notice` saying how far it has
@@ -474,28 +509,8 @@ export async function copyTo(
       ? here.tree.folders.find((each) => each.id === acting.id)
       : here.tree.pages.find((each) => each.id === acting.id)
     )?.parentId ?? null;
-  const counted = copy ? words.moves.copyCounted : words.moves.moveAcrossCounted;
-  // Once its finish is sent, it no longer stops: the finish decides.
-  const onProgress = ({ stage, sent, total }: copyOperations.CopyProgress) =>
-    stage === 'finishing'
-      ? notice.progress(words.moves.finishing, false)
-      : notice.progress(
-          filled(counted, { done: sent.toLocaleString(), total: total.toLocaleString() }),
-        );
-  const make = async (worked: copyOperations.CopyPreview, stopping?: AbortSignal) => {
-    try {
-      return await library.manage.makeCopy(ctx, worked, {
-        onProgress,
-        ...(stopping && { signal: stopping }),
-      });
-    } catch (caught) {
-      if (caught instanceof library.manage.CopyStopped) throw new Stopped();
-      throw await library.manage.copyFailure(
-        caught,
-        async () => (await library.loadTree(ctx, worked.source.spaceId)).pages,
-      );
-    }
-  };
+  const make = (worked: copyOperations.CopyPreview, stopping?: AbortSignal) =>
+    makeCopy(tools, worked, notice, stopping);
   // Both spaces' trees, and after a move, the page where it was, which follows it.
   const reloadBoth = async (spaces: readonly SpaceId[], moved: boolean) => {
     await Promise.all(spaces.map((spaceId) => reload(here, spaceId)));
@@ -545,4 +560,48 @@ export async function copyTo(
       copy ? failureText(tools, error) : copyFailureText(tools, error, false, 'dropped'),
     signedOut: tools.signedOut,
   });
+}
+
+/**
+ * Everything in a space, copied or moved into another (#1368), as the web's
+ * `ConfirmCopy` for no node: as `preview` worked it out, whose notes the
+ * person saw, `notice` saying how far it has got, and `signal` stopping it
+ * until its finish is sent (`Stopped`). Where it went has an order of its
+ * own, what arrived goes last there, in the order shown, as one item would
+ * (`filling`). Then both spaces' trees load again, and after a move, the
+ * pages that were in it, which follow it. No Undo: a move into another
+ * space can't be undone, and the screen says so before it runs.
+ */
+export async function copySpaceTo(
+  here: Omit<Here, 'tree'>,
+  preview: copyOperations.CopyPreview,
+  { notice, signal }: { notice: Pick<Running, 'progress'>; signal: AbortSignal },
+): Promise<copyOperations.MadeCopy> {
+  const { tools } = here;
+  const { library, ctx, words } = tools;
+  const made = await makeCopy(tools, preview, notice, signal);
+  const { parentId } = preview.destination;
+  try {
+    const tree = await library.loadTree(ctx, made.spaceId);
+    const waiting = (id: string) => waitingFor(here.entries, id);
+    const unnamed = {
+      space: words.pages.space,
+      folder: words.pages.unreadableFolder,
+      page: words.pages.untitled,
+    };
+    // A reorder of it waiting on this phone isn't in the server's tree: listed as the server places them instead.
+    const reordering = here.entries.some(
+      (entry) => entry.kind === 'order' && entry.id === (parentId ?? made.spaceId),
+    );
+    const writes = reordering
+      ? null
+      : library.manage.filling(ordered(shownChildren(tree, parentId, library, unnamed), waiting));
+    if (writes) await writePositions({ ...here, tree }, made.spaceId, parentId, writes);
+  } catch {
+    // Listed by name there instead, as the web leaves it.
+  }
+  const source = preview.source.spaceId;
+  await Promise.all([source, made.spaceId].map((spaceId) => reload(here, spaceId)));
+  if (preview.kind === 'move') await reloaded(here.queries, ['page', source]);
+  return made;
 }
