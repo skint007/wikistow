@@ -11,6 +11,7 @@ import {
   rightsHint,
   tapped,
   tickAvailable,
+  tickedPublishOf,
   type FlushSteps,
 } from '../src/reading-ticks.ts';
 import { wordsFor } from '../src/words.ts';
@@ -285,5 +286,40 @@ describe('a tick saved on the phone', () => {
       dropped: [{ change: sow, reason: 'waiting' }],
     });
     expect(saved).toBe(0);
+  });
+});
+
+describe('a Publish waiting on the phone that ticks queued', () => {
+  const change = { kind: 'page', version: 4, newPage: false, sending: null } as never;
+  const publish = (more: object) =>
+    ({
+      kind: 'publish',
+      publishedOn: 'p1',
+      draft: { version: 4 },
+      sending: null,
+      ...more,
+    }) as never;
+  const summary = { added: 0, removed: 0 };
+
+  it('is told from the queue: over its publication, of the draft as it is, saying what changed', () => {
+    expect(tickedPublishOf({ waiting: publish({ change: summary }), change })).toEqual({
+      version: 4,
+      sending: false,
+    });
+    expect(
+      tickedPublishOf({ waiting: publish({ change: summary, sending: { at: 1 } }), change }),
+    ).toEqual({ version: 4, sending: true });
+  });
+
+  it('is not an offline rename’s, nor one of the person’s own, nor of an older draft', () => {
+    // A rename's Publish says nothing of what changed: Cancel, not Undo.
+    expect(tickedPublishOf({ waiting: publish({}), change })).toBeNull();
+    expect(
+      tickedPublishOf({ waiting: publish({ change: summary, publishedOn: undefined }), change }),
+    ).toBeNull();
+    expect(
+      tickedPublishOf({ waiting: publish({ change: summary, draft: { version: 3 } }), change }),
+    ).toBeNull();
+    expect(tickedPublishOf({ waiting: publish({ change: summary }), change: null })).toBeNull();
   });
 });

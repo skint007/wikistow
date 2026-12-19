@@ -128,7 +128,7 @@ import { ContentsSheet, FindBar, type Found } from './PageFind';
 import { ORDER } from '../page-actions';
 import { useFileSheet } from './FileSheet';
 import { followReaderLink } from './reader-links';
-import { shownWithTicks, ticksWaiting } from '../reading-ticks';
+import { shownWithTicks, tickedPublishOf, ticksWaiting } from '../reading-ticks';
 import { useReadingTicks } from './reading-ticks-hook';
 import { useShowProperties } from './ShowPropertiesCard';
 import { useReaderComments } from './PageComments';
@@ -1860,26 +1860,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       .catch(() => Alert.alert(words.pagePublish.generic))
       .finally(() => void queries.invalidateQueries({ queryKey: ['page', pageSpace] }));
   };
-  // A Publish the person's ticks queued with their draft, as the queue
-  // holds them now, on the publication: Undo takes both back at once, as
-  // the web's does, while neither is being sent (#1251). Told from the
-  // queue's own entries alone, never from the page as last loaded, so a
-  // newer save of ticks never offers Cancel meanwhile. Only ticks queue a
-  // Publish over the publication they were made on (`publishedOn`) of the
-  // draft as it is, and only while the draft holds nothing but ticks
-  // (`ticksOnDevice`); `undoTicked` checks it all again as it goes.
+  // A Publish the person's ticks queued with their draft (`tickedPublish`):
+  // Undo takes both back at once, as the web's does (#1251).
   const tickedPublish =
-    opened?.kind === 'page' &&
-    opened.audience === 'published' &&
-    publishes.waiting?.publishedOn &&
-    publishes.change &&
-    !publishes.change.newPage &&
-    publishes.waiting.draft?.version === publishes.change.version
-      ? {
-          version: publishes.change.version,
-          sending: publishes.waiting.sending !== null || publishes.change.sending !== null,
-        }
-      : null;
+    opened?.kind === 'page' && opened.audience === 'published' ? tickedPublishOf(publishes) : null;
   const tickedWaits = tickedPublish !== null;
   // The page as it opened, its version shown or not: the switch, notes and
   // actions stay when the version asked for is a newer app's (`newer`), to go back.
@@ -2163,17 +2147,23 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               when={(iso) => whenOf(new Date(iso))}
               onSwitch={(next) => navigation.setParams({ view: next })}
               cancel={tickedPublish ? words.reading.undo : words.pagePublish.cancel}
+              // None while the draft waits for ticks to be saved first, as the
+              // web's page shows none: a flush under way may queue it again.
               onCancelPublish={
-                tickedPublish
-                  ? tickedPublish.sending
-                    ? null
-                    : () => undoTicks(tickedPublish.version)
-                  : publishes.waiting
-                    ? () => letGo(publishes.waiting)
-                    : null
+                ticks.savingFirst
+                  ? null
+                  : tickedPublish
+                    ? tickedPublish.sending
+                      ? null
+                      : () => undoTicks(tickedPublish.version)
+                    : publishes.waiting
+                      ? () => letGo(publishes.waiting)
+                      : null
               }
               discard={words.edit.discard}
-              onDiscardFailed={publishes.stopped ? () => letGo(publishes.stopped) : null}
+              onDiscardFailed={
+                publishes.stopped && !ticks.savingFirst ? () => letGo(publishes.stopped) : null
+              }
             />
           )}
           <Loaded query={query} hidden={gone}>
