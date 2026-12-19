@@ -138,7 +138,7 @@ function YouStack({ tools, pages, home }: { tools: YouTools; pages: PagesTools; 
           {() => (
             <YouScreen>
               <AgentsRow words={words} />
-              <AiSettingsSection tools={pages} />
+              <AiSettingsSection tools={pages} you={tools} />
               {tools.admin && <AdminRows words={words} />}
               {home}
             </YouScreen>

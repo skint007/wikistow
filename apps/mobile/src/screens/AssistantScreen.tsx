@@ -13,6 +13,7 @@ import { aiRoutes, type IdentityId, type PageId, type SpaceId } from '@wikistow/
 import {
   memo,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -509,6 +510,11 @@ function Messages({
   const ai = useSyncExternalStore(subscribe, session.state);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const results = lib.toolResults(ai.messages);
+  // The server's own word that the session ended: the account signs out, as for any request.
+  const signedOut = ai.failure?.code === 'signed-out';
+  useEffect(() => {
+    if (signedOut) tools.signedOut();
+  }, [signedOut, tools]);
   const links = useReplyLinks(tools, state, openPage);
   const approve = (ids: number[]) =>
     void chat.approve(ids, (pageId) =>

@@ -3,6 +3,9 @@
 // and host, which whoever runs the server sets up (Administration →
 // Settings), a check of the connection, and where a conversation goes.
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMemo } from 'react';
+import { adminApi } from '../admin';
+import type { YouTools } from './YouTab';
 import { aiRoutes } from '@wikistow/contracts';
 import type { z } from 'zod';
 import { View } from 'react-native';
@@ -14,26 +17,31 @@ import { Button, Problem } from './parts';
 import { Hint, Notice, SettingRow, SettingsSection } from './settings-parts';
 import { Line, useStyles as useParts } from './sharing-parts';
 
-export function AiSettingsSection({ tools }: { tools: PagesTools }) {
+export function AiSettingsSection({ tools, you }: { tools: PagesTools; you: YouTools }) {
   const { data, error, dataUpdatedAt } = useQuery(aiStatusOptions(tools));
   // Drawn afresh when the server's answer is read again, as after Administration
   // saved the provider: a check of the one before says nothing of it.
-  return <AiRow key={dataUpdatedAt} tools={tools} data={data} error={error} />;
+  return <AiRow key={dataUpdatedAt} tools={tools} you={you} data={data} error={error} />;
 }
 
 function AiRow({
   tools,
+  you,
   data,
   error,
 }: {
   tools: PagesTools;
+  you: YouTools;
   data: z.output<typeof aiRoutes.AiStatus> | undefined;
   error: unknown;
 }) {
   const parts = useParts();
-  const { words, ctx, library } = tools;
+  const { words, library } = tools;
   const w = words.assistant;
-  const check = useMutation({ mutationFn: () => ctx.api.call(aiRoutes.check) });
+  // Through a client that waits as long as Administration's check (`ADMIN_WAIT_MS`): the
+  // server waits for the provider, which may take longer than other requests' deadline.
+  const api = useMemo(() => adminApi(you.security.session, you.security.send), [you]);
+  const check = useMutation({ mutationFn: () => api.call(aiRoutes.check) });
   const lib = library.assistant;
   return (
     <SettingsSection title={w.settingsTitle} testID="ai-settings">
