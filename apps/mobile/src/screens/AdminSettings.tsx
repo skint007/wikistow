@@ -1,0 +1,442 @@
+// Administration → Settings (#1267), as the web's admin Settings page:
+// whether anyone can create an account, the AI provider people's
+// assistants use, and outgoing mail. Fields the server's environment sets
+// are read-only; secrets are write-only.
+import { useQueryClient } from '@tanstack/react-query';
+import { adminRoutes, type aiRoutes } from '@wikistow/contracts';
+import { useState } from 'react';
+import { Switch, Text, View } from 'react-native';
+import {
+  aiFailure,
+  aiForm,
+  countOf,
+  mailForm,
+  portOf,
+  secretFrom,
+  urlInvalid,
+  type Ai,
+  type Mail,
+  type Secret,
+  type SmtpSecurity,
+} from '../admin';
+import { shown } from '../pages';
+import { space, themed, useColors } from '../theme';
+import { filled } from '../words';
+import {
+  AdminLoaded,
+  AdminScreen,
+  Card,
+  Choices,
+  FromEnvironment,
+  SecretField,
+  usePartStyles,
+  useAdminAction,
+  useAdminApi,
+  useAdminQuery,
+  useAdminRunner,
+  type AdminRunner,
+} from './admin-parts';
+import { Button } from './parts';
+import { Hint, LabelledField } from './settings-parts';
+import type { YouTools } from './YouTab';
+
+const AI_VARIABLES: Record<Ai['environment'][number], string> = {
+  style: 'AI_API_STYLE',
+  baseUrl: 'AI_BASE_URL',
+  apiKey: 'AI_API_KEY',
+  model: 'AI_MODEL',
+  maxOutputTokens: 'AI_MAX_OUTPUT_TOKENS',
+  requestsPerMinute: 'AI_REQUESTS_PER_MINUTE',
+};
+
+const BASE_URLS: Record<aiRoutes.AiStyle, string> = {
+  openai: 'https://api.openai.com/v1',
+  anthropic: 'https://api.anthropic.com',
+};
+
+export function AdminSettingsScreen({ tools }: { tools: YouTools }) {
+  return (
+    <AdminScreen testID="admin-settings-screen">{() => <Settings tools={tools} />}</AdminScreen>
+  );
+}
+
+function Settings({ tools }: { tools: YouTools }) {
+  const api = useAdminApi(tools);
+  const settings = useAdminQuery(tools, ['settings'], () => api.call(adminRoutes.getSettings));
+  const ai = useAdminQuery(tools, ['ai-settings'], () => api.call(adminRoutes.getAiSettings));
+  const mail = useAdminQuery(tools, ['mail-settings'], () => api.call(adminRoutes.getMailSettings));
+  // The cards' changes, one at a time, behind one sign-in prompt.
+  const runner = useAdminRunner(tools);
+  return (
+    <>
+      <AdminLoaded tools={tools} query={settings}>
+        {({ publicRegistration }) => (
+          <Registration tools={tools} runner={runner} open={publicRegistration} />
+        )}
+      </AdminLoaded>
+      <AdminLoaded tools={tools} query={ai}>
+        {(loaded) => <AiSettings tools={tools} runner={runner} ai={loaded} />}
+      </AdminLoaded>
+      <AdminLoaded tools={tools} query={mail}>
+        {(loaded) => <MailSettings tools={tools} runner={runner} mail={loaded} />}
+      </AdminLoaded>
+      {runner.prompt}
+    </>
+  );
+}
+
+function Registration({
+  tools,
+  runner,
+  open,
+}: {
+  tools: YouTools;
+  runner: AdminRunner;
+  open: boolean;
+}) {
+  const colors = useColors();
+  const styles = useStyles();
+  const w = tools.words.admin;
+  const api = useAdminApi(tools);
+  const queries = useQueryClient();
+  const { busy, run, message } = useAdminAction(tools, runner);
+  const change = (next: boolean) =>
+    void run(
+      async () => {
+        const saved = await api.call(adminRoutes.updateSettings, {
+          body: { publicRegistration: next },
+        });
+        queries.setQueryData(['admin', 'settings'], saved);
+        return null;
+      },
+      () => queries.invalidateQueries({ queryKey: ['admin', 'settings'] }),
+    );
+  return (
+    <Card title={w.registrationTitle} note={w.registrationDescription} testID="admin-registration">
+      <View style={styles.switchRow}>
+        <Text style={styles.switchLabel}>{w.registrationLabel}</Text>
+        <Switch
+          testID="admin-registration-switch"
+          accessibilityLabel={w.registrationLabel}
+          value={open}
+          disabled={busy}
+          onValueChange={change}
+          trackColor={{ true: colors.primary, false: colors.border }}
+        />
+      </View>
+      {message}
+    </Card>
+  );
+}
+
+/**
+ * The AI provider, as the web's `AiSettingsCard`, with the model's name
+ * typed (the provider’s list is #1376). Save and Check connection use
+ * what the form holds now.
+ */
+function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunner; ai: Ai }) {
+  const parts = usePartStyles();
+  const w = tools.words.admin;
+  const api = useAdminApi(tools);
+  const queries = useQueryClient();
+  const { busy, working, run, message } = useAdminAction(tools, runner);
+  const fixed = (field: Ai['environment'][number]) => ai.environment.includes(field);
+  const [style, setStyle] = useState(ai.style);
+  const [baseUrl, setBaseUrl] = useState(ai.baseUrl ?? '');
+  const [apiKey, setApiKey] = useState<Secret>(secretFrom(ai.apiKeySaved));
+  const [model, setModel] = useState(ai.model ?? '');
+  const [maxOutputTokens, setMaxOutputTokens] = useState(String(ai.maxOutputTokens ?? ''));
+  const [requestsPerMinute, setRequestsPerMinute] = useState(String(ai.requestsPerMinute ?? ''));
+  const badUrl = urlInvalid(baseUrl);
+  const tokens = countOf(maxOutputTokens);
+  const perMinute = countOf(requestsPerMinute);
+  const invalid = badUrl || tokens === undefined || perMinute === undefined;
+  const form = () => aiForm({ style, baseUrl, apiKey, model, maxOutputTokens, requestsPerMinute });
+
+  const save = () =>
+    void run(
+      async () => {
+        const saved = await api.call(adminRoutes.updateAiSettings, { body: form() });
+        queries.setQueryData(['admin', 'ai-settings'], saved);
+        setApiKey(secretFrom(saved.apiKeySaved));
+        return w.aiSaved;
+      },
+      undefined,
+      'save',
+    );
+  const check = () =>
+    void run(
+      async () => {
+        const result = await api.call(adminRoutes.checkAi, { body: form() });
+        return result.ok ? w.aiConnected : { problem: aiFailure(w, result.code, result.detail) };
+      },
+      undefined,
+      'check',
+    );
+
+  return (
+    <Card title={w.aiTitle} note={ai.enabled ? w.aiOn : w.aiOff} testID="admin-ai">
+      {fixed('style') ? (
+        <FromEnvironment tools={tools} label={w.aiStyle} variable={AI_VARIABLES.style} />
+      ) : (
+        <Choices
+          testID="ai-style"
+          label={w.aiStyle}
+          value={style}
+          options={[
+            { value: 'openai', label: w.aiOpenai },
+            { value: 'anthropic', label: 'Anthropic' },
+          ]}
+          onChange={setStyle}
+          disabled={busy}
+        />
+      )}
+      {fixed('baseUrl') ? (
+        <FromEnvironment tools={tools} label={w.aiBaseUrl} variable={AI_VARIABLES.baseUrl} />
+      ) : (
+        <LabelledField
+          testID="ai-base-url"
+          label={w.aiBaseUrl}
+          value={baseUrl}
+          onChangeText={setBaseUrl}
+          placeholder={BASE_URLS[style ?? 'openai']}
+          keyboardType="url"
+          editable={!busy}
+          problem={badUrl ? w.aiUrlInvalid : null}
+        />
+      )}
+      {fixed('apiKey') ? (
+        <FromEnvironment tools={tools} label={w.aiApiKey} variable={AI_VARIABLES.apiKey} />
+      ) : (
+        <SecretField
+          tools={tools}
+          testID="ai-api-key"
+          label={w.aiApiKey}
+          saved={ai.apiKeySaved}
+          value={apiKey}
+          onChange={setApiKey}
+          disabled={busy}
+        />
+      )}
+      {fixed('model') ? (
+        <FromEnvironment tools={tools} label={w.aiModel} variable={AI_VARIABLES.model} />
+      ) : (
+        <View style={parts.field}>
+          <LabelledField
+            testID="ai-model"
+            label={w.aiModel}
+            value={model}
+            onChangeText={setModel}
+            editable={!busy}
+          />
+          <Hint>{w.aiToolCalls}</Hint>
+        </View>
+      )}
+      {fixed('maxOutputTokens') ? (
+        <FromEnvironment
+          tools={tools}
+          label={w.aiLongestReply}
+          variable={AI_VARIABLES.maxOutputTokens}
+        />
+      ) : (
+        <LabelledField
+          testID="ai-tokens"
+          label={w.aiLongestReplyTokens}
+          value={maxOutputTokens}
+          onChangeText={setMaxOutputTokens}
+          placeholder="4096"
+          keyboardType="number-pad"
+          editable={!busy}
+          problem={tokens === undefined ? w.aiWholeNumber : null}
+        />
+      )}
+      {fixed('requestsPerMinute') ? (
+        <FromEnvironment
+          tools={tools}
+          label={w.aiPerMinute}
+          variable={AI_VARIABLES.requestsPerMinute}
+        />
+      ) : (
+        <LabelledField
+          testID="ai-per-minute"
+          label={w.aiPerMinutePerson}
+          value={requestsPerMinute}
+          onChangeText={setRequestsPerMinute}
+          placeholder="30"
+          keyboardType="number-pad"
+          editable={!busy}
+          problem={perMinute === undefined ? w.aiWholeNumber : null}
+        />
+      )}
+      {message}
+      <View style={parts.buttons}>
+        <Button
+          testID="ai-save"
+          label={w.aiSave}
+          busy={working === 'save'}
+          disabled={busy || invalid || ai.environment.length === AI_FIELDS}
+          onPress={save}
+        />
+        <Button
+          testID="ai-check"
+          quiet
+          label={w.aiCheck}
+          busy={working === 'check'}
+          disabled={busy || invalid}
+          onPress={check}
+        />
+      </View>
+    </Card>
+  );
+}
+
+const AI_FIELDS = Object.keys(AI_VARIABLES).length;
+const MAIL_FIELDS = adminRoutes.MailField.options.length;
+
+/**
+ * Outgoing mail, as the web's mail card. Fields the server's environment
+ * sets are read-only. The password is write-only: a saved one shows as
+ * Saved. Save and Send test email both use what the form holds now.
+ */
+function MailSettings({
+  tools,
+  runner,
+  mail,
+}: {
+  tools: YouTools;
+  runner: AdminRunner;
+  mail: Mail;
+}) {
+  const parts = usePartStyles();
+  const w = tools.words.admin;
+  const api = useAdminApi(tools);
+  const queries = useQueryClient();
+  const { busy, working, run, message } = useAdminAction(tools, runner);
+  const fixed = (field: Mail['environment'][number]) => mail.environment.includes(field);
+  const [host, setHost] = useState(mail.host ?? '');
+  const [port, setPort] = useState(String(mail.port ?? 587));
+  const [security, setSecurity] = useState<SmtpSecurity>(mail.security ?? 'starttls');
+  const [username, setUsername] = useState(mail.username ?? '');
+  const [password, setPassword] = useState<Secret>(secretFrom(mail.passwordSaved));
+  const [from, setFrom] = useState(mail.from ?? '');
+  const portInvalid = portOf(port) === undefined;
+  const form = () => mailForm({ host, port, security, username, password, from });
+
+  const save = () =>
+    void run(
+      async () => {
+        const saved = await api.call(adminRoutes.updateMailSettings, { body: form() });
+        queries.setQueryData(['admin', 'mail-settings'], saved);
+        setPassword(secretFrom(saved.passwordSaved));
+        return w.saved;
+      },
+      undefined,
+      'save',
+    );
+  const test = () =>
+    void run(
+      async () => {
+        const { sentTo } = await api.call(adminRoutes.sendTestMail, { body: form() });
+        return filled(w.testSent, { to: shown(sentTo) });
+      },
+      undefined,
+      'test',
+    );
+
+  return (
+    <Card title={w.mailTitle} note={mail.ready ? w.mailReady : w.mailNotReady} testID="admin-mail">
+      {fixed('host') ? (
+        // SMTP_URL sets the whole connection.
+        <FromEnvironment tools={tools} label={w.connection} variable="SMTP_URL" />
+      ) : (
+        <>
+          <LabelledField
+            testID="mail-host"
+            label={w.smtpServer}
+            value={host}
+            onChangeText={setHost}
+            placeholder="smtp.example.com"
+            keyboardType="url"
+            editable={!busy}
+          />
+          <LabelledField
+            testID="mail-port"
+            label={w.port}
+            value={port}
+            onChangeText={setPort}
+            keyboardType="number-pad"
+            editable={!busy}
+            problem={portInvalid ? w.portInvalid : null}
+          />
+          <Choices
+            testID="mail-security"
+            label={w.security}
+            value={security}
+            options={[
+              { value: 'starttls', label: 'STARTTLS' },
+              { value: 'tls', label: 'TLS' },
+              { value: 'none', label: w.securityNone },
+            ]}
+            onChange={setSecurity}
+            disabled={busy}
+          />
+          <Hint>{w.securityHint}</Hint>
+          <LabelledField
+            testID="mail-username"
+            label={w.username}
+            value={username}
+            onChangeText={setUsername}
+            autoComplete="off"
+            textContentType="none"
+            importantForAutofill="no"
+            editable={!busy}
+          />
+          <SecretField
+            tools={tools}
+            testID="mail-password"
+            label={w.password}
+            saved={mail.passwordSaved}
+            value={password}
+            onChange={setPassword}
+            disabled={busy}
+          />
+        </>
+      )}
+      {fixed('from') ? (
+        <FromEnvironment tools={tools} label={w.from} variable="SMTP_FROM" />
+      ) : (
+        <LabelledField
+          testID="mail-from"
+          label={w.from}
+          value={from}
+          onChangeText={setFrom}
+          placeholder="WikiStow <wiki@example.com>"
+          editable={!busy}
+        />
+      )}
+      {message}
+      <View style={parts.buttons}>
+        <Button
+          testID="mail-save"
+          label={w.save}
+          busy={working === 'save'}
+          disabled={busy || portInvalid || mail.environment.length === MAIL_FIELDS}
+          onPress={save}
+        />
+        <Button
+          testID="mail-test"
+          quiet
+          label={w.sendTest}
+          busy={working === 'test'}
+          disabled={busy || portInvalid}
+          onPress={test}
+        />
+      </View>
+    </Card>
+  );
+}
+
+const useStyles = themed((colors) => ({
+  switchRow: { flexDirection: 'row', alignItems: 'center', gap: space.medium },
+  switchLabel: { flex: 1, fontSize: 15, color: colors.foreground },
+}));

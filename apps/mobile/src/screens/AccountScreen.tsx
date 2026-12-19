@@ -9,7 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Text, View } from 'react-native';
-import { securityTurns, SessionSwaps } from '../account-security';
+import { OneAtATime, securityTurns, SessionSwaps } from '../account-security';
 import { avatarAddress, lookSaver } from '../account-settings';
 import type { Look } from '../look';
 import { Connection } from '../connection';
@@ -138,6 +138,8 @@ export function AccountScreen({
   const keyChanging = useSyncExternalStore(openChanges.subscribe, openChanges.busy);
   // The sign-in settings' changes, one at a time, for as long as this screen is.
   const turns = useMemo(() => securityTurns(), []);
+  // Administration's requests, one at a time, for as long as this screen is (#1267).
+  const adminTurns = useMemo(() => new OneAtATime(), []);
 
   const leave = useCallback(
     (byServer: boolean) => {
@@ -317,6 +319,8 @@ export function AccountScreen({
     who?.state === 'signed-in' || who?.state === 'offline' || who?.state === 'notReady'
       ? who.account
       : null;
+  // As the server last said: Administration needs it to answer, so it shows only then (#1267).
+  const admin = who?.state === 'signed-in' && who.me.account.role === 'admin';
   const accountCard = account && (
     <View style={[styles.card, styles.accountCard]}>
       <Avatar
@@ -443,8 +447,10 @@ export function AccountScreen({
       openChanges={openChanges}
       frame={{
         locked: lockedScreen,
-        open: (open, vaultCard) =>
-          library ? (
+        open: (open, vaultCard) => {
+          // What the settings under You, and the You tab's own screens, ask the server with.
+          const openSecurity = openTools(open.confirmed);
+          return library ? (
             <SignedInTabs
               pages={{
                 ctx: open.ctx,
@@ -477,7 +483,7 @@ export function AccountScreen({
                 <>
                   {accountCard}
                   {vaultCard}
-                  <AccountSettings tools={openTools(open.confirmed)} account={account} />
+                  <AccountSettings tools={openSecurity} account={account} />
                   <VaultSettings
                     words={words}
                     keys={open.keys}
@@ -485,7 +491,7 @@ export function AccountScreen({
                     server={session.server}
                     openInBrowser={vault.openInBrowser}
                   />
-                  <SignInSettings tools={openTools(open.confirmed)} />
+                  <SignInSettings tools={openSecurity} />
                   <AppearanceSettings
                     words={words}
                     look={look}
@@ -496,10 +502,19 @@ export function AccountScreen({
                   {signOutButton}
                 </>
               }
+              youTools={{
+                words,
+                security: openSecurity,
+                accountId: account.id,
+                // Its reads go as a screen opens, so not before a session opened offline is confirmed.
+                admin: admin && open.confirmed,
+                adminTurns,
+              }}
             />
           ) : (
             lockedScreen(null)
-          ),
+          );
+        },
       }}
     />
   );

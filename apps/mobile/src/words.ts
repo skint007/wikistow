@@ -105,6 +105,7 @@ export function wordsFor(language: string): Words {
     files: { ...en.files, ...catalog.files },
     ownerWork: { ...en.ownerWork, ...catalog.ownerWork },
     comments: { ...en.comments, ...catalog.comments },
+    admin: { ...en.admin, ...catalog.admin },
     you: { ...en.you, ...catalog.you },
     look: { ...en.look, ...catalog.look },
   };
