@@ -464,6 +464,7 @@ export function AccountScreen({
                 signedOut: serverLeave,
                 connection,
                 confirmed: open.confirmed,
+                fetch: open.fetch,
               }}
               following={{ fetch: open.fetch, confirmed: open.confirmed, recheck }}
               // A decline's warnings that a lock dropped, shown again inside

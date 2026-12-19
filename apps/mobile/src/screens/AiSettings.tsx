@@ -1,0 +1,82 @@
+// You → AI assistant (#1274), as the web's Settings row
+// (`packages/ui/src/ai/ai-settings.tsx`): the server's AI provider, model
+// and host, which whoever runs the server sets up (Administration →
+// Settings), a check of the connection, and where a conversation goes.
+import { useMutation, useQuery } from '@tanstack/react-query';
+import { aiRoutes } from '@wikistow/contracts';
+import { View } from 'react-native';
+import { failureText } from '../assistant';
+import { filled } from '../words';
+import { aiStatusOptions } from './AssistantScreen';
+import type { PagesTools } from './PagesTab';
+import { Button, Problem } from './parts';
+import { Hint, Notice, SettingRow, SettingsSection } from './settings-parts';
+import { Line, useStyles as useParts } from './sharing-parts';
+
+export function AiSettingsSection({ tools }: { tools: PagesTools }) {
+  const parts = useParts();
+  const { words, ctx, library } = tools;
+  const w = words.assistant;
+  const { data, error } = useQuery(aiStatusOptions(tools));
+  const check = useMutation({ mutationFn: () => ctx.api.call(aiRoutes.check) });
+  const lib = library.assistant;
+  return (
+    <SettingsSection title={w.settingsTitle} testID="ai-settings">
+      {error ? (
+        <SettingRow
+          testID="ai-provider"
+          name={w.settingsTitle}
+          state={w.statusFailed}
+          openLabel={words.security.open}
+          closeLabel={words.security.close}
+        />
+      ) : !data ? null : !data.enabled ? (
+        <SettingRow
+          testID="ai-provider"
+          name={w.settingsOff}
+          state={w.settingsOffState}
+          openLabel={words.security.open}
+          closeLabel={words.security.close}
+        />
+      ) : (
+        <SettingRow
+          testID="ai-provider"
+          name={data.style === 'anthropic' ? w.styleAnthropic : w.styleOpenai}
+          state={filled(w.settingsState, {
+            model: data.model,
+            host: data.host,
+            tokens: data.maxOutputTokens.toLocaleString(),
+          })}
+          openLabel={words.security.open}
+          closeLabel={words.security.close}
+        >
+          <View style={parts.stack}>
+            {check.isPending && <Hint>{w.checking}</Hint>}
+            {check.data?.ok && !check.isPending && (
+              <Notice testID="ai-connected">{w.connected}</Notice>
+            )}
+            {check.data && !check.data.ok && !check.isPending && (
+              <Problem>
+                {failureText(
+                  w,
+                  check.data.code,
+                  lib.failureDetail(check.data.code, check.data.detail),
+                )}
+              </Problem>
+            )}
+            {check.error && <Problem>{words.authErrors.generic}</Problem>}
+            <Button
+              testID="ai-check"
+              quiet
+              label={w.check}
+              busy={check.isPending}
+              onPress={() => check.mutate()}
+            />
+            <Line muted>{filled(w.disclosureWhere, { host: data.host })}</Line>
+            <Line muted>{w.disclosureKept}</Line>
+          </View>
+        </SettingRow>
+      )}
+    </SettingsSection>
+  );
+}

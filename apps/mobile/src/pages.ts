@@ -25,6 +25,7 @@ import type { EditLibrary } from './editing';
 import type { OwnerLibrary } from './owner-work';
 import type { SharingLibrary } from './sharing';
 import type { AgentsLibrary } from './agents';
+import type { AssistantLibrary } from './assistant';
 import { noWord } from './connection';
 import { UNSAFE_TEXT, type FolderId, type PageId, type SpaceId } from '@wikistow/contracts';
 import { filled } from './words';
@@ -156,6 +157,8 @@ export interface PagesLibrary {
   };
   /** A person's agents (#1266): enrolling, picks, groups and revoking. */
   agents: AgentsLibrary;
+  /** The page chat with an assistant this app runs (#1274), and adding one. */
+  assistant: AssistantLibrary;
   /** The trash of the spaces this person owns (protocol section 10), as the web's Trash reads and empties it. */
   trash: {
     load: typeof trashOperations.loadTrash;

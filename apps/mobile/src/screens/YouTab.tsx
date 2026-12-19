@@ -30,6 +30,7 @@ import { AgentToolsProvider, RotatedProvider, type Rotated } from './agent-parts
 import { AgentGuideScreen } from './AgentGuideScreen';
 import { AgentKeysScreen, AgentRevokeScreen } from './AgentRevokeScreen';
 import { AgentsScreen } from './AgentsScreen';
+import { AiSettingsSection } from './AiSettings';
 import type { OneAtATime } from '../account-security';
 import type { SecurityTools } from './SignInSettings';
 import { PagesToolsContext, type PagesTools } from './PagesTab';
@@ -137,6 +138,7 @@ function YouStack({ tools, pages, home }: { tools: YouTools; pages: PagesTools; 
           {() => (
             <YouScreen>
               <AgentsRow words={words} />
+              <AiSettingsSection tools={pages} />
               {tools.admin && <AdminRows words={words} />}
               {home}
             </YouScreen>

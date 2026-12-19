@@ -56,6 +56,7 @@ import { editorOpen } from '../unsaved';
 import { keepChoice, seenRestores } from '../device';
 import { RestoreNotice } from './RestoreNotice';
 import { forgetOpenedFiles } from './FileSheet';
+import { AgentToolsProvider } from './agent-parts';
 import { YouTab, type YouTools } from './YouTab';
 import { useTicksSession } from './reading-ticks-hook';
 
@@ -600,6 +601,7 @@ export function SignedInTabs({
     pages.connection.subscribe,
     () => pages.connection.get().online,
   );
+  const agentTools = useMemo(() => ({ pages, you: youTools }), [pages, youTools]);
   return (
     <QueryClientProvider client={queries}>
       <AccessChanged.Provider value={accessChanged}>
@@ -628,7 +630,12 @@ export function SignedInTabs({
                 ),
               }}
             >
-              {() => <PagesTab tools={pages} />}
+              {() => (
+                // Adding an assistant (#1274) asks for a recent sign-in, as the You tab's screens do.
+                <AgentToolsProvider value={agentTools}>
+                  <PagesTab tools={pages} />
+                </AgentToolsProvider>
+              )}
             </Tab.Screen>
             <Tab.Screen
               name="Search"

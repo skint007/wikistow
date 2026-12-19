@@ -12,6 +12,8 @@ export type OpenEditor = {
   resume(): void;
   /** The text it holds that isn't saved, read from the editor itself (held meanwhile); null if none. */
   capture(): Promise<string | null>;
+  /** The page it edits, for saving it before an assistant's edit there (#1274). */
+  pageId?: string;
 };
 
 /**
@@ -66,6 +68,17 @@ export function editorOpened(editor: OpenEditor): () => void {
   return () => {
     open = open.filter((each) => each !== editor);
   };
+}
+
+/**
+ * Before an assistant's approved edit to `pageId` (#1274), as the web's
+ * `saveOpenDraft`: an editor open on it saves what it holds, so the edit
+ * merges onto it. True if some of it still isn't saved.
+ */
+export async function saveEditorsOf(pageId: string): Promise<boolean> {
+  const editors = open.filter((editor) => editor.pageId === pageId);
+  await Promise.all(editors.map((editor) => editor.settle()));
+  return editors.some((editor) => editor.unsaved());
 }
 
 /**

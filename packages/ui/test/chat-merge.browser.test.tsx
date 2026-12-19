@@ -88,15 +88,17 @@ vaultStore.unlock({} as ClientContext, {} as UnlockedVault);
 const draft = (markdown: string) => newPayload({ title: 'Plan', markdown });
 
 function merging(live: boolean, edited = 'One, edited.'): Merging {
+  const versions = {
+    base: draft('One.\n\nTwo.\n'),
+    yours: draft(`${edited}\n\nTwo.\n`),
+    theirs: draft('One, typed live.\n\nTwo, too.\n'),
+  };
   return {
     proposalId: 1,
     ask: 1,
     opened: {
-      merge: pageMerge.mergePayloads(
-        draft('One.\n\nTwo.\n'),
-        draft(`${edited}\n\nTwo.\n`),
-        draft('One, typed live.\n\nTwo, too.\n'),
-      ),
+      merge: pageMerge.mergePayloads(versions.base, versions.yours, versions.theirs),
+      versions,
       page: { spaceId: 'space' as SpaceId, pageId: 'page' as PageId },
       head: 'head' as RevisionId,
       theirs: { authorId: 'someone', live },

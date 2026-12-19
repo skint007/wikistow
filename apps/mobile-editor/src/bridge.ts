@@ -111,6 +111,26 @@ export type ToEditor =
       /** The most files a version may list (`MAX_ATTACHMENTS`), more than which a merge can't be saved. */
       maxFiles: number;
     }
+  /**
+   * Show only a merge, with no editor (#1274): an assistant's approved edit
+   * (`yours`, named `assistant`) merged onto the draft saved since
+   * (`theirs`, saved by `who`), from `base`, the draft it was made on, as
+   * the web's chat opens **Merge…**. Answered with `merged`, or
+   * `mergeCancelled` when the person cancels.
+   */
+  | {
+      type: 'mergeOnly';
+      base: PagePayload;
+      yours: PagePayload;
+      theirs: PagePayload;
+      who: Theirs;
+      assistant: string;
+      attachments: AttachmentRef[];
+      /** The most files a version may list (`MAX_ATTACHMENTS`), more than which a merge can't be saved. */
+      maxFiles: number;
+      language: string;
+      palette: string;
+    }
   /** Open Find on page over the editor, as the web's page menu does. */
   | { type: 'find' }
   /**

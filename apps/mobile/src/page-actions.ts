@@ -57,6 +57,8 @@ export const ORDER = {
   detach: 45,
   publish: 50,
   // The "…" menu, top to bottom, as the web's menu lists them.
+  // The assistant (#1274), which the web's page header has: first, as it is there.
+  assistant: 95,
   contents: 100,
   find: 105,
   discard: 110,
