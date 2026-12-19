@@ -699,6 +699,20 @@
     "lockedUnknown": "The server didn’t answer, so WikiStow can’t tell whether your passphrase changed. Try the new one, then the old one.",
     "notSent": "Your vault began to lock, so your passphrase didn’t change. Try again."
   },
+  "vaultSetup": {
+    "title": "Set up your vault",
+    "description": "Your pages are encrypted on this device. Choose a passphrase that is not your account password: the server never sees it, and nobody can reset it for you. Your account password is asked for to make sure the two differ.",
+    "creating": "Creating your keys…",
+    "create": "Create vault",
+    "saveTitle": "Save your recovery key",
+    "saveDescription": "If you forget your passphrase, this key is the only way back in. Write it down or store it in a password manager. It won’t be shown again.",
+    "confirmHint": "To confirm you saved it, type two of its groups.",
+    "group": "Group {{number}}",
+    "groupsDiffer": "Those groups don’t match. Check the key you saved.",
+    "saved": "I saved it",
+    "setUp": "Your vault is set up. Unlock it with your new passphrase.",
+    "setUpElsewhere": "A vault was set up for your account on another device meanwhile, so this one wasn’t. Unlock with that vault’s passphrase."
+  },
   "newTab": {
     "tab": "New",
     "newPage": "New page",

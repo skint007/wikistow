@@ -8,6 +8,9 @@ import {
   agentOperations,
   closeSession,
   contactsOperations,
+  groupsTyped,
+  pickGroups,
+  recoveryGroups,
   replaceKeysOperations as replaceKeys,
   type ClientContext,
   type UnlockedVault,
@@ -487,13 +490,6 @@ function definitelyRefused(error: unknown): error is ApiError {
   );
 }
 
-/** Two groups of the key, chosen at random, to type back as proof it was saved. */
-function pickGroups(count: number): [number, number] {
-  const first = Math.floor(Math.random() * count);
-  const second = (first + 1 + Math.floor(Math.random() * (count - 1))) % count;
-  return first < second ? [first, second] : [second, first];
-}
-
 /**
  * Send `held`, once at a time, and finish: what a panel shows comes from
  * here, so closing the panel mid-send and opening it again shows the same
@@ -627,7 +623,7 @@ function SaveAndSend({
   const queryClient = useQueryClient();
   const withReauth = useReauth();
   const [held] = useState(current);
-  const groups = held?.prepared.recoveryKey.split('-') ?? [];
+  const groups = held ? recoveryGroups(held.prepared.recoveryKey) : [];
   const [asked] = useState(() => pickGroups(groups.length));
   // Kept as what makes it, so it is said in the language shown as it shows.
   const [error, setError] = useState<(() => string) | null>(() =>
@@ -672,9 +668,9 @@ function SaveAndSend({
     if (!held) return;
     const typed = asked.map((index) => {
       const value = form.get(`rotation-group-${index}`);
-      return typeof value === 'string' ? value.trim().toLowerCase() : '';
+      return typeof value === 'string' ? value : '';
     });
-    if (typed.some((value, i) => value !== groups[asked[i] ?? -1])) {
+    if (!groupsTyped(groups, asked, typed)) {
       return setError(() => () => i18n.t('replaceKeys.save.mismatch'));
     }
     setBusy(true);

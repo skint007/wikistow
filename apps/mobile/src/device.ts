@@ -343,6 +343,10 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
       fingerprint: client.fingerprint,
       pinLabel: client.pinLabel,
     },
+    setup: {
+      prepareVault: client.prepareVault,
+      registerVault: client.registerVault,
+    },
   };
 }
 

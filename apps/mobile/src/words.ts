@@ -104,6 +104,7 @@ export function wordsFor(language: string): Words {
     authErrors: { ...en.authErrors, ...catalog.authErrors },
     merge: { ...en.merge, ...catalog.merge },
     vaultKeys: { ...en.vaultKeys, ...catalog.vaultKeys },
+    vaultSetup: { ...en.vaultSetup, ...catalog.vaultSetup },
     replaceKeys: { ...en.replaceKeys, ...catalog.replaceKeys },
     replacedKeys: { ...en.replacedKeys, ...catalog.replacedKeys },
     files: { ...en.files, ...catalog.files },

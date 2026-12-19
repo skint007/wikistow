@@ -1,7 +1,10 @@
 import {
   AccountId,
+  groupsTyped,
   MIN_PASSPHRASE,
+  pickGroups,
   prepareVault,
+  recoveryGroups,
   registerVault,
   spaceOperations,
   type PreparedVault,
@@ -140,26 +143,19 @@ function ChoosePassphrase({ onPrepared }: { onPrepared: (prepared: PreparedVault
   );
 }
 
-/** Two groups of the key, chosen at random, to type back as proof it was saved. */
-function pickGroups(count: number): [number, number] {
-  const first = Math.floor(Math.random() * count);
-  const second = (first + 1 + Math.floor(Math.random() * (count - 1))) % count;
-  return first < second ? [first, second] : [second, first];
-}
-
 function SaveRecoveryKey({ prepared }: { prepared: PreparedVault }) {
   const { t } = useT('routes');
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const groups = prepared.recoveryKey.split('-');
+  const groups = recoveryGroups(prepared.recoveryKey);
   const [asked] = useState(() => pickGroups(groups.length));
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const shown = useMemo(() => groups.join(' '), [groups]);
 
   async function submit(form: FormData) {
-    const typed = asked.map((index) => fieldText(form, `group-${index}`).trim().toLowerCase());
-    if (typed.some((value, i) => value !== groups[asked[i] ?? -1])) {
+    const typed = asked.map((index) => fieldText(form, `group-${index}`));
+    if (!groupsTyped(groups, asked, typed)) {
       return setError(t('vaultSetup.groupsDiffer'));
     }
     setBusy(true);
