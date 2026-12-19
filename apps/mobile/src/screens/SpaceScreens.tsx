@@ -29,6 +29,7 @@ import {
   confirmsDelete,
   personalFirst,
   edited,
+  editsAt,
   lookChanges,
   shownLook,
   moved,
@@ -383,7 +384,6 @@ export function SpaceLookScreen({
   const tree = useQuery(treeOptions(tools, spaceId));
   useSignedOutOn(tools, tree.error);
   const current = metadataOf(shownData(tree));
-  // What the person changed, until they save; null shows the space as it is.
   // The parts the person changed, until they save; the rest shows the
   // space as it is now. Only those are saved, so another owner's change
   // meanwhile stays.
@@ -393,6 +393,17 @@ export function SpaceLookScreen({
     tools,
     (caught) => failureOf(tools, caught) ?? '',
   );
+  // Another owner changed the space since a picture was chosen here: the
+  // picture goes, saying so, as the folder's look does, so a save never
+  // writes it over theirs. Not while saving, whose own change comes next.
+  const head = current?.loaded.head;
+  useEffect(() => {
+    if (busy || head === undefined) return;
+    const kept = editsAt(edits, head);
+    if (!kept.dropped) return;
+    setEdits(kept.edits);
+    setError(words.spaces.lookStale);
+  }, [busy, edits, head, setError, words]);
   if (!current) {
     return (
       <Form>
@@ -401,12 +412,20 @@ export function SpaceLookScreen({
     );
   }
   const look = shownLook(current.opened, edits);
-  const setPicked = (next: SpaceLook | null) =>
-    setEdits(next && edited(current.opened, edits, next));
+  const setPicked = (next: SpaceLook | null) => {
+    setError(null);
+    setEdits(next && edited(current.opened, edits, next, current.loaded.head));
+  };
   const image = look.image ? storedImage(current.opened) : null;
   const showsPicture = look.emoji !== null || look.symbol !== null || look.image;
   const save = () =>
     run(async () => {
+      const kept = editsAt(edits, current.loaded.head);
+      if (kept.dropped) {
+        setEdits(kept.edits);
+        setError(words.spaces.lookStale);
+        return;
+      }
       const changes = lookChanges(current.opened, edits ?? {});
       if (!look.name.trim()) return;
       if (changes) {

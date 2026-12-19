@@ -4,6 +4,7 @@ import type { SpaceId } from '@wikistow/contracts';
 import {
   confirmsDelete,
   edited,
+  editsAt,
   lookChanges,
   lookOf,
   shownLook,
@@ -141,9 +142,10 @@ describe('Name and look…', () => {
   it('keeps what another owner changed while the form was open', () => {
     const opened = metadata({ emoji: '🌱' });
     // Renamed here, then another owner chose an icon and an image.
-    const edits = edited(opened, null, { ...shownLook(opened, null), name: 'Plot' });
+    const edits = edited(opened, null, { ...shownLook(opened, null), name: 'Plot' }, 'm1');
     expect(edits).toEqual({ name: 'Plot' });
     const now = metadata({ emoji: '🌱', extensions: { ...symbol, ...image } });
+    expect(editsAt(edits, 'm2')).toEqual({ edits, dropped: false });
     expect(shownLook(now, edits)).toEqual({
       name: 'Plot',
       emoji: '🌱',
@@ -152,17 +154,37 @@ describe('Name and look…', () => {
     });
     expect(lookChanges(now, edits)).toEqual({ name: 'Plot' });
     // An emoji chosen afterwards drops what shows now.
-    const more = edited(now, edits, {
-      ...shownLook(now, edits),
-      emoji: '🌻',
-      symbol: null,
-      image: false,
-    });
+    const more = edited(
+      now,
+      edits,
+      { ...shownLook(now, edits), emoji: '🌻', symbol: null, image: false },
+      'm2',
+    );
+    expect(more.head).toBe('m2');
     expect(lookChanges(now, more)).toEqual({
       name: 'Plot',
       emoji: '🌻',
       extensions: { [SYMBOL_NAMESPACE]: null, [ICON_NAMESPACE]: null },
     });
+  });
+
+  it('drops a picture chosen on a version another owner changed since, keeping the name', () => {
+    const opened = metadata({ extensions: image });
+    const edits = edited(
+      opened,
+      null,
+      { ...shownLook(opened, null), name: 'Plot', symbol: 'sprout', image: false },
+      'm1',
+    );
+    expect(edits.head).toBe('m1');
+    expect(editsAt(edits, 'm1')).toEqual({ edits, dropped: false });
+    expect(editsAt(edits, 'm2')).toEqual({ edits: { name: 'Plot' }, dropped: true });
+    const pictureOnly = edited(opened, null, { ...shownLook(opened, null), emoji: '🌻' }, 'm1');
+    expect(editsAt(pictureOnly, 'm2')).toEqual({ edits: null, dropped: true });
+    // A picture changed again keeps the version it was first chosen on.
+    expect(
+      edited(opened, pictureOnly, { ...shownLook(opened, pictureOnly), emoji: '🌼' }, 'm3').head,
+    ).toBe('m1');
   });
 });
 

@@ -1926,8 +1926,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               emoji: opened.cover.emoji ? shown(opened.cover.emoji) : null,
               cover: {
                 ...coverShown(opened.cover, opened.images, opened.attachments),
-                symbol: symbolMarkup(opened.cover.symbol?.name ?? null, (name) =>
-                  filled(words.symbols.badge, { name: symbolWords(name) }),
+                // An image beside the icon shows in its place, or the emoji where it isn't loaded.
+                symbol: symbolMarkup(
+                  opened.cover.icon ? null : (opened.cover.symbol?.name ?? null),
+                  (name) => filled(words.symbols.badge, { name: symbolWords(name) }),
                 ),
               },
               linked,
