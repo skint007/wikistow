@@ -7,6 +7,7 @@ import {
   nodeName,
   offeredFor,
   ordersAt,
+  topTransfers,
   waitingFor,
   type RunAction,
   type Offered,
@@ -77,8 +78,11 @@ export function useManage(tools: PagesTools, spaceId: SpaceId) {
       // The space's header offers Sort by name, as the web's does, where the
       // top has an order of its own; it needs the server.
       const top = shownChildren(tree, null, tools.library, unnamed);
+      // Export… and Import… first, as the web's space menu lists them (#1273).
+      const transfers = topTransfers(tree, offline);
       return ordersAt(tree, null) && hasOwnOrder(top)
         ? [
+            ...transfers,
             {
               action: 'sortByName',
               // A reorder of the top waiting here goes first: sorted on the
@@ -95,7 +99,7 @@ export function useManage(tools: PagesTools, spaceId: SpaceId) {
                   : null,
             },
           ]
-        : [];
+        : transfers;
     }
     const node = nodeOf(tree, target);
     if (!node) return [];
@@ -136,6 +140,7 @@ export function ManageSheet({
   moveTo,
   share,
   restyle,
+  transfer,
   done,
   filtered = false,
   extra,
@@ -157,6 +162,11 @@ export function ManageSheet({
   share: (acting: act.Acting) => void;
   /** Emoji and colour… opens the folder's screen (#1244), for the folder as the tree lists it now. */
   restyle: (acting: act.Acting) => void;
+  /**
+   * Export… or Import… opens its screen (#1273) for the folder as the tree
+   * lists it now, or for the space, at its top (`top`).
+   */
+  transfer: (action: 'export' | 'import', acting: act.Acting, top: boolean) => void;
   /** An action ran to its end, as a Delete, which the screen may follow by leaving. */
   done?: (action: RunAction) => void;
 }) {
@@ -265,6 +275,10 @@ export function ManageSheet({
       restyle={() => {
         close();
         restyle(acting);
+      }}
+      transfer={(action) => {
+        close();
+        transfer(action, acting, target.kind === 'top');
       }}
       close={close}
       {...(target.kind === 'top' && extra && { extra })}

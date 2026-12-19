@@ -54,6 +54,10 @@ const label = (words: Words, action: Action, kind: 'folder' | 'page'): string =>
       return words.moves.copyTo;
     case 'share':
       return words.sharing.shareFolder;
+    case 'export':
+      return words.transfer.exportAction;
+    case 'import':
+      return words.transfer.importAction;
     case 'delete':
       return kind === 'folder' ? words.manage.deleteFolder : words.manage.deletePage;
   }
@@ -82,6 +86,7 @@ export function NodeSheet({
   moveTo,
   share,
   restyle,
+  transfer,
   close,
   extra = [],
 }: {
@@ -109,6 +114,8 @@ export function NodeSheet({
   share: () => void;
   /** Emoji and colour… for a folder (#1244): its own screen, as the web's folder menu opens its dialog. */
   restyle: () => void;
+  /** Export… or Import… for a folder or the space (#1273): its own screen. */
+  transfer: (action: 'export' | 'import') => void;
   close: () => void;
 }) {
   const styles = useStyles();
@@ -156,6 +163,7 @@ export function NodeSheet({
     if (action === 'move' || action === 'copy') return moveTo(action === 'copy');
     if (action === 'share') return share();
     if (action === 'restyle') return restyle();
+    if (action === 'export' || action === 'import') return transfer(action);
     if (action === 'rename') {
       setName(folderName ?? '');
       return setStep('rename');

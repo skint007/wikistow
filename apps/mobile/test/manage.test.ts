@@ -5,10 +5,13 @@ import {
   deleteKind,
   stoppedFolders,
   editsAt,
+  importsAt,
   moveDestinations,
   moveRoute,
   offeredFor,
   ordersAt,
+  spaceWaitsIn,
+  topTransfers,
   waitingFor,
   type Node,
 } from '../src/manage.ts';
@@ -41,7 +44,7 @@ type Role = 'reader' | 'editor' | 'owner';
 const tree = ({
   role = 'owner' as Role | null,
   spaceName = 'Home' as string | null,
-  shares = [] as { shareId: string; rootId: string | null; role: Role }[],
+  shares = [] as { shareId: string; rootId: string | null; role: Role; canPublish?: boolean }[],
   folders = [] as object[],
   pages = [] as object[],
 }): Tree =>
@@ -291,13 +294,15 @@ describe('offeredFor', () => {
     named: true,
   };
 
-  it('offers a folder Rename, Emoji and colour, Move down, Move to, Copy to and Delete, in the web’s order', () => {
+  it('offers a folder Rename, Emoji and colour, Move down, Move to, Copy to, Export, Import and Delete, in the web’s order', () => {
     expect(offeredFor(home, at('a', 'folder'), base).map((each) => each.action)).toEqual([
       'rename',
       'restyle',
       'moveDown',
       'move',
       'copy',
+      'export',
+      'import',
       'delete',
     ]);
   });
@@ -343,7 +348,32 @@ describe('offeredFor', () => {
       ['sortByName', 'sendsFirst'],
       ['move', null],
       ['copy', 'sendsFirst'],
+      ['export', 'sendsFirst'],
+      ['import', 'sendsFirst'],
     ]);
+  });
+
+  it('offers Export to anyone, and Import only where they may edit and publish, both online', () => {
+    const transfers = (on: Tree, options: Partial<typeof base> = {}) =>
+      offeredFor(on, at('a', 'folder'), { ...base, ...options })
+        .filter((each) => each.action === 'export' || each.action === 'import')
+        .map((each) => [each.action, each.held]);
+    expect(transfers(home, { offline: true })).toEqual([
+      ['export', 'needsConnection'],
+      ['import', 'needsConnection'],
+    ]);
+    // A reader exports; an editor who may not publish there can't import, as the web's `canImportAt`.
+    const reading = tree({ role: 'reader', folders: [folder('a', 'Alpha')] });
+    expect(transfers(reading)).toEqual([['export', null]]);
+    const noPublish = tree({
+      role: 'reader',
+      shares: [{ shareId: 'sh', rootId: 'a', role: 'editor', canPublish: false }],
+      folders: [folder('a', 'Alpha')],
+    });
+    expect(importsAt(noPublish, 'a')).toBe(false);
+    expect(transfers(noPublish)).toEqual([['export', null]]);
+    // Nor into a folder whose name didn't open: what it makes would sit under no name.
+    expect(transfers(home, { named: false })).toEqual([['export', null]]);
   });
 
   it('offers a page Move up, Move to, Copy to and Delete; nothing to a reader', () => {
@@ -355,6 +385,32 @@ describe('offeredFor', () => {
     ]);
     const reading = tree({ role: 'reader', folders: [folder('a', 'Alpha')], pages: [page('p')] });
     expect(offeredFor(reading, at('p', 'page'), { ...base, deleter: false })).toEqual([]);
+  });
+});
+
+describe('topTransfers', () => {
+  it('offers the space’s Export, and Import to one who may publish at its top, whose name opened', () => {
+    const actions = (on: Tree, offline = false) =>
+      topTransfers(on, offline).map((each) => [each.action, each.held]);
+    expect(actions(tree({}))).toEqual([
+      ['export', null],
+      ['import', null],
+    ]);
+    expect(actions(tree({}), true)).toEqual([
+      ['export', 'needsConnection'],
+      ['import', 'needsConnection'],
+    ]);
+    expect(actions(tree({ role: 'reader' }))).toEqual([['export', null]]);
+    expect(spaceWaitsIn([{ kind: 'page', id: 'p', spaceId: 's1' } as never], 's1')).toBe(true);
+    expect(spaceWaitsIn([{ kind: 'page', id: 'p', spaceId: 's2' } as never], 's1')).toBe(false);
+    expect(actions(tree({ spaceName: null }))).toEqual([['export', null]]);
+    // Someone who holds only a folder of it: the top isn't theirs to import into.
+    const folderOnly = tree({
+      role: null,
+      shares: [{ shareId: 'sh', rootId: 'f', role: 'editor' }],
+      folders: [folder('f', 'G')],
+    });
+    expect(actions(folderOnly)).toEqual([['export', null]]);
   });
 });
 

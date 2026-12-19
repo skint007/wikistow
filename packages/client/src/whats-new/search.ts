@@ -1,5 +1,5 @@
 // Finding a change in What's new by the words in its highlights (#771).
-import type { Release } from './changelog';
+import type { Release } from './changelog.ts';
 
 /**
  * Text as searches compare it: lowercased, with curly quotes straight, as

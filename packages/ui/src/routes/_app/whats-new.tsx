@@ -5,13 +5,16 @@ import { flushSync } from 'react-dom';
 import { Combobox, matchesText, type ComboboxOption } from '@/components/ui/combobox';
 import changelog from '../../../../../CHANGELOG.md?raw';
 import { linkHint } from '../../desktop';
-import { parseChangelog, REPOSITORY, type Category, type Release } from '../../whats-new/changelog';
 import {
   highlightMatches,
   highlightParts,
   matchingHighlights,
+  parseChangelog,
+  REPOSITORY,
   searchWords,
-} from '../../whats-new/search';
+  type Category,
+  type Release,
+} from '@wikistow/client/whats-new';
 import { formatLocale, i18n, useT } from '../../i18n';
 
 export const Route = createFileRoute('/_app/whats-new')({ component: WhatsNew });
