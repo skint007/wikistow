@@ -138,6 +138,28 @@ describe('the phone’s plugins', () => {
     expect(asked).toHaveLength(2);
   });
 
+  it('lists afresh and tells the pages when the person changes their plugins under You', async () => {
+    state.approvals = [
+      { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    const { plugins } = session([
+      { id: 'on', versions: [{ hash: HASH, manifest: manifest('on') }] },
+    ]);
+    expect((await plugins.set()).plugins).toHaveLength(1);
+    const told = vi.fn();
+    plugins.subscribe(told);
+    // Turned off under You: the record says so, and the pages ask again.
+    state.approvals = [{ ...state.approvals[0]!, enabled: false }];
+    plugins.changed();
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(plugins.changes()).toBe(1);
+    expect((await plugins.set()).plugins).toEqual([]);
+    // Once the session ends, nothing is told.
+    plugins.end();
+    plugins.changed();
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
   it('says a plugin that doesn’t state its devices runs on a phone, as the web runs it', () => {
     const plugin = (platforms?: object) => ({ manifest: { platforms } }) as never;
     expect(runsOnPhone(plugin(undefined))).toBe(true);

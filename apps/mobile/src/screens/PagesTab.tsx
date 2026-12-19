@@ -172,6 +172,9 @@ export const live = ({ connection, ctx }: PagesTools) =>
 
 const Tools = createContext<PagesTools | null>(null);
 
+/** The tools as the Pages tab gives them, for a screen drawn outside it that loads lists as it does (`Loaded`). */
+export const PagesToolsContext = Tools;
+
 function useTools(): PagesTools {
   const tools = use(Tools);
   if (!tools) throw new Error('The Pages tab is drawn outside its tools');

@@ -1,4 +1,5 @@
 import type { ClientContext } from '@wikistow/client';
+import { removable as mayRemove } from '@wikistow/client/plugin-manage';
 import { MANIFEST_FILE } from '@wikistow/plugin-sdk/manifest';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -154,8 +155,7 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
   // Until the app knows which plugins are the catalog's, a plugin not the
   // person's own is neither called an upload nor offered for removal.
   const known = from.kind !== 'library';
-  const admin = me?.account.role === 'admin';
-  const removable = (plugin.mine || admin) && known;
+  const removable = mayRemove(plugin, from, me?.account.role === 'admin');
   const installed = installedOf(plugin, {
     running,
     approvals: pluginStore.approvals(),
