@@ -193,16 +193,19 @@ export function SpaceMoveScreen({ route, navigation, tools }: Props) {
   );
 }
 
+/**
+ * The place as the person reads it in a sentence: the space by its name for
+ * its top, or the names down to its folder, which start with the space's
+ * own, or the shared folder's it is held by (`placeAt`).
+ */
+const placeWithSpace = (to: Chosen) =>
+  to.place.parentId === null ? isolated(to.spaceName) : to.place.path.map(isolated).join(' › ');
+
 /** Where it goes, as the confirming step names it: the top of a space, or the names down to a folder. */
 const toText = (words: Words, to: Chosen) =>
   to.place.parentId === null
     ? filled(words.spaceMoves.toTop, { space: isolated(to.spaceName) })
-    : filled(words.spaceMoves.to, {
-        place: [to.spaceName, ...to.place.path].map(isolated).join(' › '),
-      });
-
-/** The place as the person reads it in a sentence, with its space first. */
-const placeWithSpace = (to: Chosen) => [to.spaceName, ...to.place.path].map(isolated).join(' › ');
+    : filled(words.spaceMoves.to, { place: placeWithSpace(to) });
 
 /**
  * Another space, and where in it, as the web's `ChooseDestination` for
