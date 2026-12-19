@@ -440,7 +440,11 @@
     "quoted": "“{{name}}”",
     "close": "关闭",
     "loadFailed": "无法加载。请重试。",
-    "retry": "重试"
+    "retry": "重试",
+    "view": "查看",
+    "showing": "正在显示",
+    "olderVersion": "较早版本",
+    "latestVersion": "最新版本"
   },
   "pageDiscard": {
     "discardChanges": "放弃更改",

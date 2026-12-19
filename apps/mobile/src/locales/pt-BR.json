@@ -440,7 +440,11 @@
     "quoted": "“{{name}}”",
     "close": "Fechar",
     "loadFailed": "Não foi possível carregar. Tente de novo.",
-    "retry": "Tentar de novo"
+    "retry": "Tentar de novo",
+    "view": "Ver",
+    "showing": "Exibindo",
+    "olderVersion": "Versão anterior",
+    "latestVersion": "Versão mais recente"
   },
   "pageDiscard": {
     "discardChanges": "Descartar alterações",

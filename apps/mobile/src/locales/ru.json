@@ -440,7 +440,11 @@
     "quoted": "«{{name}}»",
     "close": "Закрыть",
     "loadFailed": "Не удалось загрузить. Попробуйте снова.",
-    "retry": "Повторить"
+    "retry": "Повторить",
+    "view": "Открыть",
+    "showing": "Показана",
+    "olderVersion": "Более старая версия",
+    "latestVersion": "Последняя версия"
   },
   "pageDiscard": {
     "discardChanges": "Отменить изменения",
