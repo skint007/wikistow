@@ -2393,5 +2393,9 @@
     "commandFailed": "{{name}}: {{title}} ist fehlgeschlagen. {{message}}",
     "itFailed": "Es ist fehlgeschlagen",
     "savesFirst": "Wartet, bis deine Änderungen gespeichert sind"
+  },
+  "pluginView": {
+    "notAvailable": "Nicht verfügbar",
+    "notRunning": "Diese Seite stammt von einem Plugin, das gerade nicht läuft. Vielleicht ist es aus oder startet noch."
   }
 }

@@ -139,6 +139,7 @@ import type { PhonePlugins } from '../plugins';
 import { usePartsIn, useReaderParts, useReaderScript } from './reader-parts';
 import { useReaderPlugins, type ReaderShown } from './reader-plugins';
 import { leavePage } from './plugin-pages';
+import { PluginViewScreen } from './PluginViewScreen';
 import { ContentsSheet, FindBar, type Found } from './PageFind';
 import { ORDER } from '../page-actions';
 import { useFileSheet } from './FileSheet';
@@ -229,6 +230,8 @@ export type PagesParams = {
   };
   /** New comments (#1259), as the web's Comments page lists them. */
   Comments: undefined;
+  /** A plugin's own page (`app.view`, #1270), as `host.app.navigate` opens one. */
+  PluginView: { pluginId: string; viewId: string };
   Edit: { spaceId: SpaceId; pageId: PageId };
   /** A space's trash, for its owner (#1242); `title` is the space's name. */
   Trash: { spaceId: SpaceId; title: string };
@@ -326,6 +329,9 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         />
         <Stack.Screen name="Edit">
           {(props) => <EditScreen {...props} tools={tools} pageInfo={pageInfo} />}
+        </Stack.Screen>
+        <Stack.Screen name="PluginView" options={{ title: '' }}>
+          {(props) => <PluginViewScreen {...props} tools={tools} />}
         </Stack.Screen>
         <Stack.Screen name="Comments" options={{ title: tools.words.comments.newTitle }}>
           {(props) => <CommentsScreen {...props} {...newComments(tools, queries)} />}
@@ -2168,6 +2174,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     // A plugin moved a page to the trash: every screen showing it goes, as
     // after the page's own Delete, wherever the stack is now.
     left: (page) => leavePage(navigation, page.pageId),
+    openView: (view) => navigation.push('PluginView', view),
   });
   const restyle = () =>
     body.current?.injectJavaScript(

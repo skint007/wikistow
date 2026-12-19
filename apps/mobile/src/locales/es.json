@@ -2393,5 +2393,9 @@
     "commandFailed": "{{name}}: {{title}} falló. {{message}}",
     "itFailed": "Falló",
     "savesFirst": "Espera a que se guarden tus cambios"
+  },
+  "pluginView": {
+    "notAvailable": "No disponible",
+    "notRunning": "Esta página viene de un plugin que ahora no se está ejecutando. Puede que esté desactivado o arrancando."
   }
 }

@@ -19,6 +19,7 @@ import {
   PluginError,
   type AppHost,
   type AppPlugin,
+  type AppViewProps,
   type BlockProps,
   type Disposer,
   type InlineProps,
@@ -387,7 +388,7 @@ export function createPhoneRuntime({
                 {
                   id,
                   ...(title === undefined ? {} : { title }),
-                  view: regionView(region, id),
+                  view: region === 'app.view' ? appView(id) : regionView(region, id),
                 } as never,
               ),
             );
@@ -573,6 +574,30 @@ export function createPhoneRuntime({
               inline,
             );
           };
+
+        /**
+         * A plugin's own page (`app.view`), in a frame of its own, whose
+         * `openPage` the frame asks of this page, checked as a page's
+         * reference before the app is told.
+         */
+        const appView =
+          (id: string): View<AppViewProps> =>
+          (element, props) =>
+            viewIn(
+              element,
+              { kind: 'appView', id },
+              (name, args) => {
+                if (name !== 'view.openPage') return null;
+                const [page] = args;
+                const ref = typeof page === 'object' && page !== null ? page : {};
+                const { spaceId, pageId } = ref as Record<string, unknown>;
+                if (typeof spaceId !== 'string' || typeof pageId !== 'string')
+                  return Promise.reject(new PluginError('invalid', 'Invalid arguments or ID'));
+                props.openPage({ spaceId, pageId });
+                return Promise.resolve(null);
+              },
+              new Map(),
+            );
 
         close = () => {
           for (const frame of frames) frame.close();

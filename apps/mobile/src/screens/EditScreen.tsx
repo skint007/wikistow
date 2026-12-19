@@ -763,6 +763,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // A page a plugin moved to the trash: every screen reading it goes;
       // an editor of it learns it is gone as when anyone deletes it.
       left: (page) => leavePage(navigation, page.pageId),
+      // In the editor's place, as a page it opens is, so leaving saves and asks first.
+      openView: (view) => navigation.replace('PluginView', view),
     },
   });
   // A palette chosen while the editor is open: its page follows.

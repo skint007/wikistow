@@ -2393,5 +2393,9 @@
     "commandFailed": "{{name}}: {{title}} が失敗しました。{{message}}",
     "itFailed": "失敗しました",
     "savesFirst": "変更が保存されるのを待っています"
+  },
+  "pluginView": {
+    "notAvailable": "利用できません",
+    "notRunning": "このページは、いま動いていないプラグインのものです。オフになっているか、起動中の可能性があります。"
   }
 }

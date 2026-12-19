@@ -341,6 +341,38 @@ describe('the phone’s plugins', () => {
     ).toBe('invalid');
   });
 
+  it('opens one of the plugin’s own pages it navigates to, where the place can show one', async () => {
+    state.approvals = [
+      { id: 'one', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    const { plugins } = session([
+      { id: 'one', versions: [{ hash: HASH, manifest: manifest('one') }] },
+    ]);
+    const openView = vi.fn();
+    const here = { ...place, openView };
+    // As the page's runtime names it: the plugin whose page it is.
+    const to = (more: object) => [{ kind: 'plugin', pluginId: 'one', viewId: 'home', ...more }];
+    expect(await plugins.answer('', 'app.navigate', to({}), here)).toBeNull();
+    expect(openView).toHaveBeenCalledWith({ pluginId: 'one', viewId: 'home' });
+    expect(await refusal(plugins.answer('', 'app.navigate', to({ viewId: 3 }), here))).toBe(
+      'invalid',
+    );
+    expect(await refusal(plugins.answer('', 'app.navigate', to({ pluginId: 'gone' }), here))).toBe(
+      'unloaded',
+    );
+    // A place that can't show one.
+    expect(await refusal(plugins.answer('', 'app.navigate', to({}), place))).toBe('unsupported');
+    // No page is shown on a plugin's own page: its handle reads nothing.
+    expect(
+      await refusal(
+        plugins.answer('one', 'handle.read', [{ spaceId: SPACE, pageId: 'page-in' }], {
+          ...here,
+          page: null,
+        }),
+      ),
+    ).toBe('invalid');
+  });
+
   it('turns a plugin off for the account, and tells the pages to list again', async () => {
     state.approvals = [
       { id: 'one', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },

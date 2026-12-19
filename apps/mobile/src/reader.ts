@@ -1439,3 +1439,17 @@ figure.query-table figcaption { color: var(--muted-foreground); font-size: 13px;
 ::highlight(comment-passage) { text-decoration-line: underline; text-decoration-thickness: 2px; text-decoration-color: var(--primary); text-underline-offset: 3px; }
 .hljs-comment { color: var(--muted-foreground); font-style: italic; } .hljs-number, .hljs-literal { color: var(--status-draft-foreground); }
 `;
+
+/**
+ * A plugin's own page (`app.view`, #1270) as a document of its own, made as
+ * the reader's are: its policy, the palette's tokens and the reader's look,
+ * and a read mark only its own script knows, which every message it sends
+ * carries. The plugins' script draws the view into `#plugin-view`.
+ */
+export function viewDocument(palette: Palette): { html: string; mark: string } {
+  const mark = newMark();
+  return {
+    mark,
+    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${mark}"><meta http-equiv="Content-Security-Policy" content="${READER_POLICY}"><style id="${TOKENS_ID}">${tokensCss(palette)}</style><style>${STYLE}</style></head><body><div id="plugin-view"></div></body></html>`,
+  };
+}

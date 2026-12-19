@@ -27,10 +27,12 @@ import {
   PluginError,
   type AppHost,
   type AppLocation,
+  type AppViewProps,
   type BlockProps,
   type Disposer,
   type InlineProps,
   type PageHandle,
+  type PageRef,
   type PageViewProps,
   type PluginErrorCode,
   type View,
@@ -313,6 +315,8 @@ function viewOf(drawing: NonNullable<FrameStart['draw']>): View<never> | undefin
       return inline.get(drawing.type) as View<never> | undefined;
     case 'region':
       return regions.get(`${drawing.region}:${drawing.id}`)?.view;
+    case 'appView':
+      return regions.get(`app.view:${drawing.id}`)?.view;
   }
 }
 
@@ -372,6 +376,17 @@ function draw(start: FrameStart) {
     }
     case 'region':
       props = { page: handleOf(drawing.props.page) } satisfies PageViewProps;
+      break;
+    case 'appView':
+      props = {
+        // Leaves the plugin's page for a page of the app, as the page decides.
+        openPage: unlessDrawing(
+          (page: PageRef) =>
+            void ask('view.openPage', [{ spaceId: page?.spaceId, pageId: page?.pageId }]).catch(
+              () => {},
+            ),
+        ),
+      } satisfies AppViewProps;
       break;
   }
   let shown = false;
