@@ -20,12 +20,13 @@ import type { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import { failureReason } from '../diagrams';
-import { queryShown } from '../page-query';
+import { queryShown, type QueryShown } from '../page-query';
 import { shown, type Tree } from '../pages';
 import type { DiagramState, LinkingPage, PageDocument, PartState, ReadPage } from '../reader';
 import { diagramLook, useColors } from '../theme';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
+import { useMovedPlaces } from './moved-places';
 import type { PagesTools } from './PagesTab';
 
 /** The reader's own script, built by `apps/mobile-editor` (`src/reader-script.ts`) as text. */
@@ -148,6 +149,50 @@ export function useReaderParts(
     };
   }, [sources, tools.diagrams, words, look]);
 
+  // Each query block's table, from the index as this person may see it now.
+  const queries = useMemo(() => {
+    const shownOf = new Map<string, QueryShown>();
+    if (!document) return shownOf;
+    const ready = indexing?.state === 'ready' ? indexing : null;
+    const allowed = ready ? tools.index.allowed(ready) : () => false;
+    for (const part of document.parts) {
+      if (part.kind !== 'query') continue;
+      shownOf.set(
+        part.id,
+        queryShown(
+          part.source,
+          {
+            index: ready?.index ?? null,
+            failed: indexing?.state === 'failed',
+            allowed,
+            spaceId,
+            folders: tree === undefined ? undefined : (tree?.folders ?? null),
+          },
+          lib,
+        ),
+      );
+    }
+    return shownOf;
+    // `withdrawals` and `keptRuns`: read again when something is taken
+    // away, or the keeper kept what changed.
+  }, [document, indexing, tools.index, lib, spaceId, tree, withdrawals, keptRuns]);
+  // Where the pages their rows' values link to went, by each row's entry,
+  // when a move took them into another space this person can open, as the
+  // web's `useMovedRows` (#1316): one lookup for every table of the page.
+  const away = useMemo(
+    () =>
+      lib.rowLinksAway(
+        pages,
+        [...queries.values()].flatMap((shown) =>
+          shown.kind === 'table'
+            ? shown.rows.map((row) => ({ page: row, values: row.values }))
+            : [],
+        ),
+      ),
+    [lib, pages, queries],
+  );
+  const moved = useMovedPlaces(tools, spaceId, away);
+
   return useMemo(() => {
     if (!document || !read) return {};
     const ready = indexing?.state === 'ready' ? indexing : null;
@@ -189,18 +234,7 @@ export function useReaderParts(
       if (part.kind === 'diagram') {
         state = { kind: 'diagram', state: drawn.get(part.source) ?? { kind: 'drawing' } };
       } else if (part.kind === 'query') {
-        const shown = queryShown(
-          part.source,
-          {
-            index: ready?.index ?? null,
-            failed: indexing?.state === 'failed',
-            allowed,
-            spaceId,
-            folders: tree === undefined ? undefined : (tree?.folders ?? null),
-          },
-          lib,
-        );
-        state = { kind: 'query', shown };
+        state = { kind: 'query', shown: queries.get(part.id) ?? { kind: 'building' }, moved };
       } else if (part.kind === 'linkedFrom') {
         state = { kind: 'linkedFrom', pages: linking };
       } else {
@@ -221,10 +255,11 @@ export function useReaderParts(
     pageId,
     pages,
     table,
-    tree,
     drawn,
     withdrawals,
     keptRuns,
+    queries,
+    moved,
   ]);
 }
 
