@@ -16,7 +16,6 @@ import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { failureText, type Acting } from './node-actions';
-import { ASKED_AGAIN_MS } from './WaitingChanges';
 import { Button, Problem } from './parts';
 import type { PagesTools } from './PagesTab';
 
@@ -132,14 +131,6 @@ export function NodeSheet({
   // For a page with changes waiting here: whether dropping them is offered, and chosen.
   const [dropOffered, setDropOffered] = useState(false);
   const [dropChanges, setDropChanges] = useState(false);
-  // Changed as the person confirmed: Move to trash waits a moment before it
-  // takes a tap, so a tap meant for what was shown before can't answer it.
-  const [settling, setSettling] = useState(false);
-  useEffect(() => {
-    if (!settling) return;
-    const timer = setTimeout(() => setSettling(false), ASKED_AGAIN_MS);
-    return () => clearTimeout(timer);
-  }, [settling]);
   const [problem, setProblem] = useState<string | null>(null);
   const gone = useRef(false);
   useEffect(
@@ -161,21 +152,6 @@ export function NodeSheet({
     setBusy(true);
     setProblem(null);
     try {
-      // What the delete step said, read again: changed meanwhile, as a
-      // change that landed can no longer be dropped, it shows the new
-      // words, for the person to look at and confirm again, as the web's
-      // dialog follows the queue.
-      if (action === 'delete') {
-        const now = await deleteKind().catch(() => ({ kind: 'trash' as const, drop: false }));
-        if (gone.current) return;
-        if (now.kind !== kind || now.drop !== dropOffered) {
-          setKind(now.kind);
-          setDropOffered(now.drop);
-          if (!now.drop) setDropChanges(false);
-          setSettling(true);
-          return;
-        }
-      }
       await run(
         action,
         typed,
@@ -367,7 +343,7 @@ export function NodeSheet({
                 <Button
                   testID="node-delete-confirm"
                   busy={busy}
-                  disabled={kind === null || settling}
+                  disabled={kind === null}
                   label={words.manage.deleteButton}
                   onPress={() => void go('delete')}
                 />

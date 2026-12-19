@@ -124,51 +124,36 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
             void (async () => {
               // What deleting does, read afresh from what waits here, as the tree's sheet reads it.
               // Unread: said as what it would be for the server's, with the trash.
-              const read = async () => {
-                const entries = await tools.ctx.keptContent?.queue.entries().catch(() => null);
-                return {
-                  kind: entries
-                    ? deleteKind(tree, acting, entries, tools.library.manage.droppedOnDelete)
-                    : 'trash',
-                  // Changes of the page saved here and not sent: dropped, or
-                  // sent first, as the person chooses (#1341).
-                  drop: entries ? tools.library.manage.dropOffered(entries, page.pageId) : false,
-                };
-              };
+              const entries = await tools.ctx.keptContent?.queue.entries().catch(() => null);
+              const kind = entries
+                ? deleteKind(tree, acting, entries, tools.library.manage.droppedOnDelete)
+                : 'trash';
               // Named as the screen shows it, as the web's page dialog names it.
               const named = { ...acting, name: title || acting.name };
-              let said = await read();
-              let key: string | undefined;
-              let drop: { label: string; on: boolean } | undefined;
-              let again = false;
-              // Asked again while what it said changed before the answer, as a
-              // change that landed meanwhile, which can no longer be dropped,
-              // as the web's dialog follows the queue.
-              for (;;) {
-                // Asked only about the page still in front, as it was offered.
-                if (onScreen() !== page.pageId || !navigation.isFocused()) return;
-                // The page's own screen, which goes once it is deleted.
-                const before = navigation.getState();
-                key = before.routes[before.index]?.key;
-                drop = said.drop ? { label: words.manage.dropChanges, on: false } : undefined;
-                const go = await ask(
-                  filled(words.manage.deleteTitle, { name: isolated(shown(named.name)) }),
-                  said.kind === 'made'
-                    ? words.manage.deleteMade
-                    : !live()
-                      ? words.manage.deleteOffline
-                      : words.manage.deleteNote,
-                  words.manage.deleteButton,
-                  undefined,
-                  drop,
-                  again,
-                );
-                if (!go) return;
-                const now = await read();
-                if (now.kind === said.kind && now.drop === said.drop) break;
-                said = now;
-                again = true;
-              }
+              // Asked only about the page still in front, as it was offered.
+              if (onScreen() !== page.pageId || !navigation.isFocused()) return;
+              // The page's own screen, which goes once it is deleted.
+              const before = navigation.getState();
+              const key = before.routes[before.index]?.key;
+              // Changes of the page saved here and not sent: dropped, or sent
+              // first, as the person chooses (#1341), as what waits here
+              // stood when asked, as the web's dialog stood when pressed.
+              const drop =
+                entries && tools.library.manage.dropOffered(entries, page.pageId)
+                  ? { label: words.manage.dropChanges, on: false }
+                  : undefined;
+              const go = await ask(
+                filled(words.manage.deleteTitle, { name: isolated(shown(named.name)) }),
+                kind === 'made'
+                  ? words.manage.deleteMade
+                  : !live()
+                    ? words.manage.deleteOffline
+                    : words.manage.deleteNote,
+                words.manage.deleteButton,
+                undefined,
+                drop,
+              );
+              if (!go) return;
               try {
                 await act.deleteNode({ tools, queries, tree, entries: manage.entries }, named, {
                   dropChanges: drop?.on ?? false,
