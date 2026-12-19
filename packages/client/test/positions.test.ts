@@ -169,6 +169,27 @@ describe('placing', () => {
   });
 });
 
+describe('filling', () => {
+  it('gives what arrived without a position one after the rest, keeping the others', () => {
+    const writes = orderOperations.filling([
+      { id: 'a', position: 'a0' },
+      { id: 'b', position: 'a1' },
+      { id: 'new1', position: null },
+      { id: 'new2', position: null },
+    ]);
+    const by = new Map(writes?.map((w) => [w.nodeId, w.position]));
+    expect(by.has('a')).toBe(false);
+    expect(by.has('b')).toBe(false);
+    const [one, two] = [by.get('new1'), by.get('new2')];
+    expect(one! > 'a1' && two! > one!).toBe(true);
+  });
+
+  it('fills nothing in a folder listed by name, or where everything has its place', () => {
+    expect(orderOperations.filling([{ id: 'a', position: null }])).toBeNull();
+    expect(orderOperations.filling([{ id: 'a', position: 'a0' }])).toBeNull();
+  });
+});
+
 describe('treeInOrder', () => {
   it('lists what the top doesn’t reach after the rest', () => {
     const tree = {

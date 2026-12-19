@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/dialog';
 import { spacesQuery } from '../data/queries';
 import { ConfirmCopy } from '../page/confirm-copy';
+import { ownedGroups } from '@wikistow/client/sharing-model';
 import { finishingQuery, FinishRotationDialog, leftToFinish } from '../sharing/finish-rotation';
 import { nameOf } from '../sharing/names';
 import { ErrorLine, HoldOpen, useAction, useHoldOpen } from '@/components/use-action';
@@ -109,16 +110,7 @@ function useOwned(ctx: ClientContext) {
       nameOf(spaces?.find((s) => s.id === space.spaceId)?.metadata ?? null) ??
       i18n.t('rotated.aSpace'),
   }));
-  return {
-    isPending,
-    isError,
-    refetch,
-    // A space owned alone that nobody else is in changes for nobody.
-    alone: named.filter((space) => space.checked && space.alone && space.sharing),
-    shared: named.filter((space) => space.checked && !space.alone),
-    // Its owners couldn't be read: named, as either.
-    unchecked: named.filter((space) => !space.checked),
-  };
+  return { isPending, isError, refetch, ...ownedGroups(named) };
 }
 
 /** Spaces' names, each in its own style, joined as the language shown joins a list. */
@@ -195,7 +187,7 @@ export function SpacesAfterRotation({ ctx }: { ctx: ClientContext }) {
   const { t } = useT('settings');
   const owned = useOwned(ctx);
   // A space made since the rotation, at the new key, needs no copy.
-  const alone = owned.alone.filter((space) => space.earlierKey);
+  const alone = owned.toCopy;
   const { shared } = owned;
   const { data: finishing, isError: finishingFailed, refetch } = useQuery(finishingQuery(ctx));
   const toFinish = leftToFinish(finishing);

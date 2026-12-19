@@ -127,7 +127,7 @@ export const spacesMakingPersonal = (tools: PagesTools, queries: QueryClient): P
   });
 
 /** What lists or names spaces loads again after one changed: the list, the home space, Shared with me. */
-async function spacesChanged(queries: QueryClient) {
+export async function spacesChanged(queries: QueryClient) {
   await Promise.all(
     [SPACES_KEY, ORDER_KEY, ['shared']].map((queryKey) => queries.invalidateQueries({ queryKey })),
   );
@@ -143,7 +143,7 @@ function useOffline(tools: PagesTools) {
 }
 
 /** What a failure says, in the phone's words; null once the session ended (signing out). */
-function failureOf(tools: PagesTools, error: unknown): string | null {
+export function failureOf(tools: PagesTools, error: unknown): string | null {
   if (error instanceof ApiError && error.code === 'unauthenticated') {
     tools.signedOut();
     return null;
@@ -648,6 +648,10 @@ const actionLabel = (words: Words, action: SpaceAction) => {
       return words.spaces.moveDown;
     case 'look':
       return words.spaces.look;
+    case 'moveInto':
+      return words.spaceMoves.moveInto;
+    case 'copyInto':
+      return words.spaceMoves.copyInto;
     case 'delete':
       return words.spaces.deleteSpace;
   }
@@ -792,10 +796,14 @@ export function SpaceOrderSheet({
   );
 }
 
+/** What the space's own actions at the top of its tree open. */
+export type SpaceMenuAction = Exclude<SpaceAction, 'moveUp' | 'moveDown'>;
+
 /**
  * The space's own actions at the top of its tree, for an owner who has
- * confirmed who added them, as the web's space menu: Name and look… and
- * Delete space…, which the top's "…" lists beside the tree's own (`ExtraItem`).
+ * confirmed who added them, as the web's space menu: Name and look…, Move
+ * space into… and Copy space into… (#1368) before the tree's own, and
+ * Delete space… after them, in the top's "…" (`ExtraItem`).
  * Share and Members are the buttons beside it.
  */
 export function useSpaceMenu({
@@ -810,7 +818,7 @@ export function useSpaceMenu({
   tree: Tree | undefined;
   /** At the space's top, `useOwnerStanding(…) === 'owner'`. */
   owner: boolean;
-  onPick: (action: 'look' | 'delete') => void;
+  onPick: (action: SpaceMenuAction) => void;
 }): ExtraItem[] {
   const homeId = useHomeId(tools);
   const offline = useOffline(tools);
@@ -822,13 +830,13 @@ export function useSpaceMenu({
     spaceId,
     offline,
   }).flatMap(({ action, held }) =>
-    action === 'look' || action === 'delete'
+    action !== 'moveUp' && action !== 'moveDown'
       ? [
           {
             key: action,
             label: actionLabel(words, action),
             held: held ? words.manage.needsConnection : null,
-            first: action === 'look',
+            first: action !== 'delete',
             destructive: action === 'delete',
             onPress: () => onPick(action),
           },

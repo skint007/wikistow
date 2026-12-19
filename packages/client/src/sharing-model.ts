@@ -252,3 +252,25 @@ export const followKey = (entry: FollowedEntry) => `${entry.from.identity.id} ${
  */
 export const followsNow = (follows: readonly FollowedEntry[]) =>
   follows.map(followKey).sort().join('\n');
+
+/**
+ * The spaces a person owns, sorted for what replacing their keys does there
+ * (section 4.6), as Settings and the phone name them before and after:
+ * owned alone with somebody else in a shared folder (one nobody else is in
+ * changes for nobody), owned with others, and those whose owners couldn't
+ * be read. `toCopy` are those owned alone that the person owned at an
+ * earlier key, which the app offers to copy into a new space once the
+ * rotation landed; a space made since needs no copy. `sharing` is whether
+ * anyone else is in the space, unknown counting as yes.
+ */
+export function ownedGroups<
+  S extends { checked: boolean; alone: boolean; earlierKey: boolean; sharing: boolean },
+>(owned: readonly S[]): { alone: S[]; shared: S[]; unchecked: S[]; toCopy: S[] } {
+  const alone = owned.filter((space) => space.checked && space.alone && space.sharing);
+  return {
+    alone,
+    shared: owned.filter((space) => space.checked && !space.alone),
+    unchecked: owned.filter((space) => !space.checked),
+    toCopy: alone.filter((space) => space.earlierKey),
+  };
+}

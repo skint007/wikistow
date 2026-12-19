@@ -8,7 +8,7 @@ import type { groupOperations, MetadataChanges, NodeMetadata } from '@wikistow/c
 import type { SpaceId } from '@wikistow/contracts';
 
 /** What a space's sheet offers. */
-export type SpaceAction = 'moveUp' | 'moveDown' | 'look' | 'delete';
+export type SpaceAction = 'moveUp' | 'moveDown' | 'look' | 'moveInto' | 'copyInto' | 'delete';
 
 /** An action offered, and why it can't run now, if it can't: everything a space does needs the server. */
 export type SpaceOffer = { action: SpaceAction; held: 'needsConnection' | null };
@@ -45,8 +45,9 @@ export function orderOffers({
 
 /**
  * What the space's own "…" offers, as the web's space menu: for an owner
- * who has confirmed who added them, Name and look… where its name opens,
- * and Delete space… once the home space is known, unless this is it.
+ * who has confirmed who added them, Name and look…, Move space into… and
+ * Copy space into… (#1368) where its name opens, and Delete space… once
+ * the home space is known, unless this is it.
  */
 export function spaceOffers({
   owner,
@@ -67,7 +68,9 @@ export function spaceOffers({
   if (!owner) return [];
   const held: SpaceOffer['held'] = offline ? 'needsConnection' : null;
   return [
-    ...(named ? [{ action: 'look' as const, held }] : []),
+    ...(named
+      ? (['look', 'moveInto', 'copyInto'] as const).map((action) => ({ action, held }))
+      : []),
     ...(homeId !== undefined && homeId !== spaceId ? [{ action: 'delete' as const, held }] : []),
   ];
 }
