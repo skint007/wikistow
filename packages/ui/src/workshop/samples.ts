@@ -9,9 +9,9 @@ import {
   type PageRef,
   type PageVersion,
 } from '@wikistow/plugin-sdk';
-import { pageRows, queryRows, readableSpace, readPluginQuery } from '../plugins/page-rows';
+import { pageRows, queryRows, readableSpace, readPluginQuery } from '@wikistow/client/plugin-host';
 import type { Caller, HostPages } from '../plugins/pages';
-import { checkMoves, linkableAs, moveTargets, relinkPage } from '../plugins/relink';
+import { checkMoves, linkableAs, moveTargets, relinkPage } from '@wikistow/client/plugin-host';
 import { pluginTrashPrompts } from '../plugins/trash-prompts';
 import type { ShownPage } from '../plugins/runtime';
 

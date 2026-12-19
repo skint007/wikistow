@@ -20,7 +20,7 @@ import { alertIn } from './alerts';
 import { setKind, type QuoteKind } from './formatting';
 import { claimedBlock, type View, type BlockProps } from '@wikistow/plugin-sdk';
 import { drawBlock, type BlockDrawing } from '../../../plugins/block-drawing';
-import { blockProperties } from '../../../plugins/block-properties';
+import { blockProperties } from '@wikistow/client/plugin-host';
 import type { PluginBlock } from '../../../plugins/runtime';
 import { attachmentById, type VisualHost } from './host';
 import { TableBar } from './table-bar';

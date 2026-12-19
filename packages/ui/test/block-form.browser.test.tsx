@@ -11,7 +11,7 @@ import { userEvent } from 'vite-plus/test/browser/context';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { formView, listNote, readFields } from '../src/plugins/block-form.tsx';
 import { boundSet, boundValue, checkField } from '../src/plugins/field-control.tsx';
-import { blockProperties } from '../src/plugins/block-properties.ts';
+import { blockProperties } from '@wikistow/client/plugin-host';
 import { updateInPlace } from '../src/plugins/in-place.ts';
 
 // A script's block form with a field bound to a page property (#212): it

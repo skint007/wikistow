@@ -1,12 +1,13 @@
+import type { PropertyData } from '../markdown/properties.ts';
+import type * as searchOperations from '../operations/search.ts';
 import {
   parsePageQuery,
   runPageQuery,
-  tagProperties,
   type PageQuery as ReadQuery,
-  type PropertyData,
   type QueryFolder,
-  type searchOperations,
-} from '@wikistow/client';
+} from '../query.ts';
+import { tagProperties } from '../search.ts';
+import { folderChain } from '../sharing-model.ts';
 import {
   PluginError,
   QUERY_LIMIT,
@@ -14,8 +15,7 @@ import {
   type PageQueryResult,
   type PageRow,
 } from '@wikistow/plugin-sdk';
-import { folderChain } from '../lib/folder-paths';
-import { blockProperties } from './block-properties';
+import { blockProperties } from './block-properties.ts';
 
 // What `host.pages.index` and `host.pages.query` give a plugin (#401): the
 // pages of one space it can read, as the person's search index holds them,

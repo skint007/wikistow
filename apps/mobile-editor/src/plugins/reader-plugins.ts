@@ -15,7 +15,7 @@
 // with the read the document was made from (`read`), as the reader's
 // script says it: only the page's own script knows it, never a frame.
 import css from './reader-plugins.css?inline';
-import { blockProperties } from '@/plugins/block-properties';
+import { blockProperties } from '@wikistow/client/plugin-host';
 import { drawBlock, type BlockDrawing } from '@/plugins/block-drawing';
 import type { PluginBlock } from '@/plugins/runtime';
 import { i18n, showLanguage } from '@/i18n/i18n';

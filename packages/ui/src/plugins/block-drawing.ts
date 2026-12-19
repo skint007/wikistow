@@ -10,7 +10,7 @@ import {
   stillShown,
   type BlockProperties,
   type DrawnProperties,
-} from './block-properties';
+} from '@wikistow/client/plugin-host';
 import { takesPropsInPlace, updateInPlace } from './in-place';
 import type { PluginBlock, PluginRuntime, PluginsSnapshot } from './runtime';
 import { drawView } from './views';

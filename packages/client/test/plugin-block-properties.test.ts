@@ -1,4 +1,4 @@
-import { isPropertyName, readProperties } from '@wikistow/client';
+import { isPropertyName, readProperties } from '../src/markdown/properties.ts';
 import { PluginError } from '@wikistow/plugin-sdk';
 import { BlockField, PROPERTY_NAME } from '@wikistow/plugin-sdk/protocol';
 import { describe, expect, it } from 'vite-plus/test';
@@ -9,7 +9,7 @@ import {
   setOwn,
   propertyNamed,
   stillShown,
-} from '../src/plugins/block-properties.ts';
+} from '../src/plugin-host/block-properties.ts';
 
 const PAGE = '---\nservings: 4\nCook Time: 20\ntags: [soup, bread]\nnested:\n  a: 1\n---\n';
 

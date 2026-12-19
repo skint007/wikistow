@@ -34,7 +34,7 @@ import { editorDrafts } from './drafts';
 import { browserStore } from './library';
 import { createLocation } from './location';
 import { createMarkdownDrawings } from './markdown-drawings';
-import { indexChanges } from './page-rows';
+import { indexChanges } from '@wikistow/client/plugin-host';
 import { batchTurn, pagesFor, pluginError, session, type Caller } from './pages';
 import { createRuntime, type OpenDraft, type PluginSession } from './runtime';
 import { isSafeModeKey, tabSafeMode } from './safe-mode';

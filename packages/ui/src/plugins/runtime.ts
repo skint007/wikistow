@@ -37,9 +37,9 @@ import {
 import { createContext, use, useSyncExternalStore } from 'react';
 import { formView, readFields } from './block-form';
 import { inlineFieldView } from './inline-field';
-import type { BlockProperties } from './block-properties';
+import type { BlockProperties } from '@wikistow/client/plugin-host';
 import { changedFor, pluginError, writeLimit, type Caller, type HostPages } from './pages';
-import type { IndexChange } from './page-rows';
+import type { IndexChange } from '@wikistow/client/plugin-host';
 import {
   createRegistry,
   perRegion,

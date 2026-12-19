@@ -1,14 +1,16 @@
 import {
   linkKey,
-  pageIndex,
-  pagesTitled,
   relinkMarkdown,
   RelinkUnwritable,
   writableInLink,
-  type LinkablePage,
   type LinkPointing,
+} from '../link-table.ts';
+import {
+  pageIndex,
+  pagesTitled,
+  type LinkablePage,
   type PageIndex as LinkIndex,
-} from '@wikistow/client';
+} from '../links.ts';
 import { PluginError, RELINK_LIMIT, type LinkMove } from '@wikistow/plugin-sdk';
 
 // What `host.pages.relink` (#404) works out, the same for the app's pages
