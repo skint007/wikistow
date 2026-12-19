@@ -590,7 +590,9 @@ export async function copySpaceTo(
       page: words.pages.untitled,
     };
     // A reorder of it waiting on this phone isn't in the server's tree: listed as the server places them instead.
-    const reordering = waitingFor(here.entries, parentId ?? made.spaceId) !== 'none';
+    const reordering = here.entries.some(
+      (entry) => entry.kind === 'order' && entry.id === (parentId ?? made.spaceId),
+    );
     const writes = reordering
       ? null
       : library.manage.filling(ordered(shownChildren(tree, parentId, library, unnamed), waiting));

@@ -30,7 +30,11 @@ export function useOwned(rotation: RotationTools, words: Words, enabled = true) 
     queryKey: ['rotation', 'owned', ctx.identity.public.keyVersion],
     enabled,
     queryFn: async (): Promise<OwnedNamed[]> => {
-      const [owned, spaces] = await Promise.all([client.ownedSpaces(ctx), client.loadSpaces(ctx)]);
+      // Names that fail to load leave each "A space": what is owned still shows.
+      const [owned, spaces] = await Promise.all([
+        client.ownedSpaces(ctx),
+        client.loadSpaces(ctx).catch(() => []),
+      ]);
       return Promise.all(
         owned.map(async (space) => {
           // Unknown counts as shared: named, never hidden.
@@ -92,6 +96,18 @@ export function AfterRotation({
           navigation.navigate('Pages', { screen: 'FinishRotation', initial: false });
         }}
       />
+      {owned.isError && (
+        <View>
+          <Problem>{words.replaceKeys.beforeFailed}</Problem>
+          <Button
+            testID="rotation-owned-again"
+            quiet
+            label={words.replaceKeys.retry}
+            busy={owned.isFetching}
+            onPress={() => void owned.refetch()}
+          />
+        </View>
+      )}
       {toCopy.length > 0 && (
         <CopyAlone
           words={words}
