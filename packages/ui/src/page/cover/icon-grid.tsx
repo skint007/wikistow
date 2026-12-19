@@ -3,7 +3,7 @@ import { useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { symbolWords } from '@/components/symbol-icon';
-import { SYMBOL_LIST, symbolData } from '@/components/symbol-set';
+import { findSymbols, symbolData } from '@/components/symbol-set';
 import { useT } from '../../i18n';
 import { firstInGrid, moveInGrid } from './grid-keys';
 
@@ -27,8 +27,7 @@ export default function IconGrid({
 }) {
   const [query, setQuery] = useState('');
   const { t } = useT('page');
-  const words = query.toLowerCase().replaceAll('-', ' ').split(/\s+/).filter(Boolean);
-  const found = SYMBOL_LIST.filter((icon) => words.every((word) => icon.words.includes(word)));
+  const found = findSymbols(query);
   const first = found[0];
   // Stored under an older name, it's still the current one.
   const shown = current === null ? undefined : symbolData(current);

@@ -721,6 +721,32 @@
     "mayBeMade": "Potrebbe essere stato creato, con ciò che è stato possibile salvare. Controlla in {{place}} prima di riprovare.",
     "placeChanged": "La posizione è cambiata da quando l’hai scelta. Scegli di nuovo dove metterlo."
   },
+  "offlineChanges": {
+    "ok": "OK",
+    "goneNewPage": "La cartella in cui è stato creato è stata eliminata, oppure hai perso l’accesso, mentre eri offline.",
+    "goneFolder": "La cartella in cui è stato creato è stata eliminata, oppure hai perso l’accesso, mentre eri offline.",
+    "goneRename": "Questa cartella è stata eliminata, oppure hai perso l’accesso, mentre eri offline, quindi non è stata rinominata.",
+    "goneDelete": "Era già stato eliminato, oppure hai perso l’accesso.",
+    "goneMove": "Questo elemento, o la cartella in cui è stato spostato, è stato eliminato, oppure hai perso l’accesso, mentre eri offline, quindi non è stato spostato.",
+    "gonePublish": "Questa pagina è stata eliminata, oppure non puoi più pubblicarla, quindi non è stata pubblicata.",
+    "goneOrder": "Questa cartella è stata eliminata, oppure hai perso l’accesso, mentre eri offline, quindi non è stata ordinata.",
+    "refusedSaved": "Impossibile salvare.",
+    "refusedMoved": "Impossibile spostare.",
+    "refusedPublished": "Non pubblicato.",
+    "refusedOrdered": "Non ordinato.",
+    "renamedDiscard": "Una cartella che hai modificato offline è stata modificata nel frattempo da qualcun altro, quindi la tua modifica non è stata salvata. Scartala, poi modifica di nuovo la cartella se lo desideri ancora.",
+    "kindFolder": "Nuova cartella",
+    "kindNewPage": "Nuova pagina",
+    "kindRename": "Rinominata",
+    "kindLook": "Emoji o colore cambiati",
+    "kindDelete": "Eliminato",
+    "kindMove": "Spostato",
+    "kindOrder": "Riordinato",
+    "kindPublish": "Pubblicata",
+    "waitsFor": "Attende «{{name}}», la cui modifica si è fermata.",
+    "discardFolderTitle": "Scartare «{{name}}»?",
+    "discardFolder": "Viene scartata solo la modifica della cartella stessa. Le pagine create al suo interno su questo dispositivo restano; se la cartella non è sul server, ognuna si ferma, per essere salvata come nuova pagina o scartata."
+  },
   "pageRename": {
     "title": "Rinomina «{{name}}»",
     "label": "Titolo",
@@ -2334,7 +2360,8 @@
     "noDraft": "Questa pagina non ha una bozza da modificare.",
     "noPublication": "Questa pagina non ha una pubblicazione da modificare.",
     "savingFirst": "Salvataggio delle modifiche prima che si apra la bozza…",
-    "tickedWaits": "Ciò che hai spuntato aspetta di essere inviato"
+    "tickedWaits": "Ciò che hai spuntato aspetta di essere inviato",
+    "undo": "Annulla"
   },
   "pluginTrash": {
     "titleOne": "Spostare una pagina nel cestino?",
@@ -2394,5 +2421,28 @@
     "commandFailed": "{{name}}: {{title}} non è riuscito. {{message}}",
     "itFailed": "Non è riuscito",
     "savesFirst": "Aspetta che le tue modifiche vengano salvate"
+  },
+  "pluginView": {
+    "notAvailable": "Non disponibile",
+    "notRunning": "Questa pagina viene da un plugin che ora non è in esecuzione. Forse è disattivato, o si sta avviando."
+  },
+  "symbols": {
+    "tabs": "Icona",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Icone",
+    "search": "Cerca icone",
+    "none": "Nessuna icona corrisponde.",
+    "remove": "Rimuovi icona",
+    "badge": "Icona della pagina {{name}}",
+    "change": "Cambia icona {{name}}",
+    "picture": "Emoji, icona o immagine"
+  },
+  "aiModels": {
+    "refresh": "Aggiorna",
+    "count": "{{count}} modelli",
+    "matched": "{{matched}} di {{count}} modelli",
+    "getting": "Recupero dei modelli del provider…",
+    "typeModel": "Puoi comunque digitare il nome di un modello.",
+    "chooseToList": "Scegli lo stile dell’API e l’URL di base per elencare i modelli del provider."
   }
 }

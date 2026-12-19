@@ -47,7 +47,9 @@ export type Drawing =
       props: { page: HandleData };
       /** Sized to what it draws both ways, as a toolbar's button in a row. */
       inline: boolean;
-    };
+    }
+  /** A plugin's own page (`app.view`): its view gets `openPage`, which asks the page. */
+  | { kind: 'appView'; id: string };
 
 /** What a frame starts with. */
 export type FrameStart = {

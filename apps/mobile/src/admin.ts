@@ -241,3 +241,54 @@ export function aiFailure(
   const failure = w[FAILURES[code] ?? 'aiFailureFailed'];
   return detail ? `${failure} ${filled(w.aiProviderSaid, { detail })}` : failure;
 }
+
+/** A request sent behind a recent sign-in (`useReauth`'s `withReauth`). */
+export type Reauth = <T>(action: () => Promise<T>) => Promise<T>;
+
+/**
+ * `withReauth` for requests that may ask at the same time, as a model list
+ * looked up while Save runs (#1376): one prompt for them all. A prompt and
+ * its answer cover every request under way while it was open: each that
+ * is refused for want of a recent sign-in, then or later, goes again if
+ * the person confirmed and fails as refused if they cancelled, never
+ * asking again. A request started after a prompt was answered is asked
+ * afresh, if it needs to be.
+ */
+export function sharedReauth(withReauth: Reauth, needsReauth: (error: unknown) => boolean): Reauth {
+  // Requests by when they started, and the prompts by the requests they cover:
+  // those started up to the prompt's answer (`until`, null while open).
+  let started = 0;
+  let prompts: { until: number | null; answer: Promise<boolean> }[] = [];
+  const promptFor = (request: number, error: unknown) => {
+    const covering = prompts.find((each) => each.until === null || request <= each.until);
+    if (covering) return covering.answer;
+    // The prompt, asked through `withReauth` once, by a request that needs it.
+    let asked = false;
+    const prompt: (typeof prompts)[number] = {
+      until: null,
+      answer: withReauth(async () => {
+        if (asked) return true;
+        asked = true;
+        throw error;
+      }).then(
+        () => true,
+        () => false,
+      ),
+    };
+    void prompt.answer.then(() => {
+      prompt.until = started;
+    });
+    prompts = [...prompts.slice(-9), prompt];
+    return prompt.answer;
+  };
+  return async (action) => {
+    const request = ++started;
+    try {
+      return await action();
+    } catch (error) {
+      if (!needsReauth(error)) throw error;
+      if (!(await promptFor(request, error))) throw error;
+      return action();
+    }
+  };
+}

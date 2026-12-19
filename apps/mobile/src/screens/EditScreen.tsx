@@ -65,6 +65,7 @@ import { PluginRefusal } from '../plugins';
 import { draftOpened } from '../plugin-drafts';
 import { leavePage } from './plugin-pages';
 import { pluginCallOf, usePagePlugins, type PluginCall } from './page-plugins';
+import { replaceOwn } from './own-route';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
 const EDITOR = require('../../assets/editor/index.html') as number;
@@ -580,7 +581,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         if (draft.kind === 'readOnly') setLost(true);
         // Elsewhere now: edited there.
         if (draft.kind === 'moved') {
-          navigation.replace('Edit', { spaceId: draft.spaceId, pageId: draft.pageId });
+          replaceOwn(navigation, route, 'Edit', { spaceId: draft.spaceId, pageId: draft.pageId });
         }
       },
       (error: unknown) => {
@@ -1114,8 +1115,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       return;
     }
     noteActivity();
-    // The page's emoji shows in the space's tree, which lists the draft's.
-    if ('emoji' in changes) titled.current = true;
+    // The page's emoji and icon show in the space's tree, which lists the draft's,
+    // and its image hides its icon there.
+    if ('emoji' in changes || 'symbol' in changes || 'icon' in changes) titled.current = true;
     // The editor's Attachments panel leaves out what the cover shows, and only that.
     post({ type: 'cover', cover: editing.extensions['wikistow.cover'] ?? null });
     setCoverShown(editing.cover);

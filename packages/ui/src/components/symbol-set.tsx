@@ -1,3 +1,4 @@
+import { symbolSet } from '@wikistow/client/symbols';
 import { Icon, type LucideIconData } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib/utils';
@@ -11,33 +12,13 @@ const modules = import.meta.glob<{ __iconData?: LucideIconData }>(
   { eager: true },
 );
 
-/** One icon of the set: its name, the words it's found by, and its drawing. */
-export type SetIcon = { name: string; words: string; data: LucideIconData };
+const SET = symbolSet(Object.values(modules).map((module) => module.__iconData));
 
-/** The set, each icon once, by name. */
-export const SYMBOL_LIST: readonly SetIcon[] = Object.values(modules)
-  .flatMap(({ __iconData: data }) =>
-    data?.name
-      ? [
-          {
-            name: data.name,
-            words: [data.name, ...(data.aliases ?? [])].join(' ').replaceAll('-', ' '),
-            data,
-          },
-        ]
-      : [],
-  )
-  .sort((a, b) => a.name.localeCompare(b.name));
-
-// An icon Lucide renamed is found by its old name too.
-const BY_NAME = new Map(
-  SYMBOL_LIST.flatMap((icon) =>
-    [icon.name, ...(icon.data.aliases ?? [])].map((name) => [name, icon.data] as const),
-  ),
-);
+/** The icons a search of the Icons tab finds. */
+export const findSymbols = SET.find;
 
 /** The drawing of the icon `name`, by its name or an older one, if the set has it. */
-export const symbolData = (name: string) => BY_NAME.get(name);
+export const symbolData = SET.get;
 
 /** An icon of the set in the text colour (`SymbolIcon`), or `fallback` for a name the set doesn't have. */
 export default function DrawnSymbol({

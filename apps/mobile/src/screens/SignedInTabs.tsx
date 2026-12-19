@@ -558,7 +558,12 @@ export function SignedInTabs({
     keeper.changed(given.ctx);
     // A page not on screen goes, as the web drops revisions not shown: reopened, it is read again
     // under the changed pins. One on screen keeps what it shows while it loads again.
-    queries.removeQueries({ queryKey: ['page'], type: 'inactive' });
+    // Not one a screen still reads, as its page's basis (#1298), which no fetch brings back.
+    queries.removeQueries({
+      queryKey: ['page'],
+      type: 'inactive',
+      predicate: (query) => query.getObserversCount() === 0,
+    });
     void queries.cancelQueries().then(() => queries.invalidateQueries());
   }, [given.ctx, index, keeper, queries]);
   useFollowing(queries, pages, following, keeper);

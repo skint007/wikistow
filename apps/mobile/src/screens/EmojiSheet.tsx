@@ -1,12 +1,12 @@
-// The emoji picker, as the web's (`packages/ui/src/page/cover/emoji-grid.tsx`):
+// The emoji picker, as the web's (`packages/ui/src/page/cover/emoji-picker.tsx`):
 // a search box over the bundled list, in its groups, that spaces, folders
-// and pages share. Picking closes it.
+// and pages share, and a tab for an icon of the icon set where one can be
+// chosen (#1363). Picking closes it.
 import { EMOJI_GROUPS, parseGroups, searchEmoji, type EmojiEntry } from '@wikistow/client/emoji';
 import { useMemo, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
-  Platform,
   Pressable,
   SectionList,
   Text,
@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { noteActivity } from '../activity';
 import { space, themed, useColors } from '../theme';
 import type { Words } from '../words';
+import { IconGrid, type SymbolChoice } from './IconGrid';
 import { Button } from './parts';
 
 // Parsed once, on first use: the list is about 1,900 emoji.
@@ -57,27 +58,35 @@ export function emojiSections(words: Words, query: string) {
     });
 }
 
+// Each named by the phone's `symbols` words.
+type Tab = 'emoji' | 'icons';
+
 /**
  * The emoji picker in a sheet from the bottom: a search over the bundled
  * list, its matches or every group, and Remove emoji while there is one and
- * `onRemove` is given. Picking or removing closes it.
+ * `onRemove` is given. Given `symbol`, a tab offers the icon set too, and it
+ * opens on the kind in use, as the web's. Picking or removing closes it.
  */
 export function EmojiSheet({
   words,
   current,
   onPick,
   onRemove,
+  symbol,
   onClose,
 }: {
   words: Words;
   current: string | null;
   onPick: (emoji: string) => void;
   onRemove?: () => void;
+  /** The Icons tab's: offered only where an icon can be chosen. */
+  symbol?: SymbolChoice;
   onClose: () => void;
 }) {
   const styles = useStyles();
   const colors = useColors();
   const insets = useSafeAreaInsets();
+  const [tab, setTab] = useState<Tab>(symbol?.current ? 'icons' : 'emoji');
   const [query, setQuery] = useState('');
   const sections = useMemo(() => emojiSections(words, query), [words, query]);
   const first = sections[0]?.data[0]?.[0];
@@ -87,10 +96,7 @@ export function EmojiSheet({
   };
   return (
     <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <KeyboardAvoidingView
-        style={styles.backdrop}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      >
+      <KeyboardAvoidingView style={styles.backdrop} behavior="padding">
         <Pressable style={styles.grow} accessibilityLabel={words.edit.cancel} onPress={onClose} />
         <View
           testID="emoji-sheet"
@@ -99,7 +105,7 @@ export function EmojiSheet({
         >
           <View style={styles.header}>
             <Text style={styles.title} accessibilityRole="header">
-              {words.emoji.title}
+              {symbol ? words.symbols.tabs : words.emoji.title}
             </Text>
             <Pressable
               testID="emoji-close"
@@ -110,69 +116,93 @@ export function EmojiSheet({
               <Text style={styles.closeLabel}>{words.edit.cancel}</Text>
             </Pressable>
           </View>
-          <TextInput
-            testID="emoji-search"
-            style={styles.input}
-            value={query}
-            onChangeText={(text) => {
-              // Typing is someone using the app, for locking when idle.
-              noteActivity();
-              setQuery(text);
-            }}
-            placeholder={words.emoji.search}
-            placeholderTextColor={colors.muted}
-            accessibilityLabel={words.emoji.search}
-            autoCorrect={false}
-            autoCapitalize="none"
-            returnKeyType="done"
-            // Enter picks the first match, as the web's search box does.
-            onSubmitEditing={() => first && pick(first.emoji)}
-          />
-          <SectionList
-            style={styles.list}
-            sections={sections}
-            keyExtractor={(row) => row.map((entry) => entry.emoji).join('')}
-            keyboardShouldPersistTaps="handled"
-            initialNumToRender={12}
-            stickySectionHeadersEnabled={false}
-            renderSectionHeader={({ section }) => (
-              <Text style={styles.group} accessibilityRole="header">
-                {section.title}
-              </Text>
-            )}
-            renderItem={({ item }) => (
-              <View style={styles.row}>
-                {item.map((entry) => (
-                  <Pressable
-                    key={entry.emoji}
-                    testID={`emoji-${entry.emoji}`}
-                    accessibilityRole="button"
-                    accessibilityLabel={entry.words}
-                    accessibilityState={{ selected: entry.emoji === current }}
-                    onPress={() => pick(entry.emoji)}
-                    style={({ pressed }) => [
-                      styles.cell,
-                      entry.emoji === current && styles.current,
-                      pressed && styles.pressed,
-                    ]}
-                  >
-                    <Text style={styles.emoji}>{entry.emoji}</Text>
-                  </Pressable>
-                ))}
-              </View>
-            )}
-            ListEmptyComponent={<Text style={styles.none}>{words.emoji.none}</Text>}
-          />
-          {current && onRemove && (
-            <Button
-              testID="emoji-remove"
-              quiet
-              label={words.emoji.remove}
-              onPress={() => {
-                onRemove();
-                onClose();
-              }}
-            />
+          {symbol && (
+            <View style={styles.tabs} accessibilityRole="tablist">
+              {(['emoji', 'icons'] as const).map((kind) => (
+                <Pressable
+                  key={kind}
+                  testID={`picker-tab-${kind}`}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: kind === tab }}
+                  onPress={() => setTab(kind)}
+                  style={[styles.tab, kind === tab && styles.tabChosen]}
+                >
+                  <Text style={[styles.tabLabel, kind === tab && styles.tabLabelChosen]}>
+                    {kind === 'emoji' ? words.symbols.tabEmoji : words.symbols.tabIcons}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          )}
+          {symbol && tab === 'icons' ? (
+            <IconGrid words={words} choice={symbol} onDone={onClose} />
+          ) : (
+            <>
+              <TextInput
+                testID="emoji-search"
+                style={styles.input}
+                value={query}
+                onChangeText={(text) => {
+                  // Typing is someone using the app, for locking when idle.
+                  noteActivity();
+                  setQuery(text);
+                }}
+                placeholder={words.emoji.search}
+                placeholderTextColor={colors.muted}
+                accessibilityLabel={words.emoji.search}
+                autoCorrect={false}
+                autoCapitalize="none"
+                returnKeyType="done"
+                // Enter picks the first match, as the web's search box does.
+                onSubmitEditing={() => first && pick(first.emoji)}
+              />
+              <SectionList
+                style={styles.list}
+                sections={sections}
+                keyExtractor={(row) => row.map((entry) => entry.emoji).join('')}
+                keyboardShouldPersistTaps="handled"
+                initialNumToRender={12}
+                stickySectionHeadersEnabled={false}
+                renderSectionHeader={({ section }) => (
+                  <Text style={styles.group} accessibilityRole="header">
+                    {section.title}
+                  </Text>
+                )}
+                renderItem={({ item }) => (
+                  <View style={styles.row}>
+                    {item.map((entry) => (
+                      <Pressable
+                        key={entry.emoji}
+                        testID={`emoji-${entry.emoji}`}
+                        accessibilityRole="button"
+                        accessibilityLabel={entry.words}
+                        accessibilityState={{ selected: entry.emoji === current }}
+                        onPress={() => pick(entry.emoji)}
+                        style={({ pressed }) => [
+                          styles.cell,
+                          entry.emoji === current && styles.current,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text style={styles.emoji}>{entry.emoji}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                )}
+                ListEmptyComponent={<Text style={styles.none}>{words.emoji.none}</Text>}
+              />
+              {current && onRemove && (
+                <Button
+                  testID="emoji-remove"
+                  quiet
+                  label={words.emoji.remove}
+                  onPress={() => {
+                    onRemove();
+                    onClose();
+                  }}
+                />
+              )}
+            </>
           )}
         </View>
       </KeyboardAvoidingView>
@@ -226,4 +256,21 @@ const useStyles = themed((colors) => ({
   pressed: { backgroundColor: colors.background },
   emoji: { fontSize: 26 },
   none: { fontSize: 15, color: colors.muted, textAlign: 'center', padding: space.large },
+  tabs: {
+    flexDirection: 'row',
+    alignSelf: 'flex-start',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 2,
+  },
+  tab: {
+    minHeight: 40,
+    justifyContent: 'center',
+    paddingHorizontal: space.medium,
+    borderRadius: 8,
+  },
+  tabChosen: { backgroundColor: colors.background },
+  tabLabel: { fontSize: 15, fontWeight: '700', color: colors.muted },
+  tabLabelChosen: { color: colors.foreground },
 }));
