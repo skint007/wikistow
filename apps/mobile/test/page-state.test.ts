@@ -35,8 +35,9 @@ describe('the page’s state on the view asked for', () => {
     expect(stateOn(found, 'published')?.state.audience).toBe('published');
   });
 
-  it('keeps no load’s time in the state', () => {
+  it('keeps no load’s time, nor a refusal noted on it, in the state', () => {
     expect(stateOn(basis(), 'draft')?.state).not.toHaveProperty('asked');
+    expect(stateOn(basis({ refused: true }), 'draft')?.state).not.toHaveProperty('refused');
   });
 
   it('gives a reader the publication, the draft asked for or not', () => {
@@ -67,6 +68,13 @@ describe('the page’s state on the view asked for', () => {
 });
 
 describe('which load’s findings stand', () => {
+  it('a refusal its own load noted, over what that load found', () => {
+    const found = basis({ asked: 7 });
+    expect(newerBasis(found, { ...found, refused: true }).refused).toBe(true);
+    // Not over a newer load's.
+    expect(newerBasis(basis({ asked: 9 }), { ...found, refused: true }).refused).toBeUndefined();
+  });
+
   it('the one asked for last, whichever answered last', () => {
     const older = basis({ asked: 3 });
     const newer = basis({ asked: 7 });

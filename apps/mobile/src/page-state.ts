@@ -49,6 +49,12 @@ export type PageState = {
 export type PageBasis = Omit<PageState, 'audience' | 'detach'> & {
   /** When its info was asked for (`tick`): hidden by what the server took away after. */
   asked: number;
+  /**
+   * The server refused the version this load opened (gone, or closed to
+   * this person): the page's state stands no longer, until a newer load
+   * finds it again.
+   */
+  refused?: true;
 };
 
 /** The page's state on `view`, and the version that shows, as the web opens it (`pageView`); null for none. */
@@ -64,7 +70,7 @@ export function stateOn(
     say: () => '',
   });
   if (!model.found) return null;
-  const { asked: _asked, ...rest } = basis;
+  const { asked: _asked, refused: _refused, ...rest } = basis;
   return {
     state: { ...rest, audience: model.view, detach: model.actions.detach },
     revision: model.revision,

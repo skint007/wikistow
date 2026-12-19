@@ -76,6 +76,7 @@ export function useReadingTicks({
   pageId,
   title,
   shown,
+  audience,
   waiting,
   publicLink,
   view,
@@ -85,6 +86,8 @@ export function useReadingTicks({
   pageId: PageId;
   title: string;
   shown: TickedPage | null;
+  /** The version the page is on, its body shown or not (#1298); null while none is. */
+  audience: 'draft' | 'published' | null;
   waiting: boolean;
   /** Whether the page has a public link, null until known. */
   publicLink: boolean | null;
@@ -151,7 +154,6 @@ export function useReadingTicks({
     }, [ticks, visit]),
   );
   useEffect(() => () => void ticks.end(visit), [ticks, visit]);
-  const audience = shown?.audience ?? null;
   useEffect(() => ticks.view(visit, audience), [ticks, visit, audience]);
 
   const state = useSyncExternalStore(queue.subscribe, queue.get);
@@ -269,8 +271,7 @@ export function useReadingTicks({
     };
   }, [earlier]);
   const savingFirst =
-    shown !== null &&
-    shown.audience !== 'published' &&
+    audience === 'draft' &&
     (earlier !== undefined || state.saving || (state.changes.length > 0 && state.error === null));
   const unsaved = earlier !== undefined || state.saving || state.changes.length > 0;
   // The draft Undo is pressed on, as the page shows it.

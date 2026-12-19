@@ -1632,6 +1632,8 @@ async function openPage(
     } catch (error) {
       // Offline, a version the phone didn't keep is not kept, rather than unreachable.
       if (!online && noWord(error)) throw new library.NotKept();
+      // Refused: the page's state this load found stands no longer (#1298).
+      if (refusal(error) && !signal?.aborted) told?.({ ...basis, refused: true });
       throw error;
     }
     if (revision.opened.kind !== 'current') return { kind: 'newer', asked, state };
@@ -1795,10 +1797,16 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     () => (basis ? (stateOn(basis, view)?.state ?? null) : null),
     [basis, view],
   );
+  // A refusal of the version is noted on the basis itself, so a retry
+  // under way, which clears the query's error, doesn't bring it back.
   const versionRefused =
     query.error !== null && (refusal(query.error) || failureOf(query.error) === 'signedOut');
   const standing =
-    basis && basisState && !versionRefused && !stateGone(taken, basisState, basis.asked)
+    basis &&
+    basisState &&
+    !basis.refused &&
+    !versionRefused &&
+    !stateGone(taken, basisState, basis.asked)
       ? basisState
       : null;
   const openedState = opened !== undefined ? stateOf(opened) : standing;
@@ -1991,11 +1999,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // or the server takes this one away, goes unanswered.
   const pageOnScreen = useRef(pageId);
   pageOnScreen.current = pageId;
-  useEffect(() => cancelAsking(), [pageId, taken?.at, cancelAsking]);
+  // Whether the page's state stands, shown or not: once it goes, as a
+  // version refused, what was asked or opened on it goes too.
+  const stands = openedState !== null;
+  useEffect(() => cancelAsking(), [pageId, taken?.at, stands, cancelAsking]);
   // History and Discard changes, in sheets bound to the page and its access
   // as they open: either changing closes them (`usePageSheet`). Access as
   // it changes (`accessNow`), so a reader's History stays as pages load.
-  const sheet = usePageSheet([pageId, accessNow(taken)].join(':'));
+  const sheet = usePageSheet([pageId, accessNow(taken), stands].join(':'));
   // Its comments, against the version shown (#1259), while one does.
   const commentsPage = useMemo(
     () =>
@@ -2046,8 +2057,16 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   };
   // A Publish the person's ticks queued with their draft (`tickedPublishOf`),
   // said as what was ticked waiting to be sent (#1251).
-  const tickedWaits =
-    opened?.kind === 'page' && opened.audience === 'published' && tickedPublishOf(publishes);
+  // The title actions and sheets go by: none for a page the server took
+  // away, and the route's only to an editor while no version shows, as a
+  // draft's title the tree gave may not be a reader's to see.
+  const actionTitle =
+    gone || refusedHere
+      ? ''
+      : opened?.kind === 'page' || openedState?.viewer.role !== 'reader'
+        ? shownTitle
+        : '';
+  const tickedWaits = openedState?.audience === 'published' && tickedPublishOf(publishes);
   // Undo, only where the page's own load found what was ticked waiting
   // (`ticksWaiting`, as Undo reads it again), of the draft the queue holds
   // now, with nothing else of the page's beside it (`ticksQueued`, #1385).
@@ -2200,6 +2219,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             mark: shownRead.mark,
           }
         : null,
+    // The version asked for, shown or not: turning to the draft saves what
+    // waits first, and the draft waits for it, while it opens too.
+    audience: openedState?.audience ?? null,
     waiting: publishes.waiting !== null,
     publicLink,
     view: body,
@@ -2239,7 +2261,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     page: { spaceId: pageSpace, pageId },
     opened: openedState,
     // Not the name of a draft, or a page, the server took away.
-    title: gone || refusedHere ? '' : shownTitle,
+    title: actionTitle,
     inBrowser,
     live: () => live(tools),
     ask: askHere,
@@ -2517,7 +2539,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         live={() => live(tools)}
         when={(iso) => whenOf(new Date(iso))}
         // Not the name of a draft, or a page, the server took away.
-        title={gone || refusedHere ? '' : shownTitle}
+        title={actionTitle}
       />
       {asking}
       {fileSheet.sheet}
