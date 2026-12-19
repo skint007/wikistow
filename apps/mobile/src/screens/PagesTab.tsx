@@ -1588,11 +1588,8 @@ async function openPage(
     : waiting
       ? { ...heads, draftChanges: true, draftRestored: false }
       : heads;
-  const lastPublished =
-    online && isUnpublishedCopy(viewer, shownHeads)
-      ? ((await library.loadHistory(ctx, ref))[0]?.revisionId ?? null)
-      : null;
-  const basis: PageBasis = {
+  // What this load found, before the version opens (#1298).
+  const foundHere: Omit<PageBasis, 'lastPublished'> = {
     asked,
     spaceId: info.spaceId,
     // As the server said just now, or, offline, as what's kept says: the
@@ -1604,8 +1601,23 @@ async function openPage(
     served,
     viewer,
     heads: shownHeads,
-    lastPublished,
   };
+  /** Refused: the page's state this load found stands no longer, until a newer load finds it. */
+  const refused = (error: unknown) => {
+    if (refusal(error) && !signal?.aborted)
+      told?.({ ...foundHere, lastPublished: null, refused: true });
+  };
+  let lastPublished: string | null = null;
+  try {
+    lastPublished =
+      online && isUnpublishedCopy(viewer, shownHeads)
+        ? ((await library.loadHistory(ctx, ref))[0]?.revisionId ?? null)
+        : null;
+  } catch (error) {
+    refused(error);
+    throw error;
+  }
+  const basis: PageBasis = { ...foundHere, lastPublished };
   // Told before the version opens, so a version that fails to keeps the
   // page's switch, notes and actions (#1298); not by a load given up.
   if (!signal?.aborted) told?.(basis);
@@ -1632,8 +1644,7 @@ async function openPage(
     } catch (error) {
       // Offline, a version the phone didn't keep is not kept, rather than unreachable.
       if (!online && noWord(error)) throw new library.NotKept();
-      // Refused: the page's state this load found stands no longer (#1298).
-      if (refusal(error) && !signal?.aborted) told?.({ ...basis, refused: true });
+      refused(error);
       throw error;
     }
     if (revision.opened.kind !== 'current') return { kind: 'newer', asked, state };
@@ -1809,11 +1820,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     !stateGone(taken, basisState, basis.asked)
       ? basisState
       : null;
-  const openedState = opened !== undefined ? stateOf(opened) : standing;
+  // The page's state as known, its version shown or not. While ticks made
+  // here wait to be saved, a version not shown keeps none (`openedState`
+  // below), as main: the draft waits for them, and so do its actions.
+  const knownState = opened !== undefined ? stateOf(opened) : standing;
   const publishes = useQueuedPublish(
     tools.ctx,
     pageId,
-    openedState !== null && openedState.viewer.role !== 'reader',
+    knownState !== null && knownState.viewer.role !== 'reader',
     // Read again with each load of the page, as well as on the queue's events.
     query.dataUpdatedAt,
   );
@@ -2001,7 +2015,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   pageOnScreen.current = pageId;
   // Whether the page's state stands, shown or not: once it goes, as a
   // version refused, what was asked or opened on it goes too.
-  const stands = openedState !== null;
+  const stands = knownState !== null;
   useEffect(() => cancelAsking(), [pageId, taken?.at, stands, cancelAsking]);
   // History and Discard changes, in sheets bound to the page and its access
   // as they open: either changing closes them (`usePageSheet`). Access as
@@ -2057,48 +2071,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   };
   // A Publish the person's ticks queued with their draft (`tickedPublishOf`),
   // said as what was ticked waiting to be sent (#1251).
-  // The title actions and sheets go by: none for a page the server took
-  // away, and the route's only to an editor while no version shows, as a
-  // draft's title the tree gave may not be a reader's to see.
-  const actionTitle =
-    gone || refusedHere
-      ? ''
-      : opened?.kind === 'page' || openedState?.viewer.role !== 'reader'
-        ? shownTitle
-        : '';
-  const tickedWaits = openedState?.audience === 'published' && tickedPublishOf(publishes);
-  // Undo, only where the page's own load found what was ticked waiting
-  // (`ticksWaiting`, as Undo reads it again), of the draft the queue holds
-  // now, with nothing else of the page's beside it (`ticksQueued`, #1385).
-  const undoable = tickedWaits && opened?.kind === 'page' && undoOffered(publishes, opened.ticked);
-  // The page as it opened, its version shown or not: the switch, notes and
-  // actions stay when the version asked for is a newer app's (`newer`), to go back.
-  const notesOf = openedState;
-  const notes = useMemo(
-    () =>
-      notesOf
-        ? pageNotes({
-            ctx: tools.ctx,
-            agentLabelName: library.agentLabelName,
-            words,
-            viewer: notesOf.viewer,
-            heads: notesOf.heads,
-            view: notesOf.audience,
-            lastPublished: notesOf.lastPublished,
-            agentEdit: notesOf.info.agentEdit,
-            waiting: notesOf.waiting,
-            publishWaiting: publishes.waiting !== null,
-            tickedWaiting: tickedWaits,
-            publishFailed: publishes.stopped?.failure ?? null,
-            moved: moved
-              ? { space: (tree.data?.space && openedName(tree.data.space.metadata)) || null }
-              : null,
-            name: (text) => isolated(shown(text)),
-          })
-        : null,
-    [notesOf, publishes, tickedWaits, tools.ctx, library, words, moved, tree.data],
-  );
-
   // The sheet a file of the page opens in, the page as shown now: none while
   // none is, as while what the server took away is shown again.
   const shownFiles = useMemo(
@@ -2219,13 +2191,61 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
             mark: shownRead.mark,
           }
         : null,
-    // The version asked for, shown or not: turning to the draft saves what
-    // waits first, and the draft waits for it, while it opens too.
-    audience: openedState?.audience ?? null,
     waiting: publishes.waiting !== null,
     publicLink,
     view: body,
   });
+  // The page's state its switch, notes and actions go by (#1298): the
+  // version shown's, else what its loads found, unless ticks made here wait
+  // to be saved, which a draft that hasn't opened would go ahead of.
+  const openedState = opened !== undefined ? stateOf(opened) : ticks.unsaved ? null : standing;
+  // An action asks only while the page's state stands: one that read the
+  // queue first, while the version was refused, asks nothing (#1298).
+  const standsNow = useRef(false);
+  standsNow.current = openedState !== null;
+  const askWhileStands = useCallback(
+    (...args: Parameters<typeof askHere>) =>
+      standsNow.current ? askHere(...args) : Promise.resolve(false),
+    [askHere],
+  );
+  // The title actions and sheets go by: none for a page the server took
+  // away, and the route's only to an editor while no version shows, as a
+  // draft's title the tree gave may not be a reader's to see.
+  const actionTitle =
+    gone || refusedHere
+      ? ''
+      : opened?.kind === 'page' || openedState?.viewer.role !== 'reader'
+        ? shownTitle
+        : '';
+  const tickedWaits = openedState?.audience === 'published' && tickedPublishOf(publishes);
+  // The page as it opened, its version shown or not: the switch, notes and
+  // actions stay when the version asked for is a newer app's (`newer`), to go back.
+  const notesOf = openedState;
+  const notes = useMemo(
+    () =>
+      notesOf
+        ? pageNotes({
+            ctx: tools.ctx,
+            agentLabelName: library.agentLabelName,
+            words,
+            viewer: notesOf.viewer,
+            heads: notesOf.heads,
+            view: notesOf.audience,
+            lastPublished: notesOf.lastPublished,
+            agentEdit: notesOf.info.agentEdit,
+            waiting: notesOf.waiting,
+            publishWaiting: publishes.waiting !== null,
+            tickedWaiting: tickedWaits,
+            publishFailed: publishes.stopped?.failure ?? null,
+            moved: moved
+              ? { space: (tree.data?.space && openedName(tree.data.space.metadata)) || null }
+              : null,
+            name: (text) => isolated(shown(text)),
+          })
+        : null,
+    [notesOf, publishes, tickedWaits, tools.ctx, library, words, moved, tree.data],
+  );
+
   const { onMessage } = usePartsIn(body, parts, document?.html ?? null, drawn, {
     read: opened?.kind === 'page' ? opened.read.mark : null,
     ready: () => {
@@ -2264,7 +2284,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     title: actionTitle,
     inBrowser,
     live: () => live(tools),
-    ask: askHere,
+    ask: askWhileStands,
     onScreen: () => pageOnScreen.current,
     openSheet: sheet.open,
     comments: comments.comments,
