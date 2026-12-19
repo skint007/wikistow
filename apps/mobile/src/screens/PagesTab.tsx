@@ -96,6 +96,7 @@ import { RenamePageScreen } from './RenamePageScreen';
 import { ManageSheet, useManage, type Target } from './ManageSheet';
 import { NoticeBar } from './Notice';
 import { replaceOwn } from './own-route';
+import { useMovedPlaces } from './moved-places';
 import type * as act from './node-actions';
 import { noAnswer as noServerAnswer } from '@wikistow/client/api';
 import { ShareScreen, ShareTreeButton, shareTitle } from './ShareScreen';
@@ -1862,36 +1863,6 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         : [],
     [opened, tree.data, pageId, library],
   );
-  // Entries of the page's link table the tree doesn't list: a link only to
-  // a page a move took where this person can open it, as the web links one.
-  const absent = useMemo(
-    () => [...new Set(resolved.flatMap((each) => (each?.absent ? [each.pageId] : [])))],
-    [resolved],
-  );
-  const moves = useQuery({
-    queryKey: ['moves', pageSpace, ...absent],
-    enabled: absent.length > 0 && live(tools),
-    queryFn: async () => {
-      const found = new Map<string, { spaceId: string; pageId: string }>();
-      for (const nodeId of absent) {
-        const place = await library
-          .movedTo(tools.ctx, { spaceId: pageSpace, nodeId })
-          .catch(() => null);
-        if (place?.kind === 'page')
-          found.set(nodeId, { spaceId: place.spaceId, pageId: place.nodeId });
-      }
-      return found;
-    },
-  });
-  const linked = useMemo(
-    () =>
-      resolved.map((each) => {
-        if (!each?.absent) return each;
-        const place = moves.data?.get(each.pageId);
-        return place ? { pageId: place.pageId, spaceId: place.spaceId, title: null } : each;
-      }),
-    [resolved, moves.data],
-  );
   // What values' page links resolve against: the space's pages, then the page's own table.
   const pages = useMemo(
     () => (tree.data ? library.reader.linkablePages(tree.data) : null),
@@ -1903,6 +1874,29 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         ? library.reader.linkTableOf({ extensions: opened.extensions as never })
         : NO_TABLE,
     [opened, library],
+  );
+  // Entries of the page's link table the tree doesn't list: a link only to
+  // a page a move took where this person can open it, as the web links one.
+  // Its body's links', and its values' too (#1316), as the web's
+  // `useMovedLinks` looks for every entry the tree doesn't list.
+  const absent = useMemo(
+    () => [
+      ...new Set([
+        ...resolved.flatMap((each) => (each?.absent ? [each.pageId] : [])),
+        ...library.reader.linksAway(pages, table, pageId),
+      ]),
+    ],
+    [resolved, library, pages, table, pageId],
+  );
+  const movedPlaces = useMovedPlaces(tools, pageSpace, absent);
+  const linked = useMemo(
+    () =>
+      resolved.map((each) => {
+        if (!each?.absent) return each;
+        const place = movedPlaces.get(each.pageId);
+        return place ? { pageId: place.pageId, spaceId: place.spaceId, title: null } : each;
+      }),
+    [resolved, movedPlaces],
   );
   const shownTitle = opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : title;
   const script = useReaderScript();
@@ -1954,6 +1948,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               attachments: opened.attachments,
               pages,
               table,
+              moved: movedPlaces,
               showProperties,
               palette: drawnPalette,
               words: {
@@ -1984,6 +1979,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       linked,
       pages,
       table,
+      movedPlaces,
       showProperties,
       words,
       library,
