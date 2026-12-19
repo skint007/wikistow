@@ -2336,5 +2336,12 @@
     "noPublication": "Esta página não tem publicação para alterar.",
     "savingFirst": "Salvando suas alterações antes de abrir o rascunho…",
     "tickedWaits": "O que você marcou aguarda envio"
+  },
+  "agentWork": {
+    "agents": "Agentes",
+    "note": ": {{note}}",
+    "failed": "Seus agentes não receberam as chaves mais recentes. {{message}}",
+    "offRecord": "O servidor lista acessos dos seus agentes que o seu próprio registro não tem. Confira na página Agentes.",
+    "toConfirm": "Um proprietário colocou um dos seus agentes em um grupo. Confirme ou recuse na página Agentes."
   }
 }

@@ -44,6 +44,7 @@ import {
   type Agent,
 } from './support/agents.ts';
 import { personWithVault, rejection } from './support/content.ts';
+import { addAgentToGroup, addToGroup, makeGroup } from './support/groups.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import {
   find,
@@ -500,6 +501,28 @@ describe('what an agent can reach', () => {
     );
     // Bob's app, at its next unlock, seals it the new version.
     expect(await agentOperations.resealAgents(bob.ctx)).toBe(1);
+    const fresh = await openAgentSession(agent.api, {
+      ...agent.kept,
+      identity: agent.identity,
+      person: bob.vault.identity.public,
+    });
+    await pages.editDraft(fresh, lib.page, { markdown: 'after the rotation' });
+  });
+
+  it('is resealed by its person’s unlock work, which counts the groups to confirm', async () => {
+    const { alice, bob, lib, shareId } = await sharedLibrary('editor');
+    // Without agents in the record there is nothing to do.
+    expect(await agentOperations.agentWork(bob.ctx)).toEqual({ offRecord: 0, toConfirm: 0 });
+    const agent = await enrolledAgent(t, bob, {
+      picks: [{ spaceId: lib.spaceId, folderId: lib.shared, role: 'editor' }],
+    });
+    await sharing.rotateKeys(alice.ctx, { spaceId: lib.spaceId, shareId });
+    // An owner puts it in a group, which waits for Bob to confirm.
+    const family = await makeGroup(alice, lib.spaceId, 'Family');
+    await addToGroup(alice, lib.spaceId, family, bob);
+    await addAgentToGroup(alice, lib.spaceId, family, agent.agentId);
+    expect(await agentOperations.agentWork(bob.ctx)).toEqual({ offRecord: 0, toConfirm: 1 });
+    // The work sealed it the rotated version.
     const fresh = await openAgentSession(agent.api, {
       ...agent.kept,
       identity: agent.identity,

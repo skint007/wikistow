@@ -240,7 +240,16 @@ export type PagesParams = {
    * Members and owners of a space, for its owners (#1261); `start` opens it
    * at one owner task, as the owner work card does (#1262).
    */
-  Members: { spaceId: SpaceId; start?: { kind: 'add-again'; ownerId: IdentityId } | undefined };
+  Members: {
+    spaceId: SpaceId;
+    start?: { kind: 'add-again'; ownerId: IdentityId } | undefined;
+    /**
+     * Opened from outside the Pages tab, as from a declined key's warnings
+     * (#1379): a new route's ID, so it never takes over a Members screen
+     * already open, with its unfinished work, but opens over it.
+     */
+    opened?: string;
+  };
   /**
    * Export… (#1273): the space, a folder of it, or a page, as a zip for the
    * share sheet; `name` is what is exported, as shown.
@@ -331,7 +340,12 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         <Stack.Screen name="Import">
           {(props) => <ImportScreen {...props} tools={tools} />}
         </Stack.Screen>
-        <Stack.Screen name="Members" options={{ title: tools.words.sharing.membersTitle }}>
+        <Stack.Screen
+          name="Members"
+          options={{ title: tools.words.sharing.membersTitle }}
+          // Only a route opened with `opened` has an ID: a fresh one each time.
+          getId={({ params }) => params.opened}
+        >
           {(props) => <MembersScreen {...props} tools={tools} />}
         </Stack.Screen>
         <Stack.Screen name="Groups" options={{ title: tools.words.sharing.groupsTitle }}>

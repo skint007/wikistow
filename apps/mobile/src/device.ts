@@ -540,6 +540,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       confirmAgentGroup: client.agentOperations.confirmAgentGroup,
       leaveAgentGroup: client.agentOperations.leaveAgentGroup,
       revokeAgent: client.agentOperations.revokeAgent,
+      agentWork: client.agentOperations.agentWork,
       CryptoError: client.CryptoError,
     },
     trash: {

@@ -2336,5 +2336,12 @@
     "noPublication": "Denne siden har ingen publisering å endre.",
     "savingFirst": "Lagrer endringene dine før utkastet åpnes…",
     "tickedWaits": "Det du krysset av, venter på å bli sendt"
+  },
+  "agentWork": {
+    "agents": "Agenter",
+    "note": ": {{note}}",
+    "failed": "Agentene dine fikk ikke de nyeste nøklene. {{message}}",
+    "offRecord": "Serveren viser tilgang for agentene dine som din egen oversikt ikke har. Sjekk det på Agenter-siden.",
+    "toConfirm": "En eier la en av agentene dine i en gruppe. Bekreft eller avvis det på Agenter-siden."
   }
 }

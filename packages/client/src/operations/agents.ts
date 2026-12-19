@@ -13,6 +13,7 @@ import {
 } from '@wikistow/contracts';
 import type { z } from 'zod';
 import { ApiError } from '../api/client.ts';
+import { picksOffRecord } from '../agent-model.ts';
 import { sealForAgent, type MissingVersions } from '../agents.ts';
 import type { AgentShare, ContactsChange, ContactsPayloads, OwnAgent } from '../contacts.ts';
 import { enrollmentDeadline } from '../enrollment.ts';
@@ -446,6 +447,35 @@ export async function resealAgents(ctx: ClientContext): Promise<number> {
     sealed += await resealAgent(ctx, agent, groups, writes);
   }
   return sealed;
+}
+
+/**
+ * What an app's unlock note says of this person's agents: the picks the
+ * server lists that their own record doesn't back (`picksOffRecord`), which
+ * get no keys, and the groups owners put their agents in that wait for them
+ * to confirm.
+ */
+export type AgentWork = { offRecord: number; toConfirm: number };
+
+/**
+ * The agent work of every unlock (section 9.4), as each app of this person
+ * runs it once the session is confirmed: seal to their agents the key
+ * versions they lack (`resealAgents`), then count what the note shows
+ * (`AgentWork`). A person with no agents in their record has none. A
+ * failure is thrown as it is, for the app to say in its own words and try
+ * again at the next unlock.
+ */
+export async function agentWork(ctx: ClientContext): Promise<AgentWork> {
+  requirePerson(ctx);
+  if (ctx.contacts.book.payloads.shared.agents.length === 0) return { offRecord: 0, toConfirm: 0 };
+  await resealAgents(ctx);
+  const listed = await listAgents(ctx);
+  const groups = await listAgentGroups(ctx);
+  return {
+    // The record as resealing left it: it may have added revoked agents.
+    offRecord: picksOffRecord(listed, ctx.contacts.book.payloads.shared.agents).length,
+    toConfirm: groups.filter((group) => !group.confirmed).length,
+  };
 }
 
 type SpaceWrites = Map<SpaceId, Awaited<ReturnType<typeof spaceKeys>>>;

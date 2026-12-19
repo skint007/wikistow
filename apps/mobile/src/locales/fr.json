@@ -2336,5 +2336,12 @@
     "noPublication": "Cette page n’a pas de publication à modifier.",
     "savingFirst": "Enregistrement de vos modifications avant l’ouverture du brouillon…",
     "tickedWaits": "Ce que vous avez coché attend d’être envoyé"
+  },
+  "agentWork": {
+    "agents": "Agents",
+    "note": " : {{note}}",
+    "failed": "Vos agents n’ont pas reçu les clés les plus récentes. {{message}}",
+    "offRecord": "Le serveur indique pour vos agents des accès que votre propre registre n’a pas. Vérifiez-le sur la page Agents.",
+    "toConfirm": "Un propriétaire a mis l’un de vos agents dans un groupe. Confirmez ou refusez sur la page Agents."
   }
 }
