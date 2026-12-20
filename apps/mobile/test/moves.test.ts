@@ -366,6 +366,7 @@ describe('what a copy’s refusal names, as trust narrows (#1494)', () => {
       { sourceId: 'p1', kind: 'page', name: 'Sam NEW title' },
       { sourceId: 'p2', kind: 'page', name: '  ' },
     ],
+    unpublished: [{ pageId: 'p1', title: 'Sam NEW title' }],
   } as unknown as copyOperations.CopyPreview;
   const refused = new PagesRefused('published-elsewhere', ['p1', 'p2', 'gone']);
 
@@ -427,6 +428,7 @@ describe('what a copy’s refusal names, as trust narrows (#1494)', () => {
     for (const listener of store.listeners) listener();
     const stripped = observer.getCurrentResult().data!;
     expect(stripped.nodes.map((node) => node.name)).toEqual(['Plans', null, null]);
+    expect(stripped.unpublished).toEqual([{ pageId: 'p1', title: null }]);
     expect(stripped.copyId).toBe('c1');
     expect(checkedOf(stripped)).toBe(1);
     // What a refusal names from it meanwhile names none.

@@ -185,11 +185,13 @@ export const moveNotes = (
 /**
  * A copy's preview without the titles its pages' versions gave (#1494),
  * shown in its place once the phone trusts less than it was read under
- * (`titled`): its folders' names stay, as the tree's do.
+ * (`titled`): its pages' names, and the titles of those it leaves
+ * unpublished; its folders' names stay, as the tree's do.
  */
 export const untitledCopy = (preview: copyOperations.CopyPreview): copyOperations.CopyPreview => ({
   ...preview,
   nodes: preview.nodes.map((node) => (node.kind === 'page' ? { ...node, name: null } : node)),
+  unpublished: preview.unpublished.map((page) => ({ ...page, title: null })),
 });
 
 /** What a line says, and what it says once the titles in it were checked under a trust narrowed since. */
