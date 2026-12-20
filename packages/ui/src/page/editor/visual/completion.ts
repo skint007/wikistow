@@ -77,6 +77,16 @@ function typingAt(state: EditorState): Typing | null {
   };
 }
 
+/**
+ * What the options for `typing` are found for: its kind and where it
+ * starts, and for a link, the page its heading is of, after `#`. Typing
+ * on in the same list keeps it.
+ */
+function forTyping(typing: Typing): string {
+  const hash = typing.kind === 'link' ? typing.typed.indexOf('#') : -1;
+  return `${typing.kind}:${typing.from}:${hash < 0 ? '' : typing.typed.slice(0, hash + 1)}`;
+}
+
 /** The list on screen: its options, the one Enter takes, and where the link starts. */
 export type CompletionList = {
   id: string;
@@ -111,7 +121,12 @@ export class LinkCompletion {
   #asked = 0;
   // The headings found for the link typed at `from` up to its `#`, kept
   // while only the heading is typed: they may take a while to read (#87).
+  // Never when they're cheap to look up again (`LinkAssist.headingsNow`).
   #headings: { from: number; target: string; found: Promise<LinkOptions | null> } | null = null;
+  // What the list shown is for (`forTyping`): typing it isn't for closes it at once.
+  #shownFor: string | null = null;
+  // Whether options are still being found for the typing now.
+  #finding = false;
 
   constructor(
     links: () => LinkAssist,
@@ -152,19 +167,47 @@ export class LinkCompletion {
   }
 
   #update(view: EditorView) {
+    // Nothing is worked out while the editor hasn't focus, as when the
+    // pages or the index change after it lost it: typing there works them
+    // out again, from what the page offers then (#1355).
+    if (!view.hasFocus()) {
+      this.#asked++;
+      this.#typing = null;
+      this.#finding = false;
+      // Out of the link the person closed the list of, as when Find
+      // selects a match: the next link gets its list.
+      if (!typingAt(view.state)) [this.#dismissed, this.#headings] = [null, null];
+      if (this.#list) this.#show(null);
+      return;
+    }
     const typing = typingAt(view.state);
     const was = this.#typing;
     if (typing && was && typing.from === was.from && typing.typed === was.typed) return;
     this.#typing = typing;
     // Options still being found are for typing that's gone.
     const asked = ++this.#asked;
+    this.#finding = false;
     if (!typing || this.#dismissed === typing.from) {
       if (!typing) [this.#dismissed, this.#headings] = [null, null];
       if (this.#list) this.#show(null);
       return;
     }
+    // A list for other typing, as the pages listed before the link's `#`,
+    // or another link's headings, goes at once, so Enter can't write one of
+    // its options while this typing's are found, which may take a while, as
+    // on the phone (#1355). So does a link's headings' list when they are
+    // looked up again (`LinkAssist.headingsNow`): what the lookup finds
+    // now may have none of them.
+    const shownFor = forTyping(typing);
+    const again =
+      typing.kind === 'link' &&
+      typing.typed.includes('#') &&
+      this.#links().headingsNow !== undefined;
+    if (this.#list && (this.#shownFor !== shownFor || again)) this.#show(null);
+    this.#finding = true;
     void this.#options(typing).then((found) => {
       if (asked !== this.#asked || this.#view !== view) return;
+      this.#finding = false;
       const typed = typing.typed.slice(found?.start ?? 0);
       const options = !found
         ? []
@@ -180,6 +223,7 @@ export class LinkCompletion {
         typing.kind === 'reference' ? typing.from - typing.prefix.length : typing.from,
       );
       const label = typing.kind === 'link' ? said('completion.link') : said('completion.property');
+      this.#shownFor = shownFor;
       this.#show({ id: this.id, label, options, active: 0, at: { left, top, bottom } });
     });
   }
@@ -198,11 +242,12 @@ export class LinkCompletion {
           found && { ...found, options: found.options.filter((option) => option.type === 'page') },
       );
     }
-    if (hash < 0) return linkOptions(typing.typed, this.#links(), this.#markdown);
+    const links = this.#links();
+    if (hash < 0 || links.headingsNow) return linkOptions(typing.typed, links, this.#markdown);
     const target = typing.typed.slice(0, hash + 1);
     const kept = this.#headings;
     if (kept?.from === typing.from && kept.target === target) return kept.found;
-    const found = linkOptions(typing.typed, this.#links(), this.#markdown);
+    const found = linkOptions(typing.typed, links, this.#markdown);
     this.#headings = { from: typing.from, target, found };
     return found;
   }
@@ -267,6 +312,14 @@ export class LinkCompletion {
 
   #key(event: KeyboardEvent): boolean {
     const list = this.#list;
+    // Escape while the options are still found: they aren't shown when
+    // they are, and the key is the editor's.
+    if (!list && event.key === 'Escape' && this.#typing && this.#finding) {
+      this.#dismissed = this.#typing.from;
+      this.#asked++;
+      this.#finding = false;
+      return false;
+    }
     if (!list || event.altKey || event.ctrlKey || event.metaKey) return false;
     switch (event.key) {
       case 'ArrowDown':
@@ -281,6 +334,8 @@ export class LinkCompletion {
         return true;
       case 'Escape':
         this.#dismissed = this.#typing?.from ?? null;
+        // Nor shown once found.
+        this.#asked++;
         this.#show(null);
         return true;
       default:
@@ -310,6 +365,7 @@ export class LinkCompletion {
           handleDOMEvents: {
             blur: () => {
               this.#asked++;
+              this.#finding = false;
               if (this.#list) this.#show(null);
               this.#typing = null;
               return false;

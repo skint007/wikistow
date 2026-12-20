@@ -2,6 +2,7 @@
 // React here: the reader's worker (`packages/ui/src/page/markdown.worker.ts`)
 // loads this.
 import {
+  headingSource,
   highlightFromMarkdown,
   highlightSyntax,
   highlightToMarkdown,
@@ -15,6 +16,7 @@ import {
   wikilinkFromMarkdown,
   wikilinkSyntax,
   wikilinkToMarkdown,
+  type HeadingSource,
 } from '../markdown/index.ts';
 import type { Root, RootContent } from 'mdast';
 import remarkGfm from 'remark-gfm';
@@ -132,6 +134,37 @@ export function headingTexts(markdown: string): string[] {
   const texts: string[] = [];
   for (const node of markdownNodes(parseMarkdown(splitFrontmatter(markdown).body))) {
     if (node.type === 'heading') texts.push(markdownText(node).trim());
+  }
+  return texts;
+}
+
+/**
+ * The names of a page's headings as `headingTexts` gives them, which is
+ * what `headingId` names and a link to one names, for the search index to
+ * keep (`readHeadings` in `indexSpaces`, #1355). Only the first `limit`
+ * characters of the body are read, cut at a line's end (`headingSource`),
+ * so a page of any size is read in bounded time: a heading past them isn't
+ * there, and one whose setext underline is past them isn't one.
+ */
+export const indexHeadings = (markdown: string, limit?: number): string[] =>
+  headingNamesOf(headingSource(markdown, limit));
+
+/**
+ * The names `indexHeadings` gives, from what `headingSource` took of the
+ * page. The cut only leaves headings out: one before it is read as in the
+ * whole page, as a heading's block ends on its own line, but for a link or
+ * footnote a definition past the cut could make of its brackets, so a page
+ * cut leaves out its headings written with a bracket.
+ */
+export function headingNamesOf({ body, cut }: HeadingSource): string[] {
+  const texts: string[] = [];
+  for (const node of markdownNodes(parseMarkdown(body))) {
+    if (node.type !== 'heading') continue;
+    // A definition past the cut could make a bracket in it a link or a
+    // footnote, which reads otherwise: such a heading is left out.
+    const { start, end } = node.position ?? {};
+    if (cut && body.slice(start?.offset ?? 0, end?.offset ?? body.length).includes('[')) continue;
+    texts.push(markdownText(node).trim());
   }
   return texts;
 }

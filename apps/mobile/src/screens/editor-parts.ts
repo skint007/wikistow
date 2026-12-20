@@ -3,10 +3,11 @@
 // diagram frame, which the reader's share (`Diagrams`); and query tables and
 // references to other pages' values, from the session's search index, sent
 // to the editor as the space's pages, as this person may see them now
-// (`IndexOpening`). The index is wanted only once the text has a query
-// block or a reference to another page, or Add property asks for the keys
-// the folder's pages use (`want`).
-import type { SpaceId } from '@wikistow/contracts';
+// (`IndexOpening`), with each page's headings for `[[Page#`. The index is
+// wanted only once the text has a query block or a reference to another
+// page, Add property asks for the keys the folder's pages use, or a link
+// asks for another page's headings (`want`).
+import type { PageId, SpaceId } from '@wikistow/contracts';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DiagramFailed } from '../diagrams';
 import type { Tree } from '../pages';
@@ -29,6 +30,8 @@ type IndexOpening = {
     properties: unknown[];
     links: { key: string; pageId: string | null }[];
     updated: string | null;
+    /** Its headings, as the reader names them, for `[[Page#` (#1355); null until read. */
+    headingNames: string[] | null;
   }[];
   /** The space's folders, or null when its tree couldn't be loaded. */
   folders: { id: string; parentId: string | null; name: string | null }[] | null;
@@ -62,6 +65,8 @@ export function useEditorParts(
   text: (markdown: string) => void;
   /** The index is wanted from now on, as for Add property's key suggestions. */
   want: () => void;
+  /** A link asks for the page's headings: the index is wanted, and its names read first. */
+  wantHeadings: (pageId: string) => void;
   /** The space's tree was loaded again: its folders go to the editor. */
   treeChanged: () => void;
 } {
@@ -79,7 +84,14 @@ export function useEditorParts(
     },
     [lib, want],
   );
-  const { indexing, keptRuns } = usePhoneIndex(tools.index, once);
+  const { indexing, keptRuns, named } = usePhoneIndex(tools.index, once);
+  const wantHeadings = useCallback(
+    (pageId: string) => {
+      want();
+      if (spaceId) tools.index.readHeadingsOf(spaceId, pageId as PageId);
+    },
+    [want, spaceId, tools.index],
+  );
   const withdrawals = useSyncExternalStore(onWithdrawn, withdrawnCount);
   const treeNow = useRef(tree);
   treeNow.current = tree;
@@ -88,6 +100,10 @@ export function useEditorParts(
 
   useEffect(() => {
     if (!ready || !once || !spaceId) return;
+    // A state the index has left since this render, as a failed build that
+    // the editor's first want started again: the next render sends the
+    // state it is in, so the editor isn't told of a failure that's over (#1355).
+    if (tools.index.get().indexing !== indexing) return;
     if (indexing?.state !== 'ready') {
       // The editor shows its tables as still being built until it has the
       // pages, a build after a failure too, and says so when it failed.
@@ -111,6 +127,9 @@ export function useEditorParts(
         properties: [...entry.properties],
         links: [...entry.links],
         updated: entry.updated,
+        // In the same version as the rest, a change waiting here included,
+        // once read: they are read after the index is built, and sent then.
+        headingNames: nullable(indexing.index.headings(spaceId, entry.pageId)),
       }));
     // None when the tree couldn't be loaded: the editor opens only once it
     // was asked for, so it says the folders couldn't be loaded, rather than
@@ -124,9 +143,22 @@ export function useEditorParts(
     const index: IndexOpening = { pages, folders };
     post({ type: 'index', index });
     // `withdrawals` and `keptRuns`: sent again when something is taken away,
-    // or the keeper kept what changed; `drawn`: a page drawn afresh has none;
+    // or the keeper kept what changed; `named`: headings' names were read; `drawn`: a page drawn afresh has none;
     // `trees`: the space's tree loaded again.
-  }, [ready, once, spaceId, indexing, tools.index, lib, post, withdrawals, keptRuns, drawn, trees]);
+  }, [
+    ready,
+    once,
+    spaceId,
+    indexing,
+    tools.index,
+    lib,
+    post,
+    withdrawals,
+    keptRuns,
+    named,
+    drawn,
+    trees,
+  ]);
 
   // Each answered to the editor page that asked: one drawn afresh asks again.
   const drawnNow = useRef(drawn);
@@ -153,5 +185,7 @@ export function useEditorParts(
     },
     [tools.diagrams, post],
   );
-  return { draw, text, want, treeChanged };
+  return { draw, text, want, wantHeadings, treeChanged };
 }
+
+const nullable = (names: readonly string[] | null) => (names === null ? null : [...names]);

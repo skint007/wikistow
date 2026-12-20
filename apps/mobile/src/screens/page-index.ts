@@ -32,8 +32,12 @@ export type Indexing =
     }
   | { state: 'failed'; why: string };
 
-/** The index as shown, and how many keeper passes there have been: a new object at each change. */
-export type IndexShown = { indexing: Indexing | null; keptRuns: number };
+/**
+ * The index as shown, how many keeper passes there have been, and how many
+ * times headings' names were read for it since it was built
+ * (`PageIndex.readHeadings`): a new object at each change.
+ */
+export type IndexShown = { indexing: Indexing | null; keptRuns: number; named: number };
 
 /** A page as the index holds it, as far as what's allowed reads it. */
 export type Indexed = {
@@ -54,11 +58,13 @@ export type Indexed = {
  * meanwhile, so a run of changes never keeps it from being built.
  */
 export class PhoneIndex {
-  #shown: IndexShown = { indexing: null, keptRuns: 0 };
+  #shown: IndexShown = { indexing: null, keptRuns: 0, named: 0 };
   readonly #listeners = new Set<() => void>();
   // Whether the pages changed since the index was built: built again when wanted.
   #stale = true;
   #building: AbortController | null = null;
+  // Reading the headings' names of the index shown, after its build (#1355).
+  #naming: AbortController | null = null;
   // The index last built, whose pages the next build takes again (`keptPages`).
   #last: PageIndex | null = null;
   #running = false;
@@ -256,17 +262,29 @@ export class PhoneIndex {
     // which is every page (ADR 0009), and asks the server nothing.
     const live = tools.connection.get().online && !opened.unconfirmed;
     const from = live || !opened.keptContent ? 'server' : 'kept';
-    const kept = from === 'server' && this.#last ? library.keptPages(this.#last) : null;
+    const last = this.#last ? library.keptPages(this.#last) : null;
+    const kept = from === 'server' ? last : null;
     // Each page's links too, which query tables' page links and Linked from
     // read through (`IndexedEntry.links`), as the web's index keeps them.
     const readLinks = library.readWikilinksHere;
+    // And its headings' names, which the editor offers after `[[Page#`
+    // (#1355): read once the index is shown, and taken from the last index
+    // for a version it held, offline too, so a rebuild reads only what changed.
+    const readHeadings = library.indexHeadings;
+    const named = last;
     void (async () => {
       const built = await library
-        .indexSpaces(opened, { from, kept, signal: stop.signal, readLinks })
+        .indexSpaces(opened, { from, kept, signal: stop.signal, readLinks, readHeadings, named })
         .catch((error: unknown) => {
           // No answer, though it seemed online: from what's kept, as the web falls back.
           if (from !== 'server' || !opened.keptContent || !noWord(error)) throw error;
-          return library.indexSpaces(opened, { from: 'kept', signal: stop.signal, readLinks });
+          return library.indexSpaces(opened, {
+            from: 'kept',
+            signal: stop.signal,
+            readLinks,
+            readHeadings,
+            named,
+          });
         });
       // The drafts waiting on this phone, at the version they're based on,
       // as the page shows them (ADR 0009, decision 7), as the web's index takes them.
@@ -280,7 +298,7 @@ export class PhoneIndex {
             opened,
             built,
             { spaces: [], saved },
-            { signal: stop.signal, readLinks },
+            { signal: stop.signal, readLinks, readHeadings },
           );
     })()
       .then(
@@ -292,6 +310,7 @@ export class PhoneIndex {
             ...this.#shown,
             indexing: { state: 'ready', index, builtAt, startedAt, keptThen },
           });
+          this.#readHeadings(index);
         },
         (error: unknown) => {
           if (stop.signal.aborted) return;
@@ -324,6 +343,38 @@ export class PhoneIndex {
         for (const waiting of [...this.#latestWaiting]) waiting();
       });
   };
+
+  /**
+   * The headings' names of `index`, now shown, read after its build, a
+   * few pages at a time, so that neither Search nor the app waits on the
+   * reader's parse of every page (#1355). Said (`named`) once read, if
+   * any were; one read for an index shown before is given up.
+   */
+  #readHeadings(index: PageIndex) {
+    this.#naming?.abort();
+    const naming = new AbortController();
+    this.#naming = naming;
+    void index.readHeadings({ signal: naming.signal }).then((read) => {
+      if (naming.signal.aborted || this.#ended || read === 0) return;
+      this.#set({ ...this.#shown, named: this.#shown.named + 1 });
+    });
+  }
+
+  /**
+   * The page's headings' names in the index shown, read now if they are
+   * still to be read, as a link asks for them (#1355): said (`named`) once
+   * read, or at once if they were, as by the pass after the build, which
+   * says so only once it has read them all. The editor asks only while
+   * the index it has lacks them.
+   */
+  readHeadingsOf(spaceId: SpaceId, pageId: PageId) {
+    const indexing = this.#shown.indexing;
+    if (indexing?.state !== 'ready') return;
+    void indexing.index.readHeadingsOf(spaceId, pageId).then((read) => {
+      if (!read || this.#ended || this.#shown.indexing !== indexing) return;
+      this.#set({ ...this.#shown, named: this.#shown.named + 1 });
+    });
+  }
 
   /**
    * Whether a page the index holds is this person's to see now, as built
@@ -389,6 +440,7 @@ export class PhoneIndex {
   reset() {
     if (this.#ended) return;
     this.#building?.abort();
+    this.#naming?.abort();
     this.#building = null;
     this.#running = false;
     this.#again = false;
@@ -406,6 +458,7 @@ export class PhoneIndex {
   end() {
     this.#ended = true;
     this.#building?.abort();
+    this.#naming?.abort();
     clearTimeout(this.#timer);
     for (const stop of this.#stops ?? []) stop();
     this.#listeners.clear();

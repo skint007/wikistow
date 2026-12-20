@@ -7,6 +7,7 @@ import { mathFromMarkdownExtension, mathSyntax } from './math.ts';
 import { wikilinkFromMarkdown, wikilinkSyntax } from './wikilink.ts';
 
 export * from './frontmatter.ts';
+export * from './heading-source.ts';
 export * from './highlight.ts';
 export * from './link-spans.ts';
 export * from './math.ts';

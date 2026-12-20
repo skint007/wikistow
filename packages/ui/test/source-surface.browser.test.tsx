@@ -1,3 +1,4 @@
+import { completionStatus, currentCompletions } from '@codemirror/autocomplete';
 import { insertNewline, undo } from '@codemirror/commands';
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -40,7 +41,7 @@ afterEach(() => {
 // React's `act` warns unless it's told it runs in a test.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-function mount(initial: string): Mounted {
+function mount(initial: string, assist: LinkAssist = links): Mounted {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -55,7 +56,7 @@ function mount(initial: string): Mounted {
           ref={ref}
           initial={initial}
           onChange={(markdown) => changes.push(markdown)}
-          links={links}
+          links={assist}
           attachments={{ list: [], url: async () => null }}
           onFiles={(files, place) =>
             new Promise<void>((over) => void uploads.push({ files, place, over }))
@@ -89,6 +90,58 @@ const pageTexts = {
 };
 
 describe('the source surface', () => {
+  // The phone's headings are a lookup that mustn't be kept (#1355): the
+  // source editor offers no other page's, and this page's own as before.
+  describe('another page’s headings after `[[Page#`', () => {
+    const typing = (assist: Partial<LinkAssist>) => {
+      const asked: string[] = [];
+      const m = mount('# Mine\n\nGo ', {
+        ...links,
+        pages: [{ id: 'plan', title: 'Plan', folders: [] }],
+        headings: async (pageId) => {
+          asked.push(pageId);
+          return ['Dates', 'Days'];
+        },
+        ownHeadings: async () => ['Mine'],
+        ...assist,
+      });
+      m.view.focus();
+      const typed = (text: string) =>
+        act(() =>
+          m.view.dispatch({
+            changes: { from: m.view.state.doc.length, insert: text },
+            selection: { anchor: m.view.state.doc.length + text.length },
+            userEvent: 'input.type',
+          }),
+        );
+      const labels = () => currentCompletions(m.view.state).map((option) => option.label);
+      return { m, asked, typed, labels };
+    };
+
+    it('offers them where they may be kept, as the web’s', async () => {
+      const { typed, labels } = typing({});
+      typed('[[Plan#');
+      await expect.poll(labels).toEqual(['Dates', 'Days']);
+    });
+
+    it('offers none where they mustn’t be kept, and this page’s own still', async () => {
+      const { m, asked, typed, labels } = typing({ headingsNow: () => ['Dates', 'Days'] });
+      typed('[[#');
+      await expect.poll(labels).toEqual(['Mine']);
+      act(() =>
+        m.view.dispatch({
+          changes: { from: m.view.state.doc.length - 3, to: m.view.state.doc.length },
+        }),
+      );
+      typed('[[Plan#');
+      expect(completionStatus(m.view.state)).toBe('pending');
+      // Answered, with nothing: no list, and Plan's never asked for.
+      await expect.poll(() => completionStatus(m.view.state)).toBeNull();
+      expect(labels()).toEqual([]);
+      expect(asked).toEqual([]);
+    });
+  });
+
   for (const [name, text] of Object.entries(pageTexts)) {
     it(`gives back ${name} text exactly, and reports no edit for opening it`, () => {
       const m = mount(text);
