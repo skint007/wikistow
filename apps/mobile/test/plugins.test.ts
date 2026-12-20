@@ -1112,6 +1112,61 @@ describe('the phone’s plugins', () => {
     );
   });
 
+  it('lets one start of a version a session make the writes it makes as it starts (#1469)', async () => {
+    const NEWER = 'b'.repeat(64);
+    const approval = {
+      id: 'starter',
+      hash: HASH,
+      enabled: true,
+      access: [{ spaceId: SPACE, folderId: null, access: 'write' }],
+      ownParts: [],
+      settings: {},
+    };
+    state.approvals = [approval];
+    const { plugins } = session([
+      {
+        id: 'starter',
+        versions: [
+          { hash: HASH, manifest: manifest('starter', { access: 'write' }) },
+          { hash: NEWER, manifest: manifest('starter', { access: 'write', version: '2.0.0' }) },
+        ],
+      },
+    ]);
+    const claim = (start: unknown, version = HASH) =>
+      plugins.answer(as('starter', version), 'start.writes', [start], place);
+    // The first to ask makes them; it may ask again; any other page's start doesn't.
+    expect(await claim('page-a-1')).toBe(true);
+    expect(await claim('page-b-1')).toBe(false);
+    expect(await claim('page-a-1')).toBe(true);
+    for (const odd of ['', 7, null, 'x'.repeat(101)])
+      expect(await refusal(claim(odd))).toBe('invalid');
+    // Started again as its page access narrows: the web starts it once, so it makes none.
+    state.approvals = [{ ...approval, access: [{ ...approval.access[0]!, folderId: 'folder-1' }] }];
+    plugins.changed();
+    await plugins.set();
+    expect(await claim('page-a-2')).toBe(false);
+    expect(await claim('page-a-1')).toBe(true);
+    // Updated: the new version's first start makes them, as the web starts it afresh.
+    state.approvals = [{ ...approval, hash: NEWER }];
+    plugins.changed();
+    await plugins.set();
+    expect(await refusal(claim('page-a-1'))).toBe('unloaded');
+    expect(await claim('page-c-1', NEWER)).toBe(true);
+    expect(await claim('page-a-3', NEWER)).toBe(false);
+    // Turned off and on again: started afresh, as on the web.
+    await plugins.answer(as('starter', NEWER), 'enable', [false], place);
+    state.approvals = [{ ...approval, hash: NEWER, enabled: false }];
+    expect(await refusal(claim('page-d-1', NEWER))).toBe('unloaded');
+    state.approvals = [{ ...approval, hash: NEWER }];
+    plugins.changed();
+    await plugins.set();
+    expect(await claim('page-d-1', NEWER)).toBe(true);
+    // A page's own call names no plugin, so it has no start.
+    expect(await refusal(plugins.answer(as(''), 'start.writes', ['page-a-1'], place))).toBe(
+      'unloaded',
+    );
+  });
+
   it('moves pages to the trash once the person agrees, and leaves a page it took', async () => {
     state.approvals = [
       {
