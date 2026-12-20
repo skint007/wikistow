@@ -137,7 +137,8 @@ export function typedPlaces(
   typed: Readonly<Record<string, TypedAt>>,
 ): { place: string; text: string }[] {
   return Object.entries(typed).flatMap(([id, { text, began, place }]) => {
-    if (text === began) return [];
+    // A text box gives its text in \n line breaks, whatever the page's are.
+    if (text === began.replace(/\r\n?/g, '\n')) return [];
     const overlap = merge.overlaps.find((each) => each.id === id);
     return [{ place: overlap ? placeLabel(t, merge, overlap) : place, text }];
   });

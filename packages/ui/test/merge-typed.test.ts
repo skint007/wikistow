@@ -33,3 +33,15 @@ it('names each place typed at, whatever is chosen there now, and leaves out text
   const replaced = { ...merge, overlaps: merge.overlaps.filter((each) => each !== first) };
   expect(typedPlaces(t, replaced, typed)).toEqual([{ place: label, text: 'Water when dry.' }]);
 });
+
+it('counts text typed back as Edit… began as nothing, in a page of CRLF line breaks', () => {
+  const merge = pageMerge.mergePayloads(
+    page('# Plan\r\n\r\nWater weekly.\r\n'),
+    page('# Plan\r\n\r\nWater daily.\r\n'),
+    page('# Plan\r\n\r\nWater never.\r\n'),
+  );
+  const [first] = merge.overlaps;
+  const began = first && 'draft' in first ? first.draft : '';
+  const typed = { [first!.id]: typedAt(t, merge, first!, began.replace(/\r\n?/g, '\n')) };
+  expect(typedPlaces(t, merge, typed)).toEqual([]);
+});
