@@ -777,7 +777,13 @@ export const sharedOptions = (tools: PagesTools) => ({
  */
 export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
   queryKey: ['tree', spaceId],
-  queryFn: () => spaceTree(tools, spaceId, live(tools), lostSince(tools.connection)),
+  // The server's word that the session ended signs the account out from the read itself,
+  // heard so whichever screen asked, the assistant's links included, and after it went (#1422).
+  queryFn: () =>
+    spaceTree(tools, spaceId, live(tools), lostSince(tools.connection)).catch((error: unknown) => {
+      if (error instanceof ApiError && error.code === 'unauthenticated') tools.signedOut();
+      throw error;
+    }),
 });
 
 /**

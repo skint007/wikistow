@@ -43,6 +43,7 @@ import { Button, Problem } from './parts';
 import { SmallButton } from './sharing-parts';
 import { Hint, LabelledField } from './settings-parts';
 import { reloaded } from './PagesTab';
+import { aiProvider } from '../ai-provider';
 import type { YouTools } from './YouTab';
 
 const AI_VARIABLES: Record<Ai['environment'][number], string> = {
@@ -181,7 +182,12 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
     );
   };
 
-  const save = () =>
+  const save = () => {
+    if (busy) return;
+    // The provider may change from now until the save settles, however many times its
+    // work goes (a sign-in prompt sends it again): the assistant sends nothing
+    // meanwhile, and a reply running stops before its next request (#1422).
+    const ended = aiProvider.begin();
     void run(
       async () => {
         // A save may replace the saved key, whatever comes of it, an answer lost
@@ -199,9 +205,13 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
       },
       // What the rest of the app shows, the assistant and its row under You (#1274),
       // read again whatever came of it: an answer lost may hide a change that landed.
-      () => reloaded(queries, ['ai-status']),
+      () => {
+        ended();
+        return reloaded(queries, ['ai-status']);
+      },
       'save',
-    );
+    ).finally(ended);
+  };
   const check = () =>
     void run(
       async () => {
