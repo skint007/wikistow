@@ -464,6 +464,36 @@ describe('the phone’s plugins', () => {
     expect(kept).toEqual([]);
   });
 
+  it('runs a plugin reinstalled elsewhere once the session’s record forgets it was off here', async () => {
+    const dusk = { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} };
+    state.approvals = [dusk];
+    let kept: readonly string[] = ['on'];
+    const offHere = { get: () => kept, set: (ids: readonly string[]) => void (kept = ids) };
+    const { plugins } = session(
+      [{ id: 'on', versions: [{ hash: HASH, manifest: manifest('on') }] }],
+      undefined,
+      undefined,
+      offHere,
+    );
+    expect((await plugins.set()).plugins).toEqual([]);
+    const told = vi.fn();
+    plugins.subscribe(told);
+    // Removed on another device, then reinstalled there (version 4), heard
+    // of while this phone's own write, which merges the removal, is still
+    // on its way: the session's record still approves it, so it stays off here.
+    plugins.observe({ mark: { version: 4, contactsHash: 'h4' }, approvals: [dusk] } as never);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect((await plugins.set()).plugins).toEqual([]);
+    // The write lands (version 3, without it): the choice is forgotten, the
+    // places are told, and the reinstalled plugin runs.
+    state.approvals = [];
+    const before = told.mock.calls.length;
+    plugins.recordChanged();
+    await vi.waitFor(() => expect(told.mock.calls.length).toBeGreaterThan(before));
+    expect(kept).toEqual([]);
+    expect((await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id)).toEqual(['on']);
+  });
+
   it('lists again while the server can be reached, after a listing that left a file out', async () => {
     state.approvals = [
       { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },

@@ -211,7 +211,7 @@ export class PhonePlugins {
     timer: null,
     pause: RETRY_FIRST_MS,
   };
-  /** The record's plugin approvals as last heard (`recordChanged`). */
+  /** What decides what runs, as last told (`#goesBy`, `recordChanged`). */
   #heardRecord: string | null = null;
   /** The client library's plugin operations, once loaded: what reads the record now. */
   #operations: Awaited<ReturnType<typeof client>>['pluginOperations'] | null = null;
@@ -392,7 +392,7 @@ export class PhonePlugins {
     this.#operations = pluginOperations;
     const { pluginRoutes } = await contracts();
     const approvals = this.#approvalsIn(pluginOperations)(ctx);
-    this.#heardRecord ??= recordKey(approvals);
+    this.#heardRecord ??= this.#goesBy(pluginOperations);
     const runtime = this.#runtime();
     if (approvals.length === 0) {
       const text = await runtime;
@@ -539,6 +539,18 @@ export class PhonePlugins {
     return offStill(kept, approvals);
   }
 
+  /**
+   * Everything that decides what runs, as one key: the approvals the phone
+   * goes by now (`#approvalsIn`) and the plugins off on this phone, as the
+   * session's own record leaves them (`#offHere`, which forgets those it no
+   * longer approves). Whatever changes either, a record taken, one heard
+   * of, a choice forgotten by another read, changes this.
+   */
+  #goesBy(operations: Awaited<ReturnType<typeof client>>['pluginOperations']): string {
+    const approvals = this.#approvalsIn(operations)(this.#tools().ctx);
+    return JSON.stringify([recordKey(approvals), this.#offHere(approvals)]);
+  }
+
   /** A plugin's file, as text, read once in the session. */
   #file(plugin: InstalledPlugin, path: string): Promise<string> {
     const key = `${plugin.manifest.id}/${plugin.key}/${path}`;
@@ -617,8 +629,7 @@ export class PhonePlugins {
     // unloads it, whether or not a page lists them again.
     // The record as it is now is told of: a write of this phone's, told of
     // by its screen, isn't told of again as the record it took (`recordChanged`).
-    if (this.#operations)
-      this.#heardRecord = recordKey(this.#approvalsIn(this.#operations)(this.#tools().ctx));
+    if (this.#operations) this.#heardRecord = this.#goesBy(this.#operations);
     void client()
       .then(({ pluginOperations }) => this.#reconcile(this.#approvalsIn(pluginOperations)))
       .catch(() => {});
@@ -676,11 +687,9 @@ export class PhonePlugins {
       .then(({ pluginOperations }) => {
         if (this.#ended) return;
         this.#operations = pluginOperations;
-        const ctx = this.#tools().ctx;
-        // What the session's own record no longer approves is forgotten
-        // here, whether or not what runs changed (`#offHere`).
-        this.#offHere(this.#approvalsIn(pluginOperations)(ctx));
-        const key = recordKey(this.#approvalsIn(pluginOperations)(ctx));
+        // Everything that decides what runs, the choices off here as the
+        // session's record now leaves them included: told if any changed.
+        const key = this.#goesBy(pluginOperations);
         if (key === this.#heardRecord) return;
         this.#heardRecord = key;
         this.changed();
