@@ -145,7 +145,12 @@ export type PluginPagesTools = {
   /** A plugin changed a space's tree (a page or folder made, something moved): it shows. */
   changed: (spaceId: string) => void;
   /** The trash's lists, prompt and Delete, as the phone's own (`trashFor`). */
-  trash: Pick<TrashPorts, 'spaces' | 'adder' | 'ask' | 'remove'> & {
+  trash: Pick<TrashPorts, 'spaces' | 'adder' | 'remove'> & {
+    /**
+     * One move to the trash's trees, which name its pages, and its question,
+     * which goes by what the phone trusted as those were read (#1479).
+     */
+    asking: () => Pick<TrashPorts, 'tree' | 'ask'>;
     /** How it went, once anything was tried: the trees show it, and a notice says so, with Undo. */
     after: (plugin: string, done: TrashDone) => void;
   };
@@ -1144,7 +1149,7 @@ export class PhonePlugins {
           mayStill,
           {
             ...trash,
-            tree: (spaceId) => tools().pages.tree(spaceId),
+            ...trash.asking(),
             // What an editor of it holds is saved first, and goes with it;
             // the editor then learns its page is gone (`pageWent`), as when
             // the server refuses it, keeping what was typed after to copy:

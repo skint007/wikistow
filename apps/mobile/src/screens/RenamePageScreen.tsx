@@ -22,6 +22,8 @@ import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { live, type PageInfoOf, type PagesParams, type PagesTools } from './PagesTab';
+import { checkedNow, checkedUnder } from '../trust-checked';
+import { useTitleUnder, useTrustNow } from './trust-now';
 
 type Props = NativeStackScreenProps<PagesParams, 'Rename'> & {
   tools: PagesTools;
@@ -77,7 +79,11 @@ export function RenamePageScreen({ route, navigation, tools, pageInfo }: Props) 
   const colors = useColors();
   const styles = useStyles();
   const { words, ctx, library } = tools;
-  const { spaceId, pageId, title } = route.params;
+  const { spaceId, pageId, trustAt } = route.params;
+  // The title it was given, only while the phone trusts what it did as that
+  // was checked (#1479): after a narrowing, the page goes unnamed.
+  const title = useTitleUnder(ctx, route.params.title, trustAt) ?? '';
+  const trustNow = useTrustNow(ctx);
   const page = { spaceId, pageId };
   const queries = useQueryClient();
   const reachable = useSyncExternalStore(tools.connection.subscribe, () => live(tools));
@@ -103,16 +109,30 @@ export function RenamePageScreen({ route, navigation, tools, pageInfo }: Props) 
   // meanwhile reads it again, so Save never writes back an older title.
   const draftHead = found?.info.heads.draftHead ?? null;
   const draft = useQuery({
-    queryKey: ['page', spaceId, pageId, 'rename-draft', draftHead],
-    queryFn: async () => {
-      const revision = await library.openRevisionOf(ctx, page, 'draft', draftHead as never);
-      return revision.opened.kind === 'current' ? revision.opened.payload.title : null;
-    },
+    // Read again under each count of whom the phone trusts, so a narrowing
+    // never leaves a read checked before as the last one (#1479).
+    queryKey: ['page', spaceId, pageId, 'rename-draft', draftHead, trustNow],
+    // With what the phone trusted as it was checked (#1479).
+    queryFn: () =>
+      checkedNow(
+        () => ctx.trust,
+        async (trustAt) => {
+          const revision = await library.openRevisionOf(ctx, page, 'draft', draftHead as never);
+          return {
+            title: revision.opened.kind === 'current' ? revision.opened.payload.title : null,
+            trustAt,
+          };
+        },
+      ),
     enabled: draftHead !== null,
     staleTime: Infinity,
     // The title shown before stands while a newer draft's is read.
     placeholderData: keepPreviousData,
   });
+  // The draft's title, not one checked before whom the phone trusts
+  // narrowed: the form waits while it is read again, keeping what was typed.
+  const draftTitle =
+    draft.data && checkedUnder(draft.data.trustAt, trustNow) ? draft.data.title : undefined;
   const taken = takenAway(ctx, pageId);
   // Not theirs to rename now: refused, moved to reader since it was read,
   // or a reader, or moved to another space.
@@ -177,8 +197,8 @@ export function RenamePageScreen({ route, navigation, tools, pageInfo }: Props) 
     !found ||
     away ||
     found.info.heads.draftHead === null ||
-    draft.data === undefined ||
-    draft.data === null ||
+    draftTitle === undefined ||
+    draftTitle === null ||
     draft.isError
   ) {
     const failed = !away && (info.isError || draft.isError);
@@ -196,7 +216,7 @@ export function RenamePageScreen({ route, navigation, tools, pageInfo }: Props) 
         ) : found && !away && found.info.heads.draftHead === null ? (
           // No draft of its own, as a copy published from another page.
           <Text style={styles.hint}>{words.pageRename.noDraft}</Text>
-        ) : found && !away && draft.data === null ? (
+        ) : found && !away && draftTitle === null ? (
           <Text style={styles.hint}>{words.pages.newerFormat}</Text>
         ) : (
           <ActivityIndicator color={colors.primary} />
@@ -210,7 +230,7 @@ export function RenamePageScreen({ route, navigation, tools, pageInfo }: Props) 
   const linked = links.data ? links.data.some((link) => link.pageId === pageId) : null;
   const said = library.rename.draftOnly(heads, linked);
   // Nothing to start from until the draft's title is read.
-  const value = typed ?? (draft.data === undefined ? null : (draft.data ?? ''));
+  const value = typed ?? draftTitle;
   const shownTitle = value === null ? null : library.rename.titleOf(value);
 
   const save = () => {

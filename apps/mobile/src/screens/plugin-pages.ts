@@ -9,11 +9,13 @@ import { ApiError, noAnswer } from '@wikistow/client/api';
 import { pageRoutes, type SpaceId } from '@wikistow/contracts';
 import { isolated, shown } from '../pages';
 import type { PluginPagesTools } from '../plugins';
+import type { TrashAsked } from '@wikistow/client/plugin-host';
 import { filled } from '../words';
 import { failureText } from './node-actions';
 import { showNotice } from './Notice';
 import { inTrash } from './TrashScreen';
 import type { Ask } from './WaitingChanges';
+import { givenUpOnNarrowing, titlesRead } from '../trust-checked';
 import {
   live,
   reloaded,
@@ -58,6 +60,77 @@ export function pluginPagesTools(
     if (live(now)) for (const spaceId of spaceIds) now.keepSpace(spaceId as SpaceId);
   };
 
+  /**
+   * Ask the person about a plugin's pages, named as the phone trusted at
+   * `readAt`: in the signed-in screens, not a system alert, which on
+   * Android outlives a lock and would show the pages' names over it; gone
+   * with them, it is no. One at a time, as the web's prompts take turns.
+   * Not asked once whom the phone trusts narrowed since the pages' trees
+   * were read, and given up if it narrows while shown, as it would name
+   * them by titles checked before (#1479): each is no.
+   */
+  const ask = (
+    { plugin, pages }: TrashAsked,
+    unloads: AbortSignal,
+    readAt: number | null,
+  ): Promise<boolean> => {
+    const words = tools().words.pluginTrash;
+    const one = pages.length === 1;
+    const count = String(pages.length);
+    // Each page by the folders it is in, then its title, as the web's
+    // prompt lists them; a folder it can't read is named so.
+    const list = pages
+      .map(({ title, folders }) => {
+        const path = folders.map((folder) => folder || words.unreadableFolder);
+        const names = [...path, title?.trim() ? title : untitled()];
+        return `• ${names.map((name) => isolated(shown(name))).join(' › ')}`;
+      })
+      .join('\n');
+    // Its answer, settled once: by the person, or no as soon as its
+    // plugin unloads, or whom the phone trusts narrows since its pages'
+    // trees were read, whether it is asked yet or still waits its turn.
+    const { signal, stop } = givenUpOnNarrowing(() => tools().ctx.trust, readAt, unloads);
+    if (signal.aborted) return Promise.resolve(false);
+    let settle!: (agreed: boolean) => void;
+    const answered = new Promise<boolean>((resolve) => {
+      settle = resolve;
+    });
+    let done = false;
+    let showing = false;
+    const finish = (agreed: boolean) => {
+      if (done) return;
+      done = true;
+      signal.removeEventListener('abort', abort);
+      stop();
+      settle(agreed);
+    };
+    // Its own question goes; one another plugin asks stays.
+    const abort = () => {
+      if (showing) confirm().cancel();
+      finish(false);
+    };
+    signal.addEventListener('abort', abort, { once: true });
+    const turn = prompts.then(async () => {
+      if (done) return;
+      showing = true;
+      try {
+        finish(
+          await confirm().ask(
+            filled(one ? words.titleOne : words.titleMany, { count }),
+            `${filled(one ? words.asksOne : words.asksMany, { name: isolated(shown(plugin)), count })}\n\n${list}`,
+            words.move,
+            one ? words.keepOne : words.keepMany,
+          ),
+        );
+      } finally {
+        showing = false;
+        finish(false);
+      }
+    });
+    prompts = turn.catch(() => {});
+    return answered;
+  };
+
   return {
     tree: (spaceId) => latest(treeOptions(tools(), spaceId as SpaceId)),
     index: () => tools().index.latest(),
@@ -80,62 +153,15 @@ export function pluginPagesTools(
             (unconfirmed) => (unconfirmed ? 'unconfirmed' : 'owner'),
             (error: unknown) => (noAnswer(error) && !live(tools()) ? 'checking' : 'unconfirmed'),
           ),
-      // In the signed-in screens, not a system alert, which on Android
-      // outlives a lock and would show the pages' names over it; gone with
-      // them, it is no. One at a time, as the web's prompts take turns.
-      ask: ({ plugin, pages }, signal) => {
-        const words = tools().words.pluginTrash;
-        const one = pages.length === 1;
-        const count = String(pages.length);
-        // Each page by the folders it is in, then its title, as the web's
-        // prompt lists them; a folder it can't read is named so.
-        const list = pages
-          .map(({ title, folders }) => {
-            const path = folders.map((folder) => folder || words.unreadableFolder);
-            const names = [...path, title?.trim() ? title : untitled()];
-            return `• ${names.map((name) => isolated(shown(name))).join(' › ')}`;
-          })
-          .join('\n');
-        // Its answer, settled once: by the person, or no as soon as its
-        // plugin unloads, whether it is asked yet or still waits its turn.
-        if (signal.aborted) return Promise.resolve(false);
-        let settle!: (agreed: boolean) => void;
-        const answered = new Promise<boolean>((resolve) => {
-          settle = resolve;
-        });
-        let done = false;
-        let showing = false;
-        const finish = (agreed: boolean) => {
-          if (done) return;
-          done = true;
-          signal.removeEventListener('abort', abort);
-          settle(agreed);
+      // Its pages named by their trees as read for this move, asked only
+      // while the phone trusts what it did as they were: trees read under two
+      // counts aren't (#1479).
+      asking: () => {
+        const read = titlesRead(() => tools().ctx.trust);
+        return {
+          tree: (spaceId) => read.read(() => latest(treeOptions(tools(), spaceId))),
+          ask: (asked, signal) => ask(asked, signal, read.at()),
         };
-        // Its own question goes; one another plugin asks stays.
-        const abort = () => {
-          if (showing) confirm().cancel();
-          finish(false);
-        };
-        signal.addEventListener('abort', abort, { once: true });
-        const turn = prompts.then(async () => {
-          if (done) return;
-          showing = true;
-          try {
-            finish(
-              await confirm().ask(
-                filled(one ? words.titleOne : words.titleMany, { count }),
-                `${filled(one ? words.asksOne : words.asksMany, { name: isolated(shown(plugin)), count })}\n\n${list}`,
-                words.move,
-                one ? words.keepOne : words.keepMany,
-              ),
-            );
-          } finally {
-            showing = false;
-            finish(false);
-          }
-        });
-        prompts = turn.catch(() => {});
-        return answered;
       },
       remove: (ctx, { spaceId, pageId, title }) =>
         tools()
