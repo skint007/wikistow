@@ -193,6 +193,15 @@ export class PhonePlugins {
     return set;
   }
 
+  /**
+   * List what runs now. The files of the versions the record names as it
+   * begins are read first, with the frame's runtime; what runs, with its
+   * access and settings, is then read from the record and this phone's
+   * choices as they are once all of that is in, and nothing read before
+   * the waits is given: one turned off, here or for the account, changed or
+   * replaced meanwhile runs as it is now, or not at all. One approved
+   * meanwhile waits for the next listing, which its change asks for.
+   */
   async #list(): Promise<PluginSet> {
     const { ctx } = this.#tools();
     const { approvedPlugins, pluginOperations } = await client();
@@ -200,8 +209,9 @@ export class PhonePlugins {
     const approvals = pluginOperations.listPluginApprovals(ctx);
     const runtime = this.#runtime();
     if (approvals.length === 0) {
+      const text = await runtime;
       this.#reconcile(pluginOperations.listPluginApprovals, []);
-      return { runtime: await runtime, plugins: [] };
+      return { runtime: text, plugins: [] };
     }
     let library: pluginRoutes.LibraryPlugin[];
     try {
@@ -218,57 +228,48 @@ export class PhonePlugins {
       if (!this.#library) throw error;
       library = this.#library;
     }
-    // Pruned against the record as it is now, not as the listing began: one
-    // installed and turned off here meanwhile is kept off.
-    const off = this.#offHere(pluginOperations.listPluginApprovals(ctx));
-    const running = approvedPlugins(library, approvals).filter(
-      (plugin) => plugin.enabled && runsOnPhone(plugin) && !off.includes(plugin.manifest.id),
-    );
-    const plugins = await Promise.all(
-      running.map(async (plugin): Promise<PhonePlugin | null> => {
-        const approval = approvals.find(({ id }) => id === plugin.manifest.id);
-        const { manifest } = plugin;
-        try {
-          const [ui, script, styles] = await Promise.all([
-            manifest.ui ? this.#file(plugin, manifest.ui) : null,
-            manifest.script ? this.#file(plugin, manifest.script) : null,
-            Promise.all(manifest.styles.map((file) => this.#file(plugin, file))),
-          ]);
-          return {
-            plugin,
-            access: approval?.access ?? [],
-            settings: approval?.settings ?? {},
-            ui,
-            script,
-            styles,
-          };
-        } catch {
-          // Its files can't be read now: it doesn't run on this page.
-          return null;
-        }
-      }),
-    );
-    // As the record and this phone's choices are once its files are read: one
-    // turned off, here or for the account, or replaced while they downloaded
-    // doesn't start.
-    const now = pluginOperations.listPluginApprovals(ctx);
-    const offNow = this.#offHere(now);
-    const listed = plugins.filter(
-      (each): each is PhonePlugin =>
-        each !== null &&
-        !offNow.includes(each.plugin.manifest.id) &&
-        now.some(
-          (approval) =>
-            approval.id === each.plugin.manifest.id &&
-            approval.enabled &&
-            approval.hash === each.plugin.key,
-        ),
-    );
+    /** Which plugins may run, as the record and this phone's choices are when asked. */
+    const runnable = () => {
+      const now = pluginOperations.listPluginApprovals(ctx);
+      const off = this.#offHere(now);
+      return approvedPlugins(library, now).flatMap((plugin) => {
+        const approval = now.find(({ id }) => id === plugin.manifest.id);
+        return approval && plugin.enabled && runsOnPhone(plugin) && !off.includes(approval.id)
+          ? [{ plugin, approval }]
+          : [];
+      });
+    };
+    // Each one's files, by version: a version's files never change.
+    const read = new Map<string, Pick<PhonePlugin, 'ui' | 'script' | 'styles'>>();
+    const [text] = await Promise.all([
+      runtime,
+      Promise.all(
+        runnable().map(async ({ plugin }) => {
+          const { manifest } = plugin;
+          try {
+            const [ui, script, styles] = await Promise.all([
+              manifest.ui ? this.#file(plugin, manifest.ui) : null,
+              manifest.script ? this.#file(plugin, manifest.script) : null,
+              Promise.all(manifest.styles.map((file) => this.#file(plugin, file))),
+            ]);
+            read.set(`${manifest.id}/${plugin.key}`, { ui, script, styles });
+          } catch {
+            // Its files can't be read now: it doesn't run on this page.
+          }
+        }),
+      ),
+    ]);
+    const listed = runnable().flatMap(({ plugin, approval }): PhonePlugin[] => {
+      const files = read.get(`${plugin.manifest.id}/${plugin.key}`);
+      return files
+        ? [{ plugin, access: approval.access, settings: approval.settings, ...files }]
+        : [];
+    });
     this.#reconcile(
       pluginOperations.listPluginApprovals,
       listed.map(({ plugin }) => plugin),
     );
-    return { runtime: await runtime, plugins: listed };
+    return { runtime: text, plugins: listed };
   }
 
   /**

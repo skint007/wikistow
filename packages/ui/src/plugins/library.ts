@@ -8,7 +8,7 @@ import {
 import { pluginRoutes, type PluginUploadFile } from '@wikistow/contracts';
 import { checkPlugin, noManifest } from '@wikistow/plugin-sdk/files';
 import { MANIFEST_FILE, type Manifest } from '@wikistow/plugin-sdk/manifest';
-import { libraryRequest as requestFor } from '@wikistow/client/plugin-manage';
+import { libraryRequest as requestFor, offStill } from '@wikistow/client/plugin-manage';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { ApiError } from '@wikistow/client/api';
 import { z } from 'zod';
@@ -232,7 +232,7 @@ export function libraryStore(files: LibraryFiles, offHere: OffHere): PluginStore
   /** What is off here, forgetting any no longer approved, so a later install starts on. */
   const offNow = async (vault: Unlocked, approvals: readonly PluginApproval[]) => {
     const kept = await offHere.get(vault);
-    const off = kept.filter((id) => approvals.some((approval) => approval.id === id));
+    const off = offStill(kept, approvals);
     if (off.length < kept.length) await offHere.set(vault, off);
     return off;
   };

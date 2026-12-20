@@ -145,6 +145,8 @@ function session(
   listed: () => Promise<unknown> = async () => {},
   /** The plugins off on this phone only. */
   offHere?: { get(): readonly string[]; set(ids: readonly string[]): void },
+  /** What each file waits for before it is served. */
+  filed: () => Promise<unknown> = async () => {},
 ) {
   const asked: string[] = [];
   const ctx = {
@@ -169,6 +171,7 @@ function session(
   };
   const send = (async (url: string) => {
     asked.push(url);
+    await filed();
     return new Response(`/* ${url.split('/').at(-1)} */`);
   }) as unknown as typeof fetch;
   const plugins = new PhonePlugins(
@@ -1057,30 +1060,49 @@ describe('the phone’s plugins', () => {
     expect(await refusal(reading)).toBe('unloaded');
   });
 
-  it('starts no plugin turned off while its files were read', async () => {
-    state.approvals = [
-      { id: 'one', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
-      { id: 'two', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
-    ];
+  it('gives what runs as the record and this phone are once its files are read', async () => {
+    const NEWER = 'b'.repeat(64);
+    const approval = (id: string) => ({
+      id,
+      hash: HASH,
+      enabled: true,
+      access: [],
+      ownParts: [],
+      settings: { size: 1 },
+    });
+    state.approvals = [approval('one'), approval('two'), approval('three'), approval('four')];
     let off: readonly string[] = [];
     const offHere = { get: () => off, set: (ids: readonly string[]) => void (off = ids) };
-    let answer!: () => void;
-    const { plugins } = session(
-      [
-        { id: 'one', versions: [{ hash: HASH, manifest: manifest('one') }] },
-        { id: 'two', versions: [{ hash: HASH, manifest: manifest('two') }] },
+    let serve!: () => void;
+    const served = new Promise<void>((resolve) => (serve = resolve));
+    let asked = 0;
+    const library = ['one', 'two', 'three', 'four'].map((id) => ({
+      id,
+      versions: [
+        { hash: HASH, manifest: manifest(id) },
+        { hash: NEWER, manifest: manifest(id, { version: '2.0.0' }) },
       ],
-      undefined,
-      () => new Promise<void>((resolve) => (answer = resolve)),
-      offHere,
-    );
+    }));
+    const { plugins } = session(library, undefined, undefined, offHere, () => {
+      asked += 1;
+      return served;
+    });
     const listing = plugins.set();
-    await vi.waitFor(() => expect(answer).toBeDefined());
-    // One turned off here, the other for the account, before the listing ends.
+    await vi.waitFor(() => expect(asked).toBeGreaterThan(0));
+    // While its files are read: one turned off here, one off for the
+    // account, one replaced, and one's settings changed.
     off = ['one'];
-    state.approvals = [state.approvals[0]!, { ...state.approvals[1]!, enabled: false }];
-    answer();
-    expect((await listing).plugins).toEqual([]);
+    state.approvals = [
+      approval('one'),
+      { ...approval('two'), enabled: false },
+      { ...approval('three'), hash: NEWER },
+      { ...approval('four'), settings: { size: 2 } },
+    ];
+    serve();
+    const listed = (await listing).plugins;
+    expect(listed.map(({ plugin, settings }) => [plugin.manifest.id, settings])).toEqual([
+      ['four', { size: 2 }],
+    ]);
   });
 
   it('keeps off here a plugin installed while a listing was on its way', async () => {
