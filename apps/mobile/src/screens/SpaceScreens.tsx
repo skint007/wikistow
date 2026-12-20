@@ -11,6 +11,7 @@ import type { SpaceId } from '@wikistow/contracts';
 import { iconAddress } from '@wikistow/client/pictures';
 import { symbolWords } from '@wikistow/client/symbols';
 import { pickPicture, type PickedPicture } from '../device';
+import { picks } from '../held-picks';
 import { iconImage, refusalText } from '../image-prep';
 import { storedImage } from '../looks';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -52,6 +53,7 @@ import type { ExtraItem } from './NodeSheet';
 import { showNotice } from './Notice';
 import { ownerWorkChanged } from './PendingOwnerWork';
 import { Button, Problem } from './parts';
+import { useResumedLook } from './resumed-look';
 import {
   live,
   shownData,
@@ -382,7 +384,7 @@ export function SpaceLookScreen({
 }: NativeStackScreenProps<PagesParams, 'SpaceLook'> & { tools: PagesTools }) {
   const styles = useStyles();
   const { words } = tools;
-  const { spaceId } = route.params;
+  const { spaceId, resumed } = route.params;
   const queries = useQueryClient();
   const tree = useQuery(treeOptions(tools, spaceId));
   useSignedOutOn(tools, tree.error);
@@ -412,10 +414,46 @@ export function SpaceLookScreen({
     setPicking(false);
     setError(words.spaces.lookStale);
   }, [busy, edits, head, setError, words]);
+  // A photo picked for its image before the vault locked (#1466): made
+  // ready before anything here is offered, and chosen only if the space is
+  // still at the version it was picked on, as a pick there would be. Its
+  // tree is read since the vault opened, the tabs' reads going with a lock.
+  const preparing = useResumedLook({
+    words,
+    resumed,
+    kind: 'space-look',
+    ready: !tree.isPending && tree.fetchStatus === 'idle',
+    problem: (place) => {
+      if (place.kind !== 'space-look' || place.spaceId !== spaceId || !current)
+        return words.spaces.lookUnreadable;
+      return current.loaded.head === place.head ? null : words.spaces.lookStale;
+    },
+    use: (icon) => {
+      if (!current) return;
+      setError(null);
+      const look = shownLook(current.opened, null);
+      setEdits(
+        edited(
+          current.opened,
+          null,
+          { ...look, symbol: null, image: { icon, address: iconAddress(icon) } },
+          current.loaded.head,
+        ),
+      );
+    },
+    say: setError,
+  });
   if (!current) {
     return (
       <Form>
         {tree.isPending ? null : <Text style={styles.note}>{words.spaces.lookUnreadable}</Text>}
+      </Form>
+    );
+  }
+  if (preparing) {
+    return (
+      <Form>
+        <Text style={styles.note}>{words.picks.preparing}</Text>
       </Form>
     );
   }
@@ -535,7 +573,14 @@ export function SpaceLookScreen({
               // Picked on this version: another owner's change meanwhile drops it, as the choice goes.
               const began = current.loaded.head;
               // One already in the space (#1412) is kept as it is; else one from the phone's photos.
-              const picture = chosen ? null : await pickPicture();
+              // Kept for after the unlock if the vault locks meanwhile: none here, then.
+              const picture = chosen
+                ? null
+                : await picks.pick(
+                    { kind: 'space-look', spaceId, head: began },
+                    pickPicture,
+                    (kept) => kept.release(),
+                  );
               if (!chosen && !picture) return false;
               try {
                 const icon = chosen ?? (await iconImage(picture as PickedPicture));

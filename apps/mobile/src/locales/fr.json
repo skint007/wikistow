@@ -2794,6 +2794,7 @@
   },
   "picks": {
     "kept": "Déverrouillez pour continuer avec la photo ou le fichier choisi.",
+    "preparing": "Préparation de la photo choisie…",
     "coverChanged": "La couverture de cette page a changé pendant que le coffre était verrouillé : la photo choisie n’a pas été utilisée."
   }
 }

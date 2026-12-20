@@ -300,7 +300,8 @@ export type PagesParams = {
   /** New space, from the spaces list (#1243). */
   NewSpace: undefined;
   /** Name and look… of a space, for its owners (#1243). */
-  SpaceLook: { spaceId: SpaceId };
+  /** `resumed`, a photo picked for its image before a lock, to go on with (#1466). */
+  SpaceLook: { spaceId: SpaceId; resumed?: string };
   /** Delete space… for its owners (#1243). */
   DeleteSpace: { spaceId: SpaceId };
   /**
@@ -310,7 +311,8 @@ export type PagesParams = {
    */
   MoveSpace: { spaceId: SpaceId; copy?: boolean; alone?: boolean };
   /** A folder's Emoji and colour… (#1244). */
-  FolderLook: { spaceId: SpaceId; folderId: FolderId };
+  /** `resumed`, a photo picked for its image before a lock, to go on with (#1466). */
+  FolderLook: { spaceId: SpaceId; folderId: FolderId; resumed?: string };
   /** The assistant (#1274), from a page, which it offers to include. */
   Assistant: { page?: { spaceId: SpaceId; pageId: PageId; title: string } };
   /** Add a chat assistant this app runs (#1274). */

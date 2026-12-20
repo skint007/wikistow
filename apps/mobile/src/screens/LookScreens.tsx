@@ -28,11 +28,13 @@ import { isolated, shown } from '../pages';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { pickPicture, type PickedPicture } from '../device';
+import { picks } from '../held-picks';
 import { iconImage, refusalText } from '../image-prep';
 import { EmojiSheet } from './EmojiSheet';
 import { Picture } from './Picture';
 import { failureText } from './node-actions';
 import { Button, Problem } from './parts';
+import { useResumedLook } from './resumed-look';
 import {
   live,
   queueQuery,
@@ -107,7 +109,7 @@ export function FolderLookScreen({
   const styles = useStyles();
   const { words } = tools;
   const w = words.looks;
-  const { spaceId, folderId } = route.params;
+  const { spaceId, folderId, resumed } = route.params;
   const queries = useQueryClient();
   const tree = useQuery(treeOptions(tools, spaceId));
   const queue = useQuery(queueQuery(tools));
@@ -149,6 +151,36 @@ export function FolderLookScreen({
       setProblem(w.folderStale);
     }
   }, [busy, choice, head, w]);
+  // A photo picked for its image before the vault locked (#1466): made
+  // ready before anything here is offered, and chosen only if the folder is
+  // still at the version it was picked on, as a pick there would be. Its
+  // tree is read since the vault opened, the tabs' reads going with a lock.
+  const preparing = useResumedLook({
+    words,
+    resumed,
+    kind: 'folder-look',
+    ready: !tree.isPending && tree.fetchStatus === 'idle',
+    problem: (place) => {
+      if (place.kind !== 'folder-look' || place.folderId !== folderId || !loaded || !opened)
+        return w.folderUnreadable;
+      if (loaded.head !== place.head) return w.folderStale;
+      if (imageWaits) return offline ? words.manage.needsConnection : words.manage.sendsFirst;
+      return null;
+    },
+    use: (icon) => {
+      if (!loaded || !opened) return;
+      setProblem(null);
+      setChoice({
+        look: {
+          ...folderChoice(opened),
+          symbol: null,
+          image: { icon, address: iconAddress(icon) },
+        },
+        head: loaded.head,
+      });
+    },
+    say: setProblem,
+  });
   const name = opened ? isolated(shown(opened.name)) : null;
   useEffect(() => {
     navigation.setOptions({
@@ -159,6 +191,13 @@ export function FolderLookScreen({
     return (
       <ScrollView contentContainerStyle={styles.form}>
         {tree.isPending ? null : <Text style={styles.note}>{w.folderUnreadable}</Text>}
+      </ScrollView>
+    );
+  }
+  if (preparing) {
+    return (
+      <ScrollView contentContainerStyle={styles.form}>
+        <Text style={styles.note}>{words.picks.preparing}</Text>
       </ScrollView>
     );
   }
@@ -304,7 +343,14 @@ export function FolderLookScreen({
               // Picked on this version: another change of the folder meanwhile drops it, as the choice goes.
               const began = loaded.head;
               // One already in the space (#1412) is kept as it is; else one from the phone's photos.
-              const picture = chosen ? null : await pickPicture();
+              // Kept for after the unlock if the vault locks meanwhile: none here, then.
+              const picture = chosen
+                ? null
+                : await picks.pick(
+                    { kind: 'folder-look', spaceId, folderId, head: began },
+                    pickPicture,
+                    (kept) => kept.release(),
+                  );
               if (!chosen && !picture) return false;
               try {
                 const icon = chosen ?? (await iconImage(picture as PickedPicture));

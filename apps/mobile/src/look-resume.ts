@@ -1,0 +1,49 @@
+// Going on with a folder's or space's image picked before the vault locked
+// (#1466), apart from the screen: the steps `useResumedLook` takes, so a
+// test can follow them.
+import type { PickPlace } from './held-picks';
+
+export type LookPlace = Extract<PickPlace, { kind: 'folder-look' | 'space-look' }>;
+
+/**
+ * Make `picture` ready for `place` and hand it to `use`, unless `problem`
+ * says why not, asked before and again once it is ready, as the version it
+ * was picked on may move on meanwhile; then `say` gets what to show, as it
+ * does for a refusal of `prepare`. Nothing is used or said once `shown` is
+ * false, as when the screen went with a lock. `picture` is let go of
+ * whatever comes of it.
+ */
+export async function resumeLook<T>({
+  place,
+  picture,
+  prepare,
+  problem,
+  use,
+  say,
+  refusal,
+  shown,
+}: {
+  place: LookPlace;
+  picture: { release(): void };
+  prepare: () => Promise<T>;
+  problem: (place: LookPlace) => string | null;
+  use: (image: T) => void;
+  say: (text: string) => void;
+  /** What to say for `prepare`'s refusal. */
+  refusal: (error: unknown) => string;
+  shown: () => boolean;
+}): Promise<void> {
+  try {
+    const before = problem(place);
+    if (before !== null) return say(before);
+    const image = await prepare();
+    if (!shown()) return;
+    const after = problem(place);
+    if (after !== null) return say(after);
+    use(image);
+  } catch (error) {
+    if (shown()) say(refusal(error));
+  } finally {
+    picture.release();
+  }
+}
