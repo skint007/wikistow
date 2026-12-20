@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { afterFresh, freshInstall, listedRecords, type InstallMark } from '../src/fresh-install.ts';
-import type { SecretText } from '../src/session.ts';
+import {
+  afterFresh,
+  clearEarlierInstall,
+  freshInstall,
+  KEYS,
+  listedRecords,
+  restoreRecords,
+  VAULT_KEY,
+  type InstallMark,
+} from '../src/fresh-install.ts';
+import type { SecretText, Session } from '../src/session.ts';
 
 /** The secure store as iOS leaves it across a delete: a map of keys, which outlives the app. */
 function keychain(kept: Record<string, string> = {}) {
@@ -113,18 +122,26 @@ describe('freshInstall', () => {
     expect(app.marked()).toBe(true);
   });
 
-  it('clears again at the next start when the mark could not be set', async () => {
+  it('keeps nothing until the mark is set: a session kept without it would go at the next start', async () => {
     const store = keychain({ session: 'old' });
     const app = files();
     app.unwritable(true);
     const first = start(store, app);
-    expect(await first('session').read()).toBeNull();
-    await first('session').write('new');
-    expect(app.marked()).toBe(false);
+    await expect(first('session').read()).rejects.toThrow('Disk full');
+    await expect(first('session').write('new')).rejects.toThrow('Disk full');
+    expect(store.items.has('session')).toBe(false);
+    // Room again, later in the same run: the clear and the mark go through.
     app.unwritable(false);
-    const next = start(store, app);
-    expect(await next('session').read()).toBeNull();
+    await first('session').write('new');
     expect(app.marked()).toBe(true);
+    const next = start(store, app);
+    expect(await next('session').read()).toBe('new');
+  });
+
+  it('fails the clear when the mark reads back as not set', async () => {
+    const store = keychain({ session: 'old' });
+    const ready = freshInstall({ has: () => false, set: () => {} }, async () => {});
+    await expect(afterFresh(ready, store.text('session')).read()).rejects.toThrow('install mark');
   });
 
   it('leaves the store alone when the mark cannot be read', async () => {
@@ -170,5 +187,71 @@ describe('listedRecords', () => {
     await records.write('b', 'y');
     expect(await records.read('b')).toBe('y');
     expect(JSON.parse(store.items.get('list') ?? '[]')).toEqual(['b']);
+  });
+});
+
+describe('clearEarlierInstall', () => {
+  // The Keychain by service and key, as expo-secure-store keeps it on iOS.
+  const SESSION: Session = { server: 'https://wiki.example', cookie: 'a=1' };
+  function earlier() {
+    const store = keychain({
+      ...Object.fromEntries(Object.values(KEYS).map((key) => [key, 'kept'])),
+      [KEYS.session]: JSON.stringify(SESSION),
+      [KEYS.restores]: JSON.stringify(['install-1']),
+      'wikistow.restore.install-1': '2026-01-01',
+    });
+    const guarded = new Map([[`${VAULT_KEY.service}/${VAULT_KEY.key}`, 'vault key']]);
+    const ended: (Session | null)[] = [];
+    return {
+      store,
+      guarded,
+      ended,
+      install: {
+        text: store.text,
+        clearGuarded: async ({ service, key }: typeof VAULT_KEY) => {
+          guarded.delete(`${service}/${key}`);
+        },
+        endSession: (session: Promise<Session | null>) => {
+          void session.then((one) => ended.push(one));
+        },
+      },
+    };
+  }
+
+  it('forgets the vault key in its service, the restores and every key, and ends the session', async () => {
+    const left = earlier();
+    await clearEarlierInstall(left.install);
+    expect(left.guarded.size).toBe(0);
+    expect([...left.store.items.keys()]).toEqual([]);
+    expect(left.ended).toEqual([SESSION]);
+  });
+
+  it('throws when a key will not go, and deletes what is left when tried again', async () => {
+    const left = earlier();
+    let failing = true;
+    const text = left.store.text;
+    const install = {
+      ...left.install,
+      text: (key: string) => ({
+        ...text(key),
+        clear: async () => {
+          if (failing && key === KEYS.look) throw new Error('Keychain busy');
+          await text(key).clear();
+        },
+      }),
+    };
+    await expect(clearEarlierInstall(install)).rejects.toThrow('Keychain busy');
+    expect(left.guarded.size).toBe(0);
+    expect(left.store.items.has(KEYS.look)).toBe(true);
+    failing = false;
+    await clearEarlierInstall(install);
+    expect([...left.store.items.keys()]).toEqual([]);
+  });
+
+  it('lists restore records under keys of their own', async () => {
+    const store = keychain();
+    await restoreRecords(store.text).write('install-2', '');
+    expect(store.items.get('wikistow.restore.install-2')).toBe('');
+    expect(JSON.parse(store.items.get(KEYS.restores) ?? '[]')).toEqual(['install-2']);
   });
 });

@@ -14,17 +14,20 @@ import { AppState, Platform } from 'react-native';
 import { accessOf, listedNow } from './access';
 import { phoneKept, type PlainFolder, type PhoneFolders } from './kept';
 import { PluginsOffHere } from './plugins-off-here';
-import { signOutSession } from '@wikistow/client/app-sign-in';
-import { afterFresh, freshInstall, listedRecords, type InstallMark } from './fresh-install';
 import {
-  keptSession,
-  SERVER_WAIT_MS,
-  sessionTag,
-  type PlainNote,
-  type SecretText,
-} from './session';
+  afterFresh,
+  clearEarlierInstall,
+  freshInstall,
+  KEYS,
+  restoreKey,
+  restoreRecords,
+  VAULT_KEY,
+  type InstallMark,
+  type Key,
+} from './fresh-install';
+import { sessionTag, type PlainNote, type SecretText } from './session';
+import { endUnused, type SignInTools } from './sign-in';
 import { OwedDeclines } from './declined';
-import type { SignInTools } from './sign-in';
 import { js, ready, sodium } from './sodium';
 import type { PagesLibrary } from './pages';
 import type { PersonName } from './publish-elsewhere';
@@ -58,28 +61,6 @@ async function written(key: string): Promise<void> {
   await SecureStore.deleteItemAsync(marker, KEPT_ON_THIS_PHONE);
 }
 
-/**
- * Every key the app keeps in the secure store, outside the check: each is
- * forgotten on a fresh install (`clearEarlierInstall`). A new one goes
- * here, or a fresh install would find what an earlier one left in it.
- */
-const KEYS = {
-  session: 'wikistow.session',
-  look: 'wikistow.look',
-  pluginTheme: 'wikistow.pluginTheme',
-  keep: 'wikistow.keep.every',
-  autoLock: 'wikistow.vault.autoLock',
-  declined: 'wikistow.vault.declined',
-  showProperties: 'wikistow.showProperties',
-  remembered: 'wikistow.vault.remembered',
-  restores: 'wikistow.restore.servers',
-} as const;
-type Key = (typeof KEYS)[keyof typeof KEYS] | `wikistow.restore.${string}`;
-
-/** The remembered vault key's place behind the check (`guardedText`): a service of its own. */
-const VAULT_SERVICE = 'wikistow.vault';
-const VAULT_KEY = 'wikistow.vault.key';
-
 /** The store's own calls for `key`, used once `noEarlierInstall` has answered. */
 function storedText(key: Key): SecretText {
   return {
@@ -91,12 +72,6 @@ function storedText(key: Key): SecretText {
     clear: () => SecureStore.deleteItemAsync(key, KEPT_ON_THIS_PHONE),
   };
 }
-
-/** The last restore of each server, by its installation, listed for a fresh install to forget. */
-const restoreRecords = (text: (key: Key) => SecretText) =>
-  listedRecords(text(KEYS.restores), (installationId) =>
-    text(`wikistow.restore.${installationId}`),
-  );
 
 /**
  * That this install has started before (#1486): a file in the app's own
@@ -111,32 +86,26 @@ const installMark: InstallMark = {
 };
 
 /**
- * Forgets what an earlier install left in the Keychain: iOS keeps it when
- * the app is deleted. The session it was signed in with is ended on the
- * server too, with nobody waiting for the answer. Deleting asks for no face
- * or finger, not even for the vault key.
- */
-async function clearEarlierInstall(): Promise<void> {
-  const session = await keptSession(storedText(KEYS.session)).catch(() => null);
-  if (session) {
-    void ready
-      .then(() =>
-        signOutSession(session.server, session.cookie, AbortSignal.timeout(SERVER_WAIT_MS), send),
-      )
-      .catch(() => {});
-  }
-  await SecureStore.deleteItemAsync(VAULT_KEY, { keychainService: VAULT_SERVICE });
-  await restoreRecords(storedText).clear();
-  for (const key of Object.values(KEYS)) await storedText(key).clear();
-}
-
-/**
  * Waits for an earlier install's Keychain items to be gone, before each
  * use of the secure store (`fresh-install.ts`). Android deletes its store
  * with the app, so there is nothing to wait for.
  */
 const noEarlierInstall =
-  Platform.OS === 'ios' ? freshInstall(installMark, clearEarlierInstall) : () => Promise.resolve();
+  Platform.OS === 'ios'
+    ? freshInstall(installMark, () =>
+        clearEarlierInstall({
+          text: storedText,
+          clearGuarded: ({ service, key }) =>
+            SecureStore.deleteItemAsync(key, { keychainService: service }),
+          // Once libsodium is ready, which `send` needs.
+          endSession: (session) =>
+            endUnused(
+              ready.then(() => session),
+              send,
+            ),
+        }),
+      )
+    : () => Promise.resolve();
 
 function secretText(key: Key): SecretText {
   return afterFresh(noEarlierInstall, storedText(key));
@@ -147,7 +116,15 @@ function secretText(key: Key): SecretText {
  * by its installation: about the phone, not the account, as the web keeps
  * it in the browser.
  */
-export const seenRestores: SeenRestore = restoreRecords(secretText);
+export const seenRestores: SeenRestore =
+  // Listed only where a fresh install has them to forget.
+  Platform.OS === 'ios'
+    ? restoreRecords(secretText)
+    : {
+        read: (installationId) => secretText(restoreKey(installationId)).read(),
+        write: (installationId, restoredAt) =>
+          secretText(restoreKey(installationId)).write(restoredAt),
+      };
 
 /**
  * The language and palette last shown (`look.ts`), for the screens before
@@ -359,7 +336,7 @@ export async function phoneCheck(): Promise<Check | null> {
 function guardedText(key: string, prompt: () => string): GuardedText {
   const options = () =>
     ({
-      keychainService: VAULT_SERVICE,
+      keychainService: VAULT_KEY.service,
       requireAuthentication: true,
       authenticationPrompt: prompt(),
       keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
@@ -377,7 +354,7 @@ function guardedText(key: string, prompt: () => string): GuardedText {
 /** Where a remembered vault key is kept (`unlock.ts`). */
 export const keyStores = (prompt: () => string): KeyStores => ({
   marker: secretText(KEYS.remembered),
-  key: guardedText(VAULT_KEY, prompt),
+  key: guardedText(VAULT_KEY.key, prompt),
 });
 
 /** The client library's vault calls, once libsodium is ready. */
