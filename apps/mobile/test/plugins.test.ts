@@ -356,7 +356,7 @@ describe('the phone’s plugins', () => {
     // Said without why: neither a tap nor its start, for the place to weigh.
     expect(openView).toHaveBeenCalledWith(
       { pluginId: 'one', viewId: 'home' },
-      { activated: false, starting: false },
+      { activated: false, starting: false, home: false },
     );
     expect(await refusal(plugins.answer('', 'app.navigate', to({ viewId: 3 }), here))).toBe(
       'invalid',
@@ -404,17 +404,18 @@ describe('the phone’s plugins', () => {
         [{ kind: 'plugin', pluginId: 'one', viewId: 'home' }, why],
         here,
       );
-    const starting = { activated: false, starting: true };
+    const starting = { activated: false, starting: true, home: true };
     // Not in front as it starts: nothing opened, so its start may open one later.
     front = false;
     expect(await go(starting)).toBeNull();
     front = true;
     expect(await go(starting)).toBeNull();
-    // Each page starts the plugins again: their start opens nothing more.
-    expect(await refusal(go(starting))).toBe('unsupported');
+    // Each page starts the plugins again: their start opens nothing more,
+    // answered as done, so a plugin waiting on it in `activate` starts.
+    expect(await go(starting)).toBeNull();
     // The person's taps open it whenever.
-    expect(await go({ activated: true, starting: false })).toBeNull();
-    expect(await go({ activated: true, starting: false })).toBeNull();
+    expect(await go({ activated: true, starting: false, home: false })).toBeNull();
+    expect(await go({ activated: true, starting: false, home: false })).toBeNull();
     expect(opened).toHaveLength(3);
   });
 

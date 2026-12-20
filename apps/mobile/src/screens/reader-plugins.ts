@@ -238,7 +238,8 @@ export function useReaderPlugins(
         // running as the call came, a tap in its block, or its start (#1401):
         // no plugin opens one by itself as a view is drawn afresh.
         openView: (view, why) => {
-          if (!commanding.has(view.pluginId) && !mayOpenView(why)) throw notOpened();
+          // A command runs in its home: only that frame's call is the command's.
+          if (!(why.home && commanding.has(view.pluginId)) && !mayOpenView(why)) throw notOpened();
           // Still the document it came from.
           return docNow.current === from && viewing.current(view, why);
         },

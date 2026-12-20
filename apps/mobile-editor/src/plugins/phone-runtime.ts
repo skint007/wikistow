@@ -84,12 +84,13 @@ if (typeof Promise.withResolvers !== 'function') {
 /**
  * Why a plugin navigates (#1401), which the app weighs for one of its own
  * pages: just tapped in the frame that asked, as this page also saw
- * (`activated`); or its home asking as it starts (`starting`). Each page on
+ * (`activated`); or a frame asking as it starts (`starting`), its home
+ * (`home`) or a view. Each page on
  * the phone starts the plugins again, where the web starts them once, so
  * only these tell the person's own navigation from one a plugin makes by
  * itself as a page or a frame starts.
  */
-export type NavigateWhy = { activated: boolean; starting: boolean };
+export type NavigateWhy = { activated: boolean; starting: boolean; home: boolean };
 
 /** Why the plugin navigating now does, read as its call goes to the app. */
 let navigatingWhy: NavigateWhy | null = null;
@@ -248,6 +249,7 @@ export function createPhoneRuntime({
       // The frame's own word, and this page's, which a frame can't make up.
       activated: (navigatingWhy?.activated ?? false) && pageActivated(),
       starting: navigatingWhy?.starting ?? false,
+      home: navigatingWhy?.home ?? false,
     };
     await call('', 'app.navigate', [to, why]);
   });
@@ -343,10 +345,11 @@ export function createPhoneRuntime({
         let starting = true;
         /**
          * What any of the plugin's frames asks: the host's answer, as the
-         * web's host gives it. `home`: asked by its home, not a view.
+         * web's host gives it. `home`: asked by its home, not a view;
+         * `starting`: whether the frame asking is in its `activate` now.
          */
         const asked =
-          (handles: Map<number, PageHandle>, home = false) =>
+          (handles: Map<number, PageHandle>, from: { home: boolean; starting: () => boolean }) =>
           (name: string, args: unknown[]) => {
             if (host.signal.aborted) return Promise.reject(unloaded());
             const [first, second] = args;
@@ -370,8 +373,9 @@ export function createPhoneRuntime({
               case 'app.navigate': {
                 const said = second as { activated?: unknown } | undefined;
                 navigatingWhy = {
-                  activated: !home && said?.activated === true,
-                  starting: home && starting,
+                  activated: !from.home && said?.activated === true,
+                  starting: from.starting(),
+                  home: from.home,
                 };
                 try {
                   return host.app?.navigate(first as never) ?? Promise.reject(unsupported());
@@ -497,7 +501,11 @@ export function createPhoneRuntime({
           rejectStarted = reject;
         });
         const home = frameFor(plugin, holder, null, {
-          call: asked(homeHandles, true),
+          // Its start, but while a command it registered early runs: the command's.
+          call: asked(homeHandles, {
+            home: true,
+            starting: () => starting && commandsWaiting.size === 0,
+          }),
           heard(message) {
             switch (message.type) {
               case 'registered':
@@ -536,7 +544,9 @@ export function createPhoneRuntime({
            */
           page?: { drawnWithin: number },
         ) => {
-          const general = asked(handles);
+          /** Whether its frame runs the plugin's `activate` still, which it does again for each view. */
+          let viewStarting = true;
+          const general = asked(handles, { home: false, starting: () => viewStarting });
           let frame: Frame | null = null;
           let timer: ReturnType<typeof setTimeout> | undefined;
           const fail = () => {
@@ -561,6 +571,8 @@ export function createPhoneRuntime({
             inline,
             call: (name, args) => extra(name, args) ?? general(name, args),
             heard(message) {
+              if (message.type === 'started' || message.type === 'startFailed')
+                viewStarting = false;
               if (message.type !== 'failed' && message.type !== 'startFailed') return;
               clearTimeout(timer);
               own().viewFailed(pluginId, new Error(message.message));

@@ -123,15 +123,16 @@ export type CallPlace = {
 
 /**
  * Why a plugin navigates to one of its own pages (#1401), as its page says:
- * the person just tapped in the frame that asked (`activated`), or its home
- * asked as the plugin starts (`starting`). Neither, as a view drawn afresh
- * asking by itself, opens nothing but from the plugin's own command.
+ * the person just tapped in the frame that asked (`activated`), or a frame
+ * asked as it runs the plugin's `activate` (`starting`), its home (`home`)
+ * or a view's. Neither, as a view drawn afresh asking by itself later,
+ * opens nothing but from the plugin's own command, in its home.
  */
-export type NavigateWhy = { activated: boolean; starting: boolean };
+export type NavigateWhy = { activated: boolean; starting: boolean; home: boolean };
 
 const NavigateWhy = z
-  .object({ activated: z.boolean(), starting: z.boolean() })
-  .catch({ activated: false, starting: false });
+  .object({ activated: z.boolean(), starting: z.boolean(), home: z.boolean() })
+  .catch({ activated: false, starting: false, home: false });
 
 /** The person's own navigation (a tap, a command), or the plugin's start: what may open a plugin's page. */
 export const mayOpenView = (why: NavigateWhy) => why.activated || why.starting;
@@ -406,7 +407,9 @@ export class PhonePlugins {
             // Its start opens one page a session; the person's own taps any.
             const started = `${named}/${running.plugin.key}`;
             const atStart = why.starting && !why.activated;
-            if (atStart && this.#openedAtStart.has(started)) throw notOpened();
+            // Started again on another page or frame, it is answered as done,
+            // as the web answers once: a plugin waiting on it starts.
+            if (atStart && this.#openedAtStart.has(started)) return null;
             const opened = place.openView({ pluginId: named, viewId: view.data.viewId }, why);
             if (opened && atStart) this.#openedAtStart.add(started);
             return null;
