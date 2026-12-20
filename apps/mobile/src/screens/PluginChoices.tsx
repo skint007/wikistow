@@ -354,9 +354,9 @@ function Setting({
                   testID={`setting-${field.key}-${option.value}`}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: on, checked: on }}
-                  onPress={() => {
-                    if (!on) choose(option.value);
-                  }}
+                  // Saved whatever shows: saves go in order, so the last tap
+                  // wins, as when one sent before the screen went is on its way.
+                  onPress={() => choose(option.value)}
                   style={({ pressed }) => [
                     styles.chip,
                     on && styles.chipOn,
