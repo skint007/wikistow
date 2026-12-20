@@ -81,6 +81,7 @@ import { Loaded, OfflineNote, Refresh, type PagesTools } from './PagesTab';
 import {
   ApprovalSheet,
   Badge,
+  Failure,
   PaneCard,
   PaneLine,
   PluginFact,
@@ -91,7 +92,10 @@ import {
   StandingBadge,
   usePluginActs,
 } from './plugin-parts';
+import { copyStart } from '@wikistow/client/workshop-drafts';
+import { aiStatusOptions } from './AssistantScreen';
 import { useLive, useSheet, useSignedOutOn } from './sharing-parts';
+import { useStartDraft } from './WorkshopPeople';
 import { SmallButton } from './sheet-parts';
 import { dayOf } from './settings-parts';
 import { useConfirm } from './WaitingChanges';
@@ -1140,6 +1144,11 @@ export function AboutPluginScreen({ tools, navigation, route }: Screen<'AboutPlu
   const queries = useQueryClient();
   const [confirm, ask, dropAsk] = useConfirm(tools.words);
   const { pluginId } = route.params;
+  // Change with the assistant (#1272): a copy of its newest version in the workshop.
+  const ai = useQuery(aiStatusOptions(tools));
+  const newDraft = useStartDraft(tools, (draft) =>
+    navigation.navigate('WorkshopDraft', { draftId: draft.id, name: draft.name }),
+  );
   const plugin = data.library.data?.find((each) => each.id === pluginId) ?? null;
   // Gone from the library: closed for good, once it is the screen shown.
   const gone = data.library.data !== undefined && !data.library.isPlaceholderData && !plugin;
@@ -1236,6 +1245,7 @@ export function AboutPluginScreen({ tools, navigation, route }: Screen<'AboutPlu
           : from.kind === 'server' &&
             filled(from.mine ? w.uploadedByMe : w.uploadedBy, { owner: from.owner });
         const busy = acts.busy !== null;
+        const change = copyStart(plugin.id, newest, ai.data?.enabled === true);
         return (
           <ScrollView testID="about-plugin" contentContainerStyle={styles.screen}>
             <View style={styles.head}>
@@ -1335,6 +1345,19 @@ export function AboutPluginScreen({ tools, navigation, route }: Screen<'AboutPlu
               catalog={data.catalog.data}
               onRemove={mayRemove && !busy ? (hash) => confirmRemoval(plugin, hash) : null}
             />
+            {change && (
+              <View style={styles.actions}>
+                <Button
+                  testID="about-change"
+                  quiet
+                  label={tools.words.workshop.change}
+                  busy={newDraft.busy}
+                  disabled={busy || newDraft.busy}
+                  onPress={() => void newDraft.start(change)}
+                />
+              </View>
+            )}
+            {newDraft.error ? <Failure>{newDraft.error}</Failure> : null}
             {mayRemove && (
               <View style={styles.actions}>
                 <Button
@@ -1349,6 +1372,7 @@ export function AboutPluginScreen({ tools, navigation, route }: Screen<'AboutPlu
             )}
             {approval.sheet}
             {confirm}
+            {newDraft.confirm}
           </ScrollView>
         );
       }}

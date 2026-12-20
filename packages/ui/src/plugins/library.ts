@@ -1,7 +1,6 @@
 import {
   approvedPlugins,
   pluginOperations,
-  toBase64,
   type ClientContext,
   type PluginApproval,
 } from '@wikistow/client';
@@ -9,6 +8,7 @@ import { pluginRoutes, type PluginUploadFile } from '@wikistow/contracts';
 import { checkPlugin, noManifest } from '@wikistow/plugin-sdk/files';
 import { MANIFEST_FILE, type Manifest } from '@wikistow/plugin-sdk/manifest';
 import { libraryRequest as requestFor, offStill } from '@wikistow/client/plugin-manage';
+import { OtherFiles, uploadVersion } from '@wikistow/client/workshop';
 import { keepPreviousData, queryOptions } from '@tanstack/react-query';
 import { ApiError } from '@wikistow/client/api';
 import { z } from 'zod';
@@ -173,13 +173,13 @@ export async function uploadAndInstall(
   { files, manifest, hash }: PluginUpload,
   visibility?: pluginRoutes.PluginVisibility,
 ) {
-  const { version } = await api.call(pluginRoutes.uploadPlugin, {
-    body: {
-      files: files.map(({ path, data }) => ({ path, data: toBase64(data) })),
-      ...(visibility && { visibility }),
-    },
-  });
-  if (version.hash !== hash) throw new Error(said('otherFiles'));
+  let version: Awaited<ReturnType<typeof uploadVersion>>;
+  try {
+    version = await uploadVersion(api, { files, hash }, visibility);
+  } catch (error) {
+    if (error instanceof OtherFiles) throw new Error(said('otherFiles'));
+    throw error;
+  }
   await store.approve(libraryRequest({ manifest, hash }));
   return version;
 }
