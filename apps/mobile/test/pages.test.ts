@@ -203,11 +203,11 @@ describe('nodeRows', () => {
         image: null,
         symbol: null,
       },
-      { kind: 'page', id: 'p-a', name: 'Asters', emoji: null, symbol: null },
+      { kind: 'page', id: 'p-a', name: 'Asters', emoji: null, symbol: null, icon: null },
       // Equal names go by ID.
-      { kind: 'page', id: 'p-blank', name: 'Untitled', emoji: null, symbol: null },
-      { kind: 'page', id: 'p-u', name: 'Untitled', emoji: null, symbol: null },
-      { kind: 'page', id: 'p-z', name: 'Zinnias', emoji: '🌼', symbol: null },
+      { kind: 'page', id: 'p-blank', name: 'Untitled', emoji: null, symbol: null, icon: null },
+      { kind: 'page', id: 'p-u', name: 'Untitled', emoji: null, symbol: null, icon: null },
+      { kind: 'page', id: 'p-z', name: 'Zinnias', emoji: '🌼', symbol: null, icon: null },
     ]);
   });
 
