@@ -36,6 +36,7 @@ import {
   type PagesParams,
   type PagesTools,
 } from './PagesTab';
+import { useResumePicks } from './resumed-picks';
 import { SearchTab } from './SearchTab';
 import { NewTab, openMade } from './NewTab';
 import { PhoneIndex } from './page-index';
@@ -328,7 +329,7 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
   }, [ctx, queue, sending]);
 }
 
-type TabParams = {
+export type TabParams = {
   Pages: NavigatorScreenParams<PagesParams> | undefined;
   Search: undefined;
   New: undefined;
@@ -622,6 +623,8 @@ export function SignedInTabs({
     };
   }, []);
   const navigation = useNavigationContainerRef<TabParams>();
+  // A photo or file picked before the vault locked goes on in the screen that asked (#1378).
+  useResumePicks(navigation);
   const { words } = pages;
   const online = useSyncExternalStore(
     pages.connection.subscribe,

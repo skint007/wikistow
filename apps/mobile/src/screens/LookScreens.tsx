@@ -29,6 +29,8 @@ import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { pickPicture, type PickedPicture } from '../device';
 import { iconImage, refusalText } from '../image-prep';
+import { picks } from '../held-picks';
+import { useResumedPick } from './resumed-picks';
 import { EmojiSheet } from './EmojiSheet';
 import { Picture } from './Picture';
 import { failureText } from './node-actions';
@@ -155,6 +157,34 @@ export function FolderLookScreen({
       title: name === null ? w.folderTitleUnnamed : filled(w.folderTitle, { name }),
     });
   }, [navigation, name, w]);
+  // A photo picked for the folder's image before the vault locked (#1378):
+  // made ready now that it is open, and chosen, to save as one picked here.
+  const resumeImage = useRef<(image: NonNullable<FolderChoice['image']>) => void>(() => {});
+  useResumedPick<PickedPicture>(
+    route.params.resumed,
+    'folderLook',
+    opened !== null && !queue.isPending,
+    ({ value: picture }) => {
+      if (imageWaits) {
+        picture.release();
+        setProblem(offline ? words.manage.needsConnection : words.manage.sendsFirst);
+        return;
+      }
+      const began = headNow.current;
+      void iconImage(picture)
+        .then(
+          (icon) => {
+            if (!mounted.current) return;
+            if (headNow.current !== began) return setProblem(w.folderStale);
+            resumeImage.current({ icon, address: iconAddress(icon) });
+          },
+          (error: unknown) => {
+            if (mounted.current) setProblem(refusalText(words, error) ?? words.edit.fileNotAdded);
+          },
+        )
+        .finally(() => picture.release());
+    },
+  );
   if (!loaded || !opened) {
     return (
       <ScrollView contentContainerStyle={styles.form}>
@@ -174,6 +204,7 @@ export function FolderLookScreen({
     setProblem(null);
     setChoice({ look: next, head: loaded.head });
   };
+  resumeImage.current = (image) => pick({ ...base, symbol: null, image });
   // Leave this screen only, as a Search jump may have put others above it.
   const leave = () => {
     const routes = navigation.getState().routes.filter((each) => each.key !== route.key);
@@ -304,7 +335,12 @@ export function FolderLookScreen({
               // Picked on this version: another change of the folder meanwhile drops it, as the choice goes.
               const began = loaded.head;
               // One already in the space (#1412) is kept as it is; else one from the phone's photos.
-              const picture = chosen ? null : await pickPicture();
+              // Kept for after the unlock if the vault locks meanwhile (#1378): none here, then.
+              const picture = chosen
+                ? null
+                : await picks.pick({ kind: 'folderLook', spaceId, folderId }, pickPicture, (kept) =>
+                    kept.release(),
+                  );
               if (!chosen && !picture) return false;
               try {
                 const icon = chosen ?? (await iconImage(picture as PickedPicture));

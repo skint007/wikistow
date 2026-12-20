@@ -1993,8 +1993,7 @@
     "done": "Importert. Sider: {{pages}}. Mapper: {{folders}}. Vedlegg: {{attachments}}.",
     "doneExisting": "Sider som allerede var importert, og ble latt være: {{count}}.",
     "unreadableFile": "Dette er ikke en JEX- eller zip-fil, eller den kan ikke leses.",
-    "waitingNote": "Endringer gjort på denne telefonen som ikke er sendt ennå, er ikke med i eksporten: den har det serveren har.",
-    "locksOnLeave": "«Lås når du forlater appen» er på, og Androids filvelger regnes som å forlate appen: hvelvet ville låses mens du velger. Slå det av under Deg for å importere på denne telefonen."
+    "waitingNote": "Endringer gjort på denne telefonen som ikke er sendt ennå, er ikke med i eksporten: den har det serveren har."
   },
   "whatsNew": {
     "title": "Hva er nytt",
@@ -2782,5 +2781,8 @@
     "light": "Lyst, fra {{plugin}}",
     "pluginOn": "{{name}} er på her. Kontoens tema er {{theme}}.",
     "useHere": "Bruk {{theme}} her"
+  },
+  "picks": {
+    "kept": "Lås opp for å fortsette med bildet eller filen du valgte."
   }
 }

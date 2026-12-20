@@ -1,0 +1,175 @@
+// A photo or file chosen in the system's picker, kept across a lock
+// (#1378). On Android the pickers are other apps' screens, so with "Lock
+// when you leave the app" on, the vault locks while one is open, and the
+// screen that asked goes with it. An app can't tell a picker from leaving
+// (#1432: a dialog of another app can sit over the picker unseen), so the
+// lock happens as it would. What was chosen is kept here instead: its
+// handle only, never read, for the account it was chosen for. Once that
+// account unlocks again, the screen that asked opens again and goes on
+// with it (`ResumePicks`). Another account's unlock, or a sign-out, lets it
+// go. In memory only.
+import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
+
+/** Whose vault a pick was made in. */
+export type PickAccount = { server: string; accountId: string };
+
+/** What a pick was for, so the screen that asked can open again for it. */
+export type PickPlace =
+  | { kind: 'cover'; spaceId: SpaceId; pageId: PageId; cover: 'banner' | 'icon' }
+  | { kind: 'folderLook'; spaceId: SpaceId; folderId: FolderId }
+  | { kind: 'spaceLook'; spaceId: SpaceId }
+  | { kind: 'import'; spaceId: SpaceId; folderId: FolderId | null };
+
+/** A pick kept across a lock, as `waiting` names it. */
+export type WaitingPick = { id: string; place: PickPlace };
+
+/** One unlock; `gone` once its account signed out. */
+type Open = { account: PickAccount; gone: boolean };
+type Held = WaitingPick & { account: PickAccount; value: unknown; release: () => void };
+
+const same = (one: PickAccount, other: PickAccount) =>
+  one.server === other.server && one.accountId === other.accountId;
+
+export class PickKeeper {
+  // A new object for each unlock: a pick goes on only in the one it began in.
+  #open: Open | null = null;
+  #locking = 0;
+  #quiet: (() => void)[] = [];
+  #held: Held | null = null;
+  // The unlocks since each account's last sign-out, for one to reach the picks begun in them.
+  #opens: Open[] = [];
+  #made = 0;
+  readonly #listeners = new Set<() => void>();
+
+  /** The vault opened for `account`: a pick kept for another account goes. */
+  opened(account: PickAccount): void {
+    this.#open = { account, gone: false };
+    this.#opens.push(this.#open);
+    if (this.#held && !same(this.#held.account, account)) this.#letGo();
+    this.#changed();
+  }
+
+  /** The vault locked, or its keys went otherwise: a pick that lands now is kept. */
+  closed(): void {
+    if (this.#open === null) return;
+    this.#open = null;
+    this.#changed();
+  }
+
+  /** `account` signed out, or its panel went: what was kept for it goes. */
+  forget(account: PickAccount): void {
+    if (this.#open && same(this.#open.account, account)) this.#open = null;
+    for (const open of this.#opens) if (same(open.account, account)) open.gone = true;
+    this.#opens = this.#opens.filter((open) => !open.gone);
+    if (this.#held && same(this.#held.account, account)) this.#letGo();
+    this.#changed();
+  }
+
+  /**
+   * A lock by itself is under way, which may or may not lock: a pick that
+   * lands meanwhile waits to see. Returns its end.
+   */
+  locking(): () => void {
+    this.#locking += 1;
+    let ended = false;
+    return () => {
+      if (ended) return;
+      ended = true;
+      this.#locking -= 1;
+      if (this.#locking > 0) return;
+      for (const go of this.#quiet.splice(0)) go();
+    };
+  }
+
+  /**
+   * Run the picker for `place`. What it gives goes back to the screen that
+   * asked if the vault it began in is still open once any lock under way
+   * ends. If the vault locked meanwhile, it is kept for after the unlock,
+   * and the screen gets null, as for none chosen, and must not let it go.
+   */
+  async pick<T>(
+    place: PickPlace,
+    pick: () => Promise<T | null>,
+    release: (value: T) => void,
+  ): Promise<T | null> {
+    const began = this.#open;
+    const value = await pick();
+    if (value === null) return null;
+    if (this.#locking > 0) await new Promise<void>((resolve) => this.#quiet.push(resolve));
+    if (began !== null && this.#open === began) return value;
+    // Begun with no vault open, or its account signed out or another's open
+    // meanwhile: nothing to go on with.
+    if (
+      began === null ||
+      began.gone ||
+      (this.#open !== null && !same(this.#open.account, began.account))
+    ) {
+      release(value);
+      return null;
+    }
+    if (this.#held) this.#letGo();
+    this.#made += 1;
+    this.#held = {
+      id: `pick-${this.#made}`,
+      account: began.account,
+      place,
+      value,
+      release: () => release(value),
+    };
+    this.#changed();
+    return null;
+  }
+
+  /** The pick kept for the vault open now, to go on with; null while locked. */
+  waiting(): WaitingPick | null {
+    const held = this.#held;
+    if (!held || !this.#open || !same(held.account, this.#open.account)) return null;
+    return { id: held.id, place: held.place };
+  }
+
+  /** Whether a pick is kept for `account`, as its locked screen says. */
+  keptFor(account: PickAccount): boolean {
+    return this.#held !== null && same(this.#held.account, account);
+  }
+
+  /**
+   * The pick `id`, now the caller's to use and let go of, once its vault is
+   * open again; null if it went meanwhile.
+   */
+  take<T>(id: string): { place: PickPlace; value: T } | null {
+    if (this.waiting()?.id !== id) return null;
+    const held = this.#held as Held;
+    this.#held = null;
+    this.#changed();
+    return { place: held.place, value: held.value as T };
+  }
+
+  /** The pick `id` isn't gone on with, as its screen couldn't open: let go of. */
+  drop(id: string): void {
+    if (this.#held?.id !== id) return;
+    this.#letGo();
+    this.#changed();
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => void this.#listeners.delete(listener);
+  };
+
+  #letGo() {
+    const held = this.#held;
+    this.#held = null;
+    try {
+      held?.release();
+    } catch {
+      // Gone already.
+    }
+  }
+
+  #changed() {
+    for (const listener of this.#listeners) listener();
+  }
+}
+
+/** The app's picks, across its locks. */
+export const picks = new PickKeeper();

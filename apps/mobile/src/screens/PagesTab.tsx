@@ -200,11 +200,6 @@ export type PagesTools = {
   plugins?: PhonePlugins;
   /** The signed-in person's name, as a template's `{{me}}` fills in (#1240). */
   accountName: string;
-  /**
-   * Lock when you leave the app is on, as the vault's lock follows it now
-   * (`VaultPanel`'s choice): Import on Android waits while it is (#1273).
-   */
-  locksOnLeave: boolean;
 };
 
 /** Online, and the session confirmed: what reads and writes the server go by. */
@@ -254,7 +249,8 @@ export type PagesParams = {
   Comments: undefined;
   /** A plugin's own page (`app.view`, #1270), as `host.app.navigate` opens one. */
   PluginView: { pluginId: string; viewId: string };
-  Edit: { spaceId: SpaceId; pageId: PageId };
+  /** A page's editor; `resumed`, a photo picked for its cover before a lock, to go on with (#1378). */
+  Edit: { spaceId: SpaceId; pageId: PageId; resumed?: string };
   /** A space's trash, for its owner (#1242); `title` is the space's name. */
   Trash: { spaceId: SpaceId; title: string };
   /** Move to…, or Copy to… with `copy`, for a page or folder (#1241), from its sheet in the tree or a page's menu. */
@@ -282,8 +278,12 @@ export type PagesParams = {
    * share sheet; `name` is what is exported, as shown.
    */
   Export: { spaceId: SpaceId; folderId?: FolderId; pageId?: PageId; name: string };
-  /** Import… (#1273) into the top of the space (`folderId` null) or a folder; `name` is its name. */
-  Import: { spaceId: SpaceId; folderId: FolderId | null; name: string };
+  /**
+   * Import… (#1273) into the top of the space (`folderId` null) or a folder;
+   * `name` is its name, or null where it isn't known, as for `resumed`, a
+   * file picked before a lock, to go on with (#1378).
+   */
+  Import: { spaceId: SpaceId; folderId: FolderId | null; name: string | null; resumed?: string };
   /** A space's groups, for its owners (#1261). */
   Groups: { spaceId: SpaceId };
   /** One of a space's groups, for its owners (#1261). */
@@ -295,7 +295,7 @@ export type PagesParams = {
   /** New space, from the spaces list (#1243). */
   NewSpace: undefined;
   /** Name and look… of a space, for its owners (#1243). */
-  SpaceLook: { spaceId: SpaceId };
+  SpaceLook: { spaceId: SpaceId; resumed?: string };
   /** Delete space… for its owners (#1243). */
   DeleteSpace: { spaceId: SpaceId };
   /**
@@ -305,7 +305,7 @@ export type PagesParams = {
    */
   MoveSpace: { spaceId: SpaceId; copy?: boolean; alone?: boolean };
   /** A folder's Emoji and colour… (#1244). */
-  FolderLook: { spaceId: SpaceId; folderId: FolderId };
+  FolderLook: { spaceId: SpaceId; folderId: FolderId; resumed?: string };
   /** The assistant (#1274), from a page, which it offers to include. */
   Assistant: { page?: { spaceId: SpaceId; pageId: PageId; title: string } };
   /** Add a chat assistant this app runs (#1274). */

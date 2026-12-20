@@ -3,7 +3,11 @@
 // a JEX, from the system's file picker, read, then imported, its steps
 // kept by `ImportFlow`. While it imports, back asks first, as the web's
 // Cancel does, since stopping leaves the pages not saved yet as empty
-// drafts. The screen gone, as the vault locks, the import stops.
+// drafts. The screen gone, as the vault locks, the import stops. On
+// Android the picker is another app's screen: with Lock when you leave the
+// app on, the vault locks while it is up. A file picked then is kept, not
+// read, and this screen opens again for it once the vault is open
+// (`picks`, #1378).
 import { usePreventRemove } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQueryClient } from '@tanstack/react-query';
@@ -24,21 +28,71 @@ import {
   ReadTooLarge,
   skipReason,
   type ImportStage,
+  type Picked,
 } from '../transfer';
+import { picks } from '../held-picks';
 import { filled, type Words } from '../words';
 import { Bar } from './ExportScreen';
 import { failureText } from './node-actions';
 import { live, treeChanged, type PagesParams, type PagesTools } from './PagesTab';
 import { Button, Problem } from './parts';
+import { useResumedPick } from './resumed-picks';
 
 type Props = NativeStackScreenProps<PagesParams, 'Import'> & { tools: PagesTools };
+
+/** A file from the system's picker, or null for none chosen; nothing read yet. */
+async function pickFile(): Promise<Picked | null> {
+  const picked = await File.pickFileAsync();
+  if (picked.canceled) return null;
+  const file = picked.result;
+  return {
+    size: file.size,
+    bytes: async (wanted) => {
+      // A piece at a time, where the file opens so: Android's
+      // whole read holds it twice in its heap.
+      let handle: FileHandle | null = null;
+      try {
+        handle = file.open(FileMode.ReadOnly);
+        const open = handle;
+        const read = await readInChunks(
+          (length) => open.readBytes(length),
+          file.size,
+          MAX_IMPORT_BYTES,
+          wanted,
+        );
+        if (read) return read;
+      } catch (error) {
+        if (error instanceof ReadTooLarge || error instanceof ReadStopped) throw error;
+        // Not one that opens so: read whole, as below.
+      } finally {
+        try {
+          handle?.close();
+        } catch {
+          // Closed already.
+        }
+      }
+      if (!wanted()) throw new ReadStopped();
+      return file.bytes();
+    },
+    // iOS gives the app a copy of its own, decrypted vault and all:
+    // deleted once read. Android's is the person's own document.
+    release: () => {
+      if (Platform.OS !== 'ios') return;
+      try {
+        if (file.exists) file.delete();
+      } catch {
+        // Gone already.
+      }
+    },
+  };
+}
 
 /** Lines of the report shown at most, each list: thousands would only slow the screen. */
 const REPORT_LINES = 300;
 
 export function ImportScreen({ route, navigation, tools }: Props) {
   const { words, library, ctx } = tools;
-  const { spaceId, folderId, name } = route.params;
+  const { spaceId, folderId, name, resumed } = route.params;
   const styles = useStyles();
   const queries = useQueryClient();
   const online = useSyncExternalStore(tools.connection.subscribe, () => live(tools));
@@ -49,51 +103,9 @@ export function ImportScreen({ route, navigation, tools }: Props) {
     () =>
       new ImportFlow(
         {
-          pick: async () => {
-            const picked = await File.pickFileAsync();
-            if (picked.canceled) return null;
-            const file = picked.result;
-            return {
-              size: file.size,
-              bytes: async (wanted) => {
-                // A piece at a time, where the file opens so: Android's
-                // whole read holds it twice in its heap.
-                let handle: FileHandle | null = null;
-                try {
-                  handle = file.open(FileMode.ReadOnly);
-                  const open = handle;
-                  const read = await readInChunks(
-                    (length) => open.readBytes(length),
-                    file.size,
-                    MAX_IMPORT_BYTES,
-                    wanted,
-                  );
-                  if (read) return read;
-                } catch (error) {
-                  if (error instanceof ReadTooLarge || error instanceof ReadStopped) throw error;
-                  // Not one that opens so: read whole, as below.
-                } finally {
-                  try {
-                    handle?.close();
-                  } catch {
-                    // Closed already.
-                  }
-                }
-                if (!wanted()) throw new ReadStopped();
-                return file.bytes();
-              },
-              // iOS gives the app a copy of its own, decrypted vault and all:
-              // deleted once read. Android's is the person's own document.
-              release: () => {
-                if (Platform.OS !== 'ios') return;
-                try {
-                  if (file.exists) file.delete();
-                } catch {
-                  // Gone already.
-                }
-              },
-            };
-          },
+          // Kept for after the unlock if the vault locks meanwhile: none here, then.
+          pick: () =>
+            picks.pick({ kind: 'import', spaceId, folderId }, pickFile, (kept) => kept.release()),
           archiveFiles: library.transfer.archiveFiles,
           importFromOf: library.transfer.importFromOf,
           readImport: library.transfer.readImport,
@@ -123,16 +135,15 @@ export function ImportScreen({ route, navigation, tools }: Props) {
     [library, ctx, spaceId, folderId, queries, words],
   );
   useEffect(() => () => flow.close(), [flow]);
-  // On Android the picker is another app's screen: with Lock when you leave
-  // the app on, choosing a file locks the vault and loses it. The screen
-  // says so, and Choose waits for the setting to be turned off. Read live,
-  // the choice the vault's lock follows: the screen stays mounted while
-  // the person changes it under You.
-  const locksOnLeave = Platform.OS === 'android' && tools.locksOnLeave;
+  // A file picked before the vault locked, read now that it is open again (#1378).
+  useResumedPick<Picked>(resumed, 'import', true, ({ value }) => void flow.choose(value));
   const { stage, error } = useSyncExternalStore(flow.subscribe, flow.get);
   useEffect(() => {
     navigation.setOptions({
-      title: filled(words.transfer.importTitle, { name: isolated(shown(name)) }),
+      title:
+        name === null
+          ? words.transfer.import
+          : filled(words.transfer.importTitle, { name: isolated(shown(name)) }),
     });
   }, [navigation, words, name]);
   // Back while importing asks first, as the web's Cancel; once it has stopped, back goes.
@@ -151,16 +162,11 @@ export function ImportScreen({ route, navigation, tools }: Props) {
             <Button
               quiet
               testID="import-choose"
-              disabled={busy || !online || locksOnLeave}
+              disabled={busy || !online}
               label={words.transfer.chooseFile}
               onPress={() => void flow.choose()}
             />
           </View>
-          {locksOnLeave && (
-            <Text style={styles.note} testID="import-locks">
-              {words.transfer.locksOnLeave}
-            </Text>
-          )}
           {stage.kind === 'reading' && (
             <Working testID="import-reading" text={words.transfer.reading} />
           )}

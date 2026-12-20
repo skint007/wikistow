@@ -11,6 +11,8 @@ import type { SpaceId } from '@wikistow/contracts';
 import { iconAddress } from '@wikistow/client/pictures';
 import { symbolWords } from '@wikistow/client/symbols';
 import { pickPicture, type PickedPicture } from '../device';
+import { picks } from '../held-picks';
+import { useResumedPick } from './resumed-picks';
 import { iconImage, refusalText } from '../image-prep';
 import { storedImage } from '../looks';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -412,6 +414,36 @@ export function SpaceLookScreen({
     setPicking(false);
     setError(words.spaces.lookStale);
   }, [busy, edits, head, setError, words]);
+  // A photo picked for the space's image before the vault locked (#1378):
+  // made ready now that it is open, and chosen, to save as one picked here.
+  const resumeImage = useRef<(icon: Awaited<ReturnType<typeof iconImage>>) => void>(() => {});
+  const gone = useRef(false);
+  useEffect(
+    () => () => {
+      gone.current = true;
+    },
+    [],
+  );
+  useResumedPick<PickedPicture>(
+    route.params.resumed,
+    'spaceLook',
+    current !== null,
+    ({ value: picture }) => {
+      const began = headNow.current;
+      void iconImage(picture)
+        .then(
+          (icon) => {
+            if (gone.current) return;
+            if (headNow.current !== began) return setError(words.spaces.lookStale);
+            resumeImage.current(icon);
+          },
+          (caught: unknown) => {
+            if (!gone.current) setError(refusalText(words, caught) ?? words.edit.fileNotAdded);
+          },
+        )
+        .finally(() => picture.release());
+    },
+  );
   if (!current) {
     return (
       <Form>
@@ -424,6 +456,8 @@ export function SpaceLookScreen({
     setError(null);
     setEdits(next && edited(current.opened, edits, next, current.loaded.head));
   };
+  resumeImage.current = (icon) =>
+    setPicked({ ...look, symbol: null, image: { icon, address: iconAddress(icon) } });
   const image =
     look.image === 'kept'
       ? storedImage(current.opened)
@@ -535,7 +569,12 @@ export function SpaceLookScreen({
               // Picked on this version: another owner's change meanwhile drops it, as the choice goes.
               const began = current.loaded.head;
               // One already in the space (#1412) is kept as it is; else one from the phone's photos.
-              const picture = chosen ? null : await pickPicture();
+              // Kept for after the unlock if the vault locks meanwhile (#1378): none here, then.
+              const picture = chosen
+                ? null
+                : await picks.pick({ kind: 'spaceLook', spaceId }, pickPicture, (kept) =>
+                    kept.release(),
+                  );
               if (!chosen && !picture) return false;
               try {
                 const icon = chosen ?? (await iconImage(picture as PickedPicture));
