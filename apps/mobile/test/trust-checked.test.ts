@@ -5,6 +5,7 @@ import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   askedUnder,
+  checkedList,
   checkedNow,
   checkedUnder,
   recheckOnNarrowing,
@@ -204,6 +205,114 @@ describe('the titles lists show (#1463)', () => {
     );
     stop();
     tree.stop();
+    queries.clear();
+  });
+});
+
+describe('a list stripped of its titles (#1463)', () => {
+  const untitledList = (data: { title: string | null }) => ({ ...data, title: null });
+
+  it('keeps the refusal that hides it', async () => {
+    const store = trust();
+    const queries = new QueryClient();
+    let refuse = false;
+    const observer = new QueryObserver(queries, {
+      queryKey: ['tree', 's'],
+      ...titled(
+        () => store,
+        async () => {
+          if (refuse) throw new Error('403');
+          return { title: 'old' };
+        },
+        untitledList,
+      ),
+      retry: false,
+    });
+    const stop = observer.subscribe(() => {});
+    await vi.waitFor(() => expect(observer.getCurrentResult().data?.title).toBe('old'));
+    refuse = true;
+    await observer.refetch();
+    expect(observer.getCurrentResult().status).toBe('error');
+    const stopRecheck = recheckOnNarrowing(() => store, queries);
+    store.narrow();
+    // Still the refusal, its error kept, with nothing of the title.
+    expect(observer.getCurrentResult().status).toBe('error');
+    expect(observer.getCurrentResult().error).toBeInstanceOf(Error);
+    expect(observer.getCurrentResult().data?.title).toBeNull();
+    await vi.waitFor(() => expect(observer.getCurrentResult().isFetching).toBe(false));
+    expect(observer.getCurrentResult().status).toBe('error');
+    stopRecheck();
+    stop();
+    queries.clear();
+  });
+
+  it('isn’t given back by a load cancelled since', async () => {
+    const store = trust();
+    const queries = new QueryClient();
+    const answers: ((title: string) => void)[] = [];
+    let first = true;
+    // Not on screen: a narrowing loads it again only once wanted.
+    const tree = () =>
+      queries.fetchQuery({
+        queryKey: ['tree', 'o'],
+        staleTime: 0,
+        ...titled(
+          () => store,
+          () =>
+            first
+              ? ((first = false), Promise.resolve({ title: 'old' as string | null }))
+              : new Promise<{ title: string | null }>((resolve) =>
+                  answers.push((title) => resolve({ title })),
+                ),
+          untitledList,
+        ),
+      });
+    await tree();
+    const loading = tree().catch(() => undefined);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    const stopRecheck = recheckOnNarrowing(() => store, queries);
+    store.narrow();
+    expect(queries.getQueryData<{ title: string | null }>(['tree', 'o'])?.title).toBeNull();
+    // Given up, it puts back what it began with: stripped again.
+    await queries.cancelQueries({ queryKey: ['tree', 'o'] });
+    await loading;
+    expect(queries.getQueryData<{ title: string | null }>(['tree', 'o'])?.title).toBeNull();
+    stopRecheck();
+    queries.clear();
+  });
+
+  it('is read again by what takes its titles, when a load it joined began before', async () => {
+    const store = trust();
+    const queries = new QueryClient();
+    const answers: ((title: string) => void)[] = [];
+    const options = {
+      queryKey: ['tree', 's'],
+      staleTime: Number.POSITIVE_INFINITY,
+      ...titled(
+        () => store,
+        () =>
+          new Promise<{ title: string | null }>((resolve) =>
+            answers.push((title) => resolve({ title })),
+          ),
+        untitledList,
+      ),
+    };
+    const stopRecheck = recheckOnNarrowing(() => store, queries);
+    // The tree's first load, under way as trust narrows.
+    const first = queries.fetchQuery(options);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    store.narrow();
+    // New comments reads it under the trust now, joining that load.
+    const taken = checkedList(
+      () => store,
+      () => queries.fetchQuery(options),
+    );
+    answers[0]?.('OLD');
+    await first;
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]?.('NEW');
+    expect((await taken).title).toBe('NEW');
+    stopRecheck();
     queries.clear();
   });
 });

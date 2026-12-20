@@ -73,6 +73,23 @@ export function titled<T extends object>(
   };
 }
 
+/**
+ * `read`'s answer, a list that names pages (`titled`), as checked under
+ * what the phone trusts now: one read before it narrowed, as a load
+ * joined that began before, is read again. For what takes a list's titles
+ * into its own, as New comments takes the trees'.
+ */
+export async function checkedList<T extends object>(
+  trust: Trust,
+  read: () => Promise<T>,
+): Promise<T> {
+  for (;;) {
+    const data = await read();
+    const trustAt = checkedAt.get(data);
+    if (trustAt === undefined || trustAt === trust().narrowed) return data;
+  }
+}
+
 /** The titles a tree's pages have from their versions: none. Its folders, places and access stay. */
 export const untitledTree: Untitled<Tree> = (tree) => ({
   ...tree,
@@ -112,13 +129,16 @@ export function recheckOnNarrowing(
     if (checkedAt.get(data) === now) return false;
     const left = untitled(data);
     if (isObject(left)) checkedAt.set(left, now);
-    queries.setQueryData(query.queryKey, left);
+    // In place, its status and error kept: a refusal, or a list not kept
+    // offline, still hides what it had (`shownData`).
+    query.setState({ data: left });
     return true;
   };
-  // One that loses them as it lands is asked again: a first load under way
+  // One that loses them as it lands, or comes back as a load given up
+  // puts back what it began with, is asked again: a first load under way
   // as trust narrowed was joined, not started again, by the reload then.
   const stopLanding = cache.subscribe((event) => {
-    if (event.type !== 'updated' || event.action.type !== 'success') return;
+    if (event.type !== 'updated') return;
     if (untitle(event.query)) {
       void queries.invalidateQueries({ queryKey: event.query.queryKey, exact: true });
     }

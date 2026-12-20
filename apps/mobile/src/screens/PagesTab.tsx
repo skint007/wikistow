@@ -87,7 +87,14 @@ import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
 import { VersionScreen } from './VersionScreen';
 import { onRefusals, refusalsOf, type Refusals } from '../own-refusals';
-import { askedUnder, checkedNow, checkedUnder, titled, untitledTree } from '../trust-checked';
+import {
+  askedUnder,
+  checkedList,
+  checkedNow,
+  checkedUnder,
+  titled,
+  untitledTree,
+} from '../trust-checked';
 import { useTrustNow } from './trust-now';
 import { PageBar } from './PageBar';
 import { Picture, symbolMarkup } from './Picture';
@@ -324,8 +331,13 @@ const newComments = (tools: PagesTools, queries: QueryClient) => ({
   tools,
   live: () => live(tools),
   // Fetched again once the space's tree changed (invalidated), as a new page's comment needs it.
+  // Its titles only as checked under what the phone trusts now (#1463).
   treeOf: (spaceId: SpaceId) =>
-    queries.fetchQuery({ ...treeOptions(tools, spaceId), staleTime: Number.POSITIVE_INFINITY }),
+    checkedList(
+      () => tools.ctx.trust,
+      () =>
+        queries.fetchQuery({ ...treeOptions(tools, spaceId), staleTime: Number.POSITIVE_INFINITY }),
+    ),
 });
 
 /** The Pages tab: the spaces and what's shared, then a space's or folder's tree, then a page. */
