@@ -77,7 +77,9 @@ export {
   openAgentSession,
   openKeptSession,
   openSession,
+  readNewerContacts,
   saveContacts,
+  watchContacts,
   type AgentPins,
   type ClientContext,
 } from './operations/session.ts';

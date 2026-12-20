@@ -47,7 +47,7 @@ await lock.migrate(config.migrationsDir ?? MIGRATIONS_DIR);
 stdoutLog({ level: 'info', event: 'migrated' });
 const { db, close } = connect(config.databaseUrl);
 const blobs = fileBlobStore(config.blobDir);
-const { app, treeChanges, commentChanges, live, renderer } = createApp({
+const { app, treeChanges, commentChanges, contactsChanges, live, renderer } = createApp({
   db,
   config,
   log: stdoutLog,
@@ -56,6 +56,8 @@ const { app, treeChanges, commentChanges, live, renderer } = createApp({
 // Should the database go away, losing the lock above stops the server too.
 const treeListener = await listenForTreeChanges(config.databaseUrl, treeChanges.changed, {
   onComment: commentChanges.changed,
+  onContacts: contactsChanges.changed,
+  onContactsMissed: contactsChanges.missed,
   onLive: (payload) => live.notified(payload),
 });
 
@@ -135,6 +137,7 @@ const shutdown = () => {
   });
   treeChanges.close();
   commentChanges.close();
+  contactsChanges.close();
   live.close();
 };
 process.once('SIGTERM', shutdown);
