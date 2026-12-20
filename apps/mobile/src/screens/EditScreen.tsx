@@ -46,7 +46,7 @@ import { pickPicture, type PickedPicture } from '../device';
 import { bannerImage, iconImage, refusalText, type ReadyImage } from '../image-prep';
 import { isolated, pageAddress, type Tree } from '../pages';
 import { space, themed, useColors } from '../theme';
-import { editorOpened, rescueEdits, type OpenEditor } from '../unsaved';
+import { editorOpened, keptOf, rescueEdits, type OpenEditor } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { filled, useShownLanguage } from '../words';
 import { Button, Problem } from './parts';
@@ -268,7 +268,7 @@ type Message =
   | { type: 'remove'; id: string }
   | { type: 'wantIndex' }
   | { type: 'attachment'; id: string }
-  | { type: 'text'; id: number; markdown: string }
+  | { type: 'text'; id: number; markdown: string; title: string | null; places: Typed[] }
   | { type: 'revised'; id: number; ok: boolean }
   | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
   | { type: 'fileRefused'; name: string }
@@ -281,6 +281,24 @@ type Message =
   | { type: 'mergeRefused'; why: 'changed' | 'tooMany' }
   | { type: 'comment'; id: number; quote: QuoteText }
   | ({ type: 'plugin' } & PluginCall);
+
+/** What the editor's page said when read (`read`). */
+type Said = Extract<Message, { type: 'text' }>;
+
+/** What was typed at a merge's place (#1290), as its card names it. */
+type Typed = { place: string; text: string };
+
+/** The places typed at in an open merge, as the editor's page says them; none if it says otherwise. */
+const typedOf = (value: unknown): Typed[] =>
+  Array.isArray(value)
+    ? value.filter(
+        (each): each is Typed =>
+          typeof each === 'object' &&
+          each !== null &&
+          typeof (each as Typed).place === 'string' &&
+          typeof (each as Typed).text === 'string',
+      )
+    : [];
 
 /** What the editor page said, if it is one of its messages. */
 function messageOf(data: string): Message | null {
@@ -311,7 +329,13 @@ function messageOf(data: string): Message | null {
       return typeof message['id'] === 'string' ? { type: 'attachment', id: message['id'] } : null;
     case 'text':
       return typeof message['id'] === 'number' && typeof message['markdown'] === 'string'
-        ? { type: 'text', id: message['id'], markdown: message['markdown'] }
+        ? {
+            type: 'text',
+            id: message['id'],
+            markdown: message['markdown'],
+            title: typeof message['title'] === 'string' ? message['title'] : null,
+            places: typedOf(message['places']),
+          }
         : null;
     case 'revised':
       return typeof message['id'] === 'number' && typeof message['ok'] === 'boolean'
@@ -562,8 +586,22 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
               }
               // Refused, as after a move or a share changed: saving stops
               // and the text stays, to copy or take to the browser. Only
-              // what the page's screen confirms closes the editor.
+              // what the server then says of the page, asked as the page's
+              // screen asks (`pageInfo`), closes the editor: deleted, or no
+              // longer this person's to edit, it is taken away, and what
+              // wasn't saved is kept (#1395).
               if (now === 'error' && refused(error)) {
+                if (!stoppedByRefusal.current) {
+                  void pageInfo(current.current, spaceId, pageId).catch((asked: unknown) => {
+                    // The session ended meanwhile: signed out, as anywhere.
+                    if (asked instanceof ApiError && asked.code === 'unauthenticated') {
+                      // At once, not by the screen's effect: it may be gone,
+                      // as after leaving meanwhile.
+                      expiredNow.current = true;
+                      current.current.signedOut();
+                    }
+                  });
+                }
                 stoppedByRefusal.current = true;
                 setRefusal(true);
               }
@@ -804,13 +842,16 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   });
 
   // The editor's text as it is now: the visual editor says an edit only once checked.
-  const reads = useRef(new Map<number, (markdown: string | null) => void>());
+  const reads = useRef(new Map<number, (said: Said | null) => void>());
   // The text the editor said when `settle` last asked: what a plugin's change is made on.
   const lastRead = useRef<string | null>(null);
-  const readText = useCallback(
-    // `settled`: a long paste still being checked goes in first (a plugin's change, #1270).
-    (settled = false) =>
-      new Promise<string | null>((resolve) => {
+  // All of what it holds: the text, the title as typed, and what was typed in an open merge.
+  const readAll = useCallback(
+    // `settled`: work under way goes in first, as for a plugin's change
+    // (#1270); `pastes`, only a long paste still being checked, as recovery
+    // reads it (#1395), not files being added, which may take minutes.
+    (settled: boolean | 'pastes' = false) =>
+      new Promise<Said | null>((resolve) => {
         if (!readied.current) return resolve(null);
         const id = reads.current.size + Date.now();
         reads.current.set(id, resolve);
@@ -820,6 +861,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         }, READ_MS);
       }),
     [post],
+  );
+  const readText = useCallback(
+    async (settled = false) => (await readAll(settled))?.markdown ?? null,
+    [readAll],
   );
   // What the editor's page said of a plugin's change (`revise`), by its number.
   const revisions = useRef(new Map<number, (ok: boolean) => void>());
@@ -1001,8 +1046,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           end();
         }
       },
-      // Taken away, as when anyone deletes it: what isn't saved is kept to copy.
-      gone: () => setLost(true),
     });
     return () => {
       closeDraft();
@@ -1033,16 +1076,31 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           capture: async () => {
             post({ type: 'hold', on: true });
             const editing = session.current;
-            const held = editing?.unsaved() ?? null;
+            if (!editing) return null;
+            const held = editing.unsaved();
+            const heldTitle = editing.title;
             // Nothing more saved meanwhile: what it holds is what is kept.
-            editing?.close();
-            const text = (await readText()) ?? held;
-            return text !== null && text !== editing?.saved ? text : null;
+            editing.close();
+            // A long paste still being checked goes in first, and the title as
+            // typed, and what was typed in a merge left open, which only the
+            // editor's page holds (#1395, #1290). Read at once too, for a
+            // paste whose check outlasts the read: what the page holds now,
+            // not what was last said.
+            const [settledRead, nowRead] = await Promise.all([readAll('pastes'), readAll()]);
+            const said = settledRead ?? nowRead;
+            return keptOf(
+              {
+                text: said?.markdown ?? held ?? editing.saved,
+                title: said?.title ?? heldTitle,
+                places: said?.places ?? [],
+              },
+              { text: editing.saved, title: editing.savedTitle },
+            );
           },
           pageId,
         }),
       ),
-    [settle, resume, post, readText, pageId],
+    [settle, resume, post, readAll, pageId],
   );
 
   // Leaving saves what the editor holds; what still isn't saved is asked about.
@@ -1720,7 +1778,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       took?.(message.ok);
     } else {
       const resolve = reads.current.get(message.id);
-      if (reads.current.delete(message.id)) resolve?.(message.markdown);
+      if (reads.current.delete(message.id)) resolve?.(message);
     }
   };
 

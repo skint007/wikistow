@@ -10,8 +10,8 @@ export type OpenEditor = {
   close(): void;
   /** Take edits again, as when the person stays after all. */
   resume(): void;
-  /** The text it holds that isn't saved, read from the editor itself (held meanwhile); null if none. */
-  capture(): Promise<string | null>;
+  /** What it holds that isn't saved, read from the editor itself (held meanwhile); null if none. */
+  capture(): Promise<Kept | null>;
   /** The page it edits, for saving it before an assistant's edit there (#1274). */
   pageId?: string;
 };
@@ -159,12 +159,49 @@ async function keepEditsNow(): Promise<void> {
 }
 
 /**
- * Text the phone couldn't save, kept until the person copies or discards
+ * What of a page the phone couldn't save: its text, its title as typed,
+ * and what was typed at the places of a merge left open (#1290), each
+ * only if it isn't saved.
+ */
+export type Kept = {
+  text: string | null;
+  title: string | null;
+  places: readonly { place: string; text: string }[];
+};
+
+/**
+ * What of `now`, as the editor holds it, isn't saved: its text and its
+ * title, against the draft as saved, and anything typed in an open
+ * merge's Edit…, which is never saved until the merge is. Null for none.
+ */
+export function keptOf(
+  now: { text: string; title: string; places: readonly { place: string; text: string }[] },
+  saved: { text: string; title: string },
+): Kept | null {
+  const text = now.text !== saved.text ? now.text : null;
+  const title = now.title !== saved.title ? now.title : null;
+  if (text === null && title === null && now.places.length === 0) return null;
+  return { text, title, places: now.places };
+}
+
+/** What's kept as one text to copy: the title first, then the text, then each place typed at. */
+export const keptText = (kept: Kept): string =>
+  [
+    // A title emptied, or left as spaces, has nothing to copy: the recovery screen says so.
+    kept.title?.trim() ? kept.title : null,
+    kept.text,
+    ...kept.places.map(({ place, text }) => (place ? `${place}\n\n${text}` : text)),
+  ]
+    .filter((part): part is string => part !== null)
+    .join('\n\n');
+
+/**
+ * What the phone couldn't save, kept until the person copies or discards
  * it (`RecoveryScreen`), whatever happens to the session meanwhile. In
  * memory only: it is a page's text, which the phone keeps nowhere else
  * unsealed.
  */
-let rescued: readonly string[] = [];
+let rescued: readonly Kept[] = [];
 const listeners = new Set<() => void>();
 const changed = () => {
   for (const listener of listeners) listener();
@@ -177,12 +214,12 @@ export const onRescued = (listener: () => void) => {
   };
 };
 
-/** The texts waiting to be copied or discarded, oldest first. */
+/** What waits to be copied or discarded, oldest first. */
 export const rescuedTexts = () => rescued;
 
-/** Keep `text`, which couldn't be saved, for the person to copy. */
-export function rescue(text: string) {
-  rescued = [...rescued, text];
+/** Keep `kept`, which couldn't be saved, for the person to copy. */
+export function rescue(kept: Kept) {
+  rescued = [...rescued, kept];
   changed();
 }
 
@@ -208,9 +245,9 @@ function rescueOne(editor: OpenEditor): Promise<void> {
   let rescuing = rescues.get(editor);
   if (!rescuing) {
     rescuing = (async () => {
-      const text = await editor.capture();
+      const kept = await editor.capture();
       editor.close();
-      if (text !== null) rescue(text);
+      if (kept !== null) rescue(kept);
     })();
     rescues.set(editor, rescuing);
   }
