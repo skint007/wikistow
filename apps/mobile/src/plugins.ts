@@ -78,6 +78,13 @@ export class PluginRefusal extends Error {
   }
 }
 
+/**
+ * A plugin file the phone can never use, as one over `FILE_LIMIT` or not
+ * there for its version: kept refused for the session, and never a reason
+ * to list again (`reachable`).
+ */
+class FileRefused extends Error {}
+
 const unsupported = () => new PluginRefusal('unsupported', 'The phone can’t do that yet');
 const invalid = () => new PluginRefusal('invalid', 'Invalid arguments or ID');
 
@@ -448,8 +455,9 @@ export class PhonePlugins {
               Promise.all(manifest.styles.map((file) => this.#file(plugin, file))),
             ]).then(
               ([ui, script, styles]) => ({ ui, script, styles }),
-              () => {
-                complete = false;
+              (error: unknown) => {
+                // Left out for want of the server, unless it never can run here.
+                if (!(error instanceof FileRefused)) complete = false;
                 return null;
               },
             ),
@@ -458,8 +466,8 @@ export class PhonePlugins {
                 try {
                   const css = await this.#file(plugin, stylesheet);
                   return { ...option, css, version: plugin.key };
-                } catch {
-                  complete = false;
+                } catch (error) {
+                  if (!(error instanceof FileRefused)) complete = false;
                   return null;
                 }
               }),
@@ -561,14 +569,17 @@ export class PhonePlugins {
         const { pluginRoutes } = await contracts();
         const url = `${server}${pluginRoutes.fileUrl(plugin.manifest.id, plugin.key, path)}`;
         const answer = await send(url, { signal: AbortSignal.timeout(30_000) });
+        // Not there for this version, which never changes: not asked again.
+        if (answer.status === 404) throw new FileRefused(`${path} isn’t there`);
         if (!answer.ok) throw new Error(`${path} answered ${answer.status}`);
         const text = await answer.text();
-        if (text.length > FILE_LIMIT) throw new Error(`${path} is too large`);
+        if (text.length > FILE_LIMIT) throw new FileRefused(`${path} is too large`);
         return text;
       })();
       this.#files.set(key, read);
-      // One that fails is read again next time.
-      read.catch(() => {
+      // One that fails is read again next time, unless it never can be.
+      read.catch((error: unknown) => {
+        if (error instanceof FileRefused) return;
         if (this.#files.get(key) === read) this.#files.delete(key);
       });
     }

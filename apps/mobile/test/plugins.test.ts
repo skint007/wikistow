@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { draftOpened } from '../src/plugin-drafts.ts';
 import {
   commandsOf,
+  FILE_LIMIT,
   LISTED_MS,
   panelsOf,
   PhonePlugins,
@@ -188,7 +189,9 @@ function session(
   };
   const send = (async (url: string) => {
     asked.push(url);
-    await filed();
+    // One `filed` answers itself is served as it says.
+    const given = await filed();
+    if (given instanceof Response) return given;
     return new Response(`/* ${url.split('/').at(-1)} */`);
   }) as unknown as typeof fetch;
   const plugins = new PhonePlugins(
@@ -517,6 +520,28 @@ describe('the phone’s plugins', () => {
     await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1));
     expect(plugins.themesNow().map(({ id }) => id)).toEqual(['dusk']);
     plugins.end();
+  });
+
+  it('never lists again for a file too large to use, nor reads it again', async () => {
+    state.approvals = [
+      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    let reads = 0;
+    vi.useFakeTimers();
+    try {
+      const { plugins } = session(themed(), undefined, undefined, undefined, async () => {
+        reads += 1;
+        return new Response('x'.repeat(FILE_LIMIT + 1));
+      });
+      plugins.reachable(true);
+      await plugins.set();
+      await vi.advanceTimersByTimeAsync(LISTED_MS * 3);
+      expect(reads).toBe(1);
+      expect(plugins.themesNow()).toEqual([]);
+      plugins.end();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('tries again after a pause while each listing still leaves something out', async () => {
