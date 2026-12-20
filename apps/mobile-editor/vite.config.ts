@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { workshopLibrary } from '../web/workshop-library.ts';
+import { splitPalettes } from './src/plugins/shadow-tokens';
 
 /** What the one-file step reads of the build's output. */
 type Bundle = Record<
@@ -360,8 +361,39 @@ const diagramHost = {
   },
 };
 
-/** Of the shell's catalogs, only what the reader's plugins show: a panel's dialog (#1270). */
-const READER_SHELL_WORDS = ['dialog'];
+/**
+ * The reader's plugins' styles, as built, whose palettes' rules the
+ * reader's plugins move to the document (#1402, `splitPalettes`): a build
+ * whose styles no longer have them as expected fails here, not on a phone.
+ */
+const readerStyles = fileURLToPath(new URL('src/plugins/reader-plugins.css', import.meta.url));
+let palettesFound = false;
+const readerTokens = {
+  name: 'wikistow-reader-tokens',
+  enforce: 'post' as const,
+  buildStart() {
+    palettesFound = false;
+  },
+  transform(code: string, id: string) {
+    const [path, query] = id.split('?');
+    if (path !== readerStyles || query !== 'inline') return null;
+    const text = /^export default ("(?:[^"\\]|\\.)*")/.exec(code)?.[1];
+    if (text === undefined) throw new Error(`${id} no longer builds as one string`);
+    splitPalettes(JSON.parse(text) as string);
+    palettesFound = true;
+    return null;
+  },
+  buildEnd() {
+    if (!palettesFound) throw new Error(`${readerStyles} wasn't in the reader's plugins`);
+  },
+};
+
+/**
+ * Of the shell's catalogs, only what the reader's plugins show: a panel's
+ * dialog (#1270), and a script form's choice of one and what it says of a
+ * failure (#1373).
+ */
+const READER_SHELL_WORDS = ['dialog', 'picker', 'errors'];
 // Not English's, which the UI imports whole for its own reads, as `errors.ts` does at load.
 const shellCatalogs = /packages\/ui\/src\/locales\/(?!en\/)[^/]+\/shell\.json$/;
 const readerShellWords = {
@@ -460,6 +492,7 @@ const readerPlugins = {
       configFile: false,
       logLevel: 'warn',
       plugins: [
+        readerTokens,
         react(),
         tailwindcss(),
         noSodium,

@@ -343,7 +343,7 @@ Manifest `themes` (`{ id, name, base: 'light' | 'dark', stylesheet }`) appear in
 
 - **Controls:** **Preview** (until stopped or leaving Settings), apply, or revert with **Use ... here** or any built-in palette. Disabling the plugin reverts to the palette; re-enabling restores the theme.
 - **Precedence:** preview > chosen plugin theme > account's built-in palette.
-- **Scope & base:** plugin theme selection stays on this computer or browser (other devices keep the account's built-in choice). `base: 'light' | 'dark'` layers over Light or Midnight slate (supplying omitted tokens and dark styles) and does not follow OS light/dark settings.
+- **Scope & base:** plugin theme selection stays on this computer, browser or phone (other devices keep the account's built-in choice). On the phone, its own screens take only the tokens that are plain colours (hex, `rgb()`, `hsl()`); its pages take the whole stylesheet. `base: 'light' | 'dark'` layers over Light or Midnight slate (supplying omitted tokens and dark styles) and does not follow OS light/dark settings.
 - **CSP & assets:** styles only (no code, no page access). CSP restricts styles, fonts, and images to the app's own origin; put fonts and images in `public/`.
 
 ```css

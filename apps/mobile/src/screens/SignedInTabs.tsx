@@ -22,7 +22,9 @@ import { Alert, AppState } from 'react-native';
 import { changeResolved } from '../access';
 import { AccessChanged } from './access-changed';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
-import { useColors, type Colors } from '../theme';
+import { StatusBar } from 'expo-status-bar';
+import { ColorsContext, useColors, type Colors } from '../theme';
+import { PluginThemesContext, usePluginThemeColors } from './plugin-themes';
 // Not the client library's root, which loads only once libsodium is ready (`src/sodium.ts`).
 import { sendLaterDeadline } from '@wikistow/client/send-later';
 import type { PageId, SpaceId } from '@wikistow/contracts';
@@ -378,7 +380,7 @@ export function SignedInTabs({
   /** Shown over the tabs, with their access refresh (`AccessChanged`), as a decline's owed warnings. */
   notice?: ReactNode;
 }) {
-  const colors = useColors();
+  const palette = useColors();
   const [queries] = useState(
     () =>
       new QueryClient({
@@ -502,6 +504,16 @@ export function SignedInTabs({
   };
   const plugins = useMemo(() => new PhonePlugins(() => pluginTools.current, pluginFrameText), []);
   useEffect(() => () => plugins.end(), [plugins]);
+  // A plugin theme chosen on this phone, over the palette, while its plugin offers it (#1270).
+  const { colors, here: pluginThemes } = usePluginThemeColors(plugins, palette);
+  // The session confirmed, as after an offline start: the plugins are listed
+  // afresh from the record it read, and every page and the themes with them.
+  const confirmedBefore = useRef(following.confirmed);
+  useEffect(() => {
+    const was = confirmedBefore.current;
+    confirmedBefore.current = following.confirmed;
+    if (following.confirmed && !was) plugins.changed();
+  }, [following.confirmed, plugins]);
   // The files decrypted for the share sheet go as a session starts and
   // ends (#1319), but for the one handed out last, which its app may still
   // be reading as the vault locks behind the share sheet.
@@ -617,150 +629,155 @@ export function SignedInTabs({
   );
   const agentTools = useMemo(() => ({ pages, you: youTools }), [pages, youTools]);
   return (
-    <QueryClientProvider client={queries}>
-      <AccessChanged.Provider value={accessChanged}>
-        <NavigationContainer theme={navigationTheme(colors)} ref={navigation}>
-          <Tab.Navigator
-            screenOptions={{
-              tabBarActiveTintColor: colors.primary,
-              tabBarInactiveTintColor: colors.muted,
-              headerStyle: { backgroundColor: colors.background },
-              headerTitleStyle: { color: colors.foreground },
-              headerShadowVisible: false,
-            }}
-          >
-            <Tab.Screen
-              name="Pages"
-              options={{
-                title: words.pages.tab,
-                headerShown: false,
-                tabBarButtonTestID: 'tab-pages',
-                tabBarIcon: ({ color, size, focused }) => (
-                  <Ionicons
-                    name={focused ? 'document-text' : 'document-text-outline'}
-                    size={size}
-                    color={color}
-                  />
-                ),
-              }}
-            >
-              {() => (
-                // Adding an assistant (#1274) asks for a recent sign-in, as the You tab's screens do.
-                <AgentToolsProvider value={agentTools}>
-                  <PagesTab tools={pages} />
-                </AgentToolsProvider>
-              )}
-            </Tab.Screen>
-            <Tab.Screen
-              name="Search"
-              options={{
-                title: words.search.title,
-                tabBarButtonTestID: 'tab-search',
-                tabBarIcon: ({ color, size, focused }) => (
-                  <Ionicons
-                    name={focused ? 'search' : 'search-outline'}
-                    size={size}
-                    color={color}
-                  />
-                ),
-              }}
-            >
-              {({ navigation, route }) => (
-                <SearchTab
-                  tools={pages}
-                  navigation={navigation}
-                  asked={route.params as { query: string; asked: number } | undefined}
-                />
-              )}
-            </Tab.Screen>
-            <Tab.Screen
-              name="New"
-              options={{
-                title: words.newTab.tab,
-                tabBarButtonTestID: 'tab-new',
-                tabBarIcon: ({ color, size, focused }) => (
-                  <Ionicons
-                    name={focused ? 'add-circle' : 'add-circle-outline'}
-                    size={size}
-                    color={color}
-                  />
-                ),
-              }}
-            >
-              {({ navigation }) => (
-                <NewTab
-                  tools={pages}
-                  opened={(made) => openMade(navigation as never, made, words.newTab.madeIn)}
-                />
-              )}
-            </Tab.Screen>
-            <Tab.Screen
-              name="You"
-              options={{
-                title: words.pages.you,
-                // Its own stack draws the header (`YouTab`).
-                headerShown: false,
-                tabBarButtonTestID: 'tab-you',
-                tabBarIcon: ({ color, size, focused }) => (
-                  <Ionicons
-                    name={focused ? 'person-circle' : 'person-circle-outline'}
-                    size={size}
-                    color={color}
-                  />
-                ),
-              }}
-            >
-              {() => (
-                <YouTab
-                  tools={youTools}
-                  pages={pages}
-                  home={
-                    <>
-                      <WaitingChanges tools={pages} />
-                      <ShowPropertiesCard words={pages.words} />
-                      <KeepForOffline
-                        tools={pages}
-                        every={every}
-                        choose={chooseKeep}
-                        progress={progress}
+    <ColorsContext value={colors}>
+      <PluginThemesContext value={pluginThemes}>
+        {colors !== palette && <StatusBar style={colors.scheme === 'dark' ? 'light' : 'dark'} />}
+        <QueryClientProvider client={queries}>
+          <AccessChanged.Provider value={accessChanged}>
+            <NavigationContainer theme={navigationTheme(colors)} ref={navigation}>
+              <Tab.Navigator
+                screenOptions={{
+                  tabBarActiveTintColor: colors.primary,
+                  tabBarInactiveTintColor: colors.muted,
+                  headerStyle: { backgroundColor: colors.background },
+                  headerTitleStyle: { color: colors.foreground },
+                  headerShadowVisible: false,
+                }}
+              >
+                <Tab.Screen
+                  name="Pages"
+                  options={{
+                    title: words.pages.tab,
+                    headerShown: false,
+                    tabBarButtonTestID: 'tab-pages',
+                    tabBarIcon: ({ color, size, focused }) => (
+                      <Ionicons
+                        name={focused ? 'document-text' : 'document-text-outline'}
+                        size={size}
+                        color={color}
                       />
-                      <WhatsNewRow words={pages.words} openInBrowser={pages.openInBrowser} />
-                      {you}
-                    </>
-                  }
+                    ),
+                  }}
+                >
+                  {() => (
+                    // Adding an assistant (#1274) asks for a recent sign-in, as the You tab's screens do.
+                    <AgentToolsProvider value={agentTools}>
+                      <PagesTab tools={pages} />
+                    </AgentToolsProvider>
+                  )}
+                </Tab.Screen>
+                <Tab.Screen
+                  name="Search"
+                  options={{
+                    title: words.search.title,
+                    tabBarButtonTestID: 'tab-search',
+                    tabBarIcon: ({ color, size, focused }) => (
+                      <Ionicons
+                        name={focused ? 'search' : 'search-outline'}
+                        size={size}
+                        color={color}
+                      />
+                    ),
+                  }}
+                >
+                  {({ navigation, route }) => (
+                    <SearchTab
+                      tools={pages}
+                      navigation={navigation}
+                      asked={route.params as { query: string; asked: number } | undefined}
+                    />
+                  )}
+                </Tab.Screen>
+                <Tab.Screen
+                  name="New"
+                  options={{
+                    title: words.newTab.tab,
+                    tabBarButtonTestID: 'tab-new',
+                    tabBarIcon: ({ color, size, focused }) => (
+                      <Ionicons
+                        name={focused ? 'add-circle' : 'add-circle-outline'}
+                        size={size}
+                        color={color}
+                      />
+                    ),
+                  }}
+                >
+                  {({ navigation }) => (
+                    <NewTab
+                      tools={pages}
+                      opened={(made) => openMade(navigation as never, made, words.newTab.madeIn)}
+                    />
+                  )}
+                </Tab.Screen>
+                <Tab.Screen
+                  name="You"
+                  options={{
+                    title: words.pages.you,
+                    // Its own stack draws the header (`YouTab`).
+                    headerShown: false,
+                    tabBarButtonTestID: 'tab-you',
+                    tabBarIcon: ({ color, size, focused }) => (
+                      <Ionicons
+                        name={focused ? 'person-circle' : 'person-circle-outline'}
+                        size={size}
+                        color={color}
+                      />
+                    ),
+                  }}
+                >
+                  {() => (
+                    <YouTab
+                      tools={youTools}
+                      pages={pages}
+                      home={
+                        <>
+                          <WaitingChanges tools={pages} />
+                          <ShowPropertiesCard words={pages.words} />
+                          <KeepForOffline
+                            tools={pages}
+                            every={every}
+                            choose={chooseKeep}
+                            progress={progress}
+                          />
+                          <WhatsNewRow words={pages.words} openInBrowser={pages.openInBrowser} />
+                          {you}
+                        </>
+                      }
+                    />
+                  )}
+                </Tab.Screen>
+              </Tab.Navigator>
+              {/* The assistant's chat for the session, and its Merge… over every tab (#1274). */}
+              <AssistantHost tools={pages} />
+              {trashPrompt}
+              {share && (
+                <ShareSheet
+                  key={share.progress.ids.pageId}
+                  tools={pages}
+                  share={share}
+                  done={() => {
+                    letGo(share);
+                    setShare((now) => (now === share ? null : now));
+                    lookForShare.current();
+                  }}
+                  opened={(page) => {
+                    // An editor open stays where it is.
+                    if (editorOpen() || !navigation.isReady()) return;
+                    navigation.navigate('Pages', {
+                      screen: 'Page',
+                      params: { ...page, pageId: page.pageId as PageId, emoji: null },
+                      initial: false,
+                    });
+                  }}
                 />
               )}
-            </Tab.Screen>
-          </Tab.Navigator>
-          {/* The assistant's chat for the session, and its Merge… over every tab (#1274). */}
-          <AssistantHost tools={pages} />
-          {trashPrompt}
-          {share && (
-            <ShareSheet
-              key={share.progress.ids.pageId}
-              tools={pages}
-              share={share}
-              done={() => {
-                letGo(share);
-                setShare((now) => (now === share ? null : now));
-                lookForShare.current();
-              }}
-              opened={(page) => {
-                // An editor open stays where it is.
-                if (editorOpen() || !navigation.isReady()) return;
-                navigation.navigate('Pages', {
-                  screen: 'Page',
-                  params: { ...page, pageId: page.pageId as PageId, emoji: null },
-                  initial: false,
-                });
-              }}
-            />
-          )}
-          <DiagramFrameView diagrams={diagrams} />
-          {notice}
-        </NavigationContainer>
-      </AccessChanged.Provider>
-      <RestoreNotice tools={pages} live={online && following.confirmed} seen={seenRestores} />
-    </QueryClientProvider>
+              <DiagramFrameView diagrams={diagrams} />
+              {notice}
+            </NavigationContainer>
+          </AccessChanged.Provider>
+          <RestoreNotice tools={pages} live={online && following.confirmed} seen={seenRestores} />
+        </QueryClientProvider>
+      </PluginThemesContext>
+    </ColorsContext>
   );
 }

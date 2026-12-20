@@ -38,6 +38,11 @@ const frameDocument = (look: string, fill: boolean) =>
 /** What a frame is told, and how it ends. */
 export type Frame = {
   post(message: ToFrame, transfer?: Transferable[]): void;
+  /**
+   * The page's look where it is now, as its palette or theme changed: its
+   * colour scheme on the frame, so it stays see-through, and its look in it.
+   */
+  restyle(look: string): void;
   /** Remove the frame: everything running in it ends. */
   close(): void;
 };
@@ -186,6 +191,10 @@ export function openFrame(parent: HTMLElement, options: FrameOptions): Frame {
   parent.append(iframe);
   const frame: Frame = {
     post,
+    restyle(look) {
+      iframe.style.colorScheme = getComputedStyle(document.documentElement).colorScheme || 'normal';
+      post({ type: 'look', look });
+    },
     close() {
       if (closed) return;
       closed = true;

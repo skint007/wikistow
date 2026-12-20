@@ -11,6 +11,8 @@ import type { BlockSpec, OutputResult } from '@wikistow/plugin-sdk/protocol';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { drawnByApp, updatedBy } from './in-place';
 import { createRoot } from 'react-dom/client';
+import { PortalContainer } from '@/components/ui/portal-container';
+import { portalRoot } from './portal-root';
 import { cn } from '@/lib/utils';
 import { propertyNamed, type BlockProperties } from '@wikistow/client/plugin-host';
 import { boundSet, checkField, FieldControl, type Checked, type FieldText } from './field-control';
@@ -396,14 +398,23 @@ export const formView = (
   drawnByApp((element: HTMLElement, props: BlockProps) => {
     const box = document.createElement('div');
     element.append(box);
+    // Its menus go where its styles are: in the shadow root it is drawn in, if any.
+    const portal = portalRoot(element);
     const root = createRoot(box);
     const draw = (next: BlockProps) =>
-      root.render(<BlockForm spec={spec} calculate={calculate} say={say} {...next} />);
+      root.render(
+        <PortalContainer value={portal.box}>
+          <BlockForm spec={spec} calculate={calculate} say={say} {...next} />
+        </PortalContainer>,
+      );
     draw(props);
     const ends = updatedBy(element, draw);
     // Not while the host is rendering, which may be what removes the view.
     return () => {
       ends();
-      queueMicrotask(() => root.unmount());
+      queueMicrotask(() => {
+        root.unmount();
+        portal.remove();
+      });
     };
   });

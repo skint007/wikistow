@@ -30,7 +30,7 @@ import {
   type Listed,
   type ReadPage,
 } from '../reader';
-import { space, themed, useColors } from '../theme';
+import { space, themed, themeStyle, useColors } from '../theme';
 import { openVersion, type VersionShown } from '../version';
 import { useFileSheet } from './FileSheet';
 import { live, Loaded, refusal, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
@@ -107,7 +107,10 @@ export function VersionScreen({
   tools,
 }: NativeStackScreenProps<PagesParams, 'Version'> & { tools: PagesTools }) {
   const styles = useStyles();
-  const { palette } = useColors();
+  const colors = useColors();
+  const { palette } = colors;
+  // And a plugin's theme over it (#1270), as the reader's page takes it.
+  const theme = themeStyle(colors);
   const { ctx, library, words, server, openInBrowser } = tools;
   const said = words.pageHistory;
   const { spaceId, pageId, revisionId } = route.params;
@@ -216,6 +219,7 @@ export function VersionScreen({
               table,
               showProperties,
               palette,
+              theme,
               words: {
                 imageNotLoaded: words.pages.imageNotLoaded,
                 properties: words.pages.properties,
@@ -235,7 +239,20 @@ export function VersionScreen({
             library.reader,
           )
         : null,
-    [body, spaceId, pageId, server, words, linked, pages, table, showProperties, palette, library],
+    [
+      body,
+      spaceId,
+      pageId,
+      server,
+      words,
+      linked,
+      pages,
+      table,
+      showProperties,
+      palette,
+      theme,
+      library,
+    ],
   );
   const parts = useReaderParts(tools, {
     document,

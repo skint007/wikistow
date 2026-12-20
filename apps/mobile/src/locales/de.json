@@ -2753,5 +2753,14 @@
     "inSpace": "In diesem Bereich",
     "useOf": "Bild von „{{name}}“ verwenden",
     "use": "Dieses Bild verwenden"
+  },
+  "pluginThemes": {
+    "label": "Plugin-Designs",
+    "state": "Nur auf diesem Gerät angezeigt",
+    "inUse": "{{name}} wird verwendet",
+    "dark": "Dunkel, von {{plugin}}",
+    "light": "Hell, von {{plugin}}",
+    "pluginOn": "{{name}} ist hier aktiv. Das Design deines Kontos ist {{theme}}.",
+    "useHere": "{{theme}} hier verwenden"
   }
 }

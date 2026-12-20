@@ -66,13 +66,15 @@ export type Opening = {
   revision?: string | undefined;
   /** The palette the app shows (`data-theme`), as the web names it (#1263). */
   palette: string;
+  /** A plugin theme's stylesheet over it (#1270), after the editor's styles. */
+  theme?: string;
 };
 
 /** From the app. */
 export type ToEditor =
   | { type: 'open'; opening: Opening }
   /** The app's palette changed while the editor is open. */
-  | { type: 'look'; palette: string }
+  | { type: 'look'; palette: string; theme?: string }
   /** An image the editor asked for, as a `data:` address, or null if it can't be shown. */
   | { type: 'attachment'; id: string; url: string | null }
   /** Say the text as it is now (`text`), as before leaving: an edit may not have been said yet. */
@@ -130,6 +132,7 @@ export type ToEditor =
       maxFiles: number;
       language: string;
       palette: string;
+      theme?: string;
     }
   /** Open Find on page over the editor, as the web's page menu does. */
   | { type: 'find' }

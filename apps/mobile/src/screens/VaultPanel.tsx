@@ -22,7 +22,7 @@ import { ActivityIndicator, AppState, Platform, Switch, Text, TextInput, View } 
 import { securityApi } from '../account-security';
 import { PROBE_MS, type Connection } from '../connection';
 import type { SecretText, Session } from '../session';
-import { space, themed, useColors } from '../theme';
+import { InTheme, space, themed, useColors } from '../theme';
 import {
   checkKept,
   forget,
@@ -1792,42 +1792,47 @@ export function VaultPanel({
           },
         },
       },
-      <View style={styles.card}>
-        <Text testID="vault-open" style={styles.title}>
-          {words.unlock.open}
-        </Text>
-        {state.notice && <Problem>{noticeText(state.notice)}</Problem>}
-        {said &&
-          (said.tone === 'problem' ? (
-            <Problem>{said.text}</Problem>
-          ) : (
-            <NoticeLine testID="vault-change-outcome">{said.text}</NoticeLine>
-          ))}
-        {check && (
-          <Remember
-            testID="remember-open"
-            label={filled(words.unlock.remember, { check: checkName })}
-            value={state.remembered}
-            disabled={state.busy || landedOn.current === open}
-            onChange={(on) => void setRemembered(on)}
-          />
+      // Drawn in the palette where it shows: under You, a plugin theme's (#1270).
+      <InTheme use={useStyles}>
+        {(styles) => (
+          <View style={styles.card}>
+            <Text testID="vault-open" style={styles.title}>
+              {words.unlock.open}
+            </Text>
+            {state.notice && <Problem>{noticeText(state.notice)}</Problem>}
+            {said &&
+              (said.tone === 'problem' ? (
+                <Problem>{said.text}</Problem>
+              ) : (
+                <NoticeLine testID="vault-change-outcome">{said.text}</NoticeLine>
+              ))}
+            {check && (
+              <Remember
+                testID="remember-open"
+                label={filled(words.unlock.remember, { check: checkName })}
+                value={state.remembered}
+                disabled={state.busy || landedOn.current === open}
+                onChange={(on) => void setRemembered(on)}
+              />
+            )}
+            <Button
+              testID="lock"
+              quiet
+              label={words.unlock.lock}
+              // Waits for a key change in flight, as a lock by itself does.
+              busy={lockingByHand}
+              onPress={() => {
+                if (lockingByHand) return;
+                setLockingByHand(true);
+                void lockWhenQuiet(() =>
+                  settleEdits(() => askToDrop(words, words.edit.lockUnsaved)),
+                ).finally(() => setLockingByHand(false));
+              }}
+            />
+            {!rotationScreen && prompt}
+          </View>
         )}
-        <Button
-          testID="lock"
-          quiet
-          label={words.unlock.lock}
-          // Waits for a key change in flight, as a lock by itself does.
-          busy={lockingByHand}
-          onPress={() => {
-            if (lockingByHand) return;
-            setLockingByHand(true);
-            void lockWhenQuiet(() =>
-              settleEdits(() => askToDrop(words, words.edit.lockUnsaved)),
-            ).finally(() => setLockingByHand(false));
-          }}
-        />
-        {!rotationScreen && prompt}
-      </View>,
+      </InTheme>,
     );
     return (
       // Every touch in the open app counts as someone using it (`AutoLock`):

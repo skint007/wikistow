@@ -110,8 +110,9 @@ export function useReaderParts(
 ): Record<string, string> {
   const lib = tools.library.reader;
   const words = tools.words.reader;
-  const { palette } = useColors();
-  const look = useMemo(() => diagramLook(palette), [palette]);
+  // In the palette's colours, or a plugin theme's over it (#1270).
+  const colors = useColors();
+  const look = useMemo(() => diagramLook(colors), [colors]);
   // Every page lists those linking to it (Linked from), as the web's do, from the index.
   const { indexing, keptRuns } = usePhoneIndex(tools.index, document !== null);
   const parts = document?.parts ?? [];

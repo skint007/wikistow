@@ -13,7 +13,7 @@ import { Platform } from 'react-native';
 import { WebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { refusalOf, replacerOf, type CallPlace, type PhonePlugins } from '../plugins';
 import { viewDocument } from '../reader';
-import { useColors } from '../theme';
+import { themeStyle, useColors } from '../theme';
 import { useShownLanguage } from '../words';
 import { pluginCallOf } from './page-plugins';
 import { readerPluginsText } from './reader-plugins';
@@ -50,8 +50,9 @@ export function PluginSurface({
   // Its renderer ended by the system, as under memory pressure: drawn afresh.
   const [ended, setEnded] = useState(0);
   const doc = useMemo(
-    () => ({ ...viewDocument(colors.palette, padded), language, ended }),
-    [colors.palette, language, padded, ended],
+    // In the palette and a plugin theme over it (#1270), drawn afresh as either changes.
+    () => ({ ...viewDocument(colors.palette, padded, themeStyle(colors)), language, ended }),
+    [colors.palette, colors.theme, language, padded, ended],
   );
   const redraw = useCallback(() => setEnded((count) => count + 1), []);
   const view = useRef<ComponentRef<typeof WebView>>(null);

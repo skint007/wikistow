@@ -1,7 +1,8 @@
 // You → Appearance (#1263): the language the app shows and its palette,
 // both the account's, as the web's Settings → Appearance
 // (`packages/ui/src/i18n/language-row.tsx`, `theme/theme-picker.tsx`).
-// Plugin themes come with the plugin runtime (#1270).
+// And the plugins' themes, chosen on this phone only (#1270), as the web's
+// Plugin themes row.
 import { accountRoutes } from '@wikistow/contracts';
 import { Ionicons } from '@expo/vector-icons';
 import { useSyncExternalStore } from 'react';
@@ -12,6 +13,7 @@ import { PALETTES, paletteFor, space, themed, useColors, type ThemeChoice } from
 import { catalogFor, filled, type Words } from '../words';
 import { Button } from './parts';
 import { Hint, SettingRow, SettingsSection } from './settings-parts';
+import { leavePluginTheme, usePluginThemes } from './plugin-themes';
 
 /** Where someone who reads a language well learns to improve its translation. */
 const TRANSLATING_GUIDE = 'https://github.com/skint007/wikistow/blob/main/docs/translating.md';
@@ -36,6 +38,9 @@ export function AppearanceSettings({
 }) {
   const w = words.look;
   const shown = useSyncExternalStore(look.subscribe, look.get);
+  const pluginThemes = usePluginThemes();
+  const using = pluginThemes?.using ?? null;
+  const t = words.pluginThemes;
   const open = words.security.open;
   const close = words.security.close;
   const shownLanguage = catalogFor(shown.language === 'system' ? phoneLanguage : shown.language);
@@ -97,6 +102,17 @@ export function AppearanceSettings({
         closeLabel={close}
       >
         <Hint>{w.paletteExplanation}</Hint>
+        {using && (
+          <>
+            <Hint>{filled(t.pluginOn, { name: using.name, theme: w[shown.theme] })}</Hint>
+            <Button
+              testID="palette-use-here"
+              quiet
+              label={filled(t.useHere, { theme: w[shown.theme] })}
+              onPress={() => pluginThemes?.choose(null)}
+            />
+          </>
+        )}
         <Choices
           label={w.palette}
           options={accountRoutes.THEMES.map((choice) => ({
@@ -105,12 +121,44 @@ export function AppearanceSettings({
             swatch: choice,
           }))}
           value={shown.theme}
-          choose={(choice) => look.chooseTheme(choice)}
+          choose={(choice) => {
+            // Choosing a palette leaves a plugin theme, as on the web.
+            leavePluginTheme();
+            look.chooseTheme(choice);
+          }}
           // As the web's buttons: the one chosen saves it again, as after a save that failed.
           again
           testID="palette"
         />
       </SettingRow>
+      {pluginThemes && pluginThemes.themes.length > 0 && (
+        <SettingRow
+          name={t.label}
+          state={using ? filled(t.inUse, { name: using.name }) : t.state}
+          testID="row-plugin-themes"
+          openLabel={open}
+          closeLabel={close}
+        >
+          <Choices
+            label={t.label}
+            options={pluginThemes.themes.map((theme) => ({
+              value: `${theme.pluginId}/${theme.id}`,
+              label: theme.name,
+              detail: filled(theme.base === 'dark' ? t.dark : t.light, {
+                plugin: theme.pluginName,
+              }),
+            }))}
+            value={using ? `${using.pluginId}/${using.id}` : ''}
+            choose={(value) => {
+              const theme = pluginThemes.themes.find(
+                (each) => `${each.pluginId}/${each.id}` === value,
+              );
+              if (theme) pluginThemes.choose({ pluginId: theme.pluginId, themeId: theme.id });
+            }}
+            testID="plugin-theme"
+          />
+        </SettingRow>
+      )}
     </SettingsSection>
   );
 }
@@ -125,7 +173,7 @@ function Choices<T extends string>({
   testID,
 }: {
   label: string;
-  options: { value: T; label: string; swatch?: ThemeChoice }[];
+  options: { value: T; label: string; swatch?: ThemeChoice; detail?: string }[];
   value: T;
   choose: (value: T) => void;
   /** Whether the one chosen can be pressed again. */
@@ -144,7 +192,7 @@ function Choices<T extends string>({
             testID={`${testID}-${option.value}`}
             accessibilityRole="radio"
             accessibilityState={{ checked: on }}
-            accessibilityLabel={option.label}
+            accessibilityLabel={option.detail ? `${option.label}, ${option.detail}` : option.label}
             onPress={() => {
               if (!on || again) choose(option.value);
             }}
@@ -156,7 +204,10 @@ function Choices<T extends string>({
               color={on ? colors.primary : colors.muted}
             />
             {option.swatch && <Swatch choice={option.swatch} />}
-            <Text style={styles.choiceLabel}>{option.label}</Text>
+            <View style={styles.choiceText}>
+              <Text style={styles.choiceLabel}>{option.label}</Text>
+              {option.detail && <Text style={styles.choiceDetail}>{option.detail}</Text>}
+            </View>
           </Pressable>
         );
       })}
@@ -191,7 +242,9 @@ const useStyles = themed((colors) => ({
     minHeight: 48,
   },
   pressed: { opacity: 0.7 },
-  choiceLabel: { flex: 1, fontSize: 16, color: colors.foreground },
+  choiceText: { flex: 1 },
+  choiceLabel: { fontSize: 16, color: colors.foreground },
+  choiceDetail: { fontSize: 13, color: colors.muted },
   swatch: {
     flexDirection: 'row',
     width: 32,

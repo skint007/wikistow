@@ -21,7 +21,9 @@ import type {
 } from '@wikistow/client/plugin-host';
 import type { InstalledPlugin, PluginScope, pluginRoutes } from '@wikistow/contracts';
 import { checkedSettings, offStill } from '@wikistow/client/plugin-manage';
+import { themeOptions } from '@wikistow/client/plugin-themes';
 import { draftOf } from './plugin-drafts';
+import type { PhoneTheme } from './plugin-theme';
 import type { OffHere } from './plugins-off-here';
 import { z } from 'zod';
 
@@ -172,6 +174,8 @@ export class PhonePlugins {
   /** The library as last listed in this session, for when the server is away. */
   #library: pluginRoutes.LibraryPlugin[] | null = null;
   readonly #listeners = new Set<() => void>();
+  /** Told as each new listing ends with what runs, as after one that failed: what reads it reads again. */
+  readonly #listedListeners = new Set<() => void>();
   /** How many times the plugins changed in this session, for what draws them (`changes`). */
   #changes = 0;
   /**
@@ -211,6 +215,16 @@ export class PhonePlugins {
     return () => void this.#listeners.delete(listener);
   };
 
+  /**
+   * Told each time a new listing ends, whoever asked for it: what reads the
+   * plugins outside a page, as their themes, reads them again, as a page's
+   * listing after an offline start may be the first that works.
+   */
+  onListed = (listener: () => void) => {
+    this.#listedListeners.add(listener);
+    return () => void this.#listedListeners.delete(listener);
+  };
+
   /** How many times the plugins changed in this session: what You's plugin screens draw again by. */
   changes = () => this.#changes;
 
@@ -232,9 +246,15 @@ export class PhonePlugins {
     this.#listingQueue = set.catch(() => {});
     this.#listed = { at: now, set };
     // One that fails isn't kept: the next page asks again.
-    set.catch(() => {
-      if (this.#listed?.set === set) this.#listed = null;
-    });
+    set.then(
+      () => {
+        if (this.#ended) return;
+        for (const listener of [...this.#listedListeners]) listener();
+      },
+      () => {
+        if (this.#listed?.set === set) this.#listed = null;
+      },
+    );
     return set;
   }
 
@@ -377,6 +397,27 @@ export class PhonePlugins {
       });
     }
     return read;
+  }
+
+  /**
+   * The themes the running plugins offer (#1270), each with its stylesheet
+   * read, in plugin order: one whose stylesheet can't be read now is left
+   * out, as its plugin's files are.
+   */
+  async themes(): Promise<PhoneTheme[]> {
+    const { plugins } = await this.set();
+    const read = await Promise.all(
+      plugins.flatMap(({ plugin }) =>
+        themeOptions([plugin]).map(async ({ stylesheet, ...option }) => {
+          try {
+            return { ...option, css: await this.#file(plugin, stylesheet) };
+          } catch {
+            return null;
+          }
+        }),
+      ),
+    );
+    return read.filter((each) => each !== null);
   }
 
   /**
