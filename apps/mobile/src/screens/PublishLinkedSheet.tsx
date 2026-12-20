@@ -126,6 +126,8 @@ export function PublishLinkedSheet({
       }
       await publishLinked(library.links, ctx, page, words, {
         published,
+        // Its diagrams as images, as the web's copy has them (#1344).
+        drawDiagram: (source) => tools.diagrams.png(source),
         publish: async () => {
           if (!seen) throw new NeedsDraft();
           const written = await library.publishPage(ctx, page, { expected: seen });

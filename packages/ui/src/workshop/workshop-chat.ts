@@ -9,7 +9,7 @@ import { api } from '../api';
 import { errorMessage } from '../errors';
 import { readPage } from '../plugins/pages';
 import type { PageRef } from '../ai/chat';
-import { keptMessages, type KeptWorkshop } from './kept';
+import { keptMessages, type KeptWorkshop } from '@wikistow/client/workshop';
 import { Workshop, type Kept } from './workshop';
 import { i18n } from '../i18n';
 

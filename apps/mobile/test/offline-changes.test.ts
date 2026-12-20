@@ -4,6 +4,7 @@ import {
   nothingLeft,
   publishTriedAgain,
   REFUSED_KEY,
+  renameYours,
   stoppedAbove,
   type queueOperations,
 } from '@wikistow/client';
@@ -14,7 +15,15 @@ import { wordsFor } from '../src/words.ts';
 type Entry = queueOperations.QueueEntry;
 
 const words = wordsFor('en');
-const rules = { changeName, goneKey, nothingLeft, publishTriedAgain, REFUSED_KEY, stoppedAbove };
+const rules = {
+  changeName,
+  goneKey,
+  nothingLeft,
+  publishTriedAgain,
+  REFUSED_KEY,
+  renameYours,
+  stoppedAbove,
+};
 const changeRows = (shownIn: typeof words, entries: Entry[]) => rowsOf(rules, shownIn, entries);
 const GONE = { kind: 'gone' } as const;
 const REFUSED = { kind: 'refused', message: 'Over the limit.' } as const;
@@ -122,7 +131,7 @@ describe('changeRows', () => {
     expect(row([other('delete', REFUSED)], 'delete-1').choices).toEqual(['tryAgain', 'discard']);
   });
 
-  it('offers a rename someone else changed meanwhile only Discard, keeping theirs', () => {
+  it('offers a rename someone else changed meanwhile Yours or Theirs, as the web does', () => {
     const rename = {
       kind: 'rename',
       id: 'f9',
@@ -140,8 +149,8 @@ describe('changeRows', () => {
     expect(row([rename], 'f9')).toMatchObject({
       name: 'New',
       kind: words.offlineChanges.kindRename,
-      said: words.offlineChanges.renamedDiscard,
-      choices: ['discard'],
+      said: words.offlineChanges.renamedChoose,
+      choices: ['yours', 'theirs'],
     });
   });
 

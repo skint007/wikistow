@@ -525,6 +525,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     keptPageInfo: keptOperations.keptPageInfo,
     openRevisionOf: client.pageOperations.openRevisionOf,
     readAttachment: client.pageOperations.readAttachment,
+    folderIconOf: client.folderIconOf,
     loadHistory: client.pageOperations.loadHistory,
     versionChanges: client.pageOperations.versionChanges,
     restoring: {
@@ -723,6 +724,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       nothingLeft: client.nothingLeft,
       publishTriedAgain: client.publishTriedAgain,
       REFUSED_KEY: client.REFUSED_KEY,
+      renameYours: client.renameYours,
       stoppedAbove: client.stoppedAbove,
     },
     templates: {
