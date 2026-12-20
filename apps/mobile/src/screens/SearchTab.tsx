@@ -21,7 +21,7 @@ import type { PageId, SpaceId } from '@wikistow/contracts';
 import { notOpened, type CallPlace } from '../plugins';
 import { PluginSurface, useReplacer } from './PluginSurface';
 import { leavePageFromTab } from './plugin-pages';
-import { useReplaceDraw } from './search-replaced';
+import { keepShowing, usePausedQuery, useReplaceDraw, type HeldDraw } from './search-replaced';
 import { editorOpen } from '../unsaved';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
@@ -74,23 +74,20 @@ export function SearchTab({
   const styles = useStyles();
   const { words } = tools;
   const [query, setQuery] = useState(asked?.query ?? '');
-  // The query the person searched for: the keyboard's search key, a tag's
-  // shortcut or link. A plugin replacing the results draws only that one,
-  // while the field holds it; as they type, the app's own list shows (#1421).
-  const [submitted, setSubmitted] = useState<string | null>(asked?.query ?? null);
-  // Each search asked for, the same again too: its plugins are listed and given again.
+  // Each search asked for, the same again too: the keyboard's search key, a
+  // tag's shortcut or link. Its plugins are listed, checked and given again.
   const [submissions, setSubmissions] = useState(0);
-  const submit = (search: string) => {
-    setSubmitted(search);
-    setSubmissions((count) => count + 1);
-  };
+  const submit = () => setSubmissions((count) => count + 1);
+  // A plugin replacing the results follows the query as it is typed, as the
+  // web's does (#1421): given what the field holds once the typing pauses,
+  // or at once for a search asked for, so its access is checked once a pause.
+  const paused = usePausedQuery(query, submissions);
   // Each one asked for afresh, the same tag again too.
   const askedAt = asked?.asked;
   const askedQuery = asked?.query;
   useEffect(() => {
     if (askedQuery === undefined) return;
     setQuery(askedQuery);
-    setSubmitted(askedQuery);
     setSubmissions((count) => count + 1);
   }, [askedQuery, askedAt]);
   // The session's index, built while the tab is shown and kept current (`PhoneIndex`).
@@ -141,23 +138,37 @@ export function SearchTab({
   // Only for a query found in an index with pages, as the web's search asks.
   const indexReady = indexing?.state === 'ready' && indexing.index.size > 0;
   const surface = mayReplace && tools.plugins !== undefined && indexReady;
-  // What it would be given: the query searched for and the results shown
-  // for it now, as the web gives them.
-  const inputs = useMemo(
-    () =>
-      surface && looking && submitted !== null && submitted === query
-        ? {
-            query,
-            results: results.map((hit) => ({
-              spaceId: hit.spaceId,
-              pageId: hit.pageId,
-              title: hit.indexedTitle,
-              draft: hit.inDraft,
-            })),
-          }
-        : null,
-    [surface, looking, submitted, query, results],
-  );
+  // What it would be given: the query as the typing paused, and the results
+  // Search finds for it now, as the web gives them.
+  const lookingPaused = looksFor(paused, hints);
+  const inputs = useMemo(() => {
+    if (!surface || !lookingPaused || indexing?.state !== 'ready') return null;
+    const hits =
+      paused === query
+        ? results
+        : found(indexing.index, paused, words.pages, tools.index.allowed(indexing));
+    return {
+      query: paused,
+      results: hits.map((hit) => ({
+        spaceId: hit.spaceId,
+        pageId: hit.pageId,
+        title: hit.indexedTitle,
+        draft: hit.inDraft,
+      })),
+    };
+    // `withdrawals` and `keptRuns`: found again as the results are.
+  }, [
+    surface,
+    lookingPaused,
+    paused,
+    query,
+    results,
+    indexing,
+    words.pages,
+    tools.index,
+    withdrawals,
+    keptRuns,
+  ]);
   // Whose view replaces them in its document, as it says.
   const [replacer, setReplacer] = useState<string | null>(null);
   // What it may draw, decided here alone, numbered.
@@ -169,12 +180,33 @@ export function SearchTab({
     () => (indexBuilt.current += 1),
     [indexing, keptRuns, withdrawals, submissions],
   );
-  const { draw, settled } = useReplaceDraw(tools.plugins, inputs, replacer, again);
+  const { draw, settled, context, drawContext } = useReplaceDraw(
+    tools.plugins,
+    inputs,
+    replacer,
+    again,
+  );
   // What its document says its view drew, for which number.
   const [holding, setHolding] = useState<{ gen: number; holds: boolean } | null>(null);
-  // Its view shows only once it drew something for what may be drawn now.
+  // The last draw it said its view holds something for, with what it was worked out in.
+  const [held, setHeld] = useState<HeldDraw | null>(null);
+  if (
+    draw &&
+    settled &&
+    holding?.holds &&
+    holding.gen === draw.gen &&
+    (held?.gen !== draw.gen || held.context !== drawContext)
+  )
+    setHeld({
+      gen: draw.gen,
+      pluginId: draw.pluginId,
+      binding: draw.binding,
+      context: drawContext,
+    });
+  // Its view shows once it drew something for what may be drawn now, and
+  // keeps showing as the query typed changes, while only that changed.
   const replaced =
-    settled && draw !== null && holding?.gen === draw.gen && holding.holds && inputs !== null;
+    inputs !== null && keepShowing({ draw, settled, context, drawContext, holding, held });
   // Given again at each search asked for, with the plugins as listed then:
   // a listing renewed since, as one plugin's version taken out, reaches it.
   const replacePayload = useMemo(
@@ -230,9 +262,8 @@ export function SearchTab({
         onChangeText={(text) => {
           noteActivity();
           setQuery(text);
-          setSubmitted(null);
         }}
-        onSubmitEditing={() => submit(query)}
+        onSubmitEditing={submit}
         placeholder={words.search.searchPages}
         placeholderTextColor={colors.muted}
         autoCapitalize="none"
@@ -272,6 +303,7 @@ export function SearchTab({
               reset={() => {
                 setReplacer(null);
                 setHolding(null);
+                setHeld(null);
               }}
               padded
               testID="search-replaced"
@@ -321,7 +353,7 @@ export function SearchTab({
                             onPress={() => {
                               noteActivity();
                               setQuery(search);
-                              submit(search);
+                              submit();
                             }}
                             style={({ pressed }) => [styles.tag, pressed && styles.pressed]}
                           >
