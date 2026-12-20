@@ -5,7 +5,8 @@
 // it showed isn't shown again until a load checks it under the keys
 // trusted now: not while that load runs, nor if it fails, whatever the
 // failure. Pure but for React Query's client, so Node's tests run it;
-// the Page and Version screens use it.
+// the Page and Version screens use it, and every title the phone shows
+// from a version goes by it too (#1463).
 import type { QueryClient } from '@tanstack/react-query';
 import type { TrustStore } from '@wikistow/client';
 
@@ -33,11 +34,23 @@ export async function checkedNow<T>(
 export const checkedUnder = (trustAt: number, trustNow: number): boolean => trustAt === trustNow;
 
 /**
+ * The lists that name pages by the titles their versions gave (#1463): a
+ * space's tree, which the Pages tab, the page's header and menus, sheets
+ * and pickers all read, the trash, and New comments, whose rows carry the
+ * tree's titles. As trust narrows, each is dropped, not merely loaded
+ * again, so none of its titles shows meanwhile, nor beside a reload that
+ * fails; what a reload gives was checked under the keys trusted now.
+ * Search's results go with its index (`first`).
+ */
+export const TITLED: readonly (readonly string[])[] = [['tree'], ['trash'], ['new-comments']];
+
+/**
  * Load the pages on screen again each time whom the phone trusts narrows:
  * every query under `['page']`, the Page and Version screens' included,
- * which the screens don't show till it is checked again. `first` runs
- * before, as Search's index built afresh, whose values pages show in their
- * references and tables. Returns the way to stop.
+ * which the screens don't show till it is checked again, and the lists
+ * that name pages, dropped first (`TITLED`). `first` runs before, as
+ * Search's index built afresh, whose values pages show in their references
+ * and tables. Returns the way to stop.
  */
 export function recheckOnNarrowing(
   trust: Pick<TrustStore, 'subscribe'>,
@@ -46,6 +59,22 @@ export function recheckOnNarrowing(
 ): () => void {
   return trust.subscribe(() => {
     first();
+    for (const queryKey of TITLED) void queries.resetQueries({ queryKey: [...queryKey] });
     void queries.invalidateQueries({ queryKey: ['page'] });
   });
+}
+
+/**
+ * `ask`, only while the phone trusts what it did at `trustAt`, as an action
+ * began: a question it would ask after a narrowing, as a Delete that read
+ * the queue first, would name the page by a title checked before. Not
+ * asked, it is no.
+ */
+export function askedUnder<Args extends unknown[]>(
+  trust: Trust,
+  trustAt: number,
+  ask: (...args: Args) => Promise<boolean>,
+): (...args: Args) => Promise<boolean> {
+  return (...args) =>
+    checkedUnder(trustAt, trust().narrowed) ? ask(...args) : Promise.resolve(false);
 }

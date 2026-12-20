@@ -4,7 +4,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ClientContext } from '@wikistow/client';
 import { ApiError, noAnswer } from '@wikistow/client/api';
-import { useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { isolated, placeName, type Tree } from '../pages';
 import { space, themed, useColors } from '../theme';
@@ -21,6 +21,7 @@ import {
   type PagesTools,
 } from './PagesTab';
 import { useConfirm } from './WaitingChanges';
+import { useTrustNow } from './trust-now';
 
 type Props = NativeStackScreenProps<PagesParams, 'Trash'> & { tools: PagesTools };
 
@@ -103,11 +104,19 @@ export function TrashScreen({ route, tools }: Props) {
     page: words.pages.untitled,
   };
   const [asking, ask] = useAskingFirst(tools.connection);
-  const [confirm, confirmed] = useConfirm(words);
+  const [confirm, confirmed, unasked] = useConfirm(words);
   // One action at a time in the session, as the web's buttons wait for each.
   const working = useSyncExternalStore(hear, () => running.get(ctx) ?? null);
   const [done, setDone] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // As whom the phone trusts narrows, the trash loads again (`TITLED`), and
+  // what names an item by a title checked before goes: an open question,
+  // and what was done (#1463).
+  const trustNow = useTrustNow(ctx);
+  useEffect(() => {
+    unasked();
+    setDone(null);
+  }, [trustNow, unasked]);
   const rowsOf = (entries: Parameters<typeof trashRows>[0]) =>
     trashRows(entries, spaceId, words, { days: library.trash.days, day: dayOf });
   const rows = useMemo(
@@ -130,8 +139,11 @@ export function TrashScreen({ route, tools }: Props) {
     }
     setRunning(ctx, which);
     setProblem(null);
+    const trustAt = ctx.trust.narrowed;
     try {
-      setDone(await work());
+      const said = await work();
+      // Not by a title checked before a narrowing meanwhile.
+      setDone(ctx.trust.narrowed === trustAt ? said : null);
     } catch (error) {
       if (error instanceof ApiError && error.code === 'unauthenticated') {
         // The session ended: the phone signs out, and nothing more is asked.
