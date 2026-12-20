@@ -71,26 +71,102 @@ describe('what a plugin replacing the search results draws', () => {
   });
 
   it('shows the view once it drew for the draw given now, while every result may be shown', () => {
-    const draw = (gen: number) => ({
+    const draw = (gen: number, results = [result('a')]) => ({
       pluginId: 'finder',
       binding: 'v1',
-      props: { query: `q${gen}`, results: [result('a')] },
+      props: { query: `q${gen}`, results },
       gen,
     });
-    const holds = (gen: number, yes = true) => ({ gen, holds: yes });
-    const base = { mayShow: () => true };
-    expect(replaceShows({ ...base, draw: draw(1), settled: true, holding: holds(1) })).toBe(true);
-    // A new query typed: covered while it is checked, and until it draws.
-    expect(replaceShows({ ...base, draw: draw(1), settled: false, holding: holds(1) })).toBe(false);
-    expect(replaceShows({ ...base, draw: draw(2), settled: true, holding: holds(1) })).toBe(false);
-    // It drew nothing, or nothing may be drawn.
-    expect(replaceShows({ ...base, draw: draw(2), settled: true, holding: holds(2, false) })).toBe(
-      false,
-    );
-    expect(replaceShows({ ...base, draw: null, settled: true, holding: holds(1) })).toBe(false);
+    const checked = new Map([
+      [1, { draw: draw(1), epoch: 'e1' }],
+      [2, { draw: draw(2, [result('b')]), epoch: 'e1' }],
+    ]);
+    const base = {
+      mayShow: () => true,
+      epoch: 'e1',
+      checkedIn: (gen: number) => checked.get(gen) ?? null,
+    };
+    expect(replaceShows({ ...base, draw: draw(1), settled: true, shown: 1 })).toBe(true);
+    // Nothing in view, as before it drew or after it failed.
+    expect(replaceShows({ ...base, draw: draw(1), settled: true, shown: null })).toBe(false);
+    // Nothing may be drawn now, as a result it can't read.
+    expect(replaceShows({ ...base, draw: null, settled: true, shown: 1 })).toBe(false);
     // A result it drew may no longer be shown, as the keeper took it away.
     expect(
-      replaceShows({ mayShow: () => false, draw: draw(1), settled: true, holding: holds(1) }),
+      replaceShows({ ...base, mayShow: () => false, draw: draw(1), settled: true, shown: 1 }),
+    ).toBe(false);
+  });
+
+  it('keeps the view drawn for the query before while the next is checked and drawn (#1467)', () => {
+    const draw = (gen: number, results = [result('a')]) => ({
+      pluginId: 'finder',
+      binding: 'v1',
+      props: { query: `q${gen}`, results },
+      gen,
+    });
+    const checked = new Map([
+      [1, { draw: draw(1), epoch: 'e1' }],
+      [2, { draw: draw(2, [result('b')]), epoch: 'e1' }],
+    ]);
+    const base = { epoch: 'e1', checkedIn: (gen: number) => checked.get(gen) ?? null };
+    const allowed =
+      (...ids: string[]) =>
+      (results: { pageId: string }[]) =>
+        results.every(({ pageId }) => ids.includes(pageId));
+    // A new query typed, still checked: the one before stays.
+    expect(
+      replaceShows({ ...base, mayShow: allowed('a'), draw: draw(1), settled: false, shown: 1 }),
+    ).toBe(true);
+    // Checked and drawing, hidden in its page: the one before stays.
+    expect(
+      replaceShows({
+        ...base,
+        mayShow: allowed('a', 'b'),
+        draw: checked.get(2)!.draw,
+        settled: true,
+        shown: 1,
+      }),
+    ).toBe(true);
+    // Its page swapped it in: the new one shows, judged by its own results.
+    expect(
+      replaceShows({
+        ...base,
+        mayShow: allowed('b'),
+        draw: checked.get(2)!.draw,
+        settled: true,
+        shown: 2,
+      }),
+    ).toBe(true);
+    // A result of the one in view taken away meanwhile: covered at once.
+    expect(
+      replaceShows({
+        ...base,
+        mayShow: allowed('b'),
+        draw: checked.get(2)!.draw,
+        settled: true,
+        shown: 1,
+      }),
+    ).toBe(false);
+    // Anything else changed since it was checked (the plugins, the index): covered at once.
+    expect(
+      replaceShows({
+        ...base,
+        epoch: 'e2',
+        mayShow: allowed('a', 'b'),
+        draw: draw(1),
+        settled: false,
+        shown: 1,
+      }),
+    ).toBe(false);
+    // One the app no longer knows: covered.
+    expect(
+      replaceShows({
+        ...base,
+        mayShow: () => true,
+        draw: checked.get(2)!.draw,
+        settled: true,
+        shown: 7,
+      }),
     ).toBe(false);
   });
 });

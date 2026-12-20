@@ -34,7 +34,7 @@
 // { type: 'commands', commands }, { type: 'commandDone', id, error? },
 // { type: 'panels', panels }, { type: 'panelShown', open }, { type: 'panelClosed' },
 // { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
-// { type: 'replacer', pluginId }, { type: 'replaceState', gen, holds },
+// { type: 'replacer', pluginId }, { type: 'replaceShown', gen } (the number drawn in view, or null),
 // { type: 'problems', problems } (each running plugin's, with its build's key, as the
 // web's status has it), { type: 'set', keys } and { type: 'started', keys } (the
 // workshop's runtime: the builds it was given are in place, then have
@@ -544,31 +544,63 @@ reader.wikistowPluginView = (next) => {
 // drawn: it hears which plugin's view replaces the region here
 // (`replacer`), works out what that plugin may be given from what it shows
 // itself, and gives the latest (`draw`), or nothing. This draws just that,
-// for the last thing given once its plugins are in place: the view drawn
-// for the inputs before is given the new ones in place, and says, for each,
-// whether it drew something (`replaceState`), as the web judges it once drawn.
+// for the last thing given once its plugins are in place.
+//
+// What shows is only ever one drawing for one number the app gave (#1467):
+// each new number is drawn afresh in a host of its own, hidden, while the
+// one before stays in view, as the web keeps the view before while the next
+// draws (`keep`). Once the new one says it drew something, it takes the old
+// one's place, and the app is told which number shows (`replaceShown`), so
+// it covers its own list with only a drawing it checked. One that fails, or
+// a draw of nothing, leaves nothing in view.
 let replaceGiven: ReplaceGiven | null = null;
 /** The last given whose plugins are in place: only it draws. */
 let replaceApplied: ReplaceGiven | null = null;
-/** The view drawn now, the plugin's, and its channel. */
-let replaceDrawn: {
+
+/** One drawing of the plugin's view, for one number, in a host of its own. */
+type ReplaceDrawing = {
   view: unknown;
+  gen: number;
   host: HTMLElement;
   cleanup: void | (() => void);
-  channel: ReplaceChannel;
-} | null = null;
-/** A view that failed, with the inputs it failed for: not drawn again for them. */
+};
+/** The drawing in view, which said it drew something for its number. */
+let replaceShown: ReplaceDrawing | null = null;
+/** The drawing for the latest number, hidden until it says it drew something. */
+let replacePending: ReplaceDrawing | null = null;
+/** A view that failed, with the number it failed for: not drawn again for it. */
 let replaceFailed: { view: unknown; gen: number } | null = null;
 let toldReplacer: string | null | undefined = undefined;
+/** The number told as in view, null for none: told as it changes. */
+let toldShown: number | null | undefined = undefined;
 
-function undrawReplace() {
-  const was = replaceDrawn;
-  replaceDrawn = null;
-  if (!was) return;
+function endDrawing(drawing: ReplaceDrawing | null) {
+  if (!drawing) return;
   try {
-    if (typeof was.cleanup === 'function') was.cleanup();
+    if (typeof drawing.cleanup === 'function') drawing.cleanup();
   } finally {
-    was.host.remove();
+    drawing.host.remove();
+  }
+}
+
+/** Tell the app which number's drawing is in view now, as that changes. */
+function tellShown() {
+  const gen = replaceShown?.gen ?? null;
+  if (gen === toldShown) return;
+  toldShown = gen;
+  tell({ type: 'replaceShown', gen });
+}
+
+/** Nothing in view, nor drawing. */
+function undrawReplace() {
+  const [shown, pending] = [replaceShown, replacePending];
+  replaceShown = null;
+  replacePending = null;
+  try {
+    endDrawing(pending);
+  } finally {
+    endDrawing(shown);
+    tellShown();
   }
 }
 
@@ -580,6 +612,16 @@ function tellReplacer() {
   if (pluginId === toldReplacer) return;
   toldReplacer = pluginId;
   tell({ type: 'replacer', pluginId });
+}
+
+/** Hidden, as a drawing waiting to be shown is: laid out, but never seen, touched or read. */
+function hide(host: HTMLElement, hidden: boolean) {
+  host.style.visibility = hidden ? 'hidden' : '';
+  host.style.position = hidden ? 'absolute' : '';
+  host.style.inset = hidden ? '0 0 auto 0' : '';
+  host.inert = hidden;
+  if (hidden) host.setAttribute('aria-hidden', 'true');
+  else host.removeAttribute('aria-hidden');
 }
 
 function drawReplace() {
@@ -598,22 +640,34 @@ function drawReplace() {
     bindingOf(now.set, want.pluginId) !== want.binding
   ) {
     undrawReplace();
-    if (want) tell({ type: 'replaceState', gen: want.gen, holds: false });
     return;
   }
-  if (replaceDrawn?.view === current.view) {
-    // The same view: given the new inputs in place.
-    if (replaceDrawn.channel.gen !== want.gen) {
-      replaceDrawn.channel.gen = want.gen;
-      replaceDrawn.channel.give?.(want.props, want.gen);
-    }
+  // A drawing by a view no longer registered, as its plugin started again: gone.
+  if (replaceShown && replaceShown.view !== current.view) {
+    endDrawing(replaceShown);
+    replaceShown = null;
+    tellShown();
+  }
+  // In view already, or drawing: nothing more.
+  if (replaceShown?.gen === want.gen) {
+    endDrawing(replacePending);
+    replacePending = null;
     return;
   }
-  undrawReplace();
-  if (replaceFailed?.view === current.view && replaceFailed.gen === want.gen) return;
+  if (replacePending?.gen === want.gen && replacePending.view === current.view) return;
+  endDrawing(replacePending);
+  replacePending = null;
+  if (replaceFailed?.view === current.view && replaceFailed.gen === want.gen) {
+    // Failed for these inputs: nothing of the view's shows for them.
+    endDrawing(replaceShown);
+    replaceShown = null;
+    tellShown();
+    return;
+  }
   const place = document.getElementById('plugin-view') ?? document.body;
   const host = document.createElement('div');
   host.className = 'plugin-block';
+  hide(host, true);
   const root = host.attachShadow({ mode: 'closed' });
   const style = document.createElement('style');
   style.textContent = css.replaceAll(':root', ':root, :host');
@@ -622,31 +676,41 @@ function drawReplace() {
   root.append(style, element);
   place.append(host);
   const view = current.view;
+  const drawing: ReplaceDrawing = { view, gen: want.gen, host, cleanup: undefined };
   const channel: ReplaceChannel = {
     gen: want.gen,
     told(state) {
-      // Only the view drawn now speaks, for the inputs it has now.
-      if (replaceDrawn !== drawn) return;
+      if (state.gen !== drawing.gen) return;
       if (state.failed) {
-        // Its frame is gone. Failed for the inputs it has now: not drawn
-        // again for them. For older ones: drawn afresh for these.
-        const now = state.gen === channel.gen;
-        if (now) replaceFailed = { view, gen: channel.gen };
-        tell({ type: 'replaceState', gen: channel.gen, holds: false });
-        undrawReplace();
-        if (!now) drawReplace();
+        // Its frame is gone, or it drew nothing: not drawn again for these
+        // inputs. The latest failed: nothing of the view's shows. One in
+        // view failed while a newer draws: that one goes on drawing.
+        replaceFailed = { view, gen: drawing.gen };
+        if (replacePending === drawing) undrawReplace();
+        else if (replaceShown === drawing) {
+          replaceShown = null;
+          endDrawing(drawing);
+          tellShown();
+        }
         return;
       }
-      if (state.gen === channel.gen)
-        tell({ type: 'replaceState', gen: state.gen, holds: state.holds });
+      // Drawn for its number, and still the latest: in view, in place of the one before.
+      if (!state.holds || replacePending !== drawing) return;
+      const before = replaceShown;
+      replacePending = null;
+      replaceShown = drawing;
+      hide(host, false);
+      endDrawing(before);
+      tellShown();
     },
   };
-  const drawn: NonNullable<typeof replaceDrawn> = { view, host, cleanup: undefined, channel };
   replaceChannel(element, channel);
-  replaceDrawn = drawn;
-  // Nothing shows for these inputs until the view says it drew something.
-  tell({ type: 'replaceState', gen: want.gen, holds: false });
-  drawn.cleanup = current.view(element, want.props as never);
+  replacePending = drawing;
+  const cleanup = current.view(element, want.props as never);
+  // Ended already, as one that failed as it drew: what it left goes too.
+  if (replacePending !== drawing && replaceShown !== drawing) {
+    if (typeof cleanup === 'function') cleanup();
+  } else drawing.cleanup = cleanup;
 }
 
 // Its plugins changed, as one registering its view late or turned off: drawn again.

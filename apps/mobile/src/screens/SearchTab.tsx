@@ -182,9 +182,20 @@ export function SearchTab({
     () => (indexBuilt.current += 1),
     [indexing, keptRuns, withdrawals, submissions, paused],
   );
-  const { draw, settled } = useReplaceDraw(tools.plugins, inputs, replacer, again);
-  // What its document says its view drew, for which number.
-  const [holding, setHolding] = useState<{ gen: number; holds: boolean } | null>(null);
+  // What else than the query a draw was checked against: a view drawn for
+  // the query before stays while the next is checked only while these
+  // didn't change (#1467).
+  const checksMade = useRef(0);
+  const checks = useMemo(() => (checksMade.current += 1), [indexing, keptRuns, withdrawals]);
+  const { draw, settled, epoch, checkedIn } = useReplaceDraw(
+    tools.plugins,
+    inputs,
+    replacer,
+    again,
+    checks,
+  );
+  // Which number's drawing its document says is in view, if any.
+  const [shown, setShown] = useState<number | null>(null);
   // Whether every result a view drew may still be shown now, as what the
   // keeper took away during a pass: one no longer covers it at once.
   const mayShow = (shown: readonly { spaceId: string; pageId: string }[]) => {
@@ -195,8 +206,10 @@ export function SearchTab({
       return entry !== undefined && allowed(entry);
     });
   };
-  // Its view shows only once it drew something for what may be drawn now.
-  const replaced = inputs !== null && replaceShows({ draw, settled, holding, mayShow });
+  // Its view shows only once it drew something for a draw checked now, or
+  // for the query before while only the query changed (#1467).
+  const replaced =
+    inputs !== null && replaceShows({ draw, settled, shown, epoch, checkedIn, mayShow });
   // Given again at each search asked for, with the plugins as listed then:
   // a listing renewed since, as one plugin's version taken out, reaches it.
   const replacePayload = useMemo(
@@ -283,16 +296,15 @@ export function SearchTab({
                 if (message['type'] === 'replacer') {
                   const pluginId = message['pluginId'];
                   setReplacer(typeof pluginId === 'string' ? pluginId : null);
-                } else if (message['type'] === 'replaceState') {
-                  const { gen, holds } = message;
-                  if (typeof gen === 'number' && typeof holds === 'boolean')
-                    setHolding({ gen, holds });
+                } else if (message['type'] === 'replaceShown') {
+                  const { gen } = message;
+                  setShown(typeof gen === 'number' ? gen : null);
                 }
               }}
-              failed={() => setHolding(null)}
+              failed={() => setShown(null)}
               reset={() => {
                 setReplacer(null);
-                setHolding(null);
+                setShown(null);
               }}
               padded
               testID="search-replaced"

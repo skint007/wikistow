@@ -10,7 +10,9 @@
 // It follows the query as it is typed (#1421), as the web's does (deferred):
 // the query it is given is the one in the field once the typing pauses
 // (`usePausedQuery`), so each pause, not each key, checks the results again.
-// While each is checked and drawn, Search's own list shows (`replaceShows`).
+// While each new query is checked and drawn, the view drawn for the one
+// before stays, as the web keeps it (#1467), but only while nothing else it
+// was checked against changed (`replaceShows`).
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { SearchResultsProps } from '@wikistow/client/plugin-host';
 import type { PhonePlugins } from '../plugins';
@@ -80,26 +82,41 @@ export async function replaceDrawFor(
   return { pluginId: ask.replacer, binding, props, gen: next() };
 }
 
+/** How many draws are kept, by number, for what the page says shows (`checkedIn`). */
+const KEPT_DRAWS = 8;
+
 /**
  * What the page is to draw for Search's results now, and whether it is
- * being worked out again (`settled` false): while it is, what was drawn
- * may no longer be what may be shown, so Search shows its own list.
- * Worked out again as the inputs, the replacer or the plugins change, and
- * as `again` does (the index built again, which may have moved a result
- * where the plugin can't read it, the same as before); only the latest
- * working out holds.
+ * being worked out again (`settled` false). Worked out again as the
+ * inputs, the replacer or the plugins change, and as `again` does (a
+ * search asked for, a query typed again); only the latest working out
+ * holds.
+ *
+ * `checks` counts what else a draw was checked against: the index built
+ * again, which may have moved a result where the plugin can't read it, and
+ * what the keeper took away. With the plugins' changes and the replacer, it
+ * makes the `epoch` each draw was last checked in (`checkedIn`): a draw
+ * shown for an earlier query may stay while the next is worked out only in
+ * the same epoch (`replaceShows`).
  */
 export function useReplaceDraw(
   plugins: PhonePlugins | undefined,
   inputs: SearchResultsProps | null,
   replacer: string | null,
   again: number,
-): { draw: ReplaceDraw | null; settled: boolean } {
+  checks: number,
+): {
+  draw: ReplaceDraw | null;
+  settled: boolean;
+  epoch: string;
+  checkedIn: (gen: number) => { draw: ReplaceDraw; epoch: string } | null;
+} {
   const changes = useSyncExternalStore(
     plugins?.subscribe ?? noSubscribe,
     plugins?.changes ?? noChanges,
   );
-  const key = JSON.stringify([inputs, replacer, changes, again]);
+  const epoch = JSON.stringify([replacer, changes, checks]);
+  const key = JSON.stringify([inputs, epoch, again]);
   const [state, setState] = useState<{ draw: ReplaceDraw | null; for: string }>({
     draw: null,
     for: '',
@@ -107,6 +124,8 @@ export function useReplaceDraw(
   const latest = useRef(state.draw);
   latest.current = state.draw;
   const gens = useRef(0);
+  /** Each draw worked out lately, by number, with the epoch it was last checked in. */
+  const checked = useRef(new Map<number, { draw: ReplaceDraw; epoch: string }>());
   const inputsText = JSON.stringify(inputs);
   useEffect(() => {
     let current = true;
@@ -115,36 +134,61 @@ export function useReplaceDraw(
         ? { plugins, replacer, inputs: JSON.parse(inputsText) as SearchResultsProps }
         : null;
     void replaceDrawFor(ask, latest.current, () => (gens.current += 1)).then((draw) => {
-      if (current) setState({ draw, for: key });
+      if (!current) return;
+      if (draw) {
+        const kept = checked.current;
+        kept.delete(draw.gen);
+        kept.set(draw.gen, { draw, epoch });
+        for (const gen of kept.keys()) if (kept.size > KEPT_DRAWS) kept.delete(gen);
+      }
+      setState({ draw, for: key });
     });
     return () => {
       current = false;
     };
-  }, [plugins, replacer, inputsText, key]);
-  return { draw: state.draw, settled: state.for === key };
+  }, [plugins, replacer, inputsText, key, epoch]);
+  return {
+    draw: state.draw,
+    settled: state.for === key,
+    epoch,
+    checkedIn: (gen) => checked.current.get(gen) ?? null,
+  };
 }
 
 /**
- * Whether the plugin's view shows, over Search's own list (#1421): once it
- * drew something for the draw given now (`holding` for its number), that
- * draw settled for what is given now, and while every result it drew may
- * still be shown (`mayShow`), as one the keeper took away during a pass.
- * While a new query, or anything else, is checked and drawn, Search's own
- * list shows.
+ * Whether the plugin's view shows, over Search's own list (#1421, #1467).
+ * The page says which number's drawing is in view (`shown`): only ever one
+ * that drew something for a draw the app gave. It shows while every result
+ * of that draw may still be shown (`mayShow`), as one the keeper took away
+ * during a pass covers it at once, and:
+ * - it is the draw settled for what is given now; or
+ * - a newer query is checked or drawn, and it was checked in the same
+ *   `epoch` as now (`checkedIn`): nothing but the query changed since, so
+ *   it stays, as the web keeps the view before while the next draws.
+ * Settled on nothing to draw, or with anything else changed since it was
+ * checked (the plugins, the index, what was taken away), Search's own list
+ * shows at once.
  */
 export function replaceShows({
   draw,
   settled,
-  holding,
+  shown,
+  epoch,
+  checkedIn,
   mayShow,
 }: {
   draw: ReplaceDraw | null;
   settled: boolean;
-  holding: { gen: number; holds: boolean } | null;
+  shown: number | null;
+  epoch: string;
+  checkedIn: (gen: number) => { draw: ReplaceDraw; epoch: string } | null;
   mayShow: (results: SearchResultsProps['results']) => boolean;
 }): boolean {
-  if (!draw || !settled || !holding?.holds || holding.gen !== draw.gen) return false;
-  return mayShow(draw.props.results);
+  if (shown === null) return false;
+  if (settled && !draw) return false;
+  if (settled && draw?.gen === shown) return mayShow(draw.props.results);
+  const kept = checkedIn(shown);
+  return kept !== null && kept.epoch === epoch && mayShow(kept.draw.props.results);
 }
 
 const noSubscribe = () => () => {};
