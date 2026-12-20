@@ -37,6 +37,7 @@
     "./reading-changes": "./src/reading-changes.ts",
     "./restore": "./src/restore.ts",
     "./sharing-model": "./src/sharing-model.ts",
+    "./space-images": "./src/space-images.ts",
     "./symbols": "./src/symbols.ts",
     "./send-later": "./src/send-later.ts",
     "./whats-new": "./src/whats-new/index.ts",

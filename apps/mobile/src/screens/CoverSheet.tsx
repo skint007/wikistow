@@ -5,14 +5,17 @@
 // or none. Each change goes into the draft with the
 // editor's next save (`EditSession.setCover`).
 import type { BannerChoice, BannerPreset, CoverChanges, ShownCover } from '@wikistow/client';
+import type { IconMediaType } from '@wikistow/client/pictures';
 import { symbolWords } from '@wikistow/client/symbols';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PRESET_COLOURS, PRESET_NAMES } from '../cover';
+import type { ReadyImage } from '../image-prep';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { EmojiSheet } from './EmojiSheet';
+import type { ImageChoice } from './ImageTab';
 import { Button, Problem } from './parts';
 import { Picture } from './Picture';
 
@@ -114,6 +117,7 @@ export function CoverSheet({
   upload,
   choseAgain,
   imageOf,
+  inSpace,
   onClose,
 }: {
   words: Words;
@@ -123,9 +127,16 @@ export function CoverSheet({
   change: (changes: CoverChanges) => void;
   /**
    * Pick an image from the phone's photos and make it the banner or the
-   * icon (#1363): true once shown. Rejects with a message to show.
+   * icon (#1363), or make one already in the space the icon (`chosen`,
+   * #1412): true once shown. Rejects with a message to show.
    */
-  upload: (kind: 'banner' | 'icon', wanted?: () => boolean) => Promise<boolean>;
+  upload: (
+    kind: 'banner' | 'icon',
+    wanted?: () => boolean,
+    chosen?: ReadyImage<IconMediaType>,
+  ) => Promise<boolean>;
+  /** The space whose images the icon's In this space offers again. */
+  inSpace: ImageChoice['inSpace'];
   /** The banner chosen already, chosen again: it overtakes an upload under way, as on the web. */
   choseAgain: (kind: 'banner') => void;
   /** One of the draft's images as a `data:` address, or null where it can't be read. */
@@ -135,20 +146,30 @@ export function CoverSheet({
   const styles = useStyles();
   // The page's image, read once for each image it shows.
   const iconId = cover.icon?.attachmentId ?? null;
-  const [iconImage, setIconImage] = useState<{ id: string; address: string } | null>(null);
+  // The read of the image in use: its address, or null where it can't be read.
+  const [iconImage, setIconImage] = useState<{ id: string; address: string | null } | null>(null);
   const reader = useRef(imageOf);
   reader.current = imageOf;
   useEffect(() => {
     if (iconId === null) return;
     let current = true;
-    void reader.current(iconId).then((address) => {
-      if (current && address) setIconImage({ id: iconId, address });
-    });
+    void reader.current(iconId).then(
+      (address) => {
+        if (current) setIconImage({ id: iconId, address });
+      },
+      () => {
+        if (current) setIconImage({ id: iconId, address: null });
+      },
+    );
     return () => {
       current = false;
     };
   }, [iconId]);
   const shownImage = iconImage && iconImage.id === iconId ? iconImage.address : null;
+  // In this space waits for that read, so it doesn't offer the image in
+  // use again; one that can't be read can't be told apart by its bytes, so
+  // then it offers none.
+  const iconRead = iconId === null || (iconImage?.id === iconId && iconImage.address !== null);
   // A banner upload under way, and what came of the last one.
   const [bannerBusy, setBannerBusy] = useState(false);
   const [bannerProblem, setBannerProblem] = useState<string | null>(null);
@@ -332,7 +353,8 @@ export function CoverSheet({
           // An image picked shows in place of the emoji or icon; the emoji stays to fall back on.
           image={{
             current: shownImage,
-            onPick: (wanted) => upload('icon', wanted),
+            onPick: (wanted, chosen) => upload('icon', wanted, chosen),
+            ...(inSpace && { inSpace: { ...inSpace, ready: iconRead } }),
             ...(cover.icon && { onRemove: () => change({ icon: null }) }),
           }}
           onClose={() => setPicking(false)}

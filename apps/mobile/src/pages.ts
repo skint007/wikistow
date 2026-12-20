@@ -103,6 +103,8 @@ export interface PagesLibrary {
   /** A version, from what's kept first, else the server (`openRevisionOf`). */
   openRevisionOf: typeof pageOperations.openRevisionOf;
   readAttachment: typeof pageOperations.readAttachment;
+  /** A folder's or space's own image from its metadata, as the picker offers it again (#1412). */
+  folderIconOf: typeof import('@wikistow/client').folderIconOf;
   /** A page's published versions, newest first: an editor reads an unpublished copy's last; History lists them. */
   loadHistory: typeof pageOperations.loadHistory;
   /** What each of a page's published versions changed while reading (ADR 0008), as History labels them. */
