@@ -723,6 +723,13 @@ type Listing = {
   pluginId: string;
   caller: Caller;
   stop: AbortController;
+  /**
+   * The start of it in the workshop's runtime that makes the writes it
+   * makes as it starts (#1469), by the page's number for it: the first
+   * there to ask (`start.writes`). A sample page's start never makes them,
+   * as the web's preview starts the plugin once, in its runtime.
+   */
+  writer: string | null;
 };
 
 /**
@@ -801,6 +808,7 @@ export class WorkshopPlugins {
       build,
       pluginId: manifest.id,
       stop,
+      writer: null,
       caller: {
         id: manifest.id,
         name: manifest.name,
@@ -910,6 +918,10 @@ export class WorkshopPlugins {
           workshop.setSettings(listing.pluginId, (first ?? {}) as never);
           await this.#preview.refresh();
           return still(null);
+        case 'start.writes':
+          // A sample page's start: the workshop's runtime makes them (#1469).
+          if (typeof first !== 'string') throw invalid();
+          return false;
         case 'enable':
           if (typeof first !== 'boolean') throw invalid();
           // Turned off: nothing runs in the preview, as the web's preview unloads.
@@ -932,6 +944,19 @@ export class WorkshopPlugins {
    * the preview (`opened`).
    */
   async answerRuntime(from: CallFrom, call: string, args: unknown[]): Promise<unknown> {
+    if (call === 'start.writes') {
+      if (this.#ended) throw new PluginRefusal('unloaded', 'The plugin was turned off');
+      try {
+        // The runtime's first start of the listing makes its start's writes (#1469).
+        const listing = this.#listingOf(from);
+        const [start] = args;
+        if (typeof start !== 'string' || start === '' || start.length > 100) throw invalid();
+        listing.writer ??= start;
+        return listing.writer === start;
+      } catch (error) {
+        throw refusal(error);
+      }
+    }
     if (call !== 'handle.read' && call !== 'handle.edit')
       return this.answer(from, call, args, {
         page: null,
