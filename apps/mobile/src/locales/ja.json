@@ -2782,5 +2782,8 @@
     "light": "ライト、{{plugin}} より",
     "pluginOn": "ここでは {{name}} を使用中です。アカウントのテーマは {{theme}} です。",
     "useHere": "ここで {{theme}} を使う"
+  },
+  "workshopCommands": {
+    "commands": "コマンド"
   }
 }

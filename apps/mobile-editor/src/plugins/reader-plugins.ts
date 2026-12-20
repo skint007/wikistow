@@ -14,7 +14,11 @@
 // From the app (`injectJavaScript`):
 //   wikistowPlugins({ set, page, version, revision, language, properties, blocks, spans, showing, ahead, panel })
 //   wikistowPluginAnswer({ id, value } | { id, error })
-//   wikistowRunCommand({ id, pluginId, commandId, shown: { version, revision } })
+//   wikistowRunCommand({ id, pluginId, commandId, shown: { version, revision }, page? })
+//   wikistowPreviewRuntime({ set, language }), in the workshop's runtime
+//   document (#1439): its plugins run with no page drawn, and its commands
+//   run on the sample page each names (`page`), with a handle that edits it
+//   in the draft version, as the web's preview's editor does.
 //   wikistowPluginView({ set, language, pluginId, viewId }), in a plugin
 //   page's own document (`viewDocument`): its `app.view` drawn there.
 //   wikistowPluginReplace({ set, language, region, draw }), in a document of
@@ -30,7 +34,8 @@
 // { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
 // { type: 'replacer', pluginId }, { type: 'replaceState', gen, holds },
 // { type: 'problems', problems } (each running plugin's, with its build's key, as the
-// web's status has it),
+// web's status has it), { type: 'started', keys } (the workshop's runtime: the
+// builds it was given have started, or their time is up),
 // each with the read the document was made from (`read`), as the reader's
 // script says it: only the page's own script knows it, never a frame.
 import styles from './reader-plugins.css?inline';
@@ -65,7 +70,10 @@ type Reader = {
     commandId: string;
     /** The version the app shows now, which the command's handle reads. */
     shown: { version: 'draft' | 'published'; revision: string };
+    /** The page it runs on, in the workshop's runtime: the page given, otherwise. */
+    page?: { spaceId: string; pageId: string };
   }) => void;
+  wikistowPreviewRuntime?: (given: { set: PluginSet | null; language: string }) => void;
 };
 
 /** What the app gives the reader's plugins. */
@@ -196,26 +204,49 @@ reader.wikistowPluginAnswer = (answer) => {
 
 const unloaded = () => new PluginError('unloaded', 'The plugin was turned off');
 
+/** This is the workshop's runtime document, whose commands' handles edit the sample in its draft. */
+let previewRuntime = false;
+
 const phone = createPhoneRuntime({
   call: askApp,
   language: () => i18n.language,
   // The page as read: its version shown, never changed through the handle.
-  handle: (caller, shown) => ({
-    page: { ...shown.page },
-    read: async () => {
-      if (!caller.live()) throw unloaded();
-      // The version the handle was made for, as the web's handle keeps it,
-      // whatever the page shows by the time it reads.
-      const version = await askApp(caller, 'handle.read', [
-        shown.page,
-        { version: shown.version, revision: shown.revision },
-      ]);
-      if (!caller.live()) throw unloaded();
-      return version as never;
-    },
-    edit: null,
-    editor: null,
-  }),
+  handle: (caller, shown) => {
+    /** The revision it last read or saved, which its next edit is on top of. */
+    let lastRead: string | null = null;
+    const revisionOf = (version: unknown) => {
+      const revision = (version as { revision?: unknown } | null)?.revision;
+      if (typeof revision === 'string') lastRead = revision;
+    };
+    return {
+      page: { ...shown.page },
+      read: async () => {
+        if (!caller.live()) throw unloaded();
+        // The version the handle was made for, as the web's handle keeps it,
+        // whatever the page shows by the time it reads.
+        const version = await askApp(caller, 'handle.read', [
+          shown.page,
+          { version: shown.version, revision: shown.revision },
+        ]);
+        if (!caller.live()) throw unloaded();
+        revisionOf(version);
+        return version as never;
+      },
+      // A sample's draft, in the workshop's runtime, as the web's preview's
+      // editor changes it; a page as read here changes not at all.
+      edit:
+        previewRuntime && shown.version === 'draft'
+          ? async (change) => {
+              if (!caller.live()) throw unloaded();
+              const saved = await askApp(caller, 'handle.edit', [shown.page, lastRead, change]);
+              if (!caller.live()) throw unloaded();
+              revisionOf(saved);
+              return saved as never;
+            }
+          : null,
+      editor: null,
+    };
+  },
 });
 
 /** A block or span drawn by a plugin, in the place of the code it claims. */
@@ -349,13 +380,16 @@ phone.runtime.subscribe(() => {
 
 // A command the person chose in the page's menu: run on the page as read,
 // as the web's runs on the page shown, and its end told.
-reader.wikistowRunCommand = ({ id, pluginId, commandId, shown }) => {
-  const now = given;
+reader.wikistowRunCommand = ({ id, pluginId, commandId, shown, page: named }) => {
+  // On the page it names in the workshop's runtime, which shows none.
+  const page = previewRuntime ? named : given?.page;
+  if (previewRuntime && page)
+    phone.location.routed({ kind: 'page', ...page, version: shown.version });
   // On the version the app shows as the person chose it, which may be newer
   // than the one this document was last given while its plugins list again.
-  const run = now
+  const run = page
     ? phone.runtime.runCommand(pluginId, commandId, {
-        page: { ...now.page },
+        page: { spaceId: page.spaceId, pageId: page.pageId },
         version: shown.version,
         revision: shown.revision,
         draft: null,
@@ -395,6 +429,21 @@ reader.wikistowPlugins = (next) => {
     await showLanguage(next.language as ShownLanguage).catch(() => {});
     await phone.set(next.set);
     claim();
+  });
+};
+
+// The workshop's runtime (#1439), in a document of its own that draws
+// nothing: the version in the preview runs here, as the web's preview
+// runtime is one for the workshop, so a command run here outlives the
+// sample page shown. Its commands, problems and start are told.
+reader.wikistowPreviewRuntime = (next) => {
+  previewRuntime = true;
+  giving = giving.then(async () => {
+    await showLanguage(next.language as ShownLanguage).catch(() => {});
+    // Told afresh for each set given.
+    toldProblems = '';
+    await phone.set(next.set);
+    tell({ type: 'started', keys: (next.set?.plugins ?? []).map(({ plugin }) => plugin.key) });
   });
 };
 

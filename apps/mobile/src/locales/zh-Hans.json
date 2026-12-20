@@ -2782,5 +2782,8 @@
     "light": "浅色，来自 {{plugin}}",
     "pluginOn": "此处正在使用 {{name}}。你账户的主题是 {{theme}}。",
     "useHere": "在此处使用 {{theme}}"
+  },
+  "workshopCommands": {
+    "commands": "命令"
   }
 }

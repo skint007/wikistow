@@ -2782,5 +2782,8 @@
     "light": "Светлая, из {{plugin}}",
     "pluginOn": "Здесь включена тема {{name}}. Тема вашей учётной записи — {{theme}}.",
     "useHere": "Применить {{theme}} здесь"
+  },
+  "workshopCommands": {
+    "commands": "Команды"
   }
 }

@@ -2782,5 +2782,8 @@
     "light": "Lyst, fra {{plugin}}",
     "pluginOn": "{{name}} er på her. Kontoens tema er {{theme}}.",
     "useHere": "Bruk {{theme}} her"
+  },
+  "workshopCommands": {
+    "commands": "Kommandoer"
   }
 }

@@ -2782,5 +2782,8 @@
     "light": "Clair, de {{plugin}}",
     "pluginOn": "{{name}} est actif ici. Le thème de votre compte est {{theme}}.",
     "useHere": "Utiliser {{theme}} ici"
+  },
+  "workshopCommands": {
+    "commands": "Commandes"
   }
 }
