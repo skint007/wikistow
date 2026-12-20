@@ -32,6 +32,8 @@ import {
 } from '../reader';
 import { space, themed, themeStyle, useColors } from '../theme';
 import { openVersion, type VersionShown } from '../version';
+import { checkedNow, checkedUnder } from '../trust-checked';
+import { useTrustNow } from './trust-now';
 import { useFileSheet } from './FileSheet';
 import { live, Loaded, refusal, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
 import { Problem } from './parts';
@@ -122,25 +124,31 @@ export function VersionScreen({
     queryKey,
     queryFn: ({ signal, client }) =>
       // What it shows now, the server's last word on it: a load that
-      // merely fails changes nothing, and a version's body is kept.
-      openVersion(
-        { spaceId, revisionId },
-        {
-          live: () => live(tools),
-          info: () => library.loadPage(ctx, pageId),
-          // As the server lists it, before anything else is asked: whether
-          // it lists the version is the answer, and the publishers' keys
-          // History checks too could fail after it, losing it. The body
-          // shown is checked as every version is (`openRevisionOf`).
-          history: () =>
-            ctx.api
-              .call(pageRoutes.history, { params: { pageId } })
-              .then(({ versions }) => versions),
-          body: () => versionBody(tools, { spaceId, pageId }, revisionId, signal),
-          offline: () => new library.NotKept(),
-          refused: refusal,
-        },
-        client.getQueryData<VersionShown<VersionBody>>(queryKey),
+      // merely fails changes nothing, and a version's body is kept, while
+      // the phone trusts what it did as it was checked (#1348).
+      checkedNow(
+        () => ctx.trust,
+        (trustAt) =>
+          openVersion(
+            { spaceId, revisionId },
+            {
+              live: () => live(tools),
+              info: () => library.loadPage(ctx, pageId),
+              // As the server lists it, before anything else is asked: whether
+              // it lists the version is the answer, and the publishers' keys
+              // History checks too could fail after it, losing it. The body
+              // shown is checked as every version is (`openRevisionOf`).
+              history: () =>
+                ctx.api
+                  .call(pageRoutes.history, { params: { pageId } })
+                  .then(({ versions }) => versions),
+              body: () => versionBody(tools, { spaceId, pageId }, revisionId, signal),
+              offline: () => new library.NotKept(),
+              refused: refusal,
+            },
+            client.getQueryData<VersionShown<VersionBody>>(queryKey),
+            trustAt,
+          ),
       ),
     gcTime: 0,
     retry: false,
@@ -160,7 +168,12 @@ export function VersionScreen({
       focused.current = true;
     }, []),
   );
-  const opened = query.data?.kind === 'version' ? query.data : undefined;
+  // Its body checked before whom the phone trusts narrowed isn't shown
+  // till it is checked again (#1348): the queries load again as it narrows
+  // (`recheckOnNarrowing`).
+  const trustNow = useTrustNow(ctx);
+  const unchecked = query.data?.kind === 'version' && !checkedUnder(query.data.trustAt, trustNow);
+  const opened = query.data?.kind === 'version' && !unchecked ? query.data : undefined;
   // Its number as the server's History lists it now, which a change of role renumbers.
   const seq = opened?.seq;
   useEffect(() => {
@@ -341,7 +354,7 @@ export function VersionScreen({
 
   return (
     <View style={styles.grow}>
-      <Loaded query={query}>
+      <Loaded query={query} unchecked={unchecked}>
         {(shownVersion) =>
           shownVersion.kind === 'refused' ? (
             // The server's word that it isn't this person's to read now.

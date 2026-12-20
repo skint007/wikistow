@@ -1,6 +1,13 @@
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentRef } from 'react';
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ComponentRef,
+} from 'react';
 import { StyleSheet, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import type { Diagrams } from '../diagrams';
@@ -29,10 +36,13 @@ function loadPage(): Promise<string> {
  */
 export function DiagramFrameView({ diagrams }: { diagrams: Diagrams }) {
   const frame = useSyncExternalStore(diagrams.subscribe, diagrams.shown);
-  return frame === 0 ? null : <Frame key={frame} diagrams={diagrams} />;
+  return frame === 0 ? null : <Frame key={frame} diagrams={diagrams} frame={frame} />;
 }
 
-function Frame({ diagrams }: { diagrams: Diagrams }) {
+// Each frame tells `Diagrams` what happens to it through its own calls,
+// which count only while it is the frame shown (#1302).
+function Frame({ diagrams, frame }: { diagrams: Diagrams; frame: number }) {
+  const calls = useMemo(() => diagrams.frame(frame), [diagrams, frame]);
   const [html, setHtml] = useState<string | null>(null);
   const view = useRef<ComponentRef<typeof WebView>>(null);
   useEffect(() => {
@@ -42,24 +52,24 @@ function Frame({ diagrams }: { diagrams: Diagrams }) {
         if (!gone) setHtml(page);
       },
       () => {
-        if (!gone) diagrams.failedToLoad();
+        if (!gone) calls.failedToLoad();
       },
     );
     return () => {
       gone = true;
     };
-  }, [diagrams]);
+  }, [calls]);
   useEffect(() => {
     if (!html) return;
-    diagrams.attach({
+    calls.attach({
       // Each request as the window's own message, which the host takes as its parent's.
       post: (message) =>
         view.current?.injectJavaScript(
           `window.postMessage(${JSON.stringify(message)}, '*'); true;`,
         ),
     });
-    return () => diagrams.attach(null);
-  }, [diagrams, html]);
+    return () => calls.attach(null);
+  }, [calls, html]);
   if (!html) return null;
   return (
     <View pointerEvents="none" style={styles.frame} importantForAccessibility="no-hide-descendants">
@@ -70,12 +80,10 @@ function Frame({ diagrams }: { diagrams: Diagrams }) {
         javaScriptEnabled
         // Its own page only: nothing in a diagram opens anything.
         onShouldStartLoadWithRequest={({ url }) => url === 'about:blank' || url.startsWith('data:')}
-        onLoadEnd={() => diagrams.loaded()}
-        onMessage={({ nativeEvent }) => diagrams.heard(nativeEvent.data)}
-        // Its renderer ended by the system, as for memory: the next diagram
-        // makes a new frame, rather than waiting on this one.
-        onRenderProcessGone={() => diagrams.remove()}
-        onContentProcessDidTerminate={() => diagrams.remove()}
+        onLoadEnd={() => calls.loaded()}
+        onMessage={({ nativeEvent }) => calls.heard(nativeEvent.data)}
+        onRenderProcessGone={() => calls.gone()}
+        onContentProcessDidTerminate={() => calls.gone()}
         setSupportMultipleWindows={false}
       />
     </View>

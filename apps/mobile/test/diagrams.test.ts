@@ -10,19 +10,24 @@ import {
   READY_MS,
 } from '../src/diagrams.ts';
 
-/** The frame's page, as the app hears it, and what the app said to it. */
+/**
+ * The page of the frame shown now (`shown`), as the app hears it through
+ * that frame's calls, and what the app said to it.
+ */
 function framed(diagrams: Diagrams) {
   const said: { type: string; id: number; source: string }[] = [];
-  diagrams.attach({ post: (message) => said.push(message as never) });
+  const calls = diagrams.frame(diagrams.shown());
+  calls.attach({ post: (message) => said.push(message as never) });
   return {
     said,
-    ready: () => diagrams.heard(JSON.stringify({ type: 'ready' })),
+    calls,
+    ready: () => calls.heard(JSON.stringify({ type: 'ready' })),
     rendered: (id: number, svg: string) =>
-      diagrams.heard(JSON.stringify({ type: 'rendered', id, svg })),
+      calls.heard(JSON.stringify({ type: 'rendered', id, svg })),
     failed: (id: number, error: string) =>
-      diagrams.heard(JSON.stringify({ type: 'failed', id, error })),
+      calls.heard(JSON.stringify({ type: 'failed', id, error })),
     png: (id: number, png: string, width: number) =>
-      diagrams.heard(JSON.stringify({ type: 'png', id, png, width })),
+      calls.heard(JSON.stringify({ type: 'png', id, png, width })),
   };
 }
 
@@ -62,8 +67,8 @@ describe('the diagram frame', () => {
   // A public copy's diagrams (#1344), as the web's `diagramPng` draws them.
   it('draws a diagram in Mermaid’s light theme, then has the frame make a PNG of it', async () => {
     const diagrams = new Diagrams();
-    const frame = framed(diagrams);
     const drawn = diagrams.png('graph TD; A-->B');
+    const frame = framed(diagrams);
     frame.ready();
     expect(frame.said).toEqual([{ type: 'render', id: 0, source: 'graph TD; A-->B', look: null }]);
     frame.rendered(0, '<svg width="80"/>');
@@ -82,9 +87,9 @@ describe('the diagram frame', () => {
 
   it('gives no PNG for a diagram that doesn’t draw, or an answer that isn’t one', async () => {
     const diagrams = new Diagrams();
+    const broken = diagrams.png('nonsense');
     const frame = framed(diagrams);
     frame.ready();
-    const broken = diagrams.png('nonsense');
     frame.failed(0, 'Parse error');
     await expect(broken).resolves.toBeNull();
 
@@ -120,8 +125,7 @@ describe('the diagram frame', () => {
   it('gives up on a frame whose page loads without Mermaid, or never loads', async () => {
     const diagrams = new Diagrams();
     const drawn = diagrams.draw('A', null).catch((caught: unknown) => caught);
-    framed(diagrams);
-    diagrams.loaded();
+    framed(diagrams).calls.loaded();
     vi.advanceTimersByTime(READY_MS);
     expect(failureReason(await drawn, WORDS)).toBe('no Mermaid');
     expect(diagrams.shown()).toBe(0);
@@ -141,10 +145,10 @@ describe('the diagram frame', () => {
     expect(diagrams.shown()).toBe(0);
 
     const next = diagrams.draw('B', null);
-    const shown = diagrams.shown();
-    expect(shown).not.toBe(0);
-    frame.ready();
-    frame.rendered(1, '<svg/>');
+    expect(diagrams.shown()).not.toBe(0);
+    const replacement = framed(diagrams);
+    replacement.ready();
+    replacement.rendered(1, '<svg/>');
     await next;
     vi.advanceTimersByTime(IDLE_MS);
     expect(diagrams.shown()).toBe(0);
@@ -162,7 +166,7 @@ describe('the diagram frame', () => {
   it('keeps what waits when the frame is ready before its view is there', async () => {
     const diagrams = new Diagrams();
     const drawn = diagrams.draw('A', null);
-    diagrams.heard(JSON.stringify({ type: 'ready' }));
+    diagrams.frame(diagrams.shown()).heard(JSON.stringify({ type: 'ready' }));
     const frame = framed(diagrams);
     expect(frame.said).toEqual([{ type: 'render', id: 0, source: 'A', look: null }]);
     frame.rendered(0, '<svg/>');
@@ -173,8 +177,53 @@ describe('the diagram frame', () => {
     const diagrams = new Diagrams();
     void diagrams.draw('A', null);
     const frame = framed(diagrams);
-    diagrams.heard('not json');
-    diagrams.heard(JSON.stringify({ type: 'render', id: 0, source: 'x' }));
+    frame.calls.heard('not json');
+    frame.calls.heard(JSON.stringify({ type: 'render', id: 0, source: 'x' }));
     expect(frame.said).toEqual([]);
+  });
+
+  // #1302: a frame removed may still be on screen, its WebView not yet gone.
+  it('takes nothing from a frame another has replaced', async () => {
+    const diagrams = new Diagrams();
+    const first = diagrams.draw('A', null).catch((caught: unknown) => caught);
+    const old = framed(diagrams);
+    old.ready();
+    vi.advanceTimersByTime(DRAW_MS);
+    expect(failureReason(await first, WORDS)).toBe('too long');
+
+    const next = diagrams.draw('B', null);
+    const replacement = framed(diagrams);
+    // The old frame's late messages, then its view going, reach nothing.
+    old.ready();
+    old.rendered(1, '<svg id="old"/>');
+    old.calls.loaded();
+    old.calls.attach(null);
+    old.calls.failedToLoad();
+    old.calls.gone();
+    expect(old.said).toHaveLength(1);
+    expect(replacement.said).toEqual([]);
+    // Nor did the old `loaded` time the new frame out before it's ready.
+    vi.advanceTimersByTime(READY_MS);
+    expect(diagrams.shown()).not.toBe(0);
+    // The new one draws what waited, in its own view.
+    replacement.ready();
+    expect(replacement.said).toEqual([{ type: 'render', id: 1, source: 'B', look: null }]);
+    replacement.rendered(1, '<svg/>');
+    await expect(next).resolves.toBe('<svg/>');
+  });
+
+  it('lets a removed frame’s view go with it', () => {
+    const diagrams = new Diagrams();
+    void diagrams.draw('A', null).catch(() => {});
+    const old = framed(diagrams);
+    old.ready();
+    old.calls.gone();
+    expect(diagrams.shown()).toBe(0);
+    // The next frame is ready before its view is there: nothing goes to the old view.
+    void diagrams.draw('B', null);
+    diagrams.frame(diagrams.shown()).heard(JSON.stringify({ type: 'ready' }));
+    expect(old.said).toHaveLength(1);
+    const replacement = framed(diagrams);
+    expect(replacement.said).toEqual([{ type: 'render', id: 1, source: 'B', look: null }]);
   });
 });

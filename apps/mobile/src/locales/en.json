@@ -2782,5 +2782,11 @@
     "light": "Light, from {{plugin}}",
     "pluginOn": "{{name}} is on here. Your account’s theme is {{theme}}.",
     "useHere": "Use {{theme}} here"
+  },
+  "recovery": {
+    "title": "Title",
+    "text": "Text",
+    "place": "Typed in the merge, at {{place}}",
+    "placeUnnamed": "Typed in the merge"
   }
 }

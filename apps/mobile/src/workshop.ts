@@ -209,23 +209,30 @@ async function resultOf(said: Extract<BuildSaid, { type: 'built' }>): Promise<Bu
   };
 }
 
-/** The key a build is given to the page under: another once its app code may run. */
-const givenKey = (key: string, appCode: boolean) => (appCode ? `${key}+ui` : key);
+/**
+ * The build the preview runs, as the page would be given it: its key, with
+ * `+ui` once its app code may run. Null for none, and for the one refresh
+ * while a version loads afresh.
+ */
+function buildOf(workshop: WorkshopModel): string | null {
+  const previewed = workshop.previewed();
+  if (!previewed) return null;
+  // Its manifest names its app code only once that may run (`previewed`).
+  const { key, manifest } = previewed.plugin;
+  return manifest.ui === undefined ? key : `${key}+ui`;
+}
 
-/** The preview's plugin as a page runs it, with its files' text from the build. */
-async function previewSet(workshop: WorkshopModel, runtime: string): Promise<PluginSet> {
+/**
+ * The preview's plugin as a page runs it, with its files' text from the
+ * build, under `key`: the key of its listing (`Listing`), which the page
+ * starts it afresh for, and each call it makes names.
+ */
+function previewSet(workshop: WorkshopModel, runtime: string, key: string): PluginSet {
   const previewed = workshop.previewed();
   const running = workshop.state().running;
   if (!previewed || !running) return { runtime, plugins: [] };
   const { access, settings } = previewed;
-  // Another key once its app code may run, or no longer may: the page's
-  // runtime then starts it afresh, as the web's does after the empty
-  // listing between (`allowAppCode`). The page lists again only once both
-  // refreshes have passed, so the same key would keep what ran before.
-  const plugin = {
-    ...previewed.plugin,
-    key: givenKey(previewed.plugin.key, workshop.state().appCode),
-  };
+  const plugin = { ...previewed.plugin, key };
   const { manifest } = plugin;
   const { files } = workshop.versionFiles(running.version);
   const decoder = new TextDecoder();
@@ -265,10 +272,15 @@ async function previewSet(workshop: WorkshopModel, runtime: string): Promise<Plu
  */
 /**
  * What the version in the preview says it draws, as its manifest says it:
- * its plugin ID, the key of the build the page is given (`previewSet`),
+ * its plugin ID, the key of the listing that runs it now (`Listing`), if one does,
  * its block types and bare fences.
  */
-type Claims = { id: string; key: string; blocks: readonly string[]; fences: readonly string[] };
+type Claims = {
+  id: string;
+  key: string | null;
+  blocks: readonly string[];
+  fences: readonly string[];
+};
 
 class PhonePreview implements WorkshopPreview {
   readonly #listeners = new Set<() => void>();
@@ -325,7 +337,10 @@ class PhonePreview implements WorkshopPreview {
             {
               plugin: { manifest: { id: claims.id } },
               // Only the build given now: one given before may still say what it said.
-              problem: this.#problems.find(({ key }) => key === claims.key)?.problem ?? null,
+              problem:
+                claims.key === null
+                  ? null
+                  : (this.#problems.find(({ key }) => key === claims.key)?.problem ?? null),
             },
           ]
         : [],
@@ -412,13 +427,15 @@ export async function openPhoneWorkshop(tools: WorkshopTools): Promise<PhoneWork
         askTrash: tools.askTrash,
       });
       plugins = new WorkshopPlugins(workshop, preview, tools.runtime);
+      const listings = plugins;
       preview.claimsFrom(() => {
         const plugin = workshop.previewed()?.plugin;
         if (!plugin) return null;
         const { manifest } = plugin;
         return {
           id: manifest.id,
-          key: givenKey(plugin.key, workshop.state().appCode),
+          // The listing that runs it now, if one does: a problem said of any other isn't this one's.
+          key: listings.listed(),
           blocks: manifest.blocks,
           fences: Object.keys(manifest.fences ?? {}),
         };
@@ -469,6 +486,26 @@ function refusal(error: unknown) {
 }
 
 /**
+ * A build as the preview lists it to its pages (#1445): one listing for
+ * each time a build starts to run there, under a key of its own (the
+ * build's, then `@` and the listing's number), and the one caller every
+ * call from it is answered with. A listing stops for good, at once, once
+ * the preview runs anything else: another version, its app code allowed or
+ * stopped, nothing, or the workshop ended. A call is answered only for the
+ * listing its key names, and only while that one runs, after every wait;
+ * no call is ever answered with another listing's caller.
+ */
+type Listing = {
+  /** The key the page is given, and each call names. */
+  key: string;
+  /** The build it runs (`buildOf`). */
+  build: string;
+  pluginId: string;
+  caller: Caller;
+  stop: AbortController;
+};
+
+/**
  * The preview's plugin as the sample page's plugins ask for it and call
  * it, in place of the person's own (`PhonePlugins`): what runs is the
  * version in the preview, and each call is answered from the workshop's
@@ -479,77 +516,124 @@ export class WorkshopPlugins {
   readonly #workshop: WorkshopModel;
   readonly #preview: PhonePreview;
   readonly #runtime: () => Promise<string>;
-  /** The running version's caller, while it runs: its writes this minute and its unloading. */
-  #caller: { key: string; caller: Caller; stop: AbortController } | null = null;
+  /** The build listed last, while it still runs. */
+  #listing: Listing | null = null;
+  /** Numbers the listings, so no two are given the same key. */
+  #listings = 0;
   #ended = false;
+  readonly #unwatch: () => void;
 
   constructor(workshop: WorkshopModel, preview: PhonePreview, runtime: () => Promise<string>) {
     this.#workshop = workshop;
     this.#preview = preview;
     this.#runtime = runtime;
+    // Stopped as what the workshop runs changes, as it changes: before any page lists again.
+    this.#unwatch = workshop.subscribe(() => {
+      const listing = this.#listing;
+      if (listing && !this.#runs(listing)) this.#stop(listing);
+    });
   }
 
   /** Told as what runs changes: pages ask again. */
   subscribe = (listener: () => void) => this.#preview.subscribe(listener);
 
-  /** What the preview runs now. */
+  /** Whether `listing` is the one listed and the build the preview runs now. */
+  #runs(listing: Listing) {
+    return (
+      !this.#ended &&
+      !listing.stop.signal.aborted &&
+      this.#listing === listing &&
+      buildOf(this.#workshop) === listing.build
+    );
+  }
+
+  #stop(listing: Listing) {
+    listing.stop.abort();
+    if (this.#listing === listing) this.#listing = null;
+  }
+
+  /**
+   * What the preview runs now: the build it runs, under its listing's key,
+   * listed afresh, with a caller of its own, once it is another build than
+   * the one listed before or that one stopped. Made in the same turn as it
+   * is read, with no wait between.
+   */
   async set(): Promise<PluginSet> {
-    const runtime = await this.#runtime();
-    if (this.#ended) return { runtime, plugins: [] };
-    return previewSet(this.#workshop, runtime);
+    const [runtime, { writeLimit }] = await Promise.all([this.#runtime(), host()]);
+    // From here to what it gives, no wait: what is read is what is listed.
+    const was = this.#listing;
+    if (was && !this.#runs(was)) this.#stop(was);
+    const build = this.#ended ? null : buildOf(this.#workshop);
+    if (build === null) return { runtime, plugins: [] };
+    const listing = this.#listing ?? this.#list(build, writeLimit);
+    return previewSet(this.#workshop, runtime, listing.key);
   }
 
-  /** The caller for the version that runs now, made once it does; null once nothing does. */
-  async #callerFor(pluginId: string): Promise<Caller> {
-    const running = this.#workshop.previewed();
-    const plugin = running?.plugin;
-    if (this.#ended || !plugin || plugin.manifest.id !== pluginId)
-      throw new PluginRefusal('unloaded', 'The plugin isn’t running');
-    if (this.#caller?.key === plugin.key) return this.#caller.caller;
-    this.#stopCaller();
-    const { writeLimit } = await host();
+  /** List `build` afresh, with a caller of its own. */
+  #list(build: string, writeLimit: () => () => void): Listing {
+    const previewed = this.#workshop.previewed();
+    if (!previewed) throw new Error('Nothing runs in the preview');
+    const { manifest } = previewed.plugin;
     const stop = new AbortController();
-    const { manifest } = plugin;
-    const key = plugin.key;
-    const caller: Caller = {
-      id: manifest.id,
-      name: manifest.name,
-      signal: stop.signal,
-      version: key,
-      access: manifest.access,
-      scopes: () => [],
-      live: () => !stop.signal.aborted && this.#workshop.previewed()?.plugin.key === key,
-      write: writeLimit(),
-      // Nothing it changes is shown outside the preview.
-      wrote: () => {},
-      changed: () => {},
+    const listing: Listing = {
+      key: `${build}@${(this.#listings += 1)}`,
+      build,
+      pluginId: manifest.id,
+      stop,
+      caller: {
+        id: manifest.id,
+        name: manifest.name,
+        signal: stop.signal,
+        version: build,
+        access: manifest.access,
+        scopes: () => [],
+        live: () => this.#runs(listing),
+        write: writeLimit(),
+        // Nothing it changes is shown outside the preview.
+        wrote: () => {},
+        changed: () => {},
+      },
     };
-    this.#caller = { key, caller, stop };
-    // Gone once another version, or none, runs.
-    const unwatch = this.#preview.subscribe(() => {
-      if (this.#workshop.previewed()?.plugin.key === key) return;
-      unwatch();
-      stop.abort();
-      if (this.#caller?.caller === caller) this.#caller = null;
-    });
-    return caller;
+    this.#listing = listing;
+    return listing;
   }
 
-  #stopCaller() {
-    this.#caller?.stop.abort();
-    this.#caller = null;
+  /** The key of the listing that runs now, if one does. */
+  listed(): string | null {
+    const listing = this.#listing;
+    return listing && this.#runs(listing) ? listing.key : null;
   }
 
-  /** Answer `call` for the preview's plugin, as the web's preview runtime answers it. */
+  /**
+   * The listing `from` names, while it runs: refused `unloaded` otherwise,
+   * as once another build, or none, runs in the preview.
+   */
+  #listingOf(from: CallFrom): Listing {
+    const listing = this.#listing;
+    if (
+      !listing ||
+      listing.key !== from.version ||
+      listing.pluginId !== from.pluginId ||
+      !this.#runs(listing)
+    )
+      throw new PluginRefusal('unloaded', 'That version of the plugin no longer runs');
+    return listing;
+  }
+
+  /**
+   * Answer `call` for the preview's plugin, as the web's preview runtime
+   * answers it: only for the listing the call names (`from.version`), with
+   * that listing's own caller, and refused `unloaded` once it no longer
+   * runs, checked again after each wait, before it acts or answers.
+   */
   async answer(from: CallFrom, call: string, args: unknown[], place: CallPlace): Promise<unknown> {
     if (this.#ended) throw new PluginRefusal('unloaded', 'The plugin was turned off');
-    // By plugin only: the preview doesn't yet check the version a call names (#1445).
-    const { pluginId } = from;
-    const { SAMPLE_SPACE } = await workshopLib();
     const workshop = this.#workshop;
     const [first] = args;
     try {
       if (call === 'app.navigate') {
+        // The page's own call, as its location asks, names no plugin.
+        const { SAMPLE_SPACE } = await workshopLib();
         // Only a sample page, in the preview: nowhere else.
         const to = first as { kind?: unknown; spaceId?: unknown; pageId?: unknown } | null;
         if (
@@ -563,13 +647,22 @@ export class WorkshopPlugins {
         }
         throw new PluginRefusal('unsupported', 'The preview opens only its sample pages');
       }
-      const caller = await this.#callerFor(pluginId);
+      // Found as the call comes, before any wait: never looked up again.
+      const listing = this.#listingOf(from);
+      const { caller } = listing;
+      /** What it found or did, unless its listing stopped meanwhile. */
+      const still = <T>(found: T): T => {
+        if (!this.#runs(listing))
+          throw new PluginRefusal('unloaded', 'That version of the plugin no longer runs');
+        return found;
+      };
+      const { SAMPLE_SPACE } = still(await workshopLib());
       if (call.startsWith('pages.')) {
         const pages = workshop.samples.pages(caller);
         const name = call.slice('pages.'.length);
         if (!Object.hasOwn(pages, name)) throw unsupported();
         const run = pages[name as keyof typeof pages] as (...given: unknown[]) => Promise<unknown>;
-        return await run(...args);
+        return still(await run(...args));
       }
       switch (call) {
         case 'handle.read': {
@@ -580,7 +673,7 @@ export class WorkshopPlugins {
             ref.pageId !== place.page.pageId
           )
             throw invalid();
-          return await place.read(pluginId, args[1]);
+          return still(await place.read(from, args[1]));
         }
         case 'app.spaces':
           return caller.access === 'none'
@@ -588,9 +681,9 @@ export class WorkshopPlugins {
             : [{ spaceId: SAMPLE_SPACE, name: 'Sample pages', icon: null }];
         case 'settings.set':
           caller.write();
-          workshop.setSettings(pluginId, (first ?? {}) as never);
+          workshop.setSettings(listing.pluginId, (first ?? {}) as never);
           await this.#preview.refresh();
-          return null;
+          return still(null);
         case 'enable':
           if (typeof first !== 'boolean') throw invalid();
           // Turned off: nothing runs in the preview, as the web's preview unloads.
@@ -603,17 +696,23 @@ export class WorkshopPlugins {
     throw unsupported();
   }
 
-  /** A sample as the preview's plugin reads it through a page handle: as it is now. */
+  /**
+   * A sample as the preview's plugin reads it through a page handle: as it
+   * is now, for the listing `from` names, with its own caller, while it runs.
+   */
   async readVersion(
-    pluginId: string,
+    from: CallFrom,
     page: { spaceId: string; pageId: string },
     version: 'draft' | 'published',
   ) {
     try {
-      const caller = await this.#callerFor(pluginId);
+      const listing = this.#listingOf(from);
       if (!this.#workshop.samples.get().some((sample) => sample.pageId === page.pageId))
         throw elsewhere();
-      return await this.#workshop.samples.handle(caller, { page, version }).read();
+      const read = await this.#workshop.samples.handle(listing.caller, { page, version }).read();
+      if (!this.#runs(listing))
+        throw new PluginRefusal('unloaded', 'That version of the plugin no longer runs');
+      return read;
     } catch (error) {
       throw refusal(error);
     }
@@ -621,6 +720,7 @@ export class WorkshopPlugins {
 
   end() {
     this.#ended = true;
-    this.#stopCaller();
+    this.#unwatch();
+    if (this.#listing) this.#stop(this.#listing);
   }
 }
