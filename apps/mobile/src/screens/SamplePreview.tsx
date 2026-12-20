@@ -45,11 +45,13 @@ export function SamplePreview({
   const { words, library, server } = tools;
   const w = words.workshop;
   const script = useReaderScript();
-  // Commands running in the page shown: it isn't drawn afresh for what they
-  // change until each has ended, which would end it with its page.
+  // Commands running in the page shown: it isn't drawn afresh, nor another
+  // sample drawn in its place, until each has ended, which would end it
+  // with its page.
   const [running, setRunning] = useState(0);
   const held = useRef(latest);
-  if (running === 0 || held.current.pageId !== latest.pageId) held.current = latest;
+  // Another sample chosen meanwhile, or this one gone, shows once they end too.
+  if (running === 0) held.current = latest;
   const sample = held.current;
   const read = useMemo(
     () => readPage(sample.markdown, [], library.reader),

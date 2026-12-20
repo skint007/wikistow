@@ -44,9 +44,26 @@ type DraftSummary = pluginDraftRoutes.DraftSummary;
 /** The person's drafts, most recently changed first, as the web's `draftsQuery`. */
 export const DRAFTS_KEY = ['plugin-drafts'];
 
+/** Whether `error` is the server saying the session ended. */
+const ended = (error: unknown) => error instanceof ApiError && error.code === 'unauthenticated';
+
+/**
+ * Run `send`, and sign the phone out if the server says the session ended,
+ * as the assistant's and the plugins' screens do.
+ */
+async function signedIn<T>(tools: PagesTools, send: () => Promise<T>): Promise<T> {
+  try {
+    return await send();
+  } catch (error) {
+    if (ended(error)) tools.signedOut();
+    throw error;
+  }
+}
+
 const draftsOptions = (tools: PagesTools) => ({
   queryKey: DRAFTS_KEY,
-  queryFn: async () => (await tools.ctx.api.call(pluginDraftRoutes.listDrafts)).drafts,
+  queryFn: () =>
+    signedIn(tools, async () => (await tools.ctx.api.call(pluginDraftRoutes.listDrafts)).drafts),
 });
 
 /** What went wrong, in the phone's words where it has them, else as the workshop said it. */
@@ -142,7 +159,7 @@ function DraftsList({ tools, open }: { tools: PagesTools; open: (draft: DraftSum
         ))
       )
         return;
-      const draft = await startDraft(tools.ctx.api, from, oldest?.id);
+      const draft = await signedIn(tools, () => startDraft(tools.ctx.api, from, oldest?.id));
       if (mounted.current) open(draft);
     } catch (failure) {
       if (mounted.current) setError(workshopMessage(words, failure));
@@ -163,7 +180,9 @@ function DraftsList({ tools, open }: { tools: PagesTools; open: (draft: DraftSum
     if (!agreed) return;
     setBusy(true);
     try {
-      await tools.ctx.api.call(pluginDraftRoutes.deleteDraft, { params: { draftId: draft.id } });
+      await signedIn(tools, () =>
+        tools.ctx.api.call(pluginDraftRoutes.deleteDraft, { params: { draftId: draft.id } }),
+      );
       // Gone from the list at once, so it can't be opened while the list reloads.
       queries.setQueryData<DraftSummary[]>(DRAFTS_KEY, (was) =>
         was?.filter((one) => one.id !== draft.id),
@@ -254,7 +273,11 @@ export function WorkshopDraftScreen({ route, navigation, tools }: Screen<'Worksh
       draftId,
       sharedBy,
       words: w,
-      errorMessage: (error) => workshopMessage(words, error),
+      errorMessage: (error) => {
+        // The draft read as it opens: the server saying the session ended signs the phone out.
+        if (ended(error)) tools.signedOut();
+        return workshopMessage(words, error);
+      },
       runtime: pluginFrameText,
       askTrash: (request, signal) => {
         const t = words.pluginTrash;
