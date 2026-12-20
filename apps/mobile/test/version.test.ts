@@ -44,7 +44,9 @@ function steps(over: Partial<VersionSteps<string>> = {}) {
     offline: () => new Offline(),
     // The server's refusal, as the screen tells it (`refusal`).
     refused: (error: unknown) =>
-      error instanceof ApiError && [403, 404, 410].includes(error.status),
+      (error instanceof ApiError && [403, 404, 410].includes(error.status)) ||
+      (error instanceof Error && error.name === 'CryptoError'),
+    generation: () => 1,
     ...over,
   } satisfies VersionSteps<string>;
 }
@@ -81,6 +83,7 @@ describe('what the version’s screen offers', () => {
 describe('opening a version', () => {
   const opened = {
     kind: 'version',
+    generation: 1,
     seq: 2,
     actions: { latest: true },
     body: 'version 2',
@@ -196,5 +199,36 @@ describe('opening a version', () => {
       },
     });
     await expect(openVersion(at, dropped, refused)).rejects.toBe(lost);
+  });
+
+  it('reads and checks the body again once the keys trusted changed', async () => {
+    const before = await openVersion(at, steps());
+    const given = steps({
+      generation: () => 2,
+      body: vi.fn(async () => 'version 2, checked again'),
+    });
+    await expect(openVersion(at, given, before)).resolves.toMatchObject({
+      generation: 2,
+      body: 'version 2, checked again',
+    });
+    expect(given.body).toHaveBeenCalledOnce();
+  });
+
+  it('is refused when the version no longer checks under the keys trusted now', async () => {
+    const before = await openVersion(at, steps());
+    class CryptoError extends Error {
+      override name = 'CryptoError';
+    }
+    const declined = new CryptoError('The key that signed it was declined');
+    const given = steps({
+      generation: () => 2,
+      body: async () => {
+        throw declined;
+      },
+    });
+    await expect(openVersion(at, given, before)).resolves.toEqual({
+      kind: 'refused',
+      error: declined,
+    });
   });
 });

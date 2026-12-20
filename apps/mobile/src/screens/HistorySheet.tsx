@@ -66,10 +66,15 @@ export function HistorySheet({
   // The publication the page has now, which History may not list yet when
   // someone published since it opened.
   const publication = opened?.heads.publishedHead ?? opened?.lastPublished ?? null;
-  /** As the web's View: the page's own publication on the page, any other on its own screen. */
-  const view = (version: Version) => {
+  /**
+   * As the web's View: the page's own publication on the page, any other on
+   * its own screen. Only History's newest that the page names too: a page
+   * not yet told of a newer publication would show that instead.
+   */
+  const view = (version: Version, index: number) => {
     onClose();
-    if (version.revisionId === publication) navigation.setParams({ view: 'published' });
+    if (index === 0 && version.revisionId === publication)
+      navigation.setParams({ view: 'published' });
     else
       navigation.push('Version', {
         spaceId: page.spaceId,
@@ -212,7 +217,7 @@ export function HistorySheet({
                 label={isShowing(version, index) ? said.showing : said.view}
                 // Not while a restore runs: the sheet stays for its outcome.
                 disabled={isShowing(version, index) || restoring !== null}
-                onPress={() => view(version)}
+                onPress={() => view(version, index)}
               />
               {canRestore && index > 0 && (
                 <SmallButton

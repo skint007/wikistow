@@ -135,7 +135,11 @@ export function VersionScreen({
               .then(({ versions }) => versions),
           body: () => versionBody(tools, { spaceId, pageId }, revisionId, signal),
           offline: () => new library.NotKept(),
-          refused: refusal,
+          // A version that no longer checks under the keys trusted now
+          // isn't shown, as one the server refused (#1348 for the page).
+          refused: (error) =>
+            refusal(error) || (error instanceof Error && error.name === 'CryptoError'),
+          generation: () => ctx.revisions.generation,
         },
         client.getQueryData<VersionShown<VersionBody>>(queryKey),
       ),

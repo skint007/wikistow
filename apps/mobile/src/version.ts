@@ -43,6 +43,12 @@ export function versionActions(info: VersionInfo): VersionActions {
 
 /** The version opened, with what the page was to this person when last asked. */
 export type VersionOpened<Body> = {
+  /**
+   * The keys trusted when its body was read and checked (the revision
+   * cache's generation): once they change, as after a key declined, it is
+   * read and checked again before it shows again.
+   */
+  generation: number;
   seq: number;
   actions: VersionActions;
   /** The version as drawn; null for one a newer app saved, which this one can't show. */
@@ -73,8 +79,14 @@ export type VersionSteps<Body> = {
   body: () => Promise<Body | null>;
   /** What the reader shows as "can't be reached" (`NotKept`). */
   offline: () => Error;
-  /** Whether `error` is the server's refusal: gone, or closed to this person (403, 404, 410). */
+  /**
+   * Whether `error` is the server's refusal (gone, or closed to this
+   * person: 403, 404, 410), or the version's check failing under the keys
+   * trusted now (`CryptoError`): either way, not this person's to read.
+   */
   refused: (error: unknown) => boolean;
+  /** Which keys are trusted now (`ctx.revisions.generation`), moving whenever they change. */
+  generation: () => number;
 };
 
 /**
@@ -83,7 +95,8 @@ export type VersionSteps<Body> = {
  * refuses the page or the version, or History doesn't list it; never
  * another version. `before`, what this screen shows now, stays as it is
  * offline, where nothing can be asked; a version's body is kept (a
- * version never changes) while access is asked again. Only this load's own
+ * version never changes) while access is asked again, unless the keys
+ * trusted changed since it was checked. Only this load's own
  * answers count: never what other screens noted of the page meanwhile.
  */
 export async function openVersion<Body>(
@@ -103,9 +116,15 @@ export async function openVersion<Body>(
     }
     const listed = listedVersion(await steps.history(), revisionId);
     if (!listed) throw new ApiError(404, 'not-found', 'History doesn’t list that version');
-    const body = before?.kind === 'version' ? before.body : await steps.body();
+    // Read before the body: a change of keys meanwhile reads it again next time.
+    const generation = steps.generation();
+    const body =
+      before?.kind === 'version' && before.generation === generation
+        ? before.body
+        : await steps.body();
     return {
       kind: 'version',
+      generation,
       seq: listed.seq,
       actions: versionActions(info),
       body,
