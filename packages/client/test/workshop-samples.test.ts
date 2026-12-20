@@ -97,7 +97,19 @@ describe('a change that isn’t text (#1472)', () => {
     cycle['self'] = cycle;
     const bigUnderProto = JSON.parse('{"__proto__": 0}') as Record<string, unknown>;
     bigUnderProto['__proto__'] = 1n;
-    for (const data of [cycle, bigUnderProto, [undefined], { n: Infinity }, () => 1]) {
+    let deep: unknown = 1;
+    for (let at = 0; at < 2000; at += 1) deep = { deep };
+    const datas = [
+      cycle,
+      bigUnderProto,
+      [undefined],
+      { n: undefined },
+      { n: Infinity },
+      () => 1,
+      new Date(0),
+      deep,
+    ];
+    for (const data of datas) {
       await expect(pages.saveDraft(page, loose({ base, data }))).rejects.toMatchObject({
         code: 'invalid',
       });
@@ -108,6 +120,24 @@ describe('a change that isn’t text (#1472)', () => {
     await expect(batch(null)).rejects.toMatchObject({ code: 'invalid' });
     await expect(batch()).rejects.toMatchObject({ code: 'invalid' });
     expect(samples.get()).toBe(before);
+  });
+
+  it('reads each field once, as it is, and runs nothing of it (toJSON)', async () => {
+    const { samples, page, base, pages } = setUp();
+    const asked = {
+      base,
+      title: 'Asked',
+      toJSON: () => ({ base, title: 'Other' }),
+    };
+    await pages.saveDraft(page, loose(asked));
+    expect(samples.get()[0]?.title).toBe('Asked');
+    await expect(
+      pages.saveDraft(
+        page,
+        loose({ base: String(samples.get()[0]?.revision), title: new Date(0) }),
+      ),
+    ).rejects.toMatchObject({ code: 'invalid' });
+    expect(samples.get()[0]?.title).toBe('Asked');
   });
 
   it('saves text and JSON as before, with a data key named __proto__ kept', async () => {
