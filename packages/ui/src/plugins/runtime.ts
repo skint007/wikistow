@@ -320,6 +320,12 @@ export type PluginReach = {
   /** Where plugins' code comes from: `servedCode` unless given. */
   code?: PluginCode;
   /**
+   * The count of writes a minute an activation of `plugin` makes against:
+   * a new one for each activation unless given, as the phone keeps one per
+   * version across activations it starts afresh (#1470).
+   */
+  writeLimit?: (plugin: InstalledPlugin) => () => void;
+  /**
    * Say the runtime's own problems (a script failing, a view drawing
    * nothing) in English, not the language shown: the workshop's preview,
    * whose problems its assistant reads.
@@ -554,7 +560,7 @@ export function createRuntime(store: AnyPluginStore, reach: PluginReach) {
     const id = manifest.id;
     const run = epoch;
     // One count of writes a minute, for the page operations and page edits alike.
-    const write = writeLimit();
+    const write = reach.writeLimit?.(plugin) ?? writeLimit();
     const controller = new AbortController();
     const caller: Caller = {
       id,

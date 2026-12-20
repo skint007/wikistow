@@ -20,7 +20,7 @@ import type {
   TrashPorts,
 } from '@wikistow/client/plugin-host';
 import type { InstalledPlugin, PluginScope, pluginRoutes } from '@wikistow/contracts';
-import { checkedSettings, offStill } from '@wikistow/client/plugin-manage';
+import { accessNarrows, checkedSettings, offStill } from '@wikistow/client/plugin-manage';
 import { themeOptions } from '@wikistow/client/plugin-themes';
 import { draftOf } from './plugin-drafts';
 import { pageWent } from './withdrawals';
@@ -37,7 +37,12 @@ const host = () => import('@wikistow/client/plugin-host');
 type Tree = Awaited<ReturnType<typeof spaceOperations.loadTree>>;
 
 /** What the record says of an installed plugin, as callers are checked against it. */
-type PluginApprovalNow = { id: string; hash: string; enabled: boolean };
+type PluginApprovalNow = {
+  id: string;
+  hash: string;
+  enabled: boolean;
+  access: readonly PluginScope[];
+};
 
 /** A plugin as the phone gives it to a page: approved, turned on, its files read (`PhonePlugin`). */
 export type PhonePlugin = {
@@ -281,9 +286,14 @@ export class PhonePlugins {
   #running: ReadonlyMap<string, string> | null = null;
   /**
    * Each running plugin's writes this minute and its unloading, as the web's
-   * runtime keeps them for a loaded plugin: aborted once it no longer runs.
+   * runtime keeps them for a loaded plugin: aborted once it no longer runs,
+   * or once its page access narrows (#1470), so what it asked under the
+   * access before is never answered. `access`: the widest it has had since.
    */
-  readonly #callers = new Map<string, { key: string; write: () => void; stop: AbortController }>();
+  readonly #callers = new Map<
+    string,
+    { key: string; access: readonly PluginScope[]; write: () => void; stop: AbortController }
+  >();
 
   constructor(tools: () => PluginTools, runtime: () => Promise<string>) {
     this.#tools = tools;
@@ -582,7 +592,16 @@ export class PhonePlugins {
     for (const [id, caller] of this.#callers) {
       const approval = approvals.find((each) => each.id === id);
       const approved = approval?.enabled && approval.hash === caller.key && !off.includes(id);
-      if (approved && (!this.#running || this.#running.get(id) === caller.key)) continue;
+      if (approved && (!this.#running || this.#running.get(id) === caller.key)) {
+        // Narrowed (#1470): what it asked before fails, and its writes this
+        // minute still count, as in `#callerOf`.
+        if (accessNarrows(caller.access, approval.access)) {
+          caller.stop.abort();
+          this.#callers.set(id, { ...caller, stop: new AbortController() });
+        }
+        this.#callers.get(id)!.access = approval.access;
+        continue;
+      }
       caller.stop.abort();
       this.#callers.delete(id);
     }
@@ -802,10 +821,14 @@ export class PhonePlugins {
     try {
       // As the record has it now, whatever the listing it was found in: a
       // version replaced or turned off since that listing began is refused.
-      if (plugin) await this.#callerOf(plugin);
-      /** What a read found, unless the plugin stopped running meanwhile, as `pagesFor` checks. */
+      const asked = plugin ? await this.#callerOf(plugin) : null;
+      /**
+       * What a read found, unless the plugin stopped running meanwhile, or
+       * its page access narrowed (#1470), as `pagesFor` checks.
+       */
       const still = async <T>(found: T): Promise<T> => {
-        if (plugin) await this.#callerOf(plugin);
+        if (plugin && (await this.#callerOf(plugin)).stop !== asked?.stop)
+          throw new PluginRefusal('unloaded', 'The plugin’s page access changed');
         return found;
       };
       if (call.startsWith('pages.')) {
@@ -937,11 +960,18 @@ export class PhonePlugins {
       // Another version: the one before is unloaded.
       own.stop.abort();
       own = undefined;
-    }
-    if (!own) {
-      own = { key: plugin.key, write: h.writeLimit(), stop: new AbortController() };
+    } else if (own && accessNarrows(own.access, approval.access)) {
+      // Its page access narrowed (#1470): what it asked before fails, and
+      // its writes this minute still count.
+      own.stop.abort();
+      own = { ...own, stop: new AbortController() };
       this.#callers.set(manifest.id, own);
     }
+    if (!own) {
+      own = { key: plugin.key, access: [], write: h.writeLimit(), stop: new AbortController() };
+      this.#callers.set(manifest.id, own);
+    }
+    own.access = approval.access;
     return own;
   }
 

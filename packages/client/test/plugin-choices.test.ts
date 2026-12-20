@@ -1,6 +1,7 @@
 import { PluginError } from '@wikistow/plugin-sdk';
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  accessNarrows,
   accessPlaces,
   checkedSettings,
   offStill,
@@ -162,4 +163,29 @@ describe('a text or number field as it is typed and saved', () => {
 
 it('forgets a plugin off here once the account no longer approves it', () => {
   expect(offStill(['a', 'b'], [{ id: 'b' }])).toEqual(['b']);
+});
+
+describe('whether page access narrowed (#1470)', () => {
+  const scope = (spaceId: string, folderId: string | null, access: 'read' | 'write' = 'read') => ({
+    spaceId,
+    folderId,
+    access,
+  });
+
+  it('counts a place taken away, or writing there', () => {
+    expect(accessNarrows([scope('s', null)], [])).toBe(true);
+    expect(accessNarrows([scope('s', 'f')], [scope('s', 'g')])).toBe(true);
+    expect(accessNarrows([scope('s', null)], [scope('s', 'f')])).toBe(true);
+    expect(accessNarrows([scope('s', null, 'write')], [scope('s', null)])).toBe(true);
+  });
+
+  it('counts the same, or more, as not narrowed', () => {
+    expect(accessNarrows([], [scope('s', null)])).toBe(false);
+    expect(accessNarrows([scope('s', 'f')], [scope('s', 'f')])).toBe(false);
+    expect(accessNarrows([scope('s', 'f')], [scope('s', null)])).toBe(false);
+    expect(accessNarrows([scope('s', 'f')], [scope('s', 'f', 'write')])).toBe(false);
+    expect(
+      accessNarrows([scope('s', 'f'), scope('t', null)], [scope('t', null), scope('s', 'f')]),
+    ).toBe(false);
+  });
 });

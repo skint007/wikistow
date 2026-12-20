@@ -33,7 +33,7 @@
 // To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, version, call, args },
 // { type: 'commands', commands }, { type: 'commandDone', id, error? },
 // { type: 'panels', panels }, { type: 'panelShown', open }, { type: 'panelClosed' },
-// { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
+// { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'viewGone' }, { type: 'openPage', page },
 // { type: 'replacer', pluginId }, { type: 'replaceReady', gen } (drawn, hidden, for the app to check),
 // { type: 'replaceShown', gen } (the number drawn in view, or null),
 // { type: 'problems', problems } (each running plugin's, with its build's key, as the
@@ -508,8 +508,12 @@ function drawView() {
     .get()
     .regions['app.view'].find(({ pluginId, id }) => pluginId === now.pluginId && id === now.viewId);
   if (!item) {
+    const was = viewDrawn !== null;
     undrawView();
     if (viewStarted) tell({ type: 'viewMissing' });
+    // Gone while its plugins are set again, as one started afresh (#1470):
+    // its title, which may name what it read, goes with it.
+    else if (was) tell({ type: 'viewGone' });
     return;
   }
   if (viewDrawn?.view === item.view) return;
@@ -539,6 +543,9 @@ reader.wikistowPluginView = (next) => {
   phone.location.routed({ kind: 'plugin', pluginId: next.pluginId, viewId: next.viewId });
   giving = giving.then(async () => {
     await showLanguage(next.language as ShownLanguage).catch(() => {});
+    // Missing only once these plugins started: one started afresh as its
+    // page access narrowed (#1470) is away meanwhile.
+    viewStarted = false;
     await phone.set(next.set);
     viewStarted = true;
     drawView();
