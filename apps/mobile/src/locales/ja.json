@@ -1102,7 +1102,8 @@
     "foldersCount": "フォルダ数: {{count}}",
     "groupsCount": "グループ数: {{count}}",
     "sealingProgress": "鍵を封印中… 完了したバージョン: {{count}}",
-    "agentConfirmFailed": "{{agent}} はグループに入りましたが、承認が完了しませんでした。エージェントのページで承認してください。"
+    "agentConfirmFailed": "{{agent}} はグループに入りましたが、承認が完了しませんでした。エージェントのページで承認してください。",
+    "spaceRefused": "このスペースはもう存在しません。"
   },
   "files": {
     "decrypting": "{{name}} を復号しています…",

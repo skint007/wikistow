@@ -1102,7 +1102,8 @@
     "foldersCount": "文件夹数：{{count}}",
     "groupsCount": "群组数：{{count}}",
     "sealingProgress": "正在封装密钥… 已完成版本：{{count}}",
-    "agentConfirmFailed": "{{agent}} 已加入群组，但确认没有完成。请在你的“智能体”页面上确认它。"
+    "agentConfirmFailed": "{{agent}} 已加入群组，但确认没有完成。请在你的“智能体”页面上确认它。",
+    "spaceRefused": "此空间已不存在。"
   },
   "files": {
     "decrypting": "正在解密 {{name}}…",

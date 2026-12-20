@@ -69,7 +69,8 @@ import {
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
-import { live, type PagesTools } from './PagesTab';
+import { live, refusal, type PagesTools } from './PagesTab';
+import { onSpaceRefusals, servedRead, spaceRefused, spaceRefusalCount } from '../space-refusals';
 import { LabelledField } from './settings-parts';
 import { ownerWorkChanged } from './PendingOwnerWork';
 
@@ -129,7 +130,13 @@ export function useSpaceKeys(
   const { ctx, library } = tools;
   return useSharingQuery(tools, {
     queryKey: ['sharing', 'keys', spaceId],
-    queryFn: () => library.sharing.spaceKeys(ctx, spaceId, { refresh: true }),
+    queryFn: () =>
+      servedRead(
+        ctx,
+        spaceId,
+        () => library.sharing.spaceKeys(ctx, spaceId, { refresh: true }),
+        refusal,
+      ),
     enabled: enabled && online && !observeOnly,
   });
 }
@@ -156,12 +163,51 @@ export function useOwnerStanding(
   });
 }
 
+/**
+ * Whether the server refused the space to this person since its last
+ * answer (#1354, `space-refusals.ts`), as after another owner removed them:
+ * an owner's screens of it show nothing of it then, but say so.
+ */
+export function useSpaceRefused(tools: PagesTools, spaceId: SpaceId): boolean {
+  useSyncExternalStore(onSpaceRefusals, spaceRefusalCount);
+  return spaceRefused(tools.ctx, spaceId);
+}
+
+/**
+ * What an owner's screen of a space does as the server refuses it to this
+ * person (#1354): `drop` lets go of everything under way or said there,
+ * its steps, notices and sheets, once, as the refusal comes. Nothing
+ * navigates: the screen says the space is gone, and Back leaves it.
+ */
+export function useOnSpaceRefused(refused: boolean, drop: () => void) {
+  const dropNow = useRef(drop);
+  dropNow.current = drop;
+  useEffect(() => {
+    if (refused) dropNow.current();
+  }, [refused]);
+}
+
+/** What an owner's screen of a space shows once the server refused the space (#1354). */
+export function SpaceRefused({ tools }: { tools: PagesTools }) {
+  return (
+    <View testID="space-refused">
+      <Problem>{tools.words.sharing.spaceRefused}</Problem>
+    </View>
+  );
+}
+
 /** A space's shares and their members, for its owners. */
 export function useShares(tools: PagesTools, spaceId: SpaceId, enabled: boolean) {
   const online = useLive(tools);
   return useSharingQuery(tools, {
     queryKey: ['sharing', 'shares', spaceId],
-    queryFn: () => tools.library.sharing.listShares(tools.ctx, spaceId),
+    queryFn: () =>
+      servedRead(
+        tools.ctx,
+        spaceId,
+        () => tools.library.sharing.listShares(tools.ctx, spaceId),
+        refusal,
+      ),
     enabled: enabled && online,
   });
 }
@@ -171,7 +217,13 @@ export function useGroups(tools: PagesTools, spaceId: SpaceId, enabled: boolean)
   const online = useLive(tools);
   return useSharingQuery(tools, {
     queryKey: ['sharing', 'groups', spaceId],
-    queryFn: () => tools.library.sharing.loadGroups(tools.ctx, spaceId),
+    queryFn: () =>
+      servedRead(
+        tools.ctx,
+        spaceId,
+        () => tools.library.sharing.loadGroups(tools.ctx, spaceId),
+        refusal,
+      ),
     enabled: enabled && online,
   });
 }
@@ -391,7 +443,9 @@ export type Choice = { id: string; label: string; destructive?: boolean; run: ()
  * (`PageBar`): what is chosen runs once the sheet has gone, as iOS shows
  * nothing else while a sheet is closing.
  */
-export function useSheet(words: Words): [ReactNode, (title: string, choices: Choice[]) => void] {
+export function useSheet(
+  words: Words,
+): [ReactNode, (title: string, choices: Choice[]) => void, () => void] {
   const styles = useStyles();
   const [open, setOpen] = useState<{ title: string; choices: Choice[] } | null>(null);
   const [visible, setVisible] = useState(false);
@@ -409,6 +463,12 @@ export function useSheet(words: Words): [ReactNode, (title: string, choices: Cho
     chosen.current = null;
     setOpen({ title, choices });
     setVisible(true);
+  }, []);
+  // Closed with nothing chosen, a choice tapped and not run yet included (#1354).
+  const close = useCallback(() => {
+    chosen.current = null;
+    setVisible(false);
+    setOpen(null);
   }, []);
   const element = (
     <Modal
@@ -450,7 +510,7 @@ export function useSheet(words: Words): [ReactNode, (title: string, choices: Cho
       </View>
     </Modal>
   );
-  return [element, show];
+  return [element, show, close];
 }
 
 /** The access choice, as the web's `AccessSelect`: its value, and a sheet to change it. */
@@ -696,7 +756,13 @@ export function useKeyReview(
       toTop={toTop}
     />
   );
-  return { panel, review };
+  /** Closes the review open, if any, as cancelled. */
+  const cancel = useCallback(() => {
+    open.current?.('cancelled');
+    open.current = null;
+    setPending(null);
+  }, []);
+  return { panel, review, cancel };
 }
 
 function KeyChangePanel({

@@ -1102,7 +1102,8 @@
     "foldersCount": "Ordner: {{count}}",
     "groupsCount": "Gruppen: {{count}}",
     "sealingProgress": "Schlüssel werden versiegelt … fertige Versionen: {{count}}",
-    "agentConfirmFailed": "{{agent}} ist in der Gruppe, aber das Bestätigen wurde nicht abgeschlossen. Bestätige ihn auf deiner Seite „Agenten“."
+    "agentConfirmFailed": "{{agent}} ist in der Gruppe, aber das Bestätigen wurde nicht abgeschlossen. Bestätige ihn auf deiner Seite „Agenten“.",
+    "spaceRefused": "Dieser Bereich ist nicht mehr da."
   },
   "files": {
     "decrypting": "{{name}} wird entschlüsselt…",

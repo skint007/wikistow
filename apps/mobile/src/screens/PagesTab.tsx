@@ -85,6 +85,7 @@ import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
 import { VersionScreen } from './VersionScreen';
+import { servedRead } from '../space-refusals';
 import { PageBar } from './PageBar';
 import { Picture, symbolMarkup } from './Picture';
 import { PageNotices } from './PageNotices';
@@ -820,7 +821,12 @@ export const servedTreeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
     const tree = await orKept(
       live(tools),
       async () => {
-        const loaded = await tools.library.loadTree(tools.ctx, spaceId);
+        const loaded = await servedRead(
+          tools.ctx,
+          spaceId,
+          () => tools.library.loadTree(tools.ctx, spaceId),
+          refusal,
+        );
         fromServer = true;
         return loaded;
       },
@@ -851,7 +857,8 @@ export async function spaceTree(
   const entries = (await ctx.keptContent?.queue.entries().catch(() => [])) ?? [];
   const tree = await orKept(
     fromServer,
-    () => library.loadTree(ctx, spaceId),
+    // The server's word on the space: a refusal marks it (#1354).
+    () => servedRead(ctx, spaceId, () => library.loadTree(ctx, spaceId), refusal),
     async () => {
       try {
         return await library.keptTree(ctx, spaceId);

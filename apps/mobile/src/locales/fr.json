@@ -1102,7 +1102,8 @@
     "foldersCount": "Dossiers : {{count}}",
     "groupsCount": "Groupes : {{count}}",
     "sealingProgress": "Scellement des clés… versions faites : {{count}}",
-    "agentConfirmFailed": "{{agent}} est dans le groupe, mais la confirmation n’a pas abouti. Confirmez-le sur votre page Agents."
+    "agentConfirmFailed": "{{agent}} est dans le groupe, mais la confirmation n’a pas abouti. Confirmez-le sur votre page Agents.",
+    "spaceRefused": "Cet espace n’existe plus."
   },
   "files": {
     "decrypting": "Déchiffrement de {{name}}…",

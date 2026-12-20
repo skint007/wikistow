@@ -1102,7 +1102,8 @@
     "foldersCount": "Mapper: {{count}}",
     "groupsCount": "Grupper: {{count}}",
     "sealingProgress": "Forsegler nøkler … ferdige versjoner: {{count}}",
-    "agentConfirmFailed": "{{agent}} er med i gruppen, men bekreftelsen ble ikke fullført. Bekreft den på Agenter-siden din."
+    "agentConfirmFailed": "{{agent}} er med i gruppen, men bekreftelsen ble ikke fullført. Bekreft den på Agenter-siden din.",
+    "spaceRefused": "Dette området finnes ikke lenger."
   },
   "files": {
     "decrypting": "Dekrypterer {{name}} …",

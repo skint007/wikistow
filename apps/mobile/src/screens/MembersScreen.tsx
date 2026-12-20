@@ -46,6 +46,9 @@ import {
   useShares,
   useSheet,
   useSignedOutOn,
+  useOnSpaceRefused,
+  useSpaceRefused,
+  SpaceRefused,
   useSpaceKeys,
   useTicks,
   Working,
@@ -89,9 +92,12 @@ export function MembersScreen({ route, navigation, tools }: Props) {
   const online = useLive(tools);
   const treeQuery = useQuery(treeOptions(tools, spaceId));
   useSignedOutOn(tools, treeQuery.error);
-  // As loaded; a space refused meanwhile is #1354's.
   const tree = treeQuery;
-  const standing = useOwnerStanding(tools, spaceId, tree.data);
+  // Refused by the server since its last answer, as after another owner
+  // removed this person, or the space was deleted: nothing of it shows,
+  // nor its owner controls, until a read asked after that succeeds (#1354).
+  const refused = useSpaceRefused(tools, spaceId);
+  const standing = useOwnerStanding(tools, spaceId, refused ? undefined : tree.data);
   const owner = standing === 'owner';
   const keys = useSpaceKeys(tools, spaceId, owner);
   const shares = useShares(tools, spaceId, owner);
@@ -115,10 +121,22 @@ export function MembersScreen({ route, navigation, tools }: Props) {
   };
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
-  const { panel, review } = useKeyReview(tools, spaceId, hold, toTop);
-  const [sheetElement, sheet] = useSheet(words);
-  const [doing, setDoing] = useState<Doing | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const { panel, review, cancel: cancelReview } = useKeyReview(tools, spaceId, hold, toTop);
+  const [sheetElement, sheet, closeSheet] = useSheet(words);
+  // What was under way or said goes as the refusal comes, and nothing a
+  // step still finishing starts or says after it is kept.
+  const refusedNow = useRef(refused);
+  refusedNow.current = refused;
+  const [doing, setDoingNow] = useState<Doing | null>(null);
+  const [done, setDoneNow] = useState<string | null>(null);
+  const setDoing = (next: Doing | null) => setDoingNow(refusedNow.current ? null : next);
+  const setDone = (message: string | null) => setDoneNow(refusedNow.current ? null : message);
+  useOnSpaceRefused(refused, () => {
+    setDoingNow(null);
+    setDoneNow(null);
+    closeSheet();
+    cancelReview();
+  });
   const self = ctx.identity.public.id;
   const failed = keys.error ?? shares.error;
   const spaceName = shareName(w, tree.data, null);
@@ -471,40 +489,43 @@ export function MembersScreen({ route, navigation, tools }: Props) {
           keyboardShouldPersistTaps="handled"
         >
           <OfflineNote />
-          {panel}
+          {refused && <SpaceRefused tools={tools} />}
+          {!refused && panel}
           {/* Kept under the key-change warning, so what was being done survives it. */}
-          <View style={[styles.stack, panel !== null && { display: 'none' }]}>
-            <Line muted>{filled(w.membersAbout, { name: named(spaceName) })}</Line>
-            {/* The space's tree, which says who owns it: loading, or why it didn't, as when opened from Waiting for you. */}
-            {!tree.data && !tree.error && <Working label={w.loading} />}
-            {!tree.data && tree.error && (
-              <>
-                <Problem>{sharingMessage(w, tree.error, library.sharing)}</Problem>
-                <View style={styles.buttons}>
-                  <Button
-                    testID="members-again"
-                    label={words.ownerWork.tryAgain}
-                    busy={tree.isFetching}
-                    onPress={() => void tree.refetch()}
-                  />
-                </View>
-              </>
-            )}
-            {standing === null && tree.data && <Line muted>{w.ownersOnly}</Line>}
-            {standing === 'unconfirmed' && (
-              <ConfirmFirst
-                tools={tools}
-                spaceId={spaceId}
-                tree={tree.data}
-                note={w.confirmFirst}
-              />
-            )}
-            {owner && failed && <Problem>{sharingMessage(w, failed, library.sharing)}</Problem>}
-            {!owner && standing !== null && standing !== 'unconfirmed' && online && (
-              <Working label={w.loading} />
-            )}
-            {owner && body()}
-          </View>
+          {!refused && (
+            <View style={[styles.stack, panel !== null && { display: 'none' }]}>
+              <Line muted>{filled(w.membersAbout, { name: named(spaceName) })}</Line>
+              {/* The space's tree, which says who owns it: loading, or why it didn't, as when opened from Waiting for you. */}
+              {!tree.data && !tree.error && <Working label={w.loading} />}
+              {!tree.data && tree.error && (
+                <>
+                  <Problem>{sharingMessage(w, tree.error, library.sharing)}</Problem>
+                  <View style={styles.buttons}>
+                    <Button
+                      testID="members-again"
+                      label={words.ownerWork.tryAgain}
+                      busy={tree.isFetching}
+                      onPress={() => void tree.refetch()}
+                    />
+                  </View>
+                </>
+              )}
+              {standing === null && tree.data && <Line muted>{w.ownersOnly}</Line>}
+              {standing === 'unconfirmed' && (
+                <ConfirmFirst
+                  tools={tools}
+                  spaceId={spaceId}
+                  tree={tree.data}
+                  note={w.confirmFirst}
+                />
+              )}
+              {owner && failed && <Problem>{sharingMessage(w, failed, library.sharing)}</Problem>}
+              {!owner && standing !== null && standing !== 'unconfirmed' && online && (
+                <Working label={w.loading} />
+              )}
+              {owner && body()}
+            </View>
+          )}
         </ScrollView>
       </ToTop>
     </>

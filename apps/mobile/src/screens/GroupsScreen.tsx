@@ -46,6 +46,9 @@ import {
   useOwnerStanding,
   usePeople,
   useSheet,
+  useOnSpaceRefused,
+  useSpaceRefused,
+  SpaceRefused,
   useSignedOutOn,
   useSpaceKeys,
   Working,
@@ -63,20 +66,25 @@ function useOwnerGate(tools: PagesTools, spaceId: SpaceId) {
   const online = useLive(tools);
   const treeQuery = useQuery(treeOptions(tools, spaceId));
   useSignedOutOn(tools, treeQuery.error);
-  // As loaded; a space refused meanwhile is #1354's.
   const tree = treeQuery;
-  const standing = useOwnerStanding(tools, spaceId, tree.data);
+  // Refused by the server since its last answer, as after another owner
+  // removed this person: nothing of the space shows, nor its owner
+  // controls, until a read asked after that succeeds (#1354).
+  const refused = useSpaceRefused(tools, spaceId);
+  const shownTree = refused ? undefined : tree.data;
+  const standing = useOwnerStanding(tools, spaceId, shownTree);
   const owner = standing === 'owner';
-  const gate: ReactNode =
-    standing === null && tree.data ? (
-      <Line muted>{w.groupsOwnersOnly}</Line>
-    ) : standing === 'unconfirmed' ? (
-      // The question itself, or why owner actions wait (#1262).
-      <ConfirmFirst tools={tools} spaceId={spaceId} tree={tree.data} note={w.groupsConfirmFirst} />
-    ) : !owner && online ? (
-      <Working label={w.loading} />
-    ) : null;
-  return { tree: tree.data, owner, gate };
+  const gate: ReactNode = refused ? (
+    <SpaceRefused tools={tools} />
+  ) : standing === null && tree.data ? (
+    <Line muted>{w.groupsOwnersOnly}</Line>
+  ) : standing === 'unconfirmed' ? (
+    // The question itself, or why owner actions wait (#1262).
+    <ConfirmFirst tools={tools} spaceId={spaceId} tree={tree.data} note={w.groupsConfirmFirst} />
+  ) : !owner && online ? (
+    <Working label={w.loading} />
+  ) : null;
+  return { tree: shownTree, owner, gate, refused };
 }
 
 /**
@@ -89,7 +97,7 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
   const { words, ctx, library } = tools;
   const w = words.sharing;
   const { spaceId } = route.params;
-  const { tree, owner, gate } = useOwnerGate(tools, spaceId);
+  const { tree, owner, gate, refused } = useOwnerGate(tools, spaceId);
   const groups = useGroups(tools, spaceId, owner);
   const hold = useHoldOpen();
   const person = usePeople(
@@ -99,7 +107,16 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
   const queries = useQueryClient();
   const [creating, setCreating] = useState(false);
   const [name, setName] = useState('');
-  const [done, setDone] = useState<string | null>(null);
+  // Nothing a step still finishing says after a refusal is kept (#1354).
+  const refusedNow = useRef(refused);
+  refusedNow.current = refused;
+  const [done, setDoneNow] = useState<string | null>(null);
+  const setDone = (message: string | null) => setDoneNow(refusedNow.current ? null : message);
+  useOnSpaceRefused(refused, () => {
+    setCreating(false);
+    setName('');
+    setDoneNow(null);
+  });
   const { busy, error, setError, run } = useAction(tools);
   useHolding(hold, busy);
   const headerHeight = useHeaderHeight();
@@ -131,7 +148,9 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
         keyboardShouldPersistTaps="handled"
       >
         <OfflineNote />
-        <Line muted>{filled(w.groupsAbout, { name: named(shareName(w, tree, null)) })}</Line>
+        {!refused && (
+          <Line muted>{filled(w.groupsAbout, { name: named(shareName(w, tree, null)) })}</Line>
+        )}
         {gate}
         {owner && groups.error && (
           <Problem>{sharingMessage(w, groups.error, library.sharing)}</Problem>
@@ -254,10 +273,11 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
   const { words, library } = tools;
   const w = words.sharing;
   const { spaceId, groupId } = route.params;
-  const { tree, owner, gate } = useOwnerGate(tools, spaceId);
+  const { tree, owner, gate, refused } = useOwnerGate(tools, spaceId);
   const groups = useGroups(tools, spaceId, owner);
   const keys = useSpaceKeys(tools, spaceId, owner);
-  const group = groups.data?.groups.find((g) => g.groupId === groupId);
+  // Nothing of a space refused shows, its group's name included (#1354).
+  const group = refused ? undefined : groups.data?.groups.find((g) => g.groupId === groupId);
   const members = group ? peopleIn(group) : [];
   // Its agents, each with its person and the server's name for it.
   const agents = (group?.agents ?? []).flatMap(({ agentId, confirmed }) => {
@@ -271,10 +291,22 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
   const hold = useHoldOpen();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
-  const { panel, review } = useKeyReview(tools, spaceId, hold, toTop);
-  const [sheetElement, sheet] = useSheet(words);
-  const [doing, setDoing] = useState<Doing | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const { panel, review, cancel: cancelReview } = useKeyReview(tools, spaceId, hold, toTop);
+  const [sheetElement, sheet, closeSheet] = useSheet(words);
+  // What was under way or said goes as a refusal comes, and nothing a step
+  // still finishing starts or says after it is kept (#1354).
+  const refusedNow = useRef(refused);
+  refusedNow.current = refused;
+  const [doing, setDoingNow] = useState<Doing | null>(null);
+  const [done, setDoneNow] = useState<string | null>(null);
+  const setDoing = (next: Doing | null) => setDoingNow(refusedNow.current ? null : next);
+  const setDone = (message: string | null) => setDoneNow(refusedNow.current ? null : message);
+  useOnSpaceRefused(refused, () => {
+    setDoingNow(null);
+    setDoneNow(null);
+    closeSheet();
+    cancelReview();
+  });
   // Once it's deleted, the screen says so instead of showing the group gone.
   const [deleted, setDeleted] = useState(false);
   const headerHeight = useHeaderHeight();
@@ -482,27 +514,29 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
           keyboardShouldPersistTaps="handled"
         >
           <OfflineNote />
-          {panel}
-          <View style={[styles.stack, panel !== null && { display: 'none' }]}>
-            <Line muted>{w.groupAbout}</Line>
-            {gate}
-            {owner && groups.error && (
-              <Problem>{sharingMessage(w, groups.error, library.sharing)}</Problem>
-            )}
-            {owner && groups.data && !group && !deleted && <Line muted>{w.groupGone}</Line>}
-            {done && <Status testID="group-done">{done}</Status>}
-            {deleted && (
-              <View style={styles.buttons}>
-                <Button
-                  testID="group-back"
-                  quiet
-                  label={w.backToGroups}
-                  onPress={() => navigation.goBack()}
-                />
-              </View>
-            )}
-            {owner && group && !deleted && body()}
-          </View>
+          {refused ? gate : panel}
+          {!refused && (
+            <View style={[styles.stack, panel !== null && { display: 'none' }]}>
+              <Line muted>{w.groupAbout}</Line>
+              {gate}
+              {owner && groups.error && (
+                <Problem>{sharingMessage(w, groups.error, library.sharing)}</Problem>
+              )}
+              {owner && groups.data && !group && !deleted && <Line muted>{w.groupGone}</Line>}
+              {done && <Status testID="group-done">{done}</Status>}
+              {deleted && (
+                <View style={styles.buttons}>
+                  <Button
+                    testID="group-back"
+                    quiet
+                    label={w.backToGroups}
+                    onPress={() => navigation.goBack()}
+                  />
+                </View>
+              )}
+              {owner && group && !deleted && body()}
+            </View>
+          )}
         </ScrollView>
       </ToTop>
     </KeyboardAvoidingView>
