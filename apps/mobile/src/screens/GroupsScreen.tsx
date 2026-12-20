@@ -102,17 +102,15 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
   const w = words.sharing;
   const { spaceId } = route.params;
   const [done, setDoneNow] = useState<string | null>(null);
-  // New group's form, kept here, so the lists going for a moment keep what's typed.
-  const [draft, setDraftNow] = useState<NewGroupDraft>(noDraft);
-  // New group's form goes as the space is refused (#1354).
-  const { tree, owner, gate, refused, guard } = useOwnerGate(tools, spaceId, () => {
-    setDoneNow(null);
-    setDraftNow(noDraft);
-  });
-  // Nothing New group started before the latest refusal says or changes (`guard`).
+  // New group's form goes with the lists as the space is refused (#1354).
+  const { tree, owner, gate, refused, guard } = useOwnerGate(tools, spaceId, () =>
+    setDoneNow(null),
+  );
+  // Nothing New group started before the latest refusal says (`guard`).
   const setDone = guard(setDoneNow);
-  const setDraft = guard(setDraftNow);
   const groups = useGroups(tools, spaceId, owner);
+  // The groups, only while an owner's lists show.
+  const list = owner ? groups.data : undefined;
   const person = usePeople(
     tools,
     groups.data?.groups.flatMap((g) => peopleIn(g).map((m) => m.identity.id)) ?? [],
@@ -144,58 +142,61 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
           {owner && groups.error && (
             <Problem>{sharingMessage(w, groups.error, library.sharing)}</Problem>
           )}
-          {owner && groups.data && (
+          {/* New group stays while the lists go for a moment, as a keys
+              refresh is refused with a 429, so a create under way stays
+              busy and what's typed stays; it goes as the space is refused. */}
+          {!refused && (
             <View style={styles.stack}>
-              <Heading>
-                {filled(w.groupsCount, { count: String(groups.data.groups.length) })}
-              </Heading>
+              {list && (
+                <Heading>{filled(w.groupsCount, { count: String(list.groups.length) })}</Heading>
+              )}
               <NewGroup
                 tools={tools}
                 spaceId={spaceId}
-                draft={draft}
-                setDraft={setDraft}
+                shown={list !== undefined}
                 onOpen={() => setDone(null)}
                 onMade={setDone}
               />
-              {done && <Status testID="groups-done">{done}</Status>}
-              {groups.data.groups.length === 0 && <Line muted>{w.groupsEmpty}</Line>}
-              {groups.data.groups.map((group) => {
-                const members = peopleIn(group);
-                return (
-                  <View key={group.groupId} style={styles.note} testID={`group-${group.groupId}`}>
-                    <SmallButton
-                      testID={`group-open-${group.groupId}`}
-                      label={shownName(groupName(w, group))}
-                      onPress={() => {
-                        // Said for the group made, not for whatever comes back here.
-                        setDone(null);
-                        navigation.push('Group', { spaceId, groupId: group.groupId });
-                      }}
-                    />
-                    <Line muted>
-                      {`${filled(w.peopleCount, { count: String(members.length) })} · ${filled(
-                        w.foldersCount,
-                        { count: String(group.shares.length) },
-                      )}`}
-                    </Line>
-                    <Line>
-                      {members.length === 0
-                        ? w.noOneYet
-                        : members
-                            .map((m) => named(person(m.identity.id).name))
-                            .join(w.listSeparator)}
-                    </Line>
-                    {group.shares.map((held) => (
-                      <View key={held.shareId} style={styles.buttons}>
-                        <Text style={[styles.muted, { flex: 1 }]} numberOfLines={1}>
-                          {named(shareNameById(w, tree, held.shareId))}
-                        </Text>
-                        <Text style={styles.muted}>{accessLabel(w, accessOf(held))}</Text>
-                      </View>
-                    ))}
-                  </View>
-                );
-              })}
+              {list && done && <Status testID="groups-done">{done}</Status>}
+              {list && list.groups.length === 0 && <Line muted>{w.groupsEmpty}</Line>}
+              {list &&
+                list.groups.map((group) => {
+                  const members = peopleIn(group);
+                  return (
+                    <View key={group.groupId} style={styles.note} testID={`group-${group.groupId}`}>
+                      <SmallButton
+                        testID={`group-open-${group.groupId}`}
+                        label={shownName(groupName(w, group))}
+                        onPress={() => {
+                          // Said for the group made, not for whatever comes back here.
+                          setDone(null);
+                          navigation.push('Group', { spaceId, groupId: group.groupId });
+                        }}
+                      />
+                      <Line muted>
+                        {`${filled(w.peopleCount, { count: String(members.length) })} · ${filled(
+                          w.foldersCount,
+                          { count: String(group.shares.length) },
+                        )}`}
+                      </Line>
+                      <Line>
+                        {members.length === 0
+                          ? w.noOneYet
+                          : members
+                              .map((m) => named(person(m.identity.id).name))
+                              .join(w.listSeparator)}
+                      </Line>
+                      {group.shares.map((held) => (
+                        <View key={held.shareId} style={styles.buttons}>
+                          <Text style={[styles.muted, { flex: 1 }]} numberOfLines={1}>
+                            {named(shareNameById(w, tree, held.shareId))}
+                          </Text>
+                          <Text style={styles.muted}>{accessLabel(w, accessOf(held))}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  );
+                })}
             </View>
           )}
         </ScrollView>
@@ -204,27 +205,21 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
   );
 }
 
-/** New group's form: whether it is open, and the name typed. */
-type NewGroupDraft = { creating: boolean; name: string };
-const noDraft: NewGroupDraft = { creating: false, name: '' };
-
 /**
  * **New group**, and its form, on the groups' list: a part of its own, so
- * a space refused while one is made takes its hold on the screen and its
- * error with it (#1354). What's typed is the screen's (`draft`).
+ * a space refused while one is made takes it, its hold on the screen and
+ * its error with it (#1354). Kept, unseen, while the lists aren't `shown`.
  */
 function NewGroup({
   tools,
   spaceId,
-  draft,
-  setDraft,
+  shown,
   onOpen,
   onMade,
 }: {
   tools: PagesTools;
   spaceId: SpaceId;
-  draft: NewGroupDraft;
-  setDraft: (draft: NewGroupDraft) => void;
+  shown: boolean;
   onOpen: () => void;
   onMade: (message: string) => void;
 }) {
@@ -233,8 +228,8 @@ function NewGroup({
   const w = words.sharing;
   const hold = useHoldOpen();
   const queries = useQueryClient();
-  const { creating, name } = draft;
-  const setName = (typed: string) => setDraft({ creating: true, name: typed });
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState('');
   const { busy, error, setError, run } = useAction(tools);
   useHolding(hold, busy);
   const create = () =>
@@ -243,9 +238,11 @@ function NewGroup({
       if (!typed) return;
       await library.sharing.createGroup(ctx, { spaceId, name: typed });
       await queries.invalidateQueries({ queryKey: ['sharing', 'groups', spaceId] });
-      setDraft(noDraft);
+      setCreating(false);
+      setName('');
       onMade(filled(w.groupReady, { name: named(typed) }));
     });
+  if (!shown) return null;
   return creating ? (
     <View style={styles.note} testID="group-new">
       <Heading>{w.newGroupTitle}</Heading>
@@ -276,7 +273,8 @@ function NewGroup({
           disabled={busy}
           label={w.cancel}
           onPress={() => {
-            setDraft(noDraft);
+            setCreating(false);
+            setName('');
             setError(null);
           }}
         />
@@ -290,7 +288,7 @@ function NewGroup({
         label={w.newGroup}
         onPress={() => {
           onOpen();
-          setDraft({ creating: true, name: '' });
+          setCreating(true);
         }}
       />
     </View>
