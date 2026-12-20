@@ -2783,14 +2783,17 @@
     "pluginOn": "{{name}} is on here. Your account’s theme is {{theme}}.",
     "useHere": "Use {{theme}} here"
   },
-  "picks": {
-    "kept": "Unlock to go on with the photo or file you chose.",
-    "coverChanged": "This page’s cover changed while the vault was locked, so the photo you chose wasn’t used."
+  "workshopCommands": {
+    "commands": "Commands"
   },
   "recovery": {
     "title": "Title",
     "text": "Text",
     "place": "Typed in the merge, at {{place}}",
     "placeUnnamed": "Typed in the merge"
+  },
+  "picks": {
+    "kept": "Unlock to go on with the photo or file you chose.",
+    "coverChanged": "This page’s cover changed while the vault was locked, so the photo you chose wasn’t used."
   }
 }

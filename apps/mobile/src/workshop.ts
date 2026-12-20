@@ -20,7 +20,15 @@ import type {
 } from '@wikistow/client/workshop';
 import type { Caller } from '@wikistow/client/plugin-host';
 import type { BuildDiagnostic, PluginScope } from '@wikistow/contracts';
-import { PluginRefusal, type CallFrom, type CallPlace, type PluginSet } from './plugins';
+import type { Json } from '@wikistow/client/plugin-manage';
+import {
+  commandsOf,
+  PluginRefusal,
+  type CallFrom,
+  type CallPlace,
+  type PluginCommand,
+  type PluginSet,
+} from './plugins';
 import type { Words } from './words';
 import { filled } from './words';
 import en from './locales/en.json';
@@ -264,6 +272,201 @@ function previewSet(workshop: WorkshopModel, runtime: string, key: string): Plug
   };
 }
 
+/** A command for the workshop's runtime to run (`wikistowRunCommand`). */
+export type RunAsked = {
+  id: number;
+  pluginId: string;
+  commandId: string;
+  page: { spaceId: string; pageId: string };
+  shown: { version: 'draft' | 'published'; revision: string };
+  /** The listing it is for: the document runs it only by that build. */
+  key: string;
+};
+
+/** How the app tells the runtime's document: a command to run, the sample shown. */
+export type RuntimePosts = {
+  run: (asked: RunAsked) => void;
+  shown: (page: { spaceId: string; pageId: string } | null) => void;
+};
+
+/** The listing that runs in the preview now, as the runtime is judged by it. */
+type Current = () => { build: string | null; key: string | null };
+
+/**
+ * The workshop's runtime (#1439): one document per workshop, drawn by the
+ * You stack outside its screens (`WorkshopRuntime`), that runs the version
+ * in the preview as the web's preview runtime does, and draws nothing. Its
+ * commands run there, whatever the sample page shown does meanwhile, and
+ * it tells what the plugin registered and what went wrong as it started,
+ * for the assistant's report. A document that goes fails what it ran.
+ */
+export class PreviewRuntime {
+  readonly #current: Current;
+  readonly #problems: (problems: readonly { key: string; problem: string }[]) => void;
+  #post: RuntimePosts | null = null;
+  /** The sample the preview shows, which the document's location says. */
+  #shown: { spaceId: string; pageId: string } | null = null;
+  #commands: readonly PluginCommand[] = [];
+  /** The keys the document was last given and set in place. */
+  #set: readonly string[] = [];
+  /** The keys it said finished starting, since it loaded. */
+  readonly #started = new Set<string>();
+  readonly #running = new Map<number, (error?: string) => void>();
+  #next = 0;
+  readonly #listeners = new Set<() => void>();
+  readonly #waiting = new Set<() => void>();
+  #ended = false;
+
+  constructor(
+    current: Current,
+    problems: (problems: readonly { key: string; problem: string }[]) => void,
+  ) {
+    this.#current = current;
+    this.#problems = problems;
+  }
+
+  subscribe = (listener: () => void) => {
+    this.#listeners.add(listener);
+    return () => void this.#listeners.delete(listener);
+  };
+
+  #changed() {
+    for (const listener of [...this.#listeners]) listener();
+    for (const waiter of [...this.#waiting]) waiter();
+  }
+
+  /** A document loaded, and is told with `post`: nothing before it holds. */
+  loaded(post: RuntimePosts) {
+    this.#fail();
+    this.#post = post;
+    post.shown(this.#shown);
+    this.#commands = [];
+    this.#set = [];
+    this.#started.clear();
+    this.#changed();
+  }
+
+  /** The document went, as its process did: what it ran fails. */
+  gone() {
+    this.#post = null;
+    this.#fail();
+    this.#commands = [];
+    this.#set = [];
+    this.#started.clear();
+    this.#changed();
+  }
+
+  #fail() {
+    for (const [id, done] of this.#running) {
+      this.#running.delete(id);
+      // Said as the web's "It failed": no plugin's words.
+      done('');
+    }
+  }
+
+  /** What the document said, beside its plugins' calls. */
+  heard(message: Record<string, unknown>) {
+    if (this.#ended) return;
+    if (message['type'] === 'commands') {
+      const list = commandsOf(message['commands']);
+      if (list) this.#commands = list;
+      this.#changed();
+    } else if (message['type'] === 'set' || message['type'] === 'started') {
+      const raw = message['keys'];
+      const keys = Array.isArray(raw)
+        ? raw.filter((key): key is string => typeof key === 'string')
+        : [];
+      if (message['type'] === 'set') this.#set = keys;
+      else for (const key of keys) this.#started.add(key);
+      this.#changed();
+    } else if (message['type'] === 'commandDone') {
+      const { id, error } = message;
+      const done = typeof id === 'number' ? this.#running.get(id) : undefined;
+      if (!done) return;
+      this.#running.delete(id as number);
+      done(typeof error === 'string' ? error : undefined);
+    } else if (message['type'] === 'problems') {
+      const list = Array.isArray(message['problems']) ? message['problems'] : [];
+      this.#problems(
+        list.flatMap((each: unknown) => {
+          const { problem, key } = (each ?? {}) as { problem?: unknown; key?: unknown };
+          return typeof problem === 'string' && typeof key === 'string' ? [{ problem, key }] : [];
+        }),
+      );
+    }
+  }
+
+  /** The listing the preview runs now, if the document has it in place. */
+  #runsNow(): string | null {
+    const { key } = this.#current();
+    return key !== null && this.#set.includes(key) ? key : null;
+  }
+
+  /** The commands the version in the preview registered, once the document runs it. */
+  commands(): readonly PluginCommand[] {
+    return this.#runsNow() !== null ? this.#commands : NO_COMMANDS;
+  }
+
+  /**
+   * Settled once the document has finished starting what the preview runs
+   * (its `activate`, however long), or nothing runs: the workshop allows it
+   * its own time (`START_BUDGET_MS`).
+   */
+  started(): Promise<void> {
+    return new Promise((resolve) => {
+      const check = () => {
+        const { build, key } = this.#current();
+        if (!this.#ended && build !== null && (key === null || !this.#started.has(key))) return;
+        this.#waiting.delete(check);
+        resolve();
+      };
+      this.#waiting.add(check);
+      check();
+    });
+  }
+
+  /**
+   * Run a command on a sample, in the document, by the listing the preview
+   * runs now, which the document must have in place, and which it runs the
+   * command only by: settled once it says it's done.
+   */
+  run(asked: Omit<RunAsked, 'id' | 'key'>): Promise<void> {
+    const post = this.#post;
+    const key = this.#runsNow();
+    if (!post || this.#ended || key === null)
+      return Promise.reject(
+        new PluginRefusal('unloaded', 'The preview isn’t running that version'),
+      );
+    const id = (this.#next += 1);
+    return new Promise((resolve, reject) => {
+      this.#running.set(id, (error) =>
+        error === undefined ? resolve() : reject(new Error(error)),
+      );
+      post.run({ id, ...asked, key });
+    });
+  }
+
+  /**
+   * The sample the preview shows now, or none: where the plugin sees the
+   * person (`host.app.location`), as the web's preview routes it there.
+   */
+  show(page: { spaceId: string; pageId: string } | null) {
+    if (this.#shown?.pageId === page?.pageId && this.#shown?.spaceId === page?.spaceId) return;
+    this.#shown = page && { spaceId: page.spaceId, pageId: page.pageId };
+    this.#post?.shown(this.#shown);
+  }
+
+  end() {
+    this.#ended = true;
+    this.#post = null;
+    this.#fail();
+    this.#changed();
+    this.#listeners.clear();
+  }
+}
+
+const NO_COMMANDS: readonly PluginCommand[] = [];
+
 /**
  * The preview as the phone runs it: what runs is given to the sample page
  * shown again as it changes (`subscribe`). A plugin's own events and the
@@ -284,6 +487,8 @@ type Claims = {
 
 class PhonePreview implements WorkshopPreview {
   readonly #listeners = new Set<() => void>();
+  /** The workshop's runtime, once made: where its commands run. */
+  runtime: PreviewRuntime | null = null;
   #stopped = false;
   /** What the version in the preview claims, for the report, as its manifest says it. */
   #claims: () => Claims | null = () => null;
@@ -295,7 +500,7 @@ class PhonePreview implements WorkshopPreview {
     this.#claims = claims;
   }
 
-  /** What went wrong as the plugins the sample page runs started, by build. */
+  /** What went wrong as the plugins the workshop's runtime runs started, by build. */
   problemsSaid(problems: readonly { key: string; problem: string }[]) {
     this.#problems = problems;
   }
@@ -310,8 +515,10 @@ class PhonePreview implements WorkshopPreview {
     for (const listener of [...this.#listeners]) listener();
   }
 
-  // The page draws once it's given what runs: there is no runtime here to wait for.
-  async started() {}
+  // Once the workshop's runtime started it, so what it registers is in place.
+  async started() {
+    await this.runtime?.started();
+  }
 
   stop() {
     this.#stopped = true;
@@ -320,9 +527,9 @@ class PhonePreview implements WorkshopPreview {
 
   /**
    * What the report reads (#1272): the blocks the running version's
-   * manifest claims, which the sample page's runtime draws, and its startup
-   * problem as the page said it. Its commands, regions and spans aren't
-   * known here until the preview has a runtime of its own (#1439).
+   * manifest claims, which the sample page draws, and its startup problem
+   * and commands as the workshop's runtime said them (#1439). Its regions
+   * and spans aren't told yet.
    */
   get() {
     const claims = this.#claims();
@@ -344,7 +551,7 @@ class PhonePreview implements WorkshopPreview {
             },
           ]
         : [],
-      commands: [],
+      commands: this.runtime?.commands() ?? [],
       blocks,
       inline: new Map(),
       regions: {},
@@ -360,11 +567,19 @@ class PhonePreview implements WorkshopPreview {
 
   indexChanged() {}
 
-  async runCommand(): Promise<void> {
-    throw new PluginRefusal(
-      'unsupported',
-      'The phone’s preview can’t run commands yet: ask the person to try the command in the web app',
-    );
+  /** Run a command on a sample in the workshop's runtime, in its draft, as the web's preview runs it. */
+  async runCommand(
+    pluginId: string,
+    commandId: string,
+    shown: { page: { spaceId: string; pageId: string }; version: 'draft'; revision: string },
+  ): Promise<void> {
+    if (!this.runtime) throw new PluginRefusal('unloaded', 'The preview isn’t running');
+    await this.runtime.run({
+      pluginId,
+      commandId,
+      page: { spaceId: shown.page.spaceId, pageId: shown.page.pageId },
+      shown: { version: shown.version, revision: shown.revision },
+    });
   }
 }
 
@@ -394,8 +609,8 @@ export type PhoneWorkshop = {
   workshop: WorkshopModel;
   builds: BuildQueue;
   plugins: WorkshopPlugins;
-  /** What the sample page said went wrong as the plugins it runs started, by build. */
-  problemsSaid: (problems: readonly { key: string; problem: string }[]) => void;
+  /** The workshop's runtime, where its commands run (#1439). */
+  runtime: PreviewRuntime;
   /** Close the conversation, which keeps what changed last with the draft, and the workshop. */
   end: () => void;
 };
@@ -456,14 +671,20 @@ export async function openPhoneWorkshop(tools: WorkshopTools): Promise<PhoneWork
   });
   const made = plugins as WorkshopPlugins | null;
   if (!made) throw new Error('The workshop didn’t open');
+  const runtime = new PreviewRuntime(
+    () => ({ build: made.build(), key: made.listed() }),
+    (problems) => preview.problemsSaid(problems),
+  );
+  preview.runtime = runtime;
   return {
     chat,
     workshop: chat.workshop,
     builds,
     plugins: made,
-    problemsSaid: (problems) => preview.problemsSaid(problems),
+    runtime,
     end: () => {
       builds.end();
+      runtime.end();
       made.end();
       chat.close();
     },
@@ -474,6 +695,27 @@ const unsupported = () => new PluginRefusal('unsupported', 'The preview can’t 
 const invalid = () => new PluginRefusal('invalid', 'Invalid arguments or ID');
 const elsewhere = () =>
   new PluginRefusal('not-found', 'The workshop’s preview has only its own sample pages');
+
+/**
+ * A page handle's change as the SDK types it (`PageChange`): a title and
+ * Markdown each text or left out, and data JSON, null or left out, nothing
+ * else; null for anything else, which is refused before it reaches a sample.
+ */
+export function pageChangeOf(
+  value: unknown,
+): { title?: string; markdown?: string; data?: Json | null } | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const { title, markdown, data, ...rest } = value as Record<string, unknown>;
+  if (Object.keys(rest).length > 0) return null;
+  const text = (each: unknown) => each === undefined || typeof each === 'string';
+  if (!text(title) || !text(markdown)) return null;
+  return {
+    ...(title === undefined ? {} : { title: title as string }),
+    ...(markdown === undefined ? {} : { markdown: markdown as string }),
+    // As it came, through JSON: JSON already.
+    ...(data === undefined ? {} : { data: data as Json | null }),
+  };
+}
 
 /** A failure as the page hands it to the plugin: a `PluginError`'s code, or `failed`. */
 function refusal(error: unknown) {
@@ -522,6 +764,7 @@ export class WorkshopPlugins {
   #listings = 0;
   #ended = false;
   readonly #unwatch: () => void;
+  readonly #openers = new Set<(pageId: string) => void>();
 
   constructor(workshop: WorkshopModel, preview: PhonePreview, runtime: () => Promise<string>) {
     this.#workshop = workshop;
@@ -596,6 +839,11 @@ export class WorkshopPlugins {
     };
     this.#listing = listing;
     return listing;
+  }
+
+  /** The build the preview runs now, as a listing would list it; null for none. */
+  build(): string | null {
+    return this.#ended ? null : buildOf(this.#workshop);
   }
 
   /** The key of the listing that runs now, if one does. */
@@ -694,6 +942,68 @@ export class WorkshopPlugins {
       throw refusal(error);
     }
     throw unsupported();
+  }
+
+  /**
+   * Answer `call` from the workshop's runtime (#1439), where the preview's
+   * commands run, as `answer` answers the sample page's: for the listing
+   * the call names, with its own caller, while it runs. A command's handle
+   * names the sample it runs on, any of them, and edits it in its draft, as
+   * in the web's preview's editor, on top of what that handle last read
+   * (`handle.edit`'s second argument); `app.navigate` opens a sample in
+   * the preview (`opened`).
+   */
+  async answerRuntime(from: CallFrom, call: string, args: unknown[]): Promise<unknown> {
+    if (call !== 'handle.read' && call !== 'handle.edit')
+      return this.answer(from, call, args, {
+        page: null,
+        read: () => Promise.reject(invalid()),
+        open: (page) => this.#opened(page.pageId),
+      });
+    if (this.#ended) throw new PluginRefusal('unloaded', 'The plugin was turned off');
+    try {
+      const listing = this.#listingOf(from);
+      const [first, second, change] = args;
+      const ref = first as { spaceId?: unknown; pageId?: unknown } | null;
+      const { SAMPLE_SPACE } = await workshopLib();
+      // One that isn't there now, as trashed, is the store's to refuse: `not-found`.
+      if (ref?.spaceId !== SAMPLE_SPACE || typeof ref.pageId !== 'string') throw invalid();
+      const page = { spaceId: SAMPLE_SPACE, pageId: ref.pageId };
+      if (!this.#runs(listing))
+        throw new PluginRefusal('unloaded', 'That version of the plugin no longer runs');
+      const done = <T>(found: T): T => {
+        if (!this.#runs(listing))
+          throw new PluginRefusal('unloaded', 'That version of the plugin no longer runs');
+        return found;
+      };
+      if (call === 'handle.read') {
+        const shown = second as { version?: unknown } | null;
+        const version = shown?.version === 'published' ? 'published' : 'draft';
+        return done(await this.#workshop.samples.handle(listing.caller, { page, version }).read());
+      }
+      if (second !== null && typeof second !== 'string') throw invalid();
+      const checked = pageChangeOf(change);
+      if (!checked) throw invalid();
+      const { edit } = this.#workshop.samples.handle(
+        listing.caller,
+        { page, version: 'draft' },
+        second,
+      );
+      if (!edit) throw unsupported();
+      return done(await edit(checked));
+    } catch (error) {
+      throw refusal(error);
+    }
+  }
+
+  /** Told as the runtime's plugin opens a sample (`app.navigate`): the preview shows it. */
+  onOpened = (listener: (pageId: string) => void) => {
+    this.#openers.add(listener);
+    return () => void this.#openers.delete(listener);
+  };
+
+  #opened(pageId: string) {
+    for (const listener of [...this.#openers]) listener(pageId);
   }
 
   /**

@@ -132,6 +132,7 @@ export function wordsFor(language: string): Words {
     symbols: { ...en.symbols, ...catalog.symbols },
     pictures: { ...en.pictures, ...catalog.pictures },
     workshop: { ...en.workshop, ...catalog.workshop },
+    workshopCommands: { ...en.workshopCommands, ...catalog.workshopCommands },
     spaceImages: { ...en.spaceImages, ...catalog.spaceImages },
     pluginThemes: { ...en.pluginThemes, ...catalog.pluginThemes },
     picks: { ...en.picks, ...catalog.picks },

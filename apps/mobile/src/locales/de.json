@@ -2783,14 +2783,17 @@
     "pluginOn": "{{name}} ist hier aktiv. Das Design deines Kontos ist {{theme}}.",
     "useHere": "{{theme}} hier verwenden"
   },
-  "picks": {
-    "kept": "Entsperre, um mit dem gewählten Foto oder der gewählten Datei weiterzumachen.",
-    "coverChanged": "Das Titelbild dieser Seite wurde geändert, während der Tresor gesperrt war, daher wurde das gewählte Foto nicht verwendet."
+  "workshopCommands": {
+    "commands": "Befehle"
   },
   "recovery": {
     "title": "Titel",
     "text": "Text",
     "place": "Beim Zusammenführen eingegeben, bei {{place}}",
     "placeUnnamed": "Beim Zusammenführen eingegeben"
+  },
+  "picks": {
+    "kept": "Entsperre, um mit dem gewählten Foto oder der gewählten Datei weiterzumachen.",
+    "coverChanged": "Das Titelbild dieser Seite wurde geändert, während der Tresor gesperrt war, daher wurde das gewählte Foto nicht verwendet."
   }
 }

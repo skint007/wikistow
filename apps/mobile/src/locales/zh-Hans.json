@@ -2783,14 +2783,17 @@
     "pluginOn": "此处正在使用 {{name}}。你账户的主题是 {{theme}}。",
     "useHere": "在此处使用 {{theme}}"
   },
-  "picks": {
-    "kept": "解锁后将继续使用你选择的照片或文件。",
-    "coverChanged": "保管库锁定期间此页面的封面已更改，因此未使用你选择的照片。"
+  "workshopCommands": {
+    "commands": "命令"
   },
   "recovery": {
     "title": "标题",
     "text": "正文",
     "place": "合并时输入：{{place}}",
     "placeUnnamed": "合并时输入"
+  },
+  "picks": {
+    "kept": "解锁后将继续使用你选择的照片或文件。",
+    "coverChanged": "保管库锁定期间此页面的封面已更改，因此未使用你选择的照片。"
   }
 }

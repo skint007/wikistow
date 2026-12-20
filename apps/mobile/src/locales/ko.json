@@ -2783,14 +2783,17 @@
     "pluginOn": "여기서는 {{name}}을(를) 사용 중입니다. 계정의 테마는 {{theme}}입니다.",
     "useHere": "여기서 {{theme}} 사용"
   },
-  "picks": {
-    "kept": "잠금을 해제하면 고른 사진이나 파일로 이어서 진행합니다.",
-    "coverChanged": "보관함이 잠긴 동안 이 페이지의 표지가 바뀌어, 고른 사진은 쓰이지 않았습니다."
+  "workshopCommands": {
+    "commands": "명령"
   },
   "recovery": {
     "title": "제목",
     "text": "본문",
     "place": "병합 중 입력({{place}})",
     "placeUnnamed": "병합 중 입력"
+  },
+  "picks": {
+    "kept": "잠금을 해제하면 고른 사진이나 파일로 이어서 진행합니다.",
+    "coverChanged": "보관함이 잠긴 동안 이 페이지의 표지가 바뀌어, 고른 사진은 쓰이지 않았습니다."
   }
 }

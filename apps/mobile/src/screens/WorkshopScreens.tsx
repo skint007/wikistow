@@ -38,6 +38,9 @@ type Screen<R extends keyof YouParams> = NativeStackScreenProps<YouParams, R> & 
 
 type DraftSummary = pluginDraftRoutes.DraftSummary;
 
+/** The space the samples are in, as the client names it (`SAMPLE_SPACE`). */
+const SAMPLE_SPACE = 'workshop-samples';
+
 const draftsOptions = (tools: PagesTools) => ({
   queryKey: DRAFTS_KEY,
   // Read afresh on every screen, as the web reads it on every mount.
@@ -484,6 +487,16 @@ function Samples({ tools, phone }: { tools: PagesTools; phone: PhoneWorkshop }) 
   const samples = useSyncExternalStore(workshop.samples.subscribe, workshop.samples.get);
   const [selected, setSelected] = useState<string | null>(null);
   const sample = samples.find((page) => page.pageId === selected) ?? samples[0] ?? null;
+  // A command's `host.app.navigate` opens a sample here, as the web's preview does.
+  useEffect(() => phone.plugins.onOpened(setSelected), [phone.plugins]);
+  // Where its plugin sees the person: on the sample shown, as the web's preview routes it.
+  const shownId = sample?.pageId ?? null;
+  useEffect(() => {
+    phone.runtime.show(shownId === null ? null : { spaceId: SAMPLE_SPACE, pageId: shownId });
+  }, [phone.runtime, shownId]);
+  useEffect(() => () => phone.runtime.show(null), [phone.runtime]);
+  /** How the last command failed, kept here: it may have taken its sample away. */
+  const [failed, setFailed] = useState<string | null>(null);
   return (
     <View style={parts.stack} testID="workshop-samples">
       <Heading>{w.samples}</Heading>
@@ -517,12 +530,63 @@ function Samples({ tools, phone }: { tools: PagesTools; phone: PhoneWorkshop }) 
             onLeft={(pageId) => {
               if (pageId === sample.pageId) setSelected(null);
             }}
-            onProblems={phone.problemsSaid}
           />
+          <Commands tools={tools} phone={phone} pageId={sample.pageId} onFailed={setFailed} />
         </>
       ) : (
         <Line muted>{w.noSamples}</Line>
       )}
+      {failed ? <Problem>{failed}</Problem> : null}
+    </View>
+  );
+}
+
+/**
+ * The running version's commands, each run on the sample shown, in its
+ * draft, as the web's preview's page menu runs them, in the workshop's
+ * runtime (#1439): what the sample page shows meanwhile doesn't stop one.
+ */
+function Commands({
+  tools,
+  phone,
+  pageId,
+  onFailed,
+}: {
+  tools: PagesTools;
+  phone: PhoneWorkshop;
+  pageId: string;
+  /** How one failed, or null as another runs. */
+  onFailed: (text: string | null) => void;
+}) {
+  const parts = useParts();
+  const { words } = tools;
+  const { runtime, workshop } = phone;
+  const commands = useSyncExternalStore(runtime.subscribe, () => runtime.commands());
+  if (commands.length === 0) return null;
+  return (
+    <View style={parts.stack} testID="workshop-commands">
+      <Heading>{words.workshopCommands.commands}</Heading>
+      <View style={parts.buttons}>
+        {commands.map((command) => (
+          <SmallButton
+            key={`${command.pluginId}:${command.id}`}
+            testID={`workshop-command-${command.id}`}
+            label={command.title}
+            onPress={() => {
+              onFailed(null);
+              workshop.runCommand(command.id, pageId).catch((error: unknown) => {
+                onFailed(
+                  filled(words.pluginMenu.commandFailed, {
+                    name: named(command.name),
+                    title: named(command.title),
+                    message: (error instanceof Error && error.message) || words.pluginMenu.itFailed,
+                  }),
+                );
+              });
+            }}
+          />
+        ))}
+      </View>
     </View>
   );
 }

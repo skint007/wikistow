@@ -470,10 +470,12 @@ export function sampleStore({
     /**
      * The handle a command or view gets for a sample shown: it reads the
      * sample as it is now, and, in the preview's editor, `edit` changes it
-     * as the person's edit would, on top of what it last read.
+     * as the person's edit would, on top of what it last read. `read`: the
+     * revision it last read, where the handle is held elsewhere, as in a
+     * phone's preview page, which asks for each of its calls afresh.
      */
-    handle(caller: Caller, shown: SampleShown): PageHandle {
-      let lastRead: string | null = null;
+    handle(caller: Caller, shown: SampleShown, read: string | null = null): PageHandle {
+      let lastRead: string | null = read;
       return {
         page: { ...shown.page },
         read: async () => {

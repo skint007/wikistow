@@ -2783,14 +2783,17 @@
     "pluginOn": "{{name}} está ativo aqui. O tema da sua conta é {{theme}}.",
     "useHere": "Usar {{theme}} aqui"
   },
-  "picks": {
-    "kept": "Desbloqueie para continuar com a foto ou o arquivo que você escolheu.",
-    "coverChanged": "A capa desta página mudou enquanto o cofre estava bloqueado, então a foto que você escolheu não foi usada."
+  "workshopCommands": {
+    "commands": "Comandos"
   },
   "recovery": {
     "title": "Título",
     "text": "Texto",
     "place": "Digitado ao mesclar, em {{place}}",
     "placeUnnamed": "Digitado ao mesclar"
+  },
+  "picks": {
+    "kept": "Desbloqueie para continuar com a foto ou o arquivo que você escolheu.",
+    "coverChanged": "A capa desta página mudou enquanto o cofre estava bloqueado, então a foto que você escolheu não foi usada."
   }
 }

@@ -9,6 +9,7 @@ import { useIsFocused } from '@react-navigation/native';
 import type { AiMessage } from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -39,6 +40,7 @@ import { ReplyMarkdown, type MdNode, type ReplyLinks } from './ReplyMarkdown';
 import { Line, Note, SmallButton, Status, useStyles as useParts } from './sharing-parts';
 import { useConfirm } from './WaitingChanges';
 import { WorkshopBuilder } from './WorkshopBuilder';
+import { WorkshopRuntime } from './WorkshopRuntime';
 import { workshopMessage } from './workshop-parts';
 import type { YouParams } from './YouTab';
 
@@ -84,13 +86,19 @@ class OpenWorkshops {
 
 export const openWorkshops = new OpenWorkshops();
 
-/** Each open workshop's build page, drawn by the You stack, outside its screens. */
+/**
+ * Each open workshop's build page and runtime (#1439), drawn by the You
+ * stack, outside its screens.
+ */
 export function WorkshopBuilders() {
   const open = useSyncExternalStore(openWorkshops.subscribe, openWorkshops.all);
   return (
     <>
       {[...open].map(([id, { phone }]) => (
-        <WorkshopBuilder key={id} queue={phone.builds} />
+        <Fragment key={id}>
+          <WorkshopBuilder queue={phone.builds} />
+          <WorkshopRuntime phone={phone} />
+        </Fragment>
       ))}
     </>
   );

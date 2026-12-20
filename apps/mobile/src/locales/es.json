@@ -2783,14 +2783,17 @@
     "pluginOn": "{{name}} está activo aquí. El tema de tu cuenta es {{theme}}.",
     "useHere": "Usar {{theme}} aquí"
   },
-  "picks": {
-    "kept": "Desbloquea para seguir con la foto o el archivo que elegiste.",
-    "coverChanged": "La portada de esta página cambió mientras la bóveda estaba bloqueada, así que no se usó la foto que elegiste."
+  "workshopCommands": {
+    "commands": "Comandos"
   },
   "recovery": {
     "title": "Título",
     "text": "Texto",
     "place": "Escrito al combinar, en {{place}}",
     "placeUnnamed": "Escrito al combinar"
+  },
+  "picks": {
+    "kept": "Desbloquea para seguir con la foto o el archivo que elegiste.",
+    "coverChanged": "La portada de esta página cambió mientras la bóveda estaba bloqueada, así que no se usó la foto que elegiste."
   }
 }

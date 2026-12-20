@@ -2783,14 +2783,17 @@
     "pluginOn": "{{name}} est actif ici. Le thème de votre compte est {{theme}}.",
     "useHere": "Utiliser {{theme}} ici"
   },
-  "picks": {
-    "kept": "Déverrouillez pour continuer avec la photo ou le fichier choisi.",
-    "coverChanged": "La couverture de cette page a changé pendant que le coffre était verrouillé : la photo choisie n’a pas été utilisée."
+  "workshopCommands": {
+    "commands": "Commandes"
   },
   "recovery": {
     "title": "Titre",
     "text": "Texte",
     "place": "Saisi pendant la fusion, à {{place}}",
     "placeUnnamed": "Saisi pendant la fusion"
+  },
+  "picks": {
+    "kept": "Déverrouillez pour continuer avec la photo ou le fichier choisi.",
+    "coverChanged": "La couverture de cette page a changé pendant que le coffre était verrouillé : la photo choisie n’a pas été utilisée."
   }
 }
