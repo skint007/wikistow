@@ -102,12 +102,16 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
   const w = words.sharing;
   const { spaceId } = route.params;
   const [done, setDoneNow] = useState<string | null>(null);
-  // New group's form goes with the lists as the space is refused (#1354).
-  const { tree, owner, gate, refused, guard } = useOwnerGate(tools, spaceId, () =>
-    setDoneNow(null),
-  );
-  // Nothing New group started before the latest refusal says (`guard`).
+  // New group's form, kept here, so the lists going for a moment keep what's typed.
+  const [draft, setDraftNow] = useState<NewGroupDraft>(noDraft);
+  // New group's form goes as the space is refused (#1354).
+  const { tree, owner, gate, refused, guard } = useOwnerGate(tools, spaceId, () => {
+    setDoneNow(null);
+    setDraftNow(noDraft);
+  });
+  // Nothing New group started before the latest refusal says or changes (`guard`).
   const setDone = guard(setDoneNow);
+  const setDraft = guard(setDraftNow);
   const groups = useGroups(tools, spaceId, owner);
   const person = usePeople(
     tools,
@@ -148,6 +152,8 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
               <NewGroup
                 tools={tools}
                 spaceId={spaceId}
+                draft={draft}
+                setDraft={setDraft}
                 onOpen={() => setDone(null)}
                 onMade={setDone}
               />
@@ -198,19 +204,27 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
   );
 }
 
+/** New group's form: whether it is open, and the name typed. */
+type NewGroupDraft = { creating: boolean; name: string };
+const noDraft: NewGroupDraft = { creating: false, name: '' };
+
 /**
  * **New group**, and its form, on the groups' list: a part of its own, so
- * a space refused while one is made takes it, its hold on the screen and
- * its error with it (#1354).
+ * a space refused while one is made takes its hold on the screen and its
+ * error with it (#1354). What's typed is the screen's (`draft`).
  */
 function NewGroup({
   tools,
   spaceId,
+  draft,
+  setDraft,
   onOpen,
   onMade,
 }: {
   tools: PagesTools;
   spaceId: SpaceId;
+  draft: NewGroupDraft;
+  setDraft: (draft: NewGroupDraft) => void;
   onOpen: () => void;
   onMade: (message: string) => void;
 }) {
@@ -219,8 +233,8 @@ function NewGroup({
   const w = words.sharing;
   const hold = useHoldOpen();
   const queries = useQueryClient();
-  const [creating, setCreating] = useState(false);
-  const [name, setName] = useState('');
+  const { creating, name } = draft;
+  const setName = (typed: string) => setDraft({ creating: true, name: typed });
   const { busy, error, setError, run } = useAction(tools);
   useHolding(hold, busy);
   const create = () =>
@@ -229,8 +243,7 @@ function NewGroup({
       if (!typed) return;
       await library.sharing.createGroup(ctx, { spaceId, name: typed });
       await queries.invalidateQueries({ queryKey: ['sharing', 'groups', spaceId] });
-      setCreating(false);
-      setName('');
+      setDraft(noDraft);
       onMade(filled(w.groupReady, { name: named(typed) }));
     });
   return creating ? (
@@ -263,8 +276,7 @@ function NewGroup({
           disabled={busy}
           label={w.cancel}
           onPress={() => {
-            setCreating(false);
-            setName('');
+            setDraft(noDraft);
             setError(null);
           }}
         />
@@ -278,7 +290,7 @@ function NewGroup({
         label={w.newGroup}
         onPress={() => {
           onOpen();
-          setCreating(true);
+          setDraft({ creating: true, name: '' });
         }}
       />
     </View>
