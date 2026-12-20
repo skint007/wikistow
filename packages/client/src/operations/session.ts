@@ -544,8 +544,8 @@ const contactsListeners = new WeakMap<ClientContext['contacts'], Set<() => void>
 /**
  * Hear each time this session takes a newer version of the person's
  * contacts record: one it wrote, one written elsewhere that a write of its
- * own merged with after a lost race, the one read as the session was
- * confirmed, and one read by `readNewerContacts`. What follows the record,
+ * own merged with after a lost race, and the one read as the session was
+ * confirmed. What follows the record,
  * as the plugins the person approved, reads it again then. Returns the
  * way to stop.
  */
@@ -577,39 +577,24 @@ function tellContacts(ctx: ClientContext, before: ContactsMark | null) {
 }
 
 /**
- * Read the person's contacts record again, and take it if the server holds
- * a newer version than this session, as when another of their devices
- * wrote one (`watchContactsChanges`): checked against the session's mark as
- * every read is (`readContacts`), kept as the session keeps a record it
- * wrote, with the pins it holds trusted, and told (`watchContacts`). One
- * at a time with the session's writes, so neither takes an older record
- * than the other left. True if it took one. A session not confirmed yet,
- * or an agent's, reads nothing: confirming reads it (`confirmSession`).
- * A record that fails its checks throws, as at unlock, and is not taken.
+ * The person's contacts record as the server holds it now, if it is a newer
+ * version than this session's, as when another of their devices wrote one
+ * (`watchContactsChanges`); null if it isn't newer. Checked against the
+ * session's mark as every read is (`readContacts`), so one that fails its
+ * checks throws. The session doesn't take it: its record, pins and spaces
+ * stay as they are until it writes, merging the newer one as every write
+ * does, or unlocks again. What follows the record for display only, as
+ * the plugins the phone runs, may go by it meanwhile. A session not
+ * confirmed yet, or an agent's, reads nothing.
  */
-export function readNewerContacts(ctx: ClientContext): Promise<boolean> {
-  if (ctx.agent || ctx.unconfirmed) return Promise.resolve(false);
-  const read = async () => {
-    if (ctx.unconfirmed) return false;
-    const before = ctx.contacts.book.mark;
-    const owner = { api: ctx.api, installationId: ctx.installationId, identity: ctx.identity };
-    const book = await readContacts(owner, before);
-    if (!book.mark || (before && book.mark.version <= before.version)) return false;
-    // Another write may have taken a newer one meanwhile: never one older.
-    const now = ctx.contacts.book.mark;
-    if (now !== before && (!now || now.version >= book.mark.version)) return false;
-    ctx.contacts.book = book;
-    ctx.kept?.keepContacts(book);
-    ctx.trust.load(book.payloads);
-    tellContacts(ctx, before);
-    return true;
-  };
-  const run = (writing.get(ctx.contacts) ?? Promise.resolve()).then(read, read);
-  writing.set(
-    ctx.contacts,
-    run.catch(() => {}),
-  );
-  return run;
+export async function readNewerContacts(ctx: ClientContext): Promise<ContactsBook | null> {
+  if (ctx.agent || ctx.unconfirmed) return null;
+  const before = ctx.contacts.book.mark;
+  const owner = { api: ctx.api, installationId: ctx.installationId, identity: ctx.identity };
+  const book = await readContacts(owner, before);
+  const now = ctx.contacts.book.mark;
+  if (!book.mark || (now && book.mark.version <= now.version)) return null;
+  return book;
 }
 
 async function writeQueued(

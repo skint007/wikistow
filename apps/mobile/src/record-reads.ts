@@ -2,10 +2,10 @@
 // (#1442): one read at a time, one more after it for any change heard
 // meanwhile, and a read that fails for want of the server tried again after
 // a pause, so a change heard is never lost to a refusal like a proxy's 429.
-// A record that fails its checks isn't taken (`readNewerContacts`) and isn't
+// A record that fails its checks isn't used (`readNewerContacts`) and isn't
 // read again until the next change: the session goes on with the record it
-// checked, and its next write or unlock meets the same failure and stops
-// there, as it would on its own. Kept apart from the screens, so it runs in
+// checked, as it does without hearing of it, and its next write or unlock
+// meets the same failure and stops there. Kept apart from the screens, so it runs in
 // Node's tests.
 
 /** The first pause after a read that failed, doubled after each in a row, up to the longest. */

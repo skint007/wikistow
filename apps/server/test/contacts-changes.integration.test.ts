@@ -113,34 +113,38 @@ it('tells every open stream when changes may have gone unheard', async () => {
   }
 });
 
-it('reads a newer record written on another device, and says so once', async () => {
+it('reads a newer record written on another device, without the session taking it', async () => {
   const alice = await personWithVault(t);
   const phone = await openSession(alice.api, alice.vault);
   const laptop = await openSession(alice.api, alice.vault);
   let told = 0;
   const stop = watchContacts(phone, () => told++);
   try {
-    // Nothing newer: nothing taken, nothing told.
-    expect(await readNewerContacts(phone)).toBe(false);
-    expect(told).toBe(0);
+    // Nothing newer: nothing.
+    expect(await readNewerContacts(phone)).toBeNull();
     // The laptop installs a plugin, then turns it off, and pins Bob.
     await pluginOperations.approvePlugin(laptop, { id: PLUGIN, hash: HASH, access: [] });
     await pluginOperations.setPluginEnabled(laptop, PLUGIN, false);
     const bob = generateIdentity({ kind: 'human', id: newId(IdentityId) }).public;
     laptop.trust.use(directoryEntry(bob, 'Bob'));
     await saveContacts(laptop);
-    expect(pluginOperations.listPluginApprovals(phone)).toEqual([]);
-    expect(await readNewerContacts(phone)).toBe(true);
+    const before = phone.contacts.book.mark;
+    const newer = await readNewerContacts(phone);
+    expect(newer?.mark).toEqual(laptop.contacts.book.mark);
+    expect(
+      pluginOperations.listPluginApprovals({
+        ...phone,
+        contacts: { ...phone.contacts, book: newer! },
+      }),
+    ).toMatchObject([{ id: PLUGIN, hash: HASH, enabled: false }]);
+    // The session holds what it held: its record, pins, and nobody told.
+    expect(phone.contacts.book.mark).toEqual(before);
+    expect(phone.trust.check(bob).kind).toBe('unknown');
+    expect(told).toBe(0);
+    // Its next write merges it, and is told.
+    await pluginOperations.approvePlugin(phone, { id: 'other', hash: HASH, access: [] });
     expect(told).toBe(1);
-    expect(pluginOperations.listPluginApprovals(phone)).toMatchObject([
-      { id: PLUGIN, hash: HASH, enabled: false },
-    ]);
-    expect(phone.contacts.book.mark).toEqual(laptop.contacts.book.mark);
-    // The pins it holds are trusted, as after a write that merged them.
-    expect(phone.trust.check(bob).kind).toBe('pinned');
-    // Read again, nothing newer.
-    expect(await readNewerContacts(phone)).toBe(false);
-    expect(told).toBe(1);
+    expect(await readNewerContacts(phone)).toBeNull();
   } finally {
     stop();
   }

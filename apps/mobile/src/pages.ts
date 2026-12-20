@@ -74,7 +74,7 @@ export interface PagesLibrary {
   watchTreeChanges: typeof watchTreeChanges;
   /** Hear each new version of the person's contacts record, from any device (#1442). */
   watchContactsChanges: typeof import('@wikistow/client').watchContactsChanges;
-  /** Read the record again, taking a newer one (`readNewerContacts`). */
+  /** The record as the server holds it, if newer than the session's, not taken (`readNewerContacts`). */
   readNewerContacts: typeof import('@wikistow/client').readNewerContacts;
   /** Hear each time the session takes a newer record (`watchContacts`). */
   watchContacts: typeof import('@wikistow/client').watchContacts;

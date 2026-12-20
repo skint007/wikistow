@@ -40,7 +40,9 @@ vi.mock('@wikistow/client', async (original) => {
     ...real,
     pluginOperations: {
       ...real.pluginOperations,
-      listPluginApprovals: () => state.approvals,
+      // A record the phone was shown (`observe`) holds its own approvals.
+      listPluginApprovals: (ctx: { contacts?: { book?: { approvals?: unknown } } }) =>
+        ctx.contacts?.book?.approvals ?? state.approvals,
       setPluginEnabled: async (_ctx: unknown, id: string, on: boolean) => {
         state.enabled.push([id, on]);
       },
@@ -164,6 +166,7 @@ function session(
 ) {
   const asked: string[] = [];
   const ctx = {
+    contacts: { book: { mark: { version: 1, contactsHash: 'h1' } } },
     api: {
       call: async (route: unknown) => {
         if (route === pluginRoutes.listPlugins) {
@@ -380,6 +383,31 @@ describe('the phone’s plugins', () => {
     });
     expect((await plugins.set()).plugins).toEqual([]);
     expect(plugins.themesNow()).toEqual([]);
+  });
+
+  it('goes by a newer record heard of from another device, until the session holds one as new', async () => {
+    state.approvals = [
+      { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    const { plugins } = session([
+      { id: 'on', versions: [{ hash: HASH, manifest: manifest('on') }] },
+    ]);
+    expect((await plugins.set()).plugins).toHaveLength(1);
+    const told = vi.fn();
+    plugins.subscribe(told);
+    // Version 2, read from the server: turned off there.
+    const newer = (version: number, enabled: boolean) =>
+      ({
+        mark: { version, contactsHash: `h${version}` },
+        approvals: [{ ...state.approvals[0]!, enabled }],
+      }) as never;
+    plugins.observe(newer(2, false));
+    await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+    expect((await plugins.set()).plugins).toEqual([]);
+    // An older one heard late changes nothing.
+    plugins.observe(newer(1, true));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(told).toHaveBeenCalledTimes(1);
   });
 
   it('lists again while the server can be reached, after a listing that left a file out', async () => {

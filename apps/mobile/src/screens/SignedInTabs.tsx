@@ -220,12 +220,15 @@ function useFollowing(
     });
     // A new version of the person's contacts record, written on another
     // device, as a plugin turned off or its page access narrowed there
-    // (#1442): read and taken, which tells what follows it
-    // (`watchContacts`). Read too as the stream opens, for what came before.
+    // (#1442): read and checked, and the plugins go by it (`observe`); the
+    // session doesn't take it. Read too as the stream opens, for what came before.
     // One read at a time, tried again while the server can't answer it; one
     // that fails its checks isn't taken (`record-reads.ts`).
     const reads = new RecordReads(
-      () => library.readNewerContacts(ctx),
+      async () => {
+        const book = await library.readNewerContacts(ctx);
+        if (book) current.current.plugins?.observe(book);
+      },
       {
         failed: (error) => error instanceof library.CryptoError,
         signedOut: (error) => error instanceof ApiError && error.code === 'unauthenticated',

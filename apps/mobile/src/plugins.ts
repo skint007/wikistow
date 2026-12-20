@@ -215,6 +215,12 @@ export class PhonePlugins {
   #heardRecord: string | null = null;
   /** The client library's plugin operations, once loaded: what reads the record now. */
   #operations: Awaited<ReturnType<typeof client>>['pluginOperations'] | null = null;
+  /**
+   * A newer version of the account's record than the session holds, heard
+   * of from the server and checked (`observe`, #1442): what the phone runs
+   * goes by its plugin approvals until the session holds one as new.
+   */
+  #observed: { version: number; book: ClientContext['contacts']['book'] } | null = null;
   /** The themes last given (`themesNow`), kept while the same, so what draws them keeps its own. */
   #themesGiven: { key: string; themes: PhoneTheme[] } = { key: '[]', themes: [] };
   /** The library as last listed in this session, for when the server is away. */
@@ -385,12 +391,12 @@ export class PhonePlugins {
     const { approvedPlugins, pluginOperations } = await client();
     this.#operations = pluginOperations;
     const { pluginRoutes } = await contracts();
-    const approvals = pluginOperations.listPluginApprovals(ctx);
+    const approvals = this.#approvalsIn(pluginOperations)(ctx);
     this.#heardRecord ??= recordKey(approvals);
     const runtime = this.#runtime();
     if (approvals.length === 0) {
       const text = await runtime;
-      this.#reconcile(pluginOperations.listPluginApprovals, []);
+      this.#reconcile(this.#approvalsIn(pluginOperations), []);
       return listingOf({ runtime: text, plugins: [] }, [], true);
     }
     // Left out for want of the server: listed again once it answers.
@@ -413,7 +419,7 @@ export class PhonePlugins {
     }
     /** Which plugins may run, as the record and this phone's choices are when asked. */
     const runnable = () => {
-      const now = pluginOperations.listPluginApprovals(ctx);
+      const now = this.#approvalsIn(pluginOperations)(ctx);
       const off = this.#offHere(now);
       return approvedPlugins(library, now).flatMap((plugin) => {
         const approval = now.find(({ id }) => id === plugin.manifest.id);
@@ -481,7 +487,7 @@ export class PhonePlugins {
     // The themes those it runs offer, in plugin order.
     const themes = runs.flatMap((each) => each.themes);
     this.#reconcile(
-      pluginOperations.listPluginApprovals,
+      this.#approvalsIn(pluginOperations),
       listed.map(({ plugin }) => plugin),
     );
     return listingOf({ runtime: text, plugins: listed }, themes, complete);
@@ -561,7 +567,7 @@ export class PhonePlugins {
     const last = this.#last;
     const operations = this.#operations;
     if (!last || !operations || this.#ended) return this.#given([]);
-    const approvals = operations.listPluginApprovals(this.#tools().ctx);
+    const approvals = this.#approvalsIn(operations)(this.#tools().ctx);
     const off = this.#offHere(approvals);
     const running = this.#running;
     return this.#given(
@@ -597,14 +603,45 @@ export class PhonePlugins {
     // The record as it is now is told of: a write of this phone's, told of
     // by its screen, isn't told of again as the record it took (`recordChanged`).
     if (this.#operations)
-      this.#heardRecord = recordKey(this.#operations.listPluginApprovals(this.#tools().ctx));
+      this.#heardRecord = recordKey(this.#approvalsIn(this.#operations)(this.#tools().ctx));
     void client()
-      .then(({ pluginOperations }) => this.#reconcile(pluginOperations.listPluginApprovals))
+      .then(({ pluginOperations }) => this.#reconcile(this.#approvalsIn(pluginOperations)))
       .catch(() => {});
     this.#listed = null;
     // What hears of it asks for the next listing now.
     this.#toldAhead = true;
     this.#tell();
+  }
+
+  /**
+   * The record's plugin approvals as the phone goes by them: the session's,
+   * or those of a newer version heard of from the server (`observe`) while
+   * the session holds none as new.
+   */
+  #approvalsIn(operations: Awaited<ReturnType<typeof client>>['pluginOperations']) {
+    return (ctx: ClientContext) => {
+      const observed = this.#observed;
+      const held = ctx.contacts.book.mark?.version ?? 0;
+      if (!observed || observed.version <= held) return operations.listPluginApprovals(ctx);
+      return operations.listPluginApprovals({
+        ...ctx,
+        contacts: { ...ctx.contacts, book: observed.book },
+      });
+    };
+  }
+
+  /**
+   * A newer version of the account's record, written on another device and
+   * read and checked as the server said it changed (`readNewerContacts`,
+   * #1442). The session doesn't take it; the phone's plugins go by its
+   * approvals until the session holds a version as new (its next write
+   * merges it), so one turned off or narrowed there stops drawing here.
+   */
+  observe(book: ClientContext['contacts']['book']) {
+    if (this.#ended || !book.mark) return;
+    if (this.#observed && book.mark.version <= this.#observed.version) return;
+    this.#observed = { version: book.mark.version, book };
+    this.recordChanged();
   }
 
   /**
@@ -624,7 +661,7 @@ export class PhonePlugins {
       .then(({ pluginOperations }) => {
         if (this.#ended) return;
         this.#operations = pluginOperations;
-        const key = recordKey(pluginOperations.listPluginApprovals(this.#tools().ctx));
+        const key = recordKey(this.#approvalsIn(pluginOperations)(this.#tools().ctx));
         if (key === this.#heardRecord) return;
         this.#heardRecord = key;
         this.changed();
@@ -775,16 +812,16 @@ export class PhonePlugins {
     const { manifest } = plugin;
     // As the record has it now: a listing made before it was turned off,
     // removed or replaced never starts it again.
-    const approval = pluginOperations
-      .listPluginApprovals(this.#tools().ctx)
-      .find(({ id }) => id === manifest.id);
+    const approval = this.#approvalsIn(pluginOperations)(this.#tools().ctx).find(
+      ({ id }) => id === manifest.id,
+    );
     if (
       !approval?.enabled ||
       approval.hash !== plugin.key ||
-      this.#offHere(pluginOperations.listPluginApprovals(this.#tools().ctx)).includes(manifest.id)
+      this.#offHere(this.#approvalsIn(pluginOperations)(this.#tools().ctx)).includes(manifest.id)
     ) {
       // What it still has under way stops too, as a trash it is asking.
-      this.#reconcile(pluginOperations.listPluginApprovals);
+      this.#reconcile(this.#approvalsIn(pluginOperations));
       throw new PluginRefusal('unloaded', 'The plugin was turned off');
     }
     // Answered from a set older than the last listing that ended, which left it out.
@@ -829,13 +866,13 @@ export class PhonePlugins {
       signal: stop.signal,
       access: manifest.access,
       scopes: () =>
-        pluginOperations.listPluginApprovals(tools().ctx).find(({ id }) => id === manifest.id)
+        this.#approvalsIn(pluginOperations)(tools().ctx).find(({ id }) => id === manifest.id)
           ?.access ?? [],
       // Still running as the record has it now, whoever changed it: turned
       // off on another device, and heard in any later read, it is unloaded.
       live: () => {
         if (this.#ended || stop.signal.aborted) return false;
-        this.#reconcile(pluginOperations.listPluginApprovals);
+        this.#reconcile(this.#approvalsIn(pluginOperations));
         return !stop.signal.aborted;
       },
       write,
@@ -894,7 +931,7 @@ export class PhonePlugins {
     const { ctx } = this.#tools();
     const { pluginOperations } = await client();
     return (
-      pluginOperations.listPluginApprovals(ctx).find(({ id }) => id === plugin.manifest.id)
+      this.#approvalsIn(pluginOperations)(ctx).find(({ id }) => id === plugin.manifest.id)
         ?.access ?? []
     );
   }
@@ -938,9 +975,9 @@ export class PhonePlugins {
     // The record's say for it, as it is now: turned on at the version it
     // runs, its page access, and the person's choice of part.
     const recordNow = async () => {
-      const approval = pluginOperations
-        .listPluginApprovals(this.#tools().ctx)
-        .find(({ id }) => id === pluginId);
+      const approval = this.#approvalsIn(pluginOperations)(this.#tools().ctx).find(
+        ({ id }) => id === pluginId,
+      );
       if (!approval || approval.ownParts?.includes('search.results')) return null;
       try {
         await this.#callerOf(running);
@@ -955,7 +992,7 @@ export class PhonePlugins {
     // another device: listed again, and every place told (once for each
     // change), so a draw is bound to the access checked; nothing till then.
     const access = JSON.stringify(
-      pluginOperations.listPluginApprovals(this.#tools().ctx).find(({ id }) => id === pluginId)
+      this.#approvalsIn(pluginOperations)(this.#tools().ctx).find(({ id }) => id === pluginId)
         ?.access ?? [],
     );
     if (access !== JSON.stringify(entry.access)) {
