@@ -1,8 +1,10 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { readFileSync } from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { workshopLibrary } from '../web/workshop-library.ts';
 
 /** What the one-file step reads of the build's output. */
 type Bundle = Record<
@@ -199,7 +201,8 @@ const oneFile = {
         name === DIAGRAM_PAGE ||
         name === READER_SCRIPT ||
         name === PLUGIN_FRAME ||
-        name === READER_PLUGINS
+        name === READER_PLUGINS ||
+        name === WORKSHOP_BUILD
       )
         continue;
       if (file.type === 'chunk') {
@@ -331,6 +334,8 @@ const diagramHost = {
     const require = createRequire(import.meta.url);
     const mermaid = readFileSync(require.resolve('mermaid/dist/mermaid.min.js'), 'utf8');
     const host = readFileSync(new URL('../web/diagram/host.js', import.meta.url), 'utf8');
+    // The phone's own: a drawn diagram as a PNG, for a public copy (#1344).
+    const png = readFileSync(new URL('./diagram/png.js', import.meta.url), 'utf8');
     const answers = host.split('parent.postMessage(').length - 1;
     if (answers !== 3 || !host.includes('event.source !== parent')) {
       throw new Error('apps/web/diagram/host.js no longer answers its parent as expected');
@@ -346,6 +351,7 @@ const diagramHost = {
     ${script('function wikistowPost(message) { window.ReactNativeWebView.postMessage(JSON.stringify(message)); }')}
     ${script(mermaid)}
     ${script(host.replaceAll('parent.postMessage(', 'wikistowPost('))}
+    ${script(png)}
   </head>
   <body></body>
 </html>
@@ -367,6 +373,71 @@ const readerShellWords = {
     for (const key of READER_SHELL_WORDS)
       if (!(key in all)) throw new Error(`${id} has no ${key} words`);
     return JSON.stringify(Object.fromEntries(READER_SHELL_WORDS.map((key) => [key, all[key]])));
+  },
+};
+
+/** The workshop's build page, beside the editor's: the app builds plugin drafts in it (#1272). */
+const WORKSHOP_BUILD = 'workshop-build.html';
+
+/**
+ * The workshop's build page (`src/workshop-build.ts`, #1272): the web's
+ * build of a plugin draft, with esbuild's WebAssembly build and the
+ * library a build may import (`virtual:workshop-library`), in one file the
+ * app loads into a hidden WebView of its own, as the phone's engine has
+ * no WebAssembly. Its policy lets it load nothing and compile only
+ * WebAssembly; the WebAssembly is in the page, gzipped.
+ */
+const workshopBuild = {
+  name: 'wikistow-workshop-build',
+  async generateBundle(this: {
+    emitFile: (file: { type: 'asset'; fileName: string; source: string }) => string;
+  }) {
+    const { build } = await import('vite-plus');
+    const config: Record<string, unknown> = {
+      configFile: false,
+      logLevel: 'warn',
+      plugins: [workshopLibrary, workersFor(false), noSodium],
+      mode: 'production',
+      define: { 'process.env.NODE_ENV': JSON.stringify('production') },
+      resolve: { alias: { '@': ui('src') } },
+      build: {
+        write: false,
+        lib: {
+          entry: fileURLToPath(new URL('src/workshop-build.ts', import.meta.url)),
+          formats: ['iife'],
+          name: 'wikistowWorkshopBuild',
+          fileName: () => 'workshop-build.js',
+        },
+        rollupOptions: { output: { codeSplitting: false } },
+      },
+    };
+    const built = await build(config as never);
+    const outputs = (Array.isArray(built) ? built : [built]) as {
+      output: { type: string; code?: string }[];
+    }[];
+    const chunks = outputs.flatMap((each) => each.output).filter((each) => each.type === 'chunk');
+    const [chunk] = chunks;
+    if (chunks.length !== 1 || chunk?.code === undefined)
+      throw new Error('The workshop build page built as more than one file');
+    const require = createRequire(import.meta.url);
+    const wasm = gzipSync(readFileSync(require.resolve('esbuild-wasm/esbuild.wasm')), {
+      level: 9,
+    }).toString('base64');
+    const script = (code: string) =>
+      `<script>${code.replaceAll('</script', '<\\/script')}</script>`;
+    const page = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; form-action 'none'; frame-src 'none'" />
+    <title>WikiStow workshop builder</title>
+    ${script(`window.WIKISTOW_ESBUILD = ${JSON.stringify(wasm)};`)}
+    ${script(chunk.code)}
+  </head>
+  <body></body>
+</html>
+`;
+    this.emitFile({ type: 'asset', fileName: WORKSHOP_BUILD, source: page });
   },
 };
 
@@ -451,6 +522,7 @@ export default {
     readerScript,
     pluginFrame,
     readerPlugins,
+    workshopBuild,
     oneFile,
   ],
   define: {

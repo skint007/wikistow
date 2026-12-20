@@ -55,6 +55,23 @@ export type ReaderShown = {
 };
 
 /**
+ * Where a reader's plugins come from: the person's own (`PhonePlugins`), or
+ * the workshop's preview (`WorkshopPlugins`, #1272), which answers from its
+ * sample pages.
+ */
+export type ReaderPluginSource = {
+  set: () => Promise<Awaited<ReturnType<PhonePlugins['set']>>>;
+  subscribe: (listener: () => void) => () => void;
+  answer: PhonePlugins['answer'];
+  readVersion: (
+    pluginId: string,
+    page: { spaceId: string; pageId: string },
+    version: 'draft' | 'published',
+    revision: string,
+  ) => Promise<unknown>;
+};
+
+/**
  * Give the reader in `view` its plugins for `shown`, if a running plugin
  * claims something in it, once its own script is there: `doc` counts each
  * document loaded, which says so once, null until one has. Each takes the
@@ -62,7 +79,7 @@ export type ReaderShown = {
  * only to the document that asked.
  */
 export function useReaderPlugins(
-  plugins: PhonePlugins | undefined,
+  plugins: ReaderPluginSource | undefined,
   {
     view,
     shown,
