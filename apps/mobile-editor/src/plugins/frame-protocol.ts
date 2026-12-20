@@ -3,6 +3,7 @@
 // frame's runtime is built on its own, and only these cross between them.
 import type { AppLocation, PageRef, PluginErrorCode, PropertyValue } from '@wikistow/plugin-sdk';
 import type { Manifest } from '@wikistow/plugin-sdk/manifest';
+import type { AnswerMessage, CallMessage } from './frame-calls';
 
 /** A page handle a view or command is given (`PageHandle`), by the page's number for it. */
 export type HandleData = {
@@ -73,8 +74,8 @@ export type FrameStart = {
 
 export type ToFrame =
   | { type: 'start'; start: FrameStart }
-  | { type: 'answer'; id: number; value: unknown }
-  | { type: 'answer'; id: number; error: { code: PluginErrorCode; message: string } }
+  /** The answer to call `id` of the frame's load `load` (`frame-calls.ts`). */
+  | AnswerMessage
   | { type: 'event'; event: string; payload: unknown }
   | { type: 'command'; id: number; commandId: string; page: HandleData }
   /** Where the person is now, kept for `host.app.location.get`, told to no handler. */
@@ -97,7 +98,8 @@ export type Registered = {
 export type ToPage =
   /** The frame's runtime has loaded: it waits for `start`. */
   | { type: 'ready' }
-  | { type: 'call'; id: number; call: string; args: unknown[] }
+  /** A host call, numbered within the frame's load, which it names (`frame-calls.ts`). */
+  | CallMessage
   | ({ type: 'registered' } & Registered)
   | { type: 'started' }
   | { type: 'startFailed'; message: string }

@@ -16,7 +16,8 @@
 //
 // From the page (window messages from `parent`):
 //   { type: 'start', start: Start }      run the plugin, then draw `start.draw` if given
-//   { type: 'answer', id, value } or { type: 'answer', id, error }
+//   { type: 'answer', id, load, value } or { type: 'answer', id, load, error }
+//                                        for this load's call `id` only (`frame-calls.ts`)
 //   { type: 'event', event, payload }    an event, for the plugin's handlers
 //   { type: 'command', id, commandId, page }  run a command on `page` (home only)
 //   { type: 'props', props, gen }        a replacing view's new inputs, drawn in place
@@ -38,31 +39,20 @@ import {
   type PluginErrorCode,
   type View,
 } from '@wikistow/plugin-sdk';
+import { frameCalls } from './frame-calls';
 import type { FrameStart, HandleData, ToFrame, ToPage } from './frame-protocol';
 
 const post = (message: ToPage) => parent.postMessage(message, '*');
 
-/** Calls to the page waiting for its answer, by number. */
-const waiting = new Map<
-  number,
-  { resolve: (value: unknown) => void; reject: (error: Error) => void }
->();
-let nextCall = 0;
+/**
+ * This load's calls to the page, waiting for its answers: an answer to a
+ * call from a load of this frame before, which numbered its calls from
+ * zero too, isn't taken (#1495).
+ */
+const calls = frameCalls(post);
 
 /** Ask the page to do `call` with `args`, as the plugin's host: its answer, or its refusal as a `PluginError`. */
-function ask(call: string, args: unknown[]): Promise<unknown> {
-  const id = nextCall++;
-  return new Promise((resolve, reject) => {
-    waiting.set(id, { resolve, reject });
-    try {
-      post({ type: 'call', id, call, args });
-    } catch {
-      // A function, a DOM node: nothing a host call takes.
-      waiting.delete(id);
-      reject(new PluginError('invalid', 'Invalid arguments or ID'));
-    }
-  });
-}
+const ask = (call: string, args: unknown[]): Promise<unknown> => calls.ask(call, args);
 
 /** What the plugin registered, as its home tells the page. */
 const blocks = new Map<string, View<BlockProps>>();
@@ -623,15 +613,9 @@ addEventListener('message', (event: MessageEvent<ToFrame>) => {
     case 'start':
       if (!started) void start(message.start);
       return;
-    case 'answer': {
-      const call = waiting.get(message.id);
-      if (!call) return;
-      waiting.delete(message.id);
-      if ('error' in message)
-        call.reject(new PluginError(message.error.code, message.error.message));
-      else call.resolve(message.value);
+    case 'answer':
+      calls.answered(message);
       return;
-    }
     case 'event':
       deliver(message.event, message.payload);
       return;
