@@ -86,7 +86,7 @@ import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
 import { VersionScreen } from './VersionScreen';
-import { carryAsked, noteAsked } from '../space-refusals';
+import { carryAsked, noteAsked, noteSpaceRefused } from '../space-refusals';
 import { PageBar } from './PageBar';
 import { Picture, symbolMarkup } from './Picture';
 import { PageNotices } from './PageNotices';
@@ -810,7 +810,8 @@ export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
       if (read.served) noteAsked(tree, read.asked);
       return tree;
     } catch (error) {
-      if (read.asked) noteAsked(error, read.asked);
+      // Marked as it comes, even from a load given up since (#1354).
+      if (read.asked && refusal(error)) noteSpaceRefused(tools.ctx, spaceId, read.asked);
       throw error;
     }
   }),

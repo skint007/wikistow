@@ -86,7 +86,7 @@ describe('the space’s tree query', () => {
   function setup() {
     const ctx = session();
     const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const stop = followTrees(queries.getQueryCache(), ctx, refused);
+    const stop = followTrees(queries.getQueryCache(), ctx);
     let answer: () => object = () => ({ pages: ['a'] });
     let kept = false;
     const load = () =>
@@ -101,7 +101,7 @@ describe('the space’s tree query', () => {
               if (!kept) noteAsked(tree, asked);
               return tree;
             } catch (error) {
-              noteAsked(error, asked);
+              if (refused(error)) noteSpaceRefused(ctx, 's', asked);
               throw error;
             }
           },
@@ -151,18 +151,13 @@ describe('the space’s tree query', () => {
   it('follows only the space’s own tree query', async () => {
     const ctx = session();
     const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const stop = followTrees(queries.getQueryCache(), ctx, refused);
-    const refusal = new Refused('404');
-    noteAsked(refusal, tick());
-    await queries
-      .fetchQuery({
-        queryKey: ['tree', 's', 'served'],
-        queryFn: async () => {
-          throw refusal;
-        },
-      })
-      .catch(() => undefined);
-    expect(spaceRefused(ctx, 's')).toBe(false);
+    const stop = followTrees(queries.getQueryCache(), ctx);
+    noteSpaceRefused(ctx, 's', tick());
+    // The served tree's query, with a tree the server gave since.
+    const tree = { pages: [] };
+    noteAsked(tree, tick());
+    await queries.fetchQuery({ queryKey: ['tree', 's', 'served'], queryFn: async () => tree });
+    expect(spaceRefused(ctx, 's')).toBe(true);
     stop();
   });
 });

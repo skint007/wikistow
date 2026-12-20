@@ -95,14 +95,11 @@ export function carryAsked(next: unknown, kept: unknown): void {
 /**
  * Follow each space's tree query (`['tree', spaceId]`) in `cache` as it
  * settles: an answer from the server clears what was refused before it
- * was asked, and a refusal (`refused`) from the server marks the space.
- * Returns the way to stop.
+ * was asked, once it is the tree the screens go by. Refusals are marked
+ * as they come (`noteSpaceRefused`), by the tree's reads and an owner's,
+ * so one from a load given up since still counts. Returns the way to stop.
  */
-export function followTrees(
-  cache: Pick<QueryCache, 'subscribe'>,
-  ctx: ClientContext,
-  refused: (error: unknown) => boolean,
-): () => void {
+export function followTrees(cache: Pick<QueryCache, 'subscribe'>, ctx: ClientContext): () => void {
   return cache.subscribe((event) => {
     if (event.type !== 'updated') return;
     const [kind, spaceId, ...more] = event.query.queryKey as unknown[];
@@ -111,9 +108,6 @@ export function followTrees(
     if (action.type === 'success' && !action.manual) {
       const asked = askedOf.get(action.data as object);
       if (asked !== undefined) noteSpaceServed(ctx, spaceId, asked);
-    } else if (action.type === 'error' && refused(action.error)) {
-      const asked = askedOf.get(action.error as object);
-      if (asked !== undefined) noteSpaceRefused(ctx, spaceId, asked);
     }
   });
 }

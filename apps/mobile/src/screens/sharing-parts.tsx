@@ -70,7 +70,14 @@ import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { live, refusal, type PagesTools } from './PagesTab';
-import { onSpaceRefusals, spaceDrops, spaceRefused, spaceRefusalCount } from '../space-refusals';
+import { tick } from '../access';
+import {
+  noteSpaceRefused,
+  onSpaceRefusals,
+  spaceDrops,
+  spaceRefused,
+  spaceRefusalCount,
+} from '../space-refusals';
 import { LabelledField } from './settings-parts';
 import { ownerWorkChanged } from './PendingOwnerWork';
 
@@ -119,20 +126,24 @@ export function useSignedOutOn(tools: PagesTools, error: unknown) {
 }
 
 /**
- * `read`, an owner's read of the space; refused, the space's tree is
- * asked again, whose answer says whether the space is still this
- * person's (#1354, `space-refusals.ts`): only the tree marks or clears it.
+ * `read`, an owner's read of the space; refused, the space is marked so
+ * (#1354, `space-refusals.ts`), and its tree is asked again, whose answer
+ * from the server alone says whether it is still this person's, and as what.
  */
 async function treeOnRefusal<T>(
+  tools: PagesTools,
   queries: QueryClient,
   spaceId: SpaceId,
   read: () => Promise<T>,
 ): Promise<T> {
+  const asked = tick();
   try {
     return await read();
   } catch (error) {
-    if (refusal(error))
+    if (refusal(error)) {
+      noteSpaceRefused(tools.ctx, spaceId, asked);
       void queries.invalidateQueries({ queryKey: ['tree', spaceId], exact: true });
+    }
     throw error;
   }
 }
@@ -151,7 +162,7 @@ export function useSpaceKeys(
   return useSharingQuery(tools, {
     queryKey: ['sharing', 'keys', spaceId],
     queryFn: () =>
-      treeOnRefusal(queries, spaceId, () =>
+      treeOnRefusal(tools, queries, spaceId, () =>
         library.sharing.spaceKeys(ctx, spaceId, { refresh: true }),
       ),
     enabled: enabled && online && !observeOnly,
@@ -234,7 +245,9 @@ export function useShares(tools: PagesTools, spaceId: SpaceId, enabled: boolean)
   return useSharingQuery(tools, {
     queryKey: ['sharing', 'shares', spaceId],
     queryFn: () =>
-      treeOnRefusal(queries, spaceId, () => tools.library.sharing.listShares(tools.ctx, spaceId)),
+      treeOnRefusal(tools, queries, spaceId, () =>
+        tools.library.sharing.listShares(tools.ctx, spaceId),
+      ),
     enabled: enabled && online,
   });
 }
@@ -246,7 +259,9 @@ export function useGroups(tools: PagesTools, spaceId: SpaceId, enabled: boolean)
   return useSharingQuery(tools, {
     queryKey: ['sharing', 'groups', spaceId],
     queryFn: () =>
-      treeOnRefusal(queries, spaceId, () => tools.library.sharing.loadGroups(tools.ctx, spaceId)),
+      treeOnRefusal(tools, queries, spaceId, () =>
+        tools.library.sharing.loadGroups(tools.ctx, spaceId),
+      ),
     enabled: enabled && online,
   });
 }

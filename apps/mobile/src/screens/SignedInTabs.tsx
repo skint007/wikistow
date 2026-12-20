@@ -32,7 +32,6 @@ import type { PageId, SpaceId } from '@wikistow/contracts';
 import {
   checkOpenPage,
   PagesTab,
-  refusal,
   reloaded,
   treeChanged,
   type PagesParams,
@@ -585,7 +584,7 @@ export function SignedInTabs({
     void queries.cancelQueries().then(() => queries.invalidateQueries());
   }, [given.ctx, index, keeper, queries]);
   // The spaces the server refused, as their trees settle (#1354).
-  useEffect(() => followTrees(queries.getQueryCache(), given.ctx, refusal), [queries, given.ctx]);
+  useEffect(() => followTrees(queries.getQueryCache(), given.ctx), [queries, given.ctx]);
   useFollowing(queries, pages, following, keeper);
   useSending(queries, pages, following.confirmed);
   // What another app shared (#1046): taken once the vault is open, when the
