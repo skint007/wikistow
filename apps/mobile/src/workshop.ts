@@ -21,7 +21,7 @@ import type {
 import type { Caller } from '@wikistow/client/plugin-host';
 import type { BuildDiagnostic, PluginScope } from '@wikistow/contracts';
 import type { Json } from '@wikistow/client/plugin-manage';
-import { startWrites, START_WRITES } from '@wikistow/client/plugin-start';
+import { replayFrom, startWrites, START_WRITES } from '@wikistow/client/plugin-start';
 import {
   commandsOf,
   PluginRefusal,
@@ -800,6 +800,8 @@ export class WorkshopPlugins {
 
   #stop(listing: Listing) {
     listing.stop.abort();
+    // What its starts wrote goes with it: a listing never runs again.
+    this.#starts.forget(`${listing.pluginId}/${listing.key}`);
     if (this.#listing === listing) this.#listing = null;
   }
 
@@ -884,12 +886,6 @@ export class WorkshopPlugins {
    */
   async answer(from: CallFrom, call: string, args: unknown[], place: CallPlace): Promise<unknown> {
     if (this.#ended) throw new PluginRefusal('unloaded', 'The plugin was turned off');
-    // A frame's start ended, in a sample page or the runtime: none waits on its writes now.
-    if (call === 'start.ended') {
-      if (from.start !== undefined)
-        this.#starts.ended(`${from.pluginId}/${from.version}`, from.start);
-      return null;
-    }
     const workshop = this.#workshop;
     const [first] = args;
     try {
@@ -927,8 +923,13 @@ export class WorkshopPlugins {
         // Made as it starts: once for the listing, however many documents start it (#1469).
         if (from.start !== undefined && START_WRITES.has(call))
           return still(
-            await this.#starts.answer(`${from.pluginId}/${from.version}`, from.start, call, () =>
-              run(...args),
+            await this.#starts.answer(
+              `${from.pluginId}/${from.version}`,
+              from.start,
+              call,
+              args,
+              () => run(...args),
+              replayFrom((ref) => pages.read(ref)),
             ),
           );
         return still(await run(...args));

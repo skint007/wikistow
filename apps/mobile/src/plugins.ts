@@ -21,7 +21,7 @@ import type {
 } from '@wikistow/client/plugin-host';
 import type { InstalledPlugin, PluginScope, pluginRoutes } from '@wikistow/contracts';
 import { checkedSettings, offStill } from '@wikistow/client/plugin-manage';
-import { startWrites, START_WRITES } from '@wikistow/client/plugin-start';
+import { replayFrom, startWrites, START_WRITES } from '@wikistow/client/plugin-start';
 import { themeOptions } from '@wikistow/client/plugin-themes';
 import { draftOf } from './plugin-drafts';
 import { pageWent } from './withdrawals';
@@ -538,6 +538,8 @@ export class PhonePlugins {
       const approval = approvals.find((each) => each.id === id);
       const approved = approval?.enabled && approval.hash === caller.key && !off.includes(id);
       if (approved && (!this.#running || this.#running.get(id) === caller.key)) continue;
+      // Unloaded: started afresh once it runs again, as the web activates it again.
+      this.#starts.forget(`${id}/${caller.key}`);
       caller.stop.abort();
       this.#callers.delete(id);
     }
@@ -735,11 +737,6 @@ export class PhonePlugins {
   async answer(from: CallFrom, call: string, args: unknown[], place: CallPlace): Promise<unknown> {
     if (this.#ended) throw new PluginRefusal('unloaded', 'The plugin was turned off');
     const { pluginId, version, start } = from;
-    // A frame's start ended: one waiting on its writes waits no longer.
-    if (call === 'start.ended') {
-      if (start !== undefined) this.#starts.ended(`${pluginId}/${version}`, start);
-      return null;
-    }
     const set = await this.set();
     const plugin = set.plugins.find((each) => each.plugin.manifest.id === pluginId)?.plugin;
     // A page's own call (`app.navigate` from its location) names no plugin.
@@ -769,9 +766,15 @@ export class PhonePlugins {
         if (!Object.hasOwn(pages, name)) throw unsupported();
         const run = pages[name] as (...given: unknown[]) => Promise<unknown>;
         // Made as it starts: once a session for its version, as the web starts it once.
+        // Another start's answered as read afresh, within the page access set now.
         if (start !== undefined && START_WRITES.has(call))
-          return await this.#starts.answer(`${pluginId}/${version}`, start, call, () =>
-            run(...args),
+          return await this.#starts.answer(
+            `${pluginId}/${version}`,
+            start,
+            call,
+            args,
+            () => run(...args),
+            replayFrom((ref) => pages.read(ref)),
           );
         return await run(...args);
       }

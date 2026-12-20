@@ -3,16 +3,15 @@
  * starts it again in every document that shows it (#1469). The web starts a
  * plugin once: its `activate` runs in one place, and what it writes as it
  * starts is written once. On the phone each document, and each frame in it
- * that draws one of its views, runs its `activate` again, so the app makes
- * the writes of only the first start of a version, and answers every other
- * start's writes from it: the n-th write of a kind (`pages.create`, say) a
- * later start makes is answered as the first start's n-th of that kind was,
- * and not made again. One the first start never made is made, as no other
- * start made it. Reads are always answered afresh.
- *
- * A later start that makes a write before the first start has made its
- * counterpart waits for it, until the first start ends, or `waitMs` passes
- * without either, as when its document went before it could say so.
+ * that draws one of its views, runs its `activate` again. So each write a
+ * start makes is matched to those every other start of the version made:
+ * by its kind and what it writes to (a page, a folder, the pages of a
+ * batch), and its place among the start's writes of those. The first start
+ * to make the n-th such write makes it; any other start's n-th is answered
+ * from it, through `replay`, and not made again. A write no start made yet
+ * is made, whichever start makes it, so nothing waits on another start.
+ * Reads are always answered afresh, and a write made once the plugin has
+ * started is its own.
  */
 
 /** The writes a start may make, of the page operations a plugin calls (`HostPages`). */
@@ -26,102 +25,162 @@ export const START_WRITES: ReadonlySet<string> = new Set([
   'pages.relink',
 ]);
 
-/** How long a later start waits for the first start's counterpart of a write. */
-export const START_WAIT_MS = 5_000;
+type Ref = { spaceId: string; pageId: string };
 
-type FirstStart = {
-  /** The first start's own ID, as its document numbers its starts. */
-  start: string;
-  /** Its writes so far, by kind, in the order it made them. */
-  made: Map<string, Promise<unknown>[]>;
-  ended: boolean;
-  /** Told as it makes a write or ends: what later starts wait on. */
-  waiting: Set<() => void>;
-  /** How many writes of each kind each later start has made, by its ID. */
-  counted: Map<string, Map<string, number>>;
+const text = (value: unknown) => typeof value === 'string';
+const field = (value: unknown, key: string): unknown =>
+  typeof value === 'object' && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+const refOf = (value: unknown): Ref | null => {
+  const spaceId = field(value, 'spaceId');
+  const pageId = field(value, 'pageId');
+  return text(spaceId) && text(pageId)
+    ? { spaceId: spaceId as string, pageId: pageId as string }
+    : null;
 };
+const folderOf = (value: unknown) => {
+  const spaceId = field(value, 'spaceId');
+  const folderId = field(value, 'folderId');
+  return text(spaceId) && (folderId === null || text(folderId)) ? [spaceId, folderId] : null;
+};
+/** Each item's page, or null unless every item names one. */
+const pagesOf = (value: unknown, pick: (item: unknown) => unknown) => {
+  if (!Array.isArray(value)) return null;
+  const refs = value.map((item) => refOf(pick(item)));
+  return refs.every((ref) => ref !== null) ? refs : null;
+};
+
+/**
+ * What a write writes to, as text, or null for one whose arguments don't
+ * name it plainly, which is made as it is and matched to none.
+ */
+export function startTarget(call: string, args: readonly unknown[]): string | null {
+  const [first, second] = args;
+  let target: unknown;
+  switch (call) {
+    case 'pages.create':
+    case 'pages.createFolder':
+      target = folderOf(first);
+      break;
+    case 'pages.saveDraft':
+      target = refOf(first);
+      break;
+    case 'pages.saveDrafts':
+      target = pagesOf(first, (item) => field(item, 'page'));
+      break;
+    case 'pages.trash':
+      target = pagesOf(first, (item) => item);
+      break;
+    case 'pages.move': {
+      const spaceId = field(first, 'spaceId');
+      const id = field(first, 'id');
+      const to = folderOf(second);
+      target = text(spaceId) && text(id) && to ? [spaceId, id, to] : null;
+      break;
+    }
+    case 'pages.relink': {
+      const from = pagesOf(first, (move) => field(field(move, 'from'), 'page'));
+      const to = pagesOf(first, (move) => field(field(move, 'to'), 'page'));
+      target = from && to ? [from, to] : null;
+      break;
+    }
+    default:
+      return null;
+  }
+  if (target === null) return null;
+  return `${call} ${JSON.stringify(target)}`;
+}
 
 export type StartWrites = {
   /**
    * Answer `call`, a write made by the start `start` of the plugin version
    * `version` (a key the app gives, such as the plugin's ID and installed
-   * hash): `make` makes it, for the first start of that version, or for a
-   * write of a later one the first start never made.
+   * hash): `make` makes it, unless another start of that version made its
+   * counterpart, whose answer `replay` gives this start (a page's version
+   * read afresh, say, so it is given only what it may read now).
    */
   answer(
     version: string,
     start: string,
     call: string,
+    args: readonly unknown[],
     make: () => Promise<unknown>,
+    replay: (made: unknown) => Promise<unknown>,
   ): Promise<unknown>;
-  /** The start `start` of `version` ended: its `activate` finished, failed, or its frame went. */
-  ended(version: string, start: string): void;
-  /** Forget `version`'s first start, so its next start is a first again, as when it is turned off. */
+  /** Forget `version`'s starts, so its next start makes its writes again, as when it is turned off. */
   forget(version: string): void;
 };
 
-export function startWrites({ waitMs = START_WAIT_MS }: { waitMs?: number } = {}): StartWrites {
-  const firsts = new Map<string, FirstStart>();
-  const tell = (first: FirstStart) => {
-    for (const listener of [...first.waiting]) listener();
-  };
+type Version = {
+  /** Each write made at a start, by what it writes to, in order: its answer, failure and all. */
+  made: Map<string, { answer: Promise<unknown> }[]>;
+  /** How many of each its starts have made, by start. */
+  counted: Map<string, Map<string, number>>;
+};
 
-  /** The first start's `index`-th write of `call`, once it has one; null once it can't. */
-  const counterpart = (first: FirstStart, call: string, index: number) =>
-    new Promise<Promise<unknown> | null>((resolve) => {
-      const look = () => {
-        const found = first.made.get(call)?.[index];
-        if (found) return done(found);
-        if (first.ended) return done(null);
-      };
-      const timer = setTimeout(() => done(null), waitMs);
-      const done = (found: Promise<unknown> | null) => {
-        clearTimeout(timer);
-        first.waiting.delete(look);
-        resolve(found);
-      };
-      first.waiting.add(look);
-      look();
-    });
-
+export function startWrites(): StartWrites {
+  const versions = new Map<string, Version>();
   return {
-    async answer(version, start, call, make) {
-      let first = firsts.get(version);
-      if (!first) {
-        first = { start, made: new Map(), ended: false, waiting: new Set(), counted: new Map() };
-        firsts.set(version, first);
+    async answer(version, start, call, args, make, replay) {
+      const target = startTarget(call, args);
+      if (target === null) return make();
+      let kept = versions.get(version);
+      if (!kept) {
+        kept = { made: new Map(), counted: new Map() };
+        versions.set(version, kept);
       }
-      if (first.start === start) {
-        const made = make();
-        // Its answer is each later start's, failure and all.
-        made.catch(() => {});
-        const kind = first.made.get(call) ?? [];
-        kind.push(made);
-        first.made.set(call, kind);
-        tell(first);
-        return made;
-      }
-      const counts = first.counted.get(start) ?? new Map<string, number>();
-      first.counted.set(start, counts);
-      const index = counts.get(call) ?? 0;
-      counts.set(call, index + 1);
-      const found = await counterpart(first, call, index);
-      return found ?? make();
-    },
-    ended(version, start) {
-      const first = firsts.get(version);
-      if (!first) return;
-      if (first.start === start) {
-        first.ended = true;
-        tell(first);
-      } else first.counted.delete(start);
+      const counts = kept.counted.get(start) ?? new Map<string, number>();
+      kept.counted.set(start, counts);
+      const index = counts.get(target) ?? 0;
+      counts.set(target, index + 1);
+      const made = kept.made.get(target) ?? [];
+      kept.made.set(target, made);
+      const found = made[index];
+      if (found) return replay(await found.answer);
+      // Kept before anything waits, so another start's n-th finds it at once.
+      const answer = make();
+      made[index] = { answer };
+      return answer;
     },
     forget(version) {
-      const first = firsts.get(version);
-      if (!first) return;
-      firsts.delete(version);
-      first.ended = true;
-      tell(first);
+      versions.delete(version);
     },
+  };
+}
+
+const isVersion = (value: unknown): value is Ref & { revision: string } =>
+  refOf(value) !== null && text(field(value, 'revision'));
+
+/**
+ * A start's answer as another start is given it: each page version in it
+ * (a made or saved page, a batch's results) read afresh through `read`, the
+ * plugin's own page operations, so it is checked against the page access
+ * the person set now and holds the page as it is now. A failure to read
+ * it is the batch's failure for that page, or the call's. What names no
+ * page's content (a folder made, a move, a trash's yes or no) is given as
+ * it was.
+ */
+export function replayFrom(read: (ref: Ref) => Promise<unknown>) {
+  const again = (version: Ref) => read({ spaceId: version.spaceId, pageId: version.pageId });
+  return async (made: unknown): Promise<unknown> => {
+    if (isVersion(made)) return again(made);
+    if (!Array.isArray(made)) return made;
+    return Promise.all(
+      made.map(async (result: unknown) => {
+        const version = field(result, 'version');
+        if (field(result, 'ok') !== true || !isVersion(version)) return result;
+        const page = field(result, 'page');
+        try {
+          return { page, ok: true, version: await again(version) };
+        } catch (error) {
+          const code = field(error, 'code');
+          return {
+            page,
+            ok: false,
+            code: text(code) ? code : 'failed',
+            message: error instanceof Error ? error.message : 'Something went wrong',
+          };
+        }
+      }),
+    );
   };
 }

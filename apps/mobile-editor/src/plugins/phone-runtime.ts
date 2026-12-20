@@ -407,11 +407,6 @@ export function createPhoneRuntime({
         const holder = document.createElement('div');
         holder.hidden = true;
         document.body.append(holder);
-        const from = { id: pluginId, version: plugin.plugin.key };
-        /** Tell the app a start ended, so a start waiting on its writes waits no longer (#1469). */
-        const startEnded = (start: string) => {
-          call({ ...from, start }, 'start.ended', []).catch(() => {});
-        };
         /** Each frame's page handles, by its number for them: a frame reaches only those it was given. */
         let nextHandle = 0;
         const handleData = (handles: Map<number, PageHandle>, page: PageHandle): HandleData => {
@@ -640,7 +635,6 @@ export function createPhoneRuntime({
                 registered(message);
                 return;
               case 'started':
-                if (starting) startEnded(homeStart);
                 starting = false;
                 showCommands();
                 // Started once its start's navigations are answered too, as
@@ -648,7 +642,6 @@ export function createPhoneRuntime({
                 if (startedFully()) resolveStarted();
                 return;
               case 'startFailed':
-                if (starting) startEnded(homeStart);
                 starting = false;
                 showCommands();
                 rejectStarted(new Error(message.message));
@@ -683,11 +676,6 @@ export function createPhoneRuntime({
           /** Whether its frame runs the plugin's `activate` still, which it does again for each view. */
           let viewStarting = true;
           let viewStart = nextStart();
-          /** Its start ended, if it was starting: told to the app once. */
-          const viewStarted = () => {
-            if (viewStarting) startEnded(viewStart);
-            viewStarting = false;
-          };
           const general = asked(handles, {
             home: false,
             starting: () => viewStarting,
@@ -696,7 +684,6 @@ export function createPhoneRuntime({
           let frame: Frame | null = null;
           let timer: ReturnType<typeof setTimeout> | undefined;
           const fail = () => {
-            viewStarted();
             if (frame) {
               frame.close();
               frames.delete(frame);
@@ -718,7 +705,8 @@ export function createPhoneRuntime({
             inline,
             call: (name, args) => extra(name, args) ?? general(name, args),
             heard(message) {
-              if (message.type === 'started' || message.type === 'startFailed') viewStarted();
+              if (message.type === 'started' || message.type === 'startFailed')
+                viewStarting = false;
               if (message.type === 'drawn') {
                 if (typeof message.gen === 'number')
                   channel?.told({ gen: message.gen, holds: true });
@@ -738,8 +726,7 @@ export function createPhoneRuntime({
             },
             // Started again, as a frame moved in the editor loads afresh: its `activate` runs again.
             restarted: () => {
-              // A start of its own: the one before ended, if it hadn't.
-              viewStarted();
+              // A start of its own (#1469).
               viewStart = nextStart();
               viewStarting = true;
             },
@@ -764,7 +751,6 @@ export function createPhoneRuntime({
             }, page.drawnWithin);
           return () => {
             clearTimeout(timer);
-            viewStarted();
             if (frame) {
               frame.close();
               frames.delete(frame);
@@ -889,9 +875,6 @@ export function createPhoneRuntime({
             );
 
         close = () => {
-          // Ended with its frame, if it hadn't: no start waits on it any longer.
-          if (starting) startEnded(homeStart);
-          starting = false;
           for (const frame of frames) frame.close();
           frames.clear();
           holder.remove();

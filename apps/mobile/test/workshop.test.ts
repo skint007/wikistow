@@ -268,12 +268,6 @@ describe('WorkshopPlugins', () => {
       ) as Promise<{ pageId: string }>;
     // The runtime's start, then a sample page's, drawn afresh twice.
     const first = await create('runtime:1');
-    await phone.plugins.answer(
-      { ...greet, start: 'runtime:1' },
-      'start.ended',
-      [],
-      place(sample.pageId),
-    );
     expect((await create('sample:1')).pageId).toBe(first.pageId);
     expect((await create('sample:2')).pageId).toBe(first.pageId);
     expect(phone.workshop.samples.get().map(({ title }) => title)).toEqual(['Sample', 'Started']);

@@ -916,11 +916,10 @@ describe('the phone’s plugins', () => {
           [page, { base: 'rev-1', markdown: 'Started' }],
           place,
         );
-      const first = await save('page-a:1');
-      await plugins.answer({ ...as('writer'), start: 'page-a:1' }, 'start.ended', [], place);
-      // Another page's start, and a view's in it: answered as the first was, not saved again.
-      expect(await save('page-b:1')).toEqual(first);
-      expect(await save('page-b:2')).toEqual(first);
+      await save('page-a:1');
+      // Another page's start, and a view's in it: answered with the page read afresh, not saved again.
+      for (const start of ['page-b:1', 'page-b:2'])
+        expect(await save(start)).toMatchObject({ pluginId: 'writer', version: 'draft' });
       expect(revised).toHaveLength(1);
       // Once it has started, a write is its own.
       await save(undefined);
