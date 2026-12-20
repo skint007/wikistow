@@ -723,6 +723,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       nothingLeft: client.nothingLeft,
       publishTriedAgain: client.publishTriedAgain,
       REFUSED_KEY: client.REFUSED_KEY,
+      renameYours: client.renameYours,
       stoppedAbove: client.stoppedAbove,
     },
     templates: {

@@ -162,7 +162,13 @@ export function PublicLinkSheet({ tools, page, opened, live, onClose, title }: S
       if (queued.some((entry) => entry.kind === 'publish' && entry.failure === null)) {
         throw new PublishFirst();
       }
-      await uploadPublic(library.links, ctx, page, { turnOn, noted, step: onStep });
+      await uploadPublic(library.links, ctx, page, {
+        turnOn,
+        noted,
+        step: onStep,
+        // Its diagrams as images, as the web's copy has them (#1344).
+        drawDiagram: (source) => tools.diagrams.png(source),
+      });
     });
   const turnOff = () =>
     run(async () => {

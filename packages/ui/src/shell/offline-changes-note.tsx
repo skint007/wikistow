@@ -5,7 +5,7 @@ import {
   publishTriedAgain,
   queueOperations,
   REFUSED_KEY,
-  reviseMetadata,
+  renameYours,
   type ClientContext,
   type PageId,
   type spaceOperations,
@@ -248,16 +248,7 @@ function RenameConflict({
   const { data: tree } = useQuery(treeQuery(ctx, entry.spaceId));
   const theirs = tree?.folders.find((folder) => folder.id === entry.id)?.metadata ?? null;
   // As Yours sends it: the changes on top of theirs.
-  const mine: spaceOperations.LoadedMetadata = {
-    ...entry.base,
-    opened: {
-      kind: 'current',
-      metadata:
-        theirs?.opened.kind === 'current'
-          ? reviseMetadata(theirs.opened, entry.changes)
-          : queueOperations.renamedMetadata(entry),
-    },
-  };
+  const mine = renameYours(entry, theirs);
   return (
     <div className="grid gap-2">
       <p>

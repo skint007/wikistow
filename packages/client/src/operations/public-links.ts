@@ -755,13 +755,6 @@ export async function shareCopy(
     ),
     targets: new Map(targets.map(({ key, pageId }) => [key, pageId])),
   });
-  const diagrams = await diagramFiles(body, drawDiagram);
-  const images: DiagramImages = (source) => diagrams.get(source);
-  // Tables too large for a copy stay as written, rather than the copy failing to go up.
-  const withTables = copyBody(payload.markdown, others, listed.tables, images);
-  const fits = utf8(withTables).length <= pageRoutes.MAX_MARKDOWN_BYTES;
-  const markdown = fits ? withTables : copyBody(payload.markdown, others, undefined, images);
-  const tableTargets = fits ? listed.targets : [];
   const cover = copyCover(coverOf(payload));
   // The cover's images come first, as the server chooses them, so a long
   // body can't leave them out.
@@ -772,6 +765,32 @@ export async function shareCopy(
       ...attachmentsUsed(body, payload.attachments),
     ]),
   ];
+  const drawn = await diagramFiles(body, drawDiagram);
+  // Tables, then diagrams' images, too large for a copy stay as written,
+  // rather than the copy failing to go up: its text within the page's
+  // limit, and its files within the count a page may list.
+  const imagesFit = attachments.length + drawn.size <= pageRoutes.MAX_ATTACHMENTS;
+  const fits = (text: string) => utf8(text).length <= pageRoutes.MAX_MARKDOWN_BYTES;
+  const choices = [
+    { tables: true, images: imagesFit },
+    { tables: false, images: imagesFit },
+    { tables: true, images: false },
+    { tables: false, images: false },
+  ];
+  let chosen = choices[choices.length - 1] as (typeof choices)[number];
+  let markdown = '';
+  for (const choice of choices) {
+    markdown = copyBody(
+      payload.markdown,
+      others,
+      choice.tables ? listed.tables : undefined,
+      choice.images ? (source) => drawn.get(source) : undefined,
+    );
+    chosen = choice;
+    if (fits(markdown)) break;
+  }
+  const tableTargets = chosen.tables ? listed.targets : [];
+  const diagrams = chosen.images ? drawn : new Map<string, never>();
   // The page's attachments, then the diagrams' images, already in hand.
   const listedFiles = [
     ...attachments.map(({ id, name, mediaType, size }) => ({ id, name, mediaType, size })),
