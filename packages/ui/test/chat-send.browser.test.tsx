@@ -116,10 +116,15 @@ async function type(box: HTMLTextAreaElement, text: string) {
 
 it('keeps what was typed while an included page was read, when that read fails', async () => {
   const { host, chat } = await mount();
-  const box = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
-  const include = [...host.querySelectorAll('button')].find((b) =>
-    b.textContent?.includes('Soup'),
-  )!;
+  // Drawn once the panel's words and the chat have loaded.
+  const { box, include } = await vi.waitFor(() => {
+    const box = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+    const include = [...host.querySelectorAll('button')].find((b) =>
+      b.textContent?.includes('Soup'),
+    );
+    if (!box || !include) throw new Error('not drawn yet');
+    return { box, include };
+  });
   await act(async () => include.click());
   await type(box, 'Look at this');
   await act(async () => host.querySelector('form')!.requestSubmit());
