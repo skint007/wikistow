@@ -633,7 +633,8 @@ function Composer({
       setIncluded(null);
       await sent;
     } catch (caught) {
-      setText(message);
+      // Back in the box, unless something new was typed meanwhile, as while the page was read.
+      setText((now) => (now.trim() === '' ? message : now));
       // The chat's own refusal, written for the model, shows translated here too.
       const refusal = caught instanceof Error ? refusalKey(caught.message) : null;
       setError(
