@@ -1103,7 +1103,8 @@
     "foldersCount": "Cartelle: {{count}}",
     "groupsCount": "Gruppi: {{count}}",
     "sealingProgress": "Sigillatura delle chiavi… versioni fatte: {{count}}",
-    "agentConfirmFailed": "{{agent}} è nel gruppo, ma la conferma non è stata completata. Confermalo nella tua pagina Agenti."
+    "agentConfirmFailed": "{{agent}} è nel gruppo, ma la conferma non è stata completata. Confermalo nella tua pagina Agenti.",
+    "spaceRefused": "Questo spazio non c’è più."
   },
   "files": {
     "decrypting": "Decifratura di {{name}}…",

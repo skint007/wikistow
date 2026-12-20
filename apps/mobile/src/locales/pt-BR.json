@@ -1103,7 +1103,8 @@
     "foldersCount": "Pastas: {{count}}",
     "groupsCount": "Grupos: {{count}}",
     "sealingProgress": "Selando chaves… versões prontas: {{count}}",
-    "agentConfirmFailed": "{{agent}} está no grupo, mas a confirmação não terminou. Confirme-o na sua página Agentes."
+    "agentConfirmFailed": "{{agent}} está no grupo, mas a confirmação não terminou. Confirme-o na sua página Agentes.",
+    "spaceRefused": "Este espaço não está mais lá."
   },
   "files": {
     "decrypting": "Descriptografando {{name}}…",
