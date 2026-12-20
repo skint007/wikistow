@@ -1,16 +1,21 @@
-import type { queueOperations } from '@wikistow/client';
+import { useQuery } from '@tanstack/react-query';
+import type { queueOperations, spaceOperations } from '@wikistow/client';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, Modal, ScrollView, Share, Switch, Text, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, Share, Switch, Text, View } from 'react-native';
 import { ApiError } from '@wikistow/client/api';
+import { DEFAULT_LOOK, storedImage, storedSymbol } from '../looks';
 import { changeRows, pageFailureText, type ChangeRow, type Choice } from '../offline-changes';
 import { isolated, shown } from '../pages';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
+import { FolderTile } from './LookScreens';
 import { Button } from './parts';
-import { live, type PagesTools } from './PagesTab';
+import { live, servedTreeOptions, shownData, type PagesTools } from './PagesTab';
 
 type QueueEntry = queueOperations.QueueEntry;
 type QueuedPage = queueOperations.QueuedPage;
+type QueuedRename = queueOperations.QueuedRename;
+type LoadedMetadata = spaceOperations.LoadedMetadata;
 
 /** Why a page's change waiting on this phone stopped, in the person's words. */
 export const failureText = pageFailureText;
@@ -350,7 +355,11 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
       case 'discard':
         return void discard(entry);
       case 'ok':
+      case 'theirs':
         return dropped(queue.discard(key(entry)));
+      case 'yours':
+        // Drawn by `RenameChoice`, which knows theirs.
+        return undefined;
     }
   };
   return (
@@ -363,18 +372,29 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
           {row.kind && <Text style={styles.detail}>{row.kind}</Text>}
           <Text style={row.stopped ? styles.stopped : styles.detail}>{row.said}</Text>
           {row.waitsFor && <Text style={styles.detail}>{row.waitsFor}</Text>}
-          {row.choices.length > 0 && (
-            <View style={styles.actions}>
-              {row.choices.map((choice) => (
-                <Button
-                  key={choice}
-                  testID={`change-${choice}-${row.entry.id}`}
-                  label={choiceLabel(words, choice)}
-                  quiet
-                  onPress={() => act(row, choice)}
-                />
-              ))}
-            </View>
+          {row.entry.kind === 'rename' && row.choices.includes('yours') ? (
+            <RenameChoice
+              tools={tools}
+              entry={row.entry}
+              onYours={(theirs) =>
+                dropped(queue.renameOnTop(row.entry.id as QueuedRename['id'], theirs))
+              }
+              onTheirs={() => act(row, 'theirs')}
+            />
+          ) : (
+            row.choices.length > 0 && (
+              <View style={styles.actions}>
+                {row.choices.map((choice) => (
+                  <Button
+                    key={choice}
+                    testID={`change-${choice}-${row.entry.id}`}
+                    label={choiceLabel(words, choice)}
+                    quiet
+                    onPress={() => act(row, choice)}
+                  />
+                ))}
+              </View>
+            )
           )}
         </View>
       ))}
@@ -395,7 +415,109 @@ function choiceLabel(words: Words, choice: Choice): string {
       return words.edit.discard;
     case 'ok':
       return words.offlineChanges.ok;
+    case 'yours':
+      return words.offlineChanges.yours;
+    case 'theirs':
+      return words.offlineChanges.theirsUnknown;
   }
+}
+
+/**
+ * A folder renamed here that someone else changed meanwhile: which stays,
+ * as the web's note asks it. **Yours** sends the changes made here on top
+ * of theirs (`renameOnTop`), and **Theirs** drops the rename, each shown
+ * with the folder's tile and name as it would be. Theirs is the folder as
+ * the server has it (`servedTreeOptions`), never with what waits on this
+ * phone, as a delete behind the rename, applied; refused, as after access
+ * was taken away, it is unknown (`shownData`), and only Theirs is offered.
+ */
+function RenameChoice({
+  tools,
+  entry,
+  onYours,
+  onTheirs,
+}: {
+  tools: PagesTools;
+  entry: QueuedRename;
+  onYours: (theirs: LoadedMetadata) => void;
+  onTheirs: () => void;
+}) {
+  const styles = useStyles();
+  const { words, library } = tools;
+  const served = useQuery(servedTreeOptions(tools, entry.spaceId));
+  const found = shownData(served)?.folders.find((folder) => folder.id === entry.id)?.metadata;
+  // One this app can't read, being newer, is as unknown: nothing could go on top of it.
+  const theirs = found?.opened.kind === 'current' ? found : null;
+  // As Yours sends it; while theirs is unknown, as renamed here, and not offered.
+  const yours = library.offlineChanges.renameYours(entry, theirs);
+  const w = words.offlineChanges;
+  return (
+    <View style={styles.actions}>
+      <Look
+        testID={`change-yours-${entry.id}`}
+        label={w.yours}
+        metadata={yours}
+        disabled={!theirs}
+        onPress={() => theirs && onYours(theirs)}
+      />
+      <Look
+        testID={`change-theirs-${entry.id}`}
+        label={theirs ? w.theirs : w.theirsUnknown}
+        metadata={theirs}
+        onPress={onTheirs}
+      />
+    </View>
+  );
+}
+
+/**
+ * A choice drawn with the folder it leaves: its tile and name, as the tree
+ * shows them, so a change of look alone shows too; without one, its label
+ * alone.
+ */
+function Look({
+  testID,
+  label,
+  metadata,
+  disabled = false,
+  onPress,
+}: {
+  testID: string;
+  label: string;
+  metadata: LoadedMetadata | null;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  const styles = useStyles();
+  const opened = metadata?.opened.kind === 'current' ? metadata.opened.metadata : null;
+  const name = opened ? isolated(shown(opened.name)) : null;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={name ? `${label} ${name}` : label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      testID={testID}
+      onPress={onPress}
+      style={({ pressed }) => [styles.choice, (pressed || disabled) && styles.dimmed]}
+    >
+      <Text style={styles.choiceLabel}>{label}</Text>
+      {opened && (
+        <FolderTile
+          emoji={opened.emoji ?? DEFAULT_LOOK.emoji}
+          tint={opened.tint ?? DEFAULT_LOOK.tint}
+          image={storedImage(opened)}
+          symbol={storedSymbol(opened)}
+          size={24}
+        />
+      )}
+      {name && (
+        <Text style={styles.choiceName} numberOfLines={1}>
+          {name}
+        </Text>
+      )}
+    </Pressable>
+  );
 }
 
 const useStyles = themed((colors) => ({
@@ -413,6 +535,22 @@ const useStyles = themed((colors) => ({
   detail: { fontSize: 13, color: colors.muted },
   stopped: { fontSize: 13, color: colors.problem },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.small },
+  // As a quiet `Button`, with the folder's tile and name beside its label.
+  choice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.small,
+    maxWidth: '100%',
+    minHeight: 48,
+    paddingHorizontal: space.medium,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+  },
+  choiceLabel: { fontSize: 16, fontWeight: '700', color: colors.foreground },
+  choiceName: { flexShrink: 1, fontSize: 16, color: colors.foreground },
+  dimmed: { opacity: 0.7 },
   option: { flexDirection: 'row', alignItems: 'center', gap: space.small },
   grow: { flex: 1 },
   backdrop: {

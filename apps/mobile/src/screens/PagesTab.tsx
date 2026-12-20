@@ -781,6 +781,25 @@ export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
 });
 
 /**
+ * A space's tree as the server has it, without the changes waiting on this
+ * phone: from the server, or offline as kept. Under the tree's key, so what
+ * reloads the tree (`treeChanged`, the tree-change stream) reloads it too.
+ * For "theirs" in a rename someone else changed meanwhile (#1407), which a
+ * change waiting behind it, such as a delete, mustn't hide or change.
+ */
+export const servedTreeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
+  queryKey: ['tree', spaceId, 'served'],
+  queryFn: () =>
+    orKept(
+      live(tools),
+      () => tools.library.loadTree(tools.ctx, spaceId),
+      () => tools.library.keptTree(tools.ctx, spaceId),
+      tools.library,
+      lostSince(tools.connection),
+    ),
+});
+
+/**
  * A space's tree as the phone shows it: from the server (`fromServer`), or
  * what's kept, with the changes waiting on this phone (`withQueued`), as the
  * web's `treeQuery` shows them, folders and pages made here and not sent
