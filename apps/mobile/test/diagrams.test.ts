@@ -202,13 +202,14 @@ describe('the diagram frame', () => {
     old.calls.gone();
     expect(old.said).toHaveLength(1);
     expect(replacement.said).toEqual([]);
+    // Nor did the old `loaded` time the new frame out before it's ready.
+    vi.advanceTimersByTime(READY_MS);
+    expect(diagrams.shown()).not.toBe(0);
     // The new one draws what waited, in its own view.
     replacement.ready();
     expect(replacement.said).toEqual([{ type: 'render', id: 1, source: 'B', look: null }]);
     replacement.rendered(1, '<svg/>');
     await expect(next).resolves.toBe('<svg/>');
-    vi.advanceTimersByTime(READY_MS);
-    expect(diagrams.shown()).not.toBe(0);
   });
 
   it('lets a removed frame’s view go with it', () => {
