@@ -67,7 +67,7 @@ export type VersionSteps<Body> = {
    * nor a refusal another screen met: only this screen's own answers count.
    */
   info: () => Promise<VersionInfo & { spaceId: SpaceId }>;
-  /** The page's History, as the server lists it for this person (`loadHistory`). */
+  /** The page's History, as the server lists it for this person, its answer as it comes. */
   history: () => Promise<readonly Pick<Version, 'revisionId' | 'publishedSeq'>[]>;
   /** The version read for the screen, or null where a newer app saved it. */
   body: () => Promise<Body | null>;

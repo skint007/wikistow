@@ -2,7 +2,7 @@ import { CommonActions, useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AttachmentRef, ShownCover } from '@wikistow/client';
-import type { PageId, RevisionId, SpaceId } from '@wikistow/contracts';
+import { pageRoutes, type PageId, type RevisionId, type SpaceId } from '@wikistow/contracts';
 import {
   useCallback,
   useEffect,
@@ -125,7 +125,14 @@ export function VersionScreen({
         {
           live: () => live(tools),
           info: () => library.loadPage(ctx, pageId),
-          history: () => library.loadHistory(ctx, { spaceId, pageId }),
+          // As the server lists it, before anything else is asked: whether
+          // it lists the version is the answer, and the publishers' keys
+          // History checks too could fail after it, losing it. The body
+          // shown is checked as every version is (`openRevisionOf`).
+          history: () =>
+            ctx.api
+              .call(pageRoutes.history, { params: { pageId } })
+              .then(({ versions }) => versions),
           body: () => versionBody(tools, { spaceId, pageId }, revisionId, signal),
           offline: () => new library.NotKept(),
           refused: refusal,
@@ -360,11 +367,14 @@ export function VersionScreen({
               {shownVersion.body === null ? (
                 <View style={styles.page}>
                   <Text style={styles.hint}>{words.pages.newerFormat}</Text>
-                  <SmallButton
-                    testID="version-open-browser"
-                    label={words.unlock.openBrowser}
-                    onPress={inBrowser}
-                  />
+                  {/* Only where the web's ?rev= shows it: an unpublished page opens its draft there. */}
+                  {shownVersion.actions.latest && (
+                    <SmallButton
+                      testID="version-open-browser"
+                      label={words.unlock.openBrowser}
+                      onPress={inBrowser}
+                    />
+                  )}
                 </View>
               ) : document !== null && script !== null ? (
                 <WebView
