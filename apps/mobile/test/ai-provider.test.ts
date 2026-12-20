@@ -66,6 +66,48 @@ describe('a conversation’s model requests', () => {
     expect(stopped).toBe(3);
   });
 
+  it('are stopped as a save starts while their answer hasn’t begun, and the save waits for them', async () => {
+    const conversation = {};
+    let stopped = 0;
+    let giveUp!: (error: Error) => void;
+    const send = guardedFetch(
+      () =>
+        new Promise<Response>((_resolve, reject) => {
+          giveUp = reject;
+        }),
+      () => confirmedOf(conversation),
+      () => {
+        stopped++;
+        // Stopping the reply aborts its request.
+        giveUp(new Error('aborted'));
+      },
+    );
+    confirm(conversation, aiProvider.generation());
+    const asked = send('/api/ai/stream').catch(() => 'given up');
+    let waited = false;
+    const end = aiProvider.begin();
+    const settled = aiProvider.settled().then(() => (waited = true));
+    expect(stopped).toBe(1);
+    expect(await asked).toBe('given up');
+    await settled;
+    expect(waited).toBe(true);
+    end();
+  });
+
+  it('let a save go at once when no model request waits for its answer', async () => {
+    const conversation = {};
+    const send = guardedFetch(
+      async () => new Response(''),
+      () => confirmedOf(conversation),
+      () => {},
+    );
+    confirm(conversation, aiProvider.generation());
+    await send('/api/ai/stream');
+    const end = aiProvider.begin();
+    await aiProvider.settled();
+    end();
+  });
+
   it('stop a reply before its next request when a save starts during a tool call', async () => {
     const conversation = {};
     const requests: unknown[] = [];

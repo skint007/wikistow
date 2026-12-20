@@ -135,7 +135,10 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
   const current = data !== undefined && aiProvider.holds(data.generation);
   const { refetch } = status;
   useEffect(() => {
-    if (data !== undefined && saving === 0 && data.generation !== generation) void refetch();
+    // Joining a read under way, as the save's own: a second would cancel it.
+    if (data !== undefined && saving === 0 && data.generation !== generation) {
+      void refetch({ cancelRefetch: false });
+    }
   }, [data, saving, generation, refetch]);
   return (
     <KeyboardAvoidingView

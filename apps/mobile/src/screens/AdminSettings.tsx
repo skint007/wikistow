@@ -193,6 +193,9 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
         // A save may replace the saved key, whatever comes of it, an answer lost
         // included: lists fetched before it or while it goes, on every screen, go.
         aiSaves.saved();
+        // Not before the assistant's model requests under way are answered or given up,
+        // so none reaches the new provider (#1422).
+        await aiProvider.settled();
         let saved;
         try {
           saved = await api.call(adminRoutes.updateAiSettings, { body: form() });

@@ -5,7 +5,10 @@
 // which generation it was read at. A message goes only while the status on
 // screen is the current generation's, and a reply's every model request
 // only while the generation is still the one the person sent it under: a
-// save starting mid-reply stops the reply before its next request.
+// save starting mid-reply stops the reply before its next request. A model
+// request already sent, whose answer hasn't begun, is stopped as the save
+// starts, and the save waits until each has its answer or was given up: the
+// server picks the provider before it answers, so none can reach the new one.
 //
 // A change made on another device is #1415's: the phone can't hear of it.
 
@@ -14,6 +17,8 @@ type Listener = () => void;
 let generation = 0;
 let saving = 0;
 const listeners = new Set<Listener>();
+// Model requests sent whose answer hasn't begun, each with how to stop its reply.
+const asking = new Map<Promise<unknown>, () => void>();
 const tell = () => {
   for (const listener of listeners) listener();
 };
@@ -35,6 +40,7 @@ export const aiProvider = {
   begin(): () => void {
     generation += 1;
     saving += 1;
+    for (const stop of asking.values()) stop();
     tell();
     let ended = false;
     return () => {
@@ -44,6 +50,13 @@ export const aiProvider = {
       saving -= 1;
       tell();
     };
+  },
+  /**
+   * Once every model request sent before now has its answer begun, when the
+   * server has picked its provider, or was given up: for a save to wait on.
+   */
+  settled: async () => {
+    await Promise.allSettled([...asking.keys()]);
   },
   /** Whether what was read or sent at `at` still holds: no save since, nor under way. */
   holds: (at: number | null) => at !== null && saving === 0 && at === generation,
@@ -78,6 +91,11 @@ export function guardedFetch(
       refused.name = 'AbortError';
       return Promise.reject(refused);
     }
-    return send(url, init);
+    // Until the answer begins, a save starting stops the reply, giving it up, and waits for it.
+    const asked = send(url, init);
+    asking.set(asked, stop);
+    const done = () => void asking.delete(asked);
+    asked.then(done, done);
+    return asked;
   };
 }
