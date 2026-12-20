@@ -1011,6 +1011,19 @@ describe('the phone’s plugins', () => {
     expect(await plugins.searchResultsFor('finder', inside)).toBeNull();
     state.onSpaces = null;
     state.approvals = [finder(inFolder)];
+    // Its access changed on another device, the listing older: nothing,
+    // and every place told once, so the listing is renewed; then bound to it.
+    const whole = [{ spaceId: SPACE, folderId: null, access: 'read' }];
+    const told = vi.fn();
+    const stop = plugins.subscribe(told);
+    state.approvals = [finder(whole)];
+    expect(await plugins.searchResultsFor('finder', inside)).toBeNull();
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(await plugins.searchResultsFor('finder', inside)).toEqual({
+      props: inside,
+      binding: JSON.stringify([HASH, whole]),
+    });
+    stop();
     // Its access taken away since: nothing, at once.
     state.approvals = [finder([])];
     expect(await plugins.searchResultsFor('finder', inside)).toBeNull();

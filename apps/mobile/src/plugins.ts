@@ -134,6 +134,8 @@ export class PhonePlugins {
   readonly #listeners = new Set<() => void>();
   /** How many times the plugins changed in this session, for what draws them (`changes`). */
   #changes = 0;
+  /** The page access a listing was last renewed for, as the record had it (`searchResultsFor`). */
+  #renewedFor: string | null = null;
   #ended = false;
   /**
    * Listings one at a time, each after the one before: a listing never
@@ -604,6 +606,21 @@ export class PhonePlugins {
     };
     const before = await recordNow();
     if (before === null) return null;
+    // The listing older than the record, as its page access changed on
+    // another device: listed again, and every place told (once for each
+    // change), so a draw is bound to the access checked; nothing till then.
+    const access = JSON.stringify(
+      pluginOperations.listPluginApprovals(this.#tools().ctx).find(({ id }) => id === pluginId)
+        ?.access ?? [],
+    );
+    if (access !== JSON.stringify(entry.access)) {
+      const renew = `${pluginId}/${running.key}/${access}`;
+      if (this.#renewedFor !== renew) {
+        this.#renewedFor = renew;
+        this.changed();
+      }
+      return null;
+    }
     const { searchResultsProps } = await host();
     // No page is shown where it draws.
     const place: CallPlace = {
