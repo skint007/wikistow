@@ -250,11 +250,13 @@ export async function refreshAccess(
  * Work that changes access, one at a time, as the web's `useAction`: busy
  * while it runs, then what failed, in the phone's words. It needs the
  * server; offline, it says so and sends nothing. The server having ended
- * the session signs the phone out.
+ * the session signs the phone out. What failed is said as the screen is
+ * drawn, so `message` names what it names as it is now, as a page by the
+ * tree's title, which a narrowing of trust takes away (#1479).
  */
 export function useAction(tools: PagesTools, message?: (error: unknown) => string) {
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ text: string } | { caught: unknown } | null>(null);
   const running = useRef(false);
   const mounted = useRef(true);
   useEffect(() => {
@@ -265,6 +267,11 @@ export function useAction(tools: PagesTools, message?: (error: unknown) => strin
   }, []);
   const say =
     message ?? ((e: unknown) => sharingMessage(tools.words.sharing, e, tools.library.sharing));
+  const error = failure === null ? null : 'text' in failure ? failure.text : say(failure.caught);
+  const setError = useCallback(
+    (text: string | null) => setFailure(text === null ? null : { text }),
+    [],
+  );
   const run = async (work: () => Promise<void>) => {
     if (running.current) return;
     if (!live(tools)) {
@@ -281,7 +288,7 @@ export function useAction(tools: PagesTools, message?: (error: unknown) => strin
         tools.signedOut();
         return;
       }
-      if (mounted.current) setError(say(caught));
+      if (mounted.current) setFailure({ caught });
     } finally {
       running.current = false;
       if (mounted.current) setBusy(false);

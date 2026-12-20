@@ -47,6 +47,7 @@ import { Button, Problem } from './parts';
 import { usePhoneIndex } from './page-index';
 import { live, queueQuery, treeChanged, type PagesTools } from './PagesTab';
 import { Sheet, SmallButton } from './sheet-parts';
+import { useTitleUnder } from './trust-now';
 
 type IndexedEntry = searchOperations.IndexedEntry;
 
@@ -195,7 +196,7 @@ export function FolderCellSheet({
   view: FolderView;
   /** The space's tree as shown, or undefined while it can't be. */
   tree: Tree | undefined;
-  openPage: (page: { pageId: PageId; title: string; draft: boolean }) => void;
+  openPage: (page: { pageId: PageId; title: string; draft: boolean; trustAt?: number }) => void;
 }) {
   const why = useHeld(tools, folderId, tree);
   const { editing, setEditing } = view;
@@ -211,7 +212,13 @@ export function FolderCellSheet({
       close={() => setEditing(null)}
       openDraft={() => {
         setEditing(null);
-        openPage({ pageId: editing.pageId, title: editing.title, draft: true });
+        // With what the phone trusted as its title was read, which the Page goes by.
+        openPage({
+          pageId: editing.pageId,
+          title: editing.title,
+          draft: true,
+          trustAt: editing.trustAt,
+        });
       }}
     />
   );
@@ -253,6 +260,11 @@ export function LayoutSwitch({ tools, view }: { tools: PagesTools; view: FolderV
 export type Editing = {
   pageId: PageId;
   title: string;
+  /**
+   * What the phone trusted as the cell was tapped, which `title` was
+   * checked under: it names the page only while the phone still does (#1479).
+   */
+  trustAt: number;
   column: Column;
   shownAt: RevisionId;
   held: RowVersion | null;
@@ -327,6 +339,8 @@ export function FolderTable({
     setEditing({
       pageId: entry.pageId,
       title: titleOf(entry, all.pages.untitled),
+      // The index the table shows is built afresh as trust narrows.
+      trustAt: tools.ctx.trust.narrowed,
       column,
       shownAt: entry.revisionId,
       held:
@@ -658,9 +672,11 @@ function CellSheet({
   const markdown = version ? (state.saving.get(pageId) ?? version.markdown) : null;
   const editor = markdown === null ? null : cellEditor(markdown, column.key, words, lib);
   const problem = saves.problem(pageId, column.key);
+  // Not by a title checked before whom the phone trusts narrowed (#1479).
+  const title = useTitleUnder(tools.ctx, editing.title, editing.trustAt) ?? all.pages.untitled;
   const label = filled(words.cellLabel, {
     column: isolated(shown(column.label)),
-    page: isolated(editing.title),
+    page: isolated(title),
   });
   // Saved as the web's cell saves it: against the version read, under the
   // key as the page writes it, after any edit of the page still saving.

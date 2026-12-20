@@ -34,6 +34,8 @@ import { editorOpen } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
+import { checkedNow, checkedUnder } from '../trust-checked';
+import { useTrustNow } from './trust-now';
 import { live, pageInfo, shownData, treeChanged, treeOptions, type PagesTools } from './PagesTab';
 import { loadPlaces, pathText, placeKey } from './places';
 
@@ -637,7 +639,15 @@ function FillTemplate({
   const reachable = useSyncExternalStore(tools.connection.subscribe, () => live(tools));
   const read = useQuery({
     queryKey: templateKey(spaceId, template),
-    queryFn: ({ signal }) => readTemplate(tools, spaceId, template.pageId, signal),
+    // With what the phone trusted as it was checked (#1479).
+    queryFn: ({ signal }) =>
+      checkedNow(
+        () => ctx.trust,
+        async (trustAt) => ({
+          ...(await readTemplate(tools, spaceId, template.pageId, signal)),
+          trustAt,
+        }),
+      ),
     // From the server, as on the web: the tab offers templates online only.
     enabled: reachable,
     staleTime: 0,
@@ -648,8 +658,13 @@ function FillTemplate({
   const taken = takenAway(ctx, template.pageId);
   const data = read.data;
   const gone = data !== undefined && takenSince(taken, data);
+  // Nor one checked before whom the phone trusts narrowed, as after a
+  // decline, whose title and fields its signer wrote (#1479): the form
+  // waits while it is read again, keeping what was typed.
+  const trustNow = useTrustNow(ctx);
+  const unchecked = data !== undefined && !checkedUnder(data.trustAt, trustNow);
   // A load that failed, a refusal above all, shows nothing it loaded before.
-  const current = gone || read.isError || !read.isFetchedAfterMount ? undefined : data;
+  const current = gone || unchecked || read.isError || !read.isFetchedAfterMount ? undefined : data;
   // What was typed holds for what this person sees of the template: once
   // that changes, as a move to reader, it goes, as it may hold text of the
   // draft they no longer see.

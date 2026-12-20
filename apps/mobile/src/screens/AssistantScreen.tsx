@@ -63,6 +63,7 @@ import { live, treeOptions, type PagesParams, type PagesTools } from './PagesTab
 import { Button, Problem } from './parts';
 import { ReplyMarkdown, type MdNode, type ReplyLinks } from './ReplyMarkdown';
 import { Line, SmallButton, Status, useStyles as useParts } from './sharing-parts';
+import { useTitleUnder } from './trust-now';
 
 /** Whether `error` is the server saying the session ended. */
 export const endedSession = (error: unknown) =>
@@ -96,6 +97,7 @@ export function useAssistantAction({
   navigation,
   page,
   title,
+  titleAt,
   live: online,
 }: PageShown): PageAction | null {
   const { data } = useQuery({ ...aiStatusOptions(tools), enabled: online() });
@@ -110,7 +112,7 @@ export function useAssistantAction({
     waits: online() ? null : tools.words.pagePublish.needsConnection,
     run: () =>
       navigation.push('Assistant', {
-        page: { ...page, title: title || w.untitled },
+        page: { ...page, title: title || w.untitled, trustAt: titleAt },
       }),
   };
 }
@@ -137,6 +139,16 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
     // Reading only when it asks (`refetch`): a failed read waits for Try again.
     () => keepCurrent(new QueryObserver(queries, { ...aiStatusOptions(tools), enabled: false })),
     [queries, tools],
+  );
+  // The page it was opened from, by its title only while the phone trusts
+  // what it did as that was checked: after a narrowing, neither offered nor
+  // sent by it (#1479).
+  const from = route.params.page;
+  const fromTitle = useTitleUnder(ctx, from?.title ?? '', from?.trustAt);
+  const page = useMemo<PageRef | null>(
+    () =>
+      from ? { spaceId: from.spaceId, pageId: from.pageId, title: fromTitle ?? w.untitled } : null,
+    [from, fromTitle, w],
   );
   return (
     <KeyboardAvoidingView
@@ -169,7 +181,7 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
               : null
           }
           provider={data}
-          page={route.params.page ?? null}
+          page={page}
           navigation={navigation}
         />
       ) : (

@@ -5,7 +5,9 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { space, themed, useColors } from '../theme';
 import type { Words } from '../words';
+import { saidUnder } from '../trust-checked';
 import { Button } from './parts';
+import { useTrustNow } from './trust-now';
 
 /**
  * What the notice says, as the web's `UndoNotice`: what happened, with a
@@ -15,6 +17,12 @@ import { Button } from './parts';
 export type Notice = {
   ctx: ClientContext;
   message: string;
+  /**
+   * Where `message` names a page by a title checked as the phone trusted
+   * at `trustAt`: once that narrows, as after a decline under You, it says
+   * `untitled` in its place, which names none (#1479).
+   */
+  named?: { trustAt: number; untitled: string };
   /** Takes it back. Its failure is said in the notice, by `undoFailed`. */
   undo?: () => Promise<void>;
   /** What an Undo's failure says; null where the session ended, which signs the phone out (`signedOut`). */
@@ -89,6 +97,7 @@ export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) 
   const styles = useStyles();
   const notice = useSyncExternalStore(subscribe, () => shown);
   const above = useSyncExternalStore(onLift, () => lift);
+  const trustNow = useTrustNow(ctx);
   // An Undo's progress and failure belong to its own notice, not a later one.
   const [undoing, setUndoing] = useState<{
     of: Notice;
@@ -139,6 +148,7 @@ export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) 
     }
   };
   const failed = notice.failed || error !== null;
+  const message = saidUnder(notice, trustNow);
   return (
     <View
       testID="notice"
@@ -149,7 +159,7 @@ export function NoticeBar({ ctx, words }: { ctx: ClientContext; words: Words }) 
       {/* A long one, as a copy's refusal naming many pages, scrolls within the notice. */}
       <ScrollView style={styles.message}>
         <Text style={[styles.text, failed && styles.failed]}>
-          {error ?? (busy ? words.manage.puttingBack : notice.message)}
+          {error ?? (busy ? words.manage.puttingBack : message)}
         </Text>
       </ScrollView>
       {notice.undo && (

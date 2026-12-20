@@ -274,8 +274,12 @@ export type PagesParams = {
   Trash: { spaceId: SpaceId; title: string };
   /** Move to…, or Copy to… with `copy`, for a page or folder (#1241), from its sheet in the tree or a page's menu. */
   Move: act.Acting & { copy?: boolean };
-  /** A page's Rename… (#1241), from its menu; `title` is the page's as shown. */
-  Rename: { spaceId: SpaceId; pageId: PageId; title: string };
+  /**
+   * A page's Rename… (#1241), from its menu; `title` is the page's as
+   * shown, checked at `trustAt`, which it shows only while the phone still
+   * trusts as then (#1479).
+   */
+  Rename: { spaceId: SpaceId; pageId: PageId; title: string; trustAt?: number };
   /** Share… for a folder, or the whole space for a null root, for its owners (#1260). */
   Share: { spaceId: SpaceId; rootId: FolderId | null; title: string };
   /**
@@ -296,7 +300,14 @@ export type PagesParams = {
    * Export… (#1273): the space, a folder of it, or a page, as a zip for the
    * share sheet; `name` is what is exported, as shown.
    */
-  Export: { spaceId: SpaceId; folderId?: FolderId; pageId?: PageId; name: string };
+  Export: {
+    spaceId: SpaceId;
+    folderId?: FolderId;
+    pageId?: PageId;
+    name: string;
+    /** What the phone trusted as a page's `name` was checked (#1479): it shows only while it still does. */
+    trustAt?: number;
+  };
   /**
    * Import… (#1273) into the top of the space (`folderId` null) or a folder;
    * `name` is its name, or null where it isn't known, as for `resumed`, a
@@ -328,7 +339,10 @@ export type PagesParams = {
   /** `resumed`, a photo picked for its image before a lock, to go on with (#1466). */
   FolderLook: { spaceId: SpaceId; folderId: FolderId; resumed?: string };
   /** The assistant (#1274), from a page, which it offers to include. */
-  Assistant: { page?: { spaceId: SpaceId; pageId: PageId; title: string } };
+  Assistant: {
+    /** The page, its title as checked at `trustAt`: shown and sent only while the phone trusts as then (#1479). */
+    page?: { spaceId: SpaceId; pageId: PageId; title: string; trustAt?: number };
+  };
   /** Add a chat assistant this app runs (#1274). */
   AddAssistant: undefined;
 };
@@ -1341,11 +1355,12 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
           folderId={folderId}
           view={view}
           tree={shownData(query)}
-          openPage={({ pageId, title, draft }) =>
+          openPage={({ pageId, title, draft, trustAt }) =>
             navigation.push('Page', {
               spaceId,
               pageId,
               title,
+              ...(trustAt !== undefined && { trustAt }),
               emoji: null,
               ...(draft && { view: 'draft' as const }),
             })
@@ -2574,6 +2589,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     opened: openedState,
     // Not the name of a draft, or a page, the server took away.
     title: actionTitle,
+    // Shown only as checked under what the phone trusts now (#1479).
+    titleAt: trustNow,
     inBrowser,
     live: () => live(tools),
     ask: askWhileStands,
