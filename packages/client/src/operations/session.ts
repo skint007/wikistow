@@ -330,7 +330,11 @@ export async function confirmSession(
   const trust = new TrustStore(installationId);
   trust.pinSelf(ctx.identity);
   trust.load(book.payloads);
+  // What was checked under the kept pins is checked again under these
+  // (`TrustStore.narrowed`, #1348), by whoever listened to them.
+  trust.carryOver(ctx.trust);
   ctx.trust = trust;
+  trust.narrow();
   // Spaces worked out meanwhile under the kept pins are worked out again
   // under these, as after a contacts write (`forgetSpaces`).
   ctx.spaces.clear();

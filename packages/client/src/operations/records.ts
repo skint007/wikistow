@@ -15,6 +15,7 @@ import { ApiError } from '../api/client.ts';
 import { CryptoError } from '../errors.ts';
 import { recordProtocol } from '../envelope.ts';
 import { servedKeyMaterial, type AudienceClass } from '../folder-keys.ts';
+import { keyHash } from '../identity.ts';
 import { writeKeyVersion } from '../key-versions.ts';
 import {
   openMetadata,
@@ -70,6 +71,13 @@ export type OpenedRevision = {
    * a version kept on the device before the two were told apart (#646).
    */
   timeFrom?: 'server' | 'device';
+  /**
+   * The key hash of the author's key it was checked with as it opened, so
+   * a copy held since is known by its key, not only its key version
+   * (`TrustStore.opensNoMore`, #1348). Absent for one this device wrote,
+   * or kept before keys were noted.
+   */
+  signer?: string;
 };
 
 /**
@@ -138,7 +146,18 @@ export function openServedRevision(
     recordProtocol(served.revision, 'Revision') === 1 ? openRevision(args) : openRevisionV2(args);
   // It opened through this wrap, so the wrap parses.
   const keyVersion = material.keyring ? KeyWrap.parse(material.wrap).keyVersion : null;
-  return { ...opened, keyVersion, createdAt: served.meta.createdAt, timeFrom: 'server' };
+  // The key the record's signature was just checked with.
+  const { identity: author } = ctx.trust.requireForOpening(
+    opened.record.authorId,
+    opened.record.authorKeyVersion,
+  );
+  return {
+    ...opened,
+    keyVersion,
+    createdAt: served.meta.createdAt,
+    timeFrom: 'server',
+    signer: keyHash(author),
+  };
 }
 
 /**

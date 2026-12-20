@@ -20,6 +20,7 @@ import {
 } from 'react';
 import { Alert, AppState } from 'react-native';
 import { changeResolved } from '../access';
+import { recheckOnNarrowing } from '../trust-checked';
 import { AccessChanged } from './access-changed';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { RecordReads } from '../record-reads';
@@ -608,7 +609,8 @@ export function SignedInTabs({
     // A keeper run under way ends with the revisions it read; this runs it again.
     keeper.changed(given.ctx);
     // A page not on screen goes, as the web drops revisions not shown: reopened, it is read again
-    // under the changed pins. One on screen keeps what it shows while it loads again.
+    // under the changed pins. One on screen loads again, and shows nothing it checked before
+    // till then (#1348, `trust-checked.ts`).
     // Not one a screen still reads, as its page's basis (#1298), which no fetch brings back.
     queries.removeQueries({
       queryKey: ['page'],
@@ -617,6 +619,14 @@ export function SignedInTabs({
     });
     void queries.cancelQueries().then(() => queries.invalidateQueries());
   }, [given.ctx, index, keeper, queries]);
+  // Whom the phone trusts narrowed, here or merged from another device:
+  // the pages on screen are checked again (#1348).
+  // Search's index is built afresh first, as after a decline here: what a
+  // page's references and tables show of other pages comes from it.
+  useEffect(
+    () => recheckOnNarrowing(given.ctx.trust, queries, () => index.reset()),
+    [given.ctx, queries, index],
+  );
   useFollowing(queries, pages, following, keeper);
   useSending(queries, pages, following.confirmed);
   // What another app shared (#1046): taken once the vault is open, when the
