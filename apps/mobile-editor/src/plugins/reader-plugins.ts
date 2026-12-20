@@ -17,8 +17,11 @@
 //   wikistowRunCommand({ id, pluginId, commandId, shown: { version, revision } })
 //   wikistowPluginView({ set, language, pluginId, viewId }), in a plugin
 //   page's own document (`viewDocument`): its `app.view` drawn there.
+//   wikistowOpenPanel({ pluginId, id }), wikistowClosePanel(): a panel
+//   chosen in the page's menu, shown over the page (`reader-places.tsx`).
 // To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, call, args },
 // { type: 'commands', commands }, { type: 'commandDone', id, error? },
+// { type: 'panels', panels }, { type: 'panelShown', open },
 // { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
 // each with the read the document was made from (`read`), as the reader's
 // script says it: only the page's own script knows it, never a frame.
@@ -31,12 +34,15 @@ import type { ShownLanguage } from '@/i18n/languages';
 import type { PropertyData } from '@wikistow/client';
 import { blockLanguage, claimedInline, PluginError } from '@wikistow/plugin-sdk';
 import { createPhoneRuntime, type PluginSet } from './phone-runtime';
+import { readerPlaces, type OpenPanel } from './reader-places';
 
 type Reader = {
   ReactNativeWebView?: { postMessage(text: string): void };
   wikistowPlugins?: (given: Given) => void;
   wikistowPluginAnswer?: (answer: Answer) => void;
   wikistowPluginView?: (given: ViewGiven) => void;
+  wikistowOpenPanel?: (panel: OpenPanel) => void;
+  wikistowClosePanel?: () => void;
   wikistowRunCommand?: (asked: {
     id: number;
     pluginId: string;
@@ -228,6 +234,11 @@ phone.runtime.subscribe(claim);
 const tell = (message: object) =>
   reader.ReactNativeWebView?.postMessage(JSON.stringify({ ...message, read }));
 
+// The page's places, where its plugins' views go beside the page, and its panels.
+const places = readerPlaces({ runtime: phone.runtime, css, tell });
+reader.wikistowOpenPanel = (panel) => places.openPanel(panel);
+reader.wikistowClosePanel = () => places.closePanel();
+
 // The commands the running plugins registered, told to the app as they change.
 let toldCommands = '';
 phone.runtime.subscribe(() => {
@@ -279,6 +290,12 @@ reader.wikistowPlugins = (next) => {
   // Where the person is, as `host.app.location` reads it. Events aren't
   // told to plugins on the phone yet (#1270's next part).
   phone.location.routed({ kind: 'page', ...next.page, version: next.version });
+  places.shown({
+    page: { ...next.page },
+    version: next.version,
+    revision: next.revision,
+    draft: null,
+  });
   giving = giving.then(async () => {
     await showLanguage(next.language as ShownLanguage).catch(() => {});
     await phone.set(next.set);

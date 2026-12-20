@@ -4,20 +4,26 @@
 // which may draw its blocks or spans or register commands, once its own
 // script says it's there; the session's plugins with it, again as they
 // change; each call they make answered, as the version shown gives it; and
-// the commands they register, which the page's "…" menu lists and runs.
+// the commands they register, which the page's "…" menu lists and runs;
+// and the panels they register, which it lists too, and opens over the
+// page, Back closing the one shown first.
 import type { PropertyData } from '@wikistow/client';
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
+import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
+import { BackHandler } from 'react-native';
 import type { WebView } from 'react-native-webview';
 import {
   commandsOf,
+  panelsOf,
   PluginRefusal,
   refusalOf,
   runsCode,
   type CallPlace,
   type PhonePlugins,
   type PluginCommand,
+  type PluginPanel,
 } from '../plugins';
 import type { PluginParts } from '../reader';
 import { pluginCallOf } from './page-plugins';
@@ -144,6 +150,35 @@ export function useReaderPlugins(
     pageId: string;
     list: PluginCommand[];
   } | null>(null);
+  // The panels it registered, as it last said, as its commands are kept.
+  const [panels, setPanels] = useState<{
+    doc: number;
+    pageId: string;
+    list: PluginPanel[];
+  } | null>(null);
+  /** The document showing one of its panels, as it last said; null while none shows. */
+  const [panelShown, setPanelShown] = useState<number | null>(null);
+  /** Open one of the document's panels over the page, as the person chose it in its menu. */
+  const openPanel = useCallback(
+    (pluginId: string, id: string) =>
+      run(
+        `window.wikistowOpenPanel && window.wikistowOpenPanel(${JSON.stringify({ pluginId, id })})`,
+      ),
+    [run],
+  );
+  // Back closes the panel shown first, while this screen is in front, as
+  // the web's Escape closes its dialog.
+  const showingPanel = panelShown !== null && panelShown === doc;
+  useFocusEffect(
+    useCallback(() => {
+      if (!showingPanel) return;
+      const back = BackHandler.addEventListener('hardwareBackPress', () => {
+        run('window.wikistowClosePanel && window.wikistowClosePanel()');
+        return true;
+      });
+      return () => back.remove();
+    }, [showingPanel, run]),
+  );
   /** Commands run, waiting for the document to say they're done, by number. */
   const running = useRef(
     new Map<number, { doc: number | null; pluginId: string; done: (error?: string) => void }>(),
@@ -199,6 +234,18 @@ export function useReaderPlugins(
         const from = docNow.current;
         const page = latest.current?.page.pageId;
         if (list && from !== null && page) setCommands({ doc: from, pageId: page, list });
+        return true;
+      }
+      if (message.type === 'panels') {
+        const list = panelsOf(message['panels']);
+        const from = docNow.current;
+        const page = latest.current?.page.pageId;
+        if (list && from !== null && page) setPanels({ doc: from, pageId: page, list });
+        return true;
+      }
+      if (message.type === 'panelShown') {
+        const from = docNow.current;
+        if (from !== null) setPanelShown(message['open'] === true ? from : null);
         return true;
       }
       if (message.type === 'commandDone') {
@@ -268,10 +315,14 @@ export function useReaderPlugins(
       ? commands.list
       : NO_COMMANDS;
 
-  return { heard, given, commands: shownCommands, runCommand };
+  const shownPanels: readonly PluginPanel[] =
+    panels && panels.doc === doc && panels.pageId === shown?.page.pageId ? panels.list : NO_PANELS;
+
+  return { heard, given, commands: shownCommands, runCommand, panels: shownPanels, openPanel };
 }
 
 const NO_COMMANDS: readonly PluginCommand[] = [];
+const NO_PANELS: readonly PluginPanel[] = [];
 
 /** A version as a page names it. */
 const keyOf = ({ version, revision }: { version: string; revision: string }) =>

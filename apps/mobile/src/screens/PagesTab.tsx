@@ -2194,6 +2194,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     given: pluginsIn,
     commands: pluginCommandList,
     runCommand: runPluginCommand,
+    panels: pluginPanelList,
+    openPanel: openPluginPanel,
   } = useReaderPlugins(tools.plugins, {
     view: body,
     shown: readerShown,
@@ -2387,6 +2389,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         (opened?.kind === 'page' &&
           ((opened.audience === 'draft' && opened.waiting) || opened.ticked !== null)),
     },
+    pluginPanels: { list: pluginPanelList, open: openPluginPanel },
   });
   const headings = document?.headings ?? [];
   // None on a draft that waits for what was ticked to be saved first, which
