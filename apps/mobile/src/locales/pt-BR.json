@@ -2782,5 +2782,11 @@
     "light": "Claro, de {{plugin}}",
     "pluginOn": "{{name}} está ativo aqui. O tema da sua conta é {{theme}}.",
     "useHere": "Usar {{theme}} aqui"
+  },
+  "recovery": {
+    "title": "Título",
+    "text": "Texto",
+    "place": "Digitado ao mesclar, em {{place}}",
+    "placeUnnamed": "Digitado ao mesclar"
   }
 }
