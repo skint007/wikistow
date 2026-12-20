@@ -31,11 +31,13 @@ const KeptVersion = z.object({
   plugin: z.object({ name: z.string(), version: z.string() }).nullable(),
 });
 
+// A sample kept before the store refused a change that isn't text (#1472)
+// reads as empty text, rather than leaving the whole workshop unread.
 const KeptSample = z.object({
   pageId: z.string(),
-  title: z.string(),
-  markdown: z.string(),
-  data: z.json().nullable(),
+  title: z.string().catch(''),
+  markdown: z.string().catch(''),
+  data: z.json().nullable().catch(null),
 });
 
 export const KeptWorkshop = z.object({

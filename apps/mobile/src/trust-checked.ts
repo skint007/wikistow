@@ -5,9 +5,11 @@
 // it showed isn't shown again until a load checks it under the keys
 // trusted now: not while that load runs, nor if it fails, whatever the
 // failure. Pure but for React Query's client, so Node's tests run it;
-// the Page and Version screens use it.
-import type { QueryClient } from '@tanstack/react-query';
+// the Page and Version screens use it, and every title the phone shows
+// from a version goes by it too (#1463).
+import { replaceEqualDeep, type Query, type QueryClient } from '@tanstack/react-query';
 import type { TrustStore } from '@wikistow/client';
+import type { Tree } from './pages';
 
 /** The session's trust store as it is now: confirming an offline unlock replaces it whole. */
 type Trust = () => Pick<TrustStore, 'narrowed'>;
@@ -32,20 +34,148 @@ export async function checkedNow<T>(
 /** Whether what was checked at `trustAt` may show while the phone trusts as at `trustNow`. */
 export const checkedUnder = (trustAt: number, trustNow: number): boolean => trustAt === trustNow;
 
+/** What a query that names pages gives in place of what it had, with no title a version gave. */
+export type Untitled<T> = (data: T) => T;
+
+/** What the phone trusted as each answer that names pages was read (`titled`). */
+const checkedAt = new WeakMap<object, number>();
+
+const isObject = (value: unknown): value is object => typeof value === 'object' && value !== null;
+
+/**
+ * A query's options for a list that names pages by the titles their
+ * versions gave (#1463): a space's tree, the trash, New comments. Its
+ * answer is noted with what the phone trusted as the read began, carried
+ * through React Query's structural sharing, so the one in the cache is
+ * always the one noted. `untitled` gives it without its titles, which
+ * shows in its place once the phone trusts less than it was read under
+ * (`recheckOnNarrowing`).
+ */
+export function titled<T extends object>(
+  trust: Trust,
+  load: () => Promise<T>,
+  untitled: Untitled<T>,
+) {
+  return {
+    queryFn: async (): Promise<T> => {
+      const trustAt = trust().narrowed;
+      const data = await load();
+      checkedAt.set(data, trustAt);
+      return data;
+    },
+    structuralSharing: (before: unknown, data: unknown): unknown => {
+      const shared = replaceEqualDeep(before, data);
+      const trustAt = isObject(data) ? checkedAt.get(data) : undefined;
+      if (isObject(shared) && trustAt !== undefined) checkedAt.set(shared, trustAt);
+      return shared;
+    },
+    meta: { untitled: untitled as Untitled<unknown> },
+  };
+}
+
+/** What the phone trusted as `data`, an answer of a list that names pages (`titled`), was read. */
+export const checkedOf = (data: unknown): number | undefined =>
+  isObject(data) ? checkedAt.get(data) : undefined;
+
+/** The Page route's note of what the phone trusted as a list gave its title (`trustAt`), where it says. */
+export function titleTrust(list: unknown): { trustAt?: number } {
+  const trustAt = checkedOf(list);
+  return trustAt === undefined ? {} : { trustAt };
+}
+
+/**
+ * `read`'s answer, a list that names pages (`titled`), as checked under
+ * what the phone trusts now: one read before it narrowed, as a load
+ * joined that began before, is read again. For what takes a list's titles
+ * into its own, as New comments takes the trees'.
+ */
+export async function checkedList<T extends object>(
+  trust: Trust,
+  read: () => Promise<T>,
+): Promise<T> {
+  for (;;) {
+    const data = await read();
+    const trustAt = checkedAt.get(data);
+    if (trustAt === undefined || trustAt === trust().narrowed) return data;
+  }
+}
+
+/** The titles a tree's pages have from their versions: none. Its folders, places and access stay. */
+export const untitledTree: Untitled<Tree> = (tree) => ({
+  ...tree,
+  pages: tree.pages.map((page) => ({
+    ...page,
+    title: null,
+    emoji: null,
+    icon: null,
+    symbol: null,
+  })),
+});
+
 /**
  * Load the pages on screen again each time whom the phone trusts narrows:
  * every query under `['page']`, the Page and Version screens' included,
- * which the screens don't show till it is checked again. `first` runs
- * before, as Search's index built afresh, whose values pages show in their
- * references and tables. Returns the way to stop.
+ * which the screens don't show till it is checked again. Each list that
+ * names pages (`titled`) loses its titles at once, keeping the rest, so a
+ * screen and what's typed in it stay, and loads again; an answer read
+ * under what the phone trusted before, as one that came in as it
+ * narrowed, loses them as it lands. `first` runs before, as Search's index
+ * built afresh, whose values pages show in their references and tables.
+ * Returns the way to stop.
  */
 export function recheckOnNarrowing(
-  trust: Pick<TrustStore, 'subscribe'>,
+  trust: () => Pick<TrustStore, 'subscribe' | 'narrowed'>,
   queries: QueryClient,
   first: () => void = () => {},
 ): () => void {
-  return trust.subscribe(() => {
+  const cache = queries.getQueryCache();
+  const named = (query: Query) => typeof query.meta?.['untitled'] === 'function';
+  // Whether it had titles read under what the phone trusted before, which go.
+  const untitle = (query: Query): boolean => {
+    const untitled = query.meta?.['untitled'] as Untitled<unknown> | undefined;
+    const data = query.state.data;
+    if (!untitled || !isObject(data)) return false;
+    const now = trust().narrowed;
+    if (checkedAt.get(data) === now) return false;
+    const left = untitled(data);
+    if (isObject(left)) checkedAt.set(left, now);
+    // In place, its status and error kept: a refusal, or a list not kept
+    // offline, still hides what it had (`shownData`).
+    query.setState({ data: left });
+    return true;
+  };
+  // One that loses them as it lands, or comes back as a load given up
+  // puts back what it began with, is asked again: a first load under way
+  // as trust narrowed was joined, not started again, by the reload then.
+  const stopLanding = cache.subscribe((event) => {
+    if (event.type !== 'updated') return;
+    if (untitle(event.query)) {
+      void queries.invalidateQueries({ queryKey: event.query.queryKey, exact: true });
+    }
+  });
+  const stopNarrowing = trust().subscribe(() => {
     first();
+    for (const query of cache.findAll({ predicate: named })) untitle(query);
+    void queries.invalidateQueries({ predicate: named });
     void queries.invalidateQueries({ queryKey: ['page'] });
   });
+  return () => {
+    stopLanding();
+    stopNarrowing();
+  };
+}
+
+/**
+ * `ask`, only while the phone trusts what it did at `trustAt`, as an action
+ * began: a question it would ask after a narrowing, as a Delete that read
+ * the queue first, would name the page by a title checked before. Not
+ * asked, it is no.
+ */
+export function askedUnder<Args extends unknown[]>(
+  trust: Trust,
+  trustAt: number,
+  ask: (...args: Args) => Promise<boolean>,
+): (...args: Args) => Promise<boolean> {
+  return (...args) =>
+    checkedUnder(trustAt, trust().narrowed) ? ask(...args) : Promise.resolve(false);
 }

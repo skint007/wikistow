@@ -255,6 +255,26 @@ describe('WorkshopPlugins', () => {
     phone.end();
   });
 
+  it('refuses a change that isn’t text, and the samples stay as they were (#1472)', async () => {
+    const phone = await workshopOn();
+    const greet = await listed(phone);
+    const sample = phone.workshop.samples.put({ title: 'Sample', markdown: 'Hi' });
+    const page = { spaceId: 'workshop-samples', pageId: sample.pageId };
+    const base = String(sample.revision);
+    const calls: [string, unknown[]][] = [
+      ['pages.saveDraft', [page, { base, title: null }]],
+      ['pages.create', [{ spaceId: 'workshop-samples', folderId: null }, { title: 3 }]],
+      ['pages.saveDrafts', [[{ page, base, markdown: { not: 'text' } }]]],
+    ];
+    for (const [call, args] of calls) {
+      await expect(
+        phone.plugins.answer(greet, call, args, place(sample.pageId)),
+      ).rejects.toMatchObject({ code: 'invalid' });
+    }
+    expect(phone.workshop.samples.get()).toEqual([sample]);
+    phone.end();
+  });
+
   it('opens only a sample page, and refuses a plugin that isn’t running', async () => {
     const phone = await workshopOn();
     const greet = await listed(phone);
@@ -577,8 +597,8 @@ describe('the workshop’s runtime (#1439)', () => {
       phone.plugins.answerRuntime(from, 'handle.edit', [page, read.revision, { markdown: 'No' }]),
     ).rejects.toMatchObject({ code: 'conflict' });
     await phone.plugins.answerRuntime(from, 'handle.edit', [page, saved.revision, { title: 'T' }]);
-    // Only a change as the SDK types it: the sample stays as it is.
-    for (const bad of [{ title: null }, { markdown: 3 }, { other: 'x' }, 'text']) {
+    // Only a change as the SDK types it, as the store checks it (#1472): the sample stays as it is.
+    for (const bad of [{ title: null }, { markdown: 3 }, { data: [undefined] }, 'text']) {
       await expect(
         phone.plugins.answerRuntime(from, 'handle.edit', [page, saved.revision, bad]),
       ).rejects.toMatchObject({ code: 'invalid' });

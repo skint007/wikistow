@@ -55,7 +55,7 @@ export function usePluginThemeColors(
   plugins: PhonePlugins,
   palette: Colors,
 ): { colors: Colors; here: PluginThemesHere } {
-  const themes = useSyncExternalStore(plugins.subscribe, () => plugins.themesNow());
+  const themes = useSyncExternalStore(plugins.subscribeThemes, () => plugins.themesNow());
   // Draws again once a listing asked here ends, so the themes are read from it.
   const [, setRead] = useState(0);
   useEffect(() => {
