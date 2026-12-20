@@ -6,12 +6,13 @@
 // `space-images.ts`). The picker closes once one is kept.
 import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import type { IconMediaType } from '@wikistow/client/pictures';
-import type { SpaceId } from '@wikistow/contracts';
+import type { PageId, SpaceId } from '@wikistow/contracts';
 import { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, ScrollView, Text, View } from 'react-native';
 import { refusalText, type ReadyImage } from '../image-prep';
 import { isolated, shown, type Tree } from '../pages';
 import { imageSources, spaceImages, type SpaceImage } from '../space-images';
+import { decryptedIcon, type PageIcon } from '../page-icons';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { shownData, treeOptions, type PagesTools } from './PagesTab';
@@ -141,9 +142,10 @@ export function ImageTab({
 
 /**
  * The images already in the space, to use again, as the web's
- * `SpaceImages`: the space's and its folders' own, found as the tab opens
- * and again as the space's tree changes, as when access to a folder is
- * withdrawn. Picking one copies its bytes, as if its file had been chosen
+ * `SpaceImages`: the space's and its folders' own, and the pages' image
+ * icons the tree already drew (#1440), found as the tab opens and again as
+ * the space's tree changes, as when access to a folder is withdrawn, or the
+ * tree draws another. Picking one copies its bytes, as if its file had been chosen
  * again, if the tree as the Pages tab shows it now still has it.
  */
 function InSpace({
@@ -172,12 +174,30 @@ function InSpace({
   );
   const ready = where?.ready !== false;
   const folderIconOf = where?.tools.library.folderIconOf;
+  const spaceId = where?.spaceId;
+  // Each page icon the tree reads, looked for again once it lands.
+  const [drawn, setDrawn] = useState(0);
+  useEffect(
+    () =>
+      queries.getQueryCache().subscribe((event) => {
+        if (
+          event.type === 'updated' &&
+          event.action.type === 'success' &&
+          event.query.queryKey[0] === 'page-icon'
+        )
+          setDrawn((count) => count + 1);
+      }),
+    [queries],
+  );
   useEffect(() => {
     setImages([]);
     // Not before the image in use is known, so it isn't offered again.
-    if (!tree || !ready || !folderIconOf) return;
+    if (!tree || !ready || !folderIconOf || !spaceId) return;
     let open = true;
-    void spaceImages(tree, folderIconOf, current)
+    // Only what the tree already opened to draw: nothing is read for this.
+    const decrypted = (pageId: PageId, icon: PageIcon) =>
+      decryptedIcon(queries, spaceId, pageId, icon);
+    void spaceImages(tree, folderIconOf, current, decrypted)
       .then((found) => {
         if (open) setImages(found);
       })
@@ -185,7 +205,7 @@ function InSpace({
     return () => {
       open = false;
     };
-  }, [tree, folderIconOf, current, ready]);
+  }, [tree, folderIconOf, current, ready, spaceId, queries, drawn]);
   if (!where || images.length === 0) return null;
   const pick = (image: SpaceImage) => {
     // Only one the tree still has, as the Pages tab shows it now: access

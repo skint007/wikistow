@@ -89,6 +89,7 @@ import { checkedNow, checkedUnder } from '../trust-checked';
 import { useTrustNow } from './trust-now';
 import { PageBar } from './PageBar';
 import { Picture, symbolMarkup } from './Picture';
+import { usePageIcon } from './page-icon';
 import { PageNotices } from './PageNotices';
 import { useConfirm } from './WaitingChanges';
 import { useQueuedPublish } from './queued-publish';
@@ -1164,6 +1165,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               <NodeItem
                 key={row.id}
                 row={row}
+                spaceId={spaceId}
                 marks={words.treeExtras}
                 publicLink={row.kind === 'page' && !!publicPages?.has(row.id)}
                 publicLabel={words.pageLinks.marker}
@@ -1487,7 +1489,7 @@ export async function pageInfo(
       // Noted first, and off the screen at once: the old copy isn't shown,
       // from what's kept either, wherever the page went.
       denied.set(pageId, error);
-      withdraw(ctx, pageId, true, { refused: true, at });
+      withdraw(ctx, pageId, true, { refused: true, at, asked });
       // What's kept follows at once, for a later session offline too, then
       // the space kept afresh.
       // In the space it's kept in, which a link may not name, as one from
@@ -1525,7 +1527,7 @@ export async function pageInfo(
       keptRole = null;
     }
     // A draft shown before goes at once, while the publication opens.
-    withdraw(ctx, pageId, info.role === 'reader', { at });
+    withdraw(ctx, pageId, info.role === 'reader', { at, asked });
     const held = accessOfPage(ctx, pageId);
     let changed = keptRole !== null && keptRole !== info.role;
     if (info.role === 'reader') {
@@ -2865,6 +2867,7 @@ function PlaceItem({
 
 function NodeItem({
   row,
+  spaceId,
   marks,
   last,
   onPress,
@@ -2874,6 +2877,8 @@ function NodeItem({
   publicLabel = '',
 }: {
   row: TreeRow;
+  /** The space it is in, whose tree a page's image icon is read for (#1440). */
+  spaceId: SpaceId;
   /** What its marks say (#1245). */
   marks: Words['treeExtras'];
   /** A page with a public link, which a globe marks (#1356), and what the globe says. */
@@ -2887,6 +2892,13 @@ function NodeItem({
 }) {
   const colors = useColors();
   const styles = useStyles();
+  // A page's own image, as the web's sidebar draws it (#1440).
+  const pageImage = usePageIcon(
+    useTools(),
+    spaceId,
+    row.kind === 'page' ? row.id : null,
+    row.kind === 'page' ? row.icon : null,
+  );
   return (
     <Pressable
       testID={`${row.kind}-${row.id}`}
@@ -2929,18 +2941,29 @@ function NodeItem({
           ],
         ]}
       >
-        <Picture
-          image={row.kind === 'folder' ? row.image : null}
-          symbol={row.symbol}
-          size={22}
-          emoji={
-            row.emoji ? (
-              <Text style={styles.emoji}>{row.emoji}</Text>
-            ) : (
-              <Ionicons name="document-text-outline" size={20} color={colors.muted} />
-            )
+        {/* A page's image in a badge of the emoji's size; a folder's fills its tile. */}
+        <View
+          style={
+            row.kind === 'folder'
+              ? styles.tileFill
+              : pageImage !== null
+                ? styles.pageImage
+                : undefined
           }
-        />
+        >
+          <Picture
+            image={row.kind === 'folder' ? row.image : pageImage}
+            symbol={row.symbol}
+            size={22}
+            emoji={
+              row.emoji ? (
+                <Text style={styles.emoji}>{row.emoji}</Text>
+              ) : (
+                <Ionicons name="document-text-outline" size={20} color={colors.muted} />
+              )
+            }
+          />
+        </View>
       </View>
       <Text style={[styles.name, styles.grow]} numberOfLines={2}>
         {row.name}
@@ -3051,6 +3074,8 @@ const useStyles = themed((colors) => ({
   // The web's tree marker for unpublished changes (`--draft-dot`).
   draftDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.draftDot },
   icon: { width: 32, alignItems: 'center' },
+  pageImage: { width: 24, height: 24, borderRadius: 4, overflow: 'hidden' },
+  tileFill: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
   emoji: { fontSize: 20 },
   pressed: { backgroundColor: colors.background },
   grow: { flex: 1 },
