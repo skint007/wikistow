@@ -11,6 +11,7 @@ import type { PickedPicture } from '../device';
 import { iconImage, refusalText, type ReadyImage } from '../image-prep';
 import { resumeLook, type LookPlace } from '../look-resume';
 import type { Words } from '../words';
+import { hearsSignOut } from '../hears-sign-out';
 import { live, type PagesTools } from './PagesTab';
 import { useResumedPick } from './resumed-picks';
 
@@ -30,7 +31,10 @@ async function servedStands(
   const stale = folderId ? words.looks.folderStale : words.spaces.lookStale;
   if (!live(tools)) return words.manage.needsConnection;
   try {
-    const tree = await tools.library.loadTree(tools.ctx, spaceId);
+    // The server's word that the session ended signs the account out, as the tree's own read does.
+    const tree = await hearsSignOut(tools.signedOut, () =>
+      tools.library.loadTree(tools.ctx, spaceId),
+    )();
     const metadata = folderId
       ? tree.folders.find((each) => each.id === folderId)?.metadata
       : tree.space?.metadata;

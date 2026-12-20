@@ -173,8 +173,9 @@ export function FolderLookScreen({
         return w.folderUnreadable;
       if (loaded.head !== place.head) return w.folderStale;
       if (offline) return words.manage.needsConnection;
-      // A queue it couldn't read counts as one with a change waiting.
-      if (imageWaits || queue.isError) return words.manage.sendsFirst;
+      if (imageWaits) return words.manage.sendsFirst;
+      // A queue it couldn't read may hide a change waiting: the photo isn't used.
+      if (queue.isError) return words.edit.fileNotAdded;
       return null;
     },
     use: (icon) => {

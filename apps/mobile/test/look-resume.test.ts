@@ -108,20 +108,25 @@ describe('a folder’s or space’s image across a lock', () => {
   });
 
   it('is dropped, saying so, when the server has a later version than the tree shown', async () => {
-    const { state, run } = screen('h1');
+    const { state, run, ready } = screen('h1');
+    const done = run();
+    await settle();
+    // Changed while it was made ready, the tree shown not reloaded yet.
     state.served = 'h2';
-    await run();
-    expect(state.prepared).toBe(0);
+    ready('icon');
+    await done;
     expect(state.used).toEqual([]);
     expect(state.said).toEqual([STALE]);
     expect(state.released).toBe(1);
   });
 
   it('isn’t offered without the server’s word, as offline with a tree kept from before', async () => {
-    const { state, run } = screen('h1');
+    const { state, run, ready } = screen('h1');
     state.served = null;
-    await run();
-    expect(state.prepared).toBe(0);
+    const done = run();
+    await settle();
+    ready('icon');
+    await done;
     expect(state.used).toEqual([]);
     expect(state.said).toEqual([OFFLINE]);
     expect(state.released).toBe(1);
