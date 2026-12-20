@@ -214,7 +214,18 @@ function useApproval(tools: PagesTools, data: PluginData, acts: ReturnType<typeo
       busy={acts.busy === 'install'}
       onCancel={() => setRequest(null)}
       onApprove={() =>
-        void acts.run('install', () => install(tools.ctx, request)).then(() => setRequest(null))
+        void acts
+          .run('install', async () => {
+            // A fresh install starts on here, as on the web: a choice left
+            // from an install removed elsewhere goes.
+            const fresh = !approvalsOf(tools.ctx).some(({ id }) => id === request.id);
+            await install(tools.ctx, request);
+            if (fresh) {
+              const off = pluginsOffHere.of(tools.ctx);
+              off.set(off.get().filter((id) => id !== request.id));
+            }
+          })
+          .then(() => setRequest(null))
       }
     />
   );

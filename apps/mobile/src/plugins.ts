@@ -363,6 +363,11 @@ export class PhonePlugins {
       // As the record has it now, whatever the listing it was found in: a
       // version replaced or turned off since that listing began is refused.
       if (plugin) await this.#callerOf(plugin);
+      /** What a read found, unless the plugin stopped running meanwhile, as `pagesFor` checks. */
+      const still = async <T>(found: T): Promise<T> => {
+        if (plugin) await this.#callerOf(plugin);
+        return found;
+      };
       if (call.startsWith('pages.')) {
         if (!plugin) throw invalid();
         const pages = await this.#pages(plugin, place);
@@ -376,11 +381,11 @@ export class PhonePlugins {
           const ref = Ref.parse(first);
           if (!place.page || ref.spaceId !== place.page.spaceId || ref.pageId !== place.page.pageId)
             throw invalid();
-          return await place.read(pluginId, args[1]);
+          return await still(await place.read(pluginId, args[1]));
         }
         case 'app.spaces':
           if (!plugin) throw invalid();
-          return await this.#spaces(plugin);
+          return await still(await this.#spaces(plugin));
         case 'app.navigate': {
           // A page, or one of the plugin's own pages; one named wrongly is
           // invalid, as the SDK says.

@@ -36,6 +36,7 @@ import { live, sharedOptions, spacesOptions, treeOptions, type PagesTools } from
 import { Failure, PaneCard, PaneLine, Said, type usePluginActs } from './plugin-parts';
 import { useSheet } from './sharing-parts';
 import { SmallButton } from './sheet-parts';
+import { showNotice } from './Notice';
 
 type Acts = ReturnType<typeof usePluginActs>;
 
@@ -215,6 +216,15 @@ export function DeclaredSettingsCard({
   const { words, ctx } = tools;
   const w = words.pluginChoices;
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  // Whether the card still shows: a save sent as the screen went, which
+  // fails, says so in a notice instead.
+  const shows = useRef(true);
+  useEffect(() => {
+    shows.current = true;
+    return () => {
+      shows.current = false;
+    };
+  }, []);
   const fields = plugin.manifest.settings ?? [];
   if (fields.length === 0) return null;
   const id = plugin.manifest.id;
@@ -226,6 +236,10 @@ export function DeclaredSettingsCard({
     newest.set(at, mine);
     const settled = (error: string | null) => {
       if (newest.get(at) !== mine) return;
+      if (!shows.current) {
+        if (error) showNotice({ ctx, message: filled(w.notSaved, { error }), failed: true });
+        return;
+      }
       setErrors((was) => {
         const next = { ...was };
         if (error) next[key] = error;
@@ -234,8 +248,11 @@ export function DeclaredSettingsCard({
       });
     };
     if (!live(tools)) {
-      settled(words.pagePublish.needsConnection);
-      return Promise.resolve(false);
+      // Said once the screen has gone, if it is going, as a save is.
+      return Promise.resolve().then(() => {
+        settled(words.pagePublish.needsConnection);
+        return false;
+      });
     }
     return settingsSavesIn(ctx)
       .save(ctx, plugin, { [key]: value })

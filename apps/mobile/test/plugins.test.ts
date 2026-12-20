@@ -1034,6 +1034,29 @@ describe('the phone’s plugins', () => {
     expect(await ids()).toEqual(['one', 'two']);
   });
 
+  it('gives a read nothing it found once the plugin was replaced while it read', async () => {
+    const approval = {
+      id: 'one',
+      hash: HASH,
+      enabled: true,
+      access: [],
+      ownParts: [],
+      settings: {},
+    };
+    state.approvals = [approval];
+    const { plugins } = session([
+      { id: 'one', versions: [{ hash: HASH, manifest: manifest('one') }] },
+    ]);
+    let found!: (value: unknown) => void;
+    const slow = { ...place, read: () => new Promise((resolve) => (found = resolve)) };
+    const reading = plugins.answer(as('one'), 'handle.read', [place.page], slow);
+    await vi.waitFor(() => expect(found).toBeDefined());
+    // Updated under You while it reads.
+    state.approvals = [{ ...approval, hash: 'b'.repeat(64) }];
+    found('the version shown');
+    expect(await refusal(reading)).toBe('unloaded');
+  });
+
   it('keeps off here a plugin installed while a listing was on its way', async () => {
     state.approvals = [
       { id: 'one', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
