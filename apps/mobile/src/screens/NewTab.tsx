@@ -224,28 +224,32 @@ function MakeForm({
   // The newest read of the queue (`now`), which places in folders made on
   // this phone are offered by (`offeredNow`): each read is numbered as it
   // starts, its own for each queue event and the one each load of places
-  // made from, and only one newer than what shows replaces it, so places
-  // and what they're offered by never come from reads that disagree for
-  // long, and a folder discarded, stopped or sent isn't offered from a list
-  // drawn before. Not for a template, whose copy needs the server.
+  // is made from, and only one newer than what shows replaces it. Such a
+  // place is offered only from places loaded from that same read
+  // (`placesRead`), so where each is, what was moved or deleted here, and
+  // what stopped all come from one read: a folder discarded, stopped, sent,
+  // moved or deleted since isn't offered from a list drawn before, until
+  // the places loaded again say where it is. Other places always show. Not
+  // for a template, whose copy needs the server.
   const queue = making === 'template' ? null : (ctx.keptContent?.queue ?? null);
-  const [now, setNow] = useState<MadeState | null>(null);
+  const [now, setNow] = useState<{ read: number; made: MadeState } | null>(null);
   const nowRef = useRef(now);
   nowRef.current = now;
+  const [placesRead, setPlacesRead] = useState(0);
   const reads = useRef(0);
   const shownRead = useRef(0);
-  const readQueue = (): Promise<queueOperations.QueueEntry[]> => {
+  const readQueue = (): { read: number; entries: Promise<queueOperations.QueueEntry[]> } => {
     const read = ++reads.current;
     const entries = queue ? queue.entries() : Promise.resolve([]);
     void entries.then(
       (all) => {
         if (gone.current || read <= shownRead.current) return;
         shownRead.current = read;
-        setNow(madeState(all));
+        setNow({ read, made: madeState(all) });
       },
       () => {},
     );
-    return entries;
+    return { read, entries };
   };
   useEffect(() => {
     if (!queue) return;
@@ -270,7 +274,8 @@ function MakeForm({
     const mine = loads.current;
     const current = () => !gone.current && mine === loads.current;
     running.current = true;
-    void loadPlaces(toolsNow.current, queue ? { queued: readQueue() } : {})
+    const read = queue ? readQueue() : null;
+    void loadPlaces(toolsNow.current, read ? { queued: read.entries } : {})
       .finally(() => {
         if (mine !== loads.current || gone.current) return;
         running.current = false;
@@ -283,6 +288,7 @@ function MakeForm({
         ({ places: found, home }) => {
           if (!current()) return;
           setPlaces(found);
+          setPlacesRead(read?.read ?? 0);
           // Only the home space's top, the person's own: never another place,
           // as a shared folder others would read, without their choosing it.
           const first = found.find((each) => each.spaceId === home && each.folderId === null);
@@ -302,7 +308,7 @@ function MakeForm({
           if (
             !still ||
             pathText(still, words) !== chosenPath.current ||
-            stoppedNow(still.made, nowRef.current)
+            stoppedNow(still.made, nowRef.current?.made ?? null)
           ) {
             choose(null);
             setPlaceNote(words.newTab.placeChanged);
@@ -320,15 +326,18 @@ function MakeForm({
   // As the newest read of the queue has them: one in a folder made here
   // that isn't waiting there now isn't offered, nor made in, at Create.
   const offered = useMemo(
-    () => places?.filter((each) => offeredNow(each.made, now)) ?? null,
-    [places, now],
+    () =>
+      places?.filter((each) =>
+        offeredNow(each.made, now !== null && now.read === placesRead ? now.made : null),
+      ) ?? null,
+    [places, now, placesRead],
   );
   const place = offered?.find((each) => placeKey(each) === chosen) ?? null;
   // One in a folder made here that stopped since is let go, said so: what
   // was made there would wait behind it. One that went otherwise, as sent,
   // waits for the places loaded again, which say whether it stays.
   const chosenPlace = places?.find((each) => placeKey(each) === chosen) ?? null;
-  const stoppedChosen = chosenPlace !== null && stoppedNow(chosenPlace.made, now);
+  const stoppedChosen = chosenPlace !== null && stoppedNow(chosenPlace.made, now?.made ?? null);
   useEffect(() => {
     if (!stoppedChosen) return;
     choose(null);
