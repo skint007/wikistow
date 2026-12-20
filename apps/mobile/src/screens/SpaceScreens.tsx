@@ -423,6 +423,9 @@ export function SpaceLookScreen({
     resumed,
     kind: 'space-look',
     ready: !tree.isPending && tree.fetchStatus === 'idle',
+    tools,
+    spaceId,
+    folderId: null,
     problem: (place) => {
       if (place.kind !== 'space-look' || place.spaceId !== spaceId || !current)
         return words.spaces.lookUnreadable;
@@ -443,17 +446,18 @@ export function SpaceLookScreen({
     },
     say: setError,
   });
-  if (!current) {
-    return (
-      <Form>
-        {tree.isPending ? null : <Text style={styles.note}>{words.spaces.lookUnreadable}</Text>}
-      </Form>
-    );
-  }
+  // From the start, as the tree loads: a slow one would show a blank screen.
   if (preparing) {
     return (
       <Form>
         <Text style={styles.note}>{words.picks.preparing}</Text>
+      </Form>
+    );
+  }
+  if (!current) {
+    return (
+      <Form>
+        {tree.isPending ? null : <Text style={styles.note}>{words.spaces.lookUnreadable}</Text>}
       </Form>
     );
   }

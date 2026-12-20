@@ -159,12 +159,22 @@ export function FolderLookScreen({
     words,
     resumed,
     kind: 'folder-look',
-    ready: !tree.isPending && tree.fetchStatus === 'idle',
+    // The queue read too: before it answers, a change of the folder waiting would look like none.
+    ready:
+      !tree.isPending &&
+      tree.fetchStatus === 'idle' &&
+      !queue.isPending &&
+      queue.fetchStatus === 'idle',
+    tools,
+    spaceId,
+    folderId,
     problem: (place) => {
       if (place.kind !== 'folder-look' || place.folderId !== folderId || !loaded || !opened)
         return w.folderUnreadable;
       if (loaded.head !== place.head) return w.folderStale;
-      if (imageWaits) return offline ? words.manage.needsConnection : words.manage.sendsFirst;
+      if (offline) return words.manage.needsConnection;
+      // A queue it couldn't read counts as one with a change waiting.
+      if (imageWaits || queue.isError) return words.manage.sendsFirst;
       return null;
     },
     use: (icon) => {
@@ -187,17 +197,18 @@ export function FolderLookScreen({
       title: name === null ? w.folderTitleUnnamed : filled(w.folderTitle, { name }),
     });
   }, [navigation, name, w]);
-  if (!loaded || !opened) {
-    return (
-      <ScrollView contentContainerStyle={styles.form}>
-        {tree.isPending ? null : <Text style={styles.note}>{w.folderUnreadable}</Text>}
-      </ScrollView>
-    );
-  }
+  // From the start, as the tree loads: a slow one would show a blank screen.
   if (preparing) {
     return (
       <ScrollView contentContainerStyle={styles.form}>
         <Text style={styles.note}>{words.picks.preparing}</Text>
+      </ScrollView>
+    );
+  }
+  if (!loaded || !opened) {
+    return (
+      <ScrollView contentContainerStyle={styles.form}>
+        {tree.isPending ? null : <Text style={styles.note}>{w.folderUnreadable}</Text>}
       </ScrollView>
     );
   }

@@ -5,12 +5,40 @@
 // metadata it was picked on still stands once it is ready, so it starts as
 // a pick made on that version would.
 import type { IconMediaType } from '@wikistow/client/pictures';
+import type { FolderId, SpaceId } from '@wikistow/contracts';
 import { useEffect, useRef, useState } from 'react';
 import type { PickedPicture } from '../device';
 import { iconImage, refusalText, type ReadyImage } from '../image-prep';
 import { resumeLook, type LookPlace } from '../look-resume';
 import type { Words } from '../words';
+import { live, type PagesTools } from './PagesTab';
 import { useResumedPick } from './resumed-picks';
+
+/**
+ * Null while the server says the folder's or space's metadata is still at
+ * the version `place` was picked on; else what to say. Asked of the server
+ * itself, never of a tree kept for offline, which may be older than the
+ * lock: offline, or with no answer, the photo isn't offered.
+ */
+async function servedStands(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  folderId: FolderId | null,
+  place: LookPlace,
+): Promise<string | null> {
+  const { words } = tools;
+  const stale = folderId ? words.looks.folderStale : words.spaces.lookStale;
+  if (!live(tools)) return words.manage.needsConnection;
+  try {
+    const tree = await tools.library.loadTree(tools.ctx, spaceId);
+    const metadata = folderId
+      ? tree.folders.find((each) => each.id === folderId)?.metadata
+      : tree.space?.metadata;
+    return metadata?.head === place.head ? null : stale;
+  } catch {
+    return words.manage.needsConnection;
+  }
+}
 
 /**
  * Going on with the photo `resumed` names, for a screen of `kind`, once
@@ -28,6 +56,9 @@ export function useResumedLook({
   kind,
   ready,
   problem,
+  tools,
+  spaceId,
+  folderId,
   use,
   say,
 }: {
@@ -36,6 +67,11 @@ export function useResumedLook({
   kind: LookPlace['kind'];
   ready: boolean;
   problem: (place: LookPlace) => string | null;
+  /** For the server's word on the version, and the stale words to say if it moved on. */
+  tools: PagesTools;
+  spaceId: SpaceId;
+  /** The folder's, or null for the space's own metadata. */
+  folderId: FolderId | null;
   use: (icon: ReadyImage<IconMediaType>) => void;
   say: (text: string) => void;
 }): boolean {
@@ -60,6 +96,7 @@ export function useResumedLook({
         picture: value,
         prepare: () => iconImage(value),
         problem: (look) => now.current.problem(look),
+        confirm: (look) => servedStands(tools, spaceId, folderId, look),
         use: (icon) => now.current.use(icon),
         say: (text) => now.current.say(text),
         refusal: (error) => refusalText(words, error) ?? words.edit.fileNotAdded,

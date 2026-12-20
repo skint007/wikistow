@@ -12,6 +12,7 @@ const folder: LookPlace = {
   head: 'h1',
 };
 const STALE = 'Someone changed this folder meanwhile';
+const OFFLINE = 'Needs the connection';
 
 /** A screen at version `head`, what it was handed, and what it said. */
 function screen(head: string) {
@@ -21,6 +22,9 @@ function screen(head: string) {
     used: [] as string[],
     said: [] as string[],
     released: 0,
+    // The server's word on the version: its head, or null for no answer.
+    served: head as string | null,
+    prepared: 0,
   };
   let ready: (image: string) => void = () => {};
   let refuse: (error: unknown) => void = () => {};
@@ -30,10 +34,13 @@ function screen(head: string) {
       picture: { release: () => void (state.released += 1) },
       prepare: () =>
         new Promise<string>((resolve, reject) => {
+          state.prepared += 1;
           ready = resolve;
           refuse = reject;
         }),
       problem: (place) => (place.head === state.head ? null : STALE),
+      confirm: async (place) =>
+        state.served === null ? OFFLINE : state.served === place.head ? null : STALE,
       use: (image) => void state.used.push(image),
       say: (text) => void state.said.push(text),
       refusal: (error) => `refused: ${(error as Error).message}`,
@@ -97,6 +104,26 @@ describe('a folder’s or space’s image across a lock', () => {
     await done;
     expect(state.used).toEqual([]);
     expect(state.said).toEqual([STALE]);
+    expect(state.released).toBe(1);
+  });
+
+  it('is dropped, saying so, when the server has a later version than the tree shown', async () => {
+    const { state, run } = screen('h1');
+    state.served = 'h2';
+    await run();
+    expect(state.prepared).toBe(0);
+    expect(state.used).toEqual([]);
+    expect(state.said).toEqual([STALE]);
+    expect(state.released).toBe(1);
+  });
+
+  it('isn’t offered without the server’s word, as offline with a tree kept from before', async () => {
+    const { state, run } = screen('h1');
+    state.served = null;
+    await run();
+    expect(state.prepared).toBe(0);
+    expect(state.used).toEqual([]);
+    expect(state.said).toEqual([OFFLINE]);
     expect(state.released).toBe(1);
   });
 

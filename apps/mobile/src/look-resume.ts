@@ -8,8 +8,9 @@ export type LookPlace = Extract<PickPlace, { kind: 'folder-look' | 'space-look' 
 /**
  * Make `picture` ready for `place` and hand it to `use`, unless `problem`
  * says why not, asked before and again once it is ready, as the version it
- * was picked on may move on meanwhile; then `say` gets what to show, as it
- * does for a refusal of `prepare`. Nothing is used or said once `shown` is
+ * was picked on may move on meanwhile, or `confirm`, the server's word on
+ * that version, asked before it is made ready; then `say` gets what to
+ * show, as it does for a refusal of `prepare`. Nothing is used or said once `shown` is
  * false, as when the screen went with a lock. `picture` is let go of
  * whatever comes of it.
  */
@@ -18,6 +19,7 @@ export async function resumeLook<T>({
   picture,
   prepare,
   problem,
+  confirm,
   use,
   say,
   refusal,
@@ -27,6 +29,8 @@ export async function resumeLook<T>({
   picture: { release(): void };
   prepare: () => Promise<T>;
   problem: (place: LookPlace) => string | null;
+  /** The server's word: null while the version it was picked on stands, else what to say. */
+  confirm: (place: LookPlace) => Promise<string | null>;
   use: (image: T) => void;
   say: (text: string) => void;
   /** What to say for `prepare`'s refusal. */
@@ -36,6 +40,9 @@ export async function resumeLook<T>({
   try {
     const before = problem(place);
     if (before !== null) return say(before);
+    const served = await confirm(place);
+    if (!shown()) return;
+    if (served !== null) return say(served);
     const image = await prepare();
     if (!shown()) return;
     const after = problem(place);
