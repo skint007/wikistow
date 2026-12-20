@@ -9,8 +9,11 @@ import {
   checkedNow,
   checkedOf,
   checkedUnder,
+  givenUpOnNarrowing,
   recheckOnNarrowing,
+  saidUnder,
   titled,
+  titlesRead,
 } from '../src/trust-checked.ts';
 
 /** A trust store's narrowing, as `TrustStore` tells it. */
@@ -337,5 +340,116 @@ describe('a question an action asks', () => {
     store.narrow();
     expect(await ask('Delete “Old”?')).toBe(false);
     expect(asked).toEqual(['Delete “Old”?']);
+  });
+});
+
+describe('a question naming pages its lists read (#1479)', () => {
+  /** A list's answer, noted as the cache notes it (`titled`). */
+  const listed = async (store: ReturnType<typeof trust>, title: string) => {
+    const options = titled(
+      () => store,
+      async () => ({ pages: [{ title }] }),
+      (data) => data,
+    );
+    return options.queryFn();
+  };
+
+  it('knows what trust its lists were read under', async () => {
+    const store = trust();
+    const read = titlesRead(() => store);
+    await read.read(() => listed(store, 'A'));
+    await read.read(() => listed(store, 'B'));
+    expect(read.at()).toBe(0);
+  });
+
+  it('knows none once two lists were read under different trust', async () => {
+    const store = trust();
+    const read = titlesRead(() => store);
+    await read.read(() => listed(store, 'A'));
+    store.narrow();
+    await read.read(() => listed(store, 'B'));
+    expect(read.at()).toBeNull();
+  });
+
+  it('goes by what trust a list was read under, not what it is as it lands', async () => {
+    const store = trust();
+    const read = titlesRead(() => store);
+    // The list was read, then trust narrowed as it came back.
+    await read.read(async () => {
+      const data = await listed(store, 'A');
+      store.narrow();
+      return data;
+    });
+    expect(read.at()).toBe(0);
+    expect(checkedUnder(read.at() ?? -1, store.narrowed)).toBe(false);
+  });
+
+  it('goes by what trust a joined load began under, not the trust as it was joined', async () => {
+    const store = trust();
+    const read = titlesRead(() => store);
+    // A tree's load began before the narrowing; the plugin's read joins it after.
+    let answer!: () => void;
+    const options = titled(
+      () => store,
+      () =>
+        new Promise<{ pages: { title: string }[] }>(
+          (resolve) => (answer = () => resolve({ pages: [{ title: 'A' }] })),
+        ),
+      (data) => data,
+    );
+    const running = options.queryFn();
+    store.narrow();
+    const joined = read.read(() => running);
+    answer();
+    await joined;
+    expect(read.at()).toBe(0);
+  });
+
+  it('is given up at once where trust narrowed since, or the lists disagree', () => {
+    const store = trust();
+    const signal = new AbortController().signal;
+    store.narrow();
+    expect(givenUpOnNarrowing(() => store, 0, signal).signal.aborted).toBe(true);
+    expect(givenUpOnNarrowing(() => store, null, signal).signal.aborted).toBe(true);
+    expect(givenUpOnNarrowing(() => store, 1, signal).signal.aborted).toBe(false);
+  });
+
+  it('is given up as trust narrows while it is asked, or as its own signal aborts', () => {
+    const store = trust();
+    const unloads = new AbortController();
+    const asked = givenUpOnNarrowing(() => store, 0, unloads.signal);
+    expect(asked.signal.aborted).toBe(false);
+    store.narrow();
+    expect(asked.signal.aborted).toBe(true);
+    const again = givenUpOnNarrowing(() => store, 1, unloads.signal);
+    unloads.abort();
+    expect(again.signal.aborted).toBe(true);
+  });
+
+  it('stops listening once stopped', () => {
+    const store = trust();
+    const asked = givenUpOnNarrowing(() => store, 0, new AbortController().signal);
+    asked.stop();
+    store.narrow();
+    expect(asked.signal.aborted).toBe(false);
+  });
+});
+
+describe('a line naming a page (#1479)', () => {
+  const said = {
+    message: 'Moved “Old” to the trash.',
+    named: { trustAt: 0, untitled: 'Moved “Untitled” to the trash.' },
+  };
+
+  it('names it while trust stands as its title was checked', () => {
+    expect(saidUnder(said, 0)).toBe('Moved “Old” to the trash.');
+  });
+
+  it('names none once trust narrowed', () => {
+    expect(saidUnder(said, 1)).toBe('Moved “Untitled” to the trash.');
+  });
+
+  it('says what it says where it names no page', () => {
+    expect(saidUnder({ message: 'Sorted.' }, 3)).toBe('Sorted.');
   });
 });

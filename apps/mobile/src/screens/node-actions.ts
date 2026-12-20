@@ -29,6 +29,13 @@ export type Acting = {
   kind: 'folder' | 'page';
   name: string;
   parentId: FolderId | null;
+  /**
+   * What the phone trusted as a page's `name`, its tree's title, was
+   * checked (`titled`): the notices after name it only while the phone
+   * still does (#1479). Without it, while it trusts what it did as the
+   * action began.
+   */
+  trustAt?: number;
 };
 
 /** The session's tools, the tree as shown, and what waits on this phone. */
@@ -77,6 +84,26 @@ const writer = (tools: PagesTools) => tools.library.pageWriter(tools.ctx, () => 
 
 /** A name put in a sentence: shown safely, and isolated so its direction can't carry. */
 const named = (name: string) => isolated(shownText(name));
+
+/**
+ * A notice's words naming `acting` (`say`): a page by its tree's title
+ * only while the phone trusts what it did as that was checked, its note
+ * or else `began`, as the action began; after a narrowing, Untitled, as
+ * the tree then names it (#1479). A folder's name stays.
+ */
+export function naming(
+  tools: PagesTools,
+  acting: Pick<Acting, 'kind' | 'name' | 'trustAt'>,
+  began: number,
+  say: (name: string) => string,
+): Pick<Notice, 'message' | 'named'> {
+  const message = say(named(acting.name));
+  if (acting.kind !== 'page') return { message };
+  return {
+    message,
+    named: { trustAt: acting.trustAt ?? began, untitled: say(named(tools.words.pages.untitled)) },
+  };
+}
 
 /** The folder's name, or the space's for its top, for a change waiting here to name. */
 function placeName(here: Here, parentId: FolderId | null): string {
@@ -133,6 +160,7 @@ export async function deleteNode(
   { dropChanges = false }: { dropChanges?: boolean } = {},
 ): Promise<void> {
   const { tools } = here;
+  const began = tools.ctx.trust.narrowed;
   const deleted = await writer(tools).deleteNode({
     spaceId: acting.spaceId,
     nodeId: acting.id,
@@ -144,7 +172,7 @@ export async function deleteNode(
   if (deleted !== 'trashed') return;
   showNotice({
     ctx: tools.ctx,
-    message: filled(tools.words.manage.trashed, { name: named(acting.name) }),
+    ...naming(tools, acting, began, (name) => filled(tools.words.manage.trashed, { name })),
     undo: async () => {
       // The trash is the server's: offline nothing is sent.
       if (!live(tools)) throw new ApiError(0, 'network', 'Offline');
@@ -251,8 +279,13 @@ export type Running = {
 };
 
 /** A move that goes on behind its screen, as the web's quiet moves: a running notice, then how it went. */
-export function running(tools: PagesTools, message: string): Running {
-  showNotice({ ctx: tools.ctx, message, running: true });
+export function running(
+  tools: PagesTools,
+  message: string,
+  /** Where it names a page by its title (`naming`). */
+  titled?: Notice['named'],
+): Running {
+  showNotice({ ctx: tools.ctx, message, ...(titled && { named: titled }), running: true });
   return { progress: () => {}, finish: (next) => showNotice(next) };
 }
 
@@ -332,6 +365,7 @@ export async function moveTo(
 ): Promise<void> {
   const { tools, entries } = here;
   const { library, ctx, words } = tools;
+  const began = ctx.trust.narrowed;
   const route = moveRoute(
     !live(tools),
     waitingFor(entries, acting.id),
@@ -427,7 +461,7 @@ export async function moveTo(
   await reloadAll();
   notice.finish({
     ctx,
-    message: filled(words.manage.moved, { name: named(acting.name), place: where }),
+    ...naming(tools, acting, began, (name) => filled(words.manage.moved, { name, place: where })),
     undo: async () => {
       // Back as it went: on this phone if it waits here, else on the server.
       if (route === 'device' && !across) await onDevice(back.parentId, back.position);
@@ -510,6 +544,7 @@ export async function copyTo(
 ): Promise<void> {
   const { tools } = here;
   const { library, ctx, words } = tools;
+  const began = ctx.trust.narrowed;
   const copy = preview.kind === 'copy';
   const source = preview.source.spaceId;
   // Where it was, for Undo to put it back.
@@ -530,20 +565,23 @@ export async function copyTo(
   await reloadBoth([...new Set([source, made.spaceId])], !copy);
   const sameSpace = to.spaceId === source;
   const place = chosenText(words, to, sameSpace);
-  const said = filled(copy ? words.moves.copied : words.manage.moved, {
-    name: named(acting.name),
-    place,
-  });
+  const said = (end: string) =>
+    naming(
+      tools,
+      acting,
+      began,
+      (name) => `${filled(copy ? words.moves.copied : words.manage.moved, { name, place })}${end}`,
+    );
   if (!ownsDestination) {
     const ownerOnly = filled(copy ? words.moves.ownerDeletes : words.moves.ownerMoves, {
       space: isolated(to.spaceName),
     });
-    notice.finish({ ctx, message: `${said} ${ownerOnly}` });
+    notice.finish({ ctx, ...said(` ${ownerOnly}`) });
     return;
   }
   notice.finish({
     ctx,
-    message: said,
+    ...said(''),
     undo: copy
       ? async () => {
           // The copy goes to the trash, where its space's owners can restore it.
