@@ -82,6 +82,24 @@ if (typeof Promise.withResolvers !== 'function') {
 }
 
 /**
+ * Why a plugin navigates (#1401), which the app weighs for one of its own
+ * pages: just tapped in the frame that asked, as this page also saw
+ * (`activated`); or a frame asking as it starts (`starting`), its home
+ * (`home`) or a view. Each page on
+ * the phone starts the plugins again, where the web starts them once, so
+ * only these tell the person's own navigation from one a plugin makes by
+ * itself as a page or a frame starts.
+ */
+export type NavigateWhy = { activated: boolean; starting: boolean; home: boolean };
+
+/** Why the plugin navigating now does, read as its call goes to the app. */
+let navigatingWhy: NavigateWhy | null = null;
+
+/** Whether the person just tapped or typed in this page or a frame in it, as the browser says. */
+const pageActivated = () =>
+  (navigator as { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
+
+/**
  * What a page drawing a replacing view (`search.results`) and the view's
  * frame say to each other: the inputs' number it is drawn for, new inputs
  * given in place (`give`, set once its frame is made), and what the frame
@@ -247,7 +265,15 @@ export function createPhoneRuntime({
 
   const location = createLocation();
   location.navigateWith(async (to) => {
-    await call('', 'app.navigate', [to]);
+    // Read as the call goes, before anything waits: the runtime's
+    // `navigate` comes here at once from the plugin's call.
+    const why: NavigateWhy = {
+      // The frame's own word, and this page's, which a frame can't make up.
+      activated: (navigatingWhy?.activated ?? false) && pageActivated(),
+      starting: navigatingWhy?.starting ?? false,
+      home: navigatingWhy?.home ?? false,
+    };
+    await call('', 'app.navigate', [to, why]);
   });
 
   /** The page operations for `caller`, each asked of the app while it runs. */
@@ -282,6 +308,7 @@ export function createPhoneRuntime({
       inline?: boolean;
       sized?: () => void;
       fill?: boolean;
+      restarted?: () => void;
     },
   ) => {
     const { manifest } = plugin.plugin;
@@ -311,6 +338,7 @@ export function createPhoneRuntime({
       call: options.call,
       heard: options.heard,
       ...(options.sized && { sized: options.sized }),
+      ...(options.restarted && { restarted: options.restarted }),
       ...(options.fill && { fill: true }),
     });
   };
@@ -337,52 +365,93 @@ export function createPhoneRuntime({
           return { id, page: page.page, edit: page.edit !== null, editor: !!page.editor };
         };
 
-        /** What any of the plugin's frames asks: the host's answer, as the web's host gives it. */
-        const asked = (handles: Map<number, PageHandle>) => (name: string, args: unknown[]) => {
-          if (host.signal.aborted) return Promise.reject(unloaded());
-          const [first, second] = args;
-          if (name.startsWith('pages.')) {
-            const method = name.slice('pages.'.length) as (typeof PAGE_CALLS)[number];
-            if (!PAGE_CALLS.includes(method)) return Promise.reject(unsupported());
-            const run = (host.pages as unknown as Record<string, (...a: unknown[]) => unknown>)[
-              method
-            ];
-            return run ? Promise.resolve().then(() => run(...args)) : Promise.reject(unsupported());
-          }
-          switch (name) {
-            case 'settings.get':
-              return host.settings?.get() ?? Promise.reject(unsupported());
-            case 'settings.set':
-              return host.settings?.set(first as Settings) ?? Promise.reject(unsupported());
-            case 'settings.update':
-              return host.settings?.update(first as Settings) ?? Promise.reject(unsupported());
-            case 'app.navigate':
-              return host.app?.navigate(first as never) ?? Promise.reject(unsupported());
-            case 'app.spaces':
-              return host.app?.spaces.list() ?? Promise.reject(unsupported());
-          }
-          const page = typeof first === 'number' ? handles.get(first) : undefined;
-          if (!name.startsWith('handle.')) return Promise.reject(unsupported());
-          if (!page) return Promise.reject(new PluginError('invalid', 'Invalid arguments or ID'));
-          const { editor } = page;
-          switch (name) {
-            case 'handle.read':
-              return page.read();
-            case 'handle.edit':
-              return page.edit
-                ? page.edit(second as never)
-                : Promise.reject(new PluginError('forbidden', 'It can’t change this page'));
-            case 'handle.selection':
-              return editor
-                ? editor.selection()
-                : Promise.reject(new PluginError('unsupported', 'No editor here'));
-            case 'handle.insert':
-              return editor
-                ? editor.insert(second as string)
-                : Promise.reject(new PluginError('unsupported', 'No editor here'));
-          }
-          return Promise.reject(unsupported());
+        /** Whether its home is still starting (`activate` hasn't ended): what it navigates to then counts as its start. */
+        let starting = true;
+        /** Its start's navigations not yet answered: it is starting until they are. */
+        let startsWaiting = 0;
+        /** Started, its start's navigations answered too: its commands may show. */
+        const startedFully = () => !starting && startsWaiting === 0;
+        /** Its commands as it registered them, shown once it has started fully. */
+        const showCommands = () => {
+          if (startedFully() && lastRegistered) registered(lastRegistered);
         };
+        /**
+         * What any of the plugin's frames asks: the host's answer, as the
+         * web's host gives it. `home`: asked by its home, not a view;
+         * `starting`: whether the frame asking is in its `activate` now.
+         */
+        const asked =
+          (handles: Map<number, PageHandle>, from: { home: boolean; starting: () => boolean }) =>
+          (name: string, args: unknown[]) => {
+            if (host.signal.aborted) return Promise.reject(unloaded());
+            const [first, second] = args;
+            if (name.startsWith('pages.')) {
+              const method = name.slice('pages.'.length) as (typeof PAGE_CALLS)[number];
+              if (!PAGE_CALLS.includes(method)) return Promise.reject(unsupported());
+              const run = (host.pages as unknown as Record<string, (...a: unknown[]) => unknown>)[
+                method
+              ];
+              return run
+                ? Promise.resolve().then(() => run(...args))
+                : Promise.reject(unsupported());
+            }
+            switch (name) {
+              case 'settings.get':
+                return host.settings?.get() ?? Promise.reject(unsupported());
+              case 'settings.set':
+                return host.settings?.set(first as Settings) ?? Promise.reject(unsupported());
+              case 'settings.update':
+                return host.settings?.update(first as Settings) ?? Promise.reject(unsupported());
+              case 'app.navigate': {
+                const said = second as { activated?: unknown } | undefined;
+                navigatingWhy = {
+                  activated: !from.home && said?.activated === true,
+                  starting: from.starting(),
+                  home: from.home,
+                };
+                const atStart = from.home && navigatingWhy.starting;
+                let going: Promise<unknown>;
+                try {
+                  going = host.app?.navigate(first as never) ?? Promise.reject(unsupported());
+                } finally {
+                  navigatingWhy = null;
+                }
+                // Its start goes on until this is answered: no command shows meanwhile.
+                if (atStart) {
+                  startsWaiting += 1;
+                  const settle = () => {
+                    startsWaiting -= 1;
+                    showCommands();
+                  };
+                  void going.then(settle, settle);
+                }
+                return going;
+              }
+              case 'app.spaces':
+                return host.app?.spaces.list() ?? Promise.reject(unsupported());
+            }
+            const page = typeof first === 'number' ? handles.get(first) : undefined;
+            if (!name.startsWith('handle.')) return Promise.reject(unsupported());
+            if (!page) return Promise.reject(new PluginError('invalid', 'Invalid arguments or ID'));
+            const { editor } = page;
+            switch (name) {
+              case 'handle.read':
+                return page.read();
+              case 'handle.edit':
+                return page.edit
+                  ? page.edit(second as never)
+                  : Promise.reject(new PluginError('forbidden', 'It can’t change this page'));
+              case 'handle.selection':
+                return editor
+                  ? editor.selection()
+                  : Promise.reject(new PluginError('unsupported', 'No editor here'));
+              case 'handle.insert':
+                return editor
+                  ? editor.insert(second as string)
+                  : Promise.reject(new PluginError('unsupported', 'No editor here'));
+            }
+            return Promise.reject(unsupported());
+          };
 
         // Events aren't told to a plugin's frames on the phone yet (#1270's
         // next part): its handlers there are kept, and never run.
@@ -395,7 +464,10 @@ export function createPhoneRuntime({
         >();
         let nextCommand = 0;
         const mirrored = new Map<string, Disposer>();
+        /** What its home said it registered last, mirrored again once it has started. */
+        let lastRegistered: Registered | null = null as Registered | null;
         const registered = (now: Registered) => {
+          lastRegistered = now;
           const wanted = new Set<string>();
           /** What to register, once what it no longer has, or had before, is gone. */
           const adding: [string, () => Disposer][] = [];
@@ -435,7 +507,10 @@ export function createPhoneRuntime({
               ),
             );
           }
-          for (const { id, title } of now.commands) {
+          // Its commands only once its `activate` has ended (#1401): none can
+          // be chosen while it starts, so what it navigates to as it starts
+          // is never taken for a command's, nor overtakes one.
+          for (const { id, title } of startedFully() ? now.commands : []) {
             // One registered wrongly (not text) is left out alone, before it is keyed.
             if (typeof id !== 'string' || typeof title !== 'string') continue;
             // Keyed by both, as JSON: `:` may be in either.
@@ -485,16 +560,20 @@ export function createPhoneRuntime({
           rejectStarted = reject;
         });
         const home = frameFor(plugin, holder, null, {
-          call: asked(homeHandles),
+          call: asked(homeHandles, { home: true, starting: () => starting }),
           heard(message) {
             switch (message.type) {
               case 'registered':
                 registered(message);
                 return;
               case 'started':
+                starting = false;
+                showCommands();
                 resolveStarted();
                 return;
               case 'startFailed':
+                starting = false;
+                showCommands();
                 rejectStarted(new Error(message.message));
                 return;
               case 'commandDone': {
@@ -524,7 +603,9 @@ export function createPhoneRuntime({
           /** For a replacing view: what it shows is told, and new inputs go, through it. */
           channel?: ReplaceChannel,
         ) => {
-          const general = asked(handles);
+          /** Whether its frame runs the plugin's `activate` still, which it does again for each view. */
+          let viewStarting = true;
+          const general = asked(handles, { home: false, starting: () => viewStarting });
           let frame: Frame | null = null;
           let timer: ReturnType<typeof setTimeout> | undefined;
           const fail = () => {
@@ -547,22 +628,10 @@ export function createPhoneRuntime({
           let note: ReturnType<typeof createRoot> | null = null;
           frame = frameFor(plugin, element, draw, {
             inline,
-            call: (name, args) => {
-              // A view opens no plugin page (#1270): only its commands do, in its home.
-              const [to] = args;
-              if (
-                name === 'app.navigate' &&
-                typeof to === 'object' &&
-                to !== null &&
-                'kind' in to &&
-                to.kind === 'plugin'
-              )
-                return Promise.reject(
-                  new PluginError('unsupported', 'Open a plugin’s page from its command'),
-                );
-              return extra(name, args) ?? general(name, args);
-            },
+            call: (name, args) => extra(name, args) ?? general(name, args),
             heard(message) {
+              if (message.type === 'started' || message.type === 'startFailed')
+                viewStarting = false;
               if (message.type === 'drawn') {
                 if (typeof message.gen === 'number')
                   channel?.told({ gen: message.gen, holds: true });
@@ -579,6 +648,10 @@ export function createPhoneRuntime({
                 holds: false,
                 failed: true,
               });
+            },
+            // Started again, as a frame moved in the editor loads afresh: its `activate` runs again.
+            restarted: () => {
+              viewStarting = true;
             },
             sized: () => clearTimeout(timer),
             ...((page || channel) && { fill: true }),
