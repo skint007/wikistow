@@ -112,9 +112,33 @@ export type CallPlace = {
   open: (page: { spaceId: string; pageId: string; version?: 'draft' | 'published' }) => void;
   /** A plugin moved `page` to the trash: the place leaves it if it shows it. */
   left?: (page: { spaceId: string; pageId: string }) => void;
-  /** Open one of a plugin's own pages (`app.view`), as `host.app.navigate` goes to one. */
-  openView?: (view: { pluginId: string; viewId: string }) => void;
+  /**
+   * Open one of a plugin's own pages (`app.view`), as `host.app.navigate`
+   * goes to one, for `why` (`NavigateWhy`): true if it opened, false if
+   * the place couldn't now (not in front); a `PluginRefusal` where the
+   * place opens none for that reason.
+   */
+  openView?: (view: { pluginId: string; viewId: string }, why: NavigateWhy) => boolean;
 };
+
+/**
+ * Why a plugin navigates to one of its own pages (#1401), as its page says:
+ * the person just tapped in the frame that asked (`activated`), or its home
+ * asked as the plugin starts (`starting`). Neither, as a view drawn afresh
+ * asking by itself, opens nothing but from the plugin's own command.
+ */
+export type NavigateWhy = { activated: boolean; starting: boolean };
+
+const NavigateWhy = z
+  .object({ activated: z.boolean(), starting: z.boolean() })
+  .catch({ activated: false, starting: false });
+
+/** The person's own navigation (a tap, a command), or the plugin's start: what may open a plugin's page. */
+export const mayOpenView = (why: NavigateWhy) => why.activated || why.starting;
+
+/** Refused where a plugin's page opens only on what the person did. */
+export const notOpened = () =>
+  new PluginRefusal('unsupported', 'A plugin’s page opens on a tap, its command, or as it starts');
 
 /** The session's plugins: listed, their files read, kept for the session. */
 export class PhonePlugins {
@@ -128,6 +152,13 @@ export class PhonePlugins {
   readonly #listeners = new Set<() => void>();
   /** How many times the plugins changed in this session, for what draws them (`changes`). */
   #changes = 0;
+  /**
+   * The plugins, by version, that opened one of their pages as they
+   * started, once a session (#1401): each page on the phone starts them
+   * again, where the web starts them once, so a page opened that way that
+   * starts them again opens nothing more.
+   */
+  readonly #openedAtStart = new Set<string>();
   #ended = false;
   /**
    * Listings one at a time, each after the one before: a listing never
@@ -371,7 +402,13 @@ export class PhonePlugins {
             if (!running) throw new PluginRefusal('unloaded', 'The plugin isn’t running');
             // As the record has it now, as its page operations are checked.
             await this.#callerOf(running.plugin);
-            place.openView({ pluginId: named, viewId: view.data.viewId });
+            const why = NavigateWhy.parse(args[1]);
+            // Its start opens one page a session; the person's own taps any.
+            const started = `${named}/${running.plugin.key}`;
+            const atStart = why.starting && !why.activated;
+            if (atStart && this.#openedAtStart.has(started)) throw notOpened();
+            const opened = place.openView({ pluginId: named, viewId: view.data.viewId }, why);
+            if (opened && atStart) this.#openedAtStart.add(started);
             return null;
           }
           if (kind !== 'page') throw unsupported();

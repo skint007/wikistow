@@ -63,7 +63,7 @@ import {
   type PagesTools,
 } from './PagesTab';
 import { noteActivity } from '../activity';
-import { PluginRefusal } from '../plugins';
+import { mayOpenView, notOpened, PluginRefusal } from '../plugins';
 import { draftOpened } from '../plugin-drafts';
 import { leavePage } from './plugin-pages';
 import { pluginCallOf, usePagePlugins, type PluginCall } from './page-plugins';
@@ -767,6 +767,14 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       // A page a plugin moved to the trash: every screen reading it goes;
       // an editor of it learns it is gone as when anyone deletes it.
       left: (page) => leavePage(navigation, page.pageId),
+      // One of a plugin's pages, on a tap in its toolbar button or block,
+      // or as it starts (#1401): in the editor's place, as a page opens.
+      openView: (view, why) => {
+        if (!mayOpenView(why)) throw notOpened();
+        if (!navigation.isFocused()) return false;
+        navigation.replace('PluginView', view);
+        return true;
+      },
     },
   });
   // A palette chosen while the editor is open: its page follows.

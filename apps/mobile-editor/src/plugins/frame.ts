@@ -228,7 +228,9 @@ function hostFor(start: FrameStart): AppHost {
         get: () => location,
         subscribe: (listener) => on('location.changed', listener as (payload: unknown) => unknown),
       },
-      navigate: async (to) => void (await ask('app.navigate', [to])),
+      // With whether this frame was just tapped, which the page checks too
+      // (#1401): a plugin's page opens on what the person did, not by itself.
+      navigate: async (to) => void (await ask('app.navigate', [to, { activated: activatedNow() }])),
       spaces: { list: () => ask('app.spaces', []) as never },
       renderMarkdown() {
         // The app's reader is the page's, outside this frame, which can't draw into it.
@@ -282,6 +284,10 @@ function hostFor(start: FrameStart): AppHost {
     },
   };
 }
+
+/** Whether the person just tapped or typed in this frame, as the browser says (`userActivation`). */
+const activatedNow = () =>
+  (navigator as { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
 
 const failed = (error: unknown) => (error instanceof Error ? error.message : String(error));
 

@@ -2210,7 +2210,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     // after the page's own Delete, wherever the stack is now.
     left: (page) => leavePage(navigation, page.pageId),
     // Only while it is the screen in front, as a command that ends late.
-    openView: (view) => navigation.isFocused() && navigation.push('PluginView', view),
+    openView: (view) => {
+      if (!navigation.isFocused()) return false;
+      navigation.push('PluginView', view);
+      return true;
+    },
   });
   const restyle = () =>
     body.current?.injectJavaScript(

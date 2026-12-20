@@ -12,7 +12,7 @@ import { z } from 'zod';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
-import { refusalOf, type CallPlace } from '../plugins';
+import { mayOpenView, notOpened, refusalOf, type CallPlace } from '../plugins';
 import { viewDocument } from '../reader';
 import { space, useColors } from '../theme';
 import { useShownLanguage } from '../words';
@@ -91,8 +91,17 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
         }),
       // A plugin moved a page to the trash: every screen reading it goes.
       left: (page) => leavePage(navigation, page.pageId),
+      // Another of its pages, on a tap in this one or as it starts (#1401);
+      // this one again stays where it is.
+      openView: (view, why) => {
+        if (!mayOpenView(why)) throw notOpened();
+        if (!navigation.isFocused()) return false;
+        if (view.pluginId !== pluginId || view.viewId !== viewId)
+          navigation.push('PluginView', view);
+        return true;
+      },
     }),
-    [navigation],
+    [navigation, pluginId, viewId],
   );
 
   const onMessage = useCallback(
