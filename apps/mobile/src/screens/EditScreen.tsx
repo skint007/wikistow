@@ -2236,6 +2236,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             />
           )}
           {merging !== 'open' && <Button label={words.edit.copyText} quiet onPress={copyText} />}
+          {/* Someone else's save first, as the online conflict offers it, and as
+              a merge with too many files says to (#1318). */}
+          {failure.kind === 'conflict' && (
+            <Button label={words.unlock.openBrowser} quiet onPress={inBrowser} />
+          )}
           <Button label={words.edit.discard} quiet onPress={discardWaiting} />
         </View>
       )}
