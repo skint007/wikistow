@@ -165,7 +165,9 @@ describe('the AI status on the chat’s screen', () => {
     const end = aiProvider.begin();
     // Read while the save goes, as by a query client a lock made meanwhile.
     await queries.fetchQuery(options);
-    const stop = keepCurrent(new QueryObserver(queries, options));
+    // The screen's own query, and keepCurrent's, which reads only when it asks.
+    const shown = new QueryObserver(queries, options).subscribe(() => {});
+    const stop = keepCurrent(new QueryObserver(queries, { ...options, enabled: false }));
     // Another read begins while the save goes, as on coming back to the app, and is slow.
     let release!: () => void;
     hold = new Promise((resolve) => (release = resolve));
@@ -180,6 +182,7 @@ describe('the AI status on the chat’s screen', () => {
       .toBe(aiProvider.generation());
     expect(reads).toBe(3);
     stop();
+    shown();
   });
 
   it('waits for Try again after a read fails', async () => {
@@ -195,7 +198,7 @@ describe('the AI status on the chat’s screen', () => {
       staleTime: 5 * 60_000,
     };
     await queries.fetchQuery(options);
-    const stop = keepCurrent(new QueryObserver(queries, options));
+    const stop = keepCurrent(new QueryObserver(queries, { ...options, enabled: false }));
     aiProvider.begin()();
     await expect.poll(() => queries.getQueryState(['ai-status'])?.status).toBe('error');
     expect(reads).toBe(2);

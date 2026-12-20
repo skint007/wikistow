@@ -134,7 +134,8 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
   const current = data !== undefined && aiProvider.holds(data.generation);
   const queries = useQueryClient();
   useEffect(
-    () => keepCurrent(new QueryObserver(queries, aiStatusOptions(tools))),
+    // Reading only when it asks (`refetch`): a failed read waits for Try again.
+    () => keepCurrent(new QueryObserver(queries, { ...aiStatusOptions(tools), enabled: false })),
     [queries, tools],
   );
   return (
