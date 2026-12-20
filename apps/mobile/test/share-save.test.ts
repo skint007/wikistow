@@ -640,6 +640,34 @@ describe('saving a share', () => {
     expect(await device.queue().entry(pageId)).toBeNull();
   });
 
+  it('keeps no conflict while another window’s publish of the page waits here (#1180)', async () => {
+    const device = await phone();
+    const share = shareOf('a');
+    theirsAsMade(device, true);
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    const pageId = share.progress.ids.pageId;
+    // Its change landed, and its publish waits, as the connection went between them.
+    await theirsLand(device, pageId);
+    const head = device.state.heads.get(pageId)!;
+    await device.queue().publish({
+      page: { spaceId: place.spaceId, pageId },
+      title: 'Seeds',
+      draftHead: head,
+    });
+    device.state.online = true;
+
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    expect(await device.queue().entry(pageId)).toBeNull();
+    const waiting = await device.queue().waiting(pageId);
+    expect(waiting).toHaveLength(1);
+    expect(waiting[0]).toMatchObject({ kind: 'publish', draftHead: head, failure: null });
+    share.progress.release?.();
+  });
+
   it('keeps no conflict while the account is full, trying again once there’s room (#1180)', async () => {
     const device = await phone();
     const share = shareOf('a');

@@ -174,9 +174,10 @@ export async function saveShare(
   // first draft, stopped as a conflict, never sent until the person merges
   // it, as any change of this phone's that met one. On that draft as given,
   // never moved onto the change this phone's queue just sent (`asBased`),
-  // whose text it doesn't hold. Only where nothing waits for the page there
-  // (`seen: null`), so no other window's change is written over; else it is
-  // tried again once that change has gone. Only while every file it names
+  // whose text it doesn't hold. Only where nothing waits for the page there,
+  // its draft (`seen: null`, under the queue's lock) nor anything else, as a
+  // publish, so no other window's change is written over or held back; else
+  // it is tried again once that has gone. Only while every file it names
   // is held here, which its send uploads again before it, whenever the
   // person merges: never relying on an upload the server lets go of after a
   // day. One this phone lacks, as one a change of keys failed to move,
@@ -190,6 +191,10 @@ export async function saveShare(
     if (!queue) return { kind: 'failed' };
     try {
       if ((await queue.held(refs)).length < refs.length) return { kind: 'failed' };
+      // Nothing waits for the page here at all, as a publish another window
+      // queued after its change, which the conflict would hold back, or stop:
+      // read strictly, so one that can't be read now never counts as none.
+      if ((await queue.waitingNow(page.pageId)).length > 0) return { kind: 'failed' };
       await queue.saveDraft({
         page,
         basedOn: progress.ids.revisionId,
