@@ -1,8 +1,11 @@
-import type { AiMessage } from '@wikistow/client';
 import { describe, expect, it } from 'vite-plus/test';
-import type { Caller } from '../src/plugins/pages.ts';
+import type { AiMessage } from '../src/ai.ts';
+import type { Caller } from '../src/plugin-host/pages.ts';
 import { COPY_LEFT_OUT, keptMessages } from '../src/workshop/kept.ts';
 import { SAMPLE_SPACE, sampleStore } from '../src/workshop/samples.ts';
+
+/** The workshop's samples, where no plugin asks to move one to the trash. */
+const samplesHere = () => sampleStore({ askTrash: async () => false });
 
 // What the workshop keeps of its conversation with the draft (#314): a
 // copy of a real page never goes to the server, wherever the tools put it.
@@ -94,7 +97,7 @@ describe('samples the plugin writes', () => {
   const at = { spaceId: SAMPLE_SPACE, folderId: null };
 
   it('may hold a copy’s text while one is in the preview, so they count as copies', async () => {
-    const samples = sampleStore();
+    const samples = samplesHere();
     const pages = samples.pages(caller);
     const before = await pages.create(at, { title: 'Prices', markdown: 'Two at 3.' });
     samples.put({ title: 'Family recipes', markdown: SECRET, copyOf: 'Family recipes' });
@@ -104,7 +107,7 @@ describe('samples the plugin writes', () => {
   });
 
   it('still do once something was written over the copy', async () => {
-    const samples = sampleStore();
+    const samples = samplesHere();
     const { pageId } = samples.put({ title: 'Family recipes', markdown: SECRET, copyOf: 'x' });
     samples.put({ pageId, title: 'Family recipes', markdown: `${SECRET}, with a block` });
     const made = await samples.pages(caller).create(at, { title: 'List', markdown: SECRET });
@@ -112,7 +115,7 @@ describe('samples the plugin writes', () => {
   });
 
   it('list with when each was last saved here, and none for one restored with the draft', async () => {
-    const samples = sampleStore();
+    const samples = samplesHere();
     samples.restore(
       [{ pageId: 'sample-1', title: 'Kept', markdown: 'From before.', data: null }],
       1,

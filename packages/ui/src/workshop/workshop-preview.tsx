@@ -43,7 +43,7 @@ import { PluginsContext, usePlugins, type ShownPage } from '../plugins/runtime';
 import { PickAPage } from '../shell/pick-a-page';
 import { useClient } from '../vault/store';
 import { Propose } from './proposals';
-import { SAMPLE_SPACE, type Sample } from './samples';
+import { SAMPLE_SPACE, type Sample } from '@wikistow/client/workshop';
 import { oldServer, type Workshop } from './workshop';
 import { ErrorLine } from '@/components/use-action';
 import { bytes as formatBytes } from '../lib/format';

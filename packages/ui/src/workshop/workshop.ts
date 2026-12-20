@@ -1,31 +1,27 @@
-import { ApiError, fromBase64, toBase64 } from '@wikistow/client';
-import {
-  installedPlugin,
-  pluginDraftRoutes,
-  type BuildDiagnostic,
-  type PluginUploadFile,
-  type WorkshopFile,
-  type WorkshopVersion,
-} from '@wikistow/contracts';
-import type { Settings } from '@wikistow/plugin-sdk';
-import { MANIFEST_FILE, type Manifest } from '@wikistow/plugin-sdk/manifest';
-import { z } from 'zod';
+import type { PluginUploadFile } from '@wikistow/contracts';
+import { pluginDraftRoutes } from '@wikistow/contracts';
+import { toBase64 } from '@wikistow/client';
+import { SAMPLE_SPACE, WorkshopModel, type WorkshopWords } from '@wikistow/client/workshop';
 import { api } from '../api';
 import { errorMessage } from '../errors';
 import { desktop } from '../desktop';
-import { pageBlockProperties } from '@wikistow/client/plugin-host';
 import { vaultSession } from '../plugins/app-plugins';
 import { createLocation } from '../plugins/location';
 import { createMarkdownDrawings } from '../plugins/markdown-drawings';
 import { createRuntime, type PluginRuntime } from '../plugins/runtime';
 import type { PluginStore } from '../plugins/store';
 import { tabSafeMode } from '../plugins/safe-mode';
-import { SCRIPT_BUDGET_MS } from '../plugins/script-worker';
+import { pluginTrashPrompts } from '../plugins/trash-prompts';
 import { pluginTheme } from '../theme/plugin-theme';
-import { buildDraft, Bundler, type Built } from './builder';
-import { KeptWorkshop } from './kept';
-import { SAMPLE_SPACE, sampleStore } from './samples';
+import { buildDraft, Bundler } from './builder';
 import { i18n } from '../i18n';
+
+export {
+  pluginFences,
+  type Kept,
+  type Version,
+  type WorkshopState,
+} from '@wikistow/client/workshop';
 
 /** What the workshop says to the person, in the language shown. */
 const said = i18n.getFixedT(null, 'plugins', 'workshopModel');
@@ -35,17 +31,10 @@ const said = i18n.getFixedT(null, 'plugins', 'workshopModel');
  */
 const english = i18n.getFixedT('en', 'plugins', 'workshopModel');
 
-const {
-  draftKey,
-  DRAFT_BINARY_KINDS,
-  DRAFT_FILE_KINDS,
-  draftPathProblem,
-  isBinaryDraftPath,
-  MAX_DRAFT_BINARY_FILE_BYTES,
-  MAX_DRAFT_BYTES,
-  MAX_DRAFT_FILE_BYTES,
-  MAX_DRAFT_FILES,
-} = pluginDraftRoutes;
+const words: WorkshopWords = {
+  said: (key, values = {}) => said(key, values),
+  english: (key, values = {}) => english(key, values),
+};
 
 /**
  * What to say when a server refuses a draft's fonts and images: one from
@@ -53,157 +42,16 @@ const {
  */
 export const oldServer = () => said('oldServer');
 
-/** Errors from the previewed plugin's code kept for the report, newest last. */
-const MAX_ERRORS = 20;
-/** A sample's text in the report, at most: the conversation goes to the model whole each step. */
-const MAX_SAMPLE_TEXT = 8000;
-
-export type WorkshopState = {
-  phase: 'starting' | 'ready' | 'failed' | 'ended';
-  failure: string | null;
-  /** The draft as the server last answered, once it is read. */
-  draft: pluginDraftRoutes.DraftSummary | null;
-  /** The draft's text files as saved, by path. */
-  files: ReadonlyMap<string, string>;
-  /** Its fonts and images under `public/` as saved, by path. */
-  binary: ReadonlyMap<string, Uint8Array>;
-  /**
-   * For a copy of a library plugin, such as someone else's, the ID it
-   * started from and its new one, as its manifest has it now.
-   */
-  copy: { from: string; id: string } | null;
-  /** What last went wrong outside the plugin's own code, such as previewing on opening. */
-  problem: string | null;
-  /** Reading the draft, then building and previewing it, as it opens. */
-  opening: boolean;
-  /** Every build so far, failed ones too, oldest first, with those kept from before. */
-  versions: readonly Version[];
-  building: boolean;
-  /** The version the preview runs: one that built. A failed build leaves it as it is. */
-  running: Version | null;
-  /** The person let this workshop's app code (`ui`) run in the preview, with the app's trust. */
-  appCode: boolean;
-  /** The running version's theme shown across the app, by ID. */
-  theme: string | null;
-  /** Uncaught errors from the running version's code, newest last. */
-  errors: readonly string[];
-};
-
-/** A plugin block's fence in a sample's text: its info string and its text. */
-type Fence = { language: string; source: string };
-
 /**
- * The `plugin:<id>/<block>` fences in `markdown`, and those of the bare
- * languages in `bare` (a manifest's `fences`), in order.
+ * A plugin workshop on a plugin draft (#257, ADR 0004), in the web app: the
+ * client's workshop (`WorkshopModel`), built in the page's build worker and
+ * previewed in a plugin runtime of its own, against sample pages that never
+ * reach the server. Its themes can be shown across the app, its regions,
+ * blocks and commands only in the preview. The browser previews a build
+ * from the draft's build on the server, the desktop from what main is
+ * handed, both under `draft-<hash>`.
  */
-export function pluginFences(markdown: string, bare: ReadonlySet<string> = new Set()): Fence[] {
-  const fences: Fence[] = [];
-  let open: { marker: string; language: string; lines: string[] } | null = null;
-  for (const line of markdown.split('\n')) {
-    if (open) {
-      if (
-        line.trim().startsWith(open.marker) &&
-        line.trim().replaceAll(open.marker[0] ?? '`', '') === ''
-      ) {
-        fences.push({ language: open.language, source: open.lines.join('\n') });
-        open = null;
-      } else open.lines.push(line);
-      continue;
-    }
-    const match = /^ {0,3}(`{3,}|~{3,})\s*(\S+)\s*$/.exec(line);
-    const language = match?.[2];
-    if (match?.[1] && language && (language.startsWith('plugin:') || bare.has(language)))
-      open = { marker: match[1], language, lines: [] };
-  }
-  return fences;
-}
-
-/** `manifest` without its app code, for a preview the person hasn't let run it. */
-const withoutUi = ({ ui: _ui, ...rest }: Manifest): Manifest => rest;
-
-/** Failed, with what was said, as a version. */
-const failedVersion = (version: number, diagnostics: BuildDiagnostic[]): WorkshopVersion => ({
-  version,
-  diagnostics,
-  plugin: null,
-  hash: null,
-});
-
-const message = (error: unknown) => (error instanceof Error ? error.message : said('failed'));
-
-const ManifestId = z.object({ id: z.string() });
-
-/**
- * A version in the workshop's list: one built here, or one from the
- * conversation kept with the draft (#314) whose build this workshop hasn't
- * got, by its manifest's name and version (`history`), with no plugin.
- */
-export type Version = WorkshopVersion & { history?: { name: string; version: string } };
-
-/**
- * What the draft keeps of its workshop, as read on opening: `kept`, with
- * what was kept before if anything was, and the revision a save follows;
- * `old-server`, a server older than keeping; `unreadable`, kept by a later
- * app, say, and left as it is; `unread`, the read failed, so nothing is
- * kept over it; or `failed`, the draft itself couldn't be read.
- */
-export type Kept =
-  | { status: 'kept'; workshop: KeptWorkshop | null; revision: number }
-  | { status: 'old-server' | 'unreadable' | 'unread' | 'failed' };
-
-/** The same problems, in the same order. */
-const sameDiagnostics = (a: readonly BuildDiagnostic[], b: readonly BuildDiagnostic[]) =>
-  JSON.stringify(a) === JSON.stringify(b);
-
-/**
- * Whether `draft` is a copy of another plugin: it started from a library
- * version, and its manifest names another ID, such as the one the server
- * gave a copy of someone else's plugin. The person's own plugin keeps its ID.
- */
-function copyOf(draft: pluginDraftRoutes.DraftSummary, files: ReadonlyMap<string, string>) {
-  const from = draft.from?.pluginId;
-  const text = files.get(MANIFEST_FILE);
-  if (!from || text === undefined) return null;
-  try {
-    const parsed = ManifestId.safeParse(JSON.parse(text));
-    return parsed.success && parsed.data.id !== from ? { from, id: parsed.data.id } : null;
-  } catch {
-    return null;
-  }
-}
-
-const encoder = new TextEncoder();
-const byteSize = (text: string) => encoder.encode(text).length;
-
-/**
- * A plugin workshop on a plugin draft (#257, ADR 0004): the draft's files,
- * read from the server when it opens and held here, each change saved
- * before it counts; builds made in the page's build worker and kept for
- * the conversation; and a preview of a built version running in a plugin
- * runtime of its own, against sample pages that never reach the server.
- * Its themes can be shown across the app, its regions, blocks and commands
- * only in the preview. The browser previews a build from the draft's
- * build on the server, the desktop from what main is handed, both under
- * `draft-<hash>`.
- *
- * What the preview runs is always one version that built, chosen by
- * number: a failed build leaves it running. Stopping or unloading counts
- * a generation, so a build that finishes afterwards adds no version, and
- * a load takes the preview at once, never later. App code runs only once
- * the person allows it.
- */
-export class Workshop {
-  /** Names this workshop in the app's queries. */
-  readonly id = crypto.randomUUID();
-  /** The plugin draft it works on. */
-  readonly draftId: string;
-  /**
-   * The name of the person who shared the draft (#315), or null for the
-   * person's own: they read, change and preview it, and only its owner
-   * publishes it.
-   */
-  readonly sharedBy: string | null;
-  readonly samples = sampleStore();
+export class Workshop extends WorkshopModel {
   /**
    * Where the person is in the preview, as its plugin sees it: the sample
    * page shown, which the preview reports, and navigating, which opens
@@ -212,86 +60,44 @@ export class Workshop {
   readonly location = createLocation();
   /** What its plugin draws with the app's reader, which the preview draws (`RenderedMarkdown`). */
   readonly markdown = createMarkdownDrawings();
-  readonly preview: PluginRuntime;
-  readonly #bundler = new Bundler();
-  /** What the draft keeps of its workshop, once read as it opens. */
-  readonly kept: Promise<Kept>;
-  #keptRead: (kept: Kept) => void = () => {};
-  #state: WorkshopState = {
-    phase: 'starting',
-    failure: null,
-    draft: null,
-    files: new Map(),
-    binary: new Map(),
-    copy: null,
-    problem: null,
-    opening: true,
-    versions: [],
-    building: false,
-    running: null,
-    appCode: false,
-    theme: null,
-    errors: [],
-  };
-  readonly #listeners = new Set<() => void>();
-  /** Each version that built, by number, with its files. */
-  readonly #built = new Map<number, Built>();
+  declare readonly preview: PluginRuntime;
+  readonly #bundler: Bundler;
   /** Builds whose files the preview can load now, by hash. */
   readonly #served = new Set<string>();
-  /** The last large upload: the account sends one at a time. */
-  #uploading: Promise<unknown> = Promise.resolve();
-  /** Counts stops and unloads: a build or load begun before one is dropped. */
-  #generation = 0;
-  /** Lists nothing for one refresh, so a version loads afresh. */
-  #holding = false;
-  /** Builds under way, a stopped one included until it answers. */
-  #building = 0;
-  /**
-   * Its plugin's settings, by ID, while the workshop is open: in memory, so
-   * the person's own settings for an installed version stay as they are.
-   * Kept from one version to the next, as an update keeps them.
-   */
-  #settings: Record<string, Settings> = {};
   /** The stylesheet of the theme this workshop shows across the app, while it does. */
   #theming: string | null = null;
   readonly #unwatchTheme: () => void;
-  readonly #unwatchSamples: () => void;
-
-  /** What the draft keeps is read after this, a closed workshop's last save. */
-  readonly #after: Promise<void>;
 
   constructor(
     draftId: string,
     after: Promise<void> = Promise.resolve(),
     sharedBy: string | null = null,
   ) {
-    this.draftId = draftId;
-    this.sharedBy = sharedBy;
-    this.#after = after;
+    const bundler = new Bundler();
+    super({
+      draftId,
+      after,
+      sharedBy,
+      api,
+      words,
+      errorMessage,
+      build: (texts, binary) => buildDraft(texts, binary, bundler),
+      askTrash: (request, signal) => pluginTrashPrompts.ask(request, signal),
+    });
+    this.#bundler = bundler;
     // The workshop's versions: approving one runs it in the preview, in place of what runs.
     const versions: PluginStore<number> = {
       list: async () => {
         const safeMode = desktop ? (await desktop.plugins()).safeMode : tabSafeMode.on();
-        const none = {
+        const previewed = this.previewed();
+        return {
           safeMode,
-          plugins: [],
-          access: {},
-          settings: {},
+          plugins: previewed ? [previewed.plugin] : [],
+          access: previewed?.access ?? {},
+          settings: previewed?.settings ?? {},
           offHere: [],
           unavailable: {},
         };
-        const running = this.#state.running?.plugin;
-        if (!running || this.#holding) return none;
-        const settings = { ...this.#settings };
-        const manifest = this.#state.appCode ? running.manifest : withoutUi(running.manifest);
-        // The samples' whole space, to the manifest's access.
-        const access =
-          manifest.access === 'none'
-            ? {}
-            : {
-                [manifest.id]: [{ spaceId: SAMPLE_SPACE, folderId: null, access: manifest.access }],
-              };
-        return { ...none, plugins: [{ ...running, manifest }], access, settings };
       },
       approve: (version) => this.load(version),
       enable: async (_plugin, on) => {
@@ -304,12 +110,10 @@ export class Workshop {
       // The preview is no device's: its version runs while it is shown.
       setOffHere: async () => {},
       // Kept here only, so trying a version leaves the person's settings as they are.
-      setSettings: async ({ id }, settings) => {
-        this.#settings = { ...this.#settings, [id]: settings };
-      },
+      setSettings: async ({ id }, settings) => this.setSettings(id, settings),
       remove: () => this.unload(),
     };
-    this.preview = createRuntime(versions, {
+    const preview = createRuntime(versions, {
       session: vaultSession,
       // Its problems are the assistant's to read, through its report.
       english: true,
@@ -325,395 +129,46 @@ export class Workshop {
           ? []
           : [{ spaceId: SAMPLE_SPACE, name: 'Sample pages', icon: null }],
     });
-    this.preview.start();
-    // A sample changed: what `index` and `query` give the plugin may have.
-    this.#unwatchSamples = this.samples.subscribe(() =>
-      this.preview.indexChanged([{ spaceId: SAMPLE_SPACE, folderIds: [] }]),
-    );
+    preview.start();
     // Settings' picker shares the preview: one it shows, or stops, ends this one.
     this.#unwatchTheme = pluginTheme.subscribe(() => {
       if (this.#theming && pluginTheme.get().preview?.href !== this.#theming) {
         this.#theming = null;
-        this.#set({ theme: null });
+        this.set({ theme: null });
       }
     });
     window.addEventListener('error', this.#caught);
     window.addEventListener('unhandledrejection', this.#rejected);
-    this.kept = new Promise((resolve) => (this.#keptRead = resolve));
-    void this.#start();
-  }
-
-  subscribe = (listener: () => void) => {
-    this.#listeners.add(listener);
-    return () => void this.#listeners.delete(listener);
-  };
-
-  state = () => this.#state;
-
-  #set(change: Partial<WorkshopState>) {
-    this.#state = { ...this.#state, ...change };
-    for (const listener of this.#listeners) listener();
-  }
-
-  /**
-   * Read the draft whole, with what it keeps of its workshop, then build it
-   * and preview what built, without the assistant. A build that matches the
-   * newest kept version is that version again.
-   */
-  async #start() {
-    try {
-      const params = { draftId: this.draftId };
-      const { draft, files } = await api.call(pluginDraftRoutes.getDraft, { params });
-      // Fonts and images are read only when it has some, as a server older than them has none.
-      const binary =
-        draft.files > files.length
-          ? (await api.call(pluginDraftRoutes.getDraftBinaryFiles, { params })).files
-          : [];
-      await this.#after;
-      const kept = await this.#readKept();
-      if (this.#state.phase === 'ended') {
-        this.#keptRead({ status: 'failed' });
-        return;
-      }
-      const texts = new Map(files.map(({ path, text }) => [path, text]));
-      this.#set({
-        phase: 'ready',
-        draft,
-        files: texts,
-        binary: new Map(binary.map(({ path, data }) => [path, fromBase64(data)])),
-        copy: copyOf(draft, texts),
-      });
-      if (kept.status === 'kept' && kept.workshop) this.#restore(kept.workshop);
-      this.#keptRead(kept);
-    } catch (error) {
-      this.#keptRead({ status: 'failed' });
-      if (this.#state.phase !== 'ended') {
-        this.#set({ phase: 'failed', failure: errorMessage(error), opening: false });
-      }
-      return;
-    }
-    try {
-      // Fonts and images alone have no manifest to build, as after Add file….
-      if (this.#state.files.size === 0) return;
-      await this.buildAndPreview(true);
-    } catch (error) {
-      this.#set({ problem: message(error) });
-    } finally {
-      this.#set({ opening: false });
-    }
-  }
-
-  /** What the draft keeps of its workshop. Never throws. */
-  async #readKept(): Promise<Kept> {
-    try {
-      const { workshop, revision } = await api.call(pluginDraftRoutes.getDraftWorkshop, {
-        params: { draftId: this.draftId },
-      });
-      if (workshop === null) return { status: 'kept', workshop: null, revision };
-      const kept = KeptWorkshop.safeParse(workshop);
-      return kept.success
-        ? { status: 'kept', workshop: kept.data, revision }
-        : { status: 'unreadable' };
-    } catch (error) {
-      // The draft was just read, so only a server without the route answers 404.
-      if (error instanceof ApiError && error.status === 404) return { status: 'old-server' };
-      // Its files open as ever; nothing is kept over what couldn't be read.
-      return { status: 'unread' };
-    }
-  }
-
-  /** Start from what was kept: its versions as history, and its samples. */
-  #restore({ versions, samples, made }: KeptWorkshop) {
-    this.samples.restore(samples, made);
-    this.#set({
-      versions: versions.map(({ version, diagnostics, hash, plugin }) =>
-        plugin
-          ? { version, diagnostics, plugin: null, hash, history: plugin }
-          : failedVersion(version, diagnostics),
-      ),
-    });
-  }
-
-  /** The versions as the draft keeps them: their builds stay here. */
-  keptVersions() {
-    return this.#state.versions.map(({ version, diagnostics, hash, plugin, history }) => ({
-      version,
-      // In one order, so the same build keeps the same text.
-      diagnostics: diagnostics.map(({ severity, file, line, column, message }) => ({
-        severity,
-        file,
-        line,
-        column,
-        message,
-      })),
-      hash,
-      plugin: plugin
-        ? { name: plugin.manifest.name, version: plugin.manifest.version }
-        : (history ?? null),
-    }));
-  }
-
-  /**
-   * Build the draft's files into the next version, and preview it if it
-   * built. `again`, as the workshop opens: a build like the newest version
-   * is that version, not another.
-   */
-  async buildAndPreview(again = false) {
-    const version = await this.#build(undefined, again);
-    if (version?.plugin) await this.load(version.version);
-  }
-
-  #open() {
-    if (this.#state.phase !== 'ready') throw new Error(english('notOpen'));
+    this.open(preview);
   }
 
   // Errors thrown by the running version's code, which its files' address names.
   readonly #caught = (event: ErrorEvent) => {
     if (this.#ours(event.filename))
-      this.#error(`${event.message} (${event.filename}:${event.lineno})`);
+      this.reportError(`${event.message} (${event.filename}:${event.lineno})`);
   };
 
   readonly #rejected = (event: PromiseRejectionEvent) => {
     const { reason } = event;
-    if (reason instanceof Error && this.#ours(reason.stack)) this.#error(reason.message);
+    if (reason instanceof Error && this.#ours(reason.stack)) this.reportError(reason.message);
   };
 
   #ours(where: string | undefined) {
-    const key = this.#state.running?.plugin?.key;
+    const key = this.state().running?.plugin?.key;
     return key !== undefined && where?.includes(`/${key}/`) === true;
   }
 
-  #error(message: string) {
-    this.#set({ errors: [...this.#state.errors, message].slice(-MAX_ERRORS) });
-  }
-
-  /** The draft's files, with their sizes in bytes, by path; fonts and images marked `binary`. */
-  files = (): WorkshopFile[] => {
-    this.#open();
-    return [
-      ...[...this.#state.files].map(([path, text]) => ({ path, size: byteSize(text) })),
-      ...[...this.#state.binary].map(([path, data]) => ({
-        path,
-        size: data.length,
-        binary: true as const,
-      })),
-    ].sort((a, b) => a.path.localeCompare(b.path));
-  };
-
-  read = (path: string) => {
-    this.#open();
-    if (this.#state.binary.has(path)) {
-      throw new Error(`${path} is a font or image, so it can’t be read as text.`);
-    }
-    const text = this.#state.files.get(path);
-    if (text === undefined) throw new Error(`There’s no ${path} in the draft.`);
-    return text;
-  };
-
-  /** Refuse a file of `size` bytes at `path` that the draft's limits don't leave room for. */
-  #room(path: string, size: number, say = english) {
-    const others = [
-      ...[...this.#state.files].flatMap(([other, text]) =>
-        other === path ? [] : [byteSize(text)],
-      ),
-      ...[...this.#state.binary].flatMap(([other, data]) => (other === path ? [] : [data.length])),
-    ];
-    if (others.length + 1 > MAX_DRAFT_FILES) {
-      throw new Error(say('tooManyFiles', { count: MAX_DRAFT_FILES }));
-    }
-    if (others.reduce((total, other) => total + other, size) > MAX_DRAFT_BYTES) {
-      throw new Error(say('tooLarge'));
-    }
-  }
-
   /**
-   * Save a file to the draft on the server; the copy here changes only once
-   * the server has it. The draft's limits are checked here first, to say
-   * which one a file breaks; the server checks them again.
+   * Make a build's files loadable under `draft-<hash>`: on the desktop main
+   * serves what it is handed; in the browser it becomes the draft's one
+   * build on the server, served from the library's file route. Either way
+   * the answer must be the hash built here. In the browser the check runs
+   * in its turn among the uploads, so it sees what the server holds by then.
    */
-  async write(path: string, text: string) {
-    this.#open();
-    const problem = draftPathProblem(path);
-    if (problem) throw new Error(problem);
-    if (isBinaryDraftPath(path)) {
-      throw new Error(
-        `${path} is a font or image: only the person adds one, with Add file… in the workshop.`,
-      );
-    }
-    if (text.includes('\0')) throw new Error('A draft file can’t hold a NUL character.');
-    const size = byteSize(text);
-    if (size > MAX_DRAFT_FILE_BYTES) throw new Error('A draft file holds 256 KB at most.');
-    this.#room(path, size);
-    await this.#change(
-      () =>
-        api.call(pluginDraftRoutes.changeDraft, {
-          params: this.#params,
-          body: { put: [{ path, text }] },
-        }),
-      (files) => files.set(path, text),
-    );
-  }
-
-  /**
-   * Add a font or image under `public/`, or replace one, as the person
-   * chose it. Its own upload, after any this workshop is sending.
-   */
-  async addBinary(path: string, data: Uint8Array) {
-    this.#open();
-    if (draftPathProblem(path))
-      throw new Error(
-        said('badPath', {
-          path,
-          kinds: DRAFT_FILE_KINDS.join(', '),
-          binary: DRAFT_BINARY_KINDS.join(', '),
-          folder: 'public/<name>',
-        }),
-      );
-    if (!isBinaryDraftPath(path)) throw new Error(said('notBinary', { path }));
-    if (data.length > MAX_DRAFT_BINARY_FILE_BYTES) {
-      throw new Error(said('binaryTooLarge', { path }));
-    }
-    this.#room(path, data.length, said);
-    await this.#change(
-      () =>
-        this.oneLargeUpload(() =>
-          api.call(pluginDraftRoutes.putDraftBinaryFile, {
-            params: this.#params,
-            body: { path, data: toBase64(data) },
-          }),
-        ),
-      (_files, binary) => binary.set(path, data),
-    );
-  }
-
-  /** Remove a file, text or binary. */
-  async remove(path: string) {
-    this.#open();
-    const problem = draftPathProblem(path);
-    if (problem) throw new Error(problem);
-    await this.#change(
-      () =>
-        api.call(pluginDraftRoutes.changeDraft, { params: this.#params, body: { remove: [path] } }),
-      (files, binary) => {
-        files.delete(path);
-        binary.delete(path);
-      },
-    );
-  }
-
-  get #params() {
-    return { draftId: this.draftId };
-  }
-
-  /** Send a change, then make it here too, once the server has it. */
-  async #change(
-    send: () => Promise<{ draft: pluginDraftRoutes.DraftSummary }>,
-    apply: (files: Map<string, string>, binary: Map<string, Uint8Array>) => void,
-  ) {
-    const { draft } = await send();
-    if (this.#state.phase === 'ended') return;
-    // From the files as they are now: another change may have landed meanwhile.
-    const files = new Map(this.#state.files);
-    const binary = new Map(this.#state.binary);
-    apply(files, binary);
-    // A copy's note names the ID it has now, such as one chosen after Publish found its first taken.
-    const { copy } = this.#state;
-    this.#set({ draft, files, binary, copy: copy && (copyOf(draft, files) ?? copy) });
-  }
-
-  /** Build the draft's files into the next version. Null if stopped or unloaded meanwhile. */
-  build(signal?: AbortSignal): Promise<Version | null> {
-    return this.#build(signal, false);
-  }
-
-  async #build(signal: AbortSignal | undefined, again: boolean): Promise<Version | null> {
-    this.#open();
-    const generation = this.#generation;
-    this.#building += 1;
-    this.#set({ building: true });
-    try {
-      const result = await buildDraft(this.#state.files, this.#state.binary, this.#bundler).catch(
-        (problem: unknown): Awaited<ReturnType<typeof buildDraft>> => ({
-          diagnostics: [
-            { severity: 'error', file: null, line: null, column: null, message: message(problem) },
-          ],
-          built: null,
-        }),
-      );
-      if (generation !== this.#generation || signal?.aborted || this.#state.phase !== 'ready') {
-        return null;
-      }
-      const { versions } = this.#state;
-      const { built } = result;
-      // The same build as the newest, kept from before: the same version, now with its build.
-      const last = versions.at(-1);
-      const same =
-        again &&
-        last !== undefined &&
-        (built
-          ? last.hash === built.hash
-          : last.hash === null && sameDiagnostics(last.diagnostics, result.diagnostics));
-      const number = same ? last.version : (last?.version ?? 0) + 1;
-      const version: Version = built
-        ? {
-            version: number,
-            diagnostics: result.diagnostics,
-            plugin: installedPlugin({
-              manifest: built.manifest,
-              key: draftKey(built.hash),
-              development: null,
-              library: false,
-              enabled: true,
-            }),
-            hash: built.hash,
-          }
-        : failedVersion(number, result.diagnostics);
-      if (built) this.#built.set(number, built);
-      this.#set({ versions: [...(same ? versions.slice(0, -1) : versions), version] });
-      return version;
-    } finally {
-      this.#building -= 1;
-      this.#set({ building: this.#building > 0 });
-    }
-  }
-
-  /**
-   * A version that built, as its folder's files and its hash: what the
-   * preview and an export use, and what Publish uploads.
-   */
-  versionFiles(version: number): { files: PluginUploadFile[]; hash: string } {
-    const built = this.#built.get(version);
-    if (!built) throw new Error(english('notBuilt', { version }));
-    return {
-      files: [...built.bytes].map(([path, data]) => ({ path, data })),
-      hash: built.hash,
-    };
-  }
-
-  /**
-   * Send one large upload (a preview's build, a version to publish) after
-   * any this workshop is sending: the server takes one at a time from an account.
-   */
-  oneLargeUpload<T>(send: () => Promise<T>): Promise<T> {
-    const sent = this.#uploading.then(send);
-    this.#uploading = sent.catch(() => {});
-    return sent;
-  }
-
-  /**
-   * Make version `version`'s files loadable under `draft-<hash>`: on the
-   * desktop main serves what it is handed; in the browser it becomes the
-   * draft's one build on the server, served from the library's file route.
-   * Either way the answer must be the hash built here. In the browser the
-   * check runs in its turn among the uploads, so it sees what the server
-   * holds by then.
-   */
-  async #serve(version: number) {
-    const { files, hash } = this.versionFiles(version);
-    const mismatch = () => new Error(english('mismatch'));
+  protected override async serveBuild(files: PluginUploadFile[], hash: string) {
     if (desktop) {
       if (this.#served.has(hash)) return;
-      if ((await desktop.workshopPreview(files)) !== hash) throw mismatch();
+      if ((await desktop.workshopPreview(files)) !== hash) throw this.mismatch();
       // Main keeps every build it was handed.
       this.#served.add(hash);
       return;
@@ -724,119 +179,36 @@ export class Workshop {
         params: { draftId: this.draftId },
         body: { files: files.map(({ path, data }) => ({ path, data: toBase64(data) })) },
       });
-      if (answer.hash !== hash) throw mismatch();
+      if (answer.hash !== hash) throw this.mismatch();
       // The server keeps one build a draft.
       this.#served.clear();
       this.#served.add(hash);
     });
   }
 
-  /**
-   * Serve the version the preview runs, before it fetches more of its files
-   * (app code once allowed, a theme): a stopped load may have replaced it.
-   */
-  async #serveRunning() {
-    // Again if a load took the preview meanwhile: its upload went first.
-    let served: Version | null = null;
-    try {
-      while (this.#state.running && this.#state.running !== served) {
-        served = this.#state.running;
-        await this.#serve(served.version);
-      }
-    } catch (error) {
-      this.#set({ problem: message(error) });
-    }
-  }
-
-  /** Run version `version` in the preview, in place of what runs now. */
-  async load(version: number, signal?: AbortSignal) {
-    const record = this.#state.versions.find((built) => built.version === version);
-    if (record?.history) {
-      throw new Error(english('fromBefore', { version }));
-    }
-    if (!record?.plugin) throw new Error(english('notPreviewable', { version }));
-    if (signal?.aborted || this.#state.phase !== 'ready') return;
-    const generation = this.#generation;
-    await this.#serve(version);
-    if (generation !== this.#generation || signal?.aborted || this.#state.phase !== 'ready') {
-      return;
-    }
-    this.#set({ running: record, errors: [], problem: null });
-    await this.preview.refresh();
-    this.#showTheme();
-    // What it registers as it starts, for the report that follows. App code
-    // that never finishes starting doesn't hold this up past a script's budget.
-    await Promise.race([
-      this.preview.started(record.plugin.manifest.id),
-      new Promise((resolve) => setTimeout(resolve, SCRIPT_BUDGET_MS)),
-    ]);
-  }
-
-  /**
-   * Let this workshop's app code run in the preview, or stop it: it runs
-   * inside WikiStow with the app's own trust, as an installed App plugin's.
-   */
-  async allowAppCode(allow: boolean) {
-    if (allow) await this.#serveRunning();
-    this.#set({ appCode: allow });
-    this.#holding = true;
-    await this.preview.refresh();
-    this.#holding = false;
-    await this.preview.refresh();
-  }
-
-  /** Show one of the running version's themes across the app, or none. */
-  async showTheme(themeId: string | null) {
-    if (themeId !== null) await this.#serveRunning();
-    this.#set({ theme: themeId });
-    this.#showTheme();
-  }
-
-  #showTheme() {
-    const plugin = this.#state.running?.plugin;
-    const theme = plugin?.manifest.themes.find(({ id }) => id === this.#state.theme);
+  /** The running version's theme across the app, or none: only its own is taken away. */
+  protected override themeShown() {
+    const { running, theme: shown } = this.state();
+    const plugin = running?.plugin;
+    const theme = plugin?.manifest.themes.find(({ id }) => id === shown);
     if (plugin && theme) {
       const href = `/plugins/${plugin.manifest.id}/${plugin.key}/${theme.stylesheet}`;
       this.#theming = href;
       pluginTheme.preview({ base: theme.base, href }, 'workshop');
       return;
     }
-    if (this.#state.theme !== null) this.#set({ theme: null });
+    if (shown !== null) this.set({ theme: null });
     // Only its own: a preview Settings shows now isn't this workshop's to stop.
     const ours = this.#theming !== null && pluginTheme.get().preview?.href === this.#theming;
     this.#theming = null;
     if (ours) pluginTheme.preview(null);
   }
 
-  /**
-   * Stop what is under way: a build running now makes no version, and
-   * nothing begun before this replaces the preview.
-   */
-  stop() {
-    this.#generation += 1;
-  }
-
-  /** Stop, and run nothing in the preview. */
-  async unload() {
-    this.stop();
-    this.#set({ running: null, theme: null, errors: [] });
-    this.#showTheme();
-    await this.preview.refresh();
-  }
-
-  /**
-   * End the workshop: the preview stops, and the versions built go with the
-   * conversation. The draft stays on the server.
-   */
-  end() {
-    if (this.#state.phase === 'ended') return;
-    this.stop();
-    this.#set({ phase: 'ended', running: null, theme: null });
-    this.#showTheme();
-    this.preview.stop();
+  override end() {
+    if (this.state().phase === 'ended') return;
+    super.end();
     this.#bundler.stop();
     this.#unwatchTheme();
-    this.#unwatchSamples();
     window.removeEventListener('error', this.#caught);
     window.removeEventListener('unhandledrejection', this.#rejected);
   }
@@ -846,117 +218,5 @@ export class Workshop {
     if (!desktop) throw new Error(said('exportDesktop'));
     const { files, hash } = this.versionFiles(version);
     return desktop.workshopExport(files, hash);
-  }
-
-  /**
-   * The person typed in the preview's editor, drawn for the sample's
-   * `outside` count: the sample changes, and the plugin is told, as of a save.
-   */
-  typed(pageId: string, markdown: string, outside: number) {
-    const revision = this.samples.typed(pageId, markdown, outside);
-    if (revision === null) return;
-    this.preview.deliver({
-      event: 'draft.saved',
-      payload: { page: { spaceId: SAMPLE_SPACE, pageId }, revision },
-    });
-  }
-
-  /** Run one of the running version's commands on a sample page, in the preview's editor. */
-  async runCommand(commandId: string, pageId: string) {
-    const sample = this.samples.get().find((page) => page.pageId === pageId);
-    const id = this.#state.running?.plugin?.manifest.id;
-    if (!sample || !id)
-      throw new Error(
-        sample ? 'Nothing is running in the preview.' : `There’s no sample page ${pageId}.`,
-      );
-    await this.preview.runCommand(id, commandId, {
-      page: { spaceId: SAMPLE_SPACE, pageId },
-      version: 'draft',
-      revision: String(sample.outside),
-      draft: null,
-    });
-  }
-
-  /**
-   * What the preview shows, as data: the version running and the last
-   * build, what the plugin registered, its problems and errors, and each
-   * sample page with its blocks' fields and calculated outputs.
-   */
-  async report() {
-    const { versions, running, appCode, theme, errors } = this.#state;
-    const snapshot = this.preview.get();
-    const manifest = running?.plugin?.manifest;
-    const status = snapshot.plugins.find((entry) => entry.plugin.manifest.id === manifest?.id);
-    const latest = versions.at(-1);
-    const samples = [];
-    for (const sample of this.samples.flushed()) {
-      const page = { spaceId: SAMPLE_SPACE, pageId: sample.pageId };
-      const blocks = [];
-      // Fields bound to a property show the sample's value, as its previews do.
-      const properties = pageBlockProperties(sample.markdown);
-      const bare = new Set(Object.keys(manifest?.fences ?? {}));
-      for (const { language, source } of pluginFences(sample.markdown, bare)) {
-        const results = await this.preview.blockResults(language, page, source, properties);
-        blocks.push(
-          results
-            ? { block: language, fields: results.fields, outputs: results.outputs }
-            : {
-                block: language,
-                drawn: snapshot.blocks.has(language)
-                  ? 'by its view'
-                  : 'not by any running plugin: shown as text',
-              },
-        );
-      }
-      samples.push({
-        pageId: sample.pageId,
-        title: sample.title,
-        ...(sample.copyOf ? { copyOf: sample.copyOf } : {}),
-        markdown:
-          sample.markdown.length > MAX_SAMPLE_TEXT
-            ? `${sample.markdown.slice(0, MAX_SAMPLE_TEXT)}\n[… cut: ${sample.markdown.length} characters in all]`
-            : sample.markdown,
-        blocks,
-      });
-    }
-    return {
-      running: running?.plugin
-        ? {
-            version: running.version,
-            name: running.plugin.manifest.name,
-            level: running.plugin.level,
-            appCode: manifest?.ui
-              ? appCode
-                ? 'running'
-                : 'not running: waiting for the person to allow it'
-              : 'none',
-            warnings: running.diagnostics,
-          }
-        : null,
-      latestBuild:
-        latest && latest !== running
-          ? {
-              version: latest.version,
-              built: latest.plugin !== null || latest.history !== undefined,
-              ...(latest.history ? { previewable: false } : {}),
-              diagnostics: latest.diagnostics,
-            }
-          : null,
-      problem: status?.problem ?? null,
-      errors,
-      registered: {
-        commands: snapshot.commands.map(({ id, title }) => ({ id, title })),
-        blocks: [...snapshot.blocks.keys()],
-        inline: [...snapshot.inline.keys()],
-        regions: Object.fromEntries(
-          Object.entries(snapshot.regions).flatMap(([region, list]) =>
-            list.length > 0 ? [[region, list.map(({ id }) => id)]] : [],
-          ),
-        ),
-        themes: manifest?.themes.map(({ id, name, base }) => ({ id, name, base })) ?? [],
-      },
-      themeShown: theme,
-      samples,
-    };
   }
 }

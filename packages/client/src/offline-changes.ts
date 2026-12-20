@@ -3,6 +3,7 @@
 // note and the phone's Changes made offline both read them from here, so
 // they decide alike (#1286).
 import type { FolderId } from '@wikistow/contracts';
+import { reviseMetadata } from './metadata.ts';
 import {
   heldBehind,
   listedIn,
@@ -10,7 +11,9 @@ import {
   type QueueEntry,
   type QueuedFolder,
   type QueuedPublish,
+  type QueuedRename,
 } from './operations/queue.ts';
+import type { LoadedMetadata } from './operations/records.ts';
 
 /** A change's name: its page's title (or `untitled`), its folder's name, or what it was named when made. */
 export function changeName(entry: QueueEntry, untitled: string): string {
@@ -102,3 +105,24 @@ export function stoppedAbove(
   }
   return null;
 }
+
+/**
+ * For a folder renamed offline that someone changed meanwhile (`conflict`):
+ * the folder as **Yours** would leave it, the changes made here on top of
+ * `theirs` (as `renameOnTop` sends them), or, with theirs unknown or in a
+ * newer format, as renamed here. Theirs is the folder as the server has it,
+ * without the changes waiting on this device.
+ */
+export const renameYours = (
+  entry: QueuedRename,
+  theirs: LoadedMetadata | null,
+): LoadedMetadata => ({
+  ...entry.base,
+  opened: {
+    kind: 'current',
+    metadata:
+      theirs?.opened.kind === 'current'
+        ? reviseMetadata(theirs.opened, entry.changes)
+        : renamedMetadata(entry),
+  },
+});

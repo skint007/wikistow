@@ -3,7 +3,8 @@
 // holding only Mermaid and the web's host script (`diagram.html`, built by
 // `apps/mobile-editor`). It draws each diagram it is sent and hands back
 // SVG text, which the reader and the editor show as an image, where nothing
-// in it runs. The frame is shown for the first diagram, when Mermaid loads,
+// in it runs, and, for a public copy, a PNG of it drawn on the page's
+// canvas (`png`, #1344). The frame is shown for the first diagram, when Mermaid loads,
 // and goes once idle, with the session, or if it doesn't load or takes too
 // long over a diagram, failing those it hadn't drawn. Kept apart from the
 // screen (`DiagramFrameView`), so it runs in Node's tests.
@@ -16,6 +17,11 @@ export const READY_MS = 2_000;
 export const DRAW_MS = 10_000;
 /** How long the frame stays once nothing is being drawn, so Mermaid isn't kept loaded. */
 export const IDLE_MS = 60_000;
+/** Each pixel of a diagram drawn as a PNG, so it is sharp on a dense screen, as the web's `PNG_SCALE`. */
+export const PNG_SCALE = 2;
+
+/** A diagram as a PNG, and the width it shows at, as `shareCopy` takes it (`DrawnDiagram`). */
+export type DrawnPng = { png: Uint8Array; width: number };
 
 /** Why the frame failed a diagram, rather than Mermaid. */
 export type FrameReason = 'notLoaded' | 'tooLong' | 'failed' | 'locked';
@@ -30,10 +36,14 @@ export class DiagramFailed extends Error {
   }
 }
 
-/** What the frame says to the app (`apps/web/diagram/host.js`). */
+/**
+ * What the frame says to the app (`apps/web/diagram/host.js`, and the
+ * phone's own `apps/mobile-editor/diagram/png.js` for a PNG, as base64).
+ */
 type FrameMessage =
   | { type: 'ready' }
   | { type: 'rendered'; id: number; svg: string }
+  | { type: 'png'; id: number; png: string; width: number }
   | { type: 'failed'; id: number; error: string };
 
 const isFrameMessage = (data: unknown): data is FrameMessage =>
@@ -46,14 +56,25 @@ const isFrameMessage = (data: unknown): data is FrameMessage =>
       typeof data.id === 'number' &&
       'svg' in data &&
       typeof data.svg === 'string') ||
+    (data.type === 'png' &&
+      'id' in data &&
+      typeof data.id === 'number' &&
+      'png' in data &&
+      typeof data.png === 'string' &&
+      'width' in data &&
+      typeof data.width === 'number') ||
     (data.type === 'failed' &&
       'id' in data &&
       typeof data.id === 'number' &&
       'error' in data &&
       typeof data.error === 'string'));
 
-type Waiting = { resolve: (svg: string) => void; reject: (error: Error) => void };
-type Job = { id: number; source: string; look: unknown };
+type Waiting = { resolve: (answer: string | DrawnPng) => void; reject: (error: Error) => void };
+/** What the frame is asked: a diagram drawn, or a drawn one's SVG as a PNG. */
+type Ask =
+  | { type: 'render'; source: string; look: unknown }
+  | { type: 'png'; svg: string; scale: number };
+type Job = Ask & { id: number };
 
 /** What the frame's view does for it: say a message to the page in it. */
 export type FrameView = { post: (message: object) => void };
@@ -100,26 +121,47 @@ export class Diagrams {
     const kept = this.#drawn.get(key);
     if (kept) return kept;
     if (this.#ended) return Promise.reject(new DiagramFailed('locked', 'locked'));
-    const id = this.#next++;
-    const drawn = new Promise<string>((resolve, reject) => {
-      this.#waiting.set(id, { resolve, reject });
-    });
+    const drawn = this.#ask({ type: 'render', source, look }) as Promise<string>;
     // Kept once drawn; one that failed is tried again when next asked.
     this.#drawn.set(key, drawn);
     drawn.catch(() => this.#drawn.delete(key));
+    return drawn;
+  }
+
+  /**
+   * The Mermaid diagram `source` as a PNG, in Mermaid's own light theme on
+   * a white ground, as a public copy shows it (ADR 0010, the web's
+   * `diagramPng`), and the width it shows at; or null if it doesn't draw.
+   */
+  async png(source: string): Promise<DrawnPng | null> {
+    try {
+      const svg = await this.draw(source, null);
+      if (this.#ended) return null;
+      const drawn = (await this.#ask({ type: 'png', svg, scale: PNG_SCALE })) as DrawnPng;
+      return drawn.png.length > 0 && drawn.width > 0 ? drawn : null;
+    } catch {
+      return null;
+    }
+  }
+
+  #ask(ask: Ask): Promise<string | DrawnPng> {
+    const id = this.#next++;
+    const answer = new Promise<string | DrawnPng>((resolve, reject) => {
+      this.#waiting.set(id, { resolve, reject });
+    });
     if (this.#frame === 0) {
       this.#frame = this.#frames += 1;
       this.#ready = false;
       this.#changed();
       this.#arm();
     }
-    if (!this.#ready || !this.#view) this.#queue.push({ id, source, look });
+    if (!this.#ready || !this.#view) this.#queue.push({ ...ask, id });
     else {
-      this.#post({ id, source, look });
+      this.#post({ ...ask, id });
       // The frame draws one at a time: one already going keeps its time.
       if (this.#waiting.size === 1) this.#arm();
     }
-    return drawn;
+    return answer;
   }
 
   /** The frame's view, once its WebView is there, or null once it isn't. */
@@ -145,7 +187,11 @@ export class Diagrams {
       const waiting = this.#waiting.get(data.id);
       this.#waiting.delete(data.id);
       if (data.type === 'rendered') waiting?.resolve(data.svg);
-      else waiting?.reject(new DiagramFailed(data.error));
+      else if (data.type === 'png') {
+        const bytes = pngBytes(data.png);
+        if (bytes) waiting?.resolve({ png: bytes, width: data.width });
+        else waiting?.reject(new DiagramFailed('The diagram’s image didn’t come through'));
+      } else waiting?.reject(new DiagramFailed(data.error));
     }
     this.#arm();
   }
@@ -170,7 +216,7 @@ export class Diagrams {
   }
 
   #post(job: Job) {
-    this.#view?.post({ type: 'render', ...job });
+    this.#view?.post(job);
   }
 
   /**
@@ -207,6 +253,18 @@ export class Diagrams {
     this.remove('locked');
     this.#drawn.clear();
     this.#listeners.clear();
+  }
+}
+
+/** A PNG's bytes from the frame's base64; null for anything else. */
+function pngBytes(base64: string): Uint8Array | null {
+  try {
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    // A PNG starts with its signature: anything else isn't one.
+    const signature = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+    return signature.every((byte, at) => bytes[at] === byte) ? bytes : null;
+  } catch {
+    return null;
   }
 }
 
