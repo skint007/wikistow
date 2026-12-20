@@ -592,7 +592,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
               // wasn't saved is kept (#1395).
               if (now === 'error' && refused(error)) {
                 if (!stoppedByRefusal.current) {
-                  void pageInfo(current.current, spaceId, pageId).catch(() => {});
+                  void pageInfo(current.current, spaceId, pageId).catch((asked: unknown) => {
+                    // The session ended meanwhile: signed out, as anywhere.
+                    if (asked instanceof ApiError && asked.code === 'unauthenticated') {
+                      expiredNow.current = true;
+                      setExpired(true);
+                    }
+                  });
                 }
                 stoppedByRefusal.current = true;
                 setRefusal(true);
@@ -1074,8 +1080,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             editing.close();
             // A long paste still being checked goes in first, and the title as
             // typed, and what was typed in a merge left open, which only the
-            // editor's page holds (#1395, #1290).
-            const said = await readAll(true);
+            // editor's page holds (#1395, #1290). Read at once too, for when
+            // the settled read can't answer in time, as while files are
+            // still being added: what the page holds now, not what was last said.
+            const [settledRead, nowRead] = await Promise.all([readAll(true), readAll()]);
+            const said = settledRead ?? nowRead;
             return keptOf(
               {
                 text: said?.markdown ?? held ?? editing.saved,

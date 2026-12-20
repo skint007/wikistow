@@ -138,11 +138,13 @@ export function MergeView({
     }
   };
   const chosen = merge.overlaps.filter((overlap) => choices[overlap.id] !== undefined).length;
+  // What was typed in each place's Edit…, by overlap, kept as its card keeps it.
+  const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
   const typedTo = useRef(onTyped);
   typedTo.current = onTyped;
   useEffect(() => {
-    typedTo.current?.(typedPlaces(t, merge, choices));
-  }, [t, merge, choices]);
+    typedTo.current?.(typedPlaces(t, merge, typed));
+  }, [t, merge, typed]);
 
   return (
     <section aria-labelledby="merge-heading" className="grid gap-4">
@@ -205,6 +207,7 @@ export function MergeView({
                 live={reviewMode !== undefined}
                 choice={choices[overlap.id]}
                 onChoose={(choice) => setChoices((before) => ({ ...before, [overlap.id]: choice }))}
+                onTyped={(text) => setTyped((before) => ({ ...before, [overlap.id]: text }))}
               />
             ))}
           </ol>
@@ -237,6 +240,7 @@ function OverlapCard({
   live = false,
   choice,
   onChoose,
+  onTyped,
 }: {
   overlap: Overlap;
   number: string;
@@ -247,6 +251,8 @@ function OverlapCard({
   live?: boolean;
   choice: Choice | undefined;
   onChoose: (choice: Choice) => void;
+  /** Text typed in Edit…, kept by the view whichever choice is pressed later. */
+  onTyped?: (text: string) => void;
 }) {
   const { t } = useT('editor');
   const named = { ...theirsValues(theirs), ...yoursValues(yours) };
@@ -290,6 +296,7 @@ function OverlapCard({
           spellCheck={false}
           onChange={(event) => {
             setEdited(event.target.value);
+            onTyped?.(event.target.value);
             onChoose({ edit: event.target.value });
           }}
           className={cn(

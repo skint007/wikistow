@@ -187,7 +187,8 @@ export function keptOf(
 /** What's kept as one text to copy: the title first, then the text, then each place typed at. */
 export const keptText = (kept: Kept): string =>
   [
-    kept.title,
+    // A title emptied has nothing to copy: the recovery screen says so.
+    kept.title || null,
     kept.text,
     ...kept.places.map(({ place, text }) => (place ? `${place}\n\n${text}` : text)),
   ]

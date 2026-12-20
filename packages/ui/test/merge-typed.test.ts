@@ -12,22 +12,20 @@ const t = ((key: string, values?: Record<string, unknown>) =>
 
 const page = (markdown: string): PagePayload => newPayload({ title: 'Plan', markdown });
 
-it('names each place typed at, and leaves out those as Edit… began or not edited', () => {
+it('names each place typed at, whatever is chosen there now, and leaves out text as Edit… began', () => {
   const base = page('# Plan\n\nWater weekly.\n\nFeed monthly.\n');
   const yours = page('# Plan\n\nWater daily.\n\nFeed weekly.\n');
   const theirs = page('# Plan\n\nWater never.\n\nFeed never.\n');
   const merge = pageMerge.mergePayloads(base, yours, theirs);
   expect(merge.overlaps.length).toBeGreaterThan(0);
-  const [first, second] = merge.overlaps;
+  const [first] = merge.overlaps;
   expect(typedPlaces(t, merge, {})).toEqual([]);
-  // Edit… chosen and left as it began: nothing the person typed.
+  // Typed back to what Edit… began with: nothing of the person's own.
   const began = first && 'draft' in first ? first.draft : '';
-  expect(typedPlaces(t, merge, { [first!.id]: { edit: began } })).toEqual([]);
-  // Typed at: kept, named as its card is.
-  const typed = typedPlaces(t, merge, {
-    [first!.id]: { edit: 'Water when dry.' },
-    ...(second && { [second.id]: 'yours' as const }),
-  });
+  expect(typedPlaces(t, merge, { [first!.id]: began })).toEqual([]);
+  // Typed at, and kept as the card keeps it, named as its card is; a place
+  // no longer in the merge is left out.
+  const typed = typedPlaces(t, merge, { [first!.id]: 'Water when dry.', gone: 'Lost place' });
   expect(typed).toEqual([
     {
       place: [first!.part === 'body' ? first!.under : null, `1 of ${merge.overlaps.length}`]

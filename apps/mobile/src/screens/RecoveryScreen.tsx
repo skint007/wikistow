@@ -23,7 +23,10 @@ export function RecoveryScreen({ words }: { words: Words }) {
   // Each part kept, named when there is more than the text alone: the
   // title as typed, and what was typed at a merge's places (#1290).
   const parts = [
-    ...(kept.title !== null ? [{ label: words.recovery.title, text: kept.title }] : []),
+    // A title emptied shows as the tree names a page without one.
+    ...(kept.title !== null
+      ? [{ label: words.recovery.title, text: kept.title || words.pages.untitled }]
+      : []),
     ...(kept.text !== null ? [{ label: words.recovery.text, text: kept.text }] : []),
     ...kept.places.map(({ place, text }) => ({
       label: place ? filled(words.recovery.place, { place }) : words.recovery.placeUnnamed,

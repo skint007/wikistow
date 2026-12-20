@@ -201,6 +201,12 @@ describe('what of a page is kept', () => {
     expect(keptText(both!)).toBe('Plans\n\n# Plan\n\nMore');
   });
 
+  it('keeps a title emptied, with nothing of it to copy', () => {
+    const emptied = keptOf({ text: '# Plan\n\nMore', title: '', places: [] }, saved);
+    expect(emptied).toEqual({ text: '# Plan\n\nMore', title: '', places: [] });
+    expect(keptText(emptied!)).toBe('# Plan\n\nMore');
+  });
+
   it('keeps what was typed in an open merge, with the text unchanged beneath it (#1290)', () => {
     const places = [{ place: 'Steps · 1 of 2', text: 'Water daily' }];
     const merged = keptOf({ text: '# Plan', title: 'Plan', places }, saved);
