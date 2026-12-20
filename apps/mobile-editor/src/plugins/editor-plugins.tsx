@@ -10,9 +10,13 @@ import type { ShownPage } from '@/plugins/runtime';
 import { PluginError, type PageRef } from '@wikistow/plugin-sdk';
 import { useEffect, useMemo, type RefObject } from 'react';
 import { askApp, listen } from '../bridge';
+import { writesKept } from './narrowed';
 import { createPhoneRuntime } from './phone-runtime';
 
 const unloaded = () => new PluginError('unloaded', 'The plugin was turned off');
+
+/** Each plugin version's count of inserts this minute, kept across a restart (#1470). */
+const insertWrite = writesKept();
 
 /** The editor open now, which a toolbar button's `editor` works in. */
 let editing: RefObject<EditorSurfaceHandle | null> | null = null;
@@ -45,7 +49,7 @@ export const editorPlugins = createPhoneRuntime({
           if (typeof markdown !== 'string')
             throw new PluginError('invalid', 'insert takes Markdown text');
           const open = surface();
-          caller.write();
+          insertWrite(caller)();
           open.insert?.(markdown);
         },
       },

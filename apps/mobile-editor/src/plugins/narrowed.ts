@@ -34,3 +34,21 @@ export function withoutNarrowed<S extends { plugins: Entry[] }>(
     plugins: next.plugins.filter(({ plugin }) => !narrowed.has(plugin.manifest.id)),
   };
 }
+
+/**
+ * Each plugin version's count of writes this minute, kept for the page's
+ * life: the first activation's (`caller.write`), so one started afresh as
+ * its page access narrowed counts on from it, as the app's caller does.
+ */
+export function writesKept() {
+  const kept = new Map<string, () => void>();
+  return (caller: { id: string; version: string; write: () => void }) => {
+    const key = `${caller.id}/${caller.version}`;
+    let write = kept.get(key);
+    if (!write) {
+      write = caller.write;
+      kept.set(key, write);
+    }
+    return write;
+  };
+}

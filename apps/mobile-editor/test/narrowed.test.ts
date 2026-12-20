@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { withoutNarrowed } from '../src/plugins/narrowed';
+import { withoutNarrowed, writesKept } from '../src/plugins/narrowed';
 
 const entry = (id: string, key: string, folders: (string | null)[]) => ({
   plugin: { manifest: { id }, key },
@@ -26,5 +26,21 @@ describe('a plugin whose page access narrows (#1470)', () => {
     expect(withoutNarrowed(current, { runtime: 'r', plugins: [entry('c', '1', [])] })).toBeNull();
     expect(withoutNarrowed(null, current)).toBeNull();
     expect(withoutNarrowed(current, null)).toBeNull();
+  });
+});
+
+describe('a plugin’s writes this minute across its restarts (#1470)', () => {
+  it('count on the first activation’s counter for the same version', () => {
+    const counted: string[] = [];
+    const caller = (version: string, name: string) => ({
+      id: 'a',
+      version,
+      write: () => void counted.push(name),
+    });
+    const write = writesKept();
+    write(caller('1', 'first'))();
+    write(caller('1', 'restarted'))();
+    write(caller('2', 'updated'))();
+    expect(counted).toEqual(['first', 'first', 'updated']);
   });
 });
