@@ -437,6 +437,26 @@ describe('the phone’s plugins', () => {
     expect(told).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps a choice off on this phone while its removal is seen only in a newer record', async () => {
+    state.approvals = [
+      { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    let kept: readonly string[] = ['on'];
+    const offHere = { get: () => kept, set: (ids: readonly string[]) => void (kept = ids) };
+    const { plugins } = session(
+      [{ id: 'on', versions: [{ hash: HASH, manifest: manifest('on') }] }],
+      undefined,
+      undefined,
+      offHere,
+    );
+    expect((await plugins.set()).plugins).toEqual([]);
+    // Removed on another device, heard of: it doesn't run, and the choice stays kept.
+    plugins.observe({ mark: { version: 2, contactsHash: 'h2' }, approvals: [] } as never);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect((await plugins.set()).plugins).toEqual([]);
+    expect(kept).toEqual(['on']);
+  });
+
   it('lists again while the server can be reached, after a listing that left a file out', async () => {
     state.approvals = [
       { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
