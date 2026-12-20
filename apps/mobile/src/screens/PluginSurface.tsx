@@ -122,10 +122,17 @@ export function PluginSurface({
             `window.wikistowPluginAnswer && window.wikistowPluginAnswer(${JSON.stringify(reply)})`,
           );
       };
-      plugins.answer(call.pluginId, call.call, call.args, latest.current.place).then(
-        (value) => answer({ id: call.id, value: value ?? null }),
-        (error: unknown) => answer({ id: call.id, error: refusalOf(error) }),
-      );
+      plugins
+        .answer(
+          { pluginId: call.pluginId, version: call.version },
+          call.call,
+          call.args,
+          latest.current.place,
+        )
+        .then(
+          (value) => answer({ id: call.id, value: value ?? null }),
+          (error: unknown) => answer({ id: call.id, error: refusalOf(error) }),
+        );
     },
     [doc.mark, plugins, run],
   );

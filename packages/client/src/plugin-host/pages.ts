@@ -77,6 +77,12 @@ export const batchTurn = batchTurns();
 /** What the page operations need to know about the plugin calling them. */
 export type Caller = {
   id: string;
+  /**
+   * The version that runs (`InstalledPlugin.key`, its installed hash), as
+   * a phone page names it with each call, which the app refuses once it
+   * no longer runs that version (#1394).
+   */
+  version: string;
   /** Its name, as the person knows it, for what the app asks them on its behalf. */
   name: string;
   /** Aborted as it unloads, as its `host.signal` is. */

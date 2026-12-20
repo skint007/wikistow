@@ -59,6 +59,9 @@ function page() {
   };
 }
 
+/** A call from the preview's page: the workshop answers by plugin only (#1445). */
+const greet = { pluginId: 'greet', version: '' };
+
 describe('BuildQueue', () => {
   it('sends nothing until the page says it is ready, then answers each build by number', async () => {
     const queue = new BuildQueue();
@@ -190,7 +193,7 @@ describe('WorkshopPlugins', () => {
     const phone = await workshopOn();
     const sample = phone.workshop.samples.put({ title: 'Sample', markdown: 'Hi' });
     const read = (await phone.plugins.answer(
-      'greet',
+      greet,
       'pages.read',
       [{ spaceId: 'workshop-samples', pageId: sample.pageId }],
       place(sample.pageId),
@@ -198,14 +201,14 @@ describe('WorkshopPlugins', () => {
     expect(read.markdown).toBe('Hi');
     await expect(
       phone.plugins.answer(
-        'greet',
+        greet,
         'pages.read',
         [{ spaceId: 'space-1', pageId: 'page-1' }],
         place(sample.pageId),
       ),
     ).rejects.toMatchObject({ code: 'not-found' });
     const made = (await phone.plugins.answer(
-      'greet',
+      greet,
       'pages.create',
       [{ spaceId: 'workshop-samples', folderId: null }, { title: 'Made' }],
       place(sample.pageId),
@@ -219,7 +222,7 @@ describe('WorkshopPlugins', () => {
     const sample = phone.workshop.samples.put({ title: 'Sample', markdown: '' });
     const opened: string[] = [];
     await phone.plugins.answer(
-      'greet',
+      { pluginId: '', version: '' },
       'app.navigate',
       [{ kind: 'page', spaceId: 'workshop-samples', pageId: sample.pageId }],
       place(sample.pageId, opened),
@@ -227,20 +230,25 @@ describe('WorkshopPlugins', () => {
     expect(opened).toEqual([sample.pageId]);
     await expect(
       phone.plugins.answer(
-        'greet',
+        { pluginId: '', version: '' },
         'app.navigate',
         [{ kind: 'page', spaceId: 'space-1', pageId: 'page-1' }],
         place(sample.pageId, opened),
       ),
     ).rejects.toMatchObject({ code: 'unsupported' });
     await expect(
-      phone.plugins.answer('other', 'pages.list', [], place(sample.pageId)),
+      phone.plugins.answer(
+        { pluginId: 'other', version: '' },
+        'pages.list',
+        [],
+        place(sample.pageId),
+      ),
     ).rejects.toBeInstanceOf(PluginRefusal);
     // Turned off from the plugin: nothing runs in the preview.
-    await phone.plugins.answer('greet', 'enable', [false], place(sample.pageId));
+    await phone.plugins.answer(greet, 'enable', [false], place(sample.pageId));
     expect(phone.workshop.state().running).toBeNull();
     await expect(
-      phone.plugins.answer('greet', 'pages.list', [], place(sample.pageId)),
+      phone.plugins.answer(greet, 'pages.list', [], place(sample.pageId)),
     ).rejects.toMatchObject({ code: 'unloaded' });
     phone.end();
   });

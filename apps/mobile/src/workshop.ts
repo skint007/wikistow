@@ -18,7 +18,7 @@ import type {
 } from '@wikistow/client/workshop';
 import type { Caller } from '@wikistow/client/plugin-host';
 import type { BuildDiagnostic, PluginScope } from '@wikistow/contracts';
-import { PluginRefusal, type CallPlace, type PluginSet } from './plugins';
+import { PluginRefusal, type CallFrom, type CallPlace, type PluginSet } from './plugins';
 import type { Words } from './words';
 import { filled } from './words';
 import en from './locales/en.json';
@@ -408,6 +408,7 @@ export class WorkshopPlugins {
       id: manifest.id,
       name: manifest.name,
       signal: stop.signal,
+      version: key,
       access: manifest.access,
       scopes: () => [],
       live: () => !stop.signal.aborted && this.#workshop.previewed()?.plugin.key === key,
@@ -433,13 +434,10 @@ export class WorkshopPlugins {
   }
 
   /** Answer `call` for the preview's plugin, as the web's preview runtime answers it. */
-  async answer(
-    pluginId: string,
-    call: string,
-    args: unknown[],
-    place: CallPlace,
-  ): Promise<unknown> {
+  async answer(from: CallFrom, call: string, args: unknown[], place: CallPlace): Promise<unknown> {
     if (this.#ended) throw new PluginRefusal('unloaded', 'The plugin was turned off');
+    // By plugin only: the preview doesn't yet check the version a call names (#1445).
+    const { pluginId } = from;
     const { SAMPLE_SPACE } = await workshopLib();
     const workshop = this.#workshop;
     const [first] = args;
