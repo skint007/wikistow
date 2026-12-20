@@ -71,8 +71,17 @@ describe('a plugin theme’s colours', () => {
     const colors = themedColors({ pluginId: 'p', id: 't', base: 'dark', css });
     expect(colors.palette).toBe('slate');
     expect(colors.scheme).toBe('dark');
-    expect(colors.background).toBe('#1b1424');
+    expect(colors.background).toBe('rgba(27, 20, 36, 1)');
     expect(colors.primary).toBe('rgba(240, 166, 202, 1)');
+    // Each in the one form React Native and the diagrams read alike.
+    expect(
+      themedColors({
+        pluginId: 'p',
+        id: 't',
+        base: 'dark',
+        css: ':root { --foreground: rgb(100%, 100%, 100%); }',
+      }).foreground,
+    ).toBe('rgba(255, 255, 255, 1)');
     // Another colour space, or one that reads another token, stays the palette's.
     expect(colors.card).toBe(PALETTES.slate.card);
     expect(colors.foreground).toBe(PALETTES.slate.foreground);

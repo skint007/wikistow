@@ -34,9 +34,9 @@ describe('the reader plugins’ theme', () => {
         ':root,:host{--spacing:.25rem}:root,[data-theme=light]{color-scheme:light;--background:#fff}[data-theme=slate]{--background:#000}:root{--banner-ocean:red}:root,[data-theme]{--backdrop:#00000080}.a{color:red}',
       ),
     ).toEqual({
-      rest: ':root,:host{--spacing:.25rem}.a{color:red}',
+      rest: '.a{color:red}',
       palettes:
-        ':root,[data-theme=light]{color-scheme:light;--background:#fff}[data-theme=slate]{--background:#000}:root{--banner-ocean:red}:root,[data-theme]{--backdrop:#00000080}',
+        ':root,:host{--spacing:.25rem}:root,[data-theme=light]{color-scheme:light;--background:#fff}[data-theme=slate]{--background:#000}:root{--banner-ocean:red}:root,[data-theme]{--backdrop:#00000080}',
     });
   });
 

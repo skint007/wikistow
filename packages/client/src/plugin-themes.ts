@@ -84,10 +84,18 @@ function applies(selector: string, palette: string): boolean {
 export function themeTokens(css: string, palette: string): Record<string, string> {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const tokens: Record<string, string> = {};
+  /** The tokens set `!important`, which a later rule without it doesn't override. */
+  const important = new Set<string>();
   let at = 0;
   while (at < text.length) {
     const open = text.indexOf('{', at);
     if (open === -1) break;
+    // A statement at-rule (`@charset "UTF-8";`, `@import …;`) before it is passed over.
+    const ends = text.indexOf(';', at);
+    if (ends !== -1 && ends < open && text.slice(at, ends).trim().startsWith('@')) {
+      at = ends + 1;
+      continue;
+    }
     const selector = text.slice(at, open).trim();
     // A block's end, counting nested blocks, as an at-rule's.
     let depth = 1;
@@ -103,8 +111,11 @@ export function themeTokens(css: string, palette: string): Record<string, string
         const match = /^\s*--([a-zA-Z0-9-]+)\s*:\s*([\s\S]+?)\s*$/.exec(declaration);
         if (!match) continue;
         const [, name, value] = match;
-        if (name && value && !/var\(/i.test(value))
-          tokens[name] = value.replace(/\s*!important$/i, '');
+        if (!name || !value || /var\(/i.test(value)) continue;
+        const marked = /\s*!important$/i.test(value);
+        if (important.has(name) && !marked) continue;
+        if (marked) important.add(name);
+        tokens[name] = value.replace(/\s*!important$/i, '');
       }
     }
     at = end;

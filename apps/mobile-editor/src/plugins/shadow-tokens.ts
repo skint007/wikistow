@@ -11,11 +11,12 @@
 /**
  * A rule of the app's theme that sets tokens, as written or as built: a
  * palette's (`[data-theme="…"]`, the first with `:root`), the tokens every
- * palette shares (`:root, [data-theme]`), and the banners' (`:root`). Not
- * Tailwind's own (`:root, :host`), which the shadow roots keep.
+ * palette shares (`:root, [data-theme]`), the banners' (`:root`), and
+ * Tailwind's (`:root, :host`: type, spacing and corners, which a theme sets
+ * too). None stays in a shadow root, where it would be set over the page's.
  */
 const PALETTE_RULE =
-  /(?:(?::root,\s*)?\[data-theme=(?:"[a-z]+"|[a-z]+)\]|:root,\s*\[data-theme\]|:root)\s*\{[^}]*\}/g;
+  /(?:(?::root,\s*)?\[data-theme=(?:"[a-z]+"|[a-z]+)\]|:root,\s*\[data-theme\]|:root,\s*:host|:root)\s*\{[^}]*\}/g;
 
 /**
  * The app's styles (`packages/ui/src/styles/theme.css`, or styles built

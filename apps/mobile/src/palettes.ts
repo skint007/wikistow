@@ -452,12 +452,13 @@ export function themedColors(theme: {
   const tokens = Object.fromEntries(
     Object.entries(base).map(([name, value]) => {
       const given = set[name];
-      // A colour the phone's own screens draw, and diagrams paint from, as
-      // `rgba` reads it; anything else (another colour space, a token that
-      // reads another) stays the palette's. The band is CSS, for its swatch.
-      const drawn =
-        name === 'cover' ? given !== undefined : given !== undefined && rgba(given) !== null;
-      return [name, drawn ? given : value];
+      // The band is CSS, for its swatch.
+      if (name === 'cover') return [name, given ?? value];
+      // A colour as `rgba` reads it, given to the phone's own screens and
+      // diagrams in one form both read alike; anything else (another colour
+      // space, a token that reads another) stays the palette's.
+      const read = given === undefined ? null : rgba(given);
+      return [name, read ? canonical(read) : value];
     }),
   ) as PaletteTokens;
   return {
@@ -465,6 +466,10 @@ export function themedColors(theme: {
     theme: { pluginId: theme.pluginId, id: theme.id, css: theme.css },
   };
 }
+
+/** A colour's parts as `rgba(r, g, b, a)`, whole numbers, which React Native and `rgba` both read. */
+const canonical = ([r, g, b, a]: [number, number, number, number]) =>
+  `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${Math.round(a * 1000) / 1000})`;
 
 /** A theme's stylesheet as it goes in a page's `<style>`: it can't end the element. */
 export const themeStyle = (colors: Pick<Colors, 'theme'>): string =>

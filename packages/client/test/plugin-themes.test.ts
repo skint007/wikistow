@@ -73,5 +73,12 @@ describe('plugin themes', () => {
         'slate',
       ),
     ).toEqual({ background: '#333' });
+    // A header before the first rule, and an `!important` a later rule doesn't override.
+    expect(
+      themeTokens(
+        '@charset "UTF-8"; :root, [data-theme] { --foreground: #000 !important; --card: #111; } [data-theme] { --foreground: #fff; --card: #222; }',
+        'light',
+      ),
+    ).toEqual({ foreground: '#000', card: '#222' });
   });
 });
