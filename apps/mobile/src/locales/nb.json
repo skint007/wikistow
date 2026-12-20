@@ -173,6 +173,7 @@
     "savedTo": "Lagret «{{title}}» i {{path}}",
     "failed": "WikiStow kunne ikke lagre det. Prøv igjen.",
     "leftOut": "Noen filer kunne ikke tas med og er utelatt.",
+    "conflict": "Noen andre lagret denne siden først, så det som ble delt, venter på denne telefonen. Rediger siden for å slå det sammen.",
     "unreadable": "WikiStow kunne ikke lese det som ble delt.",
     "where": "Lagre i",
     "ok": "OK",

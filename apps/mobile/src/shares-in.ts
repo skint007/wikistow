@@ -23,7 +23,8 @@ export type ShareProgress = {
   /**
    * Found made (`duplicate`), on the server: a change waiting for it, as
    * one another window kept, isn't this share's, which saves to the server
-   * only from then on (#1127).
+   * only from then on (#1127), unless the server answers it as a conflict:
+   * then it is kept on this phone, stopped (#1180).
    */
   found: boolean;
   attached: Map<string, AttachmentRef>;
@@ -43,6 +44,11 @@ export type ShareProgress = {
   refusal: 'check' | 'online' | null;
   /** The draft with the files is saved. */
   saved: boolean;
+  /**
+   * Saved on this phone, as a conflict with someone's change that landed on
+   * its page first, found made (#1180): for the person to merge.
+   */
+  conflict: boolean;
   /** The person chose not to save it, after its page may have been made. */
   dropped: boolean;
   /** A save under way, which another waits for first. */
@@ -96,6 +102,7 @@ export function nextShare(
             filesSent: false,
             refusal: null,
             saved: false,
+            conflict: false,
             dropped: false,
             running: null,
             release: null,
