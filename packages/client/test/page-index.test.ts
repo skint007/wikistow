@@ -241,8 +241,8 @@ describe('a page’s headings', () => {
     }
     expect(await index.readHeadingsOf(home, PageId.parse('b'))).toBe(true);
     expect(index.headings(home, PageId.parse('b'))).toEqual(['b']);
-    // Read once: neither it nor a page the index doesn't hold is read again.
-    expect(await index.readHeadingsOf(home, PageId.parse('b'))).toBe(false);
+    // Read once, and read since: not read again. None for a page it doesn't hold.
+    expect(await index.readHeadingsOf(home, PageId.parse('b'))).toBe(true);
     expect(await index.readHeadingsOf(work, PageId.parse('b'))).toBe(false);
     expect(await index.readHeadings()).toBe(1);
     expect(asked).toEqual(['b', 'a']);

@@ -2466,6 +2466,58 @@ describe('link completion', () => {
     }
   });
 
+  it('closes the list as the editor scrolls, and finds its headings again when typing brings it back', async () => {
+    const offers = [['Dates', 'Times'], ['Times']];
+    headingsOf = async () => offers.shift() ?? [];
+    try {
+      const m = await mount('Go');
+      await typeAtEnd(m, ' [[Plan#');
+      await expect.poll(options).toEqual(['Dates', 'Times']);
+      // The list's own scrolling keeps it.
+      document.querySelector('[role="listbox"]')?.dispatchEvent(new Event('scroll'));
+      expect(options()).toEqual(['Dates', 'Times']);
+      act(() => void m.dom.dispatchEvent(new Event('scroll')));
+      await expect.poll(options).toEqual([]);
+      // Enter takes nothing from a list that's gone.
+      await userEvent.keyboard('{Enter}');
+      expect(m.handle.read()).not.toContain('Dates');
+      await userEvent.keyboard('{Backspace}');
+      await type('T');
+      await expect.poll(options).toEqual(['Times']);
+    } finally {
+      headingsOf = async () => [];
+    }
+  });
+
+  it('closes another link’s list at once as the cursor moves to a link still finding its own', async () => {
+    let found: (headings: string[]) => void = () => {};
+    let asks = 0;
+    // The link typed has them at once; the other link's are still found.
+    headingsOf = async () =>
+      asks++ === 0 ? ['Dates'] : new Promise((resolve) => (found = resolve));
+    try {
+      const m = await mount('[[Plan#\n\nGo');
+      await typeAtEnd(m, ' [[Plan#');
+      await expect.poll(options).toEqual(['Dates']);
+      const view = viewOf(m.dom);
+      const end = view.state.doc.firstChild!.nodeSize - 1;
+      act(() =>
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end))),
+      );
+      await expect.poll(options).toEqual([]);
+      expect(asks).toBe(2);
+      await userEvent.keyboard('{Escape}');
+      // Escaped: not shown once its headings are found.
+      found(['Late']);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(options()).toEqual([]);
+      expect(m.handle.read()).not.toContain('Dates]]');
+    } finally {
+      found([]);
+      headingsOf = async () => [];
+    }
+  });
+
   it('keeps a link’s headings while its list stays open', async () => {
     let asks = 0;
     headingsOf = async () => (asks++, ['Dates', 'Days']);

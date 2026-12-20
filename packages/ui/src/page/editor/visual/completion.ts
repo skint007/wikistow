@@ -77,6 +77,16 @@ function typingAt(state: EditorState): Typing | null {
   };
 }
 
+/**
+ * What the options for `typing` are found for: its kind and where it
+ * starts, and for a link, the page its heading is of, after `#`. Typing
+ * on in the same list keeps it.
+ */
+function forTyping(typing: Typing): string {
+  const hash = typing.kind === 'link' ? typing.typed.indexOf('#') : -1;
+  return `${typing.kind}:${typing.from}:${hash < 0 ? '' : typing.typed.slice(0, hash + 1)}`;
+}
+
 /** The list on screen: its options, the one Enter takes, and where the link starts. */
 export type CompletionList = {
   id: string;
@@ -114,6 +124,8 @@ export class LinkCompletion {
   // (#87), but only while their list is open, or being found: closed for
   // any reason, they are found again from what the page offers then (#1355).
   #headings: { from: number; target: string; found: Promise<LinkOptions | null> } | null = null;
+  // What the list shown is for (`forTyping`): typing it isn't for closes it at once.
+  #shownFor: string | null = null;
 
   constructor(
     links: () => LinkAssist,
@@ -138,6 +150,15 @@ export class LinkCompletion {
   #close() {
     this.#headings = null;
     if (this.#list) this.#show(null);
+  }
+
+  /**
+   * Close the list, as when the editor scrolls under it: options still
+   * being found aren't shown, and typing brings it back, found again.
+   */
+  close() {
+    this.#asked++;
+    this.#close();
   }
 
   #show(list: CompletionList) {
@@ -175,18 +196,12 @@ export class LinkCompletion {
       this.#close();
       return;
     }
-    // The pages listed for the link before its `#` aren't options for its
-    // heading: gone at once, so Enter can't write one while the headings
-    // are found, which may take a while, as on the phone (#1355).
-    const list = this.#list;
-    if (
-      list &&
-      typing.kind === 'link' &&
-      typing.typed.includes('#') &&
-      list.options.some((option) => option.type !== 'heading')
-    ) {
-      this.#show(null);
-    }
+    // A list for other typing, as the pages listed before the link's `#`,
+    // or another link's headings, goes at once, so Enter can't write one of
+    // its options while this typing's are found, which may take a while, as
+    // on the phone (#1355).
+    const shownFor = forTyping(typing);
+    if (this.#list && this.#shownFor !== shownFor) this.#close();
     void this.#options(typing).then((found) => {
       if (asked !== this.#asked || this.#view !== view) return;
       const typed = typing.typed.slice(found?.start ?? 0);
@@ -204,6 +219,7 @@ export class LinkCompletion {
         typing.kind === 'reference' ? typing.from - typing.prefix.length : typing.from,
       );
       const label = typing.kind === 'link' ? said('completion.link') : said('completion.property');
+      this.#shownFor = shownFor;
       this.#show({ id: this.id, label, options, active: 0, at: { left, top, bottom } });
     });
   }
@@ -291,6 +307,14 @@ export class LinkCompletion {
 
   #key(event: KeyboardEvent): boolean {
     const list = this.#list;
+    // Escape while the options are still found: they aren't shown when
+    // they are, and the key is the editor's.
+    if (!list && event.key === 'Escape' && this.#typing) {
+      this.#dismissed = this.#typing.from;
+      this.#asked++;
+      this.#close();
+      return false;
+    }
     if (!list || event.altKey || event.ctrlKey || event.metaKey) return false;
     switch (event.key) {
       case 'ArrowDown':
@@ -305,6 +329,8 @@ export class LinkCompletion {
         return true;
       case 'Escape':
         this.#dismissed = this.#typing?.from ?? null;
+        // Nor shown once found.
+        this.#asked++;
         this.#close();
         return true;
       default:

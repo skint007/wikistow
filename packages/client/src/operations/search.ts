@@ -159,13 +159,14 @@ export class PageIndex extends SearchIndex<SearchPage> {
   /**
    * Read the page's headings' names now, if they are still to be read, as
    * when a link asks for them while the rest are read (`readHeadings`).
-   * Gives whether it read them.
+   * Gives whether they are read now, here or before, or false for a page
+   * it doesn't hold or names it doesn't read.
    */
   async readHeadingsOf(spaceId: SpaceId, pageId: PageId): Promise<boolean> {
     const names = this.#lookup().byPage.get(pageKey(spaceId, pageId))?.page.headingNames;
-    if (!names?.toRead) return false;
+    if (!names) return false;
     await names.read();
-    return true;
+    return names.names !== null;
   }
 
   /**

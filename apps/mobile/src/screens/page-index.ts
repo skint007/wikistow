@@ -357,7 +357,10 @@ export class PhoneIndex {
 
   /**
    * The page's headings' names in the index shown, read now if they are
-   * still to be read, as a link asks for them (#1355): said (`named`) once read.
+   * still to be read, as a link asks for them (#1355): said (`named`) once
+   * read, or at once if they were, as by the pass after the build, which
+   * says so only once it has read them all. The editor asks only while
+   * the index it has lacks them.
    */
   readHeadingsOf(spaceId: SpaceId, pageId: PageId) {
     const indexing = this.#shown.indexing;
