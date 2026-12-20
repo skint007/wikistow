@@ -13,6 +13,8 @@ export type Found = {
   pageId: PageId;
   /** Its title, with what matched marked; the untitled word if it has none. */
   title: Marked;
+  /** Its title as the index holds it, empty if it has none: what a plugin is given, as on the web. */
+  indexedTitle: string;
   /** Where it is: its space, then each folder down to its own. */
   place: string;
   /** The words around the match, marked: worked out when a result is drawn. */
@@ -72,6 +74,7 @@ export function found(
       spaceId: doc.spaceId,
       pageId: doc.pageId,
       title,
+      indexedTitle: hit.title.text,
       place: doc.path
         .map((name) => (name === null ? words.unreadableFolder : shown(name)))
         .join(' / '),

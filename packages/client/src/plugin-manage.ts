@@ -23,6 +23,7 @@ import type { PluginApproval } from './plugin-approvals.ts';
 
 /** What a manifest says, for an app that reads the SDK only through this module, as the phone does. */
 export {
+  platformWarnings,
   trustLevel,
   type Device,
   type Manifest,

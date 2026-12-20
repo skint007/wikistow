@@ -7,6 +7,7 @@ import {
   PhonePlugins,
   PluginRefusal,
   refusalOf,
+  replacerOf,
   runsCode,
   runsOnPhone,
   type PluginPagesTools,
@@ -25,6 +26,9 @@ const state = vi.hoisted(() => ({
   }[],
   read: [] as unknown[],
   shown: [] as unknown[],
+  spaces: [] as { id: string; metadata: null }[],
+  /** Done as the spaces are read, as a write meanwhile on another device. */
+  onSpaces: null as (() => void) | null,
   enabled: [] as unknown[],
 }));
 
@@ -39,6 +43,13 @@ vi.mock('@wikistow/client', async (original) => {
         state.enabled.push([id, on]);
       },
       setPluginSettings: async () => {},
+    },
+    spaceOperations: {
+      ...real.spaceOperations,
+      loadSpaces: async () => {
+        state.onSpaces?.();
+        return state.spaces;
+      },
     },
   };
 });
@@ -415,12 +426,16 @@ describe('the phone’s plugins', () => {
     const { plugins } = session([
       { id: 'one', versions: [{ hash: HASH, manifest: manifest('one') }] },
     ]);
-    const openView = vi.fn();
+    const openView = vi.fn(() => true);
     const here = { ...place, openView };
     // As the page's runtime names it: the plugin whose page it is.
     const to = (more: object) => [{ kind: 'plugin', pluginId: 'one', viewId: 'home', ...more }];
     expect(await plugins.answer('', 'app.navigate', to({}), here)).toBeNull();
-    expect(openView).toHaveBeenCalledWith({ pluginId: 'one', viewId: 'home' });
+    // Said without why: neither a tap nor its start, for the place to weigh.
+    expect(openView).toHaveBeenCalledWith(
+      { pluginId: 'one', viewId: 'home' },
+      { activated: false, starting: false, home: false },
+    );
     expect(await refusal(plugins.answer('', 'app.navigate', to({ viewId: 3 }), here))).toBe(
       'invalid',
     );
@@ -441,6 +456,45 @@ describe('the phone’s plugins', () => {
         }),
       ),
     ).toBe('invalid');
+  });
+
+  it('opens a plugin’s page as it starts once a session, and on every tap', async () => {
+    state.approvals = [
+      { id: 'one', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    const { plugins } = session([
+      { id: 'one', versions: [{ hash: HASH, manifest: manifest('one') }] },
+    ]);
+    const opened: unknown[] = [];
+    let front = true;
+    const here = {
+      ...place,
+      openView: (view: unknown, why: unknown) => {
+        if (!front) return false;
+        opened.push([view, why]);
+        return true;
+      },
+    };
+    const go = (why: object) =>
+      plugins.answer(
+        '',
+        'app.navigate',
+        [{ kind: 'plugin', pluginId: 'one', viewId: 'home' }, why],
+        here,
+      );
+    const starting = { activated: false, starting: true, home: true };
+    // Not in front as it starts: nothing opened, so its start may open one later.
+    front = false;
+    expect(await go(starting)).toBeNull();
+    front = true;
+    expect(await go(starting)).toBeNull();
+    // Each page starts the plugins again: their start opens nothing more,
+    // answered as done, so a plugin waiting on it in `activate` starts.
+    expect(await go(starting)).toBeNull();
+    // The person's taps open it whenever.
+    expect(await go({ activated: true, starting: false, home: false })).toBeNull();
+    expect(await go({ activated: true, starting: false, home: false })).toBeNull();
+    expect(opened).toHaveLength(3);
   });
 
   it('turns a plugin off for the account, and tells the pages to list again', async () => {
@@ -1001,6 +1055,93 @@ describe('the phone’s plugins', () => {
     expect(runsCode(set([{ ui: null, script: null }]))).toBe(false);
     expect(runsCode(set([{ ui: 'export default {}', script: null }]))).toBe(true);
     expect(runsCode(set([{ ui: null, script: 'register()' }]))).toBe(true);
+  });
+
+  it('finds the plugin replacing a region, unless the person keeps the app’s own there', () => {
+    const plugin = (id: string, replaces: string[] | undefined, ownParts: string[] = []) => ({
+      plugin: { manifest: { id, ...(replaces && { replaces }) }, ownParts },
+    });
+    const set = (plugins: object[]) => ({ runtime: '', plugins }) as never;
+    expect(replacerOf(set([plugin('a', undefined)]), 'search.results')).toBeNull();
+    expect(
+      replacerOf(
+        set([plugin('a', ['space.home']), plugin('b', ['search.results'])]),
+        'search.results',
+      )?.manifest.id,
+    ).toBe('b');
+    expect(
+      replacerOf(set([plugin('b', ['search.results'], ['search.results'])]), 'search.results'),
+    ).toBeNull();
+  });
+
+  it('gives a plugin replacing the search results them only where it can read every one, as set now', async () => {
+    const finder = (access: unknown[], ownParts: string[] = []) => ({
+      id: 'finder',
+      hash: HASH,
+      enabled: true,
+      access,
+      ownParts,
+      settings: {},
+    });
+    const inFolder = [{ spaceId: SPACE, folderId: 'folder-1', access: 'read' }];
+    state.spaces = [{ id: SPACE, metadata: null }];
+    state.approvals = [finder(inFolder)];
+    const { plugins } = session([
+      {
+        id: 'finder',
+        versions: [{ hash: HASH, manifest: manifest('finder', { replaces: ['search.results'] }) }],
+      },
+      { id: 'other', versions: [{ hash: HASH, manifest: manifest('other') }] },
+    ]);
+    const result = (pageId: string) => ({ spaceId: SPACE, pageId, title: pageId, draft: false });
+    const inside = { query: 'soup', results: [result('page-in')] };
+    expect(await plugins.searchResultsFor('finder', inside)).toEqual({
+      props: inside,
+      binding: JSON.stringify([HASH, inFolder]),
+    });
+    // One result it can't read: nothing, so none goes missing.
+    expect(
+      await plugins.searchResultsFor('finder', {
+        query: 'soup',
+        results: [result('page-in'), result('page-top')],
+      }),
+    ).toBeNull();
+    // Turned off on another device, the listing not renewed yet: nothing,
+    // with no results to read too.
+    state.approvals = [{ ...finder(inFolder), enabled: false }];
+    expect(await plugins.searchResultsFor('finder', { query: 'none', results: [] })).toBeNull();
+    state.approvals = [finder(inFolder)];
+    expect(await plugins.searchResultsFor('finder', { query: 'none', results: [] })).toMatchObject({
+      props: { query: 'none', results: [] },
+    });
+    // Turned off while its results were checked: nothing.
+    state.onSpaces = () => {
+      state.approvals = [{ ...finder(inFolder), enabled: false }];
+    };
+    expect(await plugins.searchResultsFor('finder', inside)).toBeNull();
+    state.onSpaces = null;
+    state.approvals = [finder(inFolder)];
+    // Its access changed on another device, the listing older: nothing,
+    // and every place told once, so the listing is renewed; then bound to it.
+    const whole = [{ spaceId: SPACE, folderId: null, access: 'read' }];
+    const told = vi.fn();
+    const stop = plugins.subscribe(told);
+    state.approvals = [finder(whole)];
+    expect(await plugins.searchResultsFor('finder', inside)).toBeNull();
+    expect(told).toHaveBeenCalledTimes(1);
+    expect(await plugins.searchResultsFor('finder', inside)).toEqual({
+      props: inside,
+      binding: JSON.stringify([HASH, whole]),
+    });
+    stop();
+    // Its access taken away since: nothing, at once.
+    state.approvals = [finder([])];
+    expect(await plugins.searchResultsFor('finder', inside)).toBeNull();
+    // The person keeps the app's own results there, or it doesn't replace them.
+    state.approvals = [finder(inFolder, ['search.results'])];
+    plugins.changed();
+    expect(await plugins.searchResultsFor('finder', inside)).toBeNull();
+    expect(await plugins.searchResultsFor('other', inside)).toBeNull();
   });
 
   it('takes the commands a page says its plugins registered only when well formed', () => {

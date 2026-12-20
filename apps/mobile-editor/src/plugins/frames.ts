@@ -67,6 +67,8 @@ export type FrameOptions = {
   call(call: string, args: unknown[]): Promise<unknown>;
   /** Everything else it says, but its size, which sizes it. */
   heard(message: ToPage): void;
+  /** Told each time it is given its start, again after it loads afresh (moved in the page). */
+  restarted?: () => void;
   /** Told each time it says its size: what it draws is drawn. */
   sized?: () => void;
   /**
@@ -150,8 +152,10 @@ export function openFrame(parent: HTMLElement, options: FrameOptions): Frame {
         post({ type: 'load', runtime: options.runtime });
         return;
       case 'ready':
-        if (options.start) post({ type: 'start', start: options.start() });
-        else options.ready?.(frame);
+        if (options.start) {
+          options.restarted?.();
+          post({ type: 'start', start: options.start() });
+        } else options.ready?.(frame);
         return;
       case 'call': {
         const { id, call, args } = message;

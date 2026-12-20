@@ -19,6 +19,7 @@
 //   { type: 'answer', id, value } or { type: 'answer', id, error }
 //   { type: 'event', event, payload }    an event, for the plugin's handlers
 //   { type: 'command', id, commandId, page }  run a command on `page` (home only)
+//   { type: 'props', props, gen }        a replacing view's new inputs, drawn in place
 // To the page (`parent.postMessage`): `ToPage`.
 import {
   isRegion,
@@ -228,7 +229,9 @@ function hostFor(start: FrameStart): AppHost {
         get: () => location,
         subscribe: (listener) => on('location.changed', listener as (payload: unknown) => unknown),
       },
-      navigate: async (to) => void (await ask('app.navigate', [to])),
+      // With whether this frame was just tapped, which the page checks too
+      // (#1401): a plugin's page opens on what the person did, not by itself.
+      navigate: async (to) => void (await ask('app.navigate', [to, { activated: activatedNow() }])),
       spaces: { list: () => ask('app.spaces', []) as never },
       renderMarkdown() {
         // The app's reader is the page's, outside this frame, which can't draw into it.
@@ -283,6 +286,10 @@ function hostFor(start: FrameStart): AppHost {
   };
 }
 
+/** Whether the person just tapped or typed in this frame, as the browser says (`userActivation`). */
+const activatedNow = () =>
+  (navigator as { userActivation?: { isActive: boolean } }).userActivation?.isActive === true;
+
 const failed = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Report the drawn view's size as it changes, so the page sizes the frame to it. */
@@ -317,7 +324,54 @@ function viewOf(drawing: NonNullable<FrameStart['draw']>): View<never> | undefin
       return regions.get(`${drawing.region}:${drawing.id}`)?.view;
     case 'appView':
       return regions.get(`app.view:${drawing.id}`)?.view;
+    case 'replace':
+      return replaced.get(drawing.region)?.view;
   }
+}
+
+/** The inputs a replacing view draws now, or is to draw once it is registered. */
+let replaceInputs: { props: unknown; gen: number } | null = null;
+/** The replacing view drawn now: its element and its cleanup. */
+let replaceDrawn: { root: HTMLElement; cleanup: unknown } | null = null;
+/** The replacing view, once registered and drawn: drawn again only as new inputs come. */
+let replaceView: View<never> | null = null;
+
+/**
+ * Draw the replacing view for the inputs now, in a new element in place of
+ * what it drew for those before, which goes with its cleanup: what it
+ * still does for them lands where nothing shows.
+ */
+function drawReplaced() {
+  const view = replaceView;
+  const inputs = replaceInputs;
+  if (!view || !inputs) return;
+  const was = replaceDrawn;
+  replaceDrawn = null;
+  if (was) {
+    try {
+      if (typeof was.cleanup === 'function') was.cleanup();
+    } catch {
+      // Its cleanup failed: what it drew goes all the same.
+    }
+    was.root.remove();
+  }
+  const root = document.createElement('div');
+  root.id = 'view';
+  document.body.append(root);
+  let cleanup: unknown;
+  try {
+    cleanup = view(root, JSON.parse(JSON.stringify(inputs.props ?? null)) as never);
+  } catch (error) {
+    root.remove();
+    post({ type: 'failed', message: failed(error), gen: inputs.gen });
+    return;
+  }
+  replaceDrawn = { root, cleanup };
+  // Drawn into the element, or into an open shadow root it attached there,
+  // as the web judges it (`drawView`), once: nothing drawn, it failed.
+  if (!root.hasChildNodes() && !root.shadowRoot?.hasChildNodes())
+    post({ type: 'failed', message: 'It drew nothing', gen: inputs.gen });
+  else post({ type: 'drawn', gen: inputs.gen });
 }
 
 /** Whether the view is being drawn: setters called then do nothing, as on the web (`drawBlock`). */
@@ -337,6 +391,23 @@ const unlessDrawing =
 function draw(start: FrameStart) {
   const drawing = start.draw;
   if (!drawing) return;
+  if (drawing.kind === 'replace') {
+    replaceInputs ??= { props: drawing.props, gen: drawing.gen };
+    // Once registered, the first registration it has, as other views.
+    const show = () => {
+      const view = viewOf(drawing);
+      if (!view || replaceView) return;
+      replaceView = view;
+      late = null;
+      drawReplaced();
+    };
+    late = show;
+    show();
+    setTimeout(() => {
+      if (!replaceView) post({ type: 'failed', message: 'It no longer draws this' });
+    }, LATE_MS);
+    return;
+  }
   const root = document.createElement('div');
   root.id = 'view';
   if (drawing.kind === 'inline' || (drawing.kind === 'region' && drawing.inline))
@@ -565,6 +636,12 @@ addEventListener('message', (event: MessageEvent<ToFrame>) => {
     case 'look':
       // The page's palette or theme changed: what the view draws takes it.
       if (look && typeof message.look === 'string') look.textContent = message.look;
+      return;
+    case 'props':
+      // A replacing view's new inputs, drawn in place once it draws.
+      if (started?.draw?.kind !== 'replace' || typeof message.gen !== 'number') return;
+      replaceInputs = { props: message.props, gen: message.gen };
+      drawReplaced();
       return;
   }
 });
