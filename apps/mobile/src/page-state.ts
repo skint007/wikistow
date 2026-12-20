@@ -55,6 +55,8 @@ export type PageBasis = Omit<PageState, 'audience' | 'detach'> & {
    * finds it again.
    */
   refused?: true;
+  /** The Page screen (its route key) whose load met that refusal. */
+  refusedBy?: string;
 };
 
 /** The page's state on `view`, and the version that shows, as the web opens it (`pageView`); null for none. */
@@ -79,19 +81,18 @@ export function stateOn(
 
 /**
  * Whether a refusal the page's loads found (`basis.refused`) stops what is
- * asked and opened on a screen that opened the page at `since`: only one
- * found by a load since, and only while the screen shows no version. The
- * basis is shared by every screen of the page, so a refusal of another
- * visit's version (another draft, say) leaves a version this screen still
- * shows, and its actions, as they were (#1417). A refusal of this screen's
- * own version is its query's error, which a retry keeps while that version
- * is cached.
+ * asked and opened on the Page screen `screen` (its route key), which
+ * opened the page at `since`: only one that screen's own load met. The
+ * basis is shared by every screen of the page, so another visit's refusal
+ * (a draft refused on a second screen of the page, say) leaves this
+ * screen's questions and sheets as they were (#1417). Its own stays
+ * through a retry that merely fails, until a newer load finds the page.
  */
 export const basisRefused = (
-  basis: Pick<PageBasis, 'asked' | 'refused'> | undefined,
+  basis: Pick<PageBasis, 'asked' | 'refused' | 'refusedBy'> | undefined,
   since: number,
-  showing: boolean,
-): boolean => !showing && basis?.refused === true && basis.asked > since;
+  screen: string,
+): boolean => basis?.refused === true && basis.refusedBy === screen && basis.asked > since;
 
 /** The newer of two loads' findings, by when each was asked: a load overtaken never undoes a newer one's. */
 export const newerBasis = (before: PageBasis | undefined, next: PageBasis): PageBasis =>

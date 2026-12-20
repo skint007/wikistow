@@ -114,16 +114,16 @@ describe('what the server took away since', () => {
 });
 
 describe('a refusal the page’s loads found', () => {
-  it('stops a screen that shows no version, once found since it opened', () => {
-    expect(basisRefused(basis({ refused: true, asked: 5 }), 3, false)).toBe(true);
+  it('stops the screen whose load met it, once found since it opened', () => {
+    expect(basisRefused(basis({ refused: true, refusedBy: 'a1', asked: 5 }), 3, 'a1')).toBe(true);
     // Found before this screen opened the page: an earlier visit's.
-    expect(basisRefused(basis({ refused: true, asked: 5 }), 7, false)).toBe(false);
-    expect(basisRefused(basis({ asked: 5 }), 3, false)).toBe(false);
-    expect(basisRefused(undefined, 3, false)).toBe(false);
+    expect(basisRefused(basis({ refused: true, refusedBy: 'a1', asked: 5 }), 7, 'a1')).toBe(false);
+    expect(basisRefused(basis({ asked: 5 }), 3, 'a1')).toBe(false);
+    expect(basisRefused(undefined, 3, 'a1')).toBe(false);
   });
 
-  it('leaves a screen that still shows its version, as after another visit’s was refused', () => {
-    // A then B then A again, whose draft was refused: the first A still shows its publication.
-    expect(basisRefused(basis({ refused: true, asked: 5 }), 3, true)).toBe(false);
+  it('leaves every other screen of the page, as after another visit’s draft was refused', () => {
+    // A, then B, then A again, whose draft was refused: the first A asks as before.
+    expect(basisRefused(basis({ refused: true, refusedBy: 'a2', asked: 5 }), 3, 'a1')).toBe(false);
   });
 });

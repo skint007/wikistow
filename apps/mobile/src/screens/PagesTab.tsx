@@ -1802,7 +1802,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         view,
         signal,
         client.getQueryData<Opened>(['page', spaceId, pageId, view ?? null]),
-        (found) => client.setQueryData<PageBasis>(basisKey, (before) => newerBasis(before, found)),
+        // A refusal is this screen's own: another screen of the page isn't stopped by it (#1417).
+        (found) =>
+          client.setQueryData<PageBasis>(basisKey, (before) =>
+            newerBasis(before, found.refused ? { ...found, refusedBy: route.key } : found),
+          ),
       ),
   });
   const { data: basis } = useQuery<PageBasis>({
@@ -2056,9 +2060,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   pageOnScreen.current = pageId;
   // A version this screen's loads found refused (#1298): what was asked or
   // opened on the page goes, as with access taken away. Not merely a load
-  // that failed, which leaves them, as on main. Nor another visit's
-  // refusal while this screen still shows its own version (#1417).
-  const refusedNow = versionRefused || basisRefused(basis, since, opened !== undefined);
+  // that failed, which leaves them, as on main. Only this screen's own:
+  // another visit's refusal of the page leaves them too (#1417).
+  const refusedNow = versionRefused || basisRefused(basis, since, route.key);
   useEffect(() => cancelAsking(), [pageId, taken?.at, refusedNow, cancelAsking]);
   // History and Discard changes, in sheets bound to the page and its access
   // as they open: either changing closes them (`usePageSheet`). Access as
