@@ -47,20 +47,47 @@ const failure = (error: unknown) =>
 const elsewhere = () =>
   new PluginError('not-found', 'The workshop’s preview has only its own sample pages');
 
+const invalidArguments = () => new PluginError('invalid', 'Invalid arguments or ID');
+
+/**
+ * `args` as plain JSON, read once: what a plugin's call carries across a
+ * message, as the web's worker and the phone's page send it. A value JSON
+ * can't hold is refused, not changed: a number that isn't finite, a
+ * function, a symbol, a big integer, a hole in a list, a cycle. A key left
+ * undefined in an object is left out, as an optional field is. A data key
+ * named `__proto__` stays an own key (`JSON.parse` makes it one).
+ */
+function jsonCopy(args: unknown[]): unknown[] {
+  let text: string;
+  try {
+    text = JSON.stringify(args, function (this: unknown, _key, value: unknown) {
+      if (typeof value === 'number' && !Number.isFinite(value)) throw invalidArguments();
+      if (typeof value === 'function' || typeof value === 'symbol') throw invalidArguments();
+      if (value === undefined && Array.isArray(this)) throw invalidArguments();
+      return value;
+    });
+  } catch {
+    throw invalidArguments();
+  }
+  return JSON.parse(text) as unknown[];
+}
+
 /**
  * `args` as the SDK types `method`'s (`METHODS`), as the app's host checks
  * a plugin's call before its page operations see it: a change's title and
- * Markdown text or left out, its data JSON. Anything else is refused
- * `invalid`, before it reaches a sample (#1472). The arguments are handed
- * on as they came, only once they pass: Zod's copy would drop a data key
- * named `__proto__`, as `isPagePayload` says.
+ * Markdown text or left out, its data JSON; anything else, or more
+ * arguments than it takes, is refused `invalid` before it reaches a sample
+ * (#1472). What is checked is a copy of them read once (`jsonCopy`), and
+ * that copy is what is saved, so a value can't change between the two.
+ * Zod's own copy isn't used: it would drop a data key named `__proto__`.
  */
-function checked(
+function checked<A extends unknown[]>(
   method: 'pages.create' | 'pages.saveDraft' | 'pages.saveDrafts' | 'page.edit',
   args: unknown[],
-): void {
-  if (!METHODS[method].safeParse(args).success)
-    throw new PluginError('invalid', 'Invalid arguments or ID');
+): A {
+  const copy = jsonCopy(args);
+  if (!METHODS[method].safeParse(copy).success) throw invalidArguments();
+  return copy as A;
 }
 
 /** The preview's editor of a sample: what is typed handed over, and its cursor. */
@@ -371,10 +398,10 @@ export function sampleStore({
           if (query.spaceId !== SAMPLE_SPACE) throw elsewhere();
           return queryRows(read, indexed());
         },
-        async create(ref, page) {
-          checked('pages.create', [ref, page]);
-          const { spaceId, folderId } = ref;
-          const { title, markdown = '', data } = page;
+        async create(...args: unknown[]) {
+          const [{ spaceId, folderId }, { title, markdown = '', data }] = checked<
+            Parameters<HostPages['create']>
+          >('pages.create', args);
           allow('write');
           if (spaceId !== SAMPLE_SPACE || folderId !== null) throw elsewhere();
           const sample = add({ title, markdown, data: data ?? null, copyOf: null });
@@ -386,9 +413,11 @@ export function sampleStore({
           allow('write');
           throw new PluginError('unsupported', 'The workshop’s preview has no folders');
         },
-        async saveDraft(ref, saving) {
-          checked('pages.saveDraft', [ref, saving]);
-          const { base, ...change } = saving;
+        async saveDraft(...args: unknown[]) {
+          const [ref, { base, ...change }] = checked<Parameters<HostPages['saveDraft']>>(
+            'pages.saveDraft',
+            args,
+          );
           allow('write');
           flush(ref.pageId);
           const saved = save(ref, base, change);
@@ -400,10 +429,11 @@ export function sampleStore({
           throw new PluginError('unsupported', 'The workshop’s preview has no folders');
         },
         // A batch is one write, as in the app, saved at once: samples have no server to pace.
-        async saveDrafts(changes) {
-          if (changes.length > BATCH_LIMIT)
+        async saveDrafts(...args: unknown[]) {
+          const [given] = args;
+          if (Array.isArray(given) && given.length > BATCH_LIMIT)
             throw new PluginError('invalid', `At most ${BATCH_LIMIT} pages a batch`);
-          checked('pages.saveDrafts', [changes]);
+          const [changes] = checked<Parameters<HostPages['saveDrafts']>>('pages.saveDrafts', args);
           if (changes.some(({ page }) => !find(page))) throw elsewhere();
           if (changes.length === 0) {
             allow('read');
@@ -511,9 +541,9 @@ export function sampleStore({
         },
         edit:
           shown.version === 'draft'
-            ? async (change: PageChange) => {
+            ? async (...args: unknown[]) => {
                 if (!caller.live()) throw unloaded();
-                checked('page.edit', [change]);
+                const [change] = checked<[PageChange]>('page.edit', args);
                 caller.write();
                 // What was typed since it read makes its edit a conflict, as in a draft.
                 flush(shown.page.pageId);

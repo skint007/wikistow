@@ -75,6 +75,41 @@ describe('a change that isn’t text (#1472)', () => {
     expect(samples.get()[0]).toMatchObject({ title: 'Sample', markdown: 'Hi', data: null });
   });
 
+  it('saves what it checked, read once, so a value can’t change between the two', async () => {
+    const { samples, page, base, pages } = setUp();
+    let reads = 0;
+    const change = {
+      base,
+      get title() {
+        reads += 1;
+        return reads === 1 ? 'Checked' : null;
+      },
+    };
+    await pages.saveDraft(page, loose(change));
+    expect(samples.get()[0]?.title).toBe('Checked');
+    expect(reads).toBe(1);
+  });
+
+  it('refuses data JSON can’t hold, a cycle, and arguments past those the SDK names', async () => {
+    const { samples, page, base, pages } = setUp();
+    const before = samples.get();
+    const cycle: Record<string, unknown> = {};
+    cycle['self'] = cycle;
+    const bigUnderProto = JSON.parse('{"__proto__": 0}') as Record<string, unknown>;
+    bigUnderProto['__proto__'] = 1n;
+    for (const data of [cycle, bigUnderProto, [undefined], { n: Infinity }, () => 1]) {
+      await expect(pages.saveDraft(page, loose({ base, data }))).rejects.toMatchObject({
+        code: 'invalid',
+      });
+    }
+    const more = pages.create as (...args: unknown[]) => Promise<unknown>;
+    await expect(more(at, { title: 'Made' }, 123)).rejects.toMatchObject({ code: 'invalid' });
+    const batch = pages.saveDrafts as (...args: unknown[]) => Promise<unknown>;
+    await expect(batch(null)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(batch()).rejects.toMatchObject({ code: 'invalid' });
+    expect(samples.get()).toBe(before);
+  });
+
   it('saves text and JSON as before, with a data key named __proto__ kept', async () => {
     const { samples, page, base, pages } = setUp();
     const data = JSON.parse('{"__proto__": 1, "n": 2}') as Record<string, number>;
