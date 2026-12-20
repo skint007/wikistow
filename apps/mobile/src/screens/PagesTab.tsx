@@ -2897,18 +2897,29 @@ function NodeItem({
           ],
         ]}
       >
-        <Picture
-          image={row.kind === 'folder' ? row.image : pageImage}
-          symbol={row.symbol}
-          size={22}
-          emoji={
-            row.emoji ? (
-              <Text style={styles.emoji}>{row.emoji}</Text>
-            ) : (
-              <Ionicons name="document-text-outline" size={20} color={colors.muted} />
-            )
+        {/* A page's image in a badge of the emoji's size; a folder's fills its tile. */}
+        <View
+          style={
+            row.kind === 'folder'
+              ? styles.tileFill
+              : pageImage !== null
+                ? styles.pageImage
+                : undefined
           }
-        />
+        >
+          <Picture
+            image={row.kind === 'folder' ? row.image : pageImage}
+            symbol={row.symbol}
+            size={22}
+            emoji={
+              row.emoji ? (
+                <Text style={styles.emoji}>{row.emoji}</Text>
+              ) : (
+                <Ionicons name="document-text-outline" size={20} color={colors.muted} />
+              )
+            }
+          />
+        </View>
       </View>
       <Text style={[styles.name, styles.grow]} numberOfLines={2}>
         {row.name}
@@ -3019,6 +3030,8 @@ const useStyles = themed((colors) => ({
   // The web's tree marker for unpublished changes (`--draft-dot`).
   draftDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.draftDot },
   icon: { width: 32, alignItems: 'center' },
+  pageImage: { width: 24, height: 24, borderRadius: 4, overflow: 'hidden' },
+  tileFill: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
   emoji: { fontSize: 20 },
   pressed: { backgroundColor: colors.background },
   grow: { flex: 1 },
