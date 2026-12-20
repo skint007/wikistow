@@ -103,9 +103,16 @@ export function usePageActions(shown: PageShown): (PageAction | null)[] {
 /**
  * The page's plugins' panels, in the menu before their commands, as the
  * web's page menu lists them (#1270): each opens over the page as read.
- * Library plugins need the server, as their commands do.
+ * Library plugins need the server, and wait for what shows to be saved,
+ * as their commands do.
  */
-function pluginPanels({ tools, pluginPanels: panels, live, opened }: PageShown): PageAction[] {
+function pluginPanels({
+  tools,
+  pluginPanels: panels,
+  pluginCommands: commands,
+  live,
+  opened,
+}: PageShown): PageAction[] {
   if (!panels || !tools.plugins || !opened) return [];
   const { words } = tools;
   return panels.list.map(({ pluginId, id, title }) => ({
@@ -115,7 +122,12 @@ function pluginPanels({ tools, pluginPanels: panels, live, opened }: PageShown):
     icon: 'albums-outline',
     place: 'menu',
     order: ORDER.pluginPanels,
-    waits: live() ? null : words.pagePublish.needsConnection,
+    // What shows is ahead of the server: its view would read the page without it.
+    waits: !live()
+      ? words.pagePublish.needsConnection
+      : commands?.ahead
+        ? words.pluginMenu.savesFirst
+        : null,
     run: () => panels.open(pluginId, id),
   }));
 }

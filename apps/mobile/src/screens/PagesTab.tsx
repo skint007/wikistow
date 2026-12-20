@@ -2189,6 +2189,8 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         : null,
     [opened, document, pageSpace, pageId, shownLanguage],
   );
+  // Ticks not saved yet, as the ticks below last said, which the plugins go by.
+  const [ticksUnsaved, setTicksUnsaved] = useState(false);
   const {
     heard: pluginHeard,
     given: pluginsIn,
@@ -2213,6 +2215,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     left: (page) => leavePage(navigation, page.pageId),
     // Only while it is the screen in front, as a command that ends late.
     openView: (view) => navigation.isFocused() && navigation.push('PluginView', view),
+    // As its commands wait, below: the page's places and panels wait too.
+    ahead:
+      ticksUnsaved ||
+      (opened?.kind === 'page' &&
+        ((opened.audience === 'draft' && opened.waiting) || opened.ticked !== null)),
   });
   const restyle = () =>
     body.current?.injectJavaScript(
@@ -2258,6 +2265,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     publicLink,
     view: body,
   });
+  useEffect(() => setTicksUnsaved(ticks.unsaved), [ticks.unsaved]);
   // The page's state its switch, notes and actions go by (#1298): the
   // version shown's, else what its loads found, unless ticks made here wait
   // to be saved, which a draft that hasn't opened would go ahead of.

@@ -108,6 +108,10 @@ export function readerPlaces({
   const boxes = new Map<PagePlace, HTMLElement>();
   const drawn = new Map<string, Drawn>();
   let shown: ShownPage | null = null;
+  /** What shows is ahead of the server, as a draft waiting on the phone. */
+  let ahead = false;
+  /** The plugins given have started, or had their time to. */
+  let started = false;
 
   /** A shadow root of its own in a new element, with the app's styles, and the element to draw in. */
   const shadowed = (tag: 'div' | 'span' = 'div') => {
@@ -131,7 +135,8 @@ export function readerPlaces({
 
   /** Draw each place's views for the page shown, and undo what no longer shows there. */
   const draw = () => {
-    const now = shown;
+    // While what shows is ahead of the server, its views wait: their handles would read the older version.
+    const now = ahead ? null : shown;
     const { regions } = runtime.get();
     const wanted = new Set<string>();
     for (const name of PAGE_PLACES) {
@@ -145,11 +150,13 @@ export function readerPlaces({
         const key = `${pluginId}\n${viewId}`;
         wanted.add(key);
         const was = drawn.get(key);
-        // The same view, for the same version: nothing to draw again.
+        // The same view, for the same version: nothing to draw again, nor moved.
         if (was && was.view === view && was.props === props) {
           hosts.push(was.host);
           continue;
         }
+        // Drawn again where it was, or after the view before it.
+        const after = was ? was.host.previousElementSibling : (hosts.at(-1) ?? null);
         undraw(key);
         // A toolbar's view is a button or two in the row.
         const { host, element } = shadowed(name === 'page.toolbar' ? 'span' : 'div');
@@ -163,7 +170,9 @@ export function readerPlaces({
           boxes.set(name, box);
           place(name, box);
         }
-        box.append(host);
+        // Placed among the others without moving them: a frame moved loads afresh.
+        if (after?.parentElement === box) after.after(host);
+        else box.prepend(host);
         const undo = drawView(element, {
           pluginId,
           name: nameIn(runtime, pluginId),
@@ -181,23 +190,18 @@ export function readerPlaces({
       if (hosts.length === 0) {
         box.remove();
         boxes.delete(name);
-        continue;
       }
-      // In the order the runtime lists them; moved only if it changed, as a
-      // frame moved loads afresh.
-      const order = [...box.children];
-      if (order.length !== hosts.length || order.some((each, at) => each !== hosts[at]))
-        box.append(...hosts);
     }
     for (const key of [...drawn.keys()]) if (!wanted.has(key)) undraw(key);
     tellPanels();
-    // A panel whose plugin stopped closes, as the web's does.
+    // A panel whose plugin stopped closes, as the web's does, and one over a page ahead of the server.
     const open = panel.open;
     if (
       open &&
-      !regions['page.panel'].some(
-        ({ pluginId, id }) => pluginId === open.pluginId && id === open.id,
-      )
+      (ahead ||
+        !regions['page.panel'].some(
+          ({ pluginId, id }) => pluginId === open.pluginId && id === open.id,
+        ))
     )
       setPanel(null);
   };
@@ -205,6 +209,9 @@ export function readerPlaces({
   // The panels the running plugins registered, told to the app as they change.
   let toldPanels = '';
   const tellPanels = () => {
+    // Not until the plugins given have started: the app reopens a panel by
+    // the first list a document tells it, which must have them all.
+    if (!started) return;
     const panels: PanelEntry[] = shown
       ? runtime
           .get()
@@ -251,7 +258,8 @@ export function readerPlaces({
 
   return {
     /** The page shown now, which each view's handle reads; null while it has none. */
-    shown(next: ShownPage | null) {
+    shown(next: ShownPage | null, aheadNow = false) {
+      ahead = aheadNow;
       const was = shown;
       const same =
         was !== null &&
@@ -264,9 +272,14 @@ export function readerPlaces({
       // Another version of the page keeps its panel, drawn for it; another page, or none, closes it.
       setPanel(same ? panel.open : null);
     },
+    /** The plugins given have started: their panels are told from now. */
+    started() {
+      started = true;
+      tellPanels();
+    },
     /** Open one of the page's panels, as the person chose it in the page's menu. */
     openPanel(next: OpenPanel) {
-      if (!shown) return;
+      if (!shown || ahead) return;
       if (!panelRoot) {
         const { host, element } = shadowed();
         document.body.append(host);

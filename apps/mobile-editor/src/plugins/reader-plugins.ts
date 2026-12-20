@@ -12,7 +12,7 @@
 // page's "…" menu, and each runs here on the page as read, when the app asks.
 //
 // From the app (`injectJavaScript`):
-//   wikistowPlugins({ set, page, version, revision, language, properties, blocks, spans })
+//   wikistowPlugins({ set, page, version, revision, language, properties, blocks, spans, ahead })
 //   wikistowPluginAnswer({ id, value } | { id, error })
 //   wikistowRunCommand({ id, pluginId, commandId, shown: { version, revision } })
 //   wikistowPluginView({ set, language, pluginId, viewId }), in a plugin
@@ -65,6 +65,11 @@ type Given = {
   blocks: { id: string; language: string; source: string }[];
   /** Each span a plugin claims (`plugin:<id>/<type> …`), by its element's ID. */
   spans: { id: string; code: string }[];
+  /**
+   * What shows is ahead of the server, as a draft waiting on the phone: the
+   * page's places wait, as their handles would read the version before it.
+   */
+  ahead?: boolean;
 };
 
 /** What the app gives a plugin page's document: the plugins, and which view to draw. */
@@ -290,16 +295,20 @@ reader.wikistowPlugins = (next) => {
   // Where the person is, as `host.app.location` reads it. Events aren't
   // told to plugins on the phone yet (#1270's next part).
   phone.location.routed({ kind: 'page', ...next.page, version: next.version });
-  places.shown({
-    page: { ...next.page },
-    version: next.version,
-    revision: next.revision,
-    draft: null,
-  });
+  places.shown(
+    {
+      page: { ...next.page },
+      version: next.version,
+      revision: next.revision,
+      draft: null,
+    },
+    next.ahead === true,
+  );
   giving = giving.then(async () => {
     await showLanguage(next.language as ShownLanguage).catch(() => {});
     await phone.set(next.set);
     claim();
+    places.started();
   });
 };
 

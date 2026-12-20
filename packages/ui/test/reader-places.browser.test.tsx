@@ -171,6 +171,9 @@ describe('the phone reader’s places', () => {
       tell: (message) => void told.push(message as { type: string }),
     });
     places.shown(page());
+    // Told once the plugins given have started, not before.
+    expect(told).toEqual([]);
+    places.started();
     expect(told).toContainEqual({
       type: 'panels',
       panels: [{ pluginId: 'tidy', id: 'notes', title: 'Notes', name: 'Tidy' }],
@@ -209,6 +212,7 @@ describe('the phone reader’s places', () => {
       tell: (message) => void told.push(message as { type: string }),
     });
     places.shown(page());
+    places.started();
     await act(async () => places.openPanel({ pluginId: 'tidy', id: 'notes' }));
     await act(async () => fake.register([]));
     expect(told.at(-1)).toEqual({ type: 'panelShown', open: false });
@@ -220,5 +224,70 @@ describe('the phone reader’s places', () => {
     expect(told.at(-1)).toEqual({ type: 'panelShown', open: true });
     await act(async () => places.shown(page('r1', 'other')));
     expect(told.at(-1)).toEqual({ type: 'panelShown', open: false });
+  });
+
+  it('places a view registered late among the others without moving them', () => {
+    readerBody();
+    const first = recorder('first');
+    const second = recorder('second');
+    const fake = fakeRuntime([
+      { region: 'page.header', pluginId: 'tidy', id: 'b', view: second.view },
+    ]);
+    const places = readerPlaces({ runtime: fake.runtime, css: '', tell: () => {} });
+    places.shown(page());
+    const hostOf = (view: ReturnType<typeof recorder>) =>
+      (view.drawn.at(-1)!.element.getRootNode() as ShadowRoot).host;
+    const kept = hostOf(second);
+    // A node moved in the document would reload its frame: watch for one being moved.
+    const moved: Node[] = [];
+    const watch = new MutationObserver((records) =>
+      records.forEach((record) => moved.push(...record.removedNodes)),
+    );
+    watch.observe(box('page.header')!, { childList: true });
+    fake.register([
+      { region: 'page.header', pluginId: 'tidy', id: 'a', view: first.view },
+      { region: 'page.header', pluginId: 'tidy', id: 'b', view: second.view },
+    ]);
+    watch.takeRecords().forEach((record) => moved.push(...record.removedNodes));
+    watch.disconnect();
+    expect(moved).toEqual([]);
+    expect(second.drawn).toHaveLength(1);
+    expect(second.undone()).toBe(0);
+    expect([...box('page.header')!.children]).toEqual([hostOf(first), kept]);
+  });
+
+  it('holds the places, and panels, while what shows is ahead of the server', async () => {
+    readerBody();
+    const told: { type: string }[] = [];
+    const header = recorder('header');
+    const panel = recorder('panel');
+    const fake = fakeRuntime([
+      { region: 'page.header', pluginId: 'tidy', id: 'h', view: header.view },
+      { region: 'page.panel', pluginId: 'tidy', id: 'notes', title: 'Notes', view: panel.view },
+    ]);
+    const places = readerPlaces({
+      runtime: fake.runtime,
+      css: '',
+      tell: (message) => void told.push(message as { type: string }),
+    });
+    places.shown(page(), true);
+    places.started();
+    expect(box('page.header')).toBeNull();
+    // Listed still, for the app's menu to say they wait.
+    expect(told).toContainEqual({
+      type: 'panels',
+      panels: [{ pluginId: 'tidy', id: 'notes', title: 'Notes', name: 'Tidy' }],
+    });
+    await act(async () => places.openPanel({ pluginId: 'tidy', id: 'notes' }));
+    expect(panel.drawn).toHaveLength(0);
+    // Saved: drawn.
+    places.shown(page('r2'));
+    expect(header.drawn).toHaveLength(1);
+    await act(async () => places.openPanel({ pluginId: 'tidy', id: 'notes' }));
+    expect(panel.drawn).toHaveLength(1);
+    // Ahead again: the open panel closes, and the views wait.
+    await act(async () => places.shown(page('r2'), true));
+    expect(told.at(-1)).toEqual({ type: 'panelShown', open: false });
+    expect(box('page.header')).toBeNull();
   });
 });

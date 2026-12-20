@@ -71,6 +71,7 @@ export function useReaderPlugins(
     open,
     left,
     openView,
+    ahead,
   }: {
     view: RefObject<ComponentRef<typeof WebView> | null>;
     shown: ReaderShown | null;
@@ -80,10 +81,18 @@ export function useReaderPlugins(
     left: NonNullable<CallPlace['left']>;
     /** Open one of a plugin's own pages, as `host.app.navigate` goes to one. */
     openView: NonNullable<CallPlace['openView']>;
+    /**
+     * What shows is ahead of the server (a draft waiting on the phone,
+     * ticks not saved yet): the page's places wait, as their handles would
+     * read the version before it, and so do its panels.
+     */
+    ahead: boolean;
   },
 ) {
   const latest = useRef(shown);
   latest.current = shown;
+  const aheadNow = useRef(ahead);
+  aheadNow.current = ahead;
   const opener = useRef(open);
   opener.current = open;
   const leaving = useRef(left);
@@ -115,7 +124,16 @@ export function useReaderPlugins(
         // From now, the page's own links reach the app only as its script's messages.
         givenIn.current = doc;
         const { page, version, revision, properties, parts, language } = now;
-        const sent = { set, page, version, revision, language, properties, ...parts };
+        const sent = {
+          set,
+          page,
+          version,
+          revision,
+          language,
+          properties,
+          ...parts,
+          ahead: aheadNow.current,
+        };
         run(`${script};window.wikistowPlugins && window.wikistowPlugins(${JSON.stringify(sent)})`);
       };
       giving.current = giving.current.then(next).catch(() => {});
@@ -143,7 +161,7 @@ export function useReaderPlugins(
     return () => {
       gone = true;
     };
-  }, [shown, doc, give]);
+  }, [shown, doc, give, ahead]);
   // The commands the document loaded now registered, as it last said; none for another.
   const [commands, setCommands] = useState<{
     doc: number;
@@ -158,13 +176,30 @@ export function useReaderPlugins(
   } | null>(null);
   /** The document showing one of its panels, as it last said; null while none shows. */
   const [panelShown, setPanelShown] = useState<number | null>(null);
-  /** Open one of the document's panels over the page, as the person chose it in its menu. */
-  const openPanel = useCallback(
+  /**
+   * The panel the person chose, by the document it was opened in: kept
+   * while it shows, so a document drawn afresh for the same page opens it again.
+   */
+  const chosenPanel = useRef<{ doc: number; pageId: string; pluginId: string; id: string } | null>(
+    null,
+  );
+  const openIn = useCallback(
     (pluginId: string, id: string) =>
       run(
         `window.wikistowOpenPanel && window.wikistowOpenPanel(${JSON.stringify({ pluginId, id })})`,
       ),
     [run],
+  );
+  /** Open one of the document's panels over the page, as the person chose it in its menu. */
+  const openPanel = useCallback(
+    (pluginId: string, id: string) => {
+      const from = docNow.current;
+      const pageId = latest.current?.page.pageId;
+      if (from === null || !pageId) return;
+      chosenPanel.current = { doc: from, pageId, pluginId, id };
+      openIn(pluginId, id);
+    },
+    [openIn],
   );
   // Back closes the panel shown first, while this screen is in front, as
   // the web's Escape closes its dialog.
@@ -240,12 +275,30 @@ export function useReaderPlugins(
         const list = panelsOf(message['panels']);
         const from = docNow.current;
         const page = latest.current?.page.pageId;
-        if (list && from !== null && page) setPanels({ doc: from, pageId: page, list });
+        if (!list || from === null || !page) return true;
+        setPanels({ doc: from, pageId: page, list });
+        // The panel open as the page was drawn afresh, as for another
+        // version: opened again in this document, if its plugin runs here.
+        // Its first list says, once its plugins have started.
+        const chosen = chosenPanel.current;
+        // Not over a page ahead of the server, whose panels wait.
+        if (chosen && chosen.doc !== from && aheadNow.current) chosenPanel.current = null;
+        else if (chosen && chosen.doc !== from) {
+          const there =
+            chosen.pageId === page &&
+            list.some(({ pluginId, id }) => pluginId === chosen.pluginId && id === chosen.id);
+          chosenPanel.current = there ? { ...chosen, doc: from } : null;
+          if (there) openIn(chosen.pluginId, chosen.id);
+        }
         return true;
       }
       if (message.type === 'panelShown') {
         const from = docNow.current;
-        if (from !== null) setPanelShown(message['open'] === true ? from : null);
+        if (from === null) return true;
+        const open = message['open'] === true;
+        setPanelShown(open ? from : null);
+        // Closed in the document that shows it: by the person, or as its plugin stopped.
+        if (!open && chosenPanel.current?.doc === from) chosenPanel.current = null;
         return true;
       }
       if (message.type === 'commandDone') {
