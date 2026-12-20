@@ -20,7 +20,7 @@ import {
   type Held,
   type Waiting,
 } from './manage';
-import { openedName, shown, sizeText, type Tree } from './pages';
+import { isolated, openedName, shown, sizeText, type Tree } from './pages';
 import { listed, shareName, sharingMessage, type Refusals } from './sharing';
 import { filled, type Words } from './words';
 
@@ -181,6 +181,55 @@ export const moveNotes = (
       ? { ...NO_ENDS, agents: preview.endingPicks.map((agent) => shown(agent.name)) }
       : null,
 });
+
+/**
+ * A copy's preview without the titles its pages' versions gave (#1494),
+ * shown in its place once the phone trusts less than it was read under
+ * (`titled`): its folders' names stay, as the tree's do.
+ */
+export const untitledCopy = (preview: copyOperations.CopyPreview): copyOperations.CopyPreview => ({
+  ...preview,
+  nodes: preview.nodes.map((node) => (node.kind === 'page' ? { ...node, name: null } : node)),
+});
+
+/** What a line says, and what it says once the titles in it were checked under a trust narrowed since. */
+export type Said = { message: string; named?: { trustAt: number; untitled: string } };
+
+/**
+ * The line under a copy's refusal for some pages (`PagesRefused`), naming
+ * them by the names `preview` opened them by, which it read while the
+ * phone trusted as at `trustAt` (#1494): once that narrows, as after a
+ * decline under You, it names each Untitled (`saidUnder`).
+ */
+export function refusedPages(
+  words: Words,
+  refused: { reason: 'published-elsewhere' | 'nothing-to-copy'; pageIds: readonly string[] },
+  preview: copyOperations.CopyPreview,
+  trustAt: number,
+): Said & { named: NonNullable<Said['named']> } {
+  const names = new Map(
+    preview.nodes.map((each) => [each.sourceId, shown(each.name?.trim() || words.pages.untitled)]),
+  );
+  const heading =
+    refused.reason === 'published-elsewhere' ? words.moves.toDetach : words.moves.nothingToCopy;
+  const line = (name: (id: string) => string) =>
+    `${heading}: ${refused.pageIds.map((id) => isolated(name(id))).join(words.sharing.listSeparator)}`;
+  return {
+    message: line((id) => names.get(id) ?? words.pages.untitled),
+    named: { trustAt, untitled: line(() => words.pages.untitled) },
+  };
+}
+
+/** `text`, then `list` on its own line where there is one, each said as `saidUnder` says it. */
+export function withList(text: string, list: Said | null): Said {
+  if (list === null) return { message: text };
+  return {
+    message: `${text}\n${list.message}`,
+    ...(list.named && {
+      named: { trustAt: list.named.trustAt, untitled: `${text}\n${list.named.untitled}` },
+    }),
+  };
+}
 
 /**
  * What a copy, or a move into another space, says: who can read it there

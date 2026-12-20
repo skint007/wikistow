@@ -19,8 +19,11 @@ import {
   moveNotes,
   moveWay,
   notesText,
+  refusedPages,
   spacesToOffer,
   unreadableText,
+  untitledCopy,
+  withList,
   type Chosen,
   type OfferedSpace,
 } from '../moves';
@@ -38,7 +41,7 @@ import {
   unreadableOf,
   type Running,
 } from './node-actions';
-import { titleTrust } from '../trust-checked';
+import { checkedOf, titled, titleTrust } from '../trust-checked';
 import { showNotice, type Notice } from './Notice';
 import { Choices, leaveRoute, RunningHere, useRunsHere } from './move-parts';
 import { Button, Problem } from './parts';
@@ -235,12 +238,17 @@ export function MoveScreen({ route, navigation, tools }: Props) {
   const copyHeld = !within && (offline ? 'needsConnection' : item !== 'none' ? 'sendsFirst' : null);
   const copyPreview = useQuery({
     queryKey: ['copy-preview', route.key, action, acting.id, toSpace, place?.parentId ?? null],
-    queryFn: () =>
-      library.manage.previewCopy(ctx, {
-        kind: action,
-        source: { spaceId: acting.spaceId, nodeId: acting.id },
-        destination: { spaceId: toSpace, parentId: place?.parentId ?? null },
-      }),
+    // Its pages' names only while the phone trusts what it did as it was read (#1494).
+    ...titled(
+      () => ctx.trust,
+      () =>
+        library.manage.previewCopy(ctx, {
+          kind: action,
+          source: { spaceId: acting.spaceId, nodeId: acting.id },
+          destination: { spaceId: toSpace, parentId: place?.parentId ?? null },
+        }),
+      untitledCopy,
+    ),
     enabled: !within && place !== null && copyHeld === null,
     ...ONCE,
   });
@@ -364,13 +372,9 @@ export function MoveScreen({ route, navigation, tools }: Props) {
       spaceName: destName ?? words.sharing.thisSpace,
       place,
     };
-    // The pages a refusal names, by the names the preview opened them by.
-    const names = new Map(
-      copyShown.nodes.map((each) => [
-        each.sourceId,
-        shown(each.name?.trim() || words.pages.untitled),
-      ]),
-    );
+    // The pages a refusal names, by the names the preview opened them by,
+    // only while the phone trusts what it did as it read them (#1494).
+    const previewTrust = checkedOf(copyShown) ?? ctx.trust.narrowed;
     void copyTo(here, subject, copyShown, to, {
       notice,
       signal: stop.signal,
@@ -386,12 +390,8 @@ export function MoveScreen({ route, navigation, tools }: Props) {
         return tools.signedOut();
       }
       const refused = error instanceof library.manage.PagesRefused ? error : null;
-      const list = refused
-        ? `${refused.reason === 'published-elsewhere' ? words.moves.toDetach : words.moves.nothingToCopy}: ${refused.pageIds
-            .map((id) => isolated(names.get(id) ?? words.pages.untitled))
-            .join(words.sharing.listSeparator)}`
-        : null;
-      notice.finish({ ctx, message: list ? `${text}\n${list}` : text, failed: true });
+      const list = refused ? refusedPages(words, refused, copyShown, previewTrust) : null;
+      notice.finish({ ctx, ...withList(text, list), failed: true });
     });
   };
 
