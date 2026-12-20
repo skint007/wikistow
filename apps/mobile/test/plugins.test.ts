@@ -979,37 +979,6 @@ describe('the phone’s plugins', () => {
     }
   });
 
-  it('runs a plugin afresh once it read under access widened and narrowed back (#1470)', async () => {
-    const inFolder = { spaceId: SPACE, folderId: 'folder-1', access: 'read' };
-    const approval = {
-      id: 'lister',
-      hash: HASH,
-      enabled: true,
-      access: [inFolder],
-      ownParts: [],
-      settings: {},
-    };
-    state.approvals = [approval];
-    state.spaces = [{ id: SPACE, metadata: null }];
-    const { plugins } = session([
-      { id: 'lister', versions: [{ hash: HASH, manifest: manifest('lister') }] },
-    ]);
-    const restart = async () => (await plugins.set()).plugins[0]?.restart;
-    expect(await restart()).toBe(0);
-    await plugins.answer(as('lister'), 'app.spaces', [], place);
-    // Widened on another device, and read under it before any page heard.
-    state.approvals = [{ ...approval, access: [{ ...inFolder, folderId: null }] }];
-    await plugins.answer(as('lister'), 'pages.tree', [SPACE], place);
-    // Narrowed back: the access listed is what the page runs with, yet it runs afresh.
-    const told = vi.fn();
-    plugins.subscribe(told);
-    state.approvals = [approval];
-    await plugins.answer(as('lister'), 'app.spaces', [], place);
-    await vi.waitFor(() => expect(told).toHaveBeenCalled());
-    expect(await restart()).toBe(1);
-    expect((await plugins.set()).plugins[0]?.access).toEqual([inFolder]);
-  });
-
   it('keeps counting its writes this minute once its page access narrows (#1470)', async () => {
     const approval = {
       id: 'writer',

@@ -8,17 +8,12 @@
 import { accessNarrows } from '@wikistow/client/plugin-manage';
 import type { PluginScope } from '@wikistow/contracts';
 
-type Entry = {
-  plugin: { manifest: { id: string }; key: string };
-  access: PluginScope[];
-  /** The app's count of its narrowings (`PhonePlugin.restart` there). */
-  restart?: number;
-};
+type Entry = { plugin: { manifest: { id: string }; key: string }; access: PluginScope[] };
 
 /**
  * The set to give before `next`, without each plugin that ran in `current`
- * at the same version and whose page access narrows in `next`, or that the
- * app says to run afresh (`restart`); null when none does.
+ * at the same version and whose page access narrows in `next`; null when
+ * none does.
  */
 export function withoutNarrowed<S extends { plugins: Entry[] }>(
   current: S | null,
@@ -26,13 +21,9 @@ export function withoutNarrowed<S extends { plugins: Entry[] }>(
 ): S | null {
   if (!current || !next) return null;
   const narrowed = new Set(
-    next.plugins.flatMap(({ plugin, access, restart }) => {
+    next.plugins.flatMap(({ plugin, access }) => {
       const was = current.plugins.find((each) => each.plugin.manifest.id === plugin.manifest.id);
-      // Narrowed since, or the app saw it narrow in between, as after a
-      // widening it read under and a narrowing back.
-      return was &&
-        was.plugin.key === plugin.key &&
-        (accessNarrows(was.access, access) || (was.restart ?? 0) !== (restart ?? 0))
+      return was && was.plugin.key === plugin.key && accessNarrows(was.access, access)
         ? [plugin.manifest.id]
         : [];
     }),

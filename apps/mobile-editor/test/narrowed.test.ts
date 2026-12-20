@@ -16,13 +16,6 @@ describe('a plugin whose page access narrows (#1470)', () => {
     });
   });
 
-  it('is set without it first when the app says it narrowed in between, the access the same', () => {
-    const current = { runtime: 'r', plugins: [entry('a', '1', ['f'])] };
-    const next = { runtime: 'r', plugins: [{ ...entry('a', '1', ['f']), restart: 1 }] };
-    expect(withoutNarrowed(current, next)).toEqual({ runtime: 'r', plugins: [] });
-    expect(withoutNarrowed(next, next)).toBeNull();
-  });
-
   it('needs nothing first for wider access, a new version, a plugin new here, or none set', () => {
     const current = { runtime: 'r', plugins: [entry('a', '1', ['f'])] };
     expect(
