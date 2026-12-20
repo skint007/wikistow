@@ -3,6 +3,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useHeaderHeight } from '@react-navigation/elements';
 import {
+  hashKey,
   skipToken,
   useQuery,
   useQueryClient,
@@ -85,8 +86,12 @@ import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
 import { VersionScreen } from './VersionScreen';
+import { onRefusals, refusalsOf, type Refusals } from '../own-refusals';
+import { checkedNow, checkedUnder } from '../trust-checked';
+import { useTrustNow } from './trust-now';
 import { PageBar } from './PageBar';
 import { Picture, symbolMarkup } from './Picture';
+import { usePageIcon } from './page-icon';
 import { PageNotices } from './PageNotices';
 import { useConfirm } from './WaitingChanges';
 import { useQueuedPublish } from './queued-publish';
@@ -200,11 +205,6 @@ export type PagesTools = {
   plugins?: PhonePlugins;
   /** The signed-in person's name, as a template's `{{me}}` fills in (#1240). */
   accountName: string;
-  /**
-   * Lock when you leave the app is on, as the vault's lock follows it now
-   * (`VaultPanel`'s choice): Import on Android waits while it is (#1273).
-   */
-  locksOnLeave: boolean;
 };
 
 /** Online, and the session confirmed: what reads and writes the server go by. */
@@ -254,7 +254,8 @@ export type PagesParams = {
   Comments: undefined;
   /** A plugin's own page (`app.view`, #1270), as `host.app.navigate` opens one. */
   PluginView: { pluginId: string; viewId: string };
-  Edit: { spaceId: SpaceId; pageId: PageId };
+  /** A page's editor; `resumed`, a photo picked for its cover before a lock, to go on with (#1378). */
+  Edit: { spaceId: SpaceId; pageId: PageId; resumed?: string };
   /** A space's trash, for its owner (#1242); `title` is the space's name. */
   Trash: { spaceId: SpaceId; title: string };
   /** Move to…, or Copy to… with `copy`, for a page or folder (#1241), from its sheet in the tree or a page's menu. */
@@ -282,8 +283,12 @@ export type PagesParams = {
    * share sheet; `name` is what is exported, as shown.
    */
   Export: { spaceId: SpaceId; folderId?: FolderId; pageId?: PageId; name: string };
-  /** Import… (#1273) into the top of the space (`folderId` null) or a folder; `name` is its name. */
-  Import: { spaceId: SpaceId; folderId: FolderId | null; name: string };
+  /**
+   * Import… (#1273) into the top of the space (`folderId` null) or a folder;
+   * `name` is its name, or null where it isn't known, as for `resumed`, a
+   * file picked before a lock, to go on with (#1378).
+   */
+  Import: { spaceId: SpaceId; folderId: FolderId | null; name: string | null; resumed?: string };
   /** A space's groups, for its owners (#1261). */
   Groups: { spaceId: SpaceId };
   /** One of a space's groups, for its owners (#1261). */
@@ -601,17 +606,24 @@ export function Loaded<T>({
   query,
   children,
   hidden = false,
+  unchecked = false,
 }: {
   query: UseQueryResult<T>;
   children: (data: T) => ReactNode;
   /** What it loaded is no longer to be shown, as a draft the server took away. */
   hidden?: boolean;
+  /**
+   * What it loaded was checked before whom the phone trusts narrowed
+   * (#1348, `trust-checked.ts`): not shown, and loading while it is
+   * checked again, until that fails.
+   */
+  unchecked?: boolean;
 }) {
   const styles = useStyles();
   const failure = useSignedOutBy(query);
   const { connection } = useTools();
   const retry = () => void askingFirst(connection, () => void query.refetch());
-  const data = hidden ? undefined : shownData(query);
+  const data = hidden || unchecked ? undefined : shownData(query);
   if (failure !== 'signedOut' && data !== undefined) {
     return (
       <View style={styles.grow}>
@@ -620,7 +632,12 @@ export function Loaded<T>({
       </View>
     );
   }
-  if (query.isPending || failure === 'signedOut') return <Loading />;
+  if (
+    query.isPending ||
+    failure === 'signedOut' ||
+    (unchecked && (query.isFetching || failure === null))
+  )
+    return <Loading />;
   return (
     <ScrollView contentContainerStyle={styles.middle}>
       <OfflineNote retry={false} />
@@ -1150,6 +1167,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               <NodeItem
                 key={row.id}
                 row={row}
+                spaceId={spaceId}
                 marks={words.treeExtras}
                 publicLink={row.kind === 'page' && !!publicPages?.has(row.id)}
                 publicLabel={words.pageLinks.marker}
@@ -1340,6 +1358,12 @@ type Opened =
       onDevice: boolean;
       /** The version shown, and the region it opened in, which its comments go by. */
       version: { revisionId: RevisionId; region: Region | null };
+      /**
+       * What the phone trusted as it opened (`TrustStore.narrowed`): once
+       * that narrows, as after a decline, the text isn't shown until a load
+       * checks it against the keys trusted now (#1348).
+       */
+      trustAt: number;
     })
   /** Nothing published yet, for someone who reads only the publication. */
   | { kind: 'empty'; asked: number }
@@ -1467,7 +1491,7 @@ export async function pageInfo(
       // Noted first, and off the screen at once: the old copy isn't shown,
       // from what's kept either, wherever the page went.
       denied.set(pageId, error);
-      withdraw(ctx, pageId, true, { refused: true, at });
+      withdraw(ctx, pageId, true, { refused: true, at, asked });
       // What's kept follows at once, for a later session offline too, then
       // the space kept afresh.
       // In the space it's kept in, which a link may not name, as one from
@@ -1505,7 +1529,7 @@ export async function pageInfo(
       keptRole = null;
     }
     // A draft shown before goes at once, while the publication opens.
-    withdraw(ctx, pageId, info.role === 'reader', { at });
+    withdraw(ctx, pageId, info.role === 'reader', { at, asked });
     const held = accessOfPage(ctx, pageId);
     let changed = keptRole !== null && keptRole !== info.role;
     if (info.role === 'reader') {
@@ -1622,6 +1646,8 @@ async function openPage(
   before?: Opened,
   /** Told what the load found of the page before its version opens (`PageBasis`). */
   told?: (basis: PageBasis) => void,
+  /** What the phone trusted as the load began (`checkedNow`, #1348). */
+  trustAt = tools.ctx.trust.narrowed,
 ): Promise<Opened> {
   const { ctx, library } = tools;
   const online = live(tools);
@@ -1791,6 +1817,7 @@ async function openPage(
       : payload.extensions,
     onDevice,
     version,
+    trustAt,
   };
 }
 
@@ -1804,6 +1831,21 @@ function goneSince(
   asked: number | undefined,
 ): boolean {
   return data !== undefined && data.kind !== 'moved' && stateGone(taken, stateOf(data), asked);
+}
+
+/**
+ * Whether `error` refuses the version a Page screen loads: gone, closed to
+ * this person, or signed out (#1417, `followRefusals`).
+ */
+export const versionRefusal = (error: unknown): boolean =>
+  refusal(error) || failureOf(error) === 'signedOut';
+
+/** The refusals of the version query `queryKey` (#1417, `followRefusals`). */
+function useOwnRefusals(queries: QueryClient, queryKey: readonly unknown[]): Refusals {
+  const cache = queries.getQueryCache();
+  const hash = hashKey(queryKey);
+  const subscribe = useCallback((listener: () => void) => onRefusals(cache, listener), [cache]);
+  return useSyncExternalStore(subscribe, () => refusalsOf(cache, hash));
 }
 
 /** The page's actions offered while no version of it shows (#1298). */
@@ -1840,15 +1882,22 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const basisKey = ['page', spaceId, pageId, 'basis'];
   const query = useQuery({
     queryKey: ['page', spaceId, pageId, view ?? null],
+    // Checked under the keys trusted as it ends (#1348).
     queryFn: ({ signal, client }) =>
-      openPage(
-        tools,
-        spaceId,
-        pageId,
-        view,
-        signal,
-        client.getQueryData<Opened>(['page', spaceId, pageId, view ?? null]),
-        (found) => client.setQueryData<PageBasis>(basisKey, (before) => newerBasis(before, found)),
+      checkedNow(
+        () => tools.ctx.trust,
+        (trustAt) =>
+          openPage(
+            tools,
+            spaceId,
+            pageId,
+            view,
+            signal,
+            client.getQueryData<Opened>(['page', spaceId, pageId, view ?? null]),
+            (found) =>
+              client.setQueryData<PageBasis>(basisKey, (before) => newerBasis(before, found)),
+            trustAt,
+          ),
       ),
   });
   const { data: basis } = useQuery<PageBasis>({
@@ -1876,8 +1925,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const data = query.data;
   const gone = goneSince(taken, data, data?.kind === 'moved' ? undefined : data?.asked);
   const refusedHere = taken?.refused === true && query.data?.kind !== 'page';
+  // Text checked before whom the phone trusts narrowed, as after a decline,
+  // isn't shown until a load checks it again (#1348): not while that load
+  // runs, nor if it fails, whatever the failure.
+  // The queries load again as it narrows (`recheckOnNarrowing`).
+  const trustNow = useTrustNow(tools.ctx);
+  const unchecked = data?.kind === 'page' && !checkedUnder(data.trustAt, trustNow);
   // As the reader shows it (`shownData`): not a load the phone can no longer show, as offline before it was kept.
-  const opened = gone ? undefined : shownData(query);
+  const opened = gone || unchecked ? undefined : shownData(query);
   const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;
   // A Publish of this phone's for the page, followed from the queue itself,
   // apart from the page's load, which may be a read from before it changed.
@@ -1890,10 +1945,19 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     () => (basis ? (stateOn(basis, view)?.state ?? null) : null),
     [basis, view],
   );
-  // A refusal of the version is noted on the basis itself, so a retry
-  // under way, which clears the query's error, doesn't bring it back.
-  const versionRefused =
-    query.error !== null && (refusal(query.error) || failureOf(query.error) === 'signedOut');
+  // The refusals of this screen's own version query (#1417), recorded as
+  // each of its loads settles, from before the screen opened too
+  // (`followRefusals`): one stands through a retry that merely fails, which
+  // replaces the query's error, until a load opens it. Another screen's
+  // refusal of another version of the page, which notes the shared basis,
+  // never counts here.
+  const own = useOwnRefusals(queries, ['page', spaceId, pageId, view ?? null]);
+  const versionRefused = own.refused || (query.error !== null && versionRefusal(query.error));
+  // Each refusal while one stands closes again what is open (#1417).
+  const refusals = own.refused ? own.count : 0;
+  // The page's state from its basis, while no version shows (#1298): not
+  // once a load since this screen opened was refused, here or on another
+  // screen of the page.
   const standing =
     basis &&
     basisState &&
@@ -1967,7 +2031,13 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       }),
     [resolved, movedPlaces],
   );
-  const shownTitle = opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : title;
+  // The route's title, the tree's from when it was tapped, only while the
+  // phone trusts what it did as the screen opened (#1348): after a
+  // narrowing, only a version checked since names the page.
+  const openedUnder = useRef(trustNow);
+  const routeTitle = checkedUnder(openedUnder.current, trustNow) ? title : '';
+  const shownTitle =
+    opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : routeTitle;
   const script = useReaderScript();
   // The read the page is drawn from: an older text's whose boxes alone
   // differ only where the reader's script shows them as they are now; else,
@@ -2095,22 +2165,26 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [openInBrowser, server, pageSpace, pageId],
   );
   useEffect(() => {
-    // Not the name of a draft, or a page, the server took away.
-    navigation.setOptions({ title: gone || refusedHere ? '' : shown(shownTitle) });
-  }, [navigation, gone, refusedHere, shownTitle]);
+    // Not the name of a draft, or a page, the server took away; nor, till
+    // it is checked again, of one checked under keys trusted no more (#1348),
+    // whose title the tree gave from the same version.
+    navigation.setOptions({ title: gone || refusedHere || unchecked ? '' : shown(shownTitle) });
+  }, [navigation, gone, refusedHere, unchecked, shownTitle]);
   // A question open when the screen turns to another page (from Search),
   // or the server takes this one away, goes unanswered.
   const pageOnScreen = useRef(pageId);
   pageOnScreen.current = pageId;
-  // A version this screen's loads found refused (#1298): what was asked or
-  // opened on the page goes, as with access taken away. Not merely a load
-  // that failed, which leaves them, as on main.
-  const refusedNow = versionRefused || (basis?.refused === true && basis.asked > since);
-  useEffect(() => cancelAsking(), [pageId, taken?.at, refusedNow, cancelAsking]);
+  // A version this screen's own loads found refused (#1298, #1417): what
+  // was asked or opened on the page goes, as with access taken away, and
+  // again with each refusal after (`refusals`). Not merely a load that
+  // failed, which leaves them, as on main; nor another screen's refusal of
+  // the page, as another visit's of its draft.
+  const refusedNow = versionRefused;
+  useEffect(() => cancelAsking(), [pageId, taken?.at, refusedNow, refusals, cancelAsking]);
   // History and Discard changes, in sheets bound to the page and its access
   // as they open: either changing closes them (`usePageSheet`). Access as
   // it changes (`accessNow`), so a reader's History stays as pages load.
-  const sheet = usePageSheet([pageId, accessNow(taken), refusedNow].join(':'));
+  const sheet = usePageSheet([pageId, accessNow(taken), refusedNow, refusals].join(':'));
   // Its comments, against the version shown (#1259), while one does.
   const commentsPage = useMemo(
     () =>
@@ -2362,7 +2436,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // away, and the route's only to an editor while no version shows, as a
   // draft's title the tree gave may not be a reader's to see.
   const actionTitle =
-    gone || refusedHere
+    gone || refusedHere || unchecked
       ? ''
       : opened?.kind === 'page' || openedState?.viewer.role !== 'reader'
         ? shownTitle
@@ -2597,7 +2671,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               }
             />
           )}
-          <Loaded query={query} hidden={gone}>
+          <Loaded query={query} hidden={gone} unchecked={unchecked}>
             {(page) => (
               <View style={styles.grow}>
                 <OfflineNote />
@@ -2821,6 +2895,7 @@ function PlaceItem({
 
 function NodeItem({
   row,
+  spaceId,
   marks,
   last,
   onPress,
@@ -2830,6 +2905,8 @@ function NodeItem({
   publicLabel = '',
 }: {
   row: TreeRow;
+  /** The space it is in, whose tree a page's image icon is read for (#1440). */
+  spaceId: SpaceId;
   /** What its marks say (#1245). */
   marks: Words['treeExtras'];
   /** A page with a public link, which a globe marks (#1356), and what the globe says. */
@@ -2843,6 +2920,13 @@ function NodeItem({
 }) {
   const colors = useColors();
   const styles = useStyles();
+  // A page's own image, as the web's sidebar draws it (#1440).
+  const pageImage = usePageIcon(
+    useTools(),
+    spaceId,
+    row.kind === 'page' ? row.id : null,
+    row.kind === 'page' ? row.icon : null,
+  );
   return (
     <Pressable
       testID={`${row.kind}-${row.id}`}
@@ -2885,18 +2969,29 @@ function NodeItem({
           ],
         ]}
       >
-        <Picture
-          image={row.kind === 'folder' ? row.image : null}
-          symbol={row.symbol}
-          size={22}
-          emoji={
-            row.emoji ? (
-              <Text style={styles.emoji}>{row.emoji}</Text>
-            ) : (
-              <Ionicons name="document-text-outline" size={20} color={colors.muted} />
-            )
+        {/* A page's image in a badge of the emoji's size; a folder's fills its tile. */}
+        <View
+          style={
+            row.kind === 'folder'
+              ? styles.tileFill
+              : pageImage !== null
+                ? styles.pageImage
+                : undefined
           }
-        />
+        >
+          <Picture
+            image={row.kind === 'folder' ? row.image : pageImage}
+            symbol={row.symbol}
+            size={22}
+            emoji={
+              row.emoji ? (
+                <Text style={styles.emoji}>{row.emoji}</Text>
+              ) : (
+                <Ionicons name="document-text-outline" size={20} color={colors.muted} />
+              )
+            }
+          />
+        </View>
       </View>
       <Text style={[styles.name, styles.grow]} numberOfLines={2}>
         {row.name}
@@ -3007,6 +3102,8 @@ const useStyles = themed((colors) => ({
   // The web's tree marker for unpublished changes (`--draft-dot`).
   draftDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.draftDot },
   icon: { width: 32, alignItems: 'center' },
+  pageImage: { width: 24, height: 24, borderRadius: 4, overflow: 'hidden' },
+  tileFill: { width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' },
   emoji: { fontSize: 20 },
   pressed: { backgroundColor: colors.background },
   grow: { flex: 1 },

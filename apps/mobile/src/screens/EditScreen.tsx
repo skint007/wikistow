@@ -43,10 +43,12 @@ import { accessOfPage, tick } from '../access';
 import { EditSession, type EditBase } from '../editing';
 import { CoverSheet } from './CoverSheet';
 import { pickPicture, type PickedPicture } from '../device';
+import { coverMark, picks } from '../held-picks';
+import { useResumedPick } from './resumed-picks';
 import { bannerImage, iconImage, refusalText, type ReadyImage } from '../image-prep';
 import { isolated, pageAddress, type Tree } from '../pages';
 import { space, themed, useColors } from '../theme';
-import { editorOpened, rescueEdits, type OpenEditor } from '../unsaved';
+import { editorOpened, keptOf, rescueEdits, type OpenEditor } from '../unsaved';
 import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { filled, useShownLanguage } from '../words';
 import { Button, Problem } from './parts';
@@ -268,7 +270,7 @@ type Message =
   | { type: 'remove'; id: string }
   | { type: 'wantIndex' }
   | { type: 'attachment'; id: string }
-  | { type: 'text'; id: number; markdown: string }
+  | { type: 'text'; id: number; markdown: string; title: string | null; places: Typed[] }
   | { type: 'revised'; id: number; ok: boolean }
   | { type: 'upload'; id: number; name: string; mediaType: string; data: string }
   | { type: 'fileRefused'; name: string }
@@ -281,6 +283,24 @@ type Message =
   | { type: 'mergeRefused'; why: 'changed' | 'tooMany' }
   | { type: 'comment'; id: number; quote: QuoteText }
   | ({ type: 'plugin' } & PluginCall);
+
+/** What the editor's page said when read (`read`). */
+type Said = Extract<Message, { type: 'text' }>;
+
+/** What was typed at a merge's place (#1290), as its card names it. */
+type Typed = { place: string; text: string };
+
+/** The places typed at in an open merge, as the editor's page says them; none if it says otherwise. */
+const typedOf = (value: unknown): Typed[] =>
+  Array.isArray(value)
+    ? value.filter(
+        (each): each is Typed =>
+          typeof each === 'object' &&
+          each !== null &&
+          typeof (each as Typed).place === 'string' &&
+          typeof (each as Typed).text === 'string',
+      )
+    : [];
 
 /** What the editor page said, if it is one of its messages. */
 function messageOf(data: string): Message | null {
@@ -311,7 +331,13 @@ function messageOf(data: string): Message | null {
       return typeof message['id'] === 'string' ? { type: 'attachment', id: message['id'] } : null;
     case 'text':
       return typeof message['id'] === 'number' && typeof message['markdown'] === 'string'
-        ? { type: 'text', id: message['id'], markdown: message['markdown'] }
+        ? {
+            type: 'text',
+            id: message['id'],
+            markdown: message['markdown'],
+            title: typeof message['title'] === 'string' ? message['title'] : null,
+            places: typedOf(message['places']),
+          }
         : null;
     case 'revised':
       return typeof message['id'] === 'number' && typeof message['ok'] === 'boolean'
@@ -562,8 +588,22 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
               }
               // Refused, as after a move or a share changed: saving stops
               // and the text stays, to copy or take to the browser. Only
-              // what the page's screen confirms closes the editor.
+              // what the server then says of the page, asked as the page's
+              // screen asks (`pageInfo`), closes the editor: deleted, or no
+              // longer this person's to edit, it is taken away, and what
+              // wasn't saved is kept (#1395).
               if (now === 'error' && refused(error)) {
+                if (!stoppedByRefusal.current) {
+                  void pageInfo(current.current, spaceId, pageId).catch((asked: unknown) => {
+                    // The session ended meanwhile: signed out, as anywhere.
+                    if (asked instanceof ApiError && asked.code === 'unauthenticated') {
+                      // At once, not by the screen's effect: it may be gone,
+                      // as after leaving meanwhile.
+                      expiredNow.current = true;
+                      current.current.signedOut();
+                    }
+                  });
+                }
                 stoppedByRefusal.current = true;
                 setRefusal(true);
               }
@@ -804,13 +844,16 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   });
 
   // The editor's text as it is now: the visual editor says an edit only once checked.
-  const reads = useRef(new Map<number, (markdown: string | null) => void>());
+  const reads = useRef(new Map<number, (said: Said | null) => void>());
   // The text the editor said when `settle` last asked: what a plugin's change is made on.
   const lastRead = useRef<string | null>(null);
-  const readText = useCallback(
-    // `settled`: a long paste still being checked goes in first (a plugin's change, #1270).
-    (settled = false) =>
-      new Promise<string | null>((resolve) => {
+  // All of what it holds: the text, the title as typed, and what was typed in an open merge.
+  const readAll = useCallback(
+    // `settled`: work under way goes in first, as for a plugin's change
+    // (#1270); `pastes`, only a long paste still being checked, as recovery
+    // reads it (#1395), not files being added, which may take minutes.
+    (settled: boolean | 'pastes' = false) =>
+      new Promise<Said | null>((resolve) => {
         if (!readied.current) return resolve(null);
         const id = reads.current.size + Date.now();
         reads.current.set(id, resolve);
@@ -820,6 +863,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         }, READ_MS);
       }),
     [post],
+  );
+  const readText = useCallback(
+    async (settled = false) => (await readAll(settled))?.markdown ?? null,
+    [readAll],
   );
   // What the editor's page said of a plugin's change (`revise`), by its number.
   const revisions = useRef(new Map<number, (ok: boolean) => void>());
@@ -1001,8 +1048,6 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           end();
         }
       },
-      // Taken away, as when anyone deletes it: what isn't saved is kept to copy.
-      gone: () => setLost(true),
     });
     return () => {
       closeDraft();
@@ -1033,16 +1078,31 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           capture: async () => {
             post({ type: 'hold', on: true });
             const editing = session.current;
-            const held = editing?.unsaved() ?? null;
+            if (!editing) return null;
+            const held = editing.unsaved();
+            const heldTitle = editing.title;
             // Nothing more saved meanwhile: what it holds is what is kept.
-            editing?.close();
-            const text = (await readText()) ?? held;
-            return text !== null && text !== editing?.saved ? text : null;
+            editing.close();
+            // A long paste still being checked goes in first, and the title as
+            // typed, and what was typed in a merge left open, which only the
+            // editor's page holds (#1395, #1290). Read at once too, for a
+            // paste whose check outlasts the read: what the page holds now,
+            // not what was last said.
+            const [settledRead, nowRead] = await Promise.all([readAll('pastes'), readAll()]);
+            const said = settledRead ?? nowRead;
+            return keptOf(
+              {
+                text: said?.markdown ?? held ?? editing.saved,
+                title: said?.title ?? heldTitle,
+                places: said?.places ?? [],
+              },
+              { text: editing.saved, title: editing.savedTitle },
+            );
           },
           pageId,
         }),
       ),
-    [settle, resume, post, readText, pageId],
+    [settle, resume, post, readAll, pageId],
   );
 
   // Leaving saves what the editor holds; what still isn't saved is asked about.
@@ -1152,16 +1212,21 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // Upload on: picked from the phone's photos, made ready on the phone
   // (`image-prep.ts`), sealed and uploaded for the draft, as the editor's
   // files are, then shown, as the web's `useCoverEditor` does. It is the
-  // latest choice of its kind from the tap, and leaving waits for it from
-  // then: a later banner or icon choice overtakes it, and it then adds
-  // nothing, as where saving stopped, a merge began, the editor went, or
-  // the picker that asked is gone (`wanted`). True once shown; false for
-  // none picked or overtaken. Rejects with a message to show.
+  // latest choice of its kind from the tap: a later banner or icon choice
+  // overtakes it, and it then adds nothing, as where saving stopped, a
+  // merge began, the editor went, or the picker that asked is gone
+  // (`wanted`). Leaving waits for it once it has its image. While the
+  // phone's picker is up, a lock goes ahead: a pick that lands after it is
+  // kept, and goes on once the vault opens again (`picks`, #1378), with
+  // `picked`. True once shown; false for none picked or overtaken. Rejects
+  // with a message to show.
   const uploadCover = (
     kind: 'banner' | 'icon',
     wanted: () => boolean = () => true,
     // An icon already in the space (#1412), its bytes kept as they are.
     chosen?: ReadyImage<IconMediaType>,
+    // A photo picked before a lock, going on now (#1378).
+    picked?: PickedPicture,
   ): Promise<boolean> => {
     const editing = session.current;
     coverChoices.current[kind] += 1;
@@ -1176,18 +1241,46 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       stoppedByRefusal.current ||
       mergePhase.current !== null;
     const overtaken = () => coverChoices.current[kind] !== choices || !wanted();
+    // One of the editor's uploads once it has its image, as its files are:
+    // leaving and a merge wait for it, and Lock and Sign out count it as
+    // not saved. Not while the picker is up.
+    let finish = () => {};
+    const tracked = new Promise<void>((resolve) => (finish = resolve));
+    let counted = false;
+    const count = () => {
+      if (counted) return;
+      counted = true;
+      uploads.current.add(tracked);
+      stir();
+    };
     const work = (async (): Promise<boolean> => {
+      let picture: PickedPicture | null = picked ?? null;
       if (prepared?.kind !== 'draft' || !editing || stopped() || !editing.canAttach()) {
+        picture?.release();
         throw new Error(words.edit.fileNotAdded);
       }
-      let picture: PickedPicture | null = null;
       try {
         let ready: ReadyImage;
         if (chosen && kind === 'icon') {
+          count();
           ready = chosen;
         } else {
-          picture = await pickPicture();
+          if (!picture) {
+            // Kept for after the unlock if the vault locks meanwhile: none here, then.
+            picture = await picks.pick(
+              {
+                kind: 'cover',
+                spaceId,
+                pageId,
+                cover: kind,
+                was: coverMark(editing.cover),
+              },
+              pickPicture,
+              (kept) => kept.release(),
+            );
+          }
           if (!picture || overtaken()) return false;
+          count();
           ready = kind === 'banner' ? await bannerImage(picture) : await iconImage(picture);
         }
         const writer = drafts.current;
@@ -1225,19 +1318,49 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         picture?.release();
       }
     })();
-    // Leaving, Lock, Sign out and a merge wait for it, as for the editor's files.
-    const tracked = work.then(
-      () => {},
-      () => {},
-    );
-    uploads.current.add(tracked);
-    stir();
-    void tracked.finally(() => {
+    void work.then(finish, finish);
+    void tracked.then(() => {
+      if (!counted) return;
       uploads.current.delete(tracked);
       stir();
     });
     return work;
   };
+
+  // A photo picked for the banner or icon before the vault locked (#1378),
+  // going on once the draft is open in the editor; let go of if it never is.
+  // What stops it is said only while the editor is still there.
+  const shownHere = useRef(true);
+  useEffect(
+    () => () => {
+      shownHere.current = false;
+    },
+    [],
+  );
+  // A page this editor can't edit, as one in a newer format: the photo goes.
+  const resumedId = route.params.resumed;
+  useEffect(() => {
+    if (resumedId && prepared && prepared.kind !== 'draft') picks.drop(resumedId);
+  }, [resumedId, prepared]);
+  useResumedPick<PickedPicture>(
+    route.params.resumed,
+    'cover',
+    prepared?.kind === 'draft' && ready,
+    ({ place, value }) => {
+      if (place.kind !== 'cover') return value.release();
+      // Someone changed the cover since the photo was picked: theirs stays, as the editor's would.
+      if (!session.current || coverMark(session.current.cover) !== place.was) {
+        value.release();
+        Alert.alert(words.picks.coverChanged);
+        return;
+      }
+      uploadCover(place.cover, () => shownHere.current, undefined, value).catch(
+        (error: unknown) => {
+          if (shownHere.current && error instanceof Error) Alert.alert(error.message);
+        },
+      );
+    },
+  );
 
   // A file the person chose in the editor: sealed and uploaded for the
   // draft, then listed in its next save (`EditSession.attach`).
@@ -1720,7 +1843,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       took?.(message.ok);
     } else {
       const resolve = reads.current.get(message.id);
-      if (reads.current.delete(message.id)) resolve?.(message.markdown);
+      if (reads.current.delete(message.id)) resolve?.(message);
     }
   };
 
@@ -2178,6 +2301,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             />
           )}
           {merging !== 'open' && <Button label={words.edit.copyText} quiet onPress={copyText} />}
+          {/* Someone else's save first, as the online conflict offers it, and as
+              a merge with too many files says to (#1318). */}
+          {failure.kind === 'conflict' && (
+            <Button label={words.unlock.openBrowser} quiet onPress={inBrowser} />
+          )}
           <Button label={words.edit.discard} quiet onPress={discardWaiting} />
         </View>
       )}

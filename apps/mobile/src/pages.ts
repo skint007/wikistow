@@ -1,6 +1,7 @@
 // What the Pages tab lists: the spaces, what is shared with the person, and
 // a space's or folder's folders and pages, each as a row with the name it
 // shows. Kept apart from the screens, so it runs in Node's tests.
+import type { PageIcon } from './page-icons';
 import type {
   ClientContext,
   copyOperations,
@@ -74,6 +75,14 @@ export interface PagesLibrary {
     onProgress?: (progress: keptOperations.KeepProgress) => void,
   ): Promise<void>;
   watchTreeChanges: typeof watchTreeChanges;
+  /** Hear each new version of the person's contacts record, from any device (#1442). */
+  watchContactsChanges: typeof import('@wikistow/client').watchContactsChanges;
+  /** The record as the server holds it, if newer than the session's, not taken (`readNewerContacts`). */
+  readNewerContacts: typeof import('@wikistow/client').readNewerContacts;
+  /** Hear each time the session takes a newer record (`watchContacts`). */
+  watchContacts: typeof import('@wikistow/client').watchContacts;
+  /** What a record that fails its checks throws, on which the session must stop. */
+  CryptoError: typeof import('@wikistow/client').CryptoError;
   /** What a page's screen reads it with (`reader.ts`). */
   reader: ReaderLibrary;
   /** What the Search tab's hints read a query and the index's tags with (#1268). */
@@ -356,6 +365,8 @@ export type NodeRow =
       emoji: string | null;
       /** Its icon of the icon set, by name, as the version shown names it (#1363). */
       symbol: string | null;
+      /** Its image icon, as the version shown names it, which the tree reads to draw (#1440). */
+      icon: PageIcon | null;
     };
 
 // Invisible code points `UNSAFE_TEXT` lets through, which can hide part of a
@@ -503,9 +514,10 @@ export function nodeRows(
         id: child.node.id,
         name: shown(child.label),
         emoji: child.node.emoji ? shown(child.node.emoji) : null,
-        // A page's own image shows in place of its icon, as on the web; the
-        // phone's tree doesn't draw page images yet, so its emoji shows.
+        // A page's own image shows in place of its icon, as on the web, and
+        // its emoji until the image is read, or where it can't be (#1440).
         symbol: child.node.icon ? null : (child.node.symbol ?? null),
+        icon: child.node.icon ?? null,
       };
     });
 }

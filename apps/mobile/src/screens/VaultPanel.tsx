@@ -77,6 +77,7 @@ import { HeldSetup } from '../vault-setup';
 import { filled, type Words } from '../words';
 import { askToDrop } from './ask-to-drop';
 import { keepEditsBeforeLock, settleEdits } from '../unsaved';
+import { picks, type PickAccount } from '../held-picks';
 import { Hint, Notice as NoticeLine } from './settings-parts';
 import { onActivity } from '../activity';
 import { finishLanded, HeldRotation, sameKeyring, type RotationOutcome } from '../replace-keys';
@@ -394,6 +395,11 @@ export function VaultPanel({
   const unlocked = useRef<Unlocked | null>(null);
   const library = useRef<VaultLibrary | null>(null);
   const gone = useRef(false);
+  // Whose vault a pick is made in (#1378): this panel's account, on its server.
+  const pickAccount = useRef<PickAccount>({ server: session.server, accountId });
+  pickAccount.current = { server: session.server, accountId };
+  // A photo or file chosen while the vault locked, waiting for this account's unlock.
+  const pickKept = useSyncExternalStore(picks.subscribe, () => picks.keptFor(pickAccount.current));
 
   // Counts what the panel started, so an answer to an earlier step that comes in after a
   // later one began (a lock, a retry) is dropped.
@@ -412,6 +418,13 @@ export function VaultPanel({
   // the switch keeps one again: a later change on it still says so (#1324).
   const forgottenOn = useRef<Unlocked | null>(null);
 
+  // Whether the app is in front, for a pick that lands while it isn't (#1378).
+  useEffect(() => {
+    picks.appState(AppState.currentState ?? 'unknown');
+    const listening = AppState.addEventListener('change', (now) => picks.appState(now));
+    return () => listening.remove();
+  }, []);
+
   useEffect(
     () => () => {
       gone.current = true;
@@ -426,6 +439,8 @@ export function VaultPanel({
       openChangesNow.current?.use(null);
       if (unlocked.current && library.current) lock(unlocked.current, library.current);
       unlocked.current = null;
+      // Signed out, or another account's: a pick kept for this one goes (#1378).
+      picks.forget(pickAccount.current);
     },
     [],
   );
@@ -439,6 +454,8 @@ export function VaultPanel({
     if (unlocked.current) lock(unlocked.current, lib);
     changes.current?.close();
     unlocked.current = opened;
+    // A pick kept across a lock goes on now (#1378), in this account's vault only.
+    picks.opened(pickAccount.current);
     changes.current = new KeyChanges();
     openChangesNow.current?.use(changes.current as KeyChanges<unknown>);
     // The locks watch from here, before what follows the unlock (a key
@@ -701,6 +718,8 @@ export function VaultPanel({
     setKeysOpen(null);
     if (unlocked.current && library.current) lock(unlocked.current, library.current);
     unlocked.current = null;
+    // A pick that lands from now on is kept for after the unlock (#1378).
+    picks.closed();
   }, [cancelReauth]);
 
   const lockNow = useCallback(
@@ -1532,7 +1551,15 @@ export function VaultPanel({
       // With nobody there to answer, an editor's text that can't be saved
       // keeps the vault open.
       lock: async () => {
-        if (unlocked.current) return lockWhenQuiet(() => settleEdits(async () => false));
+        if (unlocked.current) {
+          // A pick that lands meanwhile waits to see whether it locks (#1378).
+          const end = picks.locking();
+          try {
+            return await lockWhenQuiet(() => settleEdits(async () => false));
+          } finally {
+            end();
+          }
+        }
         if (setupHeld.current || openingKey.current) endSetup();
         return true;
       },
@@ -1855,6 +1882,11 @@ export function VaultPanel({
         {words.unlock.title}
       </Text>
       <Text style={styles.hint}>{words.unlock.hint}</Text>
+      {pickKept && (
+        <Text testID="pick-kept" style={styles.hint}>
+          {words.picks.kept}
+        </Text>
+      )}
       {state.notice && <Problem>{noticeText(state.notice, state.keptAt)}</Problem>}
       {state.remembered && check && (
         <Button

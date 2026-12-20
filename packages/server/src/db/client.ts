@@ -38,7 +38,9 @@ export type CommentChange = {
  * `onComment`, also each change to a comment, as the `wikistow_comment_changed`
  * trigger names it (migration 0048), and with `onLive`, each live session
  * that ends or goes and each page with one whose draft head moves (migration
- * 0050), on the same connection. postgres.js
+ * 0050), and with `onContacts`, each account whose contacts record has a
+ * new version, as the `wikistow_contacts_changed` trigger names it
+ * (migration 0057), on the same connection. postgres.js
  * listens on a connection of its own, which stays open, and listens again if
  * that one drops. Changes made while it is down are missed.
  */
@@ -48,7 +50,18 @@ export async function listenForTreeChanges(
   {
     onComment,
     onLive,
-  }: { onComment?: (change: CommentChange) => void; onLive?: (payload: string) => void } = {},
+    onContacts,
+    onContactsMissed,
+  }: {
+    onComment?: (change: CommentChange) => void;
+    onLive?: (payload: string) => void;
+    onContacts?: (accountId: string) => void;
+    /**
+     * Listening on the contacts channel again after its connection dropped:
+     * a new version written meanwhile went unheard, for anyone.
+     */
+    onContactsMissed?: () => void;
+  } = {},
 ) {
   const sql = postgres(url, {
     max: 1,
@@ -65,6 +78,14 @@ export async function listenForTreeChanges(
   }
   // A live session ended or went, or the draft head of a page with one moved.
   if (onLive) await sql.listen('wikistow_live', onLive);
+  // A person's contacts record has a new version, as another device wrote it.
+  if (onContacts) {
+    let listened = false;
+    await sql.listen('wikistow_contacts', onContacts, () => {
+      if (listened) onContactsMissed?.();
+      listened = true;
+    });
+  }
   return { close: () => sql.end({ timeout: 5 }) };
 }
 

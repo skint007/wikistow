@@ -336,15 +336,19 @@ export class ImportFlow {
     return kind === 'reading' || kind === 'importing';
   }
 
-  /** Choose a file…: the system's picker, then its files read, unless too large. */
-  async choose(): Promise<void> {
-    if (this.#closed || this.#state.stage.kind !== 'choose') return;
+  /**
+   * Choose a file…: the system's picker, then its files read, unless too
+   * large. With `given`, a file picked already, as before a lock (#1378):
+   * read as one just picked, and let go of if it isn't.
+   */
+  async choose(given?: Picked): Promise<void> {
+    if (this.#closed || this.#state.stage.kind !== 'choose') return given?.release();
     const turn = ++this.#turn;
     // Busy while the picker is up, so a second press doesn't open another.
     this.#set({ kind: 'reading' });
     let picked: Picked | null;
     try {
-      picked = await this.#operations.pick();
+      picked = given ?? (await this.#operations.pick());
     } catch (error) {
       if (turn === this.#turn) this.#failed(error, { kind: 'choose' });
       return;

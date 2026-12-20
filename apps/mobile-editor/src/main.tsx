@@ -44,6 +44,7 @@ listen((message) => {
 });
 import { followKeyboard } from './keyboard';
 import { LinkChooser } from '@/page/editor/link-chooser';
+import { PendingWork } from '@/page/editor/pending-work';
 import { FindBar, PageFind, PageFindContext } from '@/page/find/find-bar';
 import { candidatesFor, linkHeadings } from '@/page/editor/link-model';
 import { readHeadings } from '@/page/page-reader';
@@ -350,9 +351,15 @@ function Editor({
   // editor and anything drawn outside it alike, as a link's suggestions are.
   const mergeDialog = useRef<HTMLDialogElement | null>(null);
   const [mergeOpening, setMergeOpening] = useState(false);
+  // A long paste being checked, apart from files being added, for a read
+  // that waits for pastes alone (recovery's, #1395).
+  const [pastes] = useState(() => new PendingWork());
+  // What was typed in the open merge's Edit… (`onTyped`), which a `read` says.
+  const typed = useRef<{ place: string; text: string }[]>([]);
   // The editor back in reach, as a merge closes.
   const closeMerge = () => {
     merged.current = false;
+    typed.current = [];
     mergeDialog.current?.close();
     setMergeOpening(false);
     setMerging(null);
@@ -447,7 +454,15 @@ function Editor({
           await turn();
           // For a plugin's change (#1270): a long paste still being checked
           // goes in first, as for a merge, so the text read holds it.
-          if (message.settled) {
+          if (message.settled === 'pastes') {
+            // Recovery's: a paste still being checked, never files being
+            // added, which may take minutes.
+            while (pastes.pending()) {
+              await pastes.settled();
+              blur();
+              await turn();
+            }
+          } else if (message.settled) {
             for (let handle = surface.current; handle?.pending?.(); handle = surface.current) {
               await handle.settled?.();
               blur();
@@ -455,10 +470,16 @@ function Editor({
             }
           }
           const markdown = surface.current?.read() ?? opening.markdown;
-          send({ type: 'text', id: message.id, markdown });
+          send({
+            type: 'text',
+            id: message.id,
+            markdown,
+            title: titleNow.current,
+            places: typed.current,
+          });
         })();
       }),
-    [opening],
+    [opening, pastes],
   );
   // Comment on a passage, in the toolbar, while the app offers it (#1259):
   // it saves the draft first, then opens the page's comments with the quote.
@@ -556,6 +577,9 @@ function Editor({
             merge={merging.merge}
             theirs={merging.who}
             pictures={{ url: (ref) => imageUrl(ref.id), attachments: merging.attachments }}
+            onTyped={(now) => {
+              typed.current = now;
+            }}
             onCancel={() => {
               closeMerge();
               send({ type: 'mergeCancelled', why: null });
@@ -609,6 +633,7 @@ function Editor({
           otherPages={others}
           queryTable={queryTable}
           onComment={commentable ? onComment : null}
+          onWork={(doing) => pastes.add(doing)}
           toolbar={toolbar}
         />
         <div className="px-3 pb-4">

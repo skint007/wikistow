@@ -1,13 +1,17 @@
 import { pluginRoutes, structureRoutes } from '@wikistow/contracts';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { draftOpened } from '../src/plugin-drafts.ts';
+import { takenAway } from '../src/withdrawals.ts';
 import {
   commandsOf,
+  FILE_LIMIT,
+  LISTED_MS,
   panelsOf,
   PhonePlugins,
   PluginRefusal,
   refusalOf,
   replacerOf,
+  RETRY_FIRST_MS,
   runsCode,
   runsOnPhone,
   type PluginPagesTools,
@@ -38,7 +42,9 @@ vi.mock('@wikistow/client', async (original) => {
     ...real,
     pluginOperations: {
       ...real.pluginOperations,
-      listPluginApprovals: () => state.approvals,
+      // A record the phone was shown (`observe`) holds its own approvals.
+      listPluginApprovals: (ctx: { contacts?: { book?: { approvals?: unknown } } }) =>
+        ctx.contacts?.book?.approvals ?? state.approvals,
       setPluginEnabled: async (_ctx: unknown, id: string, on: boolean) => {
         state.enabled.push([id, on]);
       },
@@ -162,6 +168,7 @@ function session(
 ) {
   const asked: string[] = [];
   const ctx = {
+    contacts: { book: { mark: { version: 1, contactsHash: 'h1' } } },
     api: {
       call: async (route: unknown) => {
         if (route === pluginRoutes.listPlugins) {
@@ -183,7 +190,9 @@ function session(
   };
   const send = (async (url: string) => {
     asked.push(url);
-    await filed();
+    // One `filed` answers itself is served as it says.
+    const given = await filed();
+    if (given instanceof Response) return given;
     return new Response(`/* ${url.split('/').at(-1)} */`);
   }) as unknown as typeof fetch;
   const plugins = new PhonePlugins(
@@ -196,7 +205,38 @@ function session(
     }),
     async () => 'runtime',
   );
-  return { plugins, asked };
+  return { plugins, asked, ctx };
+}
+
+/** A library with a theme plugin, `dusk`, and a plugin with code and a theme, `off`. */
+function themed() {
+  const theme = (id: string) => ({
+    id,
+    name: `Theme ${id}`,
+    base: 'dark',
+    stylesheet: `${id}.css`,
+  });
+  return [
+    {
+      id: 'dusk',
+      versions: [
+        {
+          hash: HASH,
+          manifest: manifest('dusk', {
+            ui: undefined,
+            styles: [],
+            blocks: [],
+            inline: [],
+            themes: [theme('dusk')],
+          }),
+        },
+      ],
+    },
+    {
+      id: 'off',
+      versions: [{ hash: HASH, manifest: manifest('off', { themes: [theme('off')] }) }],
+    },
+  ];
 }
 
 const place = {
@@ -253,70 +293,295 @@ describe('the phone’s plugins', () => {
     expect(asked).toHaveLength(2);
   });
 
-  it('offers the themes the plugins it runs have, each with its stylesheet read', async () => {
+  it('offers the themes the plugins it runs have, from its listing, each with its stylesheet read', async () => {
     state.approvals = [
       { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
       { id: 'off', hash: HASH, enabled: false, access: [], ownParts: [], settings: {} },
     ];
-    const theme = (id: string) => ({
-      id,
-      name: `Theme ${id}`,
+    const { plugins } = session(themed());
+    // Nothing listed yet: none.
+    expect(plugins.themesNow()).toEqual([]);
+    await plugins.set();
+    const dusk = {
+      pluginId: 'dusk',
+      pluginName: 'dusk',
+      id: 'dusk',
+      name: 'Theme dusk',
       base: 'dark',
-      stylesheet: `${id}.css`,
-    });
-    const { plugins } = session([
-      {
-        id: 'dusk',
-        versions: [
-          {
-            hash: HASH,
-            manifest: manifest('dusk', {
-              ui: undefined,
-              styles: [],
-              blocks: [],
-              inline: [],
-              themes: [theme('dusk')],
-            }),
-          },
-        ],
-      },
-      {
-        id: 'off',
-        versions: [{ hash: HASH, manifest: manifest('off', { themes: [theme('off')] }) }],
-      },
-    ]);
-    expect(await plugins.themes()).toEqual([
-      {
-        pluginId: 'dusk',
-        pluginName: 'dusk',
-        id: 'dusk',
-        name: 'Theme dusk',
-        base: 'dark',
-        css: '/* dusk.css */',
-      },
-    ]);
+      css: '/* dusk.css */',
+    };
+    expect(plugins.themesNow()).toEqual([dusk]);
+    // The same list while nothing changed, as what draws them keeps it.
+    expect(plugins.themesNow()).toBe(plugins.themesNow());
+    // Turned off on another device: gone at once, before any listing.
+    state.approvals = [{ ...state.approvals[0]!, enabled: false }, state.approvals[1]!];
+    expect(plugins.themesNow()).toEqual([]);
   });
 
-  it('says each new listing as it ends, and not a listing answered from the last', async () => {
+  it('gives a theme anew when a new version names or bases it otherwise, with the same stylesheet', async () => {
+    const OTHER = 'b'.repeat(64);
+    state.approvals = [
+      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    const library = themed();
+    const { plugins } = session(library);
+    await plugins.set();
+    expect(plugins.themesNow().map(({ name, base }) => [name, base])).toEqual([
+      ['Theme dusk', 'dark'],
+    ]);
+    // Updated: version OTHER calls the same stylesheet Moon, on Light.
+    const version = library[0]!.versions[0]!;
+    const manifest = version.manifest as { themes: { name: string; base: string }[] };
+    library[0]!.versions.push({
+      hash: OTHER,
+      manifest: {
+        ...manifest,
+        themes: [{ ...manifest.themes[0]!, name: 'Moon', base: 'light' }],
+      } as never,
+    });
+    state.approvals = [{ ...state.approvals[0]!, hash: OTHER }];
+    plugins.changed();
+    await plugins.set();
+    expect(plugins.themesNow().map(({ name, base }) => [name, base])).toEqual([['Moon', 'light']]);
+  });
+
+  it('tells the places when a listing changes what runs, not when one told of first ends', async () => {
     state.approvals = [
       { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
     ];
     const { plugins } = session([
       { id: 'on', versions: [{ hash: HASH, manifest: manifest('on') }] },
     ]);
-    let heard = 0;
-    plugins.onListed(() => (heard += 1));
+    const told = vi.fn();
+    plugins.subscribe(told);
+    // The first: all that asked wait for it.
     await plugins.set();
     await Promise.resolve();
-    expect(heard).toBe(1);
-    // Within the minute: the same listing, said once.
-    await plugins.set();
-    await Promise.resolve();
-    expect(heard).toBe(1);
+    expect(told).not.toHaveBeenCalled();
+    // Changed under You: told at once, and not again as the next ends.
     plugins.changed();
+    expect(told).toHaveBeenCalledTimes(1);
     await plugins.set();
     await Promise.resolve();
-    expect(heard).toBe(2);
+    expect(told).toHaveBeenCalledTimes(1);
+    // A minute on, listed again with its access changed: told as it ends.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + LISTED_MS);
+      state.approvals = [{ ...state.approvals[0]!, access: [{ spaceId: SPACE }] }];
+      await plugins.set();
+      await Promise.resolve();
+      expect(told).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('hears the record change on another device, and tells only when its plugins changed', async () => {
+    state.approvals = [
+      { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    const { plugins } = session([
+      { id: 'on', versions: [{ hash: HASH, manifest: manifest('on') }] },
+    ]);
+    expect((await plugins.set()).plugins).toHaveLength(1);
+    const told = vi.fn();
+    plugins.subscribe(told);
+    // A newer record that changed nothing of its plugins, as a pin: nothing.
+    plugins.recordChanged();
+    await vi.waitFor(() => Promise.resolve());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(told).not.toHaveBeenCalled();
+    // Its page access narrowed on another device: told, and listed again by it.
+    state.approvals = [{ ...state.approvals[0]!, access: [{ spaceId: SPACE }] }];
+    plugins.recordChanged();
+    await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+    expect((await plugins.set()).plugins[0]?.access).toEqual([{ spaceId: SPACE }]);
+    // Turned off there: told again, and it runs nowhere.
+    state.approvals = [{ ...state.approvals[0]!, enabled: false }];
+    plugins.recordChanged();
+    await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(2));
+    expect((await plugins.set()).plugins).toEqual([]);
+  });
+
+  it('lists a plugin as the record has it once every file is read, its themes too', async () => {
+    state.approvals = [
+      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    // Turned off on another device while its stylesheet is read.
+    const { plugins } = session(themed(), undefined, undefined, undefined, async () => {
+      state.approvals = [{ ...state.approvals[0]!, enabled: false }];
+    });
+    expect((await plugins.set()).plugins).toEqual([]);
+    expect(plugins.themesNow()).toEqual([]);
+  });
+
+  it('goes by a newer record heard of from another device, until the session holds one as new', async () => {
+    state.approvals = [
+      { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    const { plugins } = session([
+      { id: 'on', versions: [{ hash: HASH, manifest: manifest('on') }] },
+    ]);
+    expect((await plugins.set()).plugins).toHaveLength(1);
+    const told = vi.fn();
+    plugins.subscribe(told);
+    // Version 2, read from the server: turned off there.
+    const newer = (version: number, enabled: boolean) =>
+      ({
+        mark: { version, contactsHash: `h${version}` },
+        approvals: [{ ...state.approvals[0]!, enabled }],
+      }) as never;
+    plugins.observe(newer(2, false));
+    await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+    expect((await plugins.set()).plugins).toEqual([]);
+    // An older one heard late changes nothing.
+    plugins.observe(newer(1, true));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps a choice off on this phone while its removal is seen only in a newer record', async () => {
+    state.approvals = [
+      { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    let kept: readonly string[] = ['on'];
+    const offHere = { get: () => kept, set: (ids: readonly string[]) => void (kept = ids) };
+    const { plugins } = session(
+      [{ id: 'on', versions: [{ hash: HASH, manifest: manifest('on') }] }],
+      undefined,
+      undefined,
+      offHere,
+    );
+    expect((await plugins.set()).plugins).toEqual([]);
+    // Removed on another device, heard of: it doesn't run, and the choice stays kept.
+    plugins.observe({ mark: { version: 2, contactsHash: 'h2' }, approvals: [] } as never);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect((await plugins.set()).plugins).toEqual([]);
+    expect(kept).toEqual(['on']);
+    // The session's own record drops it too (a write of its own merged the
+    // removal), while a newer unrelated version is heard of: forgotten.
+    state.approvals = [];
+    plugins.observe({ mark: { version: 3, contactsHash: 'h3' }, approvals: [] } as never);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await plugins.set();
+    expect(kept).toEqual([]);
+  });
+
+  it('runs a plugin reinstalled elsewhere once the session’s record forgets it was off here', async () => {
+    const dusk = { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} };
+    state.approvals = [dusk];
+    let kept: readonly string[] = ['on'];
+    const offHere = { get: () => kept, set: (ids: readonly string[]) => void (kept = ids) };
+    const { plugins } = session(
+      [{ id: 'on', versions: [{ hash: HASH, manifest: manifest('on') }] }],
+      undefined,
+      undefined,
+      offHere,
+    );
+    expect((await plugins.set()).plugins).toEqual([]);
+    const told = vi.fn();
+    plugins.subscribe(told);
+    // Removed on another device, then reinstalled there (version 4), heard
+    // of while this phone's own write, which merges the removal, is still
+    // on its way: the session's record still approves it, so it stays off here.
+    plugins.observe({ mark: { version: 4, contactsHash: 'h4' }, approvals: [dusk] } as never);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect((await plugins.set()).plugins).toEqual([]);
+    // The write lands (version 3, without it): the choice is forgotten, the
+    // places are told, and the reinstalled plugin runs.
+    state.approvals = [];
+    const before = told.mock.calls.length;
+    plugins.recordChanged();
+    await vi.waitFor(() => expect(told.mock.calls.length).toBeGreaterThan(before));
+    expect(kept).toEqual([]);
+    expect((await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id)).toEqual(['on']);
+  });
+
+  it('lists again while the server can be reached, after a listing that left a file out', async () => {
+    state.approvals = [
+      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    // The connection goes as the theme's stylesheet is read, once.
+    let failing = true;
+    const { plugins } = session(themed(), undefined, undefined, undefined, async () => {
+      if (failing) throw new Error('offline');
+    });
+    const told = vi.fn();
+    plugins.subscribe(told);
+    // The plugin runs; its theme is left out.
+    expect((await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id)).toEqual(['dusk']);
+    expect(plugins.themesNow()).toEqual([]);
+    // Not reachable yet: nothing more is asked.
+    failing = false;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(told).not.toHaveBeenCalled();
+    // Reachable: listed again at once, told, and the theme is there.
+    plugins.reachable(true);
+    await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+    expect(plugins.themesNow().map(({ id }) => id)).toEqual(['dusk']);
+    plugins.end();
+  });
+
+  it('never lists again for a file too large to use, nor reads it again', async () => {
+    state.approvals = [
+      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    let reads = 0;
+    const listings = vi.fn(async () => {});
+    vi.useFakeTimers();
+    try {
+      const { plugins } = session(themed(), undefined, listings, undefined, async () => {
+        reads += 1;
+        return new Response('x'.repeat(FILE_LIMIT + 1));
+      });
+      plugins.reachable(true);
+      await plugins.set();
+      await vi.advanceTimersByTimeAsync(LISTED_MS * 3);
+      expect(reads).toBe(1);
+      expect(listings).toHaveBeenCalledTimes(1);
+      expect(plugins.themesNow()).toEqual([]);
+      plugins.end();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('tries again after a pause while each listing still leaves something out', async () => {
+    state.approvals = [
+      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    let tries = 0;
+    vi.useFakeTimers();
+    try {
+      const { plugins } = session(themed(), undefined, undefined, undefined, async () => {
+        tries += 1;
+        if (tries < 3) throw new Error('offline');
+      });
+      plugins.reachable(true);
+      await plugins.set().catch(() => null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(tries).toBe(1);
+      // A pause, then again; a longer one, then again, which works.
+      await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS);
+      expect(tries).toBe(2);
+      await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS);
+      expect(tries).toBe(2);
+      await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS);
+      expect(tries).toBe(3);
+      expect(plugins.themesNow().map(({ id }) => id)).toEqual(['dusk']);
+      // Complete: nothing more.
+      await vi.advanceTimersByTimeAsync(LISTED_MS * 2);
+      expect(tries).toBe(3);
+      // Unreachable, nothing is tried; once it can be reached again, only if short.
+      plugins.reachable(false);
+      plugins.reachable(true);
+      await vi.advanceTimersByTimeAsync(LISTED_MS);
+      expect(tries).toBe(3);
+      plugins.end();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('lists afresh and tells the pages when the person changes their plugins under You', async () => {
@@ -585,7 +850,6 @@ describe('the phone’s plugins', () => {
         if (base !== 'rev-1') throw new PluginRefusal('conflict', 'Changed');
         return 'rev-2';
       },
-      gone: () => {},
     });
     try {
       const page = { spaceId: SPACE, pageId: 'page-in' };
@@ -638,7 +902,6 @@ describe('the phone’s plugins', () => {
       page: { spaceId: SPACE, pageId: 'page-in' },
       flush: async () => {},
       revise: async () => 'rev-2',
-      gone: () => {},
     });
     try {
       const save = () =>
@@ -685,7 +948,6 @@ describe('the phone’s plugins', () => {
         revised.push(changes);
         return 'rev-2';
       },
-      gone: () => {},
     });
     try {
       const page = { spaceId: SPACE, pageId: 'page-in' };
@@ -732,7 +994,7 @@ describe('the phone’s plugins', () => {
       { id: 'tidy', versions: [{ hash: HASH, manifest: manifest('tidy', { access: 'write' }) }] },
     ];
     const { pages, heard } = phonePages();
-    const { plugins } = session(library, pages);
+    const { plugins, ctx } = session(library, pages);
     const left = vi.fn();
     const here = { ...place, left };
     const both = [
@@ -751,6 +1013,8 @@ describe('the phone’s plugins', () => {
     ]);
     expect(heard.removed).toEqual(['page-in', 'page-top']);
     expect(left).toHaveBeenCalledWith(expect.objectContaining({ pageId: 'page-in' }));
+    // Noted for the session, so an editor of it, open or still opening, takes it as gone (#1395).
+    expect(takenAway(ctx as never, 'page-in')?.refused).toBe(true);
     expect(heard.after).toEqual([
       ['tidy', expect.objectContaining({ trashed: ['page-in', 'page-top'], waiting: 0 })],
     ]);
@@ -786,7 +1050,6 @@ describe('the phone’s plugins', () => {
         if (!saves) throw new PluginRefusal('conflict', 'Someone saved this page since');
       },
       revise: async () => 'rev',
-      gone: () => {},
     });
     try {
       const one = [[{ spaceId: SPACE, pageId: 'page-in' }]];
@@ -1012,7 +1275,6 @@ describe('the phone’s plugins', () => {
       page: { spaceId: SPACE, pageId: 'page-in' },
       flush: async () => {},
       revise: async () => 'rev-2',
-      gone: () => {},
     });
     let asked: (() => void) | null = null;
     const waiting = phonePages({

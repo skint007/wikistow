@@ -20,8 +20,12 @@ import {
 } from 'react';
 import { Alert, AppState } from 'react-native';
 import { changeResolved } from '../access';
+import { recheckOnNarrowing } from '../trust-checked';
 import { AccessChanged } from './access-changed';
+import { followRefusals } from '../own-refusals';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
+import { RecordReads } from '../record-reads';
+import { ApiError } from '@wikistow/client/api';
 import { StatusBar } from 'expo-status-bar';
 import { ColorsContext, useColors, type Colors } from '../theme';
 import { PluginThemesContext, usePluginThemeColors } from './plugin-themes';
@@ -32,10 +36,12 @@ import {
   checkOpenPage,
   PagesTab,
   reloaded,
+  versionRefusal,
   treeChanged,
   type PagesParams,
   type PagesTools,
 } from './PagesTab';
+import { useResumePicks } from './resumed-picks';
 import { SearchTab } from './SearchTab';
 import { NewTab, openMade } from './NewTab';
 import { PhoneIndex } from './page-index';
@@ -216,6 +222,30 @@ function useFollowing(
         keeper.changed(ctx);
       },
     });
+    // A new version of the person's contacts record, written on another
+    // device, as a plugin turned off or its page access narrowed there
+    // (#1442): read and checked, and the plugins go by it (`observe`); the
+    // session doesn't take it. Read too as the stream opens, for what came before.
+    // One read at a time, tried again while the server can't answer it; one
+    // that fails its checks isn't taken (`record-reads.ts`).
+    const reads = new RecordReads(
+      async () => {
+        const book = await library.readNewerContacts(ctx);
+        if (book) current.current.plugins?.observe(book);
+      },
+      {
+        failed: (error) => error instanceof library.CryptoError,
+        signedOut: (error) => error instanceof ApiError && error.code === 'unauthenticated',
+      },
+      { signedOut: recheck },
+      stop.signal,
+    );
+    void library.watchContactsChanges({
+      baseUrl: server,
+      fetch: checked,
+      signal: stop.signal,
+      onChange: () => reads.heard(),
+    });
     return () => {
       stop.abort();
       settled();
@@ -328,7 +358,7 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
   }, [ctx, queue, sending]);
 }
 
-type TabParams = {
+export type TabParams = {
   Pages: NavigatorScreenParams<PagesParams> | undefined;
   Search: undefined;
   New: undefined;
@@ -381,15 +411,17 @@ export function SignedInTabs({
   notice?: ReactNode;
 }) {
   const palette = useColors();
-  const [queries] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          // A list that fails says so, with Try again; nothing is retried behind the person's back.
-          queries: { retry: false, staleTime: 30_000 },
-        },
-      }),
-  );
+  const [queries] = useState(() => {
+    const client = new QueryClient({
+      defaultOptions: {
+        // A list that fails says so, with Try again; nothing is retried behind the person's back.
+        queries: { retry: false, staleTime: 30_000 },
+      },
+    });
+    // Each page query's refusals, from before any screen loads (#1417).
+    followRefusals(client.getQueryCache(), versionRefusal);
+    return client;
+  });
   // What was loaded holds decrypted names: it goes when the tabs do, on
   // Lock or signing out, and a load still running then lands nowhere.
   useEffect(
@@ -506,14 +538,23 @@ export function SignedInTabs({
   useEffect(() => () => plugins.end(), [plugins]);
   // A plugin theme chosen on this phone, over the palette, while its plugin offers it (#1270).
   const { colors, here: pluginThemes } = usePluginThemeColors(plugins, palette);
-  // The session confirmed, as after an offline start: the plugins are listed
-  // afresh from the record it read, and every page and the themes with them.
-  const confirmedBefore = useRef(following.confirmed);
+  // The record the session holds changed: its own write, one merged from
+  // another device, the one read at confirmation or heard of from the
+  // server (#1442). Plugins it turned off or narrowed stop drawing.
+  useEffect(
+    () => given.library.watchContacts(given.ctx, () => plugins.recordChanged()),
+    [given.library, given.ctx, plugins],
+  );
+  // While the server can be reached, a listing that failed or left a
+  // plugin's files out, as when the connection went during the first, is
+  // asked again, for pages and themes alike (#1448).
+  const reachable = useSyncExternalStore(
+    given.connection.subscribe,
+    () => given.connection.get().online,
+  );
   useEffect(() => {
-    const was = confirmedBefore.current;
-    confirmedBefore.current = following.confirmed;
-    if (following.confirmed && !was) plugins.changed();
-  }, [following.confirmed, plugins]);
+    plugins.reachable(reachable && following.confirmed);
+  }, [plugins, reachable, following.confirmed]);
   // The files decrypted for the share sheet go as a session starts and
   // ends (#1319), but for the one handed out last, which its app may still
   // be reading as the vault locks behind the share sheet.
@@ -573,7 +614,8 @@ export function SignedInTabs({
     // A keeper run under way ends with the revisions it read; this runs it again.
     keeper.changed(given.ctx);
     // A page not on screen goes, as the web drops revisions not shown: reopened, it is read again
-    // under the changed pins. One on screen keeps what it shows while it loads again.
+    // under the changed pins. One on screen loads again, and shows nothing it checked before
+    // till then (#1348, `trust-checked.ts`).
     // Not one a screen still reads, as its page's basis (#1298), which no fetch brings back.
     queries.removeQueries({
       queryKey: ['page'],
@@ -582,6 +624,14 @@ export function SignedInTabs({
     });
     void queries.cancelQueries().then(() => queries.invalidateQueries());
   }, [given.ctx, index, keeper, queries]);
+  // Whom the phone trusts narrowed, here or merged from another device:
+  // the pages on screen are checked again (#1348).
+  // Search's index is built afresh first, as after a decline here: what a
+  // page's references and tables show of other pages comes from it.
+  useEffect(
+    () => recheckOnNarrowing(given.ctx.trust, queries, () => index.reset()),
+    [given.ctx, queries, index],
+  );
   useFollowing(queries, pages, following, keeper);
   useSending(queries, pages, following.confirmed);
   // What another app shared (#1046): taken once the vault is open, when the
@@ -622,6 +672,8 @@ export function SignedInTabs({
     };
   }, []);
   const navigation = useNavigationContainerRef<TabParams>();
+  // A photo or file picked before the vault locked goes on in the screen that asked (#1378).
+  useResumePicks(navigation);
   const { words } = pages;
   const online = useSyncExternalStore(
     pages.connection.subscribe,

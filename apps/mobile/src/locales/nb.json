@@ -173,6 +173,7 @@
     "savedTo": "Lagret «{{title}}» i {{path}}",
     "failed": "WikiStow kunne ikke lagre det. Prøv igjen.",
     "leftOut": "Noen filer kunne ikke tas med og er utelatt.",
+    "conflict": "Noen andre lagret denne siden først, så det som ble delt, venter på denne telefonen. Rediger siden for å slå det sammen.",
     "unreadable": "WikiStow kunne ikke lese det som ble delt.",
     "where": "Lagre i",
     "ok": "OK",
@@ -1993,8 +1994,7 @@
     "done": "Importert. Sider: {{pages}}. Mapper: {{folders}}. Vedlegg: {{attachments}}.",
     "doneExisting": "Sider som allerede var importert, og ble latt være: {{count}}.",
     "unreadableFile": "Dette er ikke en JEX- eller zip-fil, eller den kan ikke leses.",
-    "waitingNote": "Endringer gjort på denne telefonen som ikke er sendt ennå, er ikke med i eksporten: den har det serveren har.",
-    "locksOnLeave": "«Lås når du forlater appen» er på, og Androids filvelger regnes som å forlate appen: hvelvet ville låses mens du velger. Slå det av under Deg for å importere på denne telefonen."
+    "waitingNote": "Endringer gjort på denne telefonen som ikke er sendt ennå, er ikke med i eksporten: den har det serveren har."
   },
   "whatsNew": {
     "title": "Hva er nytt",
@@ -2782,5 +2782,18 @@
     "light": "Lyst, fra {{plugin}}",
     "pluginOn": "{{name}} er på her. Kontoens tema er {{theme}}.",
     "useHere": "Bruk {{theme}} her"
+  },
+  "workshopCommands": {
+    "commands": "Kommandoer"
+  },
+  "recovery": {
+    "title": "Tittel",
+    "text": "Tekst",
+    "place": "Skrevet under sammenslåingen, ved {{place}}",
+    "placeUnnamed": "Skrevet under sammenslåingen"
+  },
+  "picks": {
+    "kept": "Lås opp for å fortsette med bildet eller filen du valgte.",
+    "coverChanged": "Forsiden til denne siden ble endret mens hvelvet var låst, så bildet du valgte ble ikke brukt."
   }
 }

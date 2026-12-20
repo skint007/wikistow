@@ -1,9 +1,10 @@
 // A workshop's sample page (#1272), drawn as the reader draws a page, with
 // the version in the preview running in it: its blocks and spans drawn by
 // the reader's plugins' script, in the same sandboxed frames as the
-// person's own plugins (`useReaderPlugins`). Its commands aren't run here
-// yet: one outlives the page it runs in only with a runtime of its own. What
-// it asks of the host comes from the workshop's sample pages
+// person's own plugins (`useReaderPlugins`). Its commands run in the
+// workshop's runtime (`WorkshopRuntime`, #1439), not here, so one outlives
+// whatever this page shows meanwhile. What it asks of the host comes from
+// the workshop's sample pages
 // (`WorkshopPlugins`): no page of the person's, and nothing it changes is
 // saved anywhere.
 import type { Sample } from '@wikistow/client/workshop';
@@ -31,7 +32,6 @@ export function SamplePreview({
   sample,
   onOpen,
   onLeft,
-  onProblems,
 }: {
   tools: PagesTools;
   plugins: WorkshopPlugins;
@@ -40,8 +40,6 @@ export function SamplePreview({
   onOpen: (pageId: string) => void;
   /** The plugin moved a sample to the trash. */
   onLeft: (pageId: string) => void;
-  /** What went wrong as the plugins started, each with its build's key, as the page said. */
-  onProblems: (problems: readonly { key: string; problem: string }[]) => void;
 }) {
   const parts = useParts();
   const colors = useColors();
@@ -127,17 +125,14 @@ export function SamplePreview({
       // A link tapped in the sample: it goes nowhere, as the samples link to no page.
       if (message.type === 'link') return;
       if (message.type === 'problems') {
+        // Shown under it; the assistant's report has the workshop's runtime's.
         const said = Array.isArray(message['problems'])
           ? message['problems'].flatMap((each: unknown) => {
-              const { problem, key } = (each ?? {}) as { problem?: unknown; key?: unknown };
-              return typeof problem === 'string' && typeof key === 'string'
-                ? [{ problem, key }]
-                : [];
+              const { problem } = (each ?? {}) as { problem?: unknown };
+              return typeof problem === 'string' ? [problem] : [];
             })
           : [];
-        setProblems({ doc: loads, list: said.map(({ problem }) => problem) });
-        // For the assistant's report, each with the build it is of, as the web's status has it.
-        onProblems(said);
+        setProblems({ doc: loads, list: said });
         return;
       }
       heard(message);

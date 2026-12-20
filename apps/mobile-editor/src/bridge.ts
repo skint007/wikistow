@@ -81,7 +81,11 @@ export type ToEditor =
   /** An image the editor asked for, as a `data:` address, or null if it can't be shown. */
   | { type: 'attachment'; id: string; url: string | null }
   /** Say the text as it is now (`text`), as before leaving: an edit may not have been said yet. */
-  | { type: 'read'; id: number; settled?: boolean }
+  /**
+   * `settled`: work under way goes in first, files being added too; or with
+   * `pastes`, only a long paste still being checked, as recovery reads it.
+   */
+  | { type: 'read'; id: number; settled?: boolean | 'pastes' }
   /** Take no edits while `on`, as while leaving saves what was said. */
   | { type: 'hold'; on: boolean }
   /** A file the editor gave (`upload`), added to the page, or null if it couldn't be. */
@@ -179,8 +183,18 @@ export type FromEditor =
   /** The space's pages are wanted, as for Add property's key suggestions (`PropertyKeys.load`). */
   | { type: 'wantIndex' }
   | { type: 'attachment'; id: string }
-  /** The text as it is now, for the app's `read`. */
-  | { type: 'text'; id: number; markdown: string }
+  /**
+   * The text as it is now, for the app's `read`, with the title as typed,
+   * and what was typed in an open merge's Edit… (`typedPlaces`), which
+   * only the editor's page holds until the merge is saved (#1290).
+   */
+  | {
+      type: 'text';
+      id: number;
+      markdown: string;
+      title: string;
+      places: { place: string; text: string }[];
+    }
   /** Whether the editor took a plugin's change (`revise`): false if its text moved meanwhile. */
   | { type: 'revised'; id: number; ok: boolean }
   /** A file the person chose, to add to the page (`uploaded`); its bytes in base64. */
