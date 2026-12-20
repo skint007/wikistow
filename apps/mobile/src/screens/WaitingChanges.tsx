@@ -1,6 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import type { queueOperations, spaceOperations } from '@wikistow/client';
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { Alert, Modal, Pressable, ScrollView, Share, Switch, Text, View } from 'react-native';
 import { ApiError } from '@wikistow/client/api';
 import { DEFAULT_LOOK, storedImage, storedSymbol } from '../looks';
@@ -453,7 +461,11 @@ function RenameChoice({
   const found = shownTree?.tree.folders.find((folder) => folder.id === entry.id)?.metadata;
   // One this app can't read, being newer, is as unknown: nothing could go on top of it.
   const theirs = found?.opened.kind === 'current' ? found : null;
-  const onServer = theirs !== null && shownTree?.fromServer === true && !served.isError;
+  // Online now, as when it was loaded: going offline, the server's answer
+  // may still show while the kept tree loads.
+  useSyncExternalStore(tools.connection.subscribe, () => tools.connection.get().online);
+  const onServer =
+    theirs !== null && shownTree?.fromServer === true && !served.isError && live(tools);
   // Taken at the press, before anything renders again: a second tap, of
   // either, does nothing while the first is sent, or once it was.
   const chose = useRef(false);
@@ -478,7 +490,7 @@ function RenameChoice({
         label={w.yours}
         metadata={yours}
         disabled={choosing || !onServer}
-        onPress={() => theirs && onServer && choose(() => onYours(theirs))}
+        onPress={() => theirs && onServer && live(tools) && choose(() => onYours(theirs))}
       />
       <Look
         testID={`change-theirs-${entry.id}`}
@@ -487,6 +499,16 @@ function RenameChoice({
         disabled={choosing}
         onPress={() => choose(onTheirs)}
       />
+      {/* Its load failed, as when the server was busy: loaded again on request. */}
+      {served.isError && (
+        <Button
+          testID={`change-reload-${entry.id}`}
+          label={words.edit.tryAgain}
+          quiet
+          busy={served.isFetching}
+          onPress={() => void served.refetch()}
+        />
+      )}
     </View>
   );
 }
