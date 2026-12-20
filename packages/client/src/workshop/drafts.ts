@@ -70,3 +70,43 @@ export const oldServerStart = (failure: unknown, from: DraftStart): boolean =>
   failure.code === 'invalid-request' &&
   'binary' in from &&
   !!from.binary;
+
+/**
+ * Whom a draft could be proposed to, as **Propose to *owner*…** offers it:
+ * only on a copy of another account's plugin, open in the workshop, that
+ * is the person's own (only its owner proposes a shared draft), where the
+ * server names the plugin's owner. `answer` is `getDraftProposal`'s, or
+ * null on a server without proposals.
+ */
+export function proposeOffer(
+  draft: {
+    copy: { from: string; id: string } | null;
+    sharedBy: string | null;
+    phase: string;
+  },
+  answer: z.output<typeof pluginProposalRoutes.getDraftProposal.response> | null | undefined,
+): { from: string; to: string; sent: pluginProposalRoutes.ProposalSummary | null } | null {
+  if (!draft.copy || draft.sharedBy !== null || draft.phase !== 'ready' || !answer?.to) return null;
+  return { from: draft.copy.from, to: answer.to.name, sent: answer.sent };
+}
+
+/** The file a library version carries its source in, which a copy to change starts from. */
+const SOURCE_MANIFEST = 'source/wikistow-plugin.json';
+
+/**
+ * What **Change with the assistant** starts a draft from: the newest
+ * version of a library plugin, where the server has AI and the version
+ * carries its source (`source/`), or null where it can't be offered.
+ */
+export const copyStart = (
+  pluginId: string,
+  newest: { hash: string; files: readonly string[] },
+  aiEnabled: boolean,
+): DraftStart | null =>
+  aiEnabled && newest.files.includes(SOURCE_MANIFEST)
+    ? { from: { pluginId, hash: newest.hash } }
+    : null;
+
+/** Whether `error` is a server without shared drafts or proposals: it has no route for them. */
+export const notOnServer = (error: unknown): boolean =>
+  error instanceof ApiError && error.status === 404;

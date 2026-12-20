@@ -9,6 +9,7 @@
 import {
   installedPlugin,
   pluginDraftRoutes,
+  pluginRoutes,
   type BuildDiagnostic,
   type PluginUploadFile,
   type WorkshopFile,
@@ -971,4 +972,30 @@ export class WorkshopModel {
       samples,
     };
   }
+}
+
+/** The server answered other files than those uploaded: nothing is installed. */
+export class OtherFiles extends Error {}
+
+/**
+ * Upload a built plugin to the library as a version of its ID (ADR 0004),
+ * as `visibility` if given (a new ID is otherwise Shared, an existing one
+ * stays as it is; a server from before ADR 0004 refuses the field), as
+ * Publish and a folder's upload send it. Refused with `OtherFiles` unless
+ * the server answers `hash`, the hash the person was shown, so nothing
+ * else is approved.
+ */
+export async function uploadVersion(
+  api: ApiClient,
+  { files, hash }: { files: readonly PluginUploadFile[]; hash: string },
+  visibility?: pluginRoutes.PluginVisibility,
+) {
+  const { version } = await api.call(pluginRoutes.uploadPlugin, {
+    body: {
+      files: files.map(({ path, data }) => ({ path, data: toBase64(data) })),
+      ...(visibility && { visibility }),
+    },
+  });
+  if (version.hash !== hash) throw new OtherFiles(`The server answered ${version.hash}`);
+  return version;
 }

@@ -1,6 +1,6 @@
 import type { ClientContext } from '@wikistow/client';
 import { removable as mayRemove } from '@wikistow/client/plugin-manage';
-import { MANIFEST_FILE } from '@wikistow/plugin-sdk/manifest';
+import { copyStart } from '@wikistow/client/workshop-drafts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -167,7 +167,7 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
   // What they installed, or null where its version is gone and no copy runs.
   const mine = installed?.plugin?.manifest ?? null;
   const pulled = installed?.pulled;
-  const change = ai?.enabled && !safeMode && newest.files.includes(`source/${MANIFEST_FILE}`);
+  const change = safeMode ? null : copyStart(plugin.id, newest, ai?.enabled === true);
   const by = listed
     ? listed.author && t('about.by', { name: listed.author.name })
     : from.kind === 'server' &&
@@ -315,8 +315,7 @@ function About({ plugin }: { plugin: LibraryPlugin }) {
                   void (async () => {
                     if (newDraft.busy) return;
                     setError(null);
-                    const made = { pluginId: plugin.id, hash: newest.hash };
-                    if (await newDraft.start({ from: made })) await navigate({ to: '/workshop' });
+                    if (await newDraft.start(change)) await navigate({ to: '/workshop' });
                   })()
                 }
               >

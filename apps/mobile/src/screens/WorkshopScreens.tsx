@@ -20,7 +20,6 @@ import {
 import { pluginDraftRoutes } from '@wikistow/contracts';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { pluginMessage } from '../plugin-settings';
 import { named } from '../sharing';
 import { space, themed } from '../theme';
 import { filled, useShownLanguage, type Words } from '../words';
@@ -33,6 +32,8 @@ import { SamplePreview } from './SamplePreview';
 import { Heading, Line, Note, SmallButton, Status, useStyles as useParts } from './sharing-parts';
 import { useConfirm } from './WaitingChanges';
 import { WorkshopBuilder } from './WorkshopBuilder';
+import { DRAFTS_KEY, ended, signedIn, workshopMessage } from './workshop-parts';
+import { ProposalsList, Propose, Publish, SharedDraftsList, useStartDraft } from './WorkshopPeople';
 import type { YouParams } from './YouTab';
 
 type Screen<R extends keyof YouParams> = NativeStackScreenProps<YouParams, R> & {
@@ -41,37 +42,11 @@ type Screen<R extends keyof YouParams> = NativeStackScreenProps<YouParams, R> & 
 
 type DraftSummary = pluginDraftRoutes.DraftSummary;
 
-/** The person's drafts, most recently changed first, as the web's `draftsQuery`. */
-export const DRAFTS_KEY = ['plugin-drafts'];
-
-/** Whether `error` is the server saying the session ended. */
-const ended = (error: unknown) => error instanceof ApiError && error.code === 'unauthenticated';
-
-/**
- * Run `send`, and sign the phone out if the server says the session ended,
- * as the assistant's and the plugins' screens do.
- */
-async function signedIn<T>(tools: PagesTools, send: () => Promise<T>): Promise<T> {
-  try {
-    return await send();
-  } catch (error) {
-    if (ended(error)) tools.signedOut();
-    throw error;
-  }
-}
-
 const draftsOptions = (tools: PagesTools) => ({
   queryKey: DRAFTS_KEY,
   queryFn: () =>
     signedIn(tools, async () => (await tools.ctx.api.call(pluginDraftRoutes.listDrafts)).drafts),
 });
-
-/** What went wrong, in the phone's words where it has them, else as the workshop said it. */
-export function workshopMessage(words: Words, error: unknown): string {
-  const said = pluginMessage(words, error);
-  if (said !== words.authErrors.generic || error instanceof ApiError) return said;
-  return error instanceof Error && error.message ? error.message : said;
-}
 
 /** When a draft changed, as the list says it: "Changed 5 min ago". */
 function changedText(w: WorkshopText, iso: string, language: string) {
@@ -103,12 +78,17 @@ export function WorkshopScreen({ navigation, tools }: Screen<'Workshop'>) {
       ) : (
         <>
           <Line>{w.intro}</Line>
+          <ProposalsList tools={tools} />
           <DraftsList
             tools={tools}
             open={(draft) =>
               navigation.navigate('WorkshopDraft', { draftId: draft.id, name: draft.name })
             }
+            share={(draft) =>
+              navigation.navigate('WorkshopShare', { draftId: draft.id, name: draft.name })
+            }
           />
+          <SharedDraftsList tools={tools} />
         </>
       )}
     </ScrollView>
@@ -121,7 +101,15 @@ export function WorkshopScreen({ navigation, tools }: Screen<'Workshop'>) {
  * drafts already, a new one asks first whether to delete the one changed
  * longest ago, which the server deletes with the new one made.
  */
-function DraftsList({ tools, open }: { tools: PagesTools; open: (draft: DraftSummary) => void }) {
+function DraftsList({
+  tools,
+  open,
+  share,
+}: {
+  tools: PagesTools;
+  open: (draft: DraftSummary) => void;
+  share: (draft: DraftSummary) => void;
+}) {
   const parts = useParts();
   const queries = useQueryClient();
   const language = useShownLanguage();
@@ -129,7 +117,8 @@ function DraftsList({ tools, open }: { tools: PagesTools; open: (draft: DraftSum
   const w = words.workshop;
   const drafts = useQuery(draftsOptions(tools));
   const [confirm, ask] = useConfirm(words);
-  const [busy, setBusy] = useState(false);
+  const newDraft = useStartDraft(tools, open);
+  const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
@@ -138,39 +127,15 @@ function DraftsList({ tools, open }: { tools: PagesTools; open: (draft: DraftSum
       mounted.current = false;
     };
   }, []);
-
-  /** Make a draft from `from` and open it, asking first at the limit. */
-  const start = async (from: DraftStart) => {
+  const busy = removing || newDraft.busy;
+  /** Forget what last went wrong, as another action starts. */
+  const fresh = () => {
     setError(null);
-    setBusy(true);
-    try {
-      const listed = await queries.fetchQuery({ ...draftsOptions(tools), staleTime: 0 });
-      const oldest = draftToReplace(listed);
-      if (
-        oldest &&
-        !(await ask(
-          w.draftsFullTitle,
-          filled(w.draftsFullNote, {
-            count: String(pluginDraftRoutes.MAX_DRAFTS),
-            name: named(oldest.name),
-          }),
-          w.draftsDeleteAndStart,
-          w.draftsCancel,
-        ))
-      )
-        return;
-      const draft = await signedIn(tools, () => startDraft(tools.ctx.api, from, oldest?.id));
-      if (mounted.current) open(draft);
-    } catch (failure) {
-      if (mounted.current) setError(workshopMessage(words, failure));
-    } finally {
-      if (mounted.current) setBusy(false);
-      await queries.invalidateQueries({ queryKey: DRAFTS_KEY });
-    }
+    newDraft.clear();
   };
 
   const remove = async (draft: DraftSummary) => {
-    setError(null);
+    fresh();
     const agreed = await ask(
       w.draftsDeleteTitle,
       filled(w.draftsDeleteNote, { name: named(draft.name) }),
@@ -178,7 +143,7 @@ function DraftsList({ tools, open }: { tools: PagesTools; open: (draft: DraftSum
       w.draftsCancel,
     );
     if (!agreed) return;
-    setBusy(true);
+    setRemoving(true);
     try {
       await signedIn(tools, () =>
         tools.ctx.api.call(pluginDraftRoutes.deleteDraft, { params: { draftId: draft.id } }),
@@ -190,10 +155,11 @@ function DraftsList({ tools, open }: { tools: PagesTools; open: (draft: DraftSum
     } catch (failure) {
       if (mounted.current) setError(workshopMessage(words, failure));
     } finally {
-      if (mounted.current) setBusy(false);
+      if (mounted.current) setRemoving(false);
       await queries.invalidateQueries({ queryKey: DRAFTS_KEY });
     }
   };
+  const shown = newDraft.error ?? error;
 
   return (
     <View style={parts.stack} testID="workshop-drafts">
@@ -205,11 +171,14 @@ function DraftsList({ tools, open }: { tools: PagesTools; open: (draft: DraftSum
           testID="workshop-new"
           label={w.draftsNew}
           disabled={busy}
-          onPress={() => void start({})}
+          onPress={() => {
+            fresh();
+            void newDraft.start({});
+          }}
         />
       </View>
       {drafts.error ? <Problem>{workshopMessage(words, drafts.error)}</Problem> : null}
-      {error ? <Problem>{error}</Problem> : null}
+      {shown ? <Problem>{shown}</Problem> : null}
       {drafts.data?.length === 0 && <Line muted>{w.draftsNone}</Line>}
       {drafts.data?.map((draft) => (
         <View key={draft.id} style={parts.row} testID={`workshop-draft-${draft.id}`}>
@@ -218,10 +187,18 @@ function DraftsList({ tools, open }: { tools: PagesTools; open: (draft: DraftSum
             <Line muted>{changedText(w, draft.updatedAt, language)}</Line>
           </View>
           <SmallButton
+            testID={`workshop-share-${draft.id}`}
+            label={w.share}
+            onPress={() => share(draft)}
+          />
+          <SmallButton
             testID={`workshop-open-${draft.id}`}
             label={w.draftsOpen}
             disabled={busy}
-            onPress={() => open(draft)}
+            onPress={() => {
+              fresh();
+              open(draft);
+            }}
           />
           <SmallButton
             testID={`workshop-delete-${draft.id}`}
@@ -233,6 +210,7 @@ function DraftsList({ tools, open }: { tools: PagesTools; open: (draft: DraftSum
         </View>
       ))}
       {confirm}
+      {newDraft.confirm}
     </View>
   );
 }
@@ -335,7 +313,8 @@ export function WorkshopDraftScreen({ route, navigation, tools }: Screen<'Worksh
     <>
       <WorkshopBuilder queue={phone.builds} />
       <ScrollView contentContainerStyle={parts.screen} testID="workshop-draft">
-        <PreviewStatus w={w} workshop={workshop} state={state} />
+        <PreviewStatus tools={tools} workshop={workshop} state={state} />
+        <Propose tools={tools} workshop={workshop} state={state} />
         {state.running && (
           <>
             <Problems w={w} workshop={workshop} state={state} />
@@ -355,15 +334,16 @@ const levelText = (w: WorkshopText, level: string) =>
 
 /** Which version runs, whether the last build failed, and what it said, as the web's `Status`. */
 function PreviewStatus({
-  w,
+  tools,
   workshop,
   state,
 }: {
-  w: WorkshopText;
+  tools: PagesTools;
   workshop: WorkshopModel;
   state: WorkshopState;
 }) {
   const parts = useParts();
+  const w = tools.words.workshop;
   const { phase, failure, problem, opening, versions, running, building } = state;
   const latest = versions.at(-1);
   const newest = versions.findLast((version) => version.plugin !== null);
@@ -382,6 +362,9 @@ function PreviewStatus({
               label={w.unload}
               onPress={() => void workshop.unload()}
             />
+            {workshop.sharedBy === null && (
+              <Publish tools={tools} workshop={workshop} version={running} />
+            )}
           </View>
           <Line>
             <Text style={parts.bold}>{named(plugin.manifest.name)}</Text> {plugin.manifest.version}{' '}
