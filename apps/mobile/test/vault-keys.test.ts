@@ -171,7 +171,7 @@ describe('locking by itself', () => {
   });
 
   // On Android the system's pickers are other apps' screens (#1378).
-  it('doesn’t count a picker of the app’s own as leaving, for that one stretch away', async () => {
+  it('doesn’t count a picker of the app’s own as leaving, until it settles', async () => {
     const c = clock();
     c.auto.choose({ idle: null, background: true });
     const settled = c.auto.ownPicker();
@@ -186,19 +186,25 @@ describe('locking by itself', () => {
     expect(c.asked).toEqual([0]);
   });
 
-  it('gives a picker that never settles only its one stretch away', async () => {
+  // Android's cropper for an avatar comes after its photo picker, with the app in front between.
+  it('covers a pick that leaves the app twice, as a photo and then its cropper', async () => {
     const c = clock();
     c.auto.choose({ idle: null, background: true });
-    c.auto.ownPicker();
+    const settled = c.auto.ownPicker();
     c.auto.appState('background');
     c.auto.appState('active');
     c.auto.appState('background');
     await c.settle();
+    expect(c.asked).toEqual([]);
+    // Another app over the cropper: the phone says so.
+    c.auto.left('hidden');
+    await c.settle();
     expect(c.asked).toEqual([0]);
+    settled();
   });
 
   it('locks when the phone says the person left while the picker is up', async () => {
-    for (const reason of ['screenOff', 'homekey', 'recentapps']) {
+    for (const reason of ['hidden', 'long', 'screenOff', 'homekey', 'recentapps']) {
       const c = clock();
       c.auto.choose({ idle: null, background: true });
       const settled = c.auto.ownPicker();

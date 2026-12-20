@@ -61,10 +61,11 @@ export interface AutoLockTools {
  * background lock as the app comes back to the front.
  *
  * On Android the system's file and photo pickers are other apps' screens,
- * so opening one sends the app to the background (#1378). A picker the app
- * opened itself (`ownPicker`) doesn't count as leaving, for its one stretch
- * away; the phone's own signs of leaving (`left`), the screen going off or
- * Home and Recents, still lock then.
+ * so opening one sends the app to the background (#1378). While a picker
+ * the app opened itself is open (`ownPicker`), going to the background
+ * isn't leaving; the phone's own signs of leaving (`left`), its task hidden
+ * by another app, Home, Recents or the screen going off, or too long away,
+ * still lock then.
  */
 export class AutoLock {
   #choice: AutoLockChoice = NO_AUTO_LOCK;
@@ -76,9 +77,9 @@ export class AutoLock {
   #owed = false;
   /** Back in front while a lock was still settling: one more try once it ends. */
   #again = false;
-  /** The app's own pickers open, each true once it has had its stretch away. */
-  #picks = new Map<symbol, boolean>();
-  /** In the background for one of those pickers: not leaving, unless the phone says so. */
+  /** The app's own pickers open. */
+  #picks = new Set<symbol>();
+  /** In the background while one of those pickers was open: not leaving, unless the phone says so. */
   #inPicker = false;
   readonly #tools: AutoLockTools;
 
@@ -102,21 +103,24 @@ export class AutoLock {
   }
 
   /**
-   * A picker of the app's own opens: the app going to the background for
-   * it, once, isn't leaving. Answers what to call once the pick settles.
+   * A picker of the app's own opens: until it settles, the app going to the
+   * background isn't leaving, only the phone's signs are (`left`). Answers
+   * what to call once the pick settles.
    */
   ownPicker(): () => void {
     const pick = Symbol('pick');
-    if (!this.#stopped) this.#picks.set(pick, false);
+    if (!this.#stopped) this.#picks.add(pick);
     return () => void this.#picks.delete(pick);
   }
 
   /**
-   * The phone says the person is leaving the app: the screen went off
-   * (`screenOff`), or Home, Recents or another of the system's keys. Locks
-   * as leaving does, when chosen, while the app is away or one of its own
-   * pickers is open; in front, going to the background says so anyway. The
-   * screen going off always counts, even as a sign that comes late.
+   * The phone says the person is leaving the app: its task hidden by
+   * another app or the screen (`hidden`), the app away in a picker too long
+   * (`long`), the screen gone off (`screenOff`), or Home, Recents or
+   * another of the system's keys. Locks as leaving does, when chosen, while
+   * the app is away in a picker or one of its own pickers is open; in front,
+   * going to the background says so anyway. The screen going off always
+   * counts, even as a sign that comes late.
    */
   left(reason: string) {
     if (this.#stopped || !this.#choice.background) return;
@@ -130,11 +134,8 @@ export class AutoLock {
   appState(state: string) {
     if (this.#stopped) return;
     if (state === 'background') {
-      if (this.#inPicker) return;
-      // For a picker of its own that hasn't had its stretch: that stretch.
-      const fresh = [...this.#picks.values()].includes(false);
-      if (fresh) {
-        for (const pick of this.#picks.keys()) this.#picks.set(pick, true);
+      // For a picker of its own, as Android's cropper after its photo picker too.
+      if (this.#picks.size > 0) {
         this.#inPicker = true;
         return;
       }
@@ -145,7 +146,7 @@ export class AutoLock {
       return;
     }
     if (state !== 'active') return;
-    // Back from the picker: its stretch is over, and leaving counts again.
+    // Back in front: going to the background counts again once no picker is open.
     this.#inPicker = false;
     if (this.#locking) this.#again = this.#owed || this.#due();
     else if (this.#owed || this.#due()) void this.#attempt();

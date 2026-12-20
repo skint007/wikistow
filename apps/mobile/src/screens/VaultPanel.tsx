@@ -19,7 +19,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ActivityIndicator, AppState, Platform, Switch, Text, TextInput, View } from 'react-native';
-import { onLeave } from '../../modules/wikistow-leave';
+import { canWatchLeaving, onLeave, watchLeaving } from '../../modules/wikistow-leave';
 import { securityApi } from '../account-security';
 import { PROBE_MS, type Connection } from '../connection';
 import type { SecretText, Session } from '../session';
@@ -1543,8 +1543,18 @@ export function VaultPanel({
     autoLock.current = auto;
     const listening = AppState.addEventListener('change', (now) => auto.appState(now));
     // Android's pickers are other apps' screens: one the app opened isn't
-    // leaving, but the screen going off or Home while it's up still is (#1378).
-    const picking = watchOwnPickers(() => auto.ownPicker());
+    // leaving, but another app, Home or the screen going off while it's up
+    // still is (#1378). Where the phone can't tell, a picker locks as leaving.
+    const picking = canWatchLeaving
+      ? watchOwnPickers(() => {
+          const settled = auto.ownPicker();
+          const watched = watchLeaving();
+          return () => {
+            settled();
+            watched();
+          };
+        })
+      : () => {};
     const leaving = onLeave((reason) => auto.left(reason));
     // Opened while the app went to the background, as an unlock that ended there.
     if (AppState.currentState !== 'active') auto.appState('background');

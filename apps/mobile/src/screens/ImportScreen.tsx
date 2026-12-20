@@ -11,6 +11,7 @@ import type { importOperations } from '@wikistow/client';
 import { File, FileMode, type FileHandle } from 'expo-file-system';
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Platform, ScrollView, Text, View } from 'react-native';
+import { canWatchLeaving } from '../../modules/wikistow-leave';
 import { ownPicker } from '../own-pickers';
 import { isolated, shown } from '../pages';
 import { space, themed, useColors } from '../theme';
@@ -125,6 +126,14 @@ export function ImportScreen({ route, navigation, tools }: Props) {
     [library, ctx, spaceId, folderId, queries, words],
   );
   useEffect(() => () => flow.close(), [flow]);
+  // On Android the picker is another app's screen. Where the phone can tell
+  // it from leaving the app (#1378, Android 12L on), choosing a file keeps
+  // the vault open. On an older one, with Lock when you leave the app on,
+  // choosing would lock the vault and lose the file: the screen says so,
+  // and Choose waits for the setting to be turned off. Read live, the
+  // choice the vault's lock follows: the screen stays mounted while the
+  // person changes it under You.
+  const locksOnLeave = Platform.OS === 'android' && !canWatchLeaving && tools.locksOnLeave;
   const { stage, error } = useSyncExternalStore(flow.subscribe, flow.get);
   useEffect(() => {
     navigation.setOptions({
@@ -147,11 +156,16 @@ export function ImportScreen({ route, navigation, tools }: Props) {
             <Button
               quiet
               testID="import-choose"
-              disabled={busy || !online}
+              disabled={busy || !online || locksOnLeave}
               label={words.transfer.chooseFile}
               onPress={() => void flow.choose()}
             />
           </View>
+          {locksOnLeave && (
+            <Text style={styles.note} testID="import-locks">
+              {words.transfer.locksOnLeave}
+            </Text>
+          )}
           {stage.kind === 'reading' && (
             <Working testID="import-reading" text={words.transfer.reading} />
           )}

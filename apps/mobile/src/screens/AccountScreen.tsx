@@ -459,6 +459,7 @@ export function AccountScreen({
                 words,
                 server: session.server,
                 accountName: account.name,
+                locksOnLeave: open.keys.lockChoice.background,
                 openInBrowser: vault.openInBrowser,
                 signedOut: serverLeave,
                 connection,
