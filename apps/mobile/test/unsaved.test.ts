@@ -205,6 +205,7 @@ describe('what of a page is kept', () => {
     const emptied = keptOf({ text: '# Plan\n\nMore', title: '', places: [] }, saved);
     expect(emptied).toEqual({ text: '# Plan\n\nMore', title: '', places: [] });
     expect(keptText(emptied!)).toBe('# Plan\n\nMore');
+    expect(keptText({ ...emptied!, title: '  ' })).toBe('# Plan\n\nMore');
   });
 
   it('keeps what was typed in an open merge, with the text unchanged beneath it (#1290)', () => {

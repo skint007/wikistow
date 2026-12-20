@@ -25,7 +25,12 @@ export function RecoveryScreen({ words }: { words: Words }) {
   const parts = [
     // A title emptied shows as the tree names a page without one.
     ...(kept.title !== null
-      ? [{ label: words.recovery.title, text: kept.title || words.pages.untitled }]
+      ? [
+          {
+            label: words.recovery.title,
+            text: kept.title.trim() ? kept.title : words.pages.untitled,
+          },
+        ]
       : []),
     ...(kept.text !== null ? [{ label: words.recovery.text, text: kept.text }] : []),
     ...kept.places.map(({ place, text }) => ({

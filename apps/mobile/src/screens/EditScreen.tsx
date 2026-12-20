@@ -595,8 +595,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
                   void pageInfo(current.current, spaceId, pageId).catch((asked: unknown) => {
                     // The session ended meanwhile: signed out, as anywhere.
                     if (asked instanceof ApiError && asked.code === 'unauthenticated') {
+                      // At once, not by the screen's effect: it may be gone,
+                      // as after leaving meanwhile.
                       expiredNow.current = true;
-                      setExpired(true);
+                      current.current.signedOut();
                     }
                   });
                 }
@@ -845,9 +847,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const lastRead = useRef<string | null>(null);
   // All of what it holds: the text, the title as typed, and what was typed in an open merge.
   const readAll = useCallback(
-    // `settled`: a long paste still being checked goes in first (a plugin's
-    // change, #1270, and what recovery keeps, #1395).
-    (settled = false) =>
+    // `settled`: work under way goes in first, as for a plugin's change
+    // (#1270); `pastes`, only a long paste still being checked, as recovery
+    // reads it (#1395), not files being added, which may take minutes.
+    (settled: boolean | 'pastes' = false) =>
       new Promise<Said | null>((resolve) => {
         if (!readied.current) return resolve(null);
         const id = reads.current.size + Date.now();
@@ -1080,10 +1083,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             editing.close();
             // A long paste still being checked goes in first, and the title as
             // typed, and what was typed in a merge left open, which only the
-            // editor's page holds (#1395, #1290). Read at once too, for when
-            // the settled read can't answer in time, as while files are
-            // still being added: what the page holds now, not what was last said.
-            const [settledRead, nowRead] = await Promise.all([readAll(true), readAll()]);
+            // editor's page holds (#1395, #1290). Read at once too, for a
+            // paste whose check outlasts the read: what the page holds now,
+            // not what was last said.
+            const [settledRead, nowRead] = await Promise.all([readAll('pastes'), readAll()]);
             const said = settledRead ?? nowRead;
             return keptOf(
               {

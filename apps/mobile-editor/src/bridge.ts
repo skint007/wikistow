@@ -78,7 +78,11 @@ export type ToEditor =
   /** An image the editor asked for, as a `data:` address, or null if it can't be shown. */
   | { type: 'attachment'; id: string; url: string | null }
   /** Say the text as it is now (`text`), as before leaving: an edit may not have been said yet. */
-  | { type: 'read'; id: number; settled?: boolean }
+  /**
+   * `settled`: work under way goes in first, files being added too; or with
+   * `pastes`, only a long paste still being checked, as recovery reads it.
+   */
+  | { type: 'read'; id: number; settled?: boolean | 'pastes' }
   /** Take no edits while `on`, as while leaving saves what was said. */
   | { type: 'hold'; on: boolean }
   /** A file the editor gave (`upload`), added to the page, or null if it couldn't be. */
