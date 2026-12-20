@@ -20,6 +20,7 @@ import type {
 } from '@wikistow/client/workshop';
 import type { Caller } from '@wikistow/client/plugin-host';
 import type { BuildDiagnostic, PluginScope } from '@wikistow/contracts';
+import type { Json } from '@wikistow/client/plugin-manage';
 import {
   commandsOf,
   PluginRefusal,
@@ -695,6 +696,27 @@ const invalid = () => new PluginRefusal('invalid', 'Invalid arguments or ID');
 const elsewhere = () =>
   new PluginRefusal('not-found', 'The workshop’s preview has only its own sample pages');
 
+/**
+ * A page handle's change as the SDK types it (`PageChange`): a title and
+ * Markdown each text or left out, and data JSON, null or left out, nothing
+ * else; null for anything else, which is refused before it reaches a sample.
+ */
+export function pageChangeOf(
+  value: unknown,
+): { title?: string; markdown?: string; data?: Json | null } | null {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
+  const { title, markdown, data, ...rest } = value as Record<string, unknown>;
+  if (Object.keys(rest).length > 0) return null;
+  const text = (each: unknown) => each === undefined || typeof each === 'string';
+  if (!text(title) || !text(markdown)) return null;
+  return {
+    ...(title === undefined ? {} : { title: title as string }),
+    ...(markdown === undefined ? {} : { markdown: markdown as string }),
+    // As it came, through JSON: JSON already.
+    ...(data === undefined ? {} : { data: data as Json | null }),
+  };
+}
+
 /** A failure as the page hands it to the plugin: a `PluginError`'s code, or `failed`. */
 function refusal(error: unknown) {
   if (error instanceof PluginRefusal) return error;
@@ -960,14 +982,15 @@ export class WorkshopPlugins {
         return done(await this.#workshop.samples.handle(listing.caller, { page, version }).read());
       }
       if (second !== null && typeof second !== 'string') throw invalid();
-      if (typeof change !== 'object' || change === null) throw invalid();
+      const checked = pageChangeOf(change);
+      if (!checked) throw invalid();
       const { edit } = this.#workshop.samples.handle(
         listing.caller,
         { page, version: 'draft' },
         second,
       );
       if (!edit) throw unsupported();
-      return done(await edit(change as never));
+      return done(await edit(checked));
     } catch (error) {
       throw refusal(error);
     }

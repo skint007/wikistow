@@ -577,6 +577,12 @@ describe('the workshop’s runtime (#1439)', () => {
       phone.plugins.answerRuntime(from, 'handle.edit', [page, read.revision, { markdown: 'No' }]),
     ).rejects.toMatchObject({ code: 'conflict' });
     await phone.plugins.answerRuntime(from, 'handle.edit', [page, saved.revision, { title: 'T' }]);
+    // Only a change as the SDK types it: the sample stays as it is.
+    for (const bad of [{ title: null }, { markdown: 3 }, { other: 'x' }, 'text']) {
+      await expect(
+        phone.plugins.answerRuntime(from, 'handle.edit', [page, saved.revision, bad]),
+      ).rejects.toMatchObject({ code: 'invalid' });
+    }
     // Only a sample.
     await expect(
       phone.plugins.answerRuntime(from, 'handle.read', [{ spaceId: 'space-1', pageId: 'p' }, null]),
