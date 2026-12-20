@@ -394,10 +394,6 @@ type Props = NativeStackScreenProps<PagesParams, 'Edit'> & {
  * Opened once: the tools made afresh, as when the connection comes back,
  * keep the draft and what saving it has done.
  */
-/** The part of the cover an image upload of `kind` replaces, to tell whether it changed meanwhile. */
-const coverPart = (cover: EditSession['cover'], kind: 'banner' | 'icon') =>
-  kind === 'banner' ? cover.banner : { icon: cover.icon, symbol: cover.symbol };
-
 export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const colors = useColors();
   const styles = useStyles();
@@ -1218,7 +1214,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
                 spaceId,
                 pageId,
                 cover: kind,
-                was: coverMark(coverPart(editing.cover, kind)),
+                was: coverMark(editing.cover),
               },
               pickPicture,
               (kept) => kept.release(),
@@ -1288,11 +1284,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     prepared?.kind === 'draft' && ready,
     ({ place, value }) => {
       if (place.kind !== 'cover') return value.release();
-      // Someone changed it since the photo was picked: theirs stays, as the editor's would.
-      if (
-        !session.current ||
-        coverMark(coverPart(session.current.cover, place.cover)) !== place.was
-      ) {
+      // Someone changed the cover since the photo was picked: theirs stays, as the editor's would.
+      if (!session.current || coverMark(session.current.cover) !== place.was) {
         value.release();
         Alert.alert(words.picks.coverChanged);
         return;

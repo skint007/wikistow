@@ -51,15 +51,6 @@ export function resumedRoutes(place: PickPlace, resumed: string): unknown[] {
         { name: 'Edit', params: { spaceId, pageId, resumed } },
       ];
     }
-    case 'folderLook':
-      return [
-        {
-          name: 'FolderLook',
-          params: { spaceId: place.spaceId, folderId: place.folderId, resumed },
-        },
-      ];
-    case 'spaceLook':
-      return [{ name: 'SpaceLook', params: { spaceId: place.spaceId, resumed } }];
     case 'import':
       // No name: none stays across a lock, and the screen says Import.
       return [

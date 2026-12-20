@@ -8,18 +8,15 @@
 // account unlocks again, the screen that asked opens again and goes on
 // with it (`ResumePicks`). Another account's unlock, or a sign-out, lets it
 // go. In memory only.
-import type { FolderId, MetadataRevisionId, PageId, SpaceId } from '@wikistow/contracts';
+import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
 
 /** Whose vault a pick was made in. */
 export type PickAccount = { server: string; accountId: string };
 
 /** What a pick was for, so the screen that asked can open again for it. */
 export type PickPlace =
-  // `was`, the banner or icon as the editor had it (`coverMark`): someone's change since drops the pick.
+  // `was`, the cover as the editor had it (`coverMark`): any change to it since drops the pick.
   | { kind: 'cover'; spaceId: SpaceId; pageId: PageId; cover: 'banner' | 'icon'; was: string }
-  // The version of the folder or space the image was picked on, as a pick there checks.
-  | { kind: 'folderLook'; spaceId: SpaceId; folderId: FolderId; head: MetadataRevisionId }
-  | { kind: 'spaceLook'; spaceId: SpaceId; head: MetadataRevisionId }
   | { kind: 'import'; spaceId: SpaceId; folderId: FolderId | null };
 
 /** A pick kept across a lock, as `waiting` names it. */
@@ -30,8 +27,8 @@ type Open = { account: PickAccount; gone: boolean };
 type Held = WaitingPick & { account: PickAccount; value: unknown; release: () => void };
 
 /**
- * A mark of a part of a page's cover, to tell whether it changed across a
- * lock without keeping what it was: FNV-1a of its JSON.
+ * A mark of a page's cover, to tell whether it changed across a lock
+ * without keeping what it was: FNV-1a of its JSON.
  */
 export function coverMark(part: unknown): string {
   const text = JSON.stringify(part) ?? '';
@@ -143,6 +140,11 @@ export class PickKeeper {
   ): Promise<T | null> {
     const began = this.#open;
     const mine = ++this.#begun;
+    // A later pick: one kept from before goes, the later wins.
+    if (this.#held) {
+      this.#letGo();
+      this.#changed();
+    }
     const value = await pick();
     if (value === null) return null;
     if (began !== null && !began.gone && (this.#away || this.#locking > 0))

@@ -251,6 +251,24 @@ describe('picks across a lock', () => {
     expect(told).toBe(5);
   });
 
+  it('let a kept pick go once a later pick begins', async () => {
+    const keeper = new PickKeeper();
+    keeper.opened(me);
+    const photos = picker();
+    const first = keeper.pick(banner, photos.open, photos.release);
+    keeper.closed();
+    photos.answer('kept');
+    await first;
+    keeper.opened(me);
+    const kept = keeper.waiting()!;
+    // Its screen not open yet, another pick, which comes straight back.
+    const second = keeper.pick(banner, photos.open, photos.release);
+    expect(photos.released).toEqual(['kept']);
+    expect(keeper.take(kept.id)).toBeNull();
+    photos.answer('new');
+    expect(await second).toBe('new');
+  });
+
   it('mark a cover part the same only while it is the same', () => {
     expect(coverMark({ kind: 'theme' })).toBe(coverMark({ kind: 'theme' }));
     expect(coverMark({ kind: 'theme' })).not.toBe(coverMark({ kind: 'preset', name: 'dawn' }));

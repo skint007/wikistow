@@ -46,7 +46,10 @@ async function pickFile(): Promise<Picked | null> {
   if (picked.canceled) return null;
   const file = picked.result;
   return {
-    size: file.size,
+    // Asked of the file only once it is read, never while it is kept across a lock.
+    get size() {
+      return file.size;
+    },
     bytes: async (wanted) => {
       // A piece at a time, where the file opens so: Android's
       // whole read holds it twice in its heap.
