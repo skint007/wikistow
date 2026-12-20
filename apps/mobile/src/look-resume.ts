@@ -6,7 +6,9 @@ import type { PickPlace } from './held-picks';
 export type LookPlace = Extract<PickPlace, { kind: 'folder-look' | 'space-look' }>;
 
 /**
- * Make `picture` ready for `place` and hand it to `use`, unless `problem`
+ * Make `picture` ready for `place` and hand it to `use`, with `place`,
+ * whose `head` the choice is made on, never the version shown when it
+ * lands, which may have moved on meanwhile; unless `problem`
  * says why not, asked before and again once it is ready, as the version it
  * was picked on may move on meanwhile, or `confirm`, the server's word on
  * that version, asked last, once it is ready, so a change while it was
@@ -32,7 +34,8 @@ export async function resumeLook<T>({
   problem: (place: LookPlace) => string | null;
   /** The server's word: null while the version it was picked on stands, else what to say. */
   confirm: (place: LookPlace) => Promise<string | null>;
-  use: (image: T) => void;
+  /** The choice is made on `place.head`, the version the photo was picked on. */
+  use: (image: T, place: LookPlace) => void;
   say: (text: string) => void;
   /** What to say for `prepare`'s refusal. */
   refusal: (error: unknown) => string;
@@ -49,7 +52,7 @@ export async function resumeLook<T>({
     const served = await confirm(place);
     if (!shown()) return;
     if (served !== null) return say(served);
-    use(image);
+    use(image, place);
   } catch (error) {
     if (shown()) say(refusal(error));
   } finally {

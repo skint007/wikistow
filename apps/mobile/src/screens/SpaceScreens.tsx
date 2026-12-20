@@ -431,16 +431,18 @@ export function SpaceLookScreen({
         return words.spaces.lookUnreadable;
       return current.loaded.head === place.head ? null : words.spaces.lookStale;
     },
-    use: (icon) => {
+    use: (icon, place) => {
       if (!current) return;
       setError(null);
       const look = shownLook(current.opened, null);
+      // On the version it was picked on, not the one shown: one shown since
+      // drops it through `editsAt`, and Save never takes it.
       setEdits(
         edited(
           current.opened,
           null,
           { ...look, symbol: null, image: { icon, address: iconAddress(icon) } },
-          current.loaded.head,
+          place.head,
         ),
       );
     },

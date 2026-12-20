@@ -49,7 +49,8 @@ async function servedStands(
  * `ready`: its metadata read since the vault opened. `problem` says why it
  * can't be used as things stand, as the version it was picked on gone, or
  * null; it is asked before the photo is made ready and again once it is.
- * Then `use` gets the image; otherwise `say` gets what to show. Returns
+ * Then `use` gets the image and the place, whose head the choice is made
+ * on; otherwise `say` gets what to show. Returns
  * whether the photo is still being made ready: the screen offers nothing
  * meanwhile. The photo is let go of whatever comes of it, and nothing is
  * used once the screen is gone, as after a lock.
@@ -76,7 +77,8 @@ export function useResumedLook({
   spaceId: SpaceId;
   /** The folder's, or null for the space's own metadata. */
   folderId: FolderId | null;
-  use: (icon: ReadyImage<IconMediaType>) => void;
+  /** Make the choice on `place.head`, the version the photo was picked on, never the one shown. */
+  use: (icon: ReadyImage<IconMediaType>, place: LookPlace) => void;
   say: (text: string) => void;
 }): boolean {
   const [preparing, setPreparing] = useState(resumed !== undefined);
@@ -101,7 +103,7 @@ export function useResumedLook({
         prepare: () => iconImage(value),
         problem: (look) => now.current.problem(look),
         confirm: (look) => servedStands(tools, spaceId, folderId, look),
-        use: (icon) => now.current.use(icon),
+        use: (icon, look) => now.current.use(icon, look),
         say: (text) => now.current.say(text),
         refusal: (error) => refusalText(words, error) ?? words.edit.fileNotAdded,
         shown: () => mounted.current,

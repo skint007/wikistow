@@ -178,16 +178,19 @@ export function FolderLookScreen({
       if (queue.isError) return words.edit.fileNotAdded;
       return null;
     },
-    use: (icon) => {
+    use: (icon, place) => {
       if (!loaded || !opened) return;
       setProblem(null);
+      // On the version it was picked on, not the one shown: one shown since
+      // drops it through the stale effect above, and Save never takes it.
       setChoice({
         look: {
           ...folderChoice(opened),
           symbol: null,
           image: { icon, address: iconAddress(icon) },
         },
-        head: loaded.head,
+        // The pick kept the ID of `loaded.head` as it was then.
+        head: place.head as MetadataRevisionId,
       });
     },
     say: setProblem,

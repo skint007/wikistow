@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vite-plus/test';
 import { PickKeeper } from '../src/held-picks.ts';
 import { resumeLook, type LookPlace } from '../src/look-resume.ts';
 import { resumedRoutes } from '../src/screens/resumed-picks.ts';
+import { editsAt } from '../src/spaces.ts';
 
 const me = { server: 'https://wiki.test', accountId: 'me' };
 const folder: LookPlace = {
@@ -20,12 +21,17 @@ function screen(head: string) {
     head,
     shown: true,
     used: [] as string[],
+    // The version each choice was made on, as the screens stamp it.
+    chosenOn: [] as string[],
     said: [] as string[],
     released: 0,
     // The server's word on the version: its head, or null for no answer.
     served: head as string | null,
     prepared: 0,
+    // Holds the server's answer until `answer` is called, when set.
+    holdsAnswer: false,
   };
+  let answer: () => void = () => {};
   let ready: (image: string) => void = () => {};
   let refuse: (error: unknown) => void = () => {};
   const run = () =>
@@ -39,14 +45,25 @@ function screen(head: string) {
           refuse = reject;
         }),
       problem: (place) => (place.head === state.head ? null : STALE),
-      confirm: async (place) =>
-        state.served === null ? OFFLINE : state.served === place.head ? null : STALE,
-      use: (image) => void state.used.push(image),
+      confirm: async (place) => {
+        if (state.holdsAnswer) await new Promise<void>((resolve) => (answer = resolve));
+        return state.served === null ? OFFLINE : state.served === place.head ? null : STALE;
+      },
+      use: (image, place) => {
+        state.used.push(image);
+        state.chosenOn.push(place.head);
+      },
       say: (text) => void state.said.push(text),
       refusal: (error) => `refused: ${(error as Error).message}`,
       shown: () => state.shown,
     });
-  return { state, run, ready: (image: string) => ready(image), refuse: (e: unknown) => refuse(e) };
+  return {
+    state,
+    run,
+    ready: (image: string) => ready(image),
+    refuse: (e: unknown) => refuse(e),
+    answer: () => answer(),
+  };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -83,8 +100,28 @@ describe('a folder’s or space’s image across a lock', () => {
     ready('icon');
     await done;
     expect(state.used).toEqual(['icon']);
+    expect(state.chosenOn).toEqual(['h1']);
     expect(state.said).toEqual([]);
     expect(state.released).toBe(1);
+  });
+
+  it('is chosen on the version it was picked on, when the one shown moves on before the server answers', async () => {
+    const { state, run, ready, answer } = screen('h1');
+    state.holdsAnswer = true;
+    const done = run();
+    await settle();
+    ready('icon');
+    await settle();
+    // The tree shown reloads to a later version while the server's answer, still h1, is on its way.
+    state.head = 'h2';
+    answer();
+    await done;
+    expect(state.used).toEqual(['icon']);
+    expect(state.chosenOn).toEqual(['h1']);
+    // So the screens' stale check drops it against the version shown, and Save never takes it.
+    expect(state.chosenOn.map((head) => editsAt({ head }, state.head))).toEqual([
+      { edits: null, dropped: true },
+    ]);
   });
 
   it('is dropped, saying so, when the version changed while the vault was locked', async () => {
