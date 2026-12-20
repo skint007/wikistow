@@ -9,20 +9,14 @@
 // frames, as the person's own plugins do, never in the app.
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ApiError } from '@wikistow/client/api';
 import type { Version, WorkshopModel, WorkshopState } from '@wikistow/client/workshop';
-import {
-  agoOf,
-  draftToReplace,
-  startDraft,
-  type DraftStart,
-} from '@wikistow/client/workshop-drafts';
+import { agoOf } from '@wikistow/client/workshop-drafts';
 import { pluginDraftRoutes } from '@wikistow/contracts';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { named } from '../sharing';
 import { space, themed } from '../theme';
-import { filled, useShownLanguage, type Words } from '../words';
+import { filled, useShownLanguage } from '../words';
 import { openPhoneWorkshop, type PhoneWorkshop, type WorkshopText } from '../workshop';
 import { aiStatusOptions } from './AssistantScreen';
 import { pluginFrameText } from './page-plugins';

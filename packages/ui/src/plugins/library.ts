@@ -1,7 +1,6 @@
 import {
   approvedPlugins,
   pluginOperations,
-  toBase64,
   type ClientContext,
   type PluginApproval,
 } from '@wikistow/client';

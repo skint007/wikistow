@@ -121,9 +121,8 @@ describe('uploadVersion', () => {
     const same = recording({ version: { hash: 'h1' } });
     expect((await uploadVersion(same.api, { files, hash: 'h1' }, 'private')).hash).toBe('h1');
     expect(same.asked[0]?.route).toBe(pluginRoutes.uploadPlugin);
-    expect((same.asked[0]?.options as { body: { visibility?: string } }).body.visibility).toBe(
-      'private',
-    );
+    const sent = same.asked[0]?.options as { body: { visibility?: string } } | undefined;
+    expect(sent?.body.visibility).toBe('private');
     const other = recording({ version: { hash: 'h2' } });
     await expect(uploadVersion(other.api, { files, hash: 'h1' })).rejects.toBeInstanceOf(
       OtherFiles,
