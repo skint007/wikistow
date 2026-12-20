@@ -12,7 +12,7 @@
 // page's "…" menu, and each runs here on the page as read, when the app asks.
 //
 // From the app (`injectJavaScript`):
-//   wikistowPlugins({ set, page, version, revision, language, properties, blocks, spans })
+//   wikistowPlugins({ set, page, version, revision, language, properties, blocks, spans, showing, ahead, panel })
 //   wikistowPluginAnswer({ id, value } | { id, error })
 //   wikistowRunCommand({ id, pluginId, commandId, shown: { version, revision } })
 //   wikistowPluginView({ set, language, pluginId, viewId }), in a plugin
@@ -20,8 +20,12 @@
 //   wikistowPluginReplace({ set, language, region, draw }), in a document of
 //   its own too: the replacing plugin's view drawn there with what the app
 //   decided it may be given (`draw`), or nothing (`draw: null`).
+//   wikistowPlaceState({ showing, ahead, panel }): the version the app shows,
+//   whether it is ahead of the server, and the panel open over it
+//   (`reader-places.tsx`), as they change.
 // To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, call, args },
 // { type: 'commands', commands }, { type: 'commandDone', id, error? },
+// { type: 'panels', panels }, { type: 'panelShown', open }, { type: 'panelClosed' },
 // { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
 // { type: 'replacer', pluginId }, { type: 'replaceState', gen, holds },
 // { type: 'problems', problems } (each running plugin's, as the web's status has it),
@@ -41,6 +45,7 @@ import {
   type PluginSet,
   type ReplaceChannel,
 } from './phone-runtime';
+import { readerPlaces, type PlaceState } from './reader-places';
 
 type Reader = {
   ReactNativeWebView?: { postMessage(text: string): void };
@@ -48,6 +53,7 @@ type Reader = {
   wikistowPluginAnswer?: (answer: Answer) => void;
   wikistowPluginView?: (given: ViewGiven) => void;
   wikistowPluginReplace?: (given: ReplaceGiven) => void;
+  wikistowPlaceState?: (state: PlaceState) => void;
   wikistowRunCommand?: (asked: {
     id: number;
     pluginId: string;
@@ -70,7 +76,7 @@ type Given = {
   blocks: { id: string; language: string; source: string }[];
   /** Each span a plugin claims (`plugin:<id>/<type> …`), by its element's ID. */
   spans: { id: string; code: string }[];
-};
+} & PlaceState;
 
 /**
  * What the app gives a replaced region's document: the plugins, the region,
@@ -278,6 +284,10 @@ phone.runtime.subscribe(claim);
 const tell = (message: object) =>
   reader.ReactNativeWebView?.postMessage(JSON.stringify({ ...message, read }));
 
+// The page's places, where its plugins' views go beside the page, and its panels.
+const places = readerPlaces({ runtime: phone.runtime, css, tell });
+reader.wikistowPlaceState = (state) => places.state(state);
+
 // The commands the running plugins registered, told to the app as they change.
 let toldCommands = '';
 phone.runtime.subscribe(() => {
@@ -344,6 +354,15 @@ reader.wikistowPlugins = (next) => {
   // Where the person is, as `host.app.location` reads it. Events aren't
   // told to plugins on the phone yet (#1270's next part).
   phone.location.routed({ kind: 'page', ...next.page, version: next.version });
+  places.shown(
+    {
+      page: { ...next.page },
+      version: next.version,
+      revision: next.revision,
+      draft: null,
+    },
+    { showing: next.showing, ahead: next.ahead, panel: next.panel },
+  );
   giving = giving.then(async () => {
     await showLanguage(next.language as ShownLanguage).catch(() => {});
     await phone.set(next.set);
