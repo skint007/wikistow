@@ -395,9 +395,19 @@ export function ApprovalSheet({
   busy,
   onCancel,
   onApprove,
+  publish,
+  children,
 }: {
   w: PluginWords;
   request: LibraryRequest;
+  /**
+   * The workshop's Publish (#1272), which uploads the version and installs
+   * it: its title and button, in place of Install's; it isn't from the
+   * catalog, so the sheet says nothing of it.
+   */
+  publish?: { title: string; verb: string };
+  /** More to choose before approving, as Publish's Shared or Only me. */
+  children?: ReactNode;
   /** What the server says of the catalog; undefined while it is asked, or where it couldn't say. */
   catalog: CatalogInfo | undefined;
   catalogFailed: boolean;
@@ -416,10 +426,10 @@ export function ApprovalSheet({
   return (
     <Sheet
       testID="approval"
-      title={filled(verb === 'update' ? w.approvalUpdate : w.approvalInstall, {
-        name: manifest.name,
-        version: manifest.version,
-      })}
+      title={filled(
+        publish ? publish.title : verb === 'update' ? w.approvalUpdate : w.approvalInstall,
+        { name: manifest.name, version: manifest.version },
+      )}
       held={busy}
       onClose={onCancel}
       footer={
@@ -433,7 +443,7 @@ export function ApprovalSheet({
           />
           <Button
             testID="approval-confirm"
-            label={verb === 'update' ? w.update : w.install}
+            label={publish ? publish.verb : verb === 'update' ? w.update : w.install}
             busy={busy}
             onPress={onApprove}
           />
@@ -466,11 +476,12 @@ export function ApprovalSheet({
       )}
       {update ? <Said>{update}</Said> : null}
       <Said muted>{filled(w.approvalHash, { hash: request.hash })}</Said>
-      {from ? (
+      {publish ? null : from ? (
         <Said muted>{catalogNote(w, from, request.hash)}</Said>
       ) : catalog ? null : (
         <Said muted>{catalogFailed ? w.catalogUnknown : w.catalogChecking}</Said>
       )}
+      {children}
     </Sheet>
   );
 }
