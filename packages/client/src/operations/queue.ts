@@ -4031,11 +4031,23 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
     if (madeOffline(entry)) parents.set(entry.id, parentOf(entry));
   }
   // Only one on its way, into a place the tree has: a stopped one shows
-  // where the server has it.
+  // where the server has it. One made offline moves in its own entry, but
+  // one whose request may have landed waits in a move entry (`move`): it
+  // shows where that puts it too, as what is made in it goes there (#1292).
+  const made = new Set<string>(here.flatMap((entry) => (madeOffline(entry) ? [entry.id] : [])));
+  // Folders made offline, waiting, by ID, for one the server lists already.
+  const madeFolders = new Map(
+    here.flatMap((entry) =>
+      entry.kind === 'folder' && entry.failure === null
+        ? [[entry.id as string, entry] as const]
+        : [],
+    ),
+  );
   const moved = new Map<string, QueuedMove>();
   for (const entry of here) {
     const { id } = entry;
-    if (entry.kind !== 'move' || entry.failure !== null || !listed.has(id)) continue;
+    if (entry.kind !== 'move' || entry.failure !== null) continue;
+    if (!listed.has(id) && !made.has(id)) continue;
     if (entry.parentId !== null && !parents.has(entry.parentId)) continue;
     moved.set(id, entry);
     parents.set(id, entry.parentId);
@@ -4085,13 +4097,16 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const pages: Tree['pages'] = [];
   for (const entry of here) {
     if (listed.has(entry.id) || !madeOffline(entry)) continue;
+    const move = moved.get(entry.id);
+    // A move to the top of the space has a null parent of its own.
+    const parentId = move ? move.parentId : parentOf(entry);
     if (entry.kind === 'folder') {
-      const region = regionUnder(entry.parentId);
+      const region = regionUnder(parentId);
       if (!region) continue;
       // Made here: by name until the server places it (`placeAtEnd`).
       folders.push({
         id: entry.id,
-        parentId: entry.parentId,
+        parentId,
         permissionVersion: 0,
         position: null,
         metadata: {
@@ -4103,7 +4118,7 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
     } else if (entry.newPage) {
       pages.push({
         id: entry.id,
-        parentId: entry.newPage.parentId,
+        parentId,
         permissionVersion: 0,
         draftHead: entry.newPage.revisionId,
         publishedHead: null,
@@ -4111,7 +4126,7 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
         position: null,
         title: entry.payload.title,
         ...labelCover(entry.payload, 'draft'),
-        region: regionUnder(entry.newPage.parentId) ?? OWNER_REGION,
+        region: regionUnder(parentId) ?? OWNER_REGION,
       });
     }
   }
@@ -4128,12 +4143,25 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const deleted = new Set<string>(
     here.flatMap((entry) => (entry.kind === 'delete' ? [entry.id] : [])),
   );
-  const kept = (id: string | null | undefined): boolean =>
-    id == null || (!deleted.has(id) && kept(parents.get(id)));
+  // Not what is in a loop, either, as changes sent since the tree loaded,
+  // a move put back among them, can make one until it loads again.
+  const kept = (id: string | null | undefined, seen = new Set<string>()): boolean => {
+    if (id == null) return true;
+    if (deleted.has(id) || seen.has(id)) return false;
+    seen.add(id);
+    return kept(parents.get(id), seen);
+  };
   return {
     ...tree,
     folders: [
       ...tree.folders.map(placed).map((folder) => {
+        // Made offline and listed, as one whose answer was lost: renamed
+        // since, its entry holds the name and look it is sent with.
+        const own = madeFolders.get(folder.id);
+        if (own && folder.metadata?.opened.kind === 'current') {
+          const opened = { kind: 'current' as const, metadata: own.metadata };
+          return { ...folder, metadata: { ...folder.metadata, opened } };
+        }
         const changes = renames.get(folder.id);
         const opened = folder.metadata?.opened;
         if (!changes || !folder.metadata || opened?.kind !== 'current') return folder;
