@@ -2785,5 +2785,11 @@
   "picks": {
     "kept": "Desbloquea para seguir con la foto o el archivo que elegiste.",
     "coverChanged": "La portada de esta página cambió mientras la bóveda estaba bloqueada, así que no se usó la foto que elegiste."
+  },
+  "recovery": {
+    "title": "Título",
+    "text": "Texto",
+    "place": "Escrito al combinar, en {{place}}",
+    "placeUnnamed": "Escrito al combinar"
   }
 }

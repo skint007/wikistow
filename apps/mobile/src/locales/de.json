@@ -2785,5 +2785,11 @@
   "picks": {
     "kept": "Entsperre, um mit dem gewählten Foto oder der gewählten Datei weiterzumachen.",
     "coverChanged": "Das Titelbild dieser Seite wurde geändert, während der Tresor gesperrt war, daher wurde das gewählte Foto nicht verwendet."
+  },
+  "recovery": {
+    "title": "Titel",
+    "text": "Text",
+    "place": "Beim Zusammenführen eingegeben, bei {{place}}",
+    "placeUnnamed": "Beim Zusammenführen eingegeben"
   }
 }

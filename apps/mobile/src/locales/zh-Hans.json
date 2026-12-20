@@ -2785,5 +2785,11 @@
   "picks": {
     "kept": "解锁后将继续使用你选择的照片或文件。",
     "coverChanged": "保管库锁定期间此页面的封面已更改，因此未使用你选择的照片。"
+  },
+  "recovery": {
+    "title": "标题",
+    "text": "正文",
+    "place": "合并时输入：{{place}}",
+    "placeUnnamed": "合并时输入"
   }
 }

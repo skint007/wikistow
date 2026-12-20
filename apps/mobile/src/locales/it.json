@@ -2785,5 +2785,11 @@
   "picks": {
     "kept": "Sblocca per continuare con la foto o il file che hai scelto.",
     "coverChanged": "La copertina di questa pagina è cambiata mentre la cassaforte era bloccata, quindi la foto scelta non è stata usata."
+  },
+  "recovery": {
+    "title": "Titolo",
+    "text": "Testo",
+    "place": "Scritto durante l’unione, in {{place}}",
+    "placeUnnamed": "Scritto durante l’unione"
   }
 }

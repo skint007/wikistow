@@ -1467,7 +1467,7 @@ export async function pageInfo(
       // Noted first, and off the screen at once: the old copy isn't shown,
       // from what's kept either, wherever the page went.
       denied.set(pageId, error);
-      withdraw(ctx, pageId, true, { refused: true, at });
+      withdraw(ctx, pageId, true, { refused: true, at, asked });
       // What's kept follows at once, for a later session offline too, then
       // the space kept afresh.
       // In the space it's kept in, which a link may not name, as one from
@@ -1505,7 +1505,7 @@ export async function pageInfo(
       keptRole = null;
     }
     // A draft shown before goes at once, while the publication opens.
-    withdraw(ctx, pageId, info.role === 'reader', { at });
+    withdraw(ctx, pageId, info.role === 'reader', { at, asked });
     const held = accessOfPage(ctx, pageId);
     let changed = keptRole !== null && keptRole !== info.role;
     if (info.role === 'reader') {
