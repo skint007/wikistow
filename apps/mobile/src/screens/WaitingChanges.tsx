@@ -546,9 +546,8 @@ function Look({
         />
       )}
       {name && (
-        <Text style={styles.choiceName} numberOfLines={1}>
-          {name}
-        </Text>
+        // Whole, wrapped: two long names alike but at their ends stay told apart.
+        <Text style={styles.choiceName}>{name}</Text>
       )}
     </Pressable>
   );
