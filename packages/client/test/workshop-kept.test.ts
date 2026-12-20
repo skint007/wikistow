@@ -85,6 +85,7 @@ describe('the kept conversation', () => {
 describe('samples the plugin writes', () => {
   const caller: Caller = {
     id: 'calculator',
+    version: 'v1',
     name: 'Calculator',
     signal: new AbortController().signal,
     access: 'write',

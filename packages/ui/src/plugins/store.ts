@@ -74,8 +74,12 @@ export type PluginStore<Version> = {
   approve(version: Version): Promise<void>;
   enable(plugin: PluginRef, on: boolean): Promise<void>;
   setAccess(plugin: PluginRef, scopes: readonly PluginScope[]): Promise<void>;
-  /** Replace the plugin's settings for the open account, as checked by the runtime. */
-  setSettings(plugin: PluginRef, settings: Settings): Promise<void>;
+  /**
+   * Replace the plugin's settings for the open account, as checked by the
+   * runtime. `version` is the version that runs (`InstalledPlugin.key`),
+   * for a store that answers its calls by version, as a phone page's does.
+   */
+  setSettings(plugin: PluginRef, settings: Settings, version?: string): Promise<void>;
   /** The regions where the app's own part shows in place of the plugin's (`InstalledPlugin.ownParts`). */
   setOwnParts(plugin: PluginRef, regions: readonly string[]): Promise<void>;
   /** Turn a library plugin off on this device only, or back on (`PluginListing.offHere`). */

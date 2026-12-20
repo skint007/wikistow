@@ -6,8 +6,9 @@
 // what they read and send, and how they say it, is `plugin-settings.ts`.
 //
 // The phone installs from the library only: no folder, development or
-// upload, which say they need a computer. Page access, shortcuts, settings
-// and what a plugin takes over are set on the web for now.
+// upload, which say they need a computer. A plugin's page access, settings
+// and Off on this phone are `PluginChoices.tsx`'s (#1383); shortcuts and
+// what a plugin takes over are set on the web for now.
 import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { ApiError } from '@wikistow/client/api';
@@ -98,10 +99,22 @@ import { useStartDraft } from './WorkshopPeople';
 import { SmallButton } from './sheet-parts';
 import { dayOf } from './settings-parts';
 import { useConfirm } from './WaitingChanges';
+import { DeclaredSettingsCard, OffHereLine, PageAccessCard } from './PluginChoices';
+import { pluginsOffHere } from '../device';
+import { settingsSavesIn } from '../plugin-choices';
 import type { YouParams } from './YouTab';
 
 type Screen<Name extends keyof YouParams> = NativeStackScreenProps<YouParams, Name> & {
   tools: PagesTools;
+};
+
+/**
+ * Remove the person's install of a plugin: its settings changes not sent
+ * yet go first, so none reaches an install of it made after.
+ */
+const removeInstall = (ctx: ClientContext, pluginId: string) => {
+  settingsSavesIn(ctx).forget(pluginId);
+  return uninstall(ctx, pluginId);
 };
 
 const NO_SUBSCRIBE = () => () => {};
@@ -187,7 +200,7 @@ function entriesOf(w: PluginWords, data: PluginData, library: LibraryPlugin[]): 
     onlyMe: data.onlyMeKnown,
     unavailable: {},
     unavailableText: unavailableText(w),
-    offHere: [],
+    offHere: pluginsOffHere.of(data.ctx).get(),
   });
 }
 
@@ -215,7 +228,21 @@ function useApproval(tools: PagesTools, data: PluginData, acts: ReturnType<typeo
       busy={acts.busy === 'install'}
       onCancel={() => setRequest(null)}
       onApprove={() =>
-        void acts.run('install', () => install(tools.ctx, request)).then(() => setRequest(null))
+        void acts
+          .run('install', async () => {
+            // A fresh install starts on here, as on the web: a choice left
+            // from an install removed elsewhere goes.
+            const fresh = !approvalsOf(tools.ctx).some(({ id }) => id === request.id);
+            // Nor does a settings change left from the install before, made
+            // while its removal was on its way.
+            if (fresh) settingsSavesIn(tools.ctx).forget(request.id);
+            await install(tools.ctx, request);
+            if (fresh) {
+              const off = pluginsOffHere.of(tools.ctx);
+              off.set(off.get().filter((id) => id !== request.id));
+            }
+          })
+          .then(() => setRequest(null))
       }
     />
   );
@@ -269,7 +296,7 @@ export function InstalledScreen({ tools, navigation }: Screen<'PluginsInstalled'
                 approval.ask(libraryRequest(entry.update, entry.plugin?.manifest ?? null))
               }
               onRemove={(entry) =>
-                void acts.run('remove', () => uninstall(tools.ctx, entry.ref.id))
+                void acts.run('remove', () => removeInstall(tools.ctx, entry.ref.id))
               }
               onDetails={open}
             />
@@ -465,8 +492,9 @@ function Notices({
 /**
  * One installed plugin's screen (the web's `PluginPane`): its name, kind,
  * who it is by, when its version was added and its description; any notice
- * about it, with what fixes it; Runs on, its on/off for the account;
- * Remove; and About this plugin, closed until asked for.
+ * about it, with what fixes it; Runs on, its on/off for the account and
+ * for this phone; Page access; its Settings; Remove; and About this
+ * plugin, closed until asked for.
  */
 export function PluginPaneScreen({ tools, navigation, route }: Screen<'PluginPane'>) {
   const w = tools.words.plugins;
@@ -482,7 +510,7 @@ export function PluginPaneScreen({ tools, navigation, route }: Screen<'PluginPan
   const refresh = useRefresh();
   const remove = async (entry: InstalledEntry) => {
     setRemoving(true);
-    const removed = await acts.run('remove', () => uninstall(tools.ctx, entry.ref.id));
+    const removed = await acts.run('remove', () => removeInstall(tools.ctx, entry.ref.id));
     // Back to the list, unless the person went elsewhere meanwhile.
     if (removed && navigation.isFocused()) navigation.goBack();
     else setRemoving(false);
@@ -566,8 +594,19 @@ export function PluginPaneScreen({ tools, navigation, route }: Screen<'PluginPan
                       trackColor={{ true: colors.primary, false: colors.border }}
                     />
                   </PaneLine>
+                  {plugin.enabled && (
+                    <OffHereLine tools={tools} plugin={plugin} offHere={entry.offHere} />
+                  )}
                 </PaneCard>
-                {plugin.manifest.access !== 'none' && <Said muted>{w.accessOnWeb}</Said>}
+                {plugin.manifest.access !== 'none' && (
+                  <PageAccessCard tools={tools} plugin={plugin} acts={acts} />
+                )}
+                <DeclaredSettingsCard
+                  // Another version starts afresh: its fields may differ.
+                  key={plugin.key}
+                  tools={tools}
+                  plugin={plugin}
+                />
               </>
             ) : (
               <PluginNotice

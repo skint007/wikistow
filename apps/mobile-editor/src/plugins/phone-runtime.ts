@@ -60,8 +60,15 @@ export type PhonePlugin = {
 /** The plugins to run, and the frame's runtime (`frame.ts`, built) they run with. */
 export type PluginSet = { runtime: string; plugins: PhonePlugin[] };
 
+/**
+ * Who asks: a plugin, by its ID and the version that runs here (its
+ * installed hash, `InstalledPlugin.key`), which the app answers as, or
+ * refuses once it no longer runs it (#1394); null for the page's own call.
+ */
+export type CallFrom = { id: string; version: string } | null;
+
 /** What the page asks of the app for a plugin, which answers or refuses as the web's host would. */
-export type AppCalls = (pluginId: string, call: string, args: unknown[]) => Promise<unknown>;
+export type AppCalls = (from: CallFrom, call: string, args: unknown[]) => Promise<unknown>;
 
 // The web's script runner (`script-worker.ts`) uses `Promise.withResolvers`,
 // which WebViews on iOS before 17.4 lack.
@@ -248,12 +255,15 @@ export function createPhoneRuntime({
     },
     approve: () => Promise.reject(unsupported()),
     async enable({ id }, on) {
-      await call(id, 'enable', [on]);
+      // The person's Turn off, where a view failed: the version given now.
+      await call({ id, version: entry(id)?.plugin.key ?? '' }, 'enable', [on]);
       const found = entry(id);
       if (found) found.plugin = { ...found.plugin, enabled: on };
     },
-    async setSettings({ id }, settings) {
-      await call(id, 'settings.set', [settings]);
+    async setSettings({ id }, settings, version) {
+      await call({ id, version: version ?? entry(id)?.plugin.key ?? '' }, 'settings.set', [
+        settings,
+      ]);
       const found = entry(id);
       if (found) found.settings = settings;
     },
@@ -273,7 +283,7 @@ export function createPhoneRuntime({
       starting: navigatingWhy?.starting ?? false,
       home: navigatingWhy?.home ?? false,
     };
-    await call('', 'app.navigate', [to, why]);
+    await call(null, 'app.navigate', [to, why]);
   });
 
   /** The page operations for `caller`, each asked of the app while it runs. */
@@ -283,7 +293,7 @@ export function createPhoneRuntime({
         name,
         async (...args: unknown[]) => {
           if (!caller.live()) throw unloaded();
-          const answer = await call(caller.id, `pages.${name}`, args);
+          const answer = await call(caller, `pages.${name}`, args);
           // Done after it unloaded: whatever it did stands, but the plugin isn't told.
           if (!caller.live()) throw unloaded();
           return answer;
@@ -854,7 +864,7 @@ export function createPhoneRuntime({
     handle,
     changed: () => {},
     location,
-    spaces: (caller) => call(caller.id, 'app.spaces', []) as never,
+    spaces: (caller) => call(caller, 'app.spaces', []) as never,
     renderMarkdown: () => {
       throw unsupported();
     },

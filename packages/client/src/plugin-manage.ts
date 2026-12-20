@@ -31,6 +31,17 @@ export {
   type TrustLevel,
 } from '@wikistow/plugin-sdk/manifest';
 
+/** A setting's field and the settings a plugin reads, for an app that reads the SDK only through this module. */
+export {
+  settingFits,
+  settingsWithDefaults,
+  type SettingField,
+} from '@wikistow/plugin-sdk/manifest';
+export type { Json, PageAccess } from '@wikistow/plugin-sdk';
+
+/** A plugin's page access and settings, as every app changes them (#1383). */
+export * from './plugin-choices.ts';
+
 /** The approvals in a contacts record, and the library versions they name, as the root of the library has them. */
 export { approvedPlugins, pluginApprovals, type PluginApproval } from './plugin-approvals.ts';
 

@@ -72,6 +72,12 @@ vi.mock('../../../packages/client/src/plugin-pages.ts', async (original) => {
 });
 
 const HASH = 'a'.repeat(64);
+
+/** A call from `pluginId`'s frames at `version`; the page's own names neither. */
+const as = (pluginId: string, version = HASH) => ({
+  pluginId,
+  version: pluginId === '' ? '' : version,
+});
 const SPACE = 'space-1';
 const OTHER = 'space-2';
 
@@ -149,6 +155,10 @@ function session(
   pages = phonePages().pages,
   /** What each listing waits for before it answers, with what the library holds then. */
   listed: () => Promise<unknown> = async () => {},
+  /** The plugins off on this phone only. */
+  offHere?: { get(): readonly string[]; set(ids: readonly string[]): void },
+  /** What each file waits for before it is served. */
+  filed: () => Promise<unknown> = async () => {},
 ) {
   const asked: string[] = [];
   const ctx = {
@@ -173,10 +183,17 @@ function session(
   };
   const send = (async (url: string) => {
     asked.push(url);
+    await filed();
     return new Response(`/* ${url.split('/').at(-1)} */`);
   }) as unknown as typeof fetch;
   const plugins = new PhonePlugins(
-    () => ({ ctx: ctx as never, server: 'https://wiki.example', fetch: send, pages }),
+    () => ({
+      ctx: ctx as never,
+      server: 'https://wiki.example',
+      fetch: send,
+      pages,
+      ...(offHere && { offHere }),
+    }),
     async () => 'runtime',
   );
   return { plugins, asked };
@@ -280,13 +297,13 @@ describe('the phone’s plugins', () => {
       { id: 'reader', versions: [{ hash: HASH, manifest: manifest('reader') }] },
     ]);
     const read = (pageId: string, spaceId = SPACE) =>
-      plugins.answer('reader', 'pages.read', [{ spaceId, pageId }], place);
+      plugins.answer(as('reader'), 'pages.read', [{ spaceId, pageId }], place);
     expect(await read('page-in')).toEqual({ title: 'Read', pluginId: 'reader' });
     // Outside the folder it may read, in a space it has none of, or no such page.
     expect(await refusal(read('page-top'))).toBe('not-granted');
     expect(await refusal(read('page-in', OTHER))).toBe('not-granted');
     expect(await refusal(read('page-nowhere'))).toBe('not-found');
-    expect(await refusal(plugins.answer('reader', 'pages.read', [{ pageId: 1 }], place))).toBe(
+    expect(await refusal(plugins.answer(as('reader'), 'pages.read', [{ pageId: 1 }], place))).toBe(
       'invalid',
     );
     // Taken away on another device: refused at once.
@@ -302,10 +319,12 @@ describe('the phone’s plugins', () => {
     const { plugins } = session([
       { id: 'one', versions: [{ hash: HASH, manifest: manifest('one') }] },
     ]);
-    expect(await refusal(plugins.answer('other', 'pages.read', [], place))).toBe('unloaded');
-    expect(await refusal(plugins.answer('one', 'pages.toString', [], place))).toBe('unsupported');
+    expect(await refusal(plugins.answer(as('other'), 'pages.read', [], place))).toBe('unloaded');
+    expect(await refusal(plugins.answer(as('one'), 'pages.toString', [], place))).toBe(
+      'unsupported',
+    );
     expect(
-      await refusal(plugins.answer('one', 'app.navigate', [{ kind: 'settings' }], place)),
+      await refusal(plugins.answer(as('one'), 'app.navigate', [{ kind: 'settings' }], place)),
     ).toBe('unsupported');
   });
 
@@ -316,14 +335,16 @@ describe('the phone’s plugins', () => {
     const { plugins } = session([
       { id: 'one', versions: [{ hash: HASH, manifest: manifest('one') }] },
     ]);
-    expect(await plugins.answer('one', 'handle.read', [place.page], place)).toBe('shown version');
+    expect(await plugins.answer(as('one'), 'handle.read', [place.page], place)).toBe(
+      'shown version',
+    );
     expect(
       await refusal(
-        plugins.answer('one', 'handle.read', [{ spaceId: SPACE, pageId: 'page-top' }], place),
+        plugins.answer(as('one'), 'handle.read', [{ spaceId: SPACE, pageId: 'page-top' }], place),
       ),
     ).toBe('invalid');
     await plugins.answer(
-      'one',
+      as('one'),
       'app.navigate',
       [{ kind: 'page', spaceId: SPACE, pageId: 'page-top' }],
       place,
@@ -331,7 +352,7 @@ describe('the phone’s plugins', () => {
     expect(place.open).toHaveBeenCalledWith({ spaceId: SPACE, pageId: 'page-top' });
     // In the version it names; a page named wrongly is invalid, as the SDK says.
     await plugins.answer(
-      'one',
+      as('one'),
       'app.navigate',
       [{ kind: 'page', spaceId: SPACE, pageId: 'page-top', version: 'draft' }],
       place,
@@ -344,7 +365,7 @@ describe('the phone’s plugins', () => {
     expect(
       await refusal(
         plugins.answer(
-          'one',
+          as('one'),
           'app.navigate',
           [{ kind: 'page', spaceId: 'agent-x', pageId: 'p' }],
           place,
@@ -364,27 +385,30 @@ describe('the phone’s plugins', () => {
     const here = { ...place, openView };
     // As the page's runtime names it: the plugin whose page it is.
     const to = (more: object) => [{ kind: 'plugin', pluginId: 'one', viewId: 'home', ...more }];
-    expect(await plugins.answer('', 'app.navigate', to({}), here)).toBeNull();
+    expect(await plugins.answer(as(''), 'app.navigate', to({}), here)).toBeNull();
     // Said without why: neither a tap nor its start, for the place to weigh.
     expect(openView).toHaveBeenCalledWith(
       { pluginId: 'one', viewId: 'home' },
       { activated: false, starting: false, home: false },
     );
-    expect(await refusal(plugins.answer('', 'app.navigate', to({ viewId: 3 }), here))).toBe(
+    expect(await refusal(plugins.answer(as(''), 'app.navigate', to({ viewId: 3 }), here))).toBe(
       'invalid',
     );
-    expect(await refusal(plugins.answer('', 'app.navigate', to({ pluginId: 'gone' }), here))).toBe(
-      'unloaded',
-    );
+    expect(
+      await refusal(plugins.answer(as(''), 'app.navigate', to({ pluginId: 'gone' }), here)),
+    ).toBe('unloaded');
     // A place that can't show one.
-    expect(await refusal(plugins.answer('', 'app.navigate', to({}), place))).toBe('unsupported');
+    expect(await refusal(plugins.answer(as(''), 'app.navigate', to({}), place))).toBe(
+      'unsupported',
+    );
     // Turned off since it was listed, as the record says now.
     state.approvals = [{ ...state.approvals[0]!, enabled: false }];
-    expect(await refusal(plugins.answer('', 'app.navigate', to({}), here))).toBe('unloaded');
+    expect(await refusal(plugins.answer(as(''), 'app.navigate', to({}), here))).toBe('unloaded');
     // No page is shown on a plugin's own page: its handle reads nothing.
+    state.approvals = [{ ...state.approvals[0]!, enabled: true }];
     expect(
       await refusal(
-        plugins.answer('one', 'handle.read', [{ spaceId: SPACE, pageId: 'page-in' }], {
+        plugins.answer(as('one'), 'handle.read', [{ spaceId: SPACE, pageId: 'page-in' }], {
           ...here,
           page: null,
         }),
@@ -411,7 +435,7 @@ describe('the phone’s plugins', () => {
     };
     const go = (why: object) =>
       plugins.answer(
-        '',
+        as(''),
         'app.navigate',
         [{ kind: 'plugin', pluginId: 'one', viewId: 'home' }, why],
         here,
@@ -440,10 +464,10 @@ describe('the phone’s plugins', () => {
     ]);
     const told = vi.fn();
     plugins.subscribe(told);
-    await plugins.answer('one', 'enable', [false], place);
+    await plugins.answer(as('one'), 'enable', [false], place);
     expect(state.enabled).toEqual([['one', false]]);
     expect(told).toHaveBeenCalledOnce();
-    expect(await refusal(plugins.answer('one', 'enable', ['no'], place))).toBe('invalid');
+    expect(await refusal(plugins.answer(as('one'), 'enable', ['no'], place))).toBe('invalid');
   });
 
   it('lists a space’s tree as the Pages tab shows it, only where its page access reaches', async () => {
@@ -460,12 +484,12 @@ describe('the phone’s plugins', () => {
     const { plugins } = session([
       { id: 'reader', versions: [{ hash: HASH, manifest: manifest('reader') }] },
     ]);
-    expect(await plugins.answer('reader', 'pages.tree', [SPACE], place)).toEqual([
+    expect(await plugins.answer(as('reader'), 'pages.tree', [SPACE], place)).toEqual([
       { kind: 'folder', spaceId: SPACE, folderId: 'folder-1', name: 'Notes', parentId: null },
       { kind: 'page', spaceId: SPACE, pageId: 'page-in', title: 'Inside', parentId: 'folder-1' },
     ]);
-    expect(await plugins.answer('reader', 'pages.tree', [OTHER], place)).toEqual([]);
-    expect(await plugins.answer('reader', 'pages.index', [SPACE], place)).toEqual([]);
+    expect(await plugins.answer(as('reader'), 'pages.tree', [OTHER], place)).toEqual([]);
+    expect(await plugins.answer(as('reader'), 'pages.index', [SPACE], place)).toEqual([]);
   });
 
   it('saves a draft open in the editor through it, as the person’s next edit', async () => {
@@ -501,7 +525,7 @@ describe('the phone’s plugins', () => {
       const page = { spaceId: SPACE, pageId: 'page-in' };
       expect(
         await plugins.answer(
-          'writer',
+          as('writer'),
           'pages.saveDraft',
           [page, { base: 'rev-1', markdown: 'New', data: { n: 1 } }],
           place,
@@ -514,7 +538,12 @@ describe('the phone’s plugins', () => {
       // On a draft that changed since: the editor's refusal, as the SDK's.
       expect(
         await refusal(
-          plugins.answer('writer', 'pages.saveDraft', [page, { base: 'rev-0', title: 'T' }], place),
+          plugins.answer(
+            as('writer'),
+            'pages.saveDraft',
+            [page, { base: 'rev-0', title: 'T' }],
+            place,
+          ),
         ),
       ).toBe('conflict');
     } finally {
@@ -549,7 +578,7 @@ describe('the phone’s plugins', () => {
       const save = () =>
         refusal(
           plugins.answer(
-            'writer',
+            as('writer'),
             'pages.saveDraft',
             [
               { spaceId: SPACE, pageId: 'page-in' },
@@ -598,7 +627,7 @@ describe('the phone’s plugins', () => {
       expect(
         await refusal(
           plugins.answer(
-            'writer',
+            as('writer'),
             'pages.saveDraft',
             [page, { base: 'rev-1', title: 2026 }],
             place,
@@ -609,12 +638,12 @@ describe('the phone’s plugins', () => {
       // 29 more writes this minute (the refused save counted one), then its settings: refused.
       for (let at = 0; at < 29; at += 1)
         await plugins.answer(
-          'writer',
+          as('writer'),
           'pages.saveDraft',
           [page, { base: 'rev-1', markdown: 'x' }],
           place,
         );
-      expect(await refusal(plugins.answer('writer', 'settings.set', [{ a: 1 }], place))).toBe(
+      expect(await refusal(plugins.answer(as('writer'), 'settings.set', [{ a: 1 }], place))).toBe(
         'rate-limited',
       );
     } finally {
@@ -644,7 +673,7 @@ describe('the phone’s plugins', () => {
       { spaceId: SPACE, pageId: 'page-in' },
       { spaceId: SPACE, pageId: 'page-top' },
     ];
-    expect(await plugins.answer('tidy', 'pages.trash', [both], here)).toBe(true);
+    expect(await plugins.answer(as('tidy'), 'pages.trash', [both], here)).toBe(true);
     expect(heard.asked).toEqual([
       {
         plugin: 'tidy',
@@ -662,7 +691,7 @@ describe('the phone’s plugins', () => {
     // A folder's ID would take what is in it: refused before anything is asked.
     expect(
       await refusal(
-        plugins.answer('tidy', 'pages.trash', [[{ spaceId: SPACE, pageId: 'folder-1' }]], here),
+        plugins.answer(as('tidy'), 'pages.trash', [[{ spaceId: SPACE, pageId: 'folder-1' }]], here),
       ),
     ).toBe('not-found');
     expect(heard.asked).toHaveLength(1);
@@ -702,11 +731,11 @@ describe('the phone’s plugins', () => {
         },
       });
       const { plugins } = session(library, went.pages);
-      expect(await plugins.answer('tidy', 'pages.trash', one, place)).toBe(true);
+      expect(await plugins.answer(as('tidy'), 'pages.trash', one, place)).toBe(true);
       expect(steps).toEqual(['saved', 'removed']);
       steps.length = 0;
       saves = false;
-      expect(await refusal(plugins.answer('tidy', 'pages.trash', one, place))).toBe('conflict');
+      expect(await refusal(plugins.answer(as('tidy'), 'pages.trash', one, place))).toBe('conflict');
       expect(steps).toEqual(['saved']);
     } finally {
       closeDraft();
@@ -731,7 +760,9 @@ describe('the phone’s plugins', () => {
     // Listed while it was on; turned off on another device since.
     await plugins.set();
     state.approvals = [{ ...state.approvals[0]!, enabled: false }];
-    expect(await refusal(plugins.answer('tidy', 'pages.tree', [SPACE], place))).toBe('unloaded');
+    expect(await refusal(plugins.answer(as('tidy'), 'pages.tree', [SPACE], place))).toBe(
+      'unloaded',
+    );
   });
 
   it('unloads a plugin turned off under You at once, with no page listing again', async () => {
@@ -758,7 +789,7 @@ describe('the phone’s plugins', () => {
     });
     const { plugins } = session(library, waiting.pages);
     const trashing = plugins.answer(
-      'tidy',
+      as('tidy'),
       'pages.trash',
       [[{ spaceId: SPACE, pageId: 'page-top' }]],
       place,
@@ -801,7 +832,7 @@ describe('the phone’s plugins', () => {
       },
     });
     const first = session(library, off.pages).plugins;
-    expect(await refusal(first.answer('tidy', 'pages.trash', both, place))).toBe('unloaded');
+    expect(await refusal(first.answer(as('tidy'), 'pages.trash', both, place))).toBe('unloaded');
     expect(off.heard.removed).toEqual(['page-in']);
     // Its version taken out of the library: the next listing doesn't list it.
     approve();
@@ -816,7 +847,7 @@ describe('the phone’s plugins', () => {
       },
     });
     plugins = session(library, gone.pages).plugins;
-    expect(await refusal(plugins.answer('tidy', 'pages.trash', both, place))).toBe('unloaded');
+    expect(await refusal(plugins.answer(as('tidy'), 'pages.trash', both, place))).toBe('unloaded');
     expect(gone.heard.removed).toEqual(['page-in']);
   });
 
@@ -841,7 +872,7 @@ describe('the phone’s plugins', () => {
       () => new Promise<void>((resolve) => gates.push(resolve)),
     );
     // A call waits on a listing that still has it.
-    const call = plugins.answer('tidy', 'pages.tree', [SPACE], place);
+    const call = plugins.answer(as('tidy'), 'pages.tree', [SPACE], place);
     await vi.waitFor(() => expect(gates).toHaveLength(1));
     // Its version leaves the library: the next listing waits for the first.
     library.length = 0;
@@ -854,7 +885,9 @@ describe('the phone’s plugins', () => {
     await vi.waitFor(() => expect(gates).toHaveLength(2));
     gates[1]!();
     await newer;
-    expect(await refusal(plugins.answer('tidy', 'pages.tree', [SPACE], place))).toBe('unloaded');
+    expect(await refusal(plugins.answer(as('tidy'), 'pages.tree', [SPACE], place))).toBe(
+      'unloaded',
+    );
   });
 
   it('stops what a plugin has under way once a call finds it turned off elsewhere', async () => {
@@ -881,7 +914,7 @@ describe('the phone’s plugins', () => {
     });
     const { plugins } = session(library, waiting.pages);
     const trashing = plugins.answer(
-      'tidy',
+      as('tidy'),
       'pages.trash',
       [[{ spaceId: SPACE, pageId: 'page-top' }]],
       place,
@@ -889,7 +922,9 @@ describe('the phone’s plugins', () => {
     await vi.waitFor(() => expect(asked).toBe(true));
     // Turned off on another device, heard with the record; nothing told the plugins.
     state.approvals = [{ ...state.approvals[0]!, enabled: false }];
-    expect(await refusal(plugins.answer('tidy', 'pages.tree', [SPACE], place))).toBe('unloaded');
+    expect(await refusal(plugins.answer(as('tidy'), 'pages.tree', [SPACE], place))).toBe(
+      'unloaded',
+    );
     expect(await refusal(trashing)).toBe('unloaded');
   });
 
@@ -924,7 +959,7 @@ describe('the phone’s plugins', () => {
     const { plugins } = session(library, waiting.pages);
     try {
       await plugins.answer(
-        'tidy',
+        as('tidy'),
         'pages.saveDraft',
         [
           { spaceId: SPACE, pageId: 'page-in' },
@@ -934,7 +969,7 @@ describe('the phone’s plugins', () => {
       );
       expect(waiting.heard.changed).toEqual([SPACE]);
       const trashing = plugins.answer(
-        'tidy',
+        as('tidy'),
         'pages.trash',
         [[{ spaceId: SPACE, pageId: 'page-top' }]],
         place,
@@ -967,18 +1002,208 @@ describe('the phone’s plugins', () => {
     const one = [[{ spaceId: SPACE, pageId: 'page-in' }]];
     const member = phonePages({ spaces: async () => [{ id: SPACE, role: 'editor' }] });
     const asMember = session(library, member.pages).plugins;
-    expect(await refusal(asMember.answer('tidy', 'pages.trash', one, place))).toBe('forbidden');
+    expect(await refusal(asMember.answer(as('tidy'), 'pages.trash', one, place))).toBe('forbidden');
     const no = phonePages({ ask: async () => false });
-    expect(await session(library, no.pages).plugins.answer('tidy', 'pages.trash', one, place)).toBe(
-      false,
-    );
+    expect(
+      await session(library, no.pages).plugins.answer(as('tidy'), 'pages.trash', one, place),
+    ).toBe(false);
     expect([...member.heard.removed, ...no.heard.removed]).toEqual([]);
+  });
+
+  it('answers a call as the version its page runs, refusing one an update replaced (#1394)', async () => {
+    const NEWER = 'b'.repeat(64);
+    const approval = {
+      id: 'reader',
+      hash: HASH,
+      enabled: true,
+      access: [{ spaceId: SPACE, folderId: null, access: 'read' }],
+      ownParts: [],
+      settings: {},
+    };
+    state.approvals = [approval];
+    const { plugins } = session([
+      {
+        id: 'reader',
+        versions: [
+          { hash: HASH, manifest: manifest('reader') },
+          { hash: NEWER, manifest: manifest('reader', { version: '2.0.0' }) },
+        ],
+      },
+    ]);
+    const read = (version: string) =>
+      plugins.answer(as('reader', version), 'pages.read', [place.page], place);
+    expect(await read(HASH)).toEqual({ title: 'Read', pluginId: 'reader' });
+    // Updated under You: a page still runs the version before until it hears.
+    state.approvals = [{ ...approval, hash: NEWER }];
+    plugins.changed();
+    expect(await refusal(read(HASH))).toBe('unloaded');
+    for (const [call, args] of [
+      ['handle.read', [place.page]],
+      ['settings.set', [{}]],
+      ['app.spaces', []],
+      ['enable', [false]],
+    ] as const)
+      expect(await refusal(plugins.answer(as('reader', HASH), call, [...args], place))).toBe(
+        'unloaded',
+      );
+    expect(state.enabled).toEqual([]);
+    // Updated on another device, as the record says before any listing: refused too.
+    const THIRD = 'c'.repeat(64);
+    state.approvals = [{ ...approval, hash: THIRD }];
+    expect(
+      await refusal(plugins.answer(as('reader', NEWER), 'handle.read', [place.page], place)),
+    ).toBe('unloaded');
+    state.approvals = [{ ...approval, hash: NEWER }];
+    // The page that heard runs the new version, which is answered.
+    expect(await read(NEWER)).toEqual({ title: 'Read', pluginId: 'reader' });
+    // A call naming no version is no plugin's.
+    expect(await refusal(plugins.answer(as('reader', ''), 'pages.read', [place.page], place))).toBe(
+      'unloaded',
+    );
+  });
+
+  it('keeps a plugin off on this phone out of what runs, and forgets one removed', async () => {
+    state.approvals = [
+      { id: 'one', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+      { id: 'two', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    let off: readonly string[] = ['two', 'removed'];
+    const offHere = { get: () => off, set: (ids: readonly string[]) => void (off = ids) };
+    const { plugins } = session(
+      [
+        { id: 'one', versions: [{ hash: HASH, manifest: manifest('one') }] },
+        { id: 'two', versions: [{ hash: HASH, manifest: manifest('two') }] },
+      ],
+      undefined,
+      undefined,
+      offHere,
+    );
+    const ids = async () => (await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id);
+    expect(await ids()).toEqual(['one']);
+    expect(off).toEqual(['two']);
+    const tree = (id: string) => plugins.answer(as(id), 'pages.tree', [SPACE], place);
+    expect(await refusal(tree('two'))).toBe('unloaded');
+    // Turned off here while it runs: what it asks from then on is refused.
+    expect(await tree('one')).toEqual([]);
+    off = ['two', 'one'];
+    expect(await refusal(tree('one'))).toBe('unloaded');
+    off = [];
+    plugins.changed();
+    expect(await ids()).toEqual(['one', 'two']);
+  });
+
+  it('gives a read nothing it found once the plugin was replaced while it read', async () => {
+    const approval = {
+      id: 'one',
+      hash: HASH,
+      enabled: true,
+      access: [],
+      ownParts: [],
+      settings: {},
+    };
+    state.approvals = [approval];
+    const { plugins } = session([
+      { id: 'one', versions: [{ hash: HASH, manifest: manifest('one') }] },
+    ]);
+    let found!: (value: unknown) => void;
+    const slow = { ...place, read: () => new Promise((resolve) => (found = resolve)) };
+    const reading = plugins.answer(as('one'), 'handle.read', [place.page], slow);
+    await vi.waitFor(() => expect(found).toBeDefined());
+    // Updated under You while it reads.
+    state.approvals = [{ ...approval, hash: 'b'.repeat(64) }];
+    found('the version shown');
+    expect(await refusal(reading)).toBe('unloaded');
+  });
+
+  it('gives what runs as the record and this phone are once its files are read', async () => {
+    const NEWER = 'b'.repeat(64);
+    const approval = (id: string) => ({
+      id,
+      hash: HASH,
+      enabled: true,
+      access: [],
+      ownParts: [],
+      settings: { size: 1 },
+    });
+    state.approvals = [approval('one'), approval('two'), approval('three'), approval('four')];
+    let off: readonly string[] = [];
+    const offHere = { get: () => off, set: (ids: readonly string[]) => void (off = ids) };
+    let serve!: () => void;
+    const served = new Promise<void>((resolve) => (serve = resolve));
+    let asked = 0;
+    const library = ['one', 'two', 'three', 'four'].map((id) => ({
+      id,
+      versions: [
+        { hash: HASH, manifest: manifest(id) },
+        { hash: NEWER, manifest: manifest(id, { version: '2.0.0' }) },
+      ],
+    }));
+    const { plugins } = session(library, undefined, undefined, offHere, () => {
+      asked += 1;
+      return served;
+    });
+    const listing = plugins.set();
+    await vi.waitFor(() => expect(asked).toBeGreaterThan(0));
+    // While its files are read: one turned off here, one off for the
+    // account, one replaced, and one's settings changed.
+    off = ['one'];
+    state.approvals = [
+      approval('one'),
+      { ...approval('two'), enabled: false },
+      { ...approval('three'), hash: NEWER },
+      { ...approval('four'), settings: { size: 2 } },
+    ];
+    serve();
+    const listed = (await listing).plugins;
+    expect(listed.map(({ plugin, settings }) => [plugin.manifest.id, settings])).toEqual([
+      ['four', { size: 2 }],
+    ]);
+  });
+
+  it('keeps off here a plugin installed while a listing was on its way', async () => {
+    state.approvals = [
+      { id: 'one', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    let off: readonly string[] = [];
+    const offHere = { get: () => off, set: (ids: readonly string[]) => void (off = ids) };
+    let answer!: () => void;
+    const { plugins } = session(
+      [{ id: 'one', versions: [{ hash: HASH, manifest: manifest('one') }] }],
+      undefined,
+      () => new Promise<void>((resolve) => (answer = resolve)),
+      offHere,
+    );
+    const listing = plugins.set();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    // Installed and turned off here before the listing answers.
+    state.approvals = [
+      ...state.approvals,
+      { id: 'two', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    off = ['two'];
+    answer();
+    await listing;
+    expect(off).toEqual(['two']);
+  });
+
+  it('refuses settings its version’s fields don’t take, as the web’s runtime does', async () => {
+    state.approvals = [
+      { id: 'one', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    const fields = [{ key: 'size', label: 'Size', type: 'number', min: 1, max: 10 }];
+    const { plugins } = session([
+      { id: 'one', versions: [{ hash: HASH, manifest: manifest('one', { settings: fields }) }] },
+    ]);
+    const set = (value: unknown) => plugins.answer(as('one'), 'settings.set', [value], place);
+    expect(await set({ size: 4, other: 'kept' })).toBeNull();
+    expect(await refusal(set({ size: 40 }))).toBe('invalid');
+    expect(await refusal(set('not an object'))).toBe('invalid');
   });
 
   it('answers nothing once the session ended', async () => {
     const { plugins } = session([]);
     plugins.end();
-    await expect(plugins.answer('one', 'pages.read', [], place)).rejects.toBeInstanceOf(
+    await expect(plugins.answer(as('one'), 'pages.read', [], place)).rejects.toBeInstanceOf(
       PluginRefusal,
     );
   });

@@ -1,4 +1,5 @@
 import { searchOperations, type ClientContext } from '@wikistow/client';
+import { placeOf, withScope } from '@wikistow/client/plugin-manage';
 import type { PluginScope } from '@wikistow/contracts';
 import type { PageAccess } from '@wikistow/plugin-sdk';
 import { useQueries, useQuery } from '@tanstack/react-query';
@@ -82,9 +83,7 @@ function PageAccessList({
   const [error, setError] = useState<string | null>(null);
   const save = (next: readonly PluginScope[]) =>
     pluginRuntime.setAccess(plugin, next).catch((failure: unknown) => setError(message(failure)));
-  const labelOf = (scope: PluginScope) =>
-    places.find((option) => option.spaceId === scope.spaceId && option.folderId === scope.folderId)
-      ?.label ?? t('pageAccess.gone');
+  const labelOf = (scope: PluginScope) => placeOf(places, scope)?.label ?? t('pageAccess.gone');
   const chosen = places.find((option) => option.value === place);
   return (
     <>
@@ -139,15 +138,7 @@ function PageAccessList({
           disabled={!chosen}
           onClick={() => {
             if (!chosen) return;
-            const scope: PluginScope = {
-              spaceId: chosen.spaceId,
-              folderId: chosen.folderId,
-              access: most === 'write' ? access : 'read',
-            };
-            const others = scopes.filter(
-              (other) => other.spaceId !== scope.spaceId || other.folderId !== scope.folderId,
-            );
-            void save([...others, scope]);
+            void save(withScope(scopes, chosen, access, most));
             setPlace(null);
           }}
         >

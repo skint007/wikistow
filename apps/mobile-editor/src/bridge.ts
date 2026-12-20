@@ -215,7 +215,14 @@ export type FromEditor =
    * runtime asks for it, never the plugin's own frame: answered with
    * `pluginAnswer`, checked against its page access there.
    */
-  | { type: 'plugin'; id: number; pluginId: string; call: string; args: unknown[] };
+  | {
+      type: 'plugin';
+      id: number;
+      pluginId: string;
+      version: string;
+      call: string;
+      args: unknown[];
+    };
 
 declare global {
   interface Window {
@@ -357,14 +364,29 @@ listen((message) => {
   } else waiting.resolve(message.value);
 });
 
-/** Ask the app to do `call` for the plugin `pluginId` (#1270): its answer, or its refusal as a `PluginError`. */
-export function askApp(pluginId: string, call: string, args: unknown[]): Promise<unknown> {
+/**
+ * Ask the app to do `call` for the plugin `from` names, at the version that
+ * runs here (#1270, #1394): its answer, or its refusal as a `PluginError`.
+ * Null is the page's own call.
+ */
+export function askApp(
+  from: { id: string; version: string } | null,
+  call: string,
+  args: unknown[],
+): Promise<unknown> {
   const id = (pluginCallsAsked += 1);
   const answered = new Promise<unknown>((resolve, reject) =>
     pluginCalls.set(id, { resolve, reject }),
   );
   try {
-    send({ type: 'plugin', id, pluginId, call, args });
+    send({
+      type: 'plugin',
+      id,
+      pluginId: from?.id ?? '',
+      version: from?.version ?? '',
+      call,
+      args,
+    });
   } catch {
     // What no message can carry, as a cycle: nothing a host call takes.
     pluginCalls.delete(id);

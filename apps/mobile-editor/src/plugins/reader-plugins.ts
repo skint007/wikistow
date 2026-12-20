@@ -23,7 +23,7 @@
 //   wikistowPlaceState({ showing, ahead, panel }): the version the app shows,
 //   whether it is ahead of the server, and the panel open over it
 //   (`reader-places.tsx`), as they change.
-// To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, call, args },
+// To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, version, call, args },
 // { type: 'commands', commands }, { type: 'commandDone', id, error? },
 // { type: 'panels', panels }, { type: 'panelShown', open }, { type: 'panelClosed' },
 // { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
@@ -42,6 +42,7 @@ import { blockLanguage, claimedInline, PluginError } from '@wikistow/plugin-sdk'
 import {
   createPhoneRuntime,
   replaceChannel,
+  type CallFrom,
   type PluginSet,
   type ReplaceChannel,
 } from './phone-runtime';
@@ -133,13 +134,15 @@ const waiting = new Map<
 >();
 let asked = 0;
 
-function askApp(pluginId: string, call: string, args: unknown[]): Promise<unknown> {
+function askApp(from: CallFrom, call: string, args: unknown[]): Promise<unknown> {
   const id = (asked += 1);
+  const pluginId = from?.id ?? '';
+  const version = from?.version ?? '';
   return new Promise((resolve, reject) => {
     waiting.set(id, { resolve, reject });
     try {
       reader.ReactNativeWebView?.postMessage(
-        JSON.stringify({ type: 'plugin', id, pluginId, call, args, read }),
+        JSON.stringify({ type: 'plugin', id, pluginId, version, call, args, read }),
       );
     } catch {
       waiting.delete(id);
@@ -185,7 +188,7 @@ const phone = createPhoneRuntime({
       if (!caller.live()) throw unloaded();
       // The version the handle was made for, as the web's handle keeps it,
       // whatever the page shows by the time it reads.
-      const version = await askApp(caller.id, 'handle.read', [
+      const version = await askApp(caller, 'handle.read', [
         shown.page,
         { version: shown.version, revision: shown.revision },
       ]);

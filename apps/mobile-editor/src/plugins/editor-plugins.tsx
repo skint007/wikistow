@@ -34,7 +34,7 @@ export const editorPlugins = createPhoneRuntime({
       page: { ...shown.page },
       read: async () => {
         if (!caller.live()) throw unloaded();
-        const version = await askApp(caller.id, 'handle.read', [shown.page]);
+        const version = await askApp(caller, 'handle.read', [shown.page]);
         if (!caller.live()) throw unloaded();
         return version as never;
       },
