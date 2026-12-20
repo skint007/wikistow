@@ -127,6 +127,71 @@ describe('withQueued and a move of what was made offline', () => {
     );
   });
 
+  it('lets go of a move that closes a loop as it goes, though a later move opens it again', () => {
+    // `f` made in `d`, then `d` moved into `f`: refused as it goes, as `f`
+    // is in `d` then. Then `f` moved to the top: both end at the top.
+    const listed = {
+      ...tree,
+      folders: [
+        { id: 'd', parentId: null, permissionVersion: 1, position: null, metadata: null },
+        { id: 'x', parentId: null, permissionVersion: 1, position: null, metadata: null },
+      ],
+    } as unknown as Tree;
+    const shown = queueOperations.withQueued(listed, spaceId, [
+      { ...made, id: 'f', parentId: 'd' } as Entry,
+      { ...move('d', null, 3), parentId: 'f' } as Entry,
+      { ...move('f', null, 4), parentId: null } as Entry,
+    ]);
+    expect(Object.fromEntries(shown.folders.map((folder) => [folder.id, folder.parentId]))).toEqual(
+      { d: null, x: null, f: null },
+    );
+  });
+
+  it('places by an order only what is in its folder as it goes, as `#sendOrder` does', () => {
+    // An order of `there` that names `made`, from before its move there
+    // was replaced by one to the top and back with no place: last there.
+    const order = {
+      kind: 'order',
+      id: 'there',
+      spaceId,
+      parentId: 'there',
+      name: 'there',
+      positions: { made: 'a0' },
+      failure: null,
+      at: 2,
+    } as unknown as Entry;
+    const shown = queueOperations.withQueued(tree, spaceId, [made, order, move('made', null, 3)]);
+    expect(shown.folders.find((folder) => folder.id === 'made')).toMatchObject({
+      parentId: 'there',
+      position: null,
+    });
+    // One there as it goes takes its place.
+    const after = { ...order, at: 4 } as Entry;
+    const placed = queueOperations.withQueued(tree, spaceId, [made, move('made', null, 3), after]);
+    expect(placed.folders.find((folder) => folder.id === 'made')?.position).toBe('a0');
+  });
+
+  it('leaves where it is one whose move now crosses into a share, as the sender stops it', () => {
+    // `there` shared by another device since the move was queued.
+    const shared = {
+      ...tree,
+      shares: [{ spaceId, shareId: 'share-there', rootId: 'there' }],
+    } as unknown as Tree;
+    const shown = queueOperations.withQueued(shared, spaceId, [made, move('made')]);
+    expect(parentOf(shown, 'made')).toBeNull();
+    // A share root keeps its own share wherever it goes: it moves.
+    const root = {
+      ...shared,
+      folders: [
+        ...shared.folders,
+        { id: 'top', parentId: null, permissionVersion: 1, position: null, metadata: null },
+      ],
+      shares: [{ spaceId, shareId: 'share-top', rootId: 'top' }],
+    } as unknown as Tree;
+    const moved = queueOperations.withQueued(root, spaceId, [move('top')]);
+    expect(parentOf(moved, 'top')).toBe('there');
+  });
+
   it('puts one made offline where its move waiting places it, as the sender does', () => {
     const at = (position?: string) =>
       ({ ...move('page', null, 4), ...(position !== undefined && { position }) }) as Entry;

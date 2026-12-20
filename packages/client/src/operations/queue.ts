@@ -4012,24 +4012,6 @@ const madeChanges = (metadata: NodeMetadata): FolderChanges => ({
   extensions: metadata.extensions,
 });
 
-/** The IDs in a loop of `parents`, if there is one. */
-function loopIn(parents: ReadonlyMap<string, string | null>): string[] | null {
-  const done = new Set<string>();
-  for (const start of parents.keys()) {
-    const path: string[] = [];
-    const on = new Set<string>();
-    let id: string | null | undefined = start;
-    while (id != null && !done.has(id)) {
-      if (on.has(id)) return path.slice(path.indexOf(id));
-      on.add(id);
-      path.push(id);
-      id = parents.get(id);
-    }
-    for (const seen of path) done.add(seen);
-  }
-  return null;
-}
-
 /** What a folder renamed offline is called and looks like now, on this device. */
 export const renamedMetadata = (entry: QueuedRename): NodeMetadata =>
   reviseMetadata({ kind: 'current', metadata: entry.base.metadata }, entry.changes);
@@ -4048,21 +4030,6 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const here = entries.filter((entry) => entry.spaceId === spaceId);
   if (here.length === 0) return tree;
   const listed = new Set<string>([...tree.folders, ...tree.pages].map((node) => node.id));
-  // Where each is before the moves waiting: where the server has it, and
-  // one made offline where it is made, unless the server lists it already,
-  // as another device may have moved it since.
-  const based = new Map<string, string | null>([
-    ...[...tree.folders, ...tree.pages].map((node) => [node.id, node.parentId] as const),
-    ...here.flatMap((entry) =>
-      madeOffline(entry) && !listed.has(entry.id) ? [[entry.id, parentOf(entry)] as const] : [],
-    ),
-  ]);
-  const parents = new Map(based);
-  // Only one on its way, into a place the tree has: a stopped one shows
-  // where the server has it. One made offline moves in its own entry, but
-  // one whose request may have landed waits in a move entry (`move`): it
-  // shows where that puts it too, as what is made in it goes there (#1292).
-  const made = new Set<string>(here.flatMap((entry) => (madeOffline(entry) ? [entry.id] : [])));
   // Folders made offline, waiting, by ID, for one the server lists already.
   const madeFolders = new Map(
     here.flatMap((entry) =>
@@ -4071,69 +4038,83 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
         : [],
     ),
   );
-  const moved = new Map<string, QueuedMove>();
-  for (const entry of here) {
-    const { id } = entry;
-    if (entry.kind !== 'move' || entry.failure !== null) continue;
-    if (!listed.has(id) && !made.has(id)) continue;
-    if (entry.parentId !== null && !parents.has(entry.parentId)) continue;
-    moved.set(id, entry);
-    parents.set(id, entry.parentId);
-  }
-  // Changes sent since the tree loaded, a move put back among them, can
-  // make a loop until it loads again. Sent in turn, the move that closes
-  // one is refused, as nothing moves into itself (`#sendMove`): the newest
-  // in each loop is let go here, and what it moves shows where it was.
-  for (let loop = loopIn(parents); loop; loop = loopIn(parents)) {
-    const moves = loop.flatMap((id) => moved.get(id) ?? []);
-    const newest = moves.reduce<QueuedMove | undefined>(
-      (a, b) => (a && a.at > b.at ? a : b),
-      undefined,
-    );
-    if (!newest) break;
-    moved.delete(newest.id);
-    parents.set(newest.id, based.get(newest.id) ?? null);
-  }
-  // In its new place, and where it goes there: where the person put it, or
-  // where the server will, at the end of a folder with an order of its own.
-  // Folders put in order here: their positions, by node, by folder (null: the top).
-  const orders = new Map<FolderId | null, QueuedOrder>();
-  for (const entry of here) {
-    if (entry.kind === 'order' && entry.failure === null) orders.set(entry.parentId, entry);
+  // Where each is, and where it goes there, as the sender leaves it. First
+  // where the server has it, and one made offline where it is made, unless
+  // the server lists it already, as another device may have moved it since.
+  type Place = { parentId: FolderId | null; position: Position | null };
+  const places = new Map<string, Place>([
+    ...[...tree.folders, ...tree.pages].map(
+      (node) => [node.id, { parentId: node.parentId, position: node.position }] as const,
+    ),
+    ...here.flatMap((entry) =>
+      madeOffline(entry) && !listed.has(entry.id)
+        ? [[entry.id, { parentId: parentOf(entry), position: null }] as const]
+        : [],
+    ),
+  ]);
+  const parentOfNode = (id: string) => places.get(id)?.parentId;
+  const regionAt = (subject: { kind: 'space' } | { kind: 'node'; nodeId: string }) => {
+    try {
+      return regionInTree({ subject, parentOf: parentOfNode, shares: tree.shares });
+    } catch {
+      return null;
+    }
+  };
+  const regionUnder = (parentId: string | null): Region | null =>
+    regionAt(parentId === null ? { kind: 'space' } : { kind: 'node', nodeId: parentId });
+  const roots = new Set<string>(
+    tree.shares.flatMap((share) => (share.rootId ? [share.rootId] : [])),
+  );
+  // Whether `id` is `top` or under it, as places stand.
+  const within = (id: string | null | undefined, top: string, seen = new Set<string>()): boolean =>
+    id != null && !seen.has(id) && (id === top || within(parentOfNode(id), top, seen.add(id)));
+  // Then the moves and orders waiting, in the order they go (`#sendAll`),
+  // each as the server would take it then. Only one on its way, into a
+  // place the tree has: a stopped one shows where the server has it.
+  for (const entry of here.toSorted((a, b) => a.at - b.at)) {
+    if (entry.failure !== null) continue;
+    if (entry.kind === 'order') {
+      // Only what is there as it goes (`#sendOrder`): one moved out first
+      // keeps its place where it went, and one moved in after gets none.
+      for (const [nodeId, position] of Object.entries(entry.positions)) {
+        const place = places.get(nodeId);
+        if (place?.parentId === entry.parentId) places.set(nodeId, { ...place, position });
+      }
+      continue;
+    }
+    if (entry.kind !== 'move') continue;
+    // One made offline whose request may have landed waits for a move in a
+    // move entry (`move`): it goes where that puts it too, with what is
+    // made in it (#1292).
+    const { id, parentId } = entry;
+    const place = places.get(id);
+    if (!place || (parentId !== null && !places.has(parentId))) continue;
+    if (parentId === place.parentId) {
+      // There already: put in its place there, if the move gives one.
+      if (entry.position !== undefined) places.set(id, { parentId, position: entry.position });
+      continue;
+    }
+    // Refused as `previewMove` refuses it: into itself, a share into a
+    // share, or across a share's edge, which waits for the person.
+    if (within(parentId, id)) continue;
+    const from = regionAt({ kind: 'node', nodeId: id });
+    const to = regionUnder(parentId);
+    if (!from || !to) continue;
+    if (to.kind === 'share' && [...roots].some((root) => within(root, id))) continue;
+    if (!roots.has(id) && !sameRegion(from, to)) continue;
+    // Moved in with no place given: the server puts it last there as it
+    // moves it, a key only it can tell, its trash's counting. Shown with
+    // none, it lists after what has one, and a reorder there writes its key.
+    places.set(id, { parentId, position: entry.position ?? null });
   }
   const placed = <N extends { id: string; parentId: FolderId | null; position: Position | null }>(
     node: N,
   ): N => {
-    const move = moved.get(node.id);
-    const parentId = move ? move.parentId : node.parentId;
-    const order = orders.get(parentId);
-    // A move with a place, made after, says where it is now.
-    const newer = move?.position !== undefined && move.at > (order?.at ?? -Infinity);
-    if (order && node.id in order.positions && !newer) {
-      return { ...node, parentId, position: order.positions[node.id] ?? null };
+    const place = places.get(node.id);
+    if (!place || (place.parentId === node.parentId && place.position === node.position)) {
+      return node;
     }
-    if (!move) return node;
-    // Moved in with no place given: the server puts it last there as it
-    // moves it, a key only it can tell, its trash's counting. Shown with
-    // none, it lists after what has one, and a reorder there writes its key.
-    const position =
-      move.position !== undefined
-        ? move.position
-        : move.parentId === node.parentId
-          ? node.position
-          : null;
-    return { ...node, parentId: move.parentId, position };
-  };
-  const regionUnder = (parentId: string | null): Region | null => {
-    try {
-      return regionInTree({
-        subject: parentId === null ? { kind: 'space' } : { kind: 'node', nodeId: parentId },
-        parentOf: (id) => parents.get(id),
-        shares: tree.shares,
-      });
-    } catch {
-      return null;
-    }
+    return { ...node, ...place };
   };
   const folders: Tree['folders'] = [];
   const pages: Tree['pages'] = [];
@@ -4141,11 +4122,10 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
     if (listed.has(entry.id) || !madeOffline(entry)) continue;
     // Made here: by name until the server places it (`placeAtEnd`), or
     // where a move or an order waiting puts it, as for one listed.
-    const { parentId, position } = placed({
-      id: entry.id,
+    const { parentId, position } = places.get(entry.id) ?? {
       parentId: parentOf(entry),
       position: null,
-    });
+    };
     if (entry.kind === 'folder') {
       const region = regionUnder(parentId);
       if (!region) continue;
@@ -4188,12 +4168,13 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const deleted = new Set<string>(
     here.flatMap((entry) => (entry.kind === 'delete' ? [entry.id] : [])),
   );
-  // Nor what is in a loop still, so a walk up always ends.
+  // Nor what is in a loop, which only a tree loaded mid-change could hold,
+  // so a walk up always ends.
   const kept = (id: string | null | undefined, seen = new Set<string>()): boolean => {
     if (id == null) return true;
     if (deleted.has(id) || seen.has(id)) return false;
     seen.add(id);
-    return kept(parents.get(id), seen);
+    return kept(parentOfNode(id), seen);
   };
   return {
     ...tree,
