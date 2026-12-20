@@ -217,7 +217,12 @@ function Conversation({
         {keeping.problem ? <Problem>{keeping.problem}</Problem> : null}
         {problem ? <Problem>{problem}</Problem> : null}
       </ScrollView>
-      <Composer tools={tools} phone={phone} running={ai.status === 'running'} held={clearing} />
+      <Composer
+        tools={tools}
+        phone={phone}
+        running={ai.status === 'running'}
+        held={clearing || cleared}
+      />
       {confirm}
     </>
   );
