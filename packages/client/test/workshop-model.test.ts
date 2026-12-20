@@ -187,8 +187,18 @@ describe('WorkshopModel', () => {
       turns: [],
       toldCopy: false,
       versions: [
-        { version: 1, diagnostics: [], hash: 'hash-old', plugin: { name: 'Greet', version: '0.9.0' } },
-        { version: 2, diagnostics: [], hash: 'hash-a', plugin: { name: 'Greet', version: '1.0.0' } },
+        {
+          version: 1,
+          diagnostics: [],
+          hash: 'hash-old',
+          plugin: { name: 'Greet', version: '0.9.0' },
+        },
+        {
+          version: 2,
+          diagnostics: [],
+          hash: 'hash-a',
+          plugin: { name: 'Greet', version: '1.0.0' },
+        },
       ],
       samples: [{ pageId: 'sample-1', title: 'Kept', markdown: 'Hi', data: null }],
       made: 1,

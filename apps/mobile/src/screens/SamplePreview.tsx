@@ -27,7 +27,7 @@ const NO_PARTS: Record<string, string> = {};
 export function SamplePreview({
   tools,
   plugins,
-  sample,
+  sample: latest,
   onOpen,
   onLeft,
 }: {
@@ -45,6 +45,12 @@ export function SamplePreview({
   const { words, library, server } = tools;
   const w = words.workshop;
   const script = useReaderScript();
+  // Commands running in the page shown: it isn't drawn afresh for what they
+  // change until each has ended, which would end it with its page.
+  const [running, setRunning] = useState(0);
+  const held = useRef(latest);
+  if (running === 0 || held.current.pageId !== latest.pageId) held.current = latest;
+  const sample = held.current;
   const read = useMemo(
     () => readPage(sample.markdown, [], library.reader),
     // Read again only as it changes from outside what the reader shows.
@@ -113,12 +119,24 @@ export function SamplePreview({
     openView: () => {},
   });
   const [problem, setProblem] = useState<string | null>(null);
+  /** What went wrong as the plugin started, as the page last said, for the document it said it of. */
+  const [problems, setProblems] = useState<{ doc: number; list: string[] } | null>(null);
   const { onMessage } = usePartsIn(body, NO_PARTS, document.html, drawn, {
     read: read.mark,
     ready: () => setLoads((count) => count + 1),
     said: (message) => {
       // A link tapped in the sample: it goes nowhere, as the samples link to no page.
       if (message.type === 'link') return;
+      if (message.type === 'problems') {
+        const list = Array.isArray(message['problems'])
+          ? message['problems'].flatMap((each: unknown) => {
+              const said = (each as { problem?: unknown } | null)?.problem;
+              return typeof said === 'string' ? [said] : [];
+            })
+          : [];
+        setProblems({ doc: loads, list });
+        return;
+      }
       heard(message);
     },
   });
@@ -131,23 +149,30 @@ export function SamplePreview({
   return (
     <View style={parts.stack} testID="workshop-sample-page">
       <View style={styles.frame}>
-        <WebView
-          key={`${sample.pageId}:${sample.outside}:${drawn}`}
-          ref={body}
-          testID="workshop-sample-body"
-          style={styles.reader}
-          source={{ html: document.html }}
-          originWhitelist={['*']}
-          javaScriptEnabled
-          injectedJavaScript={script ?? ''}
-          onMessage={onMessage}
-          onShouldStartLoadWithRequest={follow}
-          onError={() => setDrawn((count) => count + 1)}
-          setSupportMultipleWindows={false}
-          nestedScrollEnabled
-          {...(Platform.OS === 'ios' && { allowsLinkPreview: false })}
-        />
+        {/* Only with the reader's own script, which says the page is there:
+            without it, its plugins would never be given it. */}
+        {script !== null && (
+          <WebView
+            key={`${sample.pageId}:${sample.outside}:${drawn}`}
+            ref={body}
+            testID="workshop-sample-body"
+            style={styles.reader}
+            source={{ html: document.html }}
+            originWhitelist={['*']}
+            javaScriptEnabled
+            injectedJavaScript={script ?? ''}
+            onMessage={onMessage}
+            onShouldStartLoadWithRequest={follow}
+            onError={() => setDrawn((count) => count + 1)}
+            setSupportMultipleWindows={false}
+            nestedScrollEnabled
+            {...(Platform.OS === 'ios' && { allowsLinkPreview: false })}
+          />
+        )}
       </View>
+      {problems && problems.doc === loads
+        ? problems.list.map((each, index) => <Problem key={index}>{each}</Problem>)
+        : null}
       {commands.length > 0 && (
         <View style={parts.stack} testID="workshop-commands">
           <Heading>{w.commands}</Heading>
@@ -159,14 +184,17 @@ export function SamplePreview({
                 label={command.title}
                 onPress={() => {
                   setProblem(null);
-                  runCommand(command.pluginId, command.id).catch((error: unknown) =>
-                    setProblem(
-                      filled(w.commandFailed, {
-                        title: command.title,
-                        why: (error instanceof Error && error.message) || w.failed,
-                      }),
-                    ),
-                  );
+                  setRunning((count) => count + 1);
+                  runCommand(command.pluginId, command.id)
+                    .catch((error: unknown) =>
+                      setProblem(
+                        filled(w.commandFailed, {
+                          title: command.title,
+                          why: (error instanceof Error && error.message) || w.failed,
+                        }),
+                      ),
+                    )
+                    .finally(() => setRunning((count) => count - 1));
                 }}
               />
             ))}

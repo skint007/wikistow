@@ -21,7 +21,9 @@ const MANIFEST = {
   blocks: ['greet'],
 };
 
-const toBase64 = (text: string) => Buffer.from(text).toString('base64url');
+/** ASCII text in base64url without padding, as the build page sends files. */
+const toBase64 = (text: string) =>
+  btoa(text).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
 
 /** What the build page says for `asked`: a build of its manifest, with these files' text. */
 const builtFor = (asked: BuildAsked, hash = 'hash-a') =>
@@ -173,8 +175,14 @@ describe('WorkshopPlugins', () => {
     expect(set.plugins[0]?.access).toEqual([
       { spaceId: 'workshop-samples', folderId: null, access: 'write' },
     ]);
+    const before = set.plugins[0]?.plugin.key;
     await phone.workshop.allowAppCode(true);
-    expect((await phone.plugins.set()).plugins[0]?.ui).toBe('export default {}');
+    // Listed once both refreshes have passed: another key, so the page starts it afresh with its app code.
+    const allowed = (await phone.plugins.set()).plugins[0];
+    expect(allowed?.ui).toBe('export default {}');
+    expect(allowed?.plugin.key).not.toBe(before);
+    await phone.workshop.allowAppCode(false);
+    expect((await phone.plugins.set()).plugins[0]?.plugin.key).toBe(before);
     phone.end();
   });
 

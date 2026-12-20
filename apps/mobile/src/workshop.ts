@@ -212,7 +212,14 @@ async function previewSet(workshop: WorkshopModel, runtime: string): Promise<Plu
   const previewed = workshop.previewed();
   const running = workshop.state().running;
   if (!previewed || !running) return { runtime, plugins: [] };
-  const { plugin, access, settings } = previewed;
+  const { access, settings } = previewed;
+  // Another key once its app code may run, or no longer may: the page's
+  // runtime then starts it afresh, as the web's does after the empty
+  // listing between (`allowAppCode`). The page lists again only once both
+  // refreshes have passed, so the same key would keep what ran before.
+  const plugin = workshop.state().appCode
+    ? { ...previewed.plugin, key: `${previewed.plugin.key}+ui` }
+    : previewed.plugin;
   const { manifest } = plugin;
   const { files } = workshop.versionFiles(running.version);
   const decoder = new TextDecoder();

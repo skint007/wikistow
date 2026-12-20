@@ -49,8 +49,7 @@ const say = (message: BuildSaid) => window.ReactNativeWebView?.postMessage(JSON.
 const fromBase64 = (text: string) => Uint8Array.from(atob(text), (char) => char.charCodeAt(0));
 
 /** Base64url without padding, as the app's own (`@wikistow/client` `toBase64`) reads it. */
-const fromBase64Url = (text: string) =>
-  fromBase64(text.replaceAll('-', '+').replaceAll('_', '/'));
+const fromBase64Url = (text: string) => fromBase64(text.replaceAll('-', '+').replaceAll('_', '/'));
 
 function toBase64Url(bytes: Uint8Array) {
   let text = '';
