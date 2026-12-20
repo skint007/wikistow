@@ -1,5 +1,6 @@
 import { pluginRoutes, type BuildDiagnostic } from '@wikistow/contracts';
-import { checkPlugin, PluginFolderError, type CheckedPlugin } from '@wikistow/plugin-sdk/files';
+import type { BuildResult } from '@wikistow/client/workshop';
+import { checkPlugin, PluginFolderError } from '@wikistow/plugin-sdk/files';
 import { Manifest, MANIFEST_FILE, platformWarnings } from '@wikistow/plugin-sdk/manifest';
 
 /** What the build worker bundles: the draft's files, and each output's entry among them. */
@@ -66,11 +67,7 @@ export class Bundler {
   }
 }
 
-/** A build that worked: its folder's files, checked and hashed as the library does. */
-export type Built = CheckedPlugin & { bytes: ReadonlyMap<string, Uint8Array> };
-
-/** What a build said, and its folder if it worked. */
-export type BuildResult = { diagnostics: BuildDiagnostic[]; built: Built | null };
+export type { Built, BuildResult } from '@wikistow/client/workshop';
 
 const error = (message: string, file: string | null = null): BuildDiagnostic => ({
   severity: 'error',
@@ -110,7 +107,7 @@ function libraryProblem(bytes: ReadonlyMap<string, Uint8Array>, manifest: Manife
 export async function buildDraft(
   texts: ReadonlyMap<string, string>,
   binary: ReadonlyMap<string, Uint8Array>,
-  bundler: Bundler,
+  bundler: Pick<Bundler, 'bundle'>,
 ): Promise<BuildResult> {
   const failed = (diagnostics: BuildDiagnostic[]): BuildResult => ({ diagnostics, built: null });
   const raw = texts.get(MANIFEST_FILE);
