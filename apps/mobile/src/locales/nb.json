@@ -440,7 +440,11 @@
     "quoted": "«{{name}}»",
     "close": "Lukk",
     "loadFailed": "Kunne ikke lastes inn. Prøv igjen.",
-    "retry": "Prøv igjen"
+    "retry": "Prøv igjen",
+    "view": "Vis",
+    "showing": "Vises",
+    "olderVersion": "Eldre versjon",
+    "latestVersion": "Nyeste versjon"
   },
   "pageDiscard": {
     "discardChanges": "Forkast endringer",

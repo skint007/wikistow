@@ -440,7 +440,11 @@
     "quoted": "« {{name}} »",
     "close": "Fermer",
     "loadFailed": "Chargement impossible. Réessayez.",
-    "retry": "Réessayer"
+    "retry": "Réessayer",
+    "view": "Voir",
+    "showing": "Affichée",
+    "olderVersion": "Version antérieure",
+    "latestVersion": "Dernière version"
   },
   "pageDiscard": {
     "discardChanges": "Abandonner les modifications",
