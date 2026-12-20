@@ -79,9 +79,9 @@ export class PluginRefusal extends Error {
 }
 
 /**
- * A plugin file the phone can never use, as one over `FILE_LIMIT` or not
- * there for its version: kept refused for the session, and never a reason
- * to list again (`reachable`).
+ * A plugin file the phone can never use, one over `FILE_LIMIT`: a version's
+ * files never change, so it is kept refused for the session, and is never
+ * a reason to list again (`reachable`).
  */
 class FileRefused extends Error {}
 
@@ -569,8 +569,6 @@ export class PhonePlugins {
         const { pluginRoutes } = await contracts();
         const url = `${server}${pluginRoutes.fileUrl(plugin.manifest.id, plugin.key, path)}`;
         const answer = await send(url, { signal: AbortSignal.timeout(30_000) });
-        // Not there for this version, which never changes: not asked again.
-        if (answer.status === 404) throw new FileRefused(`${path} isn’t there`);
         if (!answer.ok) throw new Error(`${path} answered ${answer.status}`);
         const text = await answer.text();
         if (text.length > FILE_LIMIT) throw new FileRefused(`${path} is too large`);

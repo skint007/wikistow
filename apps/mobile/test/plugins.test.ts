@@ -527,9 +527,10 @@ describe('the phone’s plugins', () => {
       { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
     ];
     let reads = 0;
+    const listings = vi.fn(async () => {});
     vi.useFakeTimers();
     try {
-      const { plugins } = session(themed(), undefined, undefined, undefined, async () => {
+      const { plugins } = session(themed(), undefined, listings, undefined, async () => {
         reads += 1;
         return new Response('x'.repeat(FILE_LIMIT + 1));
       });
@@ -537,6 +538,7 @@ describe('the phone’s plugins', () => {
       await plugins.set();
       await vi.advanceTimersByTimeAsync(LISTED_MS * 3);
       expect(reads).toBe(1);
+      expect(listings).toHaveBeenCalledTimes(1);
       expect(plugins.themesNow()).toEqual([]);
       plugins.end();
     } finally {
