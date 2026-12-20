@@ -255,6 +255,32 @@ describe('WorkshopPlugins', () => {
     phone.end();
   });
 
+  it('makes the writes it makes as it starts in the workshop’s runtime only, once a listing (#1469)', async () => {
+    const phone = await workshopOn();
+    const sample = phone.workshop.samples.put({ title: 'Sample', markdown: '' });
+    const first = await listed(phone);
+    const claim = (from: { pluginId: string; version: string }, start: unknown) =>
+      phone.plugins.answerRuntime(from, 'start.writes', [start]);
+    // A sample page's start never makes them, before the runtime's or after.
+    expect(
+      await phone.plugins.answer(first, 'start.writes', ['sample-1'], place(sample.pageId)),
+    ).toBe(false);
+    expect(await claim(first, 'runtime-1')).toBe(true);
+    expect(await claim(first, 'runtime-2')).toBe(false);
+    expect(await claim(first, 'runtime-1')).toBe(true);
+    expect(
+      await phone.plugins.answer(first, 'start.writes', ['runtime-1'], place(sample.pageId)),
+    ).toBe(false);
+    await expect(claim(first, '')).rejects.toMatchObject({ code: 'invalid' });
+    // Another listing, as its app code is allowed: started afresh, as the web's preview does.
+    await phone.workshop.allowAppCode(true);
+    const second = await listed(phone);
+    await expect(claim(first, 'runtime-1')).rejects.toMatchObject({ code: 'unloaded' });
+    expect(await claim(second, 'runtime-2')).toBe(true);
+    phone.end();
+    await expect(claim(second, 'runtime-2')).rejects.toMatchObject({ code: 'unloaded' });
+  });
+
   it('refuses a change that isn’t text, and the samples stay as they were (#1472)', async () => {
     const phone = await workshopOn();
     const greet = await listed(phone);
