@@ -8,6 +8,7 @@ import {
   noteSpaceServed,
   onSpaceRefusals,
   servedRead,
+  spaceDrops,
   spaceRefused,
   spaceRefusalCount,
 } from '../src/space-refusals.ts';
@@ -31,6 +32,33 @@ describe('a space the server refused', () => {
     // Another space, and another session, aren't touched.
     expect(spaceRefused(ctx, 'other')).toBe(false);
     expect(spaceRefused(session(), 's')).toBe(false);
+  });
+
+  it('isn’t cleared by a read already under way as the refusal came, answered after it', () => {
+    const ctx = session();
+    // A tree read asked first, then a groups read, refused.
+    const tree = tick();
+    const groups = tick();
+    noteSpaceRefused(ctx, 's', groups);
+    // The tree read, asked before the refusal came, opens its old answer.
+    noteSpaceServed(ctx, 's', tree);
+    expect(spaceRefused(ctx, 's')).toBe(true);
+    // Even one asked after the refused read, if before its refusal came.
+    const between = tick();
+    noteSpaceRefused(ctx, 's', tick());
+    noteSpaceServed(ctx, 's', between);
+    expect(spaceRefused(ctx, 's')).toBe(true);
+  });
+
+  it('counts each time the space comes to be refused, for work started before', () => {
+    const ctx = session();
+    expect(spaceDrops(ctx, 's')).toBe(0);
+    noteSpaceRefused(ctx, 's', tick());
+    noteSpaceRefused(ctx, 's', tick());
+    expect(spaceDrops(ctx, 's')).toBe(1);
+    noteSpaceServed(ctx, 's', tick());
+    noteSpaceRefused(ctx, 's', tick());
+    expect(spaceDrops(ctx, 's')).toBe(2);
   });
 
   it('isn’t refused by a refusal of a read asked before a later answer', () => {

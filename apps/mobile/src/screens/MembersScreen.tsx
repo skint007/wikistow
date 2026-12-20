@@ -46,8 +46,7 @@ import {
   useShares,
   useSheet,
   useSignedOutOn,
-  useOnSpaceRefused,
-  useSpaceRefused,
+  useSpaceGate,
   SpaceRefused,
   useSpaceKeys,
   useTicks,
@@ -96,7 +95,14 @@ export function MembersScreen({ route, navigation, tools }: Props) {
   // Refused by the server since its last answer, as after another owner
   // removed this person, or the space was deleted: nothing of it shows,
   // nor its owner controls, until a read asked after that succeeds (#1354).
-  const refused = useSpaceRefused(tools, spaceId);
+  // What was under way or said goes as the refusal comes.
+  const { refused, guard } = useSpaceGate(tools, spaceId, () => {
+    setDoingNow(null);
+    setDoneNow(null);
+    closeSheet();
+    cancelReview();
+    if (start) navigation.setParams({ start: undefined });
+  });
   const standing = useOwnerStanding(tools, spaceId, refused ? undefined : tree.data);
   const owner = standing === 'owner';
   const keys = useSpaceKeys(tools, spaceId, owner);
@@ -113,6 +119,8 @@ export function MembersScreen({ route, navigation, tools }: Props) {
   const agentPeople =
     shares.data?.flatMap((s) => [...s.agents, ...s.formerAgents].map((a) => a.personId)) ?? [];
   const person = usePeople(tools, [...owners, ...memberIds, ...agentPeople]);
+  const [doing, setDoingNow] = useState<Doing | null>(null);
+  const [done, setDoneNow] = useState<string | null>(null);
   const { hold, whenFree } = useHoldScreen();
   // Left the space: back to the spaces once nothing holds this screen.
   const leave = () => {
@@ -123,20 +131,9 @@ export function MembersScreen({ route, navigation, tools }: Props) {
   const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
   const { panel, review, cancel: cancelReview } = useKeyReview(tools, spaceId, hold, toTop);
   const [sheetElement, sheet, closeSheet] = useSheet(words);
-  // What was under way or said goes as the refusal comes, and nothing a
-  // step still finishing starts or says after it is kept.
-  const refusedNow = useRef(refused);
-  refusedNow.current = refused;
-  const [doing, setDoingNow] = useState<Doing | null>(null);
-  const [done, setDoneNow] = useState<string | null>(null);
-  const setDoing = (next: Doing | null) => setDoingNow(refusedNow.current ? null : next);
-  const setDone = (message: string | null) => setDoneNow(refusedNow.current ? null : message);
-  useOnSpaceRefused(refused, () => {
-    setDoingNow(null);
-    setDoneNow(null);
-    closeSheet();
-    cancelReview();
-  });
+  // Nothing a step started before the latest refusal starts or says (`guard`).
+  const setDoing = guard(setDoingNow);
+  const setDone = guard(setDoneNow);
   const self = ctx.identity.public.id;
   const failed = keys.error ?? shares.error;
   const spaceName = shareName(w, tree.data, null);

@@ -70,7 +70,13 @@ import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { live, refusal, type PagesTools } from './PagesTab';
-import { onSpaceRefusals, servedRead, spaceRefused, spaceRefusalCount } from '../space-refusals';
+import {
+  onSpaceRefusals,
+  servedRead,
+  spaceDrops,
+  spaceRefused,
+  spaceRefusalCount,
+} from '../space-refusals';
 import { LabelledField } from './settings-parts';
 import { ownerWorkChanged } from './PendingOwnerWork';
 
@@ -175,16 +181,30 @@ export function useSpaceRefused(tools: PagesTools, spaceId: SpaceId): boolean {
 
 /**
  * What an owner's screen of a space does as the server refuses it to this
- * person (#1354): `drop` lets go of everything under way or said there,
+ * person (#1354). `drop` lets go of everything under way or said there,
  * its steps, notices and sheets, once, as the refusal comes. Nothing
  * navigates: the screen says the space is gone, and Back leaves it.
+ * `guard` wraps a setter of what the screen does or says: it takes effect
+ * only while the space isn't refused, and only for work started since the
+ * latest refusal, so a step finishing after it, access back or not, starts
+ * or says nothing.
  */
-export function useOnSpaceRefused(refused: boolean, drop: () => void) {
+export function useSpaceGate(tools: PagesTools, spaceId: SpaceId, drop: () => void) {
+  const refused = useSpaceRefused(tools, spaceId);
+  const drops = spaceDrops(tools.ctx, spaceId);
+  const now = useRef({ refused, drops });
+  now.current = { refused, drops };
   const dropNow = useRef(drop);
   dropNow.current = drop;
   useEffect(() => {
     if (refused) dropNow.current();
   }, [refused]);
+  const guard =
+    <A extends unknown[]>(set: (...args: A) => void) =>
+    (...args: A) => {
+      if (!now.current.refused && now.current.drops === drops) set(...args);
+    };
+  return { refused, guard };
 }
 
 /** What an owner's screen of a space shows once the server refused the space (#1354). */

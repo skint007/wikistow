@@ -46,8 +46,7 @@ import {
   useOwnerStanding,
   usePeople,
   useSheet,
-  useOnSpaceRefused,
-  useSpaceRefused,
+  useSpaceGate,
   SpaceRefused,
   useSignedOutOn,
   useSpaceKeys,
@@ -61,7 +60,12 @@ type Group = groupOperations.Group;
 type GroupChange = groupOperations.GroupChange;
 
 /** Where an owner of the space stands, and what a groups screen says until they may act. */
-function useOwnerGate(tools: PagesTools, spaceId: SpaceId) {
+function useOwnerGate(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  /** What the screen lets go of as the space is refused (`useSpaceGate`). */
+  drop: () => void,
+) {
   const w = tools.words.sharing;
   const online = useLive(tools);
   const treeQuery = useQuery(treeOptions(tools, spaceId));
@@ -70,7 +74,7 @@ function useOwnerGate(tools: PagesTools, spaceId: SpaceId) {
   // Refused by the server since its last answer, as after another owner
   // removed this person: nothing of the space shows, nor its owner
   // controls, until a read asked after that succeeds (#1354).
-  const refused = useSpaceRefused(tools, spaceId);
+  const { refused, guard } = useSpaceGate(tools, spaceId, drop);
   const shownTree = refused ? undefined : tree.data;
   const standing = useOwnerStanding(tools, spaceId, shownTree);
   const owner = standing === 'owner';
@@ -84,7 +88,7 @@ function useOwnerGate(tools: PagesTools, spaceId: SpaceId) {
   ) : !owner && online ? (
     <Working label={w.loading} />
   ) : null;
-  return { tree: shownTree, owner, gate, refused };
+  return { tree: shownTree, owner, gate, refused, guard };
 }
 
 /**
@@ -94,46 +98,25 @@ function useOwnerGate(tools: PagesTools, spaceId: SpaceId) {
  */
 export function GroupsScreen({ route, navigation, tools }: ListProps) {
   const styles = useStyles();
-  const { words, ctx, library } = tools;
+  const { words, library } = tools;
   const w = words.sharing;
   const { spaceId } = route.params;
-  const { tree, owner, gate, refused } = useOwnerGate(tools, spaceId);
+  const [done, setDoneNow] = useState<string | null>(null);
+  // New group's form goes with the lists as the space is refused (#1354).
+  const { tree, owner, gate, refused, guard } = useOwnerGate(tools, spaceId, () =>
+    setDoneNow(null),
+  );
+  // Nothing New group started before the latest refusal says (`guard`).
+  const setDone = guard(setDoneNow);
   const groups = useGroups(tools, spaceId, owner);
-  const hold = useHoldOpen();
   const person = usePeople(
     tools,
     groups.data?.groups.flatMap((g) => peopleIn(g).map((m) => m.identity.id)) ?? [],
   );
-  const queries = useQueryClient();
-  const [creating, setCreating] = useState(false);
-  const [name, setName] = useState('');
-  // Nothing a step still finishing says after a refusal is kept (#1354).
-  const refusedNow = useRef(refused);
-  refusedNow.current = refused;
-  const [done, setDoneNow] = useState<string | null>(null);
-  const setDone = (message: string | null) => setDoneNow(refusedNow.current ? null : message);
-  useOnSpaceRefused(refused, () => {
-    setCreating(false);
-    setName('');
-    setDoneNow(null);
-  });
-  const { busy, error, setError, run } = useAction(tools);
-  useHolding(hold, busy);
   const headerHeight = useHeaderHeight();
   useEffect(() => {
     navigation.setOptions({ title: w.groupsTitle });
   }, [navigation, w]);
-
-  const create = () =>
-    run(async () => {
-      const typed = name.trim();
-      if (!typed) return;
-      await library.sharing.createGroup(ctx, { spaceId, name: typed });
-      await queries.invalidateQueries({ queryKey: ['sharing', 'groups', spaceId] });
-      setCreating(false);
-      setName('');
-      setDone(filled(w.groupReady, { name: named(typed) }));
-    });
 
   return (
     <KeyboardAvoidingView
@@ -158,56 +141,12 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
         {owner && groups.data && (
           <View style={styles.stack}>
             <Heading>{filled(w.groupsCount, { count: String(groups.data.groups.length) })}</Heading>
-            {creating ? (
-              <View style={styles.note} testID="group-new">
-                <Heading>{w.newGroupTitle}</Heading>
-                <Line muted>{w.newGroupAbout}</Line>
-                <LabelledField
-                  testID="group-new-name"
-                  label={w.groupNameLabel}
-                  value={name}
-                  onChangeText={setName}
-                  maxLength={200}
-                  autoCapitalize="sentences"
-                  autoFocus
-                  returnKeyType="done"
-                  onSubmitEditing={() => void create()}
-                />
-                {error && <Problem>{error}</Problem>}
-                <View style={styles.buttons}>
-                  <Button
-                    testID="group-new-go"
-                    busy={busy}
-                    disabled={!name.trim()}
-                    label={w.createGroup}
-                    onPress={() => void create()}
-                  />
-                  <Button
-                    testID="group-new-cancel"
-                    quiet
-                    disabled={busy}
-                    label={w.cancel}
-                    onPress={() => {
-                      setCreating(false);
-                      setName('');
-                      setError(null);
-                    }}
-                  />
-                </View>
-              </View>
-            ) : (
-              <View style={styles.buttons}>
-                <Button
-                  testID="groups-new"
-                  quiet
-                  label={w.newGroup}
-                  onPress={() => {
-                    setDone(null);
-                    setCreating(true);
-                  }}
-                />
-              </View>
-            )}
+            <NewGroup
+              tools={tools}
+              spaceId={spaceId}
+              onOpen={() => setDone(null)}
+              onMade={setDone}
+            />
             {done && <Status testID="groups-done">{done}</Status>}
             {groups.data.groups.length === 0 && <Line muted>{w.groupsEmpty}</Line>}
             {groups.data.groups.map((group) => {
@@ -252,6 +191,93 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
   );
 }
 
+/**
+ * **New group**, and its form, on the groups' list: a part of its own, so
+ * a space refused while one is made takes it, its hold on the screen and
+ * its error with it (#1354).
+ */
+function NewGroup({
+  tools,
+  spaceId,
+  onOpen,
+  onMade,
+}: {
+  tools: PagesTools;
+  spaceId: SpaceId;
+  onOpen: () => void;
+  onMade: (message: string) => void;
+}) {
+  const styles = useStyles();
+  const { words, ctx, library } = tools;
+  const w = words.sharing;
+  const hold = useHoldOpen();
+  const queries = useQueryClient();
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState('');
+  const { busy, error, setError, run } = useAction(tools);
+  useHolding(hold, busy);
+  const create = () =>
+    run(async () => {
+      const typed = name.trim();
+      if (!typed) return;
+      await library.sharing.createGroup(ctx, { spaceId, name: typed });
+      await queries.invalidateQueries({ queryKey: ['sharing', 'groups', spaceId] });
+      setCreating(false);
+      setName('');
+      onMade(filled(w.groupReady, { name: named(typed) }));
+    });
+  return creating ? (
+    <View style={styles.note} testID="group-new">
+      <Heading>{w.newGroupTitle}</Heading>
+      <Line muted>{w.newGroupAbout}</Line>
+      <LabelledField
+        testID="group-new-name"
+        label={w.groupNameLabel}
+        value={name}
+        onChangeText={setName}
+        maxLength={200}
+        autoCapitalize="sentences"
+        autoFocus
+        returnKeyType="done"
+        onSubmitEditing={() => void create()}
+      />
+      {error && <Problem>{error}</Problem>}
+      <View style={styles.buttons}>
+        <Button
+          testID="group-new-go"
+          busy={busy}
+          disabled={!name.trim()}
+          label={w.createGroup}
+          onPress={() => void create()}
+        />
+        <Button
+          testID="group-new-cancel"
+          quiet
+          disabled={busy}
+          label={w.cancel}
+          onPress={() => {
+            setCreating(false);
+            setName('');
+            setError(null);
+          }}
+        />
+      </View>
+    </View>
+  ) : (
+    <View style={styles.buttons}>
+      <Button
+        testID="groups-new"
+        quiet
+        label={w.newGroup}
+        onPress={() => {
+          onOpen();
+          setCreating(true);
+        }}
+      />
+    </View>
+  );
+}
+
 /** What the owner is doing to the group, in place of its lists until done. */
 type Doing =
   | { kind: 'add' }
@@ -273,11 +299,20 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
   const { words, library } = tools;
   const w = words.sharing;
   const { spaceId, groupId } = route.params;
-  const { tree, owner, gate, refused } = useOwnerGate(tools, spaceId);
+  const [doing, setDoingNow] = useState<Doing | null>(null);
+  const [done, setDoneNow] = useState<string | null>(null);
+  // What was under way or said goes as the space is refused (#1354).
+  const { tree, owner, gate, refused, guard } = useOwnerGate(tools, spaceId, () => {
+    setDoingNow(null);
+    setDoneNow(null);
+    closeSheet();
+    cancelReview();
+  });
   const groups = useGroups(tools, spaceId, owner);
   const keys = useSpaceKeys(tools, spaceId, owner);
-  // Nothing of a space refused shows, its group's name included (#1354).
-  const group = refused ? undefined : groups.data?.groups.find((g) => g.groupId === groupId);
+  // Only an owner's, as the lists are: nothing of a space refused shows,
+  // nor of one this person no longer owns, its group's name included (#1354).
+  const group = owner ? groups.data?.groups.find((g) => g.groupId === groupId) : undefined;
   const members = group ? peopleIn(group) : [];
   // Its agents, each with its person and the server's name for it.
   const agents = (group?.agents ?? []).flatMap(({ agentId, confirmed }) => {
@@ -293,20 +328,9 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
   const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
   const { panel, review, cancel: cancelReview } = useKeyReview(tools, spaceId, hold, toTop);
   const [sheetElement, sheet, closeSheet] = useSheet(words);
-  // What was under way or said goes as a refusal comes, and nothing a step
-  // still finishing starts or says after it is kept (#1354).
-  const refusedNow = useRef(refused);
-  refusedNow.current = refused;
-  const [doing, setDoingNow] = useState<Doing | null>(null);
-  const [done, setDoneNow] = useState<string | null>(null);
-  const setDoing = (next: Doing | null) => setDoingNow(refusedNow.current ? null : next);
-  const setDone = (message: string | null) => setDoneNow(refusedNow.current ? null : message);
-  useOnSpaceRefused(refused, () => {
-    setDoingNow(null);
-    setDoneNow(null);
-    closeSheet();
-    cancelReview();
-  });
+  // Nothing a step started before the latest refusal starts or says (`guard`).
+  const setDoing = guard(setDoingNow);
+  const setDone = guard(setDoneNow);
   // Once it's deleted, the screen says so instead of showing the group gone.
   const [deleted, setDeleted] = useState(false);
   const headerHeight = useHeaderHeight();
