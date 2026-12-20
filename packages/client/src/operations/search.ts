@@ -13,6 +13,7 @@ import { canonical, decodeUtf8, utf8 } from '../encoding.ts';
 import { CryptoError } from '../errors.ts';
 import { linkKey, linkTableOf, type ReadWikilinks } from '../link-table.ts';
 import { pageIndex, pagesTitled } from '../links.ts';
+import { headingSource, type HeadingSource } from '../markdown/heading-source.ts';
 import { parseWikilink } from '../markdown/wikilink.ts';
 import { foldPropertyName, type PropertyData } from '../markdown/properties.ts';
 import type { PagePayload } from '../payload.ts';
@@ -540,9 +541,11 @@ export const nameOf = (loaded: LoadedMetadata | null) =>
  * With `readHeadings`, it keeps how to read its headings' names, which
  * `PageIndex.readHeadings` reads once the index is built, for
  * `PageIndex.headings` (#1355), as the phone's editor offers them;
- * without, none. A page taken
- * from `kept` keeps what the index it came from read, so build from an
- * index read with the same options.
+ * without, none. A page opened in a version `named` holds, as an earlier
+ * index read it (`keptPages`), takes its names from there, read or still
+ * to read, rather than read them again: offline too, where nothing is
+ * taken from `kept`. A page taken from `kept` keeps what the index it came
+ * from read, so build from an index read with the same options.
  * If the cache is cleared (the vault locks, or access changes) or `signal`
  * aborts, it stops with `IndexAbandoned` and what it built is dropped.
  *
@@ -560,6 +563,7 @@ export async function indexSpaces(
     signal,
     readLinks,
     readHeadings,
+    named,
   }: {
     spaceIds?: readonly SpaceId[];
     kept?: KeptPages | null;
@@ -568,6 +572,7 @@ export async function indexSpaces(
     signal?: AbortSignal;
     readLinks?: ReadWikilinks;
     readHeadings?: ReadHeadings;
+    named?: KeptPages | null;
   } = {},
 ): Promise<PageIndex> {
   const live = liveness(ctx, signal);
@@ -591,7 +596,7 @@ export async function indexSpaces(
     timed: from === 'server',
     live,
     onProgress,
-    reads: { readLinks, readHeadings },
+    reads: { readLinks, readHeadings, named },
     each: (doc, content) => content && index.addText(doc, content),
   });
   return index;
@@ -922,7 +927,7 @@ async function readPages(
       const opened = new Map<PageId, Awaited<ReturnType<typeof contentOf>>>();
       for (const page of unkept) {
         live();
-        opened.set(page.id, await contentOf(versions?.get(page.id), reads));
+        opened.set(page.id, await contentOf(spaceId, page.id, versions?.get(page.id), reads));
       }
       live();
       for (const page of chunk) {
@@ -1104,50 +1109,79 @@ export function openKept(ctx: ClientContext, sealed: Uint8Array, build: string):
   }
 }
 
-/** What a version gives the index, when it opens, read with `reads`. */
+/**
+ * What a version of the page gives the index, when it opens, read with
+ * `reads`: its headings' names as `reads.named` holds them for the version,
+ * if it does, as they are the version's text's.
+ */
 async function contentOf(
+  spaceId: SpaceId,
+  pageId: PageId,
   version: OpenedRevision | null | undefined,
   reads: PageReads,
 ): Promise<{ revisionId: RevisionId; content: IndexedText } | null> {
   if (version?.opened.kind !== 'current') return null;
-  const content = await contentOfPayload(version.opened.payload, reads);
+  const { revisionId } = version.record;
+  const held = reads.readHeadings ? reads.named?.get(revisionId) : undefined;
+  const names =
+    held?.spaceId === spaceId && held.pageId === pageId
+      ? HeadingNames.of(held.headingNames)
+      : undefined;
+  const content = await contentOfPayload(version.opened.payload, reads, names);
   return {
-    revisionId: version.record.revisionId,
+    revisionId,
     content: { ...content, updated: version.createdAt },
   };
 }
 
 /**
  * What a payload gives the index: its title, its text and properties, and
- * with `readLinks`, its links, with `readHeadings`, its headings' names.
+ * with `readLinks`, its links, with `readHeadings`, its headings' names:
+ * `names` if given, as read from the same text before.
  */
 async function contentOfPayload(
   payload: Pick<PagePayload, 'title' | 'markdown' | 'extensions'>,
   { readLinks, readHeadings }: PageReads,
+  names?: HeadingNames,
 ): Promise<IndexedText> {
   return {
     title: payload.title,
     ...indexedContent(payload.markdown),
-    // Read once the index is ready (`PageIndex.readHeadings`), not now.
-    headingNames: readHeadings
-      ? new HeadingNames(null, () => readHeadings(payload.markdown))
-      : HeadingNames.none,
+    headingNames: !readHeadings
+      ? HeadingNames.none
+      : (names ?? namesLater(payload.markdown, readHeadings)),
     links: readLinks ? await indexedLinks(payload, readLinks) : [],
   };
 }
 
 /**
  * Reads the names of a page's headings, as the reader names them, which
- * `[[Page#` offers (#1355): `indexHeadings` in `@wikistow/client/reader`,
- * maybe somewhere it can end. None if it can't.
+ * `[[Page#` offers (#1355), from what `headingSource` took of it:
+ * `headingNamesOf` in `@wikistow/client/reader`, maybe somewhere it can
+ * end. None if it can't.
  */
-export type ReadHeadings = (markdown: string) => Promise<readonly string[]>;
+export type ReadHeadings = (source: HeadingSource) => Promise<readonly string[]>;
+
+/**
+ * How to read `markdown`'s headings' names once the index is ready
+ * (`PageIndex.readHeadings`), not now: holding only the part of it they
+ * are read from until then, not the page.
+ */
+function namesLater(markdown: string, readHeadings: ReadHeadings): HeadingNames {
+  const source = headingSource(markdown);
+  return new HeadingNames(null, () => readHeadings(source));
+}
 
 /**
  * What reading a page for the index reads beyond its text, if asked: its
- * links, and how to read its headings' names, later.
+ * links, and how to read its headings' names, later, or the names an
+ * earlier index held for the version (`named`, by revision).
  */
-type PageReads = { readLinks?: ReadWikilinks | undefined; readHeadings?: ReadHeadings | undefined };
+type PageReads = {
+  readLinks?: ReadWikilinks | undefined;
+  readHeadings?: ReadHeadings | undefined;
+  named?: KeptPages | null | undefined;
+};
 
 // Where a wikilink may be written: every one is, in the body, a property's
 // value or a reference, as the tokenizer reads it (`wikilinkSyntax`), and

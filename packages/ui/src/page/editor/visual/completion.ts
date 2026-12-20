@@ -120,9 +120,8 @@ export class LinkCompletion {
   #dismissed: number | null = null;
   #asked = 0;
   // The headings found for the link typed at `from` up to its `#`, kept
-  // while only the heading is typed, as they may take a while to read
-  // (#87), but only while their list is open, or being found: closed for
-  // any reason, they are found again from what the page offers then (#1355).
+  // while only the heading is typed: they may take a while to read (#87).
+  // Never when they're cheap to look up again (`LinkAssist.cheapHeadings`).
   #headings: { from: number; target: string; found: Promise<LinkOptions | null> } | null = null;
   // What the list shown is for (`forTyping`): typing it isn't for closes it at once.
   #shownFor: string | null = null;
@@ -146,21 +145,6 @@ export class LinkCompletion {
 
   list = (): CompletionList => this.#list;
 
-  /** The list closed, and the headings it was found from forgotten (#1355). */
-  #close() {
-    this.#headings = null;
-    if (this.#list) this.#show(null);
-  }
-
-  /**
-   * Close the list, as when the editor scrolls under it: options still
-   * being found aren't shown, and typing brings it back, found again.
-   */
-  close() {
-    this.#asked++;
-    this.#close();
-  }
-
   #show(list: CompletionList) {
     this.#list = list;
     const dom = this.#view?.dom;
@@ -173,11 +157,15 @@ export class LinkCompletion {
     for (const listener of this.#listeners) listener();
   }
 
-  /** Work the options out again: the pages or link table changed. */
+  /**
+   * Work the options out again: the pages or link table changed. Only
+   * while the editor has focus: blurred, it shows none, and typing there
+   * works them out again.
+   */
   refresh() {
     this.#typing = null;
     this.#headings = null;
-    if (this.#view) this.#update(this.#view);
+    if (this.#view?.hasFocus()) this.#update(this.#view);
   }
 
   #update(view: EditorView) {
@@ -187,13 +175,9 @@ export class LinkCompletion {
     this.#typing = typing;
     // Options still being found are for typing that's gone.
     const asked = ++this.#asked;
-    // Headings found for a link are kept only while its heading is typed:
-    // its `#` gone, they are found again when it's typed again, from what
-    // the page offers then (#1355).
-    if (typing?.kind !== 'link' || !typing.typed.includes('#')) this.#headings = null;
     if (!typing || this.#dismissed === typing.from) {
-      if (!typing) this.#dismissed = null;
-      this.#close();
+      if (!typing) [this.#dismissed, this.#headings] = [null, null];
+      if (this.#list) this.#show(null);
       return;
     }
     // A list for other typing, as the pages listed before the link's `#`,
@@ -201,7 +185,7 @@ export class LinkCompletion {
     // its options while this typing's are found, which may take a while, as
     // on the phone (#1355).
     const shownFor = forTyping(typing);
-    if (this.#list && this.#shownFor !== shownFor) this.#close();
+    if (this.#list && this.#shownFor !== shownFor) this.#show(null);
     void this.#options(typing).then((found) => {
       if (asked !== this.#asked || this.#view !== view) return;
       const typed = typing.typed.slice(found?.start ?? 0);
@@ -211,7 +195,7 @@ export class LinkCompletion {
           ? matching(found.options, typed)
           : matchingProperties(found.options, typed);
       if (!found || options.length === 0) {
-        this.#close();
+        this.#show(null);
         return;
       }
       this.#start = found.start;
@@ -238,11 +222,12 @@ export class LinkCompletion {
           found && { ...found, options: found.options.filter((option) => option.type === 'page') },
       );
     }
-    if (hash < 0) return linkOptions(typing.typed, this.#links(), this.#markdown);
+    const links = this.#links();
+    if (hash < 0 || links.cheapHeadings) return linkOptions(typing.typed, links, this.#markdown);
     const target = typing.typed.slice(0, hash + 1);
     const kept = this.#headings;
     if (kept?.from === typing.from && kept.target === target) return kept.found;
-    const found = linkOptions(typing.typed, this.#links(), this.#markdown);
+    const found = linkOptions(typing.typed, links, this.#markdown);
     this.#headings = { from: typing.from, target, found };
     return found;
   }
@@ -312,7 +297,6 @@ export class LinkCompletion {
     if (!list && event.key === 'Escape' && this.#typing) {
       this.#dismissed = this.#typing.from;
       this.#asked++;
-      this.#close();
       return false;
     }
     if (!list || event.altKey || event.ctrlKey || event.metaKey) return false;
@@ -331,7 +315,7 @@ export class LinkCompletion {
         this.#dismissed = this.#typing?.from ?? null;
         // Nor shown once found.
         this.#asked++;
-        this.#close();
+        this.#show(null);
         return true;
       default:
         return false;
@@ -352,7 +336,6 @@ export class LinkCompletion {
               this.#view = null;
               this.#asked++;
               this.#list = null;
-              this.#headings = null;
             },
           };
         },
@@ -361,7 +344,7 @@ export class LinkCompletion {
           handleDOMEvents: {
             blur: () => {
               this.#asked++;
-              this.#close();
+              if (this.#list) this.#show(null);
               this.#typing = null;
               return false;
             },

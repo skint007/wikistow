@@ -18,7 +18,7 @@ import { personWithVault } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import { draftHead, invite, library, shareFolder, type Person } from './support/sharing.ts';
 import { schema } from '@wikistow/server';
-import { indexHeadings } from '@wikistow/client/reader';
+import { headingNamesOf } from '@wikistow/client/reader';
 import { eq } from 'drizzle-orm';
 
 let t: TestApp;
@@ -426,7 +426,7 @@ describe('a search index', () => {
     await pages.editDraft(ed.ctx, lib.page, {
       markdown: `# user_id\n\n## Draft *only*\n\n${DRAFT_ONLY}`,
     });
-    const readHeadings = async (markdown: string) => indexHeadings(markdown);
+    const readHeadings: search.ReadHeadings = async (source) => headingNamesOf(source);
     const names = (index: search.PageIndex) => index.headings(lib.spaceId, lib.page.pageId);
     // Read once the index is built.
     const read = async (index: search.PageIndex) => {

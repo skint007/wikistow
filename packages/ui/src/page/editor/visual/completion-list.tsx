@@ -32,17 +32,13 @@ export function CompletionListbox({ completion }: { completion: LinkCompletion }
     box.current?.children[list.active]?.scrollIntoView({ block: 'nearest' });
   }, [list]);
 
-  // Scrolling moves the link; the list closes until typing brings it back,
-  // its options found again then (#1355). Not the list's own scrolling.
+  // Scrolling moves the link; the list goes until typing brings it back.
   useEffect(() => {
     if (!list) return;
-    const close = (event: Event) => {
-      if (event.target instanceof Node && box.current?.contains(event.target)) return;
-      completion.close();
-    };
+    const close = () => setPlace(null);
     window.addEventListener('scroll', close, true);
     return () => window.removeEventListener('scroll', close, true);
-  }, [list, completion]);
+  }, [list]);
 
   if (!list) return null;
   const firstNew = list.options.findIndex((option) => option.type === 'create');

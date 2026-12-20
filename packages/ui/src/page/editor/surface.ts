@@ -74,6 +74,15 @@ export type LinkAssist = {
   moved?: ReadonlyMap<string, MovedPage>;
   /** A page's headings, from its current version; empty when it can't be opened. */
   headings(pageId: string): Promise<readonly string[]>;
+  /**
+   * Whether `headings` only looks them up in what's here already, as the
+   * phone's do in the index the app sent: then a link's headings are asked
+   * for again each time its options are worked out, and none are kept, so
+   * a heading taken away is never offered again (#1355). This page's are
+   * read again then too. Otherwise a link's are kept while its heading is
+   * typed, as they may take a while to read (#87).
+   */
+  cheapHeadings?: boolean;
   /** The headings of `markdown`, this page's text as it is now; empty when it can't be read. */
   ownHeadings(markdown: string): Promise<readonly string[]>;
   /**

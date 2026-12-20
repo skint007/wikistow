@@ -7,26 +7,41 @@ const { PhoneIndex } = await import('../src/screens/page-index.ts');
 
 type Build = {
   kept: unknown;
+  /** What it takes headings' names from (#1355). */
+  named: unknown;
+  from: string;
   signal: AbortSignal;
   finish: (index: unknown) => void;
 };
 
 /** A session's index whose builds wait until told, noting what each was given. */
-function harness() {
+function harness({ online = true }: { online?: boolean } = {}) {
   const builds: Build[] = [];
   const library = {
-    indexSpaces: (_ctx: unknown, options: { kept: unknown; signal: AbortSignal }) =>
+    indexSpaces: (
+      _ctx: unknown,
+      options: { kept: unknown; named: unknown; from: string; signal: AbortSignal },
+    ) =>
       new Promise((resolve) => {
-        builds.push({ kept: options.kept, signal: options.signal, finish: resolve });
+        const { kept, named, from, signal } = options;
+        builds.push({ kept, named, from, signal, finish: resolve });
       }),
     keptPages: (index: unknown) => ({ from: index }),
     updateIndex: async (_ctx: unknown, index: unknown) => index,
     readWikilinksHere: () => [],
   };
   const tools = {
-    ctx: {},
+    // Offline, from what the phone keeps.
+    ctx: online
+      ? {}
+      : {
+          keptContent: {
+            spaceIds: () => [],
+            queue: { drafts: async () => [], subscribe: () => () => {} },
+          },
+        },
     library,
-    connection: { get: () => ({ online: true }), subscribe: () => () => {} },
+    connection: { get: () => ({ online }), subscribe: () => () => {} },
     signedOut: () => {},
   };
   // The query cache's listener: a tree marked changed, as after a plugin's write.
@@ -101,6 +116,20 @@ describe('the phone’s search index, reset', () => {
     expect(builds).toHaveLength(2);
     index.want();
     expect(builds[2]!.kept).toBeNull();
+    expect(builds[2]!.named).toBeNull();
+  });
+
+  // Rather than read every page's names again at each rebuild (#1355).
+  it('takes headings’ names from the index built before it, offline too', async () => {
+    const { index, builds } = harness({ online: false });
+    const before = plain('before');
+    index.want();
+    expect(builds[0]).toMatchObject({ from: 'kept', kept: null, named: null });
+    builds[0]!.finish(before);
+    await settled();
+    index.build();
+    // Nothing else is taken again offline, but the names are.
+    expect(builds[1]).toMatchObject({ from: 'kept', kept: null, named: { from: before } });
   });
 
   it('gives a plugin the index built after what changed, and refuses one that fails', async () => {

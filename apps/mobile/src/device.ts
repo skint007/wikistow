@@ -383,8 +383,8 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     keptPages: client.searchOperations.keptPages,
     /** The links a page's text holds, which the index keeps for query tables and Linked from. */
     readWikilinksHere: client.readWikilinksHere,
-    indexHeadings: async (markdown) =>
-      (await import('@wikistow/client/reader')).indexHeadings(markdown),
+    indexHeadings: async (source) =>
+      (await import('@wikistow/client/reader')).headingNamesOf(source),
     childrenInOrder: client.childrenInOrder,
     showsDraftChanges: client.showsDraftChanges,
     keptSpaceList: keptOperations.keptSpaceList,

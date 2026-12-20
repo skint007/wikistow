@@ -262,15 +262,19 @@ export class PhoneIndex {
     // which is every page (ADR 0009), and asks the server nothing.
     const live = tools.connection.get().online && !opened.unconfirmed;
     const from = live || !opened.keptContent ? 'server' : 'kept';
-    const kept = from === 'server' && this.#last ? library.keptPages(this.#last) : null;
+    const last = this.#last ? library.keptPages(this.#last) : null;
+    const kept = from === 'server' ? last : null;
     // Each page's links too, which query tables' page links and Linked from
     // read through (`IndexedEntry.links`), as the web's index keeps them.
     const readLinks = library.readWikilinksHere;
-    // And its headings' names, which the editor offers after `[[Page#` (#1355).
+    // And its headings' names, which the editor offers after `[[Page#`
+    // (#1355): read once the index is shown, and taken from the last index
+    // for a version it held, offline too, so a rebuild reads only what changed.
     const readHeadings = library.indexHeadings;
+    const named = last;
     void (async () => {
       const built = await library
-        .indexSpaces(opened, { from, kept, signal: stop.signal, readLinks, readHeadings })
+        .indexSpaces(opened, { from, kept, signal: stop.signal, readLinks, readHeadings, named })
         .catch((error: unknown) => {
           // No answer, though it seemed online: from what's kept, as the web falls back.
           if (from !== 'server' || !opened.keptContent || !noWord(error)) throw error;
@@ -279,6 +283,7 @@ export class PhoneIndex {
             signal: stop.signal,
             readLinks,
             readHeadings,
+            named,
           });
         });
       // The drafts waiting on this phone, at the version they're based on,

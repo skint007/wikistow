@@ -422,6 +422,30 @@ describe('keeping pages for offline', () => {
     expect(index.search('Notes')).toEqual([]);
     expect(index.page(spaceId, recipes.pageId)?.updated).toBeNull();
     expect(asked).toEqual([]);
+
+    // Headings' names, read once the index is ready, and taken from the
+    // last index offline too, rather than read again for each rebuild (#1355).
+    const sources: string[] = [];
+    const readHeadings: searchOperations.ReadHeadings = async ({ body }) => (
+      sources.push(body),
+      [body.length > 0 ? 'Named' : 'None']
+    );
+    const named = await searchOperations.indexSpaces(later, { from: 'kept', readHeadings });
+    expect(named.headings(spaceId, recipes.pageId)).toBeNull();
+    expect(await named.readHeadings()).toBe(1);
+    expect(named.headings(spaceId, recipes.pageId)).toEqual(['Named']);
+    const again = await searchOperations.indexSpaces(later, {
+      from: 'kept',
+      readHeadings,
+      named: searchOperations.keptPages(named),
+    });
+    expect(again.headings(spaceId, recipes.pageId)).toEqual(['Named']);
+    expect(await again.readHeadings()).toBe(0);
+    expect(sources).toHaveLength(1);
+    // Without them, each is read again.
+    const fresh = await searchOperations.indexSpaces(later, { from: 'kept', readHeadings });
+    expect(await fresh.readHeadings()).toBe(1);
+    expect(asked).toEqual([]);
   });
 });
 

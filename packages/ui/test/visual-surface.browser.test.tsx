@@ -77,6 +77,8 @@ type Mounted = {
   uploads: { files: File[]; place: (markdown: string) => boolean; over: () => void }[];
   /** What it wrote that doesn't read as it shows. */
   unfaithful: string[];
+  /** Render it again with the same links in a new object, as when the tree loads again. */
+  relink: () => Promise<void>;
   unmount: () => void;
 };
 
@@ -108,24 +110,26 @@ async function mount(
   // syntaxes' editor nodes it waits for have loaded.
   if (first) await loadSyntaxNodes();
   // Strict Mode makes the editor twice; one stays. It's made a moment later.
-  await act(async () =>
-    root.render(
-      <StrictMode>
-        <VisualSurface
-          ref={ref}
-          initial={initial}
-          onChange={(markdown) => changes.push(markdown)}
-          onEditing={() => editing.push(changes.length)}
-          links={links}
-          attachments={attachments}
-          onFiles={(files, place) =>
-            new Promise<void>((over) => void uploads.push({ files, place, over }))
-          }
-          onUnfaithful={(markdown) => unfaithful.push(markdown)}
-        />
-      </StrictMode>,
-    ),
-  );
+  const render = (assist: LinkAssist) =>
+    act(async () =>
+      root.render(
+        <StrictMode>
+          <VisualSurface
+            ref={ref}
+            initial={initial}
+            onChange={(markdown) => changes.push(markdown)}
+            onEditing={() => editing.push(changes.length)}
+            links={assist}
+            attachments={attachments}
+            onFiles={(files, place) =>
+              new Promise<void>((over) => void uploads.push({ files, place, over }))
+            }
+            onUnfaithful={(markdown) => unfaithful.push(markdown)}
+          />
+        </StrictMode>,
+      ),
+    );
+  await render(links);
   if (first) {
     if (!ref.current) throw new Error('The editor is not on screen');
     act(() => first(ref.current as EditorSurfaceHandle));
@@ -142,6 +146,7 @@ async function mount(
     editing,
     uploads,
     unfaithful,
+    relink: () => render({ ...links }),
     unmount: () => {
       if (gone) return;
       gone = true;
@@ -2394,11 +2399,27 @@ describe('the visual surface', () => {
 
 describe('link completion', () => {
   const options = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
+  const shown = () => {
+    const box = document.querySelector('[role="listbox"]');
+    return box !== null && !box.classList.contains('invisible');
+  };
+  // Another page's headings as `offer` gives them, each ask counted, and
+  // cheap to look up, as the phone's are in its index (#1355), or not.
+  const asking = (offer: () => Promise<string[]> | string[], cheap: boolean) => {
+    const asked = { count: 0 };
+    headingsOf = async () => (asked.count++, offer());
+    links.cheapHeadings = cheap;
+    return asked;
+  };
+  afterEach(() => {
+    headingsOf = async () => [];
+    delete links.cheapHeadings;
+  });
 
   // As on the phone, where they wait for the app's index (#1355).
   it('takes the pages listed away once a heading is typed, while its headings are found', async () => {
     let found: (headings: string[]) => void = () => {};
-    headingsOf = () => new Promise((resolve) => (found = resolve));
+    asking(() => new Promise((resolve) => (found = resolve)), true);
     try {
       const m = await mount('Go');
       await typeAtEnd(m, ' [[Pla');
@@ -2411,31 +2432,40 @@ describe('link completion', () => {
       expect(m.handle.read()).not.toContain('[[Plan]]');
     } finally {
       found([]);
-      headingsOf = async () => [];
     }
   });
 
-  it('finds a link’s headings again once its `#` was taken back', async () => {
-    const offers = [['Dates'], ['Times']];
-    headingsOf = async () => offers.shift() ?? [];
-    try {
+  it('keeps a link’s headings, asked once, while its heading is typed, when they take a read', async () => {
+    const asked = asking(() => ['Dates', 'Days'], false);
+    const m = await mount('Go');
+    await typeAtEnd(m, ' [[Plan#');
+    await expect.poll(options).toEqual(['Dates', 'Days']);
+    await type('Dat');
+    await expect.poll(options).toEqual(['Dates']);
+    expect(asked.count).toBe(1);
+  });
+
+  describe('with headings cheap to look up', () => {
+    // Each answer the next of `offers`, then the last again.
+    const offering = (...offers: string[][]) =>
+      asking(() => (offers.length > 1 ? offers.shift() : offers[0]) ?? [], true);
+
+    it('asks for a link’s headings again as each character is typed', async () => {
+      const asked = offering(['Dates', 'Days'], ['Dates', 'Days'], ['Days']);
       const m = await mount('Go');
       await typeAtEnd(m, ' [[Plan#');
-      await expect.poll(options).toEqual(['Dates']);
-      await userEvent.keyboard('{Backspace}');
-      await type('#');
-      await expect.poll(options).toEqual(['Times']);
-    } finally {
-      headingsOf = async () => [];
-    }
-  });
+      await expect.poll(options).toEqual(['Dates', 'Days']);
+      await type('D');
+      await expect.poll(() => asked.count).toBe(2);
+      // Dates was taken away while the list was open: the next character
+      // typed offers only what the page has now.
+      await type('a');
+      await expect.poll(options).toEqual(['Days']);
+      expect(asked.count).toBe(3);
+    });
 
-  // Headings withdrawn while the list is closed aren't offered once it opens again.
-  it('finds a link’s headings again after its list closed as the editor lost focus', async () => {
-    const offers = [['Dates'], ['Times']];
-    let asks = 0;
-    headingsOf = async () => (asks++, offers.shift() ?? []);
-    try {
+    it('offers none of a link’s old headings after its list closed as the editor lost focus', async () => {
+      offering(['Dates'], ['Times']);
       const m = await mount('Go');
       await typeAtEnd(m, ' [[Plan#');
       await expect.poll(options).toEqual(['Dates']);
@@ -2444,16 +2474,10 @@ describe('link completion', () => {
       m.dom.focus();
       await type('T');
       await expect.poll(options).toEqual(['Times']);
-      expect(asks).toBe(2);
-    } finally {
-      headingsOf = async () => [];
-    }
-  });
+    });
 
-  it('finds a link’s headings again after its list closed as nothing matched', async () => {
-    const offers = [['Dates'], ['Times']];
-    headingsOf = async () => offers.shift() ?? [];
-    try {
+    it('offers none of a link’s old headings after its list closed as nothing matched', async () => {
+      offering(['Dates'], ['Dates'], ['Times']);
       const m = await mount('Go');
       await typeAtEnd(m, ' [[Plan#');
       await expect.poll(options).toEqual(['Dates']);
@@ -2461,40 +2485,52 @@ describe('link completion', () => {
       await expect.poll(options).toEqual([]);
       await userEvent.keyboard('{Backspace}');
       await expect.poll(options).toEqual(['Times']);
-    } finally {
-      headingsOf = async () => [];
-    }
-  });
+    });
 
-  it('closes the list as the editor scrolls, and finds its headings again when typing brings it back', async () => {
-    const offers = [['Dates', 'Times'], ['Times']];
-    headingsOf = async () => offers.shift() ?? [];
-    try {
+    it('offers none of a link’s old headings after its list hid as the editor scrolled', async () => {
+      offering(['Dates', 'Times'], ['Times']);
       const m = await mount('Go');
       await typeAtEnd(m, ' [[Plan#');
       await expect.poll(options).toEqual(['Dates', 'Times']);
-      // The list's own scrolling keeps it.
-      document.querySelector('[role="listbox"]')?.dispatchEvent(new Event('scroll'));
-      expect(options()).toEqual(['Dates', 'Times']);
+      await expect.poll(shown).toBe(true);
+      // Hidden, as on main, until typing brings it back.
       act(() => void m.dom.dispatchEvent(new Event('scroll')));
-      await expect.poll(options).toEqual([]);
-      // Enter takes nothing from a list that's gone.
-      await userEvent.keyboard('{Enter}');
-      expect(m.handle.read()).not.toContain('Dates');
-      await userEvent.keyboard('{Backspace}');
+      await expect.poll(shown).toBe(false);
       await type('T');
       await expect.poll(options).toEqual(['Times']);
-    } finally {
-      headingsOf = async () => [];
-    }
+      await expect.poll(shown).toBe(true);
+    });
+
+    it('offers none of a link’s old headings once its `#` is typed again', async () => {
+      offering(['Dates'], ['Times']);
+      const m = await mount('Go');
+      await typeAtEnd(m, ' [[Plan#');
+      await expect.poll(options).toEqual(['Dates']);
+      await userEvent.keyboard('{Backspace}');
+      await type('#');
+      await expect.poll(options).toEqual(['Times']);
+    });
+  });
+
+  it('opens no list as the links change while the editor hasn’t focus', async () => {
+    const asked = asking(() => ['Dates'], true);
+    const m = await mount('Go');
+    await typeAtEnd(m, ' [[Plan#');
+    await expect.poll(options).toEqual(['Dates']);
+    m.dom.blur();
+    await expect.poll(options).toEqual([]);
+    const before = asked.count;
+    await m.relink();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(options()).toEqual([]);
+    expect(asked.count).toBe(before);
   });
 
   it('closes another link’s list at once as the cursor moves to a link still finding its own', async () => {
     let found: (headings: string[]) => void = () => {};
     let asks = 0;
     // The link typed has them at once; the other link's are still found.
-    headingsOf = async () =>
-      asks++ === 0 ? ['Dates'] : new Promise((resolve) => (found = resolve));
+    asking(() => (asks++ === 0 ? ['Dates'] : new Promise((resolve) => (found = resolve))), true);
     try {
       const m = await mount('[[Plan#\n\nGo');
       await typeAtEnd(m, ' [[Plan#');
@@ -2514,23 +2550,6 @@ describe('link completion', () => {
       expect(m.handle.read()).not.toContain('Dates]]');
     } finally {
       found([]);
-      headingsOf = async () => [];
-    }
-  });
-
-  it('keeps a link’s headings while its list stays open', async () => {
-    let asks = 0;
-    headingsOf = async () => (asks++, ['Dates', 'Days']);
-    try {
-      const m = await mount('Go');
-      await typeAtEnd(m, ' [[Plan#');
-      await expect.poll(options).toEqual(['Dates', 'Days']);
-      await type('Da');
-      await type('t');
-      await expect.poll(options).toEqual(['Dates']);
-      expect(asks).toBe(1);
-    } finally {
-      headingsOf = async () => [];
     }
   });
 });

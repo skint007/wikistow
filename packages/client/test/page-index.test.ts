@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { sealOnDevice } from '../src/device-seal.ts';
 import { canonical, utf8 } from '../src/encoding.ts';
+import { headingSource } from '../src/markdown/heading-source.ts';
 import { headingTexts, indexHeadings } from '../src/reader/reading.ts';
 import {
   FolderId,
@@ -186,6 +187,13 @@ describe('a page’s headings', () => {
     const linked = `# See [^1](notes)\n\n# Plain\n\n${'x'.repeat(100)}\n\n[^1]: Footnote`;
     expect(indexHeadings(linked, 40)).toEqual(['Plain']);
     expect(indexHeadings(linked)).toEqual(headingTexts(linked));
+  });
+
+  // An index reading them later holds only that until then.
+  it('takes only the body, as far as its limit, to read them from later', () => {
+    const body = `# First\n\n${'x'.repeat(50)}\n\n# Past`;
+    expect(headingSource(`---\na: 1\n---\n${body}`, 20)).toEqual({ body: '# First\n', cut: true });
+    expect(headingSource(`---\na: 1\n---\n${body}`)).toEqual({ body, cut: false });
   });
 
   it('reads them once the index is ready, giving way between pages, and shares what it read', async () => {
