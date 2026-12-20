@@ -45,6 +45,7 @@ import pluginHost from '../../../web/public/plugin-host.js?raw';
 import type { Drawing, HandleData, Registered, ToPage } from './frame-protocol';
 import { lookOf, openFrame, type Frame } from './frames';
 import { withoutNarrowed, writesKept } from './narrowed';
+import { startIds, startWrites } from './start-writes';
 
 /** A plugin as the app gives it: approved, turned on, its files read. */
 export type PhonePlugin = {
@@ -309,6 +310,9 @@ export function createPhoneRuntime({
       ]),
     ) as unknown as HostPages;
 
+  /** Each start of a plugin's home here, numbered for the app (`start.writes`, #1469). */
+  const nextStart = startIds();
+
   /** Each app-code frame open, by where it is: told the page's look again as it changes. */
   const placed = new Map<Frame, HTMLElement>();
 
@@ -408,11 +412,25 @@ export function createPhoneRuntime({
           if (startedFully() && lastRegistered) registered(lastRegistered);
         };
         /**
+         * Whether this home's start makes its writes (#1469): asked of the
+         * app once, as it first writes as it starts, for this start alone.
+         */
+        const startId = nextStart();
+        const homeWrites = startWrites(
+          () =>
+            call({ id: pluginId, version: plugin.plugin.key }, 'start.writes', [
+              startId,
+            ]) as Promise<boolean>,
+        );
+        /** A view's frame never makes its start's writes: the web never starts a plugin to draw a view. */
+        const viewWrites = startWrites(null);
+
+        /**
          * What any of the plugin's frames asks: the host's answer, as the
          * web's host gives it. `home`: asked by its home, not a view;
          * `starting`: whether the frame asking is in its `activate` now.
          */
-        const asked =
+        const answerFor =
           (handles: Map<number, PageHandle>, from: { home: boolean; starting: () => boolean }) =>
           (name: string, args: unknown[]) => {
             if (host.signal.aborted) return Promise.reject(unloaded());
@@ -486,6 +504,24 @@ export function createPhoneRuntime({
             }
             return Promise.reject(unsupported());
           };
+
+        /**
+         * What any of the plugin's frames asks, answered (`answerFor`): its
+         * page and settings calls as it starts through its start's writes
+         * (#1469), the rest at once.
+         */
+        const asked = (
+          handles: Map<number, PageHandle>,
+          from: { home: boolean; starting: () => boolean },
+        ) => {
+          const writes = from.home ? homeWrites : viewWrites;
+          const answer = answerFor(handles, from);
+          return (name: string, args: unknown[]) =>
+            // Read as the call comes, before anything waits, as `navigatingWhy` is.
+            from.starting() && (name.startsWith('pages.') || name.startsWith('settings.'))
+              ? writes(name, () => answer(name, args))
+              : answer(name, args);
+        };
 
         // Events aren't told to a plugin's frames on the phone yet (#1270's
         // next part): its handlers there are kept, and never run.
