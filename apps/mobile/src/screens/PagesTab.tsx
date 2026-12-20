@@ -857,7 +857,13 @@ function titledTree(tools: PagesTools, spaceId: SpaceId) {
       // refusals follow this tree (#1354, `followTrees`).
       const read: ServedTree = { asked: 0, served: false };
       try {
-        const tree = await spaceTree(tools, spaceId, live(tools), lostSince(tools.connection), read);
+        const tree = await spaceTree(
+          tools,
+          spaceId,
+          live(tools),
+          lostSince(tools.connection),
+          read,
+        );
         if (read.served) noteAsked(tree, read.asked);
         return tree;
       } catch (error) {

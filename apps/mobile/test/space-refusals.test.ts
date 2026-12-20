@@ -9,14 +9,8 @@ import {
   followTrees,
   noteAsked,
   noteSpaceRefused,
-  noteOwnerRefused,
   noteSpaceServed,
-  onOwnerRefused,
   onSpaceRefusals,
-  onTreeServed,
-  ownerRefusedAt,
-  ownerWaits,
-  treeServedAt,
   spaceDrops,
   spaceRefused,
   spaceRefusalCount,
@@ -165,65 +159,5 @@ describe('the space’s tree query', () => {
     await queries.fetchQuery({ queryKey: ['tree', 's', 'served'], queryFn: async () => tree });
     expect(spaceRefused(ctx, 's')).toBe(true);
     stop();
-  });
-});
-
-describe('an owner’s read the server refused', () => {
-  it('tells the space’s screens, and marks nothing', () => {
-    const ctx = session();
-    const heard: string[] = [];
-    const stop = onOwnerRefused((session, spaceId) => {
-      if (session === ctx) heard.push(spaceId);
-    });
-    const count = spaceRefusalCount();
-    noteOwnerRefused(ctx, 's');
-    noteOwnerRefused(session(), 'other');
-    expect(heard).toEqual(['s']);
-    // Only the tree says what this person is in the space.
-    expect(spaceRefused(ctx, 's')).toBe(false);
-    expect(spaceDrops(ctx, 's')).toBe(0);
-    expect(spaceRefusalCount()).toBe(count);
-    stop();
-  });
-
-  it('waits for a tree asked after it, which `treeServedAt` says', () => {
-    const ctx = session();
-    let told = 0;
-    const stop = onTreeServed(() => (told += 1));
-    const before = tick();
-    noteSpaceServed(ctx, 's', before);
-    expect(treeServedAt(ctx, 's')).toBe(before);
-    const refusedAt = tick();
-    // A tree read asked before the refusal, answered after it: still waits.
-    noteSpaceServed(ctx, 's', before);
-    expect(treeServedAt(ctx, 's') < refusedAt).toBe(true);
-    const after = tick();
-    noteSpaceServed(ctx, 's', after);
-    expect(treeServedAt(ctx, 's') > refusedAt).toBe(true);
-    // Told of each newer tree only.
-    expect(told).toBe(2);
-    stop();
-  });
-});
-
-describe('what only an owner sees', () => {
-  it('waits, for every screen of the space, from a refusal to a tree asked after it', () => {
-    const ctx = session();
-    expect(ownerWaits(ctx, 's')).toBe(false);
-    const before = tick();
-    noteOwnerRefused(ctx, 's');
-    const refusedAt = ownerRefusedAt(ctx, 's');
-    expect(refusedAt > before).toBe(true);
-    // A screen opened now waits too: kept with the session, not the screen.
-    expect(ownerWaits(ctx, 's')).toBe(true);
-    // A tree read asked before the refusal, answered after it: still waits.
-    noteSpaceServed(ctx, 's', before);
-    expect(ownerWaits(ctx, 's')).toBe(true);
-    noteSpaceServed(ctx, 's', tick());
-    expect(ownerWaits(ctx, 's')).toBe(false);
-    // Nothing of the space's mark, nor another space or session.
-    expect(spaceRefused(ctx, 's')).toBe(false);
-    expect(ownerWaits(ctx, 'other')).toBe(false);
-    expect(ownerWaits(session(), 's')).toBe(false);
   });
 });

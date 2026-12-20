@@ -19,7 +19,7 @@ import {
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import { ConfirmFirst } from './OwnerConfirm';
-import { OfflineNote, refusal, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
+import { OfflineNote, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
 import { LabelledField } from './settings-parts';
 import { shareTitle } from './ShareScreen';
 import {
@@ -47,8 +47,6 @@ import {
   usePeople,
   useSheet,
   useSpaceGate,
-  OwnerRefusals,
-  OwnerUnconfirmed,
   SpaceRefused,
   useSignedOutOn,
   useSpaceKeys,
@@ -75,18 +73,13 @@ function useOwnerGate(
   const tree = treeQuery;
   // Refused by the server, as after another owner removed this person:
   // nothing of the space shows, nor its owner controls, until a tree asked
-  // after that comes (#1354). An owner's read refused here hides what only
-  // an owner sees till then (`unconfirmed`).
-  const { refused, unconfirmed, guard, onRefusal } = useSpaceGate(tools, spaceId, drop);
+  // after that comes (#1354).
+  const { refused, guard, opens } = useSpaceGate(tools, spaceId, drop);
   const shownTree = refused ? undefined : tree.data;
   const standing = useOwnerStanding(tools, spaceId, shownTree);
-  // The owner's reads go by the tree (`standsOwner`); what they show waits.
-  const standsOwner = standing === 'owner';
-  const owner = standsOwner && !unconfirmed;
+  const owner = standing === 'owner';
   const gate: ReactNode = refused ? (
     <SpaceRefused tools={tools} />
-  ) : unconfirmed ? (
-    <OwnerUnconfirmed tools={tools} spaceId={spaceId} />
   ) : standing === null && tree.data ? (
     <Line muted>{w.groupsOwnersOnly}</Line>
   ) : standing === 'unconfirmed' ? (
@@ -95,7 +88,7 @@ function useOwnerGate(
   ) : !owner && online ? (
     <Working label={w.loading} />
   ) : null;
-  return { tree: shownTree, owner, standsOwner, gate, refused, guard, onRefusal };
+  return { tree: shownTree, owner, gate, refused, guard, opens };
 }
 
 /**
@@ -110,14 +103,12 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
   const { spaceId } = route.params;
   const [done, setDoneNow] = useState<string | null>(null);
   // New group's form goes with the lists as the space is refused (#1354).
-  const { tree, owner, standsOwner, gate, refused, guard, onRefusal } = useOwnerGate(
-    tools,
-    spaceId,
-    () => setDoneNow(null),
+  const { tree, owner, gate, refused, guard } = useOwnerGate(tools, spaceId, () =>
+    setDoneNow(null),
   );
   // Nothing New group started before the latest refusal says (`guard`).
   const setDone = guard(setDoneNow);
-  const groups = useGroups(tools, spaceId, standsOwner);
+  const groups = useGroups(tools, spaceId, owner);
   const person = usePeople(
     tools,
     groups.data?.groups.flatMap((g) => peopleIn(g).map((m) => m.identity.id)) ?? [],
@@ -128,7 +119,7 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
   }, [navigation, w]);
 
   return (
-    <OwnerRefusals value={onRefusal}>
+    <>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -147,17 +138,7 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
           )}
           {gate}
           {owner && groups.error && (
-            <>
-              <Problem>{sharingMessage(w, groups.error, library.sharing)}</Problem>
-              <View style={styles.buttons}>
-                <Button
-                  testID="groups-again"
-                  label={words.ownerWork.tryAgain}
-                  busy={groups.isFetching}
-                  onPress={() => void groups.refetch()}
-                />
-              </View>
-            </>
+            <Problem>{sharingMessage(w, groups.error, library.sharing)}</Problem>
           )}
           {owner && groups.data && (
             <View style={styles.stack}>
@@ -213,7 +194,7 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
           )}
         </ScrollView>
       </KeyboardAvoidingView>
-    </OwnerRefusals>
+    </>
   );
 }
 
@@ -328,19 +309,15 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
   const [doing, setDoingNow] = useState<Doing | null>(null);
   const [done, setDoneNow] = useState<string | null>(null);
   // What was under way or said goes as the space is refused (#1354).
-  const { tree, owner, standsOwner, gate, refused, guard, onRefusal } = useOwnerGate(
-    tools,
-    spaceId,
-    () => {
-      setDoingNow(null);
-      setDoneNow(null);
-      setDeletedNow(false);
-      closeSheet();
-      cancelReview();
-    },
-  );
-  const groups = useGroups(tools, spaceId, standsOwner);
-  const keys = useSpaceKeys(tools, spaceId, standsOwner);
+  const { tree, owner, gate, refused, guard, opens } = useOwnerGate(tools, spaceId, () => {
+    setDoingNow(null);
+    setDoneNow(null);
+    setDeletedNow(false);
+    closeSheet();
+    cancelReview();
+  });
+  const groups = useGroups(tools, spaceId, owner);
+  const keys = useSpaceKeys(tools, spaceId, owner);
   // Only an owner's, as the lists are: nothing of a space refused shows,
   // nor of one this person no longer owns, its group's name included (#1354).
   const group = owner ? groups.data?.groups.find((g) => g.groupId === groupId) : undefined;
@@ -357,7 +334,13 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
   const hold = useHoldOpen();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const toTop = useCallback(() => scroll.current?.scrollTo({ y: 0, animated: false }), []);
-  const { panel, review, cancel: cancelReview } = useKeyReview(tools, spaceId, hold, toTop);
+  const {
+    panel,
+    review: reviewNow,
+    cancel: cancelReview,
+  } = useKeyReview(tools, spaceId, hold, toTop);
+  // Nor opens the key review (`opens`): it is cancelled then.
+  const review = opens(reviewNow, 'cancelled' as const);
   const [sheetElement, sheet, closeSheet] = useSheet(words);
   // Nothing a step started before the latest refusal starts or says (`guard`).
   const setDoing = guard(setDoingNow);
@@ -555,7 +538,7 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
   };
 
   return (
-    <OwnerRefusals value={onRefusal}>
+    <>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -577,17 +560,7 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
                 <Line muted>{w.groupAbout}</Line>
                 {gate}
                 {owner && groups.error && (
-                  <>
-                    <Problem>{sharingMessage(w, groups.error, library.sharing)}</Problem>
-                    <View style={styles.buttons}>
-                      <Button
-                        testID="group-again"
-                        label={words.ownerWork.tryAgain}
-                        busy={groups.isFetching}
-                        onPress={() => void groups.refetch()}
-                      />
-                    </View>
-                  </>
+                  <Problem>{sharingMessage(w, groups.error, library.sharing)}</Problem>
                 )}
                 {owner && groups.data && !group && !deleted && <Line muted>{w.groupGone}</Line>}
                 {done && <Status testID="group-done">{done}</Status>}
@@ -607,7 +580,7 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
           </ScrollView>
         </ToTop>
       </KeyboardAvoidingView>
-    </OwnerRefusals>
+    </>
   );
 }
 
@@ -782,9 +755,7 @@ function AddAgent({
             groupId: group.groupId,
           });
           message = filled(w.ownAgentAdded, values);
-        } catch (caught) {
-          // Refused, the space may be gone: the gate closes the step (#1354).
-          if (refusal(caught)) throw caught;
+        } catch {
           // It is in the group either way; the group shows where it stands.
           message = filled(w.agentConfirmFailed, values);
         }
