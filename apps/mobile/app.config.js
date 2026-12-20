@@ -52,10 +52,10 @@ module.exports = {
         CFBundleLocalizations: LANGUAGES,
         // The status bar follows the palette shown, not the phone's light
         // or dark: App.tsx sets the windows' style to the palette's
-        // (`Appearance.setColorScheme`), and the status bar takes the
-        // window's only when no screen decides it. With screens deciding,
-        // react-native-screens' "auto" reads the phone's own style, and
-        // iOS 27 ignores the app-wide style expo-status-bar sets.
+        // (`Appearance.setColorScheme`), and expo-status-bar sets the bar's
+        // (a plugin theme's too, SignedInTabs.tsx). Both reach the bar only
+        // when no screen decides it: with screens deciding, iOS 27 drops the
+        // app-wide style, and react-native-screens' "auto" reads the phone's.
         UIViewControllerBasedStatusBarAppearance: false,
       },
       supportsTablet: true,
