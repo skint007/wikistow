@@ -90,10 +90,10 @@ import { onRefusals, refusalsOf, type Refusals } from '../own-refusals';
 import {
   askedUnder,
   checkedList,
-  checkedOf,
   checkedNow,
   checkedUnder,
   titled,
+  titleTrust,
   untitledTree,
 } from '../trust-checked';
 import { useTrustNow } from './trust-now';
@@ -332,12 +332,6 @@ export type PagesParams = {
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
-
-/** The Page route's note of what the phone trusted as a list gave its title (`trustAt`), where it says. */
-export function titleTrust(list: unknown): { trustAt?: number } {
-  const trustAt = checkedOf(list);
-  return trustAt === undefined ? {} : { trustAt };
-}
 
 /** What New comments reads (#1259): the server, and each space's tree as the tab loads it. */
 const newComments = (tools: PagesTools, queries: QueryClient) => ({

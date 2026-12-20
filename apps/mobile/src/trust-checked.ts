@@ -77,6 +77,12 @@ export function titled<T extends object>(
 export const checkedOf = (data: unknown): number | undefined =>
   isObject(data) ? checkedAt.get(data) : undefined;
 
+/** The Page route's note of what the phone trusted as a list gave its title (`trustAt`), where it says. */
+export function titleTrust(list: unknown): { trustAt?: number } {
+  const trustAt = checkedOf(list);
+  return trustAt === undefined ? {} : { trustAt };
+}
+
 /**
  * `read`'s answer, a list that names pages (`titled`), as checked under
  * what the phone trusts now: one read before it narrowed, as a load

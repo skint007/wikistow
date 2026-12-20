@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { titled } from '../trust-checked';
+import { titled, titleTrust } from '../trust-checked';
 import type { IdentityId, SpaceId, commentOperations } from '@wikistow/client';
 import { useMemo, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
@@ -10,7 +10,7 @@ import { isolated, openedName, shown, type Tree } from '../pages';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { commentTime } from './CommentsSheet';
-import { titleTrust, type PagesParams, type PagesTools } from './PagesTab';
+import type { PagesParams, PagesTools } from './PagesTab';
 
 type Row = commentOperations.NewComment;
 
