@@ -202,7 +202,8 @@ const oneFile = {
         name === READER_SCRIPT ||
         name === PLUGIN_FRAME ||
         name === READER_PLUGINS ||
-        name === WORKSHOP_BUILD
+        name === WORKSHOP_BUILD ||
+        name === WORKSHOP_REFERENCE
       )
         continue;
       if (file.type === 'chunk') {
@@ -441,6 +442,32 @@ const workshopBuild = {
   },
 };
 
+/** The SDK reference the workshop's model reads (`sdk_reference`), beside the editor's page (#1272). */
+const WORKSHOP_REFERENCE = 'workshop-reference.txt';
+
+/**
+ * The workshop's SDK reference, as the web's conversation joins it
+ * (`packages/ui/src/workshop/workshop-chat.ts`): the SDK's guide, its host
+ * interface and its theme tokens, as text the app reads and hands the model.
+ */
+const workshopReference = {
+  name: 'wikistow-workshop-reference',
+  generateBundle(this: {
+    emitFile: (file: { type: 'asset'; fileName: string; source: string }) => string;
+  }) {
+    const sdk = (path: string) =>
+      readFileSync(new URL(`../../packages/plugin-sdk/${path}`, import.meta.url), 'utf8');
+    const source = [
+      sdk('README.md'),
+      '--- @wikistow/plugin-sdk host interface (src/host.ts) ---',
+      sdk('src/host.ts'),
+      '--- Theme tokens (src/theme.ts) ---',
+      sdk('src/theme.ts'),
+    ].join('\n\n');
+    this.emitFile({ type: 'asset', fileName: WORKSHOP_REFERENCE, source });
+  },
+};
+
 /**
  * The reader's plugins (`src/plugins/reader-plugins.ts`, #1270), beside the
  * editor's page: one classic script, with the app's styles in it as text,
@@ -523,6 +550,7 @@ export default {
     pluginFrame,
     readerPlugins,
     workshopBuild,
+    workshopReference,
     oneFile,
   ],
   define: {

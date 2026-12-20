@@ -31,6 +31,7 @@ export function SamplePreview({
   sample,
   onOpen,
   onLeft,
+  onProblem,
 }: {
   tools: PagesTools;
   plugins: WorkshopPlugins;
@@ -39,6 +40,8 @@ export function SamplePreview({
   onOpen: (pageId: string) => void;
   /** The plugin moved a sample to the trash. */
   onLeft: (pageId: string) => void;
+  /** What went wrong as the plugin started, as the page said, or that nothing did. */
+  onProblem: (problem: string | null) => void;
 }) {
   const parts = useParts();
   const colors = useColors();
@@ -131,6 +134,8 @@ export function SamplePreview({
             })
           : [];
         setProblems({ doc: loads, list });
+        // For the assistant's report, as the web's status has it.
+        onProblem(list[0] ?? null);
         return;
       }
       heard(message);

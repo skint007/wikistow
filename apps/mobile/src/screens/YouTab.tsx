@@ -41,6 +41,7 @@ import {
   PluginPaneScreen,
   ServerScreen,
 } from './PluginScreens';
+import { WorkshopChatScreen } from './WorkshopChatScreen';
 import { WorkshopReviewScreen, WorkshopShareScreen } from './WorkshopPeople';
 import { WorkshopDraftScreen, WorkshopScreen } from './WorkshopScreens';
 
@@ -66,6 +67,8 @@ export type YouParams = {
   WorkshopDraft: { draftId: string; name: string; sharedBy?: string | null };
   /** Share… for one of the person's own drafts (#315). */
   WorkshopShare: { draftId: string; name: string };
+  /** The conversation of the workshop open on the screen below (#1272). */
+  WorkshopChat: { workshopId: string };
   /** A proposal for one of the person's plugins (#315), to review. */
   WorkshopReview: { proposalId: string; name: string; from: string; pluginId: string };
   /** Agents (#1266), and the screens they open. */
@@ -183,6 +186,9 @@ function YouStack({ tools, pages, home }: { tools: YouTools; pages: PagesTools; 
         </Stack.Screen>
         <Stack.Screen name="WorkshopDraft" options={{ title: words.workshop.title }}>
           {(props) => <WorkshopDraftScreen {...props} tools={pages} />}
+        </Stack.Screen>
+        <Stack.Screen name="WorkshopChat" options={{ title: words.workshop.title }}>
+          {(props) => <WorkshopChatScreen {...props} tools={pages} />}
         </Stack.Screen>
         <Stack.Screen name="WorkshopShare" options={{ title: words.workshop.share }}>
           {(props) => <WorkshopShareScreen {...props} tools={pages} />}
