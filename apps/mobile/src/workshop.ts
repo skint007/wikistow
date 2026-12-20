@@ -278,6 +278,8 @@ export type RunAsked = {
   commandId: string;
   page: { spaceId: string; pageId: string };
   shown: { version: 'draft' | 'published'; revision: string };
+  /** The listing it is for: the document runs it only by that build. */
+  key: string;
 };
 
 /** The listing that runs in the preview now, as the runtime is judged by it. */
@@ -296,8 +298,10 @@ export class PreviewRuntime {
   readonly #problems: (problems: readonly { key: string; problem: string }[]) => void;
   #post: ((asked: RunAsked) => void) | null = null;
   #commands: readonly PluginCommand[] = [];
-  /** The keys the document last said it started. */
-  #started: readonly string[] = [];
+  /** The keys the document was last given and set in place. */
+  #set: readonly string[] = [];
+  /** The keys it said finished starting, since it loaded. */
+  readonly #started = new Set<string>();
   readonly #running = new Map<number, (error?: string) => void>();
   #next = 0;
   readonly #listeners = new Set<() => void>();
@@ -327,7 +331,8 @@ export class PreviewRuntime {
     this.#fail();
     this.#post = post;
     this.#commands = [];
-    this.#started = [];
+    this.#set = [];
+    this.#started.clear();
     this.#changed();
   }
 
@@ -336,7 +341,8 @@ export class PreviewRuntime {
     this.#post = null;
     this.#fail();
     this.#commands = [];
-    this.#started = [];
+    this.#set = [];
+    this.#started.clear();
     this.#changed();
   }
 
@@ -355,9 +361,13 @@ export class PreviewRuntime {
       const list = commandsOf(message['commands']);
       if (list) this.#commands = list;
       this.#changed();
-    } else if (message['type'] === 'started') {
-      const keys = message['keys'];
-      this.#started = Array.isArray(keys) ? keys.filter((key) => typeof key === 'string') : [];
+    } else if (message['type'] === 'set' || message['type'] === 'started') {
+      const raw = message['keys'];
+      const keys = Array.isArray(raw)
+        ? raw.filter((key): key is string => typeof key === 'string')
+        : [];
+      if (message['type'] === 'set') this.#set = keys;
+      else for (const key of keys) this.#started.add(key);
       this.#changed();
     } else if (message['type'] === 'commandDone') {
       const { id, error } = message;
@@ -376,23 +386,27 @@ export class PreviewRuntime {
     }
   }
 
-  /** Whether the document runs what the preview runs now: it started that listing. */
-  #runsNow() {
+  /** The listing the preview runs now, if the document has it in place. */
+  #runsNow(): string | null {
     const { key } = this.#current();
-    return key !== null && this.#started.includes(key);
+    return key !== null && this.#set.includes(key) ? key : null;
   }
 
   /** The commands the version in the preview registered, once the document runs it. */
   commands(): readonly PluginCommand[] {
-    return this.#runsNow() ? this.#commands : NO_COMMANDS;
+    return this.#runsNow() !== null ? this.#commands : NO_COMMANDS;
   }
 
-  /** Settled once the document started what the preview runs, or nothing runs. */
+  /**
+   * Settled once the document has finished starting what the preview runs
+   * (its `activate`, however long), or nothing runs: the workshop allows it
+   * its own time (`START_BUDGET_MS`).
+   */
   started(): Promise<void> {
     return new Promise((resolve) => {
       const check = () => {
-        const { build } = this.#current();
-        if (!this.#ended && build !== null && !this.#runsNow()) return;
+        const { build, key } = this.#current();
+        if (!this.#ended && build !== null && (key === null || !this.#started.has(key))) return;
         this.#waiting.delete(check);
         resolve();
       };
@@ -401,17 +415,24 @@ export class PreviewRuntime {
     });
   }
 
-  /** Run a command on a sample, in the document: settled once it says it's done. */
-  run(asked: Omit<RunAsked, 'id'>): Promise<void> {
+  /**
+   * Run a command on a sample, in the document, by the listing the preview
+   * runs now, which the document must have in place, and which it runs the
+   * command only by: settled once it says it's done.
+   */
+  run(asked: Omit<RunAsked, 'id' | 'key'>): Promise<void> {
     const post = this.#post;
-    if (!post || this.#ended)
-      return Promise.reject(new PluginRefusal('unloaded', 'The preview isn’t running'));
+    const key = this.#runsNow();
+    if (!post || this.#ended || key === null)
+      return Promise.reject(
+        new PluginRefusal('unloaded', 'The preview isn’t running that version'),
+      );
     const id = (this.#next += 1);
     return new Promise((resolve, reject) => {
       this.#running.set(id, (error) =>
         error === undefined ? resolve() : reject(new Error(error)),
       );
-      post({ id, ...asked });
+      post({ id, ...asked, key });
     });
   }
 

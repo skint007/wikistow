@@ -486,6 +486,8 @@ function Samples({ tools, phone }: { tools: PagesTools; phone: PhoneWorkshop }) 
   const sample = samples.find((page) => page.pageId === selected) ?? samples[0] ?? null;
   // A command's `host.app.navigate` opens a sample here, as the web's preview does.
   useEffect(() => phone.plugins.onOpened(setSelected), [phone.plugins]);
+  /** How the last command failed, kept here: it may have taken its sample away. */
+  const [failed, setFailed] = useState<string | null>(null);
   return (
     <View style={parts.stack} testID="workshop-samples">
       <Heading>{w.samples}</Heading>
@@ -520,11 +522,12 @@ function Samples({ tools, phone }: { tools: PagesTools; phone: PhoneWorkshop }) 
               if (pageId === sample.pageId) setSelected(null);
             }}
           />
-          <Commands tools={tools} phone={phone} pageId={sample.pageId} />
+          <Commands tools={tools} phone={phone} pageId={sample.pageId} onFailed={setFailed} />
         </>
       ) : (
         <Line muted>{w.noSamples}</Line>
       )}
+      {failed ? <Problem>{failed}</Problem> : null}
     </View>
   );
 }
@@ -533,29 +536,23 @@ function Samples({ tools, phone }: { tools: PagesTools; phone: PhoneWorkshop }) 
  * The running version's commands, each run on the sample shown, in its
  * draft, as the web's preview's page menu runs them, in the workshop's
  * runtime (#1439): what the sample page shows meanwhile doesn't stop one.
- * How the last one failed shows until another runs.
  */
 function Commands({
   tools,
   phone,
   pageId,
+  onFailed,
 }: {
   tools: PagesTools;
   phone: PhoneWorkshop;
   pageId: string;
+  /** How one failed, or null as another runs. */
+  onFailed: (text: string | null) => void;
 }) {
   const parts = useParts();
   const { words } = tools;
   const { runtime, workshop } = phone;
   const commands = useSyncExternalStore(runtime.subscribe, () => runtime.commands());
-  const [failed, setFailed] = useState<string | null>(null);
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
   if (commands.length === 0) return null;
   return (
     <View style={parts.stack} testID="workshop-commands">
@@ -567,10 +564,9 @@ function Commands({
             testID={`workshop-command-${command.id}`}
             label={command.title}
             onPress={() => {
-              setFailed(null);
+              onFailed(null);
               workshop.runCommand(command.id, pageId).catch((error: unknown) => {
-                if (!mounted.current) return;
-                setFailed(
+                onFailed(
                   filled(words.pluginMenu.commandFailed, {
                     name: named(command.name),
                     title: named(command.title),
@@ -582,7 +578,6 @@ function Commands({
           />
         ))}
       </View>
-      {failed ? <Problem>{failed}</Problem> : null}
     </View>
   );
 }

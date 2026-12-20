@@ -34,8 +34,9 @@
 // { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
 // { type: 'replacer', pluginId }, { type: 'replaceState', gen, holds },
 // { type: 'problems', problems } (each running plugin's, with its build's key, as the
-// web's status has it), { type: 'started', keys } (the workshop's runtime: the
-// builds it was given have started, or their time is up),
+// web's status has it), { type: 'set', keys } and { type: 'started', keys } (the
+// workshop's runtime: the builds it was given are in place, then have
+// finished starting, or failed to),
 // each with the read the document was made from (`read`), as the reader's
 // script says it: only the page's own script knows it, never a frame.
 import styles from './reader-plugins.css?inline';
@@ -72,6 +73,8 @@ type Reader = {
     shown: { version: 'draft' | 'published'; revision: string };
     /** The page it runs on, in the workshop's runtime: the page given, otherwise. */
     page?: { spaceId: string; pageId: string };
+    /** The build it is for, in the workshop's runtime: refused unless that one runs here. */
+    key?: string;
   }) => void;
   wikistowPreviewRuntime?: (given: { set: PluginSet | null; language: string }) => void;
 };
@@ -380,9 +383,16 @@ phone.runtime.subscribe(() => {
 
 // A command the person chose in the page's menu: run on the page as read,
 // as the web's runs on the page shown, and its end told.
-reader.wikistowRunCommand = ({ id, pluginId, commandId, shown, page: named }) => {
-  // On the page it names in the workshop's runtime, which shows none.
-  const page = previewRuntime ? named : given?.page;
+reader.wikistowRunCommand = ({ id, pluginId, commandId, shown, page: named, key }) => {
+  // On the page it names in the workshop's runtime, which shows none, and
+  // only by the build it names: never one this document still runs.
+  const running = phone.runtime.get().plugins.find(({ plugin }) => plugin.manifest.id === pluginId);
+  const page =
+    previewRuntime && (key === undefined || running?.plugin.key !== key)
+      ? undefined
+      : previewRuntime
+        ? named
+        : given?.page;
   if (previewRuntime && page)
     phone.location.routed({ kind: 'page', ...page, version: shown.version });
   // On the version the app shows as the person chose it, which may be newer
@@ -443,7 +453,16 @@ reader.wikistowPreviewRuntime = (next) => {
     // Told afresh for each set given.
     toldProblems = '';
     await phone.set(next.set);
-    tell({ type: 'started', keys: (next.set?.plugins ?? []).map(({ plugin }) => plugin.key) });
+    const keys = (next.set?.plugins ?? []).map(({ plugin }) => plugin.key);
+    tell({ type: 'set', keys });
+    // Once each has finished starting, however long that takes, outside
+    // the turns sets are given in: the workshop holds its report for this
+    // only as long as it allows.
+    void Promise.all(
+      (next.set?.plugins ?? []).map(({ plugin }) =>
+        phone.runtime.started(plugin.manifest.id).catch(() => {}),
+      ),
+    ).then(() => tell({ type: 'started', keys }));
   });
 };
 

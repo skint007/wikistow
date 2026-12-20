@@ -167,6 +167,14 @@ async function workshopOn() {
       }),
     reference: async () => 'The SDK reference',
   });
+  // The workshop's runtime, as its document says it started each build it is given.
+  phone.runtime.loaded(() => {});
+  const starting = phone.workshop.subscribe(() => {
+    void phone.plugins.set().then(({ plugins }) => {
+      const key = plugins[0]?.plugin.key;
+      if (key) phone.runtime.heard({ type: 'started', keys: [key] });
+    });
+  });
   // The opening build, as the page is sent it.
   const asked = new Promise<BuildAsked>((resolve) => phone.builds.loaded(resolve));
   await phone.builds.heard(JSON.stringify({ type: 'ready' }));
@@ -181,6 +189,7 @@ async function workshopOn() {
     const stop = phone.workshop.subscribe(check);
     check();
   });
+  starting();
   return phone;
 }
 
@@ -469,6 +478,7 @@ describe('the workshop’s runtime (#1439)', () => {
     const asked: RunAsked[] = [];
     phone.runtime.loaded((each) => asked.push(each));
     const { version } = await listed(phone);
+    phone.runtime.heard({ type: 'set', keys: [version] });
     phone.runtime.heard({ type: 'started', keys: [version] });
     phone.runtime.heard({
       type: 'commands',
@@ -480,7 +490,7 @@ describe('the workshop’s runtime (#1439)', () => {
   it('runs a command on a sample in its draft, and is done once the document says so', async () => {
     const phone = await workshopOn();
     const sample = phone.workshop.samples.put({ title: 'Sample', markdown: 'Hi' });
-    const { asked } = await loadedRuntime(phone);
+    const { asked, version } = await loadedRuntime(phone);
     const running = phone.workshop.runCommand('stamp', sample.pageId);
     await Promise.resolve();
     expect(asked).toEqual([
@@ -490,6 +500,8 @@ describe('the workshop’s runtime (#1439)', () => {
         commandId: 'stamp',
         page: { spaceId: 'workshop-samples', pageId: sample.pageId },
         shown: { version: 'draft', revision: String(sample.outside) },
+        // Run only by the build the preview runs.
+        key: version,
       },
     ]);
     phone.runtime.heard({ type: 'commandDone', id: 1 });
@@ -513,17 +525,23 @@ describe('the workshop’s runtime (#1439)', () => {
     expect(phone.runtime.commands().map(({ id }) => id)).toEqual(['stamp']);
     const report = (await phone.workshop.report()) as { registered: { commands: unknown[] } };
     expect(report.registered.commands).toEqual([{ id: 'stamp', title: 'Stamp' }]);
-    // Another build runs: none, until the document says it started it.
+    // Another build runs: none, and none run, until the document has it in place.
     await phone.workshop.allowAppCode(true);
     const next = await listed(phone);
     expect(phone.runtime.commands()).toEqual([]);
+    const sample = phone.workshop.samples.put({ title: 'Sample', markdown: '' });
+    await expect(phone.workshop.runCommand('stamp', sample.pageId)).rejects.toMatchObject({
+      code: 'unloaded',
+    });
     let started = false;
     const waiting = phone.workshop.preview.started('greet').then(() => (started = true));
+    phone.runtime.heard({ type: 'set', keys: [next.version] });
+    expect(phone.runtime.commands().map(({ id }) => id)).toEqual(['stamp']);
+    // Started only once its start has finished, however long after it is in place.
     await Promise.resolve();
     expect(started).toBe(false);
     phone.runtime.heard({ type: 'started', keys: [next.version] });
     await waiting;
-    expect(phone.runtime.commands().map(({ id }) => id)).toEqual(['stamp']);
     phone.end();
   });
 
