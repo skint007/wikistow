@@ -2665,5 +2665,10 @@
     "levelTheme": "Tema",
     "levelScript": "Script",
     "levelApp": "App"
+  },
+  "spaceImages": {
+    "inSpace": "En este espacio",
+    "useOf": "Usar la imagen de «{{name}}»",
+    "use": "Usar esta imagen"
   }
 }

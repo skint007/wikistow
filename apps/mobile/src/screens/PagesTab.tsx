@@ -23,6 +23,7 @@ import { AssistantScreen } from './AssistantScreen';
 import { AddAssistantScreen } from './AddAssistantScreen';
 import { isUnpublishedCopy, type View as PageViewName } from '@wikistow/client/page-view';
 import { ApiError, noAnswer } from '@wikistow/client/api';
+import { hearsSignOut } from '../hears-sign-out';
 import { symbolWords } from '@wikistow/client/symbols';
 import type {
   FolderId,
@@ -795,7 +796,11 @@ export const sharedOptions = (tools: PagesTools) => ({
  */
 export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
   queryKey: ['tree', spaceId],
-  queryFn: () => spaceTree(tools, spaceId, live(tools), lostSince(tools.connection)),
+  // The server's word that the session ended signs the account out from the read itself,
+  // heard so whichever screen asked, the assistant's links included, and after it went (#1422).
+  queryFn: hearsSignOut(tools.signedOut, () =>
+    spaceTree(tools, spaceId, live(tools), lostSince(tools.connection)),
+  ),
 });
 
 /**

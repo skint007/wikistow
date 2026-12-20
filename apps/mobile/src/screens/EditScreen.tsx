@@ -43,7 +43,7 @@ import { accessOfPage, tick } from '../access';
 import { EditSession, type EditBase } from '../editing';
 import { CoverSheet } from './CoverSheet';
 import { pickPicture, type PickedPicture } from '../device';
-import { bannerImage, iconImage, refusalText } from '../image-prep';
+import { bannerImage, iconImage, refusalText, type ReadyImage } from '../image-prep';
 import { isolated, pageAddress, type Tree } from '../pages';
 import { space, themed, useColors } from '../theme';
 import { editorOpened, rescueEdits, type OpenEditor } from '../unsaved';
@@ -68,6 +68,7 @@ import { draftOpened } from '../plugin-drafts';
 import { leavePage } from './plugin-pages';
 import { pluginCallOf, usePagePlugins, type PluginCall } from './page-plugins';
 import { replaceOwn } from './own-route';
+import type { IconMediaType } from '@wikistow/client/pictures';
 
 /** The editor page, built by `apps/mobile-editor` into one file. */
 const EDITOR = require('../../assets/editor/index.html') as number;
@@ -1145,6 +1146,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const uploadCover = (
     kind: 'banner' | 'icon',
     wanted: () => boolean = () => true,
+    // An icon already in the space (#1412), its bytes kept as they are.
+    chosen?: ReadyImage<IconMediaType>,
   ): Promise<boolean> => {
     const editing = session.current;
     coverChoices.current[kind] += 1;
@@ -1165,9 +1168,14 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       }
       let picture: PickedPicture | null = null;
       try {
-        picture = await pickPicture();
-        if (!picture || overtaken()) return false;
-        const ready = kind === 'banner' ? await bannerImage(picture) : await iconImage(picture);
+        let ready: ReadyImage;
+        if (chosen && kind === 'icon') {
+          ready = chosen;
+        } else {
+          picture = await pickPicture();
+          if (!picture || overtaken()) return false;
+          ready = kind === 'banner' ? await bannerImage(picture) : await iconImage(picture);
+        }
         const writer = drafts.current;
         if (overtaken()) return false;
         if (!writer || stopped()) throw new Error(words.edit.fileNotAdded);
@@ -2107,6 +2115,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             coverChoices.current[kind] += 1;
           }}
           imageOf={image}
+          inSpace={{ tools, spaceId }}
           onClose={() => setCoverOpen(false)}
         />
       )}
