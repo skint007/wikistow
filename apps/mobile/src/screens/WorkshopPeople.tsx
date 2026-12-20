@@ -668,14 +668,13 @@ export function Publish({
   const manifest = version.plugin?.manifest;
   if (!manifest || version.hash === null) return null;
   const hash = version.hash;
-  // Unknown until the server says; a server without the route (before ADR 0004) has no Only me.
-  // A refresh that failed over an earlier answer leaves it unknown: the choice is then always sent.
-  const known = onlyMe.isError
-    ? onlyMe.data === undefined
-      ? new Set<string>()
-      : null
-    : (onlyMe.data ?? null);
-  const current = known && (known.has(manifest.id) ? 'private' : 'shared');
+  // What the server last said of the person's Only me plugins, kept through a
+  // refresh that fails. Once it has said, the choice shown is always sent, so
+  // nothing an older answer said can stand in for it. A server that never
+  // answered (one from before ADR 0004 has no route) is sent only a choice
+  // the person made, as its upload refuses the field.
+  const answered = onlyMe.data !== undefined;
+  const current = answered ? (onlyMe.data.has(manifest.id) ? 'private' : 'shared') : null;
   const visibility = choice ?? current ?? 'shared';
   const approved = approvalsOf(ctx).find((each) => each.id === manifest.id);
   const installed = library.data
@@ -707,7 +706,7 @@ export function Publish({
               uploadVersion(
                 ctx.api,
                 { files, hash },
-                visibility === current ? undefined : visibility,
+                answered || choice !== null ? visibility : undefined,
               ),
             ),
           );
