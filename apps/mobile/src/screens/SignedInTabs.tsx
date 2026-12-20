@@ -503,7 +503,15 @@ export function SignedInTabs({
   const plugins = useMemo(() => new PhonePlugins(() => pluginTools.current, pluginFrameText), []);
   useEffect(() => () => plugins.end(), [plugins]);
   // A plugin theme chosen on this phone, over the palette, while its plugin offers it (#1270).
-  const { colors, here: pluginThemes } = usePluginThemeColors(plugins, palette, given.connection);
+  const { colors, here: pluginThemes } = usePluginThemeColors(plugins, palette);
+  // The session confirmed, as after an offline start: the plugins are listed
+  // afresh from the record it read, and every page and the themes with them.
+  const confirmedBefore = useRef(following.confirmed);
+  useEffect(() => {
+    const was = confirmedBefore.current;
+    confirmedBefore.current = following.confirmed;
+    if (following.confirmed && !was) plugins.changed();
+  }, [following.confirmed, plugins]);
   // The files decrypted for the share sheet go as a session starts and
   // ends (#1319), but for the one handed out last, which its app may still
   // be reading as the vault locks behind the share sheet.

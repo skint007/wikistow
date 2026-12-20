@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vite-plus/test';
 import {
+  coverSwatch,
   diagramLook,
   PALETTES,
   rgba,
@@ -108,6 +109,13 @@ describe('a plugin theme’s colours', () => {
     const { variables } = diagramLook(colors);
     expect(variables['textColor']).not.toBe(variables['background']);
     expect(variables['textColor']).toBe('#ffffff');
+  });
+
+  it('reads a band’s stops, and colours out of range, as CSS does', () => {
+    expect(
+      coverSwatch('linear-gradient(120deg, #fff, hsl(0, 100%, 50%) 50%, rgb(0%, 0%, 100%))'),
+    ).toEqual(['rgba(255, 0, 0, 1)', '#ffffff', 'rgba(0, 0, 255, 1)']);
+    expect(rgba('hsl(120, 120%, 50%)')).toEqual([0, 255, 0, 1]);
   });
 
   it('draws a light theme over Light', () => {

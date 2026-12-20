@@ -8,7 +8,6 @@ import { chosenTheme, type ThemeChoice } from '@wikistow/client/plugin-themes';
 import { createContext, use, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { pluginThemeChoice } from '../device';
 import { PluginThemeChoice, type PhoneTheme } from '../plugin-theme';
-import type { Connection } from '../connection';
 import type { PhonePlugins } from '../plugins';
 import { themedColors, type Colors } from '../theme';
 
@@ -51,8 +50,6 @@ function colorsFor(theme: PhoneTheme): Colors {
 export function usePluginThemeColors(
   plugins: PhonePlugins,
   palette: Colors,
-  /** The session's connection: back online, the themes are read again, as after an offline start. */
-  connection: Connection,
 ): { colors: Colors; here: PluginThemesHere } {
   const [themes, setThemes] = useState<readonly PhoneTheme[]>([]);
   useEffect(() => {
@@ -75,20 +72,12 @@ export function usePluginThemeColors(
     // reads it again at once, and asks nothing more of the server.
     const stopChanges = plugins.subscribe(list);
     const stopListed = plugins.onListed(list);
-    // And as the phone is back online: a listing that failed offline is asked again.
-    let online = connection.get().online;
-    const stopConnection = connection.subscribe(() => {
-      const now = connection.get().online;
-      if (now && !online) list();
-      online = now;
-    });
     return () => {
       gone = true;
       stopChanges();
       stopListed();
-      stopConnection();
     };
-  }, [plugins, connection]);
+  }, [plugins]);
   const store = chosenHere();
   const chosen = useSyncExternalStore(store.subscribe, store.get);
   const using = chosenTheme(themes, chosen);

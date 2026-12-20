@@ -80,5 +80,10 @@ describe('plugin themes', () => {
         'light',
       ),
     ).toEqual({ foreground: '#000', card: '#222' });
+    expect(
+      themeTokens(':root { --primary: #555 ! important } :root { --primary: #ddd }', 'light'),
+    ).toEqual({
+      primary: '#555',
+    });
   });
 });

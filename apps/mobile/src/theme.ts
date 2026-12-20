@@ -3,7 +3,7 @@
 // the web (#1263). Screens read them through a hook (`useColors`, or a
 // `themed` sheet's), so a palette chosen while the app runs redraws every
 // screen at once.
-import { createContext, use } from 'react';
+import { createContext, use, type ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 import { PALETTES, type Colors } from './palettes';
 
@@ -42,6 +42,21 @@ export function themed<S extends Sheet>(
     made.set(colors, sheet);
     return sheet;
   };
+}
+
+/**
+ * `children` drawn with `use`'s sheet, read where they are drawn: for what
+ * a screen makes once and draws further down, inside a palette given there,
+ * as a plugin theme's (#1270), rather than in the one where it was made.
+ */
+export function InTheme<S>({
+  use: useSheet,
+  children,
+}: {
+  use: () => S;
+  children: (styles: S) => ReactNode;
+}): ReactNode {
+  return children(useSheet());
 }
 
 /** What `StyleSheet.create` takes. */

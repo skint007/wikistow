@@ -282,6 +282,10 @@ export function painted(colours: string[]): string {
   return `#${hex(r)}${hex(g)}${hex(b)}`;
 }
 
+/** A colour's parts as `rgba(r, g, b, a)`, whole numbers, which React Native and `rgba` both read. */
+const canonical = ([r, g, b, a]: [number, number, number, number]) =>
+  `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${Math.round(a * 1000) / 1000})`;
+
 /**
  * A colour's parts (0–255, and alpha 0–1), or null for anything else: hex
  * (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`), `rgb()`/`rgba()` and
@@ -289,6 +293,8 @@ export function painted(colours: string[]): string {
  * screens draw from a theme, and what a diagram's colours are painted from.
  */
 export function rgba(colour: string): [number, number, number, number] | null {
+  // A channel within 0–255, as CSS clamps one out of range.
+  const clamp = (channel: number) => Math.max(0, Math.min(255, channel));
   const text = colour.trim();
   if (/^transparent$/i.test(text)) return [0, 0, 0, 0];
   const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(text)?.[1];
@@ -312,7 +318,7 @@ export function rgba(colour: string): [number, number, number, number] | null {
   if (fn[1]!.toLowerCase().startsWith('rgb')) {
     const [r, g, b] = parts.slice(0, 3).map((part) => number(part, 255));
     if (r == null || g == null || b == null) return null;
-    return [Math.min(r, 255), Math.min(g, 255), Math.min(b, 255), Math.min(alpha, 1)];
+    return [clamp(r), clamp(g), clamp(b), Math.min(alpha, 1)];
   }
   const hue = /^\d*\.?\d+$/.test(parts[0]!) ? Number(parts[0]) : null;
   const [sat, light] = parts
@@ -323,7 +329,7 @@ export function rgba(colour: string): [number, number, number, number] | null {
   const k = (n: number) => (n + hue / 30) % 12;
   const a = sat * Math.min(light, 1 - light);
   const f = (n: number) => 255 * (light - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)));
-  return [f(0), f(8), f(4), Math.min(alpha, 1)];
+  return [clamp(f(0)), clamp(f(8)), clamp(f(4)), Math.min(alpha, 1)];
 }
 
 /** What the native screens draw with. */
@@ -377,7 +383,15 @@ export type FolderTint = (typeof FOLDER_TINT_NAMES)[number];
  * theme's band reads left to right.
  */
 export function coverSwatch(cover: string): string[] {
-  const colours = cover.match(/#[0-9a-f]{6}|rgba?\([^)]*\)/gi) ?? [];
+  // Each stop as `rgba` reads it, in a form React Native reads too (as
+  // written for `#rrggbb`): one it can't read is left out.
+  const colours = (cover.match(/#[0-9a-f]{3,8}\b|(?:rgb|hsl)a?\([^)]*\)/gi) ?? []).flatMap(
+    (stop) => {
+      if (/^#[0-9a-f]{6}$/i.test(stop)) return [stop];
+      const read = rgba(stop);
+      return read ? [canonical(read)] : [];
+    },
+  );
   const glow = colours[0];
   const [start, end] = colours.slice(-2);
   if (!glow || !start || !end) return [];
@@ -466,10 +480,6 @@ export function themedColors(theme: {
     theme: { pluginId: theme.pluginId, id: theme.id, css: theme.css },
   };
 }
-
-/** A colour's parts as `rgba(r, g, b, a)`, whole numbers, which React Native and `rgba` both read. */
-const canonical = ([r, g, b, a]: [number, number, number, number]) =>
-  `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${Math.round(a * 1000) / 1000})`;
 
 /** A theme's stylesheet as it goes in a page's `<style>`: it can't end the element. */
 export const themeStyle = (colors: Pick<Colors, 'theme'>): string =>

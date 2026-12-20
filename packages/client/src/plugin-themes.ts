@@ -112,10 +112,10 @@ export function themeTokens(css: string, palette: string): Record<string, string
         if (!match) continue;
         const [, name, value] = match;
         if (!name || !value || /var\(/i.test(value)) continue;
-        const marked = /\s*!important$/i.test(value);
+        const marked = /\s*!\s*important$/i.test(value);
         if (important.has(name) && !marked) continue;
         if (marked) important.add(name);
-        tokens[name] = value.replace(/\s*!important$/i, '');
+        tokens[name] = value.replace(/\s*!\s*important$/i, '');
       }
     }
     at = end;
