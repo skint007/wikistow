@@ -17,7 +17,7 @@ import {
 } from '@wikistow/client/plugin-manage';
 import type { InstalledPlugin, PluginScope, SpaceId } from '@wikistow/contracts';
 import { useEffect, useReducer, useRef, useState } from 'react';
-import { Pressable, Switch, Text, TextInput, View } from 'react-native';
+import { Platform, Pressable, Switch, Text, TextInput, View } from 'react-native';
 import { pluginsOffHere } from '../device';
 import {
   enterText,
@@ -306,6 +306,18 @@ function Setting({
 }) {
   const styles = useStyles();
   const colors = useColors();
+  // The value last chosen shows at once, until its save settles: a tap
+  // while one is on its way is judged by what was chosen, not what is stored.
+  const [chosen, setChosen] = useState<{ value: Json } | null>(null);
+  const latest = useRef(0);
+  const choose = (next: Json) => {
+    const mine = (latest.current += 1);
+    setChosen({ value: next });
+    void onSave(next).then(() => {
+      if (latest.current === mine) setChosen(null);
+    });
+  };
+  const shown = chosen ? chosen.value : value;
   const about = field.description ? <Said muted>{field.description}</Said> : null;
   switch (field.type) {
     case 'boolean':
@@ -318,8 +330,8 @@ function Setting({
           <Switch
             testID={`setting-${field.key}`}
             accessibilityLabel={field.label}
-            value={value === true}
-            onValueChange={(on) => void onSave(on)}
+            value={shown === true}
+            onValueChange={(on) => choose(on)}
             trackColor={{ true: colors.primary, false: colors.border }}
           />
         </View>
@@ -335,7 +347,7 @@ function Setting({
             accessibilityLabel={field.label}
           >
             {field.options.map((option) => {
-              const on = option.value === value;
+              const on = option.value === shown;
               return (
                 <Pressable
                   key={option.value}
@@ -343,7 +355,7 @@ function Setting({
                   accessibilityRole="radio"
                   accessibilityState={{ selected: on, checked: on }}
                   onPress={() => {
-                    if (!on) void onSave(option.value);
+                    if (!on) choose(option.value);
                   }}
                   style={({ pressed }) => [
                     styles.chip,
@@ -425,7 +437,14 @@ function TypedSetting({
         }}
         onBlur={commit}
         onSubmitEditing={commit}
-        keyboardType={field.type === 'number' ? 'numeric' : 'default'}
+        // iOS's number pad has no minus: a range may go below zero.
+        keyboardType={
+          field.type !== 'number'
+            ? 'default'
+            : Platform.OS === 'ios'
+              ? 'numbers-and-punctuation'
+              : 'numeric'
+        }
         returnKeyType="done"
         placeholderTextColor={colors.muted}
       />
