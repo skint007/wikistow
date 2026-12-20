@@ -37,33 +37,52 @@ export const madeOnce = () =>
 type Go = () => Promise<unknown>;
 
 /**
- * The page and settings calls of one frame's start: `claim` asks, once,
- * as it first writes while it starts, whether this start makes those
- * writes (none for a view's frame). A write made as it starts that it
- * doesn't make is refused. Every page and settings call it asks after
- * that first write, as it starts or after, waits for the answer, so they
- * go in the order it asked them: a write it starts can never land after a
- * later one, a command's included. `starting`: whether its frame was in
- * its `activate` as the call came.
+ * The page and settings calls of one plugin's frames in this document,
+ * its home's and its views', as they start and after. `claim` asks the
+ * app, once a home start, as that start first writes, whether it makes
+ * those writes, by the start's own number (`ids`). A home start's write it
+ * doesn't make is refused, and so is every write a view's frame makes as
+ * it starts, which never asks. Once a claim is asked, every page and
+ * settings call of the plugin's here, any frame's, goes only once it is
+ * answered, so they are sent in the order they were asked: a write a
+ * start was waiting to send is never sent after a later one, a view's or
+ * a command's. A home that starts again (`restart`) asks for itself, after
+ * the claim before.
  */
-export function startWrites(claim: (() => Promise<boolean>) | null) {
-  let answer: Promise<boolean> | null = null;
-  return (call: string, starting: boolean, go: Go): Promise<unknown> => {
-    const write = starting && isWrite(call);
-    if (write && !claim) return Promise.reject(madeOnce());
-    if (write) answer ??= claim!().then((made) => made === true);
-    if (!answer) return go();
-    return answer.then(
-      (made) => {
-        if (write && !made) throw madeOnce();
+export function startWrites(claim: (start: string) => Promise<boolean>, ids: () => string) {
+  /** The last claim asked, settled once it is answered (never failing), which every later call waits for. */
+  let held: Promise<void> | null = null;
+  type Start = { id: string; asked: boolean; made: boolean; refused?: unknown };
+  /** The home's start now: its number, and its claim's answer once it has one. */
+  let home: Start = { id: ids(), asked: false, made: false };
+  return {
+    /** The home's frame started again: another start, with a claim of its own. */
+    restart() {
+      home = { id: ids(), asked: false, made: false };
+    },
+    /** `call`, from the home (`fromHome`) or a view, whose frame was in its `activate` as it came (`starting`). */
+    call(call: string, fromHome: boolean, starting: boolean, go: Go): Promise<unknown> {
+      const write = starting && isWrite(call);
+      if (write && !fromHome) return Promise.reject(madeOnce());
+      const start = home;
+      if (write && !start.asked) {
+        start.asked = true;
+        // After the claim before, answered or not.
+        held = (held ?? Promise.resolve())
+          .then(() => claim(start.id))
+          .then(
+            (answer) => void (start.made = answer === true),
+            (error: unknown) => void (start.refused = error ?? madeOnce()),
+          );
+      }
+      if (!held) return go();
+      // Every call waits on the same: they go in the order they came.
+      return held.then(() => {
+        if (write && start.refused !== undefined) throw start.refused;
+        if (write && !start.made) throw madeOnce();
         return go();
-      },
-      (error: unknown) => {
-        // Not asked, as the plugin was turned off meanwhile: its write isn't made.
-        if (write) throw error;
-        return go();
-      },
-    );
+      });
+    },
   };
 }
 

@@ -7,6 +7,22 @@ function calls() {
   return { went, go: (name: string) => () => (went.push(name), Promise.resolve(name)) };
 }
 
+/** A claim the test answers, by the start that asked. */
+function claims() {
+  const asked: string[] = [];
+  const answers: ((made: boolean) => void)[] = [];
+  const claim = (start: string) => {
+    asked.push(start);
+    return new Promise<boolean>((resolve) => answers.push(resolve));
+  };
+  let next = 0;
+  const ids = () => `start-${(next += 1)}`;
+  return { asked, answers, claim, ids };
+}
+
+const HOME = true;
+const VIEW = false;
+
 describe('the writes a plugin makes as it starts (#1469)', () => {
   it('names page writes and settings changes, and no read', () => {
     for (const call of ['pages.create', 'pages.saveDraft', 'pages.trash', 'settings.update'])
@@ -15,86 +31,101 @@ describe('the writes a plugin makes as it starts (#1469)', () => {
       expect(isWrite(call)).toBe(false);
   });
 
-  it('are refused in a view’s frame, which reads as ever', async () => {
+  it('are refused in a view’s frame, which never asks, and reads as ever', async () => {
     const { went, go } = calls();
-    const writes = startWrites(null);
-    await expect(writes('pages.create', true, go('pages.create'))).rejects.toMatchObject({
+    const claim = vi.fn(async () => true);
+    const writes = startWrites(claim, startIds());
+    await expect(writes.call('pages.create', VIEW, true, go('create'))).rejects.toMatchObject({
       name: 'PluginError',
       code: 'unsupported',
     });
-    await expect(writes('settings.set', true, go('settings.set'))).rejects.toMatchObject({
+    await expect(writes.call('settings.set', VIEW, true, go('set'))).rejects.toMatchObject({
       code: 'unsupported',
     });
-    expect(await writes('pages.list', true, go('pages.list'))).toBe('pages.list');
-    expect(went).toEqual(['pages.list']);
+    expect(await writes.call('pages.list', VIEW, true, go('list'))).toBe('list');
+    // After its start, a view's write (its setter's, a tap's) is made.
+    expect(await writes.call('settings.set', VIEW, false, go('tap'))).toBe('tap');
+    expect(went).toEqual(['list', 'tap']);
+    expect(claim).not.toHaveBeenCalled();
   });
 
-  it('are made by the start the app says makes them, asked once, in the order asked', async () => {
+  it('are made by the home start the app says makes them, asked once, in the order asked', async () => {
     const { went, go } = calls();
-    let answer!: (made: boolean) => void;
-    const claim = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
-    const writes = startWrites(claim);
+    const { asked, answers, claim, ids } = claims();
+    const writes = startWrites(claim, ids);
     // A read before any write isn't held up.
-    expect(await writes('pages.list', true, go('list'))).toBe('list');
-    const made = writes('pages.create', true, go('create'));
-    const after = writes('pages.read', true, go('read'));
-    const again = writes('settings.update', true, go('update'));
+    expect(await writes.call('pages.list', HOME, true, go('list'))).toBe('list');
+    const made = writes.call('pages.create', HOME, true, go('create'));
+    const after = writes.call('pages.read', HOME, true, go('read'));
+    const again = writes.call('settings.update', HOME, true, go('update'));
     await Promise.resolve();
-    // Nothing after the first write goes before the app answers.
     expect(went).toEqual(['list']);
-    answer(true);
+    answers[0]!(true);
     expect(await Promise.all([made, after, again])).toEqual(['create', 'read', 'update']);
     expect(went).toEqual(['list', 'create', 'read', 'update']);
-    expect(claim).toHaveBeenCalledOnce();
+    expect(asked).toEqual(['start-1']);
   });
 
   it('are refused in any other start, which still reads', async () => {
     const { went, go } = calls();
-    const claim = vi.fn(async () => false);
-    const writes = startWrites(claim);
-    await expect(writes('pages.create', true, go('create'))).rejects.toMatchObject({
+    const writes = startWrites(async () => false, startIds());
+    await expect(writes.call('pages.create', HOME, true, go('create'))).rejects.toMatchObject({
       code: 'unsupported',
     });
-    expect(await writes('pages.read', true, go('read'))).toBe('read');
-    await expect(writes('pages.saveDraft', true, go('save'))).rejects.toMatchObject({
+    expect(await writes.call('pages.read', HOME, true, go('read'))).toBe('read');
+    await expect(writes.call('pages.saveDraft', HOME, true, go('save'))).rejects.toMatchObject({
       code: 'unsupported',
     });
-    expect(went).toEqual(['read']);
-    expect(claim).toHaveBeenCalledOnce();
+    // Its command's writes, after its start, are made.
+    expect(await writes.call('pages.saveDraft', HOME, false, go('command'))).toBe('command');
+    expect(went).toEqual(['read', 'command']);
   });
 
-  it('take the app’s refusal of the ask, as one turned off meanwhile, as their own', async () => {
+  it('send nothing of any frame’s before a claim asked is answered: a view’s tap, a command', async () => {
     const { went, go } = calls();
-    const refused = Object.assign(new Error('The plugin was turned off'), { code: 'unloaded' });
-    const writes = startWrites(() => Promise.reject(refused));
-    await expect(writes('pages.create', true, go('create'))).rejects.toBe(refused);
-    expect(await writes('pages.read', true, go('read'))).toBe('read');
-    // Anything other than true makes nothing.
-    const odd = startWrites(() => Promise.resolve('yes' as unknown as boolean));
-    await expect(odd('pages.create', true, go('create'))).rejects.toMatchObject({
-      code: 'unsupported',
-    });
-    expect(went).toEqual(['read']);
-  });
-
-  it('hold a later call, a command’s write too, behind the answer, and let it write', async () => {
-    const { went, go } = calls();
-    let answer!: (made: boolean) => void;
-    const writes = startWrites(() => new Promise<boolean>((resolve) => (answer = resolve)));
-    const atStart = writes('settings.update', true, go('start'));
-    // Its start ended, and the person runs its command, which writes.
-    const command = writes('settings.update', false, go('command'));
+    const { answers, claim, ids } = claims();
+    const writes = startWrites(claim, ids);
+    const atStart = writes.call('settings.update', HOME, true, go('default'));
+    // Its start ended; the person taps a view's toggle, and runs its command.
+    const tap = writes.call('settings.update', VIEW, false, go('tap'));
+    const command = writes.call('pages.saveDraft', HOME, false, go('command'));
     await Promise.resolve();
     expect(went).toEqual([]);
-    answer(false);
-    await expect(atStart).rejects.toMatchObject({ code: 'unsupported' });
-    expect(await command).toBe('command');
-    expect(went).toEqual(['command']);
-    // Never asked: what it does after its start goes at once, its writes too.
-    const idle = calls();
-    const none = startWrites(null);
-    expect(await none('pages.create', false, idle.go('later'))).toBe('later');
-    expect(idle.went).toEqual(['later']);
+    answers[0]!(true);
+    expect(await Promise.all([atStart, tap, command])).toEqual(['default', 'tap', 'command']);
+    expect(went).toEqual(['default', 'tap', 'command']);
+  });
+
+  it('ask again for a home started afresh, after the claim before', async () => {
+    const { went, go } = calls();
+    const { asked, answers, claim, ids } = claims();
+    const writes = startWrites(claim, ids);
+    const first = writes.call('pages.create', HOME, true, go('first'));
+    // Reloaded before the app answered: another start.
+    writes.restart();
+    const second = writes.call('pages.create', HOME, true, go('second'));
+    await Promise.resolve();
+    expect(asked).toEqual(['start-1']);
+    answers[0]!(true);
+    expect(await first).toBe('first');
+    await vi.waitFor(() => expect(asked).toEqual(['start-1', 'start-2']));
+    answers[1]!(false);
+    await expect(second).rejects.toMatchObject({ code: 'unsupported' });
+    expect(went).toEqual(['first']);
+  });
+
+  it('take the app’s refusal of the ask, as one turned off meanwhile, as not made', async () => {
+    const { went, go } = calls();
+    const refused = Object.assign(new Error('The plugin was turned off'), { code: 'unloaded' });
+    const writes = startWrites(() => Promise.reject(refused), startIds());
+    await expect(writes.call('pages.create', HOME, true, go('create'))).rejects.toBe(refused);
+    expect(await writes.call('pages.read', HOME, true, go('read'))).toBe('read');
+    // Anything other than true makes nothing.
+    const odd = startWrites(() => Promise.resolve('yes' as unknown as boolean), startIds());
+    await expect(odd.call('pages.create', HOME, true, go('create'))).rejects.toMatchObject({
+      code: 'unsupported',
+    });
+    expect(went).toEqual(['read']);
   });
 
   it('are told apart by start, each document’s own', () => {

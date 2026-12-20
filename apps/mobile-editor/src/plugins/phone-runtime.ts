@@ -130,6 +130,16 @@ export function replaceChannel(element: HTMLElement, channel: ReplaceChannel) {
   replaceChannels.set(element, channel);
 }
 
+/** What a home has registered before it says anything. */
+const NOTHING_REGISTERED: Registered = {
+  blocks: [],
+  inline: [],
+  regions: [],
+  replaced: [],
+  commands: [],
+  events: [],
+};
+
 /** How long a page waits for a plugin to start before it shows its page and draws on. */
 const START_MS = 5_000;
 
@@ -412,23 +422,18 @@ export function createPhoneRuntime({
           if (startedFully() && lastRegistered) registered(lastRegistered);
         };
         /**
-         * Whether its home's start makes its writes (#1469): asked of the
-         * app once, as it first writes as it starts, for that start alone.
-         * A home whose frame loads afresh starts again: another start,
-         * with writes of its own (`restarted`).
+         * Its frames' page and settings calls here (#1469): whether its
+         * home's start makes the writes it makes as it starts, asked of
+         * the app once, as it first writes; a view's frame never makes
+         * them, as the web never starts a plugin to draw a view.
          */
-        const homeStart = () => {
-          const startId = nextStart();
-          return startWrites(
-            () =>
-              call({ id: pluginId, version: plugin.plugin.key }, 'start.writes', [
-                startId,
-              ]) as Promise<boolean>,
-          );
-        };
-        let homeWrites = homeStart();
-        /** A view's frame never makes its start's writes: the web never starts a plugin to draw a view. */
-        const viewWrites = startWrites(null);
+        const writes = startWrites(
+          (startId) =>
+            call({ id: pluginId, version: plugin.plugin.key }, 'start.writes', [
+              startId,
+            ]) as Promise<boolean>,
+          nextStart,
+        );
 
         /**
          * What any of the plugin's frames asks: the host's answer, as the
@@ -523,9 +528,7 @@ export function createPhoneRuntime({
           return (name: string, args: unknown[]) =>
             name.startsWith('pages.') || name.startsWith('settings.')
               ? // Its start read as the call comes, before anything waits, as `navigatingWhy` is.
-                (from.home ? homeWrites : viewWrites)(name, from.starting(), () =>
-                  answer(name, args),
-                )
+                writes.call(name, from.home, from.starting(), () => answer(name, args))
               : answer(name, args);
         };
 
@@ -666,13 +669,15 @@ export function createPhoneRuntime({
           },
           // Loaded again, as it reloaded itself: its `activate` runs again,
           // a start of its own, whose writes are its own to ask for (#1469).
+          // What it registered before is gone with it: what it registers now is mirrored.
           restarted: () => {
             if (!loadedOnce) {
               loadedOnce = true;
               return;
             }
             starting = true;
-            homeWrites = homeStart();
+            writes.restart();
+            registered(NOTHING_REGISTERED);
           },
         });
         frames.add(home);
