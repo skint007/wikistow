@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { sealOnDevice } from '../src/device-seal.ts';
 import { canonical, utf8 } from '../src/encoding.ts';
+import { headingTexts } from '../src/reader/reading.ts';
 import {
   FolderId,
   generateIdentity,
@@ -127,6 +128,73 @@ describe('a page index', () => {
   });
 });
 
+// What `[[Page#` offers (#1355): each heading as the reader names it, which
+// is what a link to it names (`headingId`).
+describe('a page’s headings', () => {
+  const names = (markdown: string) =>
+    indexOf(page(home, 'plan', [], markdown)).headings(home, PageId.parse('plan'));
+
+  it('names each as the reader does, not as search reads it', () => {
+    const markdown = [
+      '---',
+      'tags: [a]',
+      '# not a heading',
+      '---',
+      '# user_id',
+      '## Q&A: what’s next? ##',
+      '### 🌱 Sowing',
+      '## Beds *and* `rows` &amp; [paths](https://example.com)',
+      '#### Notes',
+      'Setext #',
+      '======',
+      'Two',
+      'lines',
+      '------',
+      '#### Notes',
+      '##',
+    ].join('\n');
+    expect(names(markdown)).toEqual([
+      'user_id',
+      'Q&A: what’s next?',
+      '🌱 Sowing',
+      'Beds and rows & paths',
+      'Notes',
+      'Setext #',
+      'Two\nlines',
+      'Notes',
+    ]);
+  });
+
+  it('names them as the reader’s own heading function does', () => {
+    for (const markdown of [
+      '# a_b_c\n\n## x  \ny\n\n# *a* **b** ~~c~~ ==d== $e$ `f`',
+      '# A <b>bold</b> &copy; \\* [[Bed|bed]] ![alt](i.png) https://example.com',
+      'Para\n\n   ### Indented ###   \n\nSet *ext*\n---\n\n# Closed \\#\n\n#\ttab',
+    ]) {
+      expect(names(markdown)).toEqual(headingTexts(markdown));
+    }
+  });
+
+  it('leaves out those in quotes, lists and code, and none for a page it doesn’t hold', () => {
+    expect(names('> # Quoted\n\n- # Listed\n\n```\n# Code\n```\n\n# Own')).toEqual(['Own']);
+    expect(names('No headings here.')).toEqual([]);
+    expect(indexOf(page(home, 'plan', [], '# A')).headings(work, PageId.parse('plan'))).toEqual([]);
+  });
+
+  it('keeps the brackets of a link it takes from a definition elsewhere, which no link names', () => {
+    // As the reader names them, `See docs` and `Fact`: such a name is left
+    // out where headings are offered (`writableInLink`), never offered wrongly.
+    expect(
+      names('# See [docs]\n\n# Fact[^1]\n\n[docs]: https://example.com\n[^1]: A note.'),
+    ).toEqual(['See [docs]', 'Fact[^1]']);
+  });
+
+  it('leaves out a heading the limits cut, and those past the text it keeps', () => {
+    const long = `# ${'a'.repeat(20 * 1024)}`;
+    expect(names(`# First\n\n${long}\n\n# Last`)).toEqual(['First', 'Last']);
+  });
+});
+
 describe('the pages linking to a page', () => {
   /** A page whose links are given as the index keeps them, titled `title`. */
   const linking = (
@@ -239,7 +307,29 @@ describe('a kept index', () => {
     expect(openKept(ctx, sealKept(ctx, times, '1.0.0'), '1.0.0')).toEqual(times);
   });
 
-  it('opens as nothing when kept before headings, properties, links or times were, even by the same build', () => {
+  it('keeps each page’s heading names, which a page kept before them opens without', () => {
+    const sealed = sealKept(
+      ctx,
+      keptPages(indexOf(page(home, 'soup', [], '# user_id\n\nb\n\n## *Hot* soup'))),
+      '1.0.0',
+    );
+    expect([...(openKept(ctx, sealed, '1.0.0')?.values() ?? [])][0]?.headingNames).toEqual([
+      'user_id',
+      'Hot soup',
+    ]);
+    // An index derived from another keeps them, or takes a page's new ones.
+    const [doc] = page(home, 'soup', [], '');
+    const index = indexOf(page(home, 'soup', [], '# A'));
+    expect(index.headings(home, doc.pageId)).toEqual(['A']);
+    expect(index.with([[doc]]).headings(home, doc.pageId)).toEqual(['A']);
+    const newer = { ...doc, revisionId: RevisionId.parse('soup-r2') };
+    const next = index.with([
+      [newer, { title: 'soup', text: 'B', headings: [0], headingNames: ['B'] }],
+    ]);
+    expect(next.headings(home, doc.pageId)).toEqual(['B']);
+  });
+
+  it('opens as nothing when kept before headings, their names, properties, links or times were, even by the same build', () => {
     // As `sealKept` seals, with the rows an earlier build wrote.
     const seal = (rows: unknown[][]) =>
       sealOnDevice(
@@ -249,14 +339,19 @@ describe('a kept index', () => {
         utf8(JSON.stringify(rows)),
       );
     const row = ['bean-soup-r1', home, 'bean-soup', 'Bean soup', 'text'];
-    expect(openKept(ctx, seal([[...row, [0], [], [], null]]), '1.0.0')?.size).toBe(1);
+    expect(openKept(ctx, seal([[...row, [0], ['A'], [], [], null]]), '1.0.0')?.size).toBe(1);
+    expect(openKept(ctx, seal([[...row, [0], [], [], null]]), '1.0.0')).toBeNull();
     expect(openKept(ctx, seal([[...row, [0], [], []]]), '1.0.0')).toBeNull();
     expect(openKept(ctx, seal([[...row, [], []]]), '1.0.0')).toBeNull();
     expect(openKept(ctx, seal([[...row, []]]), '1.0.0')).toBeNull();
     expect(openKept(ctx, seal([row]), '1.0.0')).toBeNull();
-    expect(openKept(ctx, seal([[...row, [-1], [], [], null]]), '1.0.0')).toBeNull();
+    expect(openKept(ctx, seal([[...row, [-1], [], [], [], null]]), '1.0.0')).toBeNull();
     expect(
-      openKept(ctx, seal([[...row, [], [{ key: 'a', type: 'map', value: 1 }], [], null]]), '1.0.0'),
+      openKept(
+        ctx,
+        seal([[...row, [], [], [{ key: 'a', type: 'map', value: 1 }], [], null]]),
+        '1.0.0',
+      ),
     ).toBeNull();
   });
 });

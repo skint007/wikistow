@@ -17,19 +17,20 @@ import type { IndexOpening } from './bridge';
 /**
  * The pages of the space the app sent (`IndexOpening`), as a search index
  * the client library reads (`PageIndex`): what query tables list and
- * references to other pages show. Only what those read is in it, no text.
+ * references to other pages show, and the headings `[[Page#` offers. Only
+ * what those read is in it, no text.
  */
 export function indexOf(spaceId: string, opening: IndexOpening): searchOperations.PageIndex {
   const index = new searchOperations.PageIndex();
   for (const page of opening.pages) {
-    const { title, properties, links, updated, ...doc } = page;
+    const { title, properties, links, updated, headingNames, ...doc } = page;
     index.addText(
       {
         ...doc,
         spaceId: SpaceId.parse(spaceId),
         pageId: PageId.parse(doc.pageId),
       } as searchOperations.SearchPage,
-      { title, text: '', properties, links, updated },
+      { title, text: '', headingNames, properties, links, updated },
     );
   }
   return index;

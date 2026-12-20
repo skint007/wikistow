@@ -143,6 +143,17 @@ export class PageIndex extends SearchIndex<SearchPage> {
   }
 
   /**
+   * The names of the page's own headings, in order, as the reader names
+   * them (`headingNames`), in the version this index holds, or a change
+   * waiting on this device over it: what `[[Page#` offers (#1355). None for
+   * a page this person can't open. A heading in a quote or a list, or past
+   * the text the index keeps of a long page, isn't there.
+   */
+  headings(spaceId: SpaceId, pageId: PageId): readonly string[] {
+    return this.#lookup().byPage.get(pageKey(spaceId, pageId))?.page.headingNames ?? [];
+  }
+
+  /**
    * The pages in `pageId`'s space that link to it, by title, then ID: each
    * page's links (`indexedLinks`) resolved as the reader resolves them,
    * through the version's link table when its entry names a page this
@@ -260,6 +271,7 @@ export class PageIndex extends SearchIndex<SearchPage> {
         title: text.title,
         text: text.text,
         headings: text.headings ?? [],
+        headingNames: text.headingNames ?? [],
         properties: text.properties ?? [],
         links: text.links ?? [],
         updated: text.updated ?? null,
@@ -318,12 +330,13 @@ export class PageIndex extends SearchIndex<SearchPage> {
  */
 const typedOver = new WeakSet<Readonly<IndexedPage<SearchPage>>>();
 
-/** Whether `held` holds `content`: its title, text, headings, properties, links and time. */
+/** Whether `held` holds `content`: its title, text, headings and their names, properties, links and time. */
 function sameText(held: Readonly<IndexedPage<SearchPage>>, content: IndexedText): boolean {
   return (
     held.title === content.title &&
     held.text === content.text &&
     JSON.stringify(held.headings) === JSON.stringify(content.headings ?? []) &&
+    JSON.stringify(held.headingNames) === JSON.stringify(content.headingNames ?? []) &&
     JSON.stringify(held.properties) === JSON.stringify(content.properties ?? []) &&
     JSON.stringify(held.links) === JSON.stringify(content.links ?? []) &&
     held.updated === (content.updated ?? null)
@@ -897,6 +910,7 @@ export type KeptPages = ReadonlyMap<
     title: string;
     text: string;
     headings: readonly number[];
+    headingNames: readonly string[];
     properties: readonly Readonly<PropertyData>[];
     links: readonly Readonly<IndexedLink>[];
     updated: string | null;
@@ -909,7 +923,7 @@ export const keptPages = (index: SearchIndex<SearchPage>): KeptPages =>
     index
       .pages()
       .filter((page) => !typedOver.has(page))
-      .map(({ doc, title, text, headings, properties, links, updated }) => [
+      .map(({ doc, title, text, headings, headingNames, properties, links, updated }) => [
         doc.revisionId,
         {
           spaceId: doc.spaceId,
@@ -917,6 +931,7 @@ export const keptPages = (index: SearchIndex<SearchPage>): KeptPages =>
           title,
           text,
           headings,
+          headingNames,
           properties,
           links,
           updated,
@@ -940,6 +955,7 @@ const KeptJson = z.array(
     z.string(),
     z.string(),
     z.array(z.number().int().nonnegative()),
+    z.array(z.string()),
     z.array(KeptProperty),
     z.array(KeptLink),
     z.iso.datetime().nullable(),
@@ -951,8 +967,8 @@ const KeptJson = z.array(
 // another account or server's. They are bound to the app's `build` too:
 // another build may reduce pages differently (`searchText`), so its file
 // opens as nothing and every page is read again. So does one kept before
-// headings, properties, links or times were (its rows have a field fewer),
-// whatever its build.
+// headings, their names (#1355), properties, links or times were (its rows
+// have a field fewer), whatever its build.
 const KEPT_KEY = 'search-index-key/v1';
 const keptAd = (ctx: ClientContext, build: string) =>
   canonical('search-index/v1', [ctx.installationId, ctx.identity.public.id, build]);
@@ -966,6 +982,7 @@ export function sealKept(ctx: ClientContext, kept: KeptPages, build: string): Ui
     page.title,
     page.text,
     page.headings,
+    page.headingNames,
     page.properties,
     page.links.map(({ key, pageId }) => [key, pageId]),
     page.updated,
@@ -980,19 +997,33 @@ export function openKept(ctx: ClientContext, sealed: Uint8Array, build: string):
   try {
     const json = KeptJson.parse(JSON.parse(decodeUtf8(plaintext, 'search index')));
     return new Map(
-      json.map(([id, spaceId, pageId, title, text, headings, properties, links, updated]) => [
-        id,
-        {
+      json.map(
+        ([
+          id,
           spaceId,
           pageId,
           title,
           text,
           headings,
+          headingNames,
           properties,
-          links: links.map(([key, target]) => ({ key, pageId: target })),
+          links,
           updated,
-        },
-      ]),
+        ]) => [
+          id,
+          {
+            spaceId,
+            pageId,
+            title,
+            text,
+            headings,
+            headingNames,
+            properties,
+            links: links.map(([key, target]) => ({ key, pageId: target })),
+            updated,
+          },
+        ],
+      ),
     );
   } catch {
     return null;

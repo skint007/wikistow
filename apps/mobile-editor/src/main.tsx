@@ -54,7 +54,9 @@ import {
   bannerAttachment,
   COVER_NAMESPACE,
   coverOf,
+  PageId,
   pageMerge,
+  searchOperations,
   SpaceId,
   type PagePayload,
 } from '@wikistow/client';
@@ -62,6 +64,7 @@ import { AttachmentsPanel, TitleField } from '@/page/draft-parts';
 import { PluginsContext } from '@/plugins/runtime';
 import { editorPlugins, useEditorToolbar } from './plugins/editor-plugins';
 import { MergeOnly, type MergeOnlyMessage } from './merge-only';
+import { SentIndex } from './sent-index';
 
 /** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
 function attachmentLink(ref: AttachmentRef) {
@@ -124,15 +127,37 @@ function Editor({
     },
     [targets, onLinks],
   );
+  // The index, asked of the app once, for another page's headings or Add
+  // property's keys; the app sends it again as it changes.
+  const indexWanted = useRef(false);
+  const wantIndex = useCallback(() => {
+    if (indexWanted.current) return;
+    indexWanted.current = true;
+    send({ type: 'wantIndex' });
+  }, []);
+  // Query tables and references to other pages, from the index the app sent.
+  const { spaceId, pageId } = opening.page;
+  const opened = indexed === 'failed' ? null : indexed;
+  const index = useMemo(() => (opened ? indexOf(spaceId, opened) : null), [spaceId, opened]);
+  // The index as it is now, which another page's headings are read from as
+  // a link asks for them.
+  const [sent] = useState(() => new SentIndex<searchOperations.PageIndex>());
+  useEffect(() => sent.set(indexed === 'failed' ? 'failed' : index), [sent, indexed, index]);
   const links = useMemo<LinkAssist>(
     () => ({
       pages: linking.pages,
       targets: () => targets,
       selfId: opening.page.pageId,
       table,
-      // Another page's aren't offered yet (#1252's follow-up): which of its
-      // versions this person may read must follow access as it changes.
-      headings: async () => [],
+      // Another page's, as the index the app sent holds them (#1355): in the
+      // version this person may see, or a change waiting on the phone, as
+      // its tables and references are. Before the app has sent one, it is
+      // asked for, and the link's headings wait for it, as the web's wait
+      // for the page's read.
+      headings: async (linked) => {
+        const now = await sent.read(wantIndex);
+        return now ? linkHeadings(now.headings(SpaceId.parse(spaceId), PageId.parse(linked))) : [];
+      },
       // This one's as typed, read as the web's (`readHeadings`).
       ownHeadings: async (markdown) => linkHeadings(await readHeadings(markdown)),
       // Made by the app, which then says what links may name.
@@ -146,12 +171,8 @@ function Editor({
         if (!merged.current) setChoosing(link);
       },
     }),
-    [opening, linking.pages, targets, table, pick],
+    [opening, linking.pages, targets, table, pick, sent, wantIndex, spaceId],
   );
-  // Query tables and references to other pages, from the index the app sent.
-  const { spaceId, pageId } = opening.page;
-  const opened = indexed === 'failed' ? null : indexed;
-  const index = useMemo(() => (opened ? indexOf(spaceId, opened) : null), [spaceId, opened]);
   const others = useMemo(
     () => editorOtherPages(index, { spaceId, selfId: pageId, pages: linking.pages, links: table }),
     [index, spaceId, pageId, linking.pages, table],
@@ -162,7 +183,6 @@ function Editor({
   // use, from the index, which the app sends once they are wanted, as the
   // web's builds it then (`usePropertyKeys`).
   const { parentId } = linking;
-  const keysWanted = useRef(false);
   const propertyKeys = useMemo<PropertyKeys>(
     () => ({
       keys:
@@ -174,13 +194,9 @@ function Editor({
                 Parameters<typeof index.keys>[0]['folderId']
               > | null,
             }),
-      load: () => {
-        if (keysWanted.current) return;
-        keysWanted.current = true;
-        send({ type: 'wantIndex' });
-      },
+      load: wantIndex,
     }),
-    [index, spaceId, parentId],
+    [index, spaceId, parentId, wantIndex],
   );
   const queryTable = useCallback(
     (source: string) => (

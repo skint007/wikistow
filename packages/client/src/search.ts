@@ -1,4 +1,5 @@
 import { splitFrontmatter } from './markdown/frontmatter.ts';
+import { markdownText, parseMarkdown } from './markdown/index.ts';
 import {
   findProperty,
   foldPropertyName,
@@ -121,17 +122,25 @@ export class SearchIndex<T> {
 
   /**
    * Index a page as another index read it (`pages`): its title, its text
-   * already reduced and where its headings start in it, its properties and
-   * its links, none if left out, and when its version was saved, null if
-   * left out. Only while the index is built: not once it is derived
+   * already reduced and where its headings start in it, their names, its
+   * properties and its links, none if left out, and when its version was
+   * saved, null if left out. Only while the index is built: not once it is derived
    * (`with`), or derived from.
    */
   addText(
     doc: T,
-    { title, text, headings = [], properties = [], links = [], updated = null }: IndexedText,
+    {
+      title,
+      text,
+      headings = [],
+      headingNames = [],
+      properties = [],
+      links = [],
+      updated = null,
+    }: IndexedText,
   ): void {
     if (this.#frozen) throw new Error('An index derived, or derived from, doesn’t change');
-    this.#base.add({ doc, title, text, headings, properties, links, updated });
+    this.#base.add({ doc, title, text, headings, headingNames, properties, links, updated });
     this.#held = null;
   }
 
@@ -447,6 +456,8 @@ export type IndexedPage<T> = {
   title: string;
   text: string;
   headings: readonly number[];
+  /** Its own headings' text, as the reader names them (`headingNames`). */
+  headingNames: readonly string[];
   properties: readonly Readonly<PropertyData>[];
   links: readonly Readonly<IndexedLink>[];
   /** When the server took the version indexed (`OpenedRevision.createdAt`), or null if unknown. */
@@ -466,6 +477,7 @@ export type IndexedText = {
   title: string;
   text: string;
   headings?: readonly number[];
+  headingNames?: readonly string[];
   properties?: readonly Readonly<PropertyData>[];
   links?: readonly Readonly<IndexedLink>[];
   updated?: string | null;
@@ -473,16 +485,20 @@ export type IndexedText = {
 
 /**
  * What the index keeps of a page's Markdown: its text for search, where its
- * headings start in it, and its properties.
+ * headings start in it and their names, and its properties.
  */
 export function indexedContent(markdown: string): {
   text: string;
   headings: number[];
+  headingNames: string[];
   properties: PropertyData[];
 } {
   const properties = propertyData(splitFrontmatter(markdown).frontmatter);
+  const { text, headings, sources } = reduced(markdown, {});
   return {
-    ...reducedText(markdown),
+    text,
+    headings,
+    headingNames: headingNames(sources),
     // Copied: a string cut from the page's Markdown can hold all of it in memory.
     properties:
       properties.length > 0 ? (JSON.parse(JSON.stringify(properties)) as PropertyData[]) : [],
@@ -895,8 +911,20 @@ export function searchText(
  */
 export function reducedText(
   markdown: string,
-  { limit = TEXT_LIMIT, lineLimit = LINE_LIMIT }: { limit?: number; lineLimit?: number } = {},
+  limits: { limit?: number; lineLimit?: number } = {},
 ): { text: string; headings: number[] } {
+  const { text, headings } = reduced(markdown, limits);
+  return { text, headings };
+}
+
+/**
+ * `reducedText`, with the Markdown each of those headings is written in,
+ * by itself (`headingNames` reads it), or null for one cut by the limits.
+ */
+function reduced(
+  markdown: string,
+  { limit = TEXT_LIMIT, lineLimit = LINE_LIMIT }: { limit?: number; lineLimit?: number },
+): { text: string; headings: number[]; sources: (string | null)[] } {
   // The lines of the page's frontmatter, its fences included, as the loop
   // splits them: a comment in it is no heading, nor its closing fence an
   // underline.
@@ -905,6 +933,8 @@ export function reducedText(
     front === null ? 0 : front.split(/\r\n?|\n/).length - (front.endsWith('\n') ? 1 : 0);
   let lineAt = -1;
   const headings: number[] = [];
+  // Each heading's Markdown, as written, beside where it starts.
+  const sources: (string | null)[] = [];
   // The footnotes the page defines: a reference to any other is text.
   const notes = new Set<string>();
   for (const [, label = ''] of markdown.matchAll(FOOTNOTE_DEFINITION)) notes.add(noteLabel(label));
@@ -916,6 +946,9 @@ export function reducedText(
   // The paragraph being read, its length, its quote depth (or in a table, its
   // rows' depth) and how many list items and footnote definitions it's in.
   let paragraph: string[] = [];
+  // Its lines as written, past their indent, and whether the limits cut it.
+  let written: string[] = [];
+  let cut = false;
   let size = 0;
   let depth = 0;
   let nested = 0;
@@ -932,15 +965,28 @@ export function reducedText(
   // line), how its lines read, and the quotes and list items it's in, which
   // it ends with.
   let html: { end: string; read: HtmlReading; quoted: number; items: number } | null = null;
-  const keep = (text: string, heading = false) => {
+  const keep = (text: string, source: string | null | false = false) => {
     if (!text) return;
-    if (heading) headings.push(length);
+    if (source !== false) {
+      headings.push(length);
+      sources.push(source);
+    }
     kept.push(text);
     length += text.length + 1;
   };
-  const end = (heading = false) => {
-    keep(inline(paragraph.slice(defined).join('\n'), notes), heading);
+  // An ATX heading stands as its line; the paragraph a setext underline
+  // makes one is read as underlined, whichever way it was.
+  const end = (heading: 'atx' | 'setext' | false = false) => {
+    const source =
+      heading === false || cut
+        ? null
+        : heading === 'atx'
+          ? written.join('\n')
+          : `${written.join('\n')}\n===`;
+    keep(inline(paragraph.slice(defined).join('\n'), notes), heading && source);
     paragraph = [];
+    written = [];
+    cut = false;
     size = 0;
     defined = 0;
   };
@@ -1055,7 +1101,7 @@ export function reducedText(
     let opened: HtmlBlock | null = null;
     read: {
       if (breaks) {
-        end(underlines);
+        end(underlines && 'setext');
         table = false;
         break read;
       }
@@ -1067,6 +1113,7 @@ export function reducedText(
       ) {
         // The line before was the table's header.
         const header = paragraph.pop();
+        written.pop();
         end();
         keep(inline(header ?? '', notes));
         table = true;
@@ -1083,7 +1130,7 @@ export function reducedText(
         run !== undefined ||
         (!deep && /^(?:(?:-\s*)+|=+\s*|([*_])\s*(?:\1\s*){2,})$/.test(content))
       ) {
-        end(!code && run === undefined && underlines);
+        end(!code && run === undefined && underlines && 'setext');
         table = false;
         if (code) keep(content.trim());
         break read;
@@ -1108,18 +1155,23 @@ export function reducedText(
       } else {
         table = false;
         carried = open && !starts;
-        if (!carried || size + text.length > lineLimit) end();
+        // A paragraph too long is read in pieces, and none is a heading's whole text.
+        const piece = carried && size + text.length > lineLimit;
+        if (!carried || piece) end();
         if (paragraph.length === 0) {
+          cut = piece;
           depth = inner;
           nested = matched + (opens?.items.length ?? 0);
           waiting = 'label';
         }
         if (waiting !== null) waiting = heading ? null : defining(content, waiting);
         paragraph.push(text);
+        written.push(content);
+        if (line !== whole) cut = true;
         size += text.length + 1;
         if (waiting === 'label' || waiting === 'title') defined = paragraph.length;
         // `#` alone is a heading with no text, which is none.
-        if (heading) end(own && opens === null && /^#{1,6}\s/.test(content));
+        if (heading) end(own && opens === null && /^#{1,6}\s/.test(content) && 'atx');
       }
     }
     if (!carried) {
@@ -1133,7 +1185,31 @@ export function reducedText(
   if (html !== null) release(html.read);
   end();
   const text = clip(kept.join('\n'), limit);
-  return { text, headings: headings.filter((at) => at < text.length) };
+  const within = headings.filter((at) => at < text.length).length;
+  return { text, headings: headings.slice(0, within), sources: sources.slice(0, within) };
+}
+
+/**
+ * The text of each heading written in `sources` (`reduced`), in order, as
+ * the reader names a heading (`headingTexts`, `headingId`), which is what a
+ * link to one names (#1355). Read from the heading's own Markdown, not the
+ * search text, which drops more (`user_id` reads `user id` there). They
+ * are read in one parse, apart from the rest of the page, which keeps it
+ * cheap: a link or footnote a heading takes from a definition elsewhere
+ * keeps its brackets, which a link can't name (`writableInLink`), so it is
+ * left out where headings are offered, never named wrongly. None, if the
+ * parse doesn't find one heading for each.
+ */
+function headingNames(sources: readonly (string | null)[]): string[] {
+  const written = sources.filter((source) => source !== null);
+  if (written.length === 0) return [];
+  const blocks = parseMarkdown(written.join('\n\n')).children.filter(
+    (node) => node.type !== 'definition',
+  );
+  if (blocks.length !== written.length || blocks.some((node) => node.type !== 'heading')) {
+    return [];
+  }
+  return blocks.map((node) => markdownText(node).trim());
 }
 
 /** A setext heading's underline. */
