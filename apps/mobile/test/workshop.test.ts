@@ -59,11 +59,8 @@ function page() {
   };
 }
 
-/** Who the preview's page names in a call: the plugin, and the key it runs by (#1394). */
-const runs = async (phone: Awaited<ReturnType<typeof workshopOn>>, pluginId: string) => ({
-  pluginId,
-  version: (await phone.plugins.set()).plugins[0]?.plugin.key ?? '',
-});
+/** A call from the preview's page: the workshop answers by plugin only (#1445). */
+const greet = { pluginId: 'greet', version: '' };
 
 describe('BuildQueue', () => {
   it('sends nothing until the page says it is ready, then answers each build by number', async () => {
@@ -194,7 +191,6 @@ describe('WorkshopPlugins', () => {
 
   it('answers the plugin from the sample pages only', async () => {
     const phone = await workshopOn();
-    const greet = await runs(phone, 'greet');
     const sample = phone.workshop.samples.put({ title: 'Sample', markdown: 'Hi' });
     const read = (await phone.plugins.answer(
       greet,
@@ -223,7 +219,6 @@ describe('WorkshopPlugins', () => {
 
   it('opens only a sample page, and refuses a plugin that isn’t running', async () => {
     const phone = await workshopOn();
-    const greet = await runs(phone, 'greet');
     const sample = phone.workshop.samples.put({ title: 'Sample', markdown: '' });
     const opened: string[] = [];
     await phone.plugins.answer(
@@ -242,7 +237,12 @@ describe('WorkshopPlugins', () => {
       ),
     ).rejects.toMatchObject({ code: 'unsupported' });
     await expect(
-      phone.plugins.answer({ ...greet, pluginId: 'other' }, 'pages.list', [], place(sample.pageId)),
+      phone.plugins.answer(
+        { pluginId: 'other', version: '' },
+        'pages.list',
+        [],
+        place(sample.pageId),
+      ),
     ).rejects.toBeInstanceOf(PluginRefusal);
     // Turned off from the plugin: nothing runs in the preview.
     await phone.plugins.answer(greet, 'enable', [false], place(sample.pageId));
@@ -250,37 +250,6 @@ describe('WorkshopPlugins', () => {
     await expect(
       phone.plugins.answer(greet, 'pages.list', [], place(sample.pageId)),
     ).rejects.toMatchObject({ code: 'unloaded' });
-    phone.end();
-  });
-  it('refuses a call from a page still running the version before', async () => {
-    const phone = await workshopOn();
-    const sample = phone.workshop.samples.put({ title: 'Sample', markdown: 'Hi' });
-    const before = await runs(phone, 'greet');
-    // One already on its way as the preview switches is refused too.
-    const during = phone.plugins.answer(
-      before,
-      'pages.read',
-      [{ spaceId: 'workshop-samples', pageId: sample.pageId }],
-      place(sample.pageId),
-    );
-    await phone.workshop.allowAppCode(true);
-    await expect(during).rejects.toMatchObject({ code: 'unloaded' });
-    await expect(
-      phone.plugins.answer(
-        before,
-        'pages.read',
-        [{ spaceId: 'workshop-samples', pageId: sample.pageId }],
-        place(sample.pageId),
-      ),
-    ).rejects.toMatchObject({ code: 'unloaded' });
-    await expect(
-      phone.plugins.answer(
-        await runs(phone, 'greet'),
-        'pages.read',
-        [{ spaceId: 'workshop-samples', pageId: sample.pageId }],
-        place(sample.pageId),
-      ),
-    ).resolves.toBeDefined();
     phone.end();
   });
 });
