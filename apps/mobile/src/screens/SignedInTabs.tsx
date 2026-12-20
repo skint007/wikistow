@@ -216,6 +216,16 @@ function useFollowing(
         keeper.changed(ctx);
       },
     });
+    // A new version of the person's contacts record, written on another
+    // device, as a plugin turned off or its page access narrowed there
+    // (#1442): read and taken, which tells what follows it
+    // (`watchContacts`). Read too as the stream opens, for what came before.
+    void library.watchContactsChanges({
+      baseUrl: server,
+      fetch: checked,
+      signal: stop.signal,
+      onChange: () => void library.readNewerContacts(ctx).catch(() => {}),
+    });
     return () => {
       stop.abort();
       settled();
@@ -506,14 +516,23 @@ export function SignedInTabs({
   useEffect(() => () => plugins.end(), [plugins]);
   // A plugin theme chosen on this phone, over the palette, while its plugin offers it (#1270).
   const { colors, here: pluginThemes } = usePluginThemeColors(plugins, palette);
-  // The session confirmed, as after an offline start: the plugins are listed
-  // afresh from the record it read, and every page and the themes with them.
-  const confirmedBefore = useRef(following.confirmed);
+  // The record the session holds changed: its own write, one merged from
+  // another device, the one read at confirmation or heard of from the
+  // server (#1442). Plugins it turned off or narrowed stop drawing.
+  useEffect(
+    () => given.library.watchContacts(given.ctx, () => plugins.recordChanged()),
+    [given.library, given.ctx, plugins],
+  );
+  // While the server can be reached, a listing that failed or left a
+  // plugin's files out, as when the connection went during the first, is
+  // asked again, for pages and themes alike (#1448).
+  const reachable = useSyncExternalStore(
+    given.connection.subscribe,
+    () => given.connection.get().online,
+  );
   useEffect(() => {
-    const was = confirmedBefore.current;
-    confirmedBefore.current = following.confirmed;
-    if (following.confirmed && !was) plugins.changed();
-  }, [following.confirmed, plugins]);
+    plugins.reachable(reachable && following.confirmed);
+  }, [plugins, reachable, following.confirmed]);
   // The files decrypted for the share sheet go as a session starts and
   // ends (#1319), but for the one handed out last, which its app may still
   // be reading as the vault locks behind the share sheet.

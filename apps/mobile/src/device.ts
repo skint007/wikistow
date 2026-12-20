@@ -418,6 +418,9 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       });
     },
     watchTreeChanges: client.watchTreeChanges,
+    watchContactsChanges: client.watchContactsChanges,
+    readNewerContacts: client.readNewerContacts,
+    watchContacts: client.watchContacts,
     comments: {
       rules: client.commentRules,
       pageComments: client.commentOperations.pageComments,

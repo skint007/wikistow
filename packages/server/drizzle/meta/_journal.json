@@ -400,6 +400,13 @@
       "when": 1797316811310,
       "tag": "0056_phone_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1797768472394,
+      "tag": "0057_contacts_changes",
+      "breakpoints": true
     }
   ]
 }

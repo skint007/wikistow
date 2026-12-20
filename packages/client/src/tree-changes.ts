@@ -1,4 +1,10 @@
-import { commentRoutes, structureRoutes, type PageId, type SpaceId } from '@wikistow/contracts';
+import {
+  commentRoutes,
+  contactsRoutes,
+  structureRoutes,
+  type PageId,
+  type SpaceId,
+} from '@wikistow/contracts';
 import type { z } from 'zod';
 import type { Fetch } from './api/client.ts';
 import { eventLines, jsonLines } from './json-lines.ts';
@@ -42,6 +48,21 @@ export const watchCommentChanges = ({
 }: Watching & { onChange: (pageIds: PageId[]) => void }): Promise<void> =>
   watchStream(commentRoutes.commentChanges, options, ({ pageIds }) => onChange(pageIds));
 
+/**
+ * Hear each time the person's contacts record gets a new version, from any
+ * of their devices (`contactsRoutes.contactsChanges`): `onChange` runs for
+ * each event, and also each time the stream opens, the first time
+ * included, since a version written before it listened went unheard. The
+ * app then reads the record again (`readNewerContacts`).
+ */
+export const watchContactsChanges = ({
+  onChange,
+  ...options
+}: Omit<Watching, 'onMissed'> & { onChange: () => void }): Promise<void> =>
+  watchStream(contactsRoutes.contactsChanges, { ...options, onMissed: onChange }, onChange, {
+    missedAtStart: true,
+  });
+
 type Watching = {
   baseUrl?: string;
   fetch?: Fetch;
@@ -60,9 +81,11 @@ async function watchStream<E extends z.ZodType>(
     onMissed,
   }: Watching,
   onEvent: (event: z.output<E>) => void,
+  /** Whether what came before the first stream counts as missed too. */
+  { missedAtStart = false }: { missedAtStart?: boolean } = {},
 ): Promise<void> {
   let pause = FIRST_PAUSE_MS;
-  let dropped = false;
+  let dropped = missedAtStart;
   while (!signal.aborted) {
     try {
       const response = await send(`${baseUrl}${path}`, {

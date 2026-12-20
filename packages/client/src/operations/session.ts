@@ -321,7 +321,8 @@ export async function confirmSession(
   const unseen = ctx.kept && unseenRestore(restore, ctx.kept.restoredAt);
   if (unseen) ctx.kept?.startOver(unseen.restoredAt);
   const owner = { api: ctx.api, installationId, identity: ctx.identity };
-  const book = await readContacts(owner, unseen ? null : ctx.contacts.book.mark);
+  const before = ctx.contacts.book.mark;
+  const book = await readContacts(owner, unseen ? null : before);
   ctx.contacts.book = book;
   ctx.kept?.keepContacts(book);
   // Pins from the record served now, as an online unlock takes them: a key
@@ -334,6 +335,7 @@ export async function confirmSession(
   // under these, as after a contacts write (`forgetSpaces`).
   ctx.spaces.clear();
   delete ctx.unconfirmed;
+  tellContacts(ctx, before);
   return 'confirmed';
 }
 
@@ -536,6 +538,80 @@ async function keepAgentPins(ctx: ClientContext, pins: AgentPins): Promise<void>
   }
 }
 
+/** What hears each time a session takes a newer contacts record (`watchContacts`). */
+const contactsListeners = new WeakMap<ClientContext['contacts'], Set<() => void>>();
+
+/**
+ * Hear each time this session takes a newer version of the person's
+ * contacts record: one it wrote, one written elsewhere that a write of its
+ * own merged with after a lost race, the one read as the session was
+ * confirmed, and one read by `readNewerContacts`. What follows the record,
+ * as the plugins the person approved, reads it again then. Returns the
+ * way to stop.
+ */
+export function watchContacts(ctx: ClientContext, listener: () => void): () => void {
+  let listeners = contactsListeners.get(ctx.contacts);
+  if (!listeners) {
+    listeners = new Set();
+    contactsListeners.set(ctx.contacts, listeners);
+  }
+  const own = listeners;
+  // Its own function each time, so one listener given twice stops apart.
+  const heard = () => listener();
+  own.add(heard);
+  return () => void own.delete(heard);
+}
+
+// Tell what watches the record, if the session holds another version than
+// `before` now. One that throws never fails what took the record.
+function tellContacts(ctx: ClientContext, before: ContactsMark | null) {
+  const now = ctx.contacts.book.mark;
+  if (now?.version === before?.version && now?.contactsHash === before?.contactsHash) return;
+  for (const listener of [...(contactsListeners.get(ctx.contacts) ?? [])]) {
+    try {
+      listener();
+    } catch {
+      // Its own concern.
+    }
+  }
+}
+
+/**
+ * Read the person's contacts record again, and take it if the server holds
+ * a newer version than this session, as when another of their devices
+ * wrote one (`watchContactsChanges`): checked against the session's mark as
+ * every read is (`readContacts`), kept as the session keeps a record it
+ * wrote, with the pins it holds trusted, and told (`watchContacts`). One
+ * at a time with the session's writes, so neither takes an older record
+ * than the other left. True if it took one. A session not confirmed yet,
+ * or an agent's, reads nothing: confirming reads it (`confirmSession`).
+ * A record that fails its checks throws, as at unlock, and is not taken.
+ */
+export function readNewerContacts(ctx: ClientContext): Promise<boolean> {
+  if (ctx.agent || ctx.unconfirmed) return Promise.resolve(false);
+  const read = async () => {
+    if (ctx.unconfirmed) return false;
+    const before = ctx.contacts.book.mark;
+    const owner = { api: ctx.api, installationId: ctx.installationId, identity: ctx.identity };
+    const book = await readContacts(owner, before);
+    if (!book.mark || (before && book.mark.version <= before.version)) return false;
+    // Another write may have taken a newer one meanwhile: never one older.
+    const now = ctx.contacts.book.mark;
+    if (now !== before && (!now || now.version >= book.mark.version)) return false;
+    ctx.contacts.book = book;
+    ctx.kept?.keepContacts(book);
+    ctx.trust.load(book.payloads);
+    tellContacts(ctx, before);
+    return true;
+  };
+  const run = (writing.get(ctx.contacts) ?? Promise.resolve()).then(read, read);
+  writing.set(
+    ctx.contacts,
+    run.catch(() => {}),
+  );
+  return run;
+}
+
 async function writeQueued(
   ctx: ClientContext,
   changes: readonly ContactsChange[],
@@ -555,6 +631,7 @@ async function writeQueued(
           writing.every((change) => changeHolds(change, payloads)) && (holds?.(payloads) ?? true)
       : holds;
     try {
+      const before = ctx.contacts.book.mark;
       ctx.contacts.book = await writeContacts(
         owner,
         ctx.contacts.book,
@@ -562,6 +639,9 @@ async function writeQueued(
         confirmed ? { holds: confirmed } : {},
       );
       ctx.kept?.keepContacts(ctx.contacts.book);
+      // Pins another device wrote meanwhile, before anyone hears of it.
+      ctx.trust.load(ctx.contacts.book.payloads);
+      tellContacts(ctx, before);
       break;
     } catch (error) {
       const kept =
@@ -575,8 +655,6 @@ async function writeQueued(
       all = kept;
     }
   }
-  // Pins another device wrote meanwhile.
-  ctx.trust.load(ctx.contacts.book.payloads);
 }
 
 // The changes left once every pin the stored record disagrees with is
@@ -600,12 +678,14 @@ async function withoutConflictingPins(
   };
   const dropped = changes.filter(conflicts);
   if (dropped.length === 0) return null;
+  const before = ctx.contacts.book.mark;
   ctx.contacts.book = stored;
   ctx.kept?.keepContacts(stored);
   ctx.trust.reload(
     stored.payloads,
     dropped.flatMap((change) => (change.kind === 'pin' ? [change.pin.identity] : [])),
   );
+  tellContacts(ctx, before);
   return changes.filter((change) => !dropped.includes(change));
 }
 

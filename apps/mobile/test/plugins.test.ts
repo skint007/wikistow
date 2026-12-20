@@ -3,11 +3,13 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { draftOpened } from '../src/plugin-drafts.ts';
 import {
   commandsOf,
+  LISTED_MS,
   panelsOf,
   PhonePlugins,
   PluginRefusal,
   refusalOf,
   replacerOf,
+  RETRY_FIRST_MS,
   runsCode,
   runsOnPhone,
   type PluginPagesTools,
@@ -199,6 +201,37 @@ function session(
   return { plugins, asked };
 }
 
+/** A library with a theme plugin, `dusk`, and a plugin with code and a theme, `off`. */
+function themed() {
+  const theme = (id: string) => ({
+    id,
+    name: `Theme ${id}`,
+    base: 'dark',
+    stylesheet: `${id}.css`,
+  });
+  return [
+    {
+      id: 'dusk',
+      versions: [
+        {
+          hash: HASH,
+          manifest: manifest('dusk', {
+            ui: undefined,
+            styles: [],
+            blocks: [],
+            inline: [],
+            themes: [theme('dusk')],
+          }),
+        },
+      ],
+    },
+    {
+      id: 'off',
+      versions: [{ hash: HASH, manifest: manifest('off', { themes: [theme('off')] }) }],
+    },
+  ];
+}
+
 const place = {
   page: { spaceId: SPACE, pageId: 'page-in' },
   read: async () => 'shown version',
@@ -253,70 +286,150 @@ describe('the phone’s plugins', () => {
     expect(asked).toHaveLength(2);
   });
 
-  it('offers the themes the plugins it runs have, each with its stylesheet read', async () => {
+  it('offers the themes the plugins it runs have, from its listing, each with its stylesheet read', async () => {
     state.approvals = [
       { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
       { id: 'off', hash: HASH, enabled: false, access: [], ownParts: [], settings: {} },
     ];
-    const theme = (id: string) => ({
-      id,
-      name: `Theme ${id}`,
+    const { plugins } = session(themed());
+    // Nothing listed yet: none.
+    expect(plugins.themesNow()).toEqual([]);
+    await plugins.set();
+    const dusk = {
+      pluginId: 'dusk',
+      pluginName: 'dusk',
+      id: 'dusk',
+      name: 'Theme dusk',
       base: 'dark',
-      stylesheet: `${id}.css`,
-    });
-    const { plugins } = session([
-      {
-        id: 'dusk',
-        versions: [
-          {
-            hash: HASH,
-            manifest: manifest('dusk', {
-              ui: undefined,
-              styles: [],
-              blocks: [],
-              inline: [],
-              themes: [theme('dusk')],
-            }),
-          },
-        ],
-      },
-      {
-        id: 'off',
-        versions: [{ hash: HASH, manifest: manifest('off', { themes: [theme('off')] }) }],
-      },
-    ]);
-    expect(await plugins.themes()).toEqual([
-      {
-        pluginId: 'dusk',
-        pluginName: 'dusk',
-        id: 'dusk',
-        name: 'Theme dusk',
-        base: 'dark',
-        css: '/* dusk.css */',
-      },
-    ]);
+      css: '/* dusk.css */',
+    };
+    expect(plugins.themesNow()).toEqual([dusk]);
+    // The same list while nothing changed, as what draws them keeps it.
+    expect(plugins.themesNow()).toBe(plugins.themesNow());
+    // Turned off on another device: gone at once, before any listing.
+    state.approvals = [{ ...state.approvals[0]!, enabled: false }, state.approvals[1]!];
+    expect(plugins.themesNow()).toEqual([]);
   });
 
-  it('says each new listing as it ends, and not a listing answered from the last', async () => {
+  it('tells the places when a listing changes what runs, not when one told of first ends', async () => {
     state.approvals = [
       { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
     ];
     const { plugins } = session([
       { id: 'on', versions: [{ hash: HASH, manifest: manifest('on') }] },
     ]);
-    let heard = 0;
-    plugins.onListed(() => (heard += 1));
+    const told = vi.fn();
+    plugins.subscribe(told);
+    // The first: all that asked wait for it.
     await plugins.set();
     await Promise.resolve();
-    expect(heard).toBe(1);
-    // Within the minute: the same listing, said once.
-    await plugins.set();
-    await Promise.resolve();
-    expect(heard).toBe(1);
+    expect(told).not.toHaveBeenCalled();
+    // Changed under You: told at once, and not again as the next ends.
     plugins.changed();
+    expect(told).toHaveBeenCalledTimes(1);
     await plugins.set();
     await Promise.resolve();
-    expect(heard).toBe(2);
+    expect(told).toHaveBeenCalledTimes(1);
+    // A minute on, listed again with its access changed: told as it ends.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + LISTED_MS);
+      state.approvals = [{ ...state.approvals[0]!, access: [{ spaceId: SPACE }] }];
+      await plugins.set();
+      await Promise.resolve();
+      expect(told).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('hears the record change on another device, and tells only when its plugins changed', async () => {
+    state.approvals = [
+      { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    const { plugins } = session([
+      { id: 'on', versions: [{ hash: HASH, manifest: manifest('on') }] },
+    ]);
+    expect((await plugins.set()).plugins).toHaveLength(1);
+    const told = vi.fn();
+    plugins.subscribe(told);
+    // A newer record that changed nothing of its plugins, as a pin: nothing.
+    plugins.recordChanged();
+    await vi.waitFor(() => Promise.resolve());
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(told).not.toHaveBeenCalled();
+    // Its page access narrowed on another device: told, and listed again by it.
+    state.approvals = [{ ...state.approvals[0]!, access: [{ spaceId: SPACE }] }];
+    plugins.recordChanged();
+    await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+    expect((await plugins.set()).plugins[0]?.access).toEqual([{ spaceId: SPACE }]);
+    // Turned off there: told again, and it runs nowhere.
+    state.approvals = [{ ...state.approvals[0]!, enabled: false }];
+    plugins.recordChanged();
+    await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(2));
+    expect((await plugins.set()).plugins).toEqual([]);
+  });
+
+  it('lists again while the server can be reached, after a listing that left a file out', async () => {
+    state.approvals = [
+      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    // The connection goes as the theme's stylesheet is read, once.
+    let failing = true;
+    const { plugins } = session(themed(), undefined, undefined, undefined, async () => {
+      if (failing) throw new Error('offline');
+    });
+    const told = vi.fn();
+    plugins.subscribe(told);
+    // The plugin runs; its theme is left out.
+    expect((await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id)).toEqual(['dusk']);
+    expect(plugins.themesNow()).toEqual([]);
+    // Not reachable yet: nothing more is asked.
+    failing = false;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(told).not.toHaveBeenCalled();
+    // Reachable: listed again at once, told, and the theme is there.
+    plugins.reachable(true);
+    await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+    expect(plugins.themesNow().map(({ id }) => id)).toEqual(['dusk']);
+    plugins.end();
+  });
+
+  it('tries again after a pause while each listing still leaves something out', async () => {
+    state.approvals = [
+      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    let tries = 0;
+    vi.useFakeTimers();
+    try {
+      const { plugins } = session(themed(), undefined, undefined, undefined, async () => {
+        tries += 1;
+        if (tries < 3) throw new Error('offline');
+      });
+      plugins.reachable(true);
+      await plugins.set().catch(() => null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(tries).toBe(1);
+      // A pause, then again; a longer one, then again, which works.
+      await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS);
+      expect(tries).toBe(2);
+      await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS);
+      expect(tries).toBe(2);
+      await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS);
+      expect(tries).toBe(3);
+      expect(plugins.themesNow().map(({ id }) => id)).toEqual(['dusk']);
+      // Complete: nothing more.
+      await vi.advanceTimersByTimeAsync(LISTED_MS * 2);
+      expect(tries).toBe(3);
+      // Unreachable, nothing is tried; once it can be reached again, only if short.
+      plugins.reachable(false);
+      plugins.reachable(true);
+      await vi.advanceTimersByTimeAsync(LISTED_MS);
+      expect(tries).toBe(3);
+      plugins.end();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('lists afresh and tells the pages when the person changes their plugins under You', async () => {

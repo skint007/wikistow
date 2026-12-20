@@ -83,7 +83,7 @@ const database = await createMigratedDatabase('wikistow_e2e');
 const blobDir = await mkdtemp(join(tmpdir(), 'wikistow-e2e-blobs-'));
 const { db, close } = connect(database.url);
 
-const { app, treeChanges, commentChanges } = createApp({
+const { app, treeChanges, commentChanges, contactsChanges } = createApp({
   db,
   config: {
     databaseUrl: database.url,
@@ -109,6 +109,7 @@ const { app, treeChanges, commentChanges } = createApp({
 // Sidebars load again as trees change, as with the real server.
 const treeListener = await listenForTreeChanges(database.url, treeChanges.changed, {
   onComment: commentChanges.changed,
+  onContacts: contactsChanges.changed,
 });
 const fetch: typeof app.fetch = (request, ...rest) => {
   const { pathname, search } = new URL(request.url);
@@ -255,6 +256,7 @@ const shutdown = () => {
   });
   treeChanges.close();
   commentChanges.close();
+  contactsChanges.close();
 };
 process.once('SIGTERM', shutdown);
 process.once('SIGINT', shutdown);

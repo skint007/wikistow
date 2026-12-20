@@ -44,38 +44,36 @@ function colorsFor(theme: PhoneTheme): Colors {
 /**
  * The colours the session's screens draw in: `palette`'s, or the plugin
  * theme chosen here while a running plugin offers it; and what Appearance
- * offers. The themes are listed again as the plugins change; a listing that
- * fails keeps the last, as the plugins keep what runs while the server is away.
+ * offers. The themes come with the plugins' own listing (`themesNow`), so
+ * they follow what runs: one turned off goes at once, here or on another
+ * device, and the rest are read again as the plugins are listed again,
+ * which the listing does by itself when the first was cut short (#1448). A
+ * listing that fails keeps the last, as the plugins keep what runs while
+ * the server is away.
  */
 export function usePluginThemeColors(
   plugins: PhonePlugins,
   palette: Colors,
 ): { colors: Colors; here: PluginThemesHere } {
-  const [themes, setThemes] = useState<readonly PhoneTheme[]>([]);
+  const themes = useSyncExternalStore(plugins.subscribe, () => plugins.themesNow());
+  // Draws again once a listing asked here ends, so the themes are read from it.
+  const [, setRead] = useState(0);
   useEffect(() => {
     let gone = false;
-    // Only the latest read's answer: one that ends after a newer one, as a
-    // slow stylesheet's from before a plugin was turned off, says nothing.
-    let asked = 0;
-    const list = () => {
-      const read = (asked += 1);
-      void plugins.themes().then(
-        (listed) => {
-          if (!gone && read === asked) setThemes(listed);
+    // Listed now, and again as the plugins change: the listing asked tells
+    // nobody as it ends, so its themes are read once it has.
+    const list = () =>
+      void plugins.set().then(
+        () => {
+          if (!gone) setRead((was) => was + 1);
         },
         () => {},
       );
-    };
     list();
-    // Read again as the plugins change, and as a listing ends, as the first
-    // that works after an offline start: a read already answered from it
-    // reads it again at once, and asks nothing more of the server.
-    const stopChanges = plugins.subscribe(list);
-    const stopListed = plugins.onListed(list);
+    const stop = plugins.subscribe(list);
     return () => {
       gone = true;
-      stopChanges();
-      stopListed();
+      stop();
     };
   }, [plugins]);
   const store = chosenHere();

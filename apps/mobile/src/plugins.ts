@@ -51,6 +51,22 @@ export type PhonePlugin = {
 /** What a page runs (`PluginSet`): the plugins, and the frame's runtime they run with. */
 export type PluginSet = { runtime: string; plugins: PhonePlugin[] };
 
+/**
+ * One listing of the session's plugins (#1448): what pages run, and the
+ * themes those plugins offer, read together, so pages and themes go by the
+ * same running set. `complete`: nothing was left out for want of the
+ * server, as the library's answer or a plugin's file; one that isn't is
+ * listed again once the phone can reach the server (`reachable`).
+ */
+type Listing = {
+  set: PluginSet;
+  /** Each with the version of the plugin that offers it, as the record must still have it on. */
+  themes: (PhoneTheme & { version: string })[];
+  complete: boolean;
+  /** What of it pages and themes go by, to tell whether a listing changed anything. */
+  key: string;
+};
+
 /** A plugin's refusal, as its page hands it on: the SDK's codes. */
 export class PluginRefusal extends Error {
   readonly code: string;
@@ -70,6 +86,13 @@ export const FILE_LIMIT = 5 * 1024 * 1024;
 
 /** How long a listing stands before a page asks for it again. */
 export const LISTED_MS = 60_000;
+
+/**
+ * How long after a listing that left something out it is tried again,
+ * while the server can be reached: doubled after each in a row, up to a
+ * listing's own minute.
+ */
+export const RETRY_FIRST_MS = 2_000;
 
 /** Whether a plugin says it works on a phone: one that doesn't say runs, as on the web. */
 export const runsOnPhone = (plugin: InstalledPlugin) => plugin.manifest.platforms?.phone !== 'none';
@@ -170,12 +193,33 @@ export class PhonePlugins {
   readonly #runtime: () => Promise<string>;
   /** Each file read, by plugin, version and path: a version's files never change. */
   readonly #files = new Map<string, Promise<string>>();
-  #listed: { at: number; set: Promise<PluginSet> } | null = null;
+  #listed: { at: number; listing: Promise<Listing> } | null = null;
+  /** The last listing that ended, which themes are read from (`themesNow`). */
+  #last: Listing | null = null;
+  /** The newest listing asked for failed, with or without one standing before it. */
+  #failed = false;
+  /** Listings asked for and not ended yet. */
+  #listing = 0;
+  /**
+   * The next listing was told of before it was asked (`changed`): what
+   * hears of changes asks for it then, so its end tells nobody again.
+   */
+  #toldAhead = false;
+  /** Whether the phone can reach the server now: online, the session confirmed (`reachable`). */
+  #reachable = false;
+  #retry: { timer: ReturnType<typeof setTimeout> | null; pause: number } = {
+    timer: null,
+    pause: RETRY_FIRST_MS,
+  };
+  /** The record's plugin approvals as last heard (`recordChanged`). */
+  #heardRecord: string | null = null;
+  /** The client library's plugin operations, once loaded: what reads the record now. */
+  #operations: Awaited<ReturnType<typeof client>>['pluginOperations'] | null = null;
+  /** The themes last given (`themesNow`), kept while the same, so what draws them keeps its own. */
+  #themesGiven: { key: string; themes: PhoneTheme[] } = { key: '[]', themes: [] };
   /** The library as last listed in this session, for when the server is away. */
   #library: pluginRoutes.LibraryPlugin[] | null = null;
   readonly #listeners = new Set<() => void>();
-  /** Told as each new listing ends with what runs, as after one that failed: what reads it reads again. */
-  readonly #listedListeners = new Set<() => void>();
   /** How many times the plugins changed in this session, for what draws them (`changes`). */
   #changes = 0;
   /**
@@ -209,20 +253,15 @@ export class PhonePlugins {
     this.#runtime = runtime;
   }
 
-  /** Told when the plugins change, as when one is turned off: pages ask again. */
+  /**
+   * Told when the plugins change: one turned on or off, its page access or
+   * settings changed, here or on another device (`recordChanged`), and when
+   * a listing ends that changed what runs or the themes, as the first that
+   * works after an offline start. Pages and themes ask again.
+   */
   subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
     return () => void this.#listeners.delete(listener);
-  };
-
-  /**
-   * Told each time a new listing ends, whoever asked for it: what reads the
-   * plugins outside a page, as their themes, reads them again, as a page's
-   * listing after an offline start may be the first that works.
-   */
-  onListed = (listener: () => void) => {
-    this.#listedListeners.add(listener);
-    return () => void this.#listedListeners.delete(listener);
   };
 
   /** How many times the plugins changed in this session: what You's plugin screens draw again by. */
@@ -234,28 +273,102 @@ export class PhonePlugins {
    * web keeps what runs while the server is away.
    */
   set(): Promise<PluginSet> {
+    return this.#current().then(({ set }) => set);
+  }
+
+  /** The listing standing, or a new one once it is a minute old. */
+  #current(): Promise<Listing> {
     const now = Date.now();
-    if (this.#listed && now - this.#listed.at < LISTED_MS) return this.#listed.set;
-    const before = this.#listed?.set;
-    const set = this.#listingQueue
-      .then(() => this.#list())
-      .catch((error: unknown) => {
-        if (before) return before;
-        throw error;
-      });
-    this.#listingQueue = set.catch(() => {});
-    this.#listed = { at: now, set };
-    // One that fails isn't kept: the next page asks again.
-    set.then(
+    if (this.#listed && now - this.#listed.at < LISTED_MS) return this.#listed.listing;
+    const before = this.#listed?.listing;
+    const toldAhead = this.#toldAhead;
+    this.#toldAhead = false;
+    this.#listing += 1;
+    // A try waiting is this one: its end says whether another is needed.
+    if (this.#retry.timer) clearTimeout(this.#retry.timer);
+    this.#retry.timer = null;
+    const asked = this.#listingQueue.then(() => this.#list());
+    const listing = asked.catch((error: unknown) => {
+      if (before) return before;
+      throw error;
+    });
+    this.#listingQueue = listing.catch(() => {});
+    this.#listed = { at: now, listing };
+    void asked.then(
+      (ended) => this.#listingEnded(ended, toldAhead),
       () => {
-        if (this.#ended) return;
-        for (const listener of [...this.#listedListeners]) listener();
-      },
-      () => {
-        if (this.#listed?.set === set) this.#listed = null;
+        // One that fails isn't kept: the next page asks again.
+        if (this.#listed?.listing === listing && !before) this.#listed = null;
+        this.#failedListing();
       },
     );
-    return set;
+    return listing;
+  }
+
+  /**
+   * A listing ended: it holds, and what goes by it is told if it changed
+   * anything, unless it was told of before it was asked (`changed`). The
+   * first, after none failed, tells nobody: all that asked wait for it.
+   */
+  #listingEnded(listing: Listing, toldAhead: boolean) {
+    this.#listing -= 1;
+    if (this.#ended) return;
+    const before = this.#last;
+    const failedBefore = this.#failed;
+    this.#last = listing;
+    this.#failed = false;
+    if (listing.complete) this.#retry.pause = RETRY_FIRST_MS;
+    const changed = before ? before.key !== listing.key : failedBefore;
+    if (changed && !toldAhead) this.#tell();
+    this.#retryIfShort();
+  }
+
+  #failedListing() {
+    this.#listing -= 1;
+    if (this.#ended) return;
+    this.#failed = true;
+    this.#retryIfShort();
+  }
+
+  /** Tell what draws the plugins that they changed: they ask again. */
+  #tell() {
+    this.#changes += 1;
+    for (const listener of [...this.#listeners]) listener();
+  }
+
+  /**
+   * Whether the phone can reach the server now: online, and the session
+   * confirmed, so the record it lists by is the server's (#1448). While it
+   * can, a listing that failed or left something out is asked again, at
+   * once as it comes back, then after a pause that doubles each time.
+   */
+  reachable(on: boolean) {
+    if (this.#ended) return;
+    const was = this.#reachable;
+    this.#reachable = on;
+    if (!on) {
+      if (this.#retry.timer) clearTimeout(this.#retry.timer);
+      this.#retry = { timer: null, pause: RETRY_FIRST_MS };
+      return;
+    }
+    if (!was) this.#retryIfShort(true);
+  }
+
+  /** List again if the last listing failed or left something out, while the server can be reached. */
+  #retryIfShort(now = false) {
+    if (this.#ended || !this.#reachable || this.#retry.timer) return;
+    // One under way says how it went as it ends.
+    if (this.#listing > 0) return;
+    if (!this.#failed && this.#last?.complete) return;
+    const pause = now ? 0 : this.#retry.pause;
+    if (!now) this.#retry.pause = Math.min(this.#retry.pause * 2, LISTED_MS);
+    this.#retry.timer = setTimeout(() => {
+      this.#retry.timer = null;
+      // One asked meanwhile says how it went as it ends.
+      if (this.#ended || !this.#reachable || this.#listing > 0) return;
+      this.#listed = null;
+      void this.#current().catch(() => {});
+    }, pause);
   }
 
   /**
@@ -267,17 +380,21 @@ export class PhonePlugins {
    * replaced meanwhile runs as it is now, or not at all. One approved
    * meanwhile waits for the next listing, which its change asks for.
    */
-  async #list(): Promise<PluginSet> {
+  async #list(): Promise<Listing> {
     const { ctx } = this.#tools();
     const { approvedPlugins, pluginOperations } = await client();
+    this.#operations = pluginOperations;
     const { pluginRoutes } = await contracts();
     const approvals = pluginOperations.listPluginApprovals(ctx);
+    this.#heardRecord ??= recordKey(approvals);
     const runtime = this.#runtime();
     if (approvals.length === 0) {
       const text = await runtime;
       this.#reconcile(pluginOperations.listPluginApprovals, []);
-      return { runtime: text, plugins: [] };
+      return listingOf({ runtime: text, plugins: [] }, [], true);
     }
+    // Left out for want of the server: listed again once it answers.
+    let complete = true;
     let library: pluginRoutes.LibraryPlugin[];
     try {
       library = (
@@ -292,6 +409,7 @@ export class PhonePlugins {
     } catch (error) {
       if (!this.#library) throw error;
       library = this.#library;
+      complete = false;
     }
     /** Which plugins may run, as the record and this phone's choices are when asked. */
     const runnable = () => {
@@ -320,6 +438,7 @@ export class PhonePlugins {
             read.set(`${manifest.id}/${plugin.key}`, { ui, script, styles });
           } catch {
             // Its files can't be read now: it doesn't run on this page.
+            complete = false;
           }
         }),
       ),
@@ -330,11 +449,29 @@ export class PhonePlugins {
         ? [{ plugin, access: approval.access, settings: approval.settings, ...files }]
         : [];
     });
+    // The themes those it runs offer, each with its stylesheet read, in
+    // plugin order: one that can't be read now is left out, as a plugin's
+    // files are, and read again with the next listing.
+    const themes = (
+      await Promise.all(
+        listed.flatMap(({ plugin }) =>
+          themeOptions([plugin]).map(async ({ stylesheet, ...option }) => {
+            try {
+              const css = await this.#file(plugin, stylesheet);
+              return { ...option, css, version: plugin.key };
+            } catch {
+              complete = false;
+              return null;
+            }
+          }),
+        ),
+      )
+    ).filter((each) => each !== null);
     this.#reconcile(
       pluginOperations.listPluginApprovals,
       listed.map(({ plugin }) => plugin),
     );
-    return { runtime: text, plugins: listed };
+    return listingOf({ runtime: text, plugins: listed }, themes, complete);
   }
 
   /**
@@ -400,24 +537,40 @@ export class PhonePlugins {
   }
 
   /**
-   * The themes the running plugins offer (#1270), each with its stylesheet
-   * read, in plugin order: one whose stylesheet can't be read now is left
-   * out, as its plugin's files are.
+   * The themes the running plugins offer (#1270), from the last listing
+   * that ended, in plugin order, each with its stylesheet read (#1448):
+   * only those whose plugin the record, as it is now, still has turned on
+   * at the version listed, and this phone doesn't keep off, so one turned
+   * off goes at once, while the plugins are listed again. The same list
+   * while nothing changed.
    */
-  async themes(): Promise<PhoneTheme[]> {
-    const { plugins } = await this.set();
-    const read = await Promise.all(
-      plugins.flatMap(({ plugin }) =>
-        themeOptions([plugin]).map(async ({ stylesheet, ...option }) => {
-          try {
-            return { ...option, css: await this.#file(plugin, stylesheet) };
-          } catch {
-            return null;
-          }
-        }),
-      ),
+  themesNow(): readonly PhoneTheme[] {
+    const last = this.#last;
+    const operations = this.#operations;
+    if (!last || !operations || this.#ended) return this.#given([]);
+    const approvals = operations.listPluginApprovals(this.#tools().ctx);
+    const off = this.#offHere(approvals);
+    const running = this.#running;
+    return this.#given(
+      last.themes.flatMap(({ version, ...theme }) => {
+        const approval = approvals.find(({ id }) => id === theme.pluginId);
+        const on =
+          approval?.enabled &&
+          approval.hash === version &&
+          !off.includes(theme.pluginId) &&
+          (!running || running.get(theme.pluginId) === version);
+        return on ? [theme] : [];
+      }),
     );
-    return read.filter((each) => each !== null);
+  }
+
+  /** `themes`, as the same list given last if nothing in it changed. */
+  #given(themes: PhoneTheme[]): readonly PhoneTheme[] {
+    const key = JSON.stringify(
+      themes.map(({ pluginId, id, css }) => [pluginId, id, css.length, css]),
+    );
+    if (key !== this.#themesGiven.key) this.#themesGiven = { key, themes };
+    return this.#themesGiven.themes;
   }
 
   /**
@@ -429,11 +582,36 @@ export class PhonePlugins {
     // One turned off, removed or replaced is unloaded at once, as the web
     // unloads it, whether or not a page lists them again.
     void client()
-      .then(({ pluginOperations }) => this.#reconcile(pluginOperations.listPluginApprovals))
+      .then(({ pluginOperations }) => {
+        this.#heardRecord = recordKey(pluginOperations.listPluginApprovals(this.#tools().ctx));
+        this.#reconcile(pluginOperations.listPluginApprovals);
+      })
       .catch(() => {});
     this.#listed = null;
-    this.#changes += 1;
-    for (const listener of [...this.#listeners]) listener();
+    // What hears of it asks for the next listing now.
+    this.#toldAhead = true;
+    this.#tell();
+  }
+
+  /**
+   * The session took a newer contacts record (`watchContacts`): one written
+   * on another device, heard from the server (#1442), or merged by a write
+   * of this phone's. If it changed what the person approved of plugins, on
+   * or off, their version, page access, own parts or settings, it is as
+   * after a change under You: what runs is unloaded or listed again, and
+   * every place told, so none draws what the old listing allowed.
+   */
+  recordChanged() {
+    if (this.#ended) return;
+    void client()
+      .then(({ pluginOperations }) => {
+        if (this.#ended) return;
+        const key = recordKey(pluginOperations.listPluginApprovals(this.#tools().ctx));
+        if (key === this.#heardRecord) return;
+        this.#heardRecord = key;
+        this.changed();
+      })
+      .catch(() => {});
   }
 
   /**
@@ -815,12 +993,57 @@ export class PhonePlugins {
   /** The session ended: nothing more is answered. */
   end() {
     this.#ended = true;
+    if (this.#retry.timer) clearTimeout(this.#retry.timer);
+    this.#retry.timer = null;
+    this.#last = null;
     for (const caller of this.#callers.values()) caller.stop.abort();
     this.#callers.clear();
     this.#files.clear();
     this.#listed = null;
     this.#listeners.clear();
   }
+}
+
+/** What of the record's plugin approvals a change to tells the places (`recordChanged`). */
+const recordKey = (
+  approvals: readonly {
+    id: string;
+    hash: string;
+    enabled: boolean;
+    access: readonly unknown[];
+    ownParts?: readonly string[];
+    settings?: unknown;
+  }[],
+) =>
+  JSON.stringify(
+    approvals.map(({ id, hash, enabled, access, ownParts, settings }) => [
+      id,
+      hash,
+      enabled,
+      access,
+      ownParts ?? [],
+      settings ?? {},
+    ]),
+  );
+
+/** A listing of `set` and `themes`, with what of it changes what pages and themes show. */
+function listingOf(set: PluginSet, themes: Listing['themes'], complete: boolean): Listing {
+  const key = JSON.stringify([
+    set.runtime.length,
+    set.plugins.map(({ plugin, access, settings, ui, script, styles }) => [
+      plugin.manifest.id,
+      plugin.key,
+      plugin.enabled,
+      plugin.ownParts,
+      access,
+      settings,
+      ui !== null,
+      script !== null,
+      styles.length,
+    ]),
+    themes.map(({ pluginId, id, version }) => [pluginId, id, version]),
+  ]);
+  return { set, themes, complete, key };
 }
 
 /**
