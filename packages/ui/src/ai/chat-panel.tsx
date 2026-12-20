@@ -615,8 +615,10 @@ function Composer({
   // From Send until the reply starts. After Stop, a tool call still settling isn't shown as work.
   const [starting, setStarting] = useState(false);
   if (starting && replying) setStarting(false);
+  // A message on its way, from this box or one drawn before it (#1411).
+  const taken = useSyncExternalStore(chat.subscribe, () => chat.state().sending);
   const running = replying || applying;
-  const busy = running || sending;
+  const busy = running || sending || taken;
   const including = page !== null && included === page.pageId;
   const send = async () => {
     const message = text.trim();
@@ -675,10 +677,10 @@ function Composer({
         )
       }
       error={error}
-      working={running || starting}
+      working={running || starting || taken}
       running={running}
       disabled={disabled}
-      canSend={!disabled && !sending && text.trim() !== ''}
+      canSend={!disabled && !busy && text.trim() !== ''}
       onSend={() => void send()}
       onStop={() => chat.stop()}
     />

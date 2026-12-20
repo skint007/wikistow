@@ -910,8 +910,10 @@ function Composer({
   const [sending, setSending] = useState(false);
   const [starting, setStarting] = useState(false);
   if (starting && replying) setStarting(false);
+  // A message on its way, from this screen or one opened before it (#1411).
+  const taken = useSyncExternalStore(chat.subscribe, () => chat.state().sending);
   const running = replying || applying;
-  const busy = running || sending;
+  const busy = running || sending || taken;
   const send = async () => {
     const message = text.trim();
     if (!message || busy || disabled) return;
@@ -972,7 +974,7 @@ function Composer({
         </View>
       )}
       {error && <Problem>{error}</Problem>}
-      {(running || starting) && (
+      {(running || starting || taken) && (
         <View style={styles.aboutLine} accessibilityLiveRegion="polite">
           <ActivityIndicator size="small" color={colors.muted} />
           <Text style={parts.small}>{w.working}</Text>
@@ -1000,7 +1002,7 @@ function Composer({
           <SmallButton
             testID="assistant-send"
             label={w.send}
-            disabled={disabled || sending || text.trim() === ''}
+            disabled={disabled || busy || text.trim() === ''}
             onPress={() => void send()}
           />
         )}
