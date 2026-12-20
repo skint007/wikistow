@@ -196,7 +196,8 @@ export class LinkCompletion {
     // looked up again (`LinkAssist.cheapHeadings`): what the lookup finds
     // now may have none of them.
     const shownFor = forTyping(typing);
-    const again = typing.kind === 'link' && typing.typed.includes('#') && this.#links().cheapHeadings;
+    const again =
+      typing.kind === 'link' && typing.typed.includes('#') && this.#links().cheapHeadings;
     if (this.#list && (this.#shownFor !== shownFor || again)) this.#show(null);
     this.#finding = true;
     void this.#options(typing).then((found) => {
