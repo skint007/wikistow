@@ -1616,6 +1616,95 @@ describe('the phone’s plugins', () => {
     ]);
   });
 
+  describe('a plugin that read under access widened and narrowed back (#1485)', () => {
+    const whole = { spaceId: SPACE, folderId: null, access: 'read' };
+    const folder = { ...whole, folderId: 'folder-1' };
+    const approval = {
+      id: 'lister',
+      hash: HASH,
+      enabled: true,
+      access: [folder],
+      ownParts: [],
+      settings: {},
+    };
+    const listed = (set: { plugins: { restart?: number; access: unknown }[] }) => set.plugins[0];
+    const setUp = async () => {
+      state.approvals = [approval];
+      state.spaces = [{ id: SPACE, metadata: null }];
+      const made = session([
+        { id: 'lister', versions: [{ hash: HASH, manifest: manifest('lister') }] },
+      ]);
+      expect(listed(await made.plugins.set())).toMatchObject({ access: [folder], restart: 0 });
+      const told = vi.fn();
+      made.plugins.subscribe(told);
+      return { ...made, told };
+    };
+
+    it('runs afresh when both looks at the record find it as before, the read between them', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
+      try {
+        const { plugins, ctx, told } = await setUp();
+        // Widened on another device, heard from the server before the session takes it.
+        plugins.observe({
+          mark: { version: 2, contactsHash: 'h2' },
+          approvals: [{ ...approval, access: [whole] }],
+        } as never);
+        // It reads under the wider access before the page hears of it.
+        expect(await plugins.answer(as('lister'), 'app.spaces', [], place)).toEqual([
+          { spaceId: SPACE, name: null, icon: null },
+        ]);
+        // The session takes a newer record, narrowed back, before either look runs.
+        ctx.contacts.book = {
+          mark: { version: 3, contactsHash: 'h3' },
+          approvals: [approval],
+        } as never;
+        plugins.recordChanged();
+        vi.runAllTimers();
+        vi.useRealTimers();
+        await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1));
+        expect(listed(await plugins.set())).toMatchObject({ access: [folder], restart: 1 });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('runs afresh though it was turned off and on again between listings', async () => {
+      const { plugins } = await setUp();
+      state.approvals = [{ ...approval, access: [whole] }];
+      await plugins.answer(as('lister'), 'app.spaces', [], place);
+      // Off, which unloads its caller, then on again under the narrower access.
+      state.approvals = [{ ...approval, enabled: false }];
+      plugins.changed();
+      await expect(refusal(plugins.answer(as('lister'), 'app.spaces', [], place))).resolves.toBe(
+        'unloaded',
+      );
+      state.approvals = [approval];
+      plugins.changed();
+      expect(listed(await plugins.set())).toMatchObject({ access: [folder], restart: 1 });
+      // Listed once since, it runs on as it is.
+      plugins.changed();
+      expect(listed(await plugins.set())).toMatchObject({ restart: 1 });
+    });
+
+    it('runs on where nothing read under the wider access', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
+      try {
+        const { plugins, told } = await setUp();
+        state.approvals = [{ ...approval, access: [whole] }];
+        state.approvals = [approval];
+        plugins.recordChanged();
+        vi.runAllTimers();
+        vi.useRealTimers();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(told).not.toHaveBeenCalled();
+        plugins.changed();
+        expect(listed(await plugins.set())).toMatchObject({ access: [folder], restart: 0 });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
   it('gives what runs as the record and this phone are once its files are read', async () => {
     const NEWER = 'b'.repeat(64);
     const approval = (id: string) => ({

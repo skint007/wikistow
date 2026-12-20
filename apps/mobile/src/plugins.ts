@@ -52,6 +52,14 @@ export type PhonePlugin = {
   ui: string | null;
   script: string | null;
   styles: string[];
+  /**
+   * How many times it read under page access wider than a listing then
+   * gave it (#1485): a page runs it afresh when this changes, though the
+   * access listed may be what it ran with, as after a widening it read
+   * under and a narrowing back. None where nothing restarts it, as the
+   * workshop's builds.
+   */
+  restart?: number;
 };
 
 /** What a page runs (`PluginSet`): the plugins, and the frame's runtime they run with. */
@@ -294,6 +302,15 @@ export class PhonePlugins {
     string,
     { key: string; access: readonly PluginScope[]; write: () => void; stop: AbortController }
   >();
+  /**
+   * The page access each plugin was answered under since a listing last
+   * gave it (#1485), by its ID: kept however its callers go, as it is
+   * turned off and on or its version changes, so a read under access
+   * since narrowed is never forgotten before a listing looks at it.
+   */
+  readonly #answered = new Map<string, PluginScope[]>();
+  /** Each plugin's restarts this session (`PhonePlugin.restart`). */
+  readonly #restarts = new Map<string, number>();
 
   constructor(tools: () => PluginTools, runtime: () => Promise<string>) {
     this.#tools = tools;
@@ -563,6 +580,7 @@ export class PhonePlugins {
       access: approval.access,
       settings: approval.settings,
       ...files,
+      restart: this.#restartFor(plugin.manifest.id, approval.access),
     }));
     // The themes those it runs offer, in plugin order.
     const themes = runs.flatMap((each) => each.themes);
@@ -605,6 +623,50 @@ export class PhonePlugins {
       caller.stop.abort();
       this.#callers.delete(id);
     }
+  }
+
+  /**
+   * `id` was answered under `access`, as the record had it when a call of
+   * its read it (#1485): noted beside what it was answered under before.
+   */
+  #noteAnswered(id: string, access: readonly PluginScope[]) {
+    const before = this.#answered.get(id) ?? [];
+    const key = (scope: PluginScope) => JSON.stringify(scope);
+    const known = new Set(before.map(key));
+    const added = access.filter((scope) => !known.has(key(scope)));
+    if (added.length > 0 || !this.#answered.has(id)) this.#answered.set(id, [...before, ...added]);
+  }
+
+  /**
+   * `id`'s restarts, as a listing gives it `access` (#1485): one more when
+   * it was answered under access this doesn't keep since a listing last
+   * gave it, which a page that never heard of the wider access would miss.
+   * From then on it is as answered under `access`.
+   */
+  #restartFor(id: string, access: readonly PluginScope[]): number {
+    const answered = this.#answered.get(id);
+    if (answered && accessNarrows(answered, access))
+      this.#restarts.set(id, (this.#restarts.get(id) ?? 0) + 1);
+    this.#answered.set(id, [...access]);
+    return this.#restarts.get(id) ?? 0;
+  }
+
+  /**
+   * Each plugin answered under page access the record as it is now doesn't
+   * keep runs afresh (#1485), as `#restartFor` counts it: true if any. The
+   * record may have narrowed back to what a listing gave, its key as
+   * before, but what drew from the wider read must go. Counted once: from
+   * then on it is as answered under the access now.
+   */
+  #restartNarrowed(approvals: readonly PluginApprovalNow[]): boolean {
+    let any = false;
+    for (const [id, answered] of this.#answered) {
+      const approval = approvals.find((each) => each.id === id);
+      if (!approval || !accessNarrows(answered, approval.access)) continue;
+      this.#restartFor(id, approval.access);
+      any = true;
+    }
+    return any;
   }
 
   /**
@@ -785,8 +847,14 @@ export class PhonePlugins {
         this.#operations = pluginOperations;
         // Everything that decides what runs, the choices off here as the
         // session's record now leaves them included: told if any changed.
+        // So is a plugin that read under page access the record no longer
+        // gives, though the record is as before for it, as after a widening
+        // and a narrowing back between two of these looks (#1485).
         const key = this.#goesBy(pluginOperations);
-        if (key === this.#heardRecord) return;
+        const restarted = this.#restartNarrowed(
+          this.#approvalsIn(pluginOperations)(this.#tools().ctx),
+        );
+        if (key === this.#heardRecord && !restarted) return;
         this.#heardRecord = key;
         this.changed();
       })
@@ -972,6 +1040,7 @@ export class PhonePlugins {
       this.#callers.set(manifest.id, own);
     }
     own.access = approval.access;
+    this.#noteAnswered(manifest.id, approval.access);
     return own;
   }
 
@@ -1000,9 +1069,14 @@ export class PhonePlugins {
       name: manifest.name,
       signal: stop.signal,
       access: manifest.access,
-      scopes: () =>
-        this.#approvalsIn(pluginOperations)(tools().ctx).find(({ id }) => id === manifest.id)
-          ?.access ?? [],
+      // Each check as the record has it then, noted as what it was answered under (#1485).
+      scopes: () => {
+        const access =
+          this.#approvalsIn(pluginOperations)(tools().ctx).find(({ id }) => id === manifest.id)
+            ?.access ?? [];
+        this.#noteAnswered(manifest.id, access);
+        return access;
+      },
       // Still running as the record has it now, whoever changed it: turned
       // off on another device, and heard in any later read, it is unloaded.
       live: () => {
@@ -1066,10 +1140,12 @@ export class PhonePlugins {
   async #scopes(plugin: InstalledPlugin): Promise<readonly PluginScope[]> {
     const { ctx } = this.#tools();
     const { pluginOperations } = await client();
-    return (
+    const access =
       this.#approvalsIn(pluginOperations)(ctx).find(({ id }) => id === plugin.manifest.id)
-        ?.access ?? []
-    );
+        ?.access ?? [];
+    // What it is answered under (#1485).
+    this.#noteAnswered(plugin.manifest.id, access);
+    return access;
   }
 
   /** The spaces the person can open where `plugin` has page access, as `host.app.spaces` lists them. */
@@ -1228,12 +1304,13 @@ const fileKey = (plugin: InstalledPlugin, path: string) =>
 function listingOf(set: PluginSet, themes: Listing['themes'], complete: boolean): Listing {
   const key = JSON.stringify([
     set.runtime.length,
-    set.plugins.map(({ plugin, access, settings, ui, script, styles }) => [
+    set.plugins.map(({ plugin, access, settings, ui, script, styles, restart }) => [
       plugin.manifest.id,
       plugin.key,
       plugin.enabled,
       plugin.ownParts,
       access,
+      restart ?? 0,
       settings,
       ui !== null,
       script !== null,
