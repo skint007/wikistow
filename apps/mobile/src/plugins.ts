@@ -586,7 +586,14 @@ export class PhonePlugins {
   /** `themes`, as the same list given last if nothing in it changed. */
   #given(themes: PhoneTheme[]): readonly PhoneTheme[] {
     const key = JSON.stringify(
-      themes.map(({ pluginId, id, css }) => [pluginId, id, css.length, css]),
+      themes.map(({ pluginId, pluginName, id, name, base, css }) => [
+        pluginId,
+        pluginName,
+        id,
+        name,
+        base,
+        css,
+      ]),
     );
     if (key !== this.#themesGiven.key) this.#themesGiven = { key, themes };
     return this.#themesGiven.themes;

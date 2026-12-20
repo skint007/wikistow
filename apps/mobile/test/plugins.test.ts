@@ -314,6 +314,33 @@ describe('the phone’s plugins', () => {
     expect(plugins.themesNow()).toEqual([]);
   });
 
+  it('gives a theme anew when a new version names or bases it otherwise, with the same stylesheet', async () => {
+    const OTHER = 'b'.repeat(64);
+    state.approvals = [
+      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    const library = themed();
+    const { plugins } = session(library);
+    await plugins.set();
+    expect(plugins.themesNow().map(({ name, base }) => [name, base])).toEqual([
+      ['Theme dusk', 'dark'],
+    ]);
+    // Updated: version OTHER calls the same stylesheet Moon, on Light.
+    const version = library[0]!.versions[0]!;
+    const manifest = version.manifest as { themes: { name: string; base: string }[] };
+    library[0]!.versions.push({
+      hash: OTHER,
+      manifest: {
+        ...manifest,
+        themes: [{ ...manifest.themes[0]!, name: 'Moon', base: 'light' }],
+      } as never,
+    });
+    state.approvals = [{ ...state.approvals[0]!, hash: OTHER }];
+    plugins.changed();
+    await plugins.set();
+    expect(plugins.themesNow().map(({ name, base }) => [name, base])).toEqual([['Moon', 'light']]);
+  });
+
   it('tells the places when a listing changes what runs, not when one told of first ends', async () => {
     state.approvals = [
       { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
