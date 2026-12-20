@@ -12,7 +12,13 @@
 // (`@wikistow/client/plugin-host`), given the phone's tree, index, editor
 // and trash prompt (`PluginPagesTools`).
 import type { ClientContext, searchOperations, spaceOperations } from '@wikistow/client';
-import type { EditingCaller, HostPages, TrashDone, TrashPorts } from '@wikistow/client/plugin-host';
+import type {
+  EditingCaller,
+  HostPages,
+  SearchResultsProps,
+  TrashDone,
+  TrashPorts,
+} from '@wikistow/client/plugin-host';
 import type { InstalledPlugin, PluginScope, pluginRoutes } from '@wikistow/contracts';
 import { checkedSettings, offStill } from '@wikistow/client/plugin-manage';
 import { draftOf } from './plugin-drafts';
@@ -138,6 +144,8 @@ export class PhonePlugins {
   readonly #listeners = new Set<() => void>();
   /** How many times the plugins changed in this session, for what draws them (`changes`). */
   #changes = 0;
+  /** The page access a listing was last renewed for, as the record had it (`searchResultsFor`). */
+  #renewedFor: string | null = null;
   #ended = false;
   /**
    * Listings one at a time, each after the one before: a listing never
@@ -624,6 +632,82 @@ export class PhonePlugins {
       }));
   }
 
+  /**
+   * What `pluginId`, replacing Search's results (`search.results`), may be
+   * given for `inputs`, as the web works it out (`searchResultsProps`): the
+   * query and every result, only where it runs, replaces them, unless the
+   * person keeps the app's own there, and can read every result as its page
+   * access is set now, through the calls it would make itself; null
+   * otherwise. `binding`: the version and page access of the plugin it was
+   * checked for, as the set it runs in lists them (`bindingOf`), which a
+   * page draws it only with.
+   */
+  async searchResultsFor(
+    pluginId: string,
+    inputs: SearchResultsProps,
+  ): Promise<{ props: SearchResultsProps; binding: string } | null> {
+    const set = await this.set();
+    const entry = set.plugins.find((each) => each.plugin.manifest.id === pluginId);
+    const running = entry?.plugin;
+    if (!entry || !running || !replaces(running, 'search.results')) return null;
+    // As the record has it now, which a listing up to a minute old may not:
+    // turned off, replaced, or the app's own kept there on another device.
+    const { pluginOperations } = await client();
+    // The record's say for it, as it is now: turned on at the version it
+    // runs, its page access, and the person's choice of part.
+    const recordNow = async () => {
+      const approval = pluginOperations
+        .listPluginApprovals(this.#tools().ctx)
+        .find(({ id }) => id === pluginId);
+      if (!approval || approval.ownParts?.includes('search.results')) return null;
+      try {
+        await this.#callerOf(running);
+      } catch {
+        return null;
+      }
+      return JSON.stringify([approval.enabled, approval.hash, approval.access, approval.ownParts]);
+    };
+    const before = await recordNow();
+    if (before === null) return null;
+    // The listing older than the record, as its page access changed on
+    // another device: listed again, and every place told (once for each
+    // change), so a draw is bound to the access checked; nothing till then.
+    const access = JSON.stringify(
+      pluginOperations.listPluginApprovals(this.#tools().ctx).find(({ id }) => id === pluginId)
+        ?.access ?? [],
+    );
+    if (access !== JSON.stringify(entry.access)) {
+      const renew = `${pluginId}/${running.key}/${access}`;
+      if (this.#renewedFor !== renew) {
+        this.#renewedFor = renew;
+        this.changed();
+      }
+      return null;
+    }
+    const { searchResultsProps } = await host();
+    // No page is shown where it draws.
+    const place: CallPlace = {
+      page: null,
+      read: () => Promise.reject(invalid()),
+      open: () => {},
+    };
+    // Asked for the version listed, so an update meanwhile refuses them (#1394).
+    const from = { pluginId, version: running.key };
+    const props = await searchResultsProps(
+      {
+        pages: {
+          tree: (spaceId) => this.answer(from, 'pages.tree', [spaceId], place) as never,
+        },
+        spaces: () => this.answer(from, 'app.spaces', [], place) as never,
+      },
+      inputs,
+    ).catch(() => null);
+    // The record changed while its results were checked, as on another
+    // device, heard in a write meanwhile: nothing, until checked again.
+    if (!props || (await recordNow()) !== before) return null;
+    return { props, binding: bindingOf(entry) };
+  }
+
   /** `page`'s `version` at `revision`, as `pluginId` reads it through a page handle (`readShown`). */
   async readVersion(
     pluginId: string,
@@ -694,3 +778,24 @@ export function commandsOf(value: unknown): PluginCommand[] | null {
   }
   return list;
 }
+
+/**
+ * The plugin in `set` that replaces `region` (its manifest's `replaces`),
+ * in the order the plugins run, unless the person keeps the app's own part
+ * there (`ownParts`), as the web's runtime picks one: null for none.
+ */
+export function replacerOf(set: PluginSet, region: string): InstalledPlugin | null {
+  for (const { plugin } of set.plugins) if (replaces(plugin, region)) return plugin;
+  return null;
+}
+
+/**
+ * A plugin's version and page access as a set lists them: what a draw the
+ * app checked for it is bound to, which a page compares with its own set
+ * (`reader-plugins.ts`, written alike).
+ */
+export const bindingOf = (entry: PhonePlugin) => JSON.stringify([entry.plugin.key, entry.access]);
+
+/** Whether `plugin` may replace `region`: its manifest says so, and the person doesn't keep the app's own there. */
+const replaces = (plugin: InstalledPlugin, region: string) =>
+  !!plugin.manifest.replaces?.includes(region as never) && !plugin.ownParts.includes(region);

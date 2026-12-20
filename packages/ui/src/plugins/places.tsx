@@ -11,6 +11,7 @@ import type {
   TitlebarViewProps,
   View,
 } from '@wikistow/plugin-sdk';
+import { searchResultsProps } from '@wikistow/client/plugin-host';
 import { Link } from '@tanstack/react-router';
 import type { TFunction } from 'i18next';
 import { History, type LucideIcon } from 'lucide-react';
@@ -489,17 +490,7 @@ export const REPLACED: {
   },
   'search.results': {
     // Only where it has page access, and can read every result, so none goes missing.
-    props: async ({ pages, spaces }, { query, results }) => {
-      if ((await spaces()).length === 0) return null;
-      const trees = await Promise.all(
-        [...new Set(results.map((result) => result.spaceId))].map((spaceId) => pages.tree(spaceId)),
-      );
-      const key = (page: PageRef) => `${page.spaceId}/${page.pageId}`;
-      const readable = new Set(
-        trees.flat().flatMap((entry) => (entry.kind === 'page' ? [key(entry)] : [])),
-      );
-      return results.every((result) => readable.has(key(result))) ? { query, results } : null;
-    },
+    props: (reach, inputs) => searchResultsProps(reach, inputs),
     bind: (view, props) => (element) => view(element, props),
   },
 };
