@@ -37,9 +37,6 @@ const theme = EditorView.theme({
     boxShadow: 'var(--card-shadow)',
     overflow: 'hidden',
   },
-  '.cm-tooltip.cm-tooltip-autocomplete-disabled.cm-headings-now': {
-    visibility: 'hidden',
-  },
   '.cm-tooltip.cm-tooltip-autocomplete > ul': {
     fontFamily: 'var(--font-sans)',
     maxHeight: '16em',

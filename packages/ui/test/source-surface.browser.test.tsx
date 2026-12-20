@@ -1,9 +1,5 @@
-import {
-  currentCompletions,
-  moveCompletionSelection,
-  selectedCompletion,
-} from '@codemirror/autocomplete';
-import { deleteCharBackward, insertNewline, undo } from '@codemirror/commands';
+import { completionStatus, currentCompletions } from '@codemirror/autocomplete';
+import { insertNewline, undo } from '@codemirror/commands';
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { act, createRef, StrictMode } from 'react';
@@ -94,23 +90,20 @@ const pageTexts = {
 };
 
 describe('the source surface', () => {
-  // As the phone's are, a lookup in the index it was sent (#1355).
-  describe('headings looked up in what’s here', () => {
-    // `offer` is what the index has now; `answer` how a lookup answers.
-    const cheap = () => {
-      const state = {
-        offer: ['Dates', 'Days'] as string[] | null,
-        asks: 0,
-        answer: null as null | (() => Promise<string[]>),
-      };
-      const m = mount('Go ', {
+  // The phone's headings are a lookup that mustn't be kept (#1355): the
+  // source editor offers no other page's, and this page's own as before.
+  describe('another page’s headings after `[[Page#`', () => {
+    const typing = (assist: Partial<LinkAssist>) => {
+      const asked: string[] = [];
+      const m = mount('# Mine\n\nGo ', {
         ...links,
         pages: [{ id: 'plan', title: 'Plan', folders: [] }],
-        headings: async () => {
-          state.asks++;
-          return state.answer ? state.answer() : (state.offer ?? []);
+        headings: async (pageId) => {
+          asked.push(pageId);
+          return ['Dates', 'Days'];
         },
-        headingsNow: () => state.offer,
+        ownHeadings: async () => ['Mine'],
+        ...assist,
       });
       m.view.focus();
       const typed = (text: string) =>
@@ -122,64 +115,30 @@ describe('the source surface', () => {
           }),
         );
       const labels = () => currentCompletions(m.view.state).map((option) => option.label);
-      const tooltip = () =>
-        m.view.dom.querySelector<HTMLElement>('.cm-tooltip-autocomplete') ?? null;
-      return { m, state, typed, labels, tooltip };
+      return { m, asked, typed, labels };
     };
 
-    it('finds them again once the page’s change, so one taken away isn’t offered', async () => {
-      const { state, typed, labels } = cheap();
+    it('offers them where they may be kept, as the web’s', async () => {
+      const { typed, labels } = typing({});
       typed('[[Plan#');
       await expect.poll(labels).toEqual(['Dates', 'Days']);
-      state.offer = ['Days'];
-      typed('D');
-      await expect.poll(labels).toEqual(['Days']);
-      expect(state.asks).toBe(2);
     });
 
-    it('keeps the list, and the option chosen, while the page has the same', async () => {
-      const { m, state, typed, labels } = cheap();
+    it('offers none where they mustn’t be kept, and this page’s own still', async () => {
+      const { m, asked, typed, labels } = typing({ headingsNow: () => ['Dates', 'Days'] });
+      typed('[[#');
+      await expect.poll(labels).toEqual(['Mine']);
+      act(() =>
+        m.view.dispatch({
+          changes: { from: m.view.state.doc.length - 3, to: m.view.state.doc.length },
+        }),
+      );
       typed('[[Plan#');
-      await expect.poll(labels).toEqual(['Dates', 'Days']);
-      act(() => void moveCompletionSelection(true)(m.view));
-      typed('D');
-      await expect.poll(labels).toEqual(['Dates', 'Days']);
-      expect(selectedCompletion(m.view.state)?.label).toBe('Days');
-      // Back to the `#`: all of them again.
-      act(() => void deleteCharBackward(m.view));
-      await expect.poll(labels).toEqual(['Dates', 'Days']);
-      expect(state.asks).toBe(1);
-    });
-
-    it('shows no list while they’re found again', async () => {
-      const { state, typed, labels, tooltip } = cheap();
-      typed('[[Plan#');
-      await expect.poll(labels).toEqual(['Dates', 'Days']);
-      let found: (names: string[]) => void = () => {};
-      state.answer = () => new Promise((resolve) => (found = resolve));
-      state.offer = null;
-      typed('D');
-      // The list of what may be gone isn't shown while the page's are read.
-      await expect.poll(() => state.asks).toBe(2);
-      const shown = tooltip();
-      expect(shown === null || getComputedStyle(shown).visibility === 'hidden').toBe(true);
-      state.offer = ['Days'];
-      found(['Days']);
-      await expect.poll(labels).toEqual(['Days']);
-      expect(getComputedStyle(tooltip()!).visibility).toBe('visible');
-    });
-
-    it('opens no list once the editor lost focus while they were found', async () => {
-      const { m, state, typed, labels, tooltip } = cheap();
-      let found: (names: string[]) => void = () => {};
-      state.answer = () => new Promise((resolve) => (found = resolve));
-      typed('[[Plan#');
-      await expect.poll(() => state.asks).toBe(1);
-      m.view.contentDOM.blur();
-      found(['Dates', 'Days']);
-      await new Promise((resolve) => setTimeout(resolve, 150));
+      expect(completionStatus(m.view.state)).toBe('pending');
+      // Answered, with nothing: no list, and Plan's never asked for.
+      await expect.poll(() => completionStatus(m.view.state)).toBeNull();
       expect(labels()).toEqual([]);
-      expect(tooltip()).toBeNull();
+      expect(asked).toEqual([]);
     });
   });
 

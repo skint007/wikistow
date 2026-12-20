@@ -150,7 +150,8 @@ function Editor({
       targets: () => targets,
       selfId: opening.page.pageId,
       table,
-      // Another page's, as the index the app sent holds them (#1355): in the
+      // Another page's, in the visual editor (the source editor offers
+      // none, #1498), as the index the app sent holds them (#1355): in the
       // version this person may see, or a change waiting on the phone, as
       // its tables and references are. Before the app has sent one, it is
       // asked for, and the link's headings wait for it, as the web's wait
@@ -168,8 +169,8 @@ function Editor({
       },
       // This one's as typed, read as the web's (`readHeadings`).
       ownHeadings: async (markdown) => linkHeadings(await readHeadings(markdown)),
-      // The same lookup, at once: the editors keep no headings it no longer
-      // gives, so a heading the app's index no longer has isn't offered.
+      // The same lookup, at once: the visual editor keeps no headings it no
+      // longer gives, so a heading the app's index no longer has isn't offered.
       headingsNow: (linked) => {
         const names = sent.now()?.headings(SpaceId.parse(spaceId), PageId.parse(linked));
         return names ? linkHeadings(names) : null;

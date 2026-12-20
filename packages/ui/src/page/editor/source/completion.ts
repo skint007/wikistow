@@ -3,8 +3,7 @@ import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { foldPropertyName, splitFrontmatter, type PropertyData } from '@wikistow/client';
-import { linkOptions, TYPING, TYPING_LINK, type LinkOption } from '../link-completions';
-import { linkedPage } from '../link-model';
+import { linkOptions, TYPING, TYPING_LINK } from '../link-completions';
 import type { OtherPages } from '../../other-pages';
 import {
   matchingProperties,
@@ -43,13 +42,10 @@ export function wikilinkCompletions(assist: () => LinkAssist): CompletionSource 
     const inReference = REFERENCE_PAGE.test(opening) && !/``=[ \t]*$/.test(opening);
     if (!linkable(context.state, match.from, inReference)) return null;
     if (inReference && match.text.includes('#')) return null;
-    const links = assist();
-    const found = await linkOptions(match.text, links, () =>
+    const found = await linkOptions(match.text, sourceAssist(assist()), () =>
       context.state.doc.sliceString(0, undefined, '\n'),
     );
-    // Nor once the editor lost focus while they were found, as a phone's
-    // index read for them: blurred, it shows none.
-    if (!found || context.aborted || (context.view && !context.view.hasFocus)) return null;
+    if (!found || context.aborted) return null;
     return {
       from: match.from + found.start,
       options: (inReference
@@ -64,32 +60,17 @@ export function wikilinkCompletions(assist: () => LinkAssist): CompletionSource 
         ...(type === 'create' ? { section: said('links.newPage') } : {}),
         apply: insertLink(text, accepted),
       })),
-      validFor: stillValid(match.text, links, found.options, assist),
+      validFor: TYPING,
     };
   };
 }
 
-/**
- * While the options found for `typed` still hold as more is typed: what's
- * typed fits one (`TYPING`), and for another page's headings looked up in
- * what's here (`LinkAssist.headingsNow`), the page still has the ones they
- * offered (#1355). Otherwise they are found again, so a heading taken away
- * isn't offered; the option chosen is kept while they hold.
- */
-function stillValid(
-  typed: string,
-  links: LinkAssist,
-  offered: readonly LinkOption[],
-  assist: () => LinkAssist,
-): RegExp | ((text: string) => boolean) {
-  const hash = typed.indexOf('#');
-  if (hash < 0 || !links.headingsNow || !links.pages) return TYPING;
-  const scope = { pages: links.pages, table: links.table, selfId: links.selfId };
-  const pageId = linkedPage(typed.slice(2, hash).trim(), scope);
-  if (pageId === null || pageId === links.selfId) return TYPING;
-  const names = JSON.stringify(offered.map((option) => option.text));
-  return (text) =>
-    TYPING.test(text) && JSON.stringify(assist().headingsNow?.(pageId) ?? null) === names;
+// The links as this editor offers them. Headings that mustn't be kept
+// (`LinkAssist.headingsNow`, the phone's) aren't offered for another page:
+// CodeMirror keeps a list while typing fits it (`validFor`), so it could
+// offer one taken away (#1355, #1498). This page's own still are.
+function sourceAssist(links: LinkAssist): LinkAssist {
+  return links.headingsNow ? { ...links, headings: async () => [] } : links;
 }
 
 // Whether a link may start at `from`: not an embed, and not in code, HTML
