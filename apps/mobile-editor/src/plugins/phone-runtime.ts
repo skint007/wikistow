@@ -422,7 +422,10 @@ export function createPhoneRuntime({
         >();
         let nextCommand = 0;
         const mirrored = new Map<string, Disposer>();
+        /** What its home said it registered last, mirrored again once it has started. */
+        let lastRegistered: Registered | null = null;
         const registered = (now: Registered) => {
+          lastRegistered = now;
           const wanted = new Set<string>();
           /** What to register, once what it no longer has, or had before, is gone. */
           const adding: [string, () => Disposer][] = [];
@@ -453,7 +456,10 @@ export function createPhoneRuntime({
               ),
             );
           }
-          for (const { id, title } of now.commands) {
+          // Its commands only once its `activate` has ended (#1401): none can
+          // be chosen while it starts, so what it navigates to as it starts
+          // is never taken for a command's, nor overtakes one.
+          for (const { id, title } of starting ? [] : now.commands) {
             // One registered wrongly (not text) is left out alone, before it is keyed.
             if (typeof id !== 'string' || typeof title !== 'string') continue;
             // Keyed by both, as JSON: `:` may be in either.
@@ -471,20 +477,12 @@ export function createPhoneRuntime({
                         ? reject(new PluginError(error.code as never, error.message))
                         : resolve(),
                     );
-                    const send = () => {
-                      // Ended meanwhile, as the plugin turned off: already answered.
-                      if (!commandsWaiting.has(call)) return;
-                      home.post({
-                        type: 'command',
-                        id: call,
-                        commandId: id,
-                        page: handleData(homeHandles, page),
-                      });
-                    };
-                    // Run once its `activate` has ended, as a command registered
-                    // early may be chosen before: what it navigates to as it
-                    // starts is then never taken for the command's (#1401).
-                    void started.then(send, send);
+                    home.post({
+                      type: 'command',
+                      id: call,
+                      commandId: id,
+                      page: handleData(homeHandles, page),
+                    });
                   }),
               }),
             );
@@ -519,10 +517,12 @@ export function createPhoneRuntime({
                 return;
               case 'started':
                 starting = false;
+                if (lastRegistered) registered(lastRegistered);
                 resolveStarted();
                 return;
               case 'startFailed':
                 starting = false;
+                if (lastRegistered) registered(lastRegistered);
                 rejectStarted(new Error(message.message));
                 return;
               case 'commandDone': {
