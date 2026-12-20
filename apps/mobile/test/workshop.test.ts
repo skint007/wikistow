@@ -62,8 +62,14 @@ function page() {
   };
 }
 
-/** A call from the preview's page: the workshop answers by plugin only (#1445). */
-const greet = { pluginId: 'greet', version: '' };
+/** A call from the preview's page, naming the listing it runs (#1445). */
+async function listed(phone: {
+  plugins: { set: () => Promise<{ plugins: { plugin: { key: string } }[] }> };
+}) {
+  const key = (await phone.plugins.set()).plugins[0]?.plugin.key;
+  if (!key) throw new Error('Nothing listed');
+  return { pluginId: 'greet', version: key };
+}
 
 describe('BuildQueue', () => {
   it('sends nothing until the page says it is ready, then answers each build by number', async () => {
@@ -190,18 +196,24 @@ describe('WorkshopPlugins', () => {
       { spaceId: 'workshop-samples', folderId: null, access: 'write' },
     ]);
     const before = set.plugins[0]?.plugin.key;
+    // Listed again, the same build keeps its key.
+    expect((await phone.plugins.set()).plugins[0]?.plugin.key).toBe(before);
     await phone.workshop.allowAppCode(true);
     // Listed once both refreshes have passed: another key, so the page starts it afresh with its app code.
     const allowed = (await phone.plugins.set()).plugins[0];
     expect(allowed?.ui).toBe('export default {}');
     expect(allowed?.plugin.key).not.toBe(before);
     await phone.workshop.allowAppCode(false);
-    expect((await phone.plugins.set()).plugins[0]?.plugin.key).toBe(before);
+    // The same build as before, listed afresh: a key no call from before names.
+    const again = (await phone.plugins.set()).plugins[0]?.plugin.key;
+    expect(again).not.toBe(before);
+    expect(again).not.toBe(allowed?.plugin.key);
     phone.end();
   });
 
   it('answers the plugin from the sample pages only', async () => {
     const phone = await workshopOn();
+    const greet = await listed(phone);
     const sample = phone.workshop.samples.put({ title: 'Sample', markdown: 'Hi' });
     const read = (await phone.plugins.answer(
       greet,
@@ -230,6 +242,7 @@ describe('WorkshopPlugins', () => {
 
   it('opens only a sample page, and refuses a plugin that isn’t running', async () => {
     const phone = await workshopOn();
+    const greet = await listed(phone);
     const sample = phone.workshop.samples.put({ title: 'Sample', markdown: '' });
     const opened: string[] = [];
     await phone.plugins.answer(
@@ -249,7 +262,7 @@ describe('WorkshopPlugins', () => {
     ).rejects.toMatchObject({ code: 'unsupported' });
     await expect(
       phone.plugins.answer(
-        { pluginId: 'other', version: '' },
+        { pluginId: 'other', version: greet.version },
         'pages.list',
         [],
         place(sample.pageId),
@@ -261,6 +274,148 @@ describe('WorkshopPlugins', () => {
     await expect(
       phone.plugins.answer(greet, 'pages.list', [], place(sample.pageId)),
     ).rejects.toMatchObject({ code: 'unloaded' });
+    phone.end();
+  });
+});
+
+describe('WorkshopPlugins, by the listing a call names (#1445)', () => {
+  /** A place whose handle reads wait until `go` runs, as the page's do, through the workshop. */
+  function slowPlace(phone: Awaited<ReturnType<typeof workshopOn>>, pageId: string) {
+    let go: () => void = () => {};
+    const waited = new Promise<void>((resolve) => (go = resolve));
+    const page = { spaceId: 'workshop-samples', pageId };
+    const at: CallPlace = {
+      page,
+      read: async (from) => {
+        await waited;
+        return phone.plugins.readVersion(from, page, 'published');
+      },
+      open: () => {},
+    };
+    return { at, go };
+  }
+
+  it('refuses a call under way once app code is allowed or stopped', async () => {
+    const phone = await workshopOn();
+    const sample = phone.workshop.samples.put({ title: 'Sample', markdown: 'Hi' });
+    const before = await listed(phone);
+    // Started just before the switch: refused, never answered with the next build's caller.
+    const read = phone.plugins.answer(
+      before,
+      'pages.read',
+      [{ spaceId: 'workshop-samples', pageId: sample.pageId }],
+      place(sample.pageId),
+    );
+    const allowing = phone.workshop.allowAppCode(true);
+    await expect(read).rejects.toMatchObject({ code: 'unloaded' });
+    await allowing;
+    // Every later call naming it is refused; the build listed now is answered.
+    await expect(
+      phone.plugins.answer(before, 'pages.list', [], place(sample.pageId)),
+    ).rejects.toMatchObject({ code: 'unloaded' });
+    const allowed = await listed(phone);
+    expect(allowed.version).not.toBe(before.version);
+    const made = (await phone.plugins.answer(
+      allowed,
+      'pages.create',
+      [{ spaceId: 'workshop-samples', folderId: null }, { title: 'Made' }],
+      place(sample.pageId),
+    )) as { pageId: string };
+    expect(made.pageId).toBeTruthy();
+    // Stopped again: its listing goes too, and the one listed after is another.
+    const create = phone.plugins.answer(
+      allowed,
+      'pages.create',
+      [{ spaceId: 'workshop-samples', folderId: null }, { title: 'Late' }],
+      place(sample.pageId),
+    );
+    await phone.workshop.allowAppCode(false);
+    await expect(create).rejects.toMatchObject({ code: 'unloaded' });
+    expect(phone.workshop.samples.get().map(({ title }) => title)).not.toContain('Late');
+    phone.end();
+  });
+
+  it('refuses a handle’s read whose answer comes after the switch', async () => {
+    const phone = await workshopOn();
+    const sample = phone.workshop.samples.put({ title: 'Sample', markdown: 'Hi' });
+    const before = await listed(phone);
+    const slow = slowPlace(phone, sample.pageId);
+    const read = phone.plugins.answer(
+      before,
+      'handle.read',
+      [{ spaceId: 'workshop-samples', pageId: sample.pageId }],
+      slow.at,
+    );
+    // The next build is listed while the read waits, as a page asks again at once.
+    await phone.workshop.allowAppCode(true);
+    await listed(phone);
+    slow.go();
+    await expect(read).rejects.toMatchObject({ code: 'unloaded' });
+    // Read for the build listed now, it is answered.
+    const now = await listed(phone);
+    const fresh = slowPlace(phone, sample.pageId);
+    fresh.go();
+    await expect(
+      phone.plugins.answer(
+        now,
+        'handle.read',
+        [{ spaceId: 'workshop-samples', pageId: sample.pageId }],
+        fresh.at,
+      ),
+    ).resolves.toMatchObject({ markdown: 'Hi' });
+    phone.end();
+  });
+
+  it('keeps settings and the preview as they are for a call from the build before', async () => {
+    const phone = await workshopOn();
+    const sample = phone.workshop.samples.put({ title: 'Sample', markdown: '' });
+    const before = await listed(phone);
+    const setting = phone.plugins.answer(
+      before,
+      'settings.set',
+      [{ tone: 'loud' }],
+      place(sample.pageId),
+    );
+    const turningOff = phone.plugins.answer(before, 'enable', [false], place(sample.pageId));
+    await phone.workshop.allowAppCode(true);
+    await expect(setting).rejects.toMatchObject({ code: 'unloaded' });
+    await expect(turningOff).rejects.toMatchObject({ code: 'unloaded' });
+    expect(phone.workshop.previewed()?.settings).toEqual({});
+    // Still running, with its app code.
+    expect(phone.workshop.state().running).not.toBeNull();
+    expect((await phone.plugins.set()).plugins[0]?.ui).toBe('export default {}');
+    phone.end();
+  });
+
+  it('refuses a call under way once another version is previewed, or none', async () => {
+    const phone = await workshopOn();
+    const sample = phone.workshop.samples.put({ title: 'Sample', markdown: '' });
+    const first = await listed(phone);
+    // A read under way while the draft is built again, into another version by another hash.
+    const slow = slowPlace(phone, sample.pageId);
+    const read = phone.plugins.answer(
+      first,
+      'handle.read',
+      [{ spaceId: 'workshop-samples', pageId: sample.pageId }],
+      slow.at,
+    );
+    const asked = new Promise<BuildAsked>((resolve) => phone.builds.loaded(resolve));
+    await phone.builds.heard(JSON.stringify({ type: 'ready' }));
+    const building = phone.workshop.buildAndPreview(true);
+    await phone.builds.heard(builtFor(await asked, 'hash-b'));
+    await building;
+    slow.go();
+    await expect(read).rejects.toMatchObject({ code: 'unloaded' });
+    // The next build runs: what the first still asks is refused.
+    expect(phone.workshop.state().running?.plugin?.key).not.toBe('hash-a');
+    await expect(
+      phone.plugins.answer(first, 'pages.list', [], place(sample.pageId)),
+    ).rejects.toMatchObject({ code: 'unloaded' });
+    const second = await listed(phone);
+    const list = phone.plugins.answer(second, 'pages.list', [], place(sample.pageId));
+    await phone.workshop.unload();
+    await expect(list).rejects.toMatchObject({ code: 'unloaded' });
+    expect((await phone.plugins.set()).plugins).toEqual([]);
     phone.end();
   });
 });
