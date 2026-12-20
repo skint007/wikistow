@@ -586,7 +586,12 @@ export function SignedInTabs({
   }, [given.ctx, index, keeper, queries]);
   // Whom the phone trusts narrowed, here or merged from another device:
   // the pages on screen are checked again (#1348).
-  useEffect(() => recheckOnNarrowing(given.ctx.trust, queries), [given.ctx, queries]);
+  // Search's index is built afresh first, as after a decline here: what a
+  // page's references and tables show of other pages comes from it.
+  useEffect(
+    () => recheckOnNarrowing(given.ctx.trust, queries, () => index.reset()),
+    [given.ctx, queries, index],
+  );
   useFollowing(queries, pages, following, keeper);
   useSending(queries, pages, following.confirmed);
   // What another app shared (#1046): taken once the vault is open, when the

@@ -35,12 +35,17 @@ export const checkedUnder = (trustAt: number, trustNow: number): boolean => trus
 /**
  * Load the pages on screen again each time whom the phone trusts narrows:
  * every query under `['page']`, the Page and Version screens' included,
- * which the screens don't show till it is checked again. Returns the way
- * to stop.
+ * which the screens don't show till it is checked again. `first` runs
+ * before, as Search's index built afresh, whose values pages show in their
+ * references and tables. Returns the way to stop.
  */
 export function recheckOnNarrowing(
   trust: Pick<TrustStore, 'subscribe'>,
   queries: QueryClient,
+  first: () => void = () => {},
 ): () => void {
-  return trust.subscribe(() => void queries.invalidateQueries({ queryKey: ['page'] }));
+  return trust.subscribe(() => {
+    first();
+    void queries.invalidateQueries({ queryKey: ['page'] });
+  });
 }

@@ -72,8 +72,10 @@ describe('the pages on screen', () => {
     const stopTree = tree.subscribe(() => {});
     await queries.refetchQueries();
     const before = { ...loads };
-    const stop = recheckOnNarrowing(store, queries);
+    let reset = 0;
+    const stop = recheckOnNarrowing(store, queries, () => (reset += 1));
     store.narrow();
+    expect(reset).toBe(1);
     await vi.waitFor(() => expect(loads.page).toBe(before.page + 1));
     expect(loads.tree).toBe(before.tree);
     stop();
