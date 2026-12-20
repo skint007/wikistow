@@ -12,7 +12,13 @@
 // (`@wikistow/client/plugin-host`), given the phone's tree, index, editor
 // and trash prompt (`PluginPagesTools`).
 import type { ClientContext, searchOperations, spaceOperations } from '@wikistow/client';
-import type { EditingCaller, HostPages, TrashDone, TrashPorts } from '@wikistow/client/plugin-host';
+import type {
+  EditingCaller,
+  HostPages,
+  SearchResultsProps,
+  TrashDone,
+  TrashPorts,
+} from '@wikistow/client/plugin-host';
 import type { InstalledPlugin, PluginScope, pluginRoutes } from '@wikistow/contracts';
 import { draftOf } from './plugin-drafts';
 import { z } from 'zod';
@@ -561,6 +567,38 @@ export class PhonePlugins {
       }));
   }
 
+  /**
+   * What `pluginId`, replacing Search's results (`search.results`), may be
+   * given for `inputs`, as the web works it out (`searchResultsProps`): the
+   * query and every result, only where it runs, replaces them, unless the
+   * person keeps the app's own there, and can read every result as its page
+   * access is set now, through the calls it would make itself; null otherwise.
+   */
+  async searchResultsFor(
+    pluginId: string,
+    inputs: SearchResultsProps,
+  ): Promise<SearchResultsProps | null> {
+    const set = await this.set();
+    const running = set.plugins.find((each) => each.plugin.manifest.id === pluginId)?.plugin;
+    if (!running || !replaces(running, 'search.results')) return null;
+    const { searchResultsProps } = await host();
+    // No page is shown where it draws.
+    const place: CallPlace = {
+      page: null,
+      read: () => Promise.reject(invalid()),
+      open: () => {},
+    };
+    return searchResultsProps(
+      {
+        pages: {
+          tree: (spaceId) => this.answer(pluginId, 'pages.tree', [spaceId], place) as never,
+        },
+        spaces: () => this.answer(pluginId, 'app.spaces', [], place) as never,
+      },
+      inputs,
+    ).catch(() => null);
+  }
+
   /** `page`'s `version` at `revision`, as `pluginId` reads it through a page handle (`readShown`). */
   async readVersion(
     pluginId: string,
@@ -625,3 +663,17 @@ export function commandsOf(value: unknown): PluginCommand[] | null {
   }
   return list;
 }
+
+/**
+ * The plugin in `set` that replaces `region` (its manifest's `replaces`),
+ * in the order the plugins run, unless the person keeps the app's own part
+ * there (`ownParts`), as the web's runtime picks one: null for none.
+ */
+export function replacerOf(set: PluginSet, region: string): InstalledPlugin | null {
+  for (const { plugin } of set.plugins) if (replaces(plugin, region)) return plugin;
+  return null;
+}
+
+/** Whether `plugin` may replace `region`: its manifest says so, and the person doesn't keep the app's own there. */
+const replaces = (plugin: InstalledPlugin, region: string) =>
+  !!plugin.manifest.replaces?.includes(region as never) && !plugin.ownParts.includes(region);

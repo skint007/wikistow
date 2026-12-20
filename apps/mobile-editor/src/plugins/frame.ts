@@ -19,6 +19,7 @@
 //   { type: 'answer', id, value } or { type: 'answer', id, error }
 //   { type: 'event', event, payload }    an event, for the plugin's handlers
 //   { type: 'command', id, commandId, page }  run a command on `page` (home only)
+//   { type: 'props', props, gen }        a replacing view's new inputs, drawn in place
 // To the page (`parent.postMessage`): `ToPage`.
 import {
   isRegion,
@@ -40,6 +41,28 @@ import {
 import type { FrameStart, HandleData, ToFrame, ToPage } from './frame-protocol';
 
 const post = (message: ToPage) => parent.postMessage(message, '*');
+
+/**
+ * Each shadow root made in the frame, closed ones too, which only this
+ * keeps: whether a replacing view holds something is judged inside them.
+ */
+const shadows = new WeakMap<Element, ShadowRoot>();
+/** Told when a shadow root is made, which no mutation of the tree says. */
+let shadowMade: (() => void) | null = null;
+/** The browser's own, before it is wrapped. */
+const ShadowRoots = {
+  attach: Object.getOwnPropertyDescriptor(Element.prototype, 'attachShadow')?.value as (
+    init: ShadowRootInit,
+  ) => ShadowRoot,
+};
+const attachShadow = (element: Element, init: ShadowRootInit) =>
+  Reflect.apply(ShadowRoots.attach, element, [init]) as ShadowRoot;
+Element.prototype.attachShadow = function (this: Element, init: ShadowRootInit) {
+  const root = attachShadow(this, init);
+  shadows.set(this, root);
+  if (shadowMade) queueMicrotask(shadowMade);
+  return root;
+};
 
 /** Calls to the page waiting for its answer, by number. */
 const waiting = new Map<
@@ -317,7 +340,118 @@ function viewOf(drawing: NonNullable<FrameStart['draw']>): View<never> | undefin
       return regions.get(`${drawing.region}:${drawing.id}`)?.view;
     case 'appView':
       return regions.get(`app.view:${drawing.id}`)?.view;
+    case 'replace':
+      return replaced.get(drawing.region)?.view;
   }
+}
+
+/** What shows something by itself, empty or not: an image, a drawing, a control. */
+const SHOWING = new Set([
+  'img',
+  'svg',
+  'canvas',
+  'video',
+  'audio',
+  'picture',
+  'object',
+  'embed',
+  'input',
+  'button',
+  'select',
+  'textarea',
+]);
+/** What never shows what it holds. */
+const UNSHOWN = new Set(['style', 'script', 'template', 'noscript']);
+
+/**
+ * Whether `node` holds something a person sees: text, or an image or a
+ * control, in it or in a shadow root in it, open or closed. `seen` is told
+ * of each shadow root looked in, to follow it.
+ */
+function holdsIn(node: Node, seen: (root: ShadowRoot) => void): boolean {
+  if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? '').trim() !== '';
+  if (node instanceof Element) {
+    const name = node.localName.toLowerCase();
+    if (UNSHOWN.has(name)) return false;
+    if (SHOWING.has(name)) return true;
+    const shadow = shadows.get(node) ?? node.shadowRoot;
+    if (shadow) {
+      seen(shadow);
+      if (holdsIn(shadow, seen)) return true;
+    }
+  } else if (!(node instanceof DocumentFragment)) return false;
+  for (const child of node.childNodes) if (holdsIn(child, seen)) return true;
+  return false;
+}
+
+/**
+ * Say whether the replacing view drawn into `root` for the inputs `gen`
+ * holds something, and again each time that changes, as it draws later or
+ * clears what it drew; until `stop`.
+ */
+function followHolds(root: HTMLElement, gen: number): () => void {
+  let said: boolean | null = null;
+  const observed = new WeakSet<Node>();
+  const observer = new MutationObserver(() => tell());
+  const watch = (node: Node) => {
+    if (observed.has(node)) return;
+    observed.add(node);
+    observer.observe(node, { childList: true, subtree: true, characterData: true });
+  };
+  const tell = () => {
+    const holds = holdsIn(root, watch);
+    if (holds === said) return;
+    said = holds;
+    post({ type: 'holds', gen, holds });
+  };
+  watch(root);
+  shadowMade = tell;
+  tell();
+  return () => {
+    observer.disconnect();
+    if (shadowMade === tell) shadowMade = null;
+  };
+}
+
+/** The inputs a replacing view draws now, or is to draw once it is registered. */
+let replaceInputs: { props: unknown; gen: number } | null = null;
+/** The replacing view drawn now: its element, its cleanup, and what follows it. */
+let replaceDrawn: { root: HTMLElement; cleanup: unknown; stop: () => void } | null = null;
+/** The replacing view, once registered and drawn: drawn again only as new inputs come. */
+let replaceView: View<never> | null = null;
+
+/**
+ * Draw the replacing view for the inputs now, in a new element in place of
+ * what it drew for those before, which goes with its cleanup: what it
+ * still does for them lands where nothing shows.
+ */
+function drawReplaced() {
+  const view = replaceView;
+  const inputs = replaceInputs;
+  if (!view || !inputs) return;
+  const was = replaceDrawn;
+  replaceDrawn = null;
+  if (was) {
+    was.stop();
+    try {
+      if (typeof was.cleanup === 'function') was.cleanup();
+    } catch {
+      // Its cleanup failed: what it drew goes all the same.
+    }
+    was.root.remove();
+  }
+  const root = document.createElement('div');
+  root.id = 'view';
+  document.body.append(root);
+  let cleanup: unknown;
+  try {
+    cleanup = view(root, JSON.parse(JSON.stringify(inputs.props ?? null)) as never);
+  } catch (error) {
+    root.remove();
+    post({ type: 'failed', message: failed(error) });
+    return;
+  }
+  replaceDrawn = { root, cleanup, stop: followHolds(root, inputs.gen) };
 }
 
 /** Whether the view is being drawn: setters called then do nothing, as on the web (`drawBlock`). */
@@ -337,6 +471,23 @@ const unlessDrawing =
 function draw(start: FrameStart) {
   const drawing = start.draw;
   if (!drawing) return;
+  if (drawing.kind === 'replace') {
+    replaceInputs ??= { props: drawing.props, gen: drawing.gen };
+    // Once registered, the first registration it has, as other views.
+    const show = () => {
+      const view = viewOf(drawing);
+      if (!view || replaceView) return;
+      replaceView = view;
+      late = null;
+      drawReplaced();
+    };
+    late = show;
+    show();
+    setTimeout(() => {
+      if (!replaceView) post({ type: 'failed', message: 'It no longer draws this' });
+    }, LATE_MS);
+    return;
+  }
   const root = document.createElement('div');
   root.id = 'view';
   if (drawing.kind === 'inline' || (drawing.kind === 'region' && drawing.inline))
@@ -556,6 +707,12 @@ addEventListener('message', (event: MessageEvent<ToFrame>) => {
     case 'location':
       // Where the person is now, as `host.app.location.get` reads it.
       location = message.location;
+      return;
+    case 'props':
+      // A replacing view's new inputs, drawn in place once it draws.
+      if (started?.draw?.kind !== 'replace' || typeof message.gen !== 'number') return;
+      replaceInputs = { props: message.props, gen: message.gen };
+      drawReplaced();
       return;
   }
 });

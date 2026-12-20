@@ -81,6 +81,28 @@ if (typeof Promise.withResolvers !== 'function') {
   });
 }
 
+/**
+ * What a page drawing a replacing view (`search.results`) and the view's
+ * frame say to each other: the inputs' number it is drawn for, new inputs
+ * given in place (`give`, set once its frame is made), and what the frame
+ * says it shows (`told`).
+ */
+export type ReplaceChannel = {
+  /** The number of the inputs the view is drawn with first. */
+  gen: number;
+  /** Whether it holds something now for the inputs `gen`; `failed` once it can't draw. */
+  told(state: { gen: number; holds: boolean; failed?: true }): void;
+  /** Draw it in place for new inputs, numbered: set by the runtime as it draws the view. */
+  give?: (props: unknown, gen: number) => void;
+};
+
+const replaceChannels = new WeakMap<HTMLElement, ReplaceChannel>();
+
+/** Draw the replacing view about to be drawn into `element` through `channel`. */
+export function replaceChannel(element: HTMLElement, channel: ReplaceChannel) {
+  replaceChannels.set(element, channel);
+}
+
 /** How long a page waits for a plugin to start before it shows its page and draws on. */
 const START_MS = 5_000;
 
@@ -390,6 +412,15 @@ export function createPhoneRuntime({
             wanted.add(key);
             mirror(key, () => host.inline.register({ type, view: inlineView(type) }));
           }
+          for (const { region, id } of now.replaced) {
+            const key = `replace:${region}:${id}`;
+            wanted.add(key);
+            mirror(key, () => {
+              // Optional in the SDK's types for older hosts; this runtime always has it.
+              if (!host.ui.replace) throw unsupported();
+              return host.ui.replace(region as never, { id, view: replaceView(region) } as never);
+            });
+          }
           for (const { region, id, title } of now.regions) {
             const key = `region:${region}:${id}`;
             wanted.add(key);
@@ -490,6 +521,8 @@ export function createPhoneRuntime({
            * then. Its frame fills the window and scrolls in itself.
            */
           page?: { drawnWithin: number },
+          /** For a replacing view: what it shows is told, and new inputs go, through it. */
+          channel?: ReplaceChannel,
         ) => {
           const general = asked(handles);
           let frame: Frame | null = null;
@@ -530,15 +563,30 @@ export function createPhoneRuntime({
               return extra(name, args) ?? general(name, args);
             },
             heard(message) {
+              if (message.type === 'holds') {
+                if (typeof message.gen === 'number' && typeof message.holds === 'boolean')
+                  channel?.told({ gen: message.gen, holds: message.holds });
+                return;
+              }
               if (message.type !== 'failed' && message.type !== 'startFailed') return;
               clearTimeout(timer);
               own().viewFailed(pluginId, new Error(message.message));
               note = fail();
+              channel?.told({ gen: -1, holds: false, failed: true });
             },
             sized: () => clearTimeout(timer),
-            ...(page && { fill: true }),
+            ...((page || channel) && { fill: true }),
           });
           frames.add(frame);
+          if (channel && draw.kind === 'replace') {
+            const drawn = draw;
+            channel.give = (props, gen) => {
+              // Read as the frame starts, if it hasn't yet; drawn in place once it has.
+              drawn.props = props;
+              drawn.gen = gen;
+              frame?.post({ type: 'props', props, gen });
+            };
+          }
           if (page)
             timer = setTimeout(() => {
               if (!frame) return;
@@ -614,6 +662,33 @@ export function createPhoneRuntime({
               () => null,
               handles,
               inline,
+            );
+          };
+
+        /**
+         * A region the plugin replaces (`search.results`), in a frame of its
+         * own that fills the window and scrolls in itself, given what the
+         * page gives it as plain data, and new inputs in place, through the
+         * element's channel (`replaceChannel`). Without one, nothing draws.
+         */
+        const replaceView =
+          (region: string): View<unknown> =>
+          (element, props) => {
+            const channel = replaceChannels.get(element);
+            if (!channel) return;
+            return viewIn(
+              element,
+              {
+                kind: 'replace',
+                region,
+                props: JSON.parse(JSON.stringify(props ?? null)) as unknown,
+                gen: channel.gen,
+              },
+              () => null,
+              new Map(),
+              false,
+              undefined,
+              channel,
             );
           };
 

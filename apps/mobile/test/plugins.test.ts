@@ -6,6 +6,7 @@ import {
   PhonePlugins,
   PluginRefusal,
   refusalOf,
+  replacerOf,
   runsCode,
   runsOnPhone,
   type PluginPagesTools,
@@ -24,6 +25,7 @@ const state = vi.hoisted(() => ({
   }[],
   read: [] as unknown[],
   shown: [] as unknown[],
+  spaces: [] as { id: string; metadata: null }[],
   enabled: [] as unknown[],
 }));
 
@@ -39,6 +41,7 @@ vi.mock('@wikistow/client', async (original) => {
       },
       setPluginSettings: async () => {},
     },
+    spaceOperations: { ...real.spaceOperations, loadSpaces: async () => state.spaces },
   };
 });
 
@@ -934,6 +937,62 @@ describe('the phone’s plugins', () => {
     expect(runsCode(set([{ ui: null, script: null }]))).toBe(false);
     expect(runsCode(set([{ ui: 'export default {}', script: null }]))).toBe(true);
     expect(runsCode(set([{ ui: null, script: 'register()' }]))).toBe(true);
+  });
+
+  it('finds the plugin replacing a region, unless the person keeps the app’s own there', () => {
+    const plugin = (id: string, replaces: string[] | undefined, ownParts: string[] = []) => ({
+      plugin: { manifest: { id, ...(replaces && { replaces }) }, ownParts },
+    });
+    const set = (plugins: object[]) => ({ runtime: '', plugins }) as never;
+    expect(replacerOf(set([plugin('a', undefined)]), 'search.results')).toBeNull();
+    expect(
+      replacerOf(
+        set([plugin('a', ['space.home']), plugin('b', ['search.results'])]),
+        'search.results',
+      )?.manifest.id,
+    ).toBe('b');
+    expect(
+      replacerOf(set([plugin('b', ['search.results'], ['search.results'])]), 'search.results'),
+    ).toBeNull();
+  });
+
+  it('gives a plugin replacing the search results them only where it can read every one, as set now', async () => {
+    const finder = (access: unknown[], ownParts: string[] = []) => ({
+      id: 'finder',
+      hash: HASH,
+      enabled: true,
+      access,
+      ownParts,
+      settings: {},
+    });
+    const inFolder = [{ spaceId: SPACE, folderId: 'folder-1', access: 'read' }];
+    state.spaces = [{ id: SPACE, metadata: null }];
+    state.approvals = [finder(inFolder)];
+    const { plugins } = session([
+      {
+        id: 'finder',
+        versions: [{ hash: HASH, manifest: manifest('finder', { replaces: ['search.results'] }) }],
+      },
+      { id: 'other', versions: [{ hash: HASH, manifest: manifest('other') }] },
+    ]);
+    const result = (pageId: string) => ({ spaceId: SPACE, pageId, title: pageId, draft: false });
+    const inside = { query: 'soup', results: [result('page-in')] };
+    expect(await plugins.searchResultsFor('finder', inside)).toEqual(inside);
+    // One result it can't read: nothing, so none goes missing.
+    expect(
+      await plugins.searchResultsFor('finder', {
+        query: 'soup',
+        results: [result('page-in'), result('page-top')],
+      }),
+    ).toBeNull();
+    // Its access taken away since: nothing, at once.
+    state.approvals = [finder([])];
+    expect(await plugins.searchResultsFor('finder', inside)).toBeNull();
+    // The person keeps the app's own results there, or it doesn't replace them.
+    state.approvals = [finder(inFolder, ['search.results'])];
+    plugins.changed();
+    expect(await plugins.searchResultsFor('finder', inside)).toBeNull();
+    expect(await plugins.searchResultsFor('other', inside)).toBeNull();
   });
 
   it('takes the commands a page says its plugins registered only when well formed', () => {
