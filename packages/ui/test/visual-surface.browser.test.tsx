@@ -2414,6 +2414,21 @@ describe('link completion', () => {
       headingsOf = async () => [];
     }
   });
+
+  it('finds a link’s headings again once its `#` was taken back', async () => {
+    const offers = [['Dates'], ['Times']];
+    headingsOf = async () => offers.shift() ?? [];
+    try {
+      const m = await mount('Go');
+      await typeAtEnd(m, ' [[Plan#');
+      await expect.poll(options).toEqual(['Dates']);
+      await userEvent.keyboard('{Backspace}');
+      await type('#');
+      await expect.poll(options).toEqual(['Times']);
+    } finally {
+      headingsOf = async () => [];
+    }
+  });
 });
 
 describe('Shift+Enter', () => {

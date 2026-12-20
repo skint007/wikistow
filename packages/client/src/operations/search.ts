@@ -143,11 +143,11 @@ export class PageIndex extends SearchIndex<SearchPage> {
   }
 
   /**
-   * The names of the page's own headings, in order, as the reader names
-   * them (`headingNames`), in the version this index holds, or a change
-   * waiting on this device over it: what `[[Page#` offers (#1355). None for
-   * a page this person can't open. A heading in a quote or a list, or past
-   * the text the index keeps of a long page, isn't there.
+   * The names of the page's headings, in order, as the reader names them,
+   * in the version this index holds, or a change waiting on this device
+   * over it: what `[[Page#` offers (#1355). Read only by an index built
+   * with `readHeadings` (`indexHeadings`, which reads the first 64 KB of a
+   * page's body), and none for a page this person can't open.
    */
   headings(spaceId: SpaceId, pageId: PageId): readonly string[] {
     return this.#lookup().byPage.get(pageKey(spaceId, pageId))?.page.headingNames ?? [];
@@ -486,7 +486,9 @@ export const nameOf = (loaded: LoadedMetadata | null) =>
  * With `readLinks`, each page also keeps its links (`indexedLinks`), for
  * `PageIndex.linksTo`, read with it; without, none, as search needs none.
  * With `readHeadings`, it keeps its headings' names, for `PageIndex.headings`
- * (#1355), as the phone's editor offers them; without, none.
+ * (#1355), as the phone's editor offers them; without, none. A page taken
+ * from `kept` keeps what the index it came from read, so build from an
+ * index read with the same options.
  * If the cache is cleared (the vault locks, or access changes) or `signal`
  * aborts, it stops with `IndexAbandoned` and what it built is dropped.
  *

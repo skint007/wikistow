@@ -158,6 +158,10 @@ export class LinkCompletion {
     this.#typing = typing;
     // Options still being found are for typing that's gone.
     const asked = ++this.#asked;
+    // Headings found for a link are kept only while its heading is typed:
+    // its `#` gone, they are found again when it's typed again, from what
+    // the page offers then (#1355).
+    if (typing?.kind !== 'link' || !typing.typed.includes('#')) this.#headings = null;
     if (!typing || this.#dismissed === typing.from) {
       if (!typing) [this.#dismissed, this.#headings] = [null, null];
       if (this.#list) this.#show(null);

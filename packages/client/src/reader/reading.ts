@@ -143,16 +143,23 @@ export function headingTexts(markdown: string): string[] {
  * characters of the body are read, cut at a line's end, so a page of any
  * size is read in bounded time: a heading past them isn't there, and one
  * whose setext underline is past them isn't one. The cut only leaves
- * headings out: one before it is read as in the whole page, but that a
- * link or footnote defined past it keeps its brackets, which no link
- * names (`writableInLink`).
+ * headings out: one before it is read as in the whole page, as a
+ * heading's block ends on its own line, but for a link or footnote a
+ * definition past the cut could make of its brackets, so a page cut
+ * leaves out its headings written with a bracket.
  */
 export function indexHeadings(markdown: string, limit = INDEX_HEADINGS_LIMIT): string[] {
   const { body } = splitFrontmatter(markdown);
-  const end = body.length <= limit ? body.length : body.lastIndexOf('\n', limit);
+  const cut = body.length > limit;
+  const read = cut ? body.slice(0, Math.max(body.lastIndexOf('\n', limit), 0)) : body;
   const texts: string[] = [];
-  for (const node of markdownNodes(parseMarkdown(body.slice(0, Math.max(end, 0))))) {
-    if (node.type === 'heading') texts.push(markdownText(node).trim());
+  for (const node of markdownNodes(parseMarkdown(read))) {
+    if (node.type !== 'heading') continue;
+    // A definition past the cut could make a bracket in it a link or a
+    // footnote, which reads otherwise: such a heading is left out.
+    const { start, end } = node.position ?? {};
+    if (cut && read.slice(start?.offset ?? 0, end?.offset ?? read.length).includes('[')) continue;
+    texts.push(markdownText(node).trim());
   }
   return texts;
 }

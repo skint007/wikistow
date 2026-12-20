@@ -176,6 +176,10 @@ describe('a page’s headings', () => {
     expect(indexHeadings(markdown, cut + 1)).toEqual(['First']);
     expect(indexHeadings(markdown, markdown.length)).toEqual(['First', 'Setext', 'Last']);
     expect(indexHeadings('# One line', 3)).toEqual([]);
+    // A definition past the cut could change what a bracket reads as.
+    const linked = `# See [^1](notes)\n\n# Plain\n\n${'x'.repeat(100)}\n\n[^1]: Footnote`;
+    expect(indexHeadings(linked, 40)).toEqual(['Plain']);
+    expect(indexHeadings(linked)).toEqual(headingTexts(linked));
   });
 
   it('holds what was read, for the version it holds, and none for a page it doesn’t hold', () => {
