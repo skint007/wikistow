@@ -2,7 +2,14 @@
 // for the person, an approved edit merges only while a place shows
 // Merge…, and Stop, Reject and revoking say what became of each.
 import { describe, expect, it } from 'vite-plus/test';
-import type { AiSession, AiSessionOptions } from '../src/ai.ts';
+import { z } from 'zod';
+import {
+  createAiSession,
+  type AiDispatcher,
+  type AiSession,
+  type AiSessionOptions,
+} from '../src/ai.ts';
+import type { aiRoutes } from '@wikistow/contracts';
 import type * as agentTools from '../src/agent-tools.ts';
 import {
   AssistantChat,
@@ -20,11 +27,22 @@ import {
   toolActivityOf,
 } from '../src/assistant-model.ts';
 import { aiFailureMessage } from '../src/ai.ts';
+import { ApiError } from '../src/api/client.ts';
 import type { ClientContext } from '../src/operations/session.ts';
 import { newPayload } from '../src/payload.ts';
 import type { IdentityId, PageId, RevisionId, SpaceId } from '@wikistow/contracts';
 
 const agent = { agentId: 'helper' as IdentityId, name: 'Helper' };
+const page = { spaceId: 'space' as SpaceId, pageId: 'page' as PageId, title: 'Plan' };
+const included = {
+  spaceId: 'space',
+  pageId: 'page',
+  title: 'Plan',
+  version: 'draft',
+  revisionId: 'rev',
+  markdown: 'One.\n',
+} as unknown as Awaited<ReturnType<AssistantChatPorts['readPage']>>;
+type AgentProposeFn = agentTools.AgentToolsOptions['propose'];
 const person = {} as ClientContext;
 
 function edit(
@@ -43,7 +61,12 @@ function edit(
   };
 }
 
-/** A chat over stand-ins: the agent's tools propose through `propose`, an approval applies with `applied`. */
+/**
+ * A chat over stand-ins: the agent's one tool runs what `call` gives it,
+ * proposing through the chat's `propose` with the call's own signal, and an
+ * approval applies with `applied`. The session runs a reply only while a
+ * test's call does (`propose`), or from `send` until `stopRunning`.
+ */
 async function chatWith({
   applied = async () => ({
     status: 'done',
@@ -53,13 +76,18 @@ async function chatWith({
   }),
   agents = () => [agent],
   readPage,
+  stream,
 }: {
   applied?: (merge?: agentTools.ApplyOptions['merge']) => Promise<agentTools.Applied>;
   agents?: () => { agentId: IdentityId }[];
   readPage?: AssistantChatPorts['readPage'];
+  /** A real AI session, whose model answers each request with the next of these. */
+  stream?: aiRoutes.AiEvent[][];
 } = {}) {
-  let propose: ((change: never) => number) | null = null;
-  let running = true;
+  let propose: AgentProposeFn | null = null;
+  let dispatcher: AiDispatcher | null = null;
+  let toolRun: (signal: AbortSignal) => Promise<string> = async () => '';
+  let running = false;
   const sent: string[] = [];
   const changed: unknown[] = [];
   const closed: string[] = [];
@@ -72,11 +100,23 @@ async function chatWith({
     close: () => closed.push('ai'),
     send: async (text: string) => {
       sent.push(text);
+      running = true;
     },
   } as unknown as AiSession;
   const chat = new AssistantChat(person, agent, {
     onChanged: (change) => changed.push(change),
-    openSession: (_options: AiSessionOptions) => session,
+    openSession: (options: AiSessionOptions) => {
+      dispatcher = options.dispatcher ?? null;
+      if (!stream) return session;
+      let request = 0;
+      return createAiSession({
+        ...options,
+        fetch: async () =>
+          new Response(
+            (stream[request++] ?? []).map((event) => `${JSON.stringify(event)}\n`).join(''),
+          ),
+      });
+    },
     label: (proposal) => proposalLabel(proposal).key,
     ports: {
       openAppAgent: async () => ({}) as ClientContext,
@@ -86,8 +126,15 @@ async function chatWith({
         { spaceId: 'space' as SpaceId, folderId: null, name: 'Notes', access: 'editor' as const },
       ],
       agentTools: (options) => {
-        propose = options.propose as never;
-        return [];
+        propose = options.propose;
+        return [
+          {
+            name: 'test_tool',
+            description: 'Runs what the test gives it.',
+            input: z.object({}),
+            run: (_input, signal) => toolRun(signal),
+          },
+        ];
       },
       agentSystemPrompt: () => 'system',
       readPage:
@@ -101,9 +148,41 @@ async function chatWith({
   for (let tries = 0; chat.state().phase === 'opening' && tries < 20; tries++) {
     await Promise.resolve();
   }
+  /** Run the tool as call `id` of the reply whose signal is `signal`. */
+  const call = (id: string, signal: AbortSignal, run: (signal: AbortSignal) => Promise<string>) => {
+    toolRun = run;
+    return dispatcher!.dispatch({ id, name: 'test_tool', input: {} }, signal);
+  };
+  let calls = 0;
   return {
     chat,
-    propose: (change = edit()) => propose!(change as never),
+    call,
+    /** Run `run` for each tool call from now on. */
+    tool: (run: (signal: AbortSignal) => Promise<string>) => {
+      toolRun = run;
+    },
+    /** The chat's own `propose`, as the agent's tools are given it. */
+    raw: (change: ReturnType<typeof edit>, signal: AbortSignal) => propose!(change, signal),
+    /** Propose `change` from a call of a reply running now, as the agent's tools do. */
+    propose: (change = edit(), signal = new AbortController().signal) => {
+      const was = running;
+      running = true;
+      let out = { error: new Error('not run') } as { id: number } | { error: unknown };
+      void call(`call-${++calls}`, signal, async (own) => {
+        try {
+          out = { id: propose!(change, own) };
+        } catch (error) {
+          out = { error };
+        }
+        return '';
+      });
+      running = was;
+      if ('error' in out) throw out.error;
+      return out.id;
+    },
+    startRunning: () => {
+      running = true;
+    },
     stopRunning: () => {
       running = false;
     },
@@ -224,22 +303,104 @@ describe('the page chat', () => {
   });
 
   it('refuses a proposal past the limit, and one made once the reply stopped', async () => {
-    const { propose, stopRunning } = await chatWith();
+    const { propose } = await chatWith();
     for (let n = 0; n < MAX_PENDING; n++) propose();
-    let refused: unknown = null;
-    try {
-      propose();
-    } catch (error) {
-      refused = error;
-    }
-    expect(refusalOf((refused as Error).message)).toBe('pending');
+    const refusal = (run: () => unknown) => {
+      try {
+        run();
+      } catch (error) {
+        return refusalOf((error as Error).message);
+      }
+      return null;
+    };
+    expect(refusal(() => propose())).toBe('pending');
+    const stopped = new AbortController();
+    stopped.abort();
+    expect(refusal(() => propose(edit(), stopped.signal))).toBe('stopped');
+  });
+
+  it('keeps a stopped tool’s late proposal out of the next reply, and its call (#1418)', async () => {
+    const { chat, call, raw, startRunning, stopRunning } = await chatWith();
+    const gate = () => {
+      let open!: () => void;
+      const opened = new Promise<void>((resolve) => (open = resolve));
+      return { open, opened };
+    };
+    const firstRead = gate();
+    const secondRead = gate();
+    // A folder proposal waiting on its tree read when the person presses Stop.
+    const first = new AbortController();
+    startRunning();
+    const stuck = call('first', first.signal, async (signal) => {
+      await firstRead.opened;
+      return String(raw(edit('first'), signal));
+    });
+    first.abort();
     stopRunning();
-    try {
-      propose();
-    } catch (error) {
-      refused = error;
-    }
-    expect(refusalOf((refused as Error).message)).toBe('stopped');
+    // The next reply's call is under way when the stopped tool's read ends.
+    startRunning();
+    const next = call('second', new AbortController().signal, async (signal) => {
+      await secondRead.opened;
+      return String(raw(edit('second'), signal));
+    });
+    firstRead.open();
+    const answer = await stuck;
+    expect(refusalOf(answer.output)).toBe('stopped');
+    secondRead.open();
+    await next;
+    expect(
+      chat
+        .state()
+        .proposals.map((item) => [item.callId, 'pageId' in item.proposal && item.proposal.pageId]),
+    ).toEqual([['second', 'second']]);
+  });
+
+  it('drops on Stop only the stopped step’s proposals, though another reply’s call had its ID', async () => {
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => (release = resolve));
+    const callOf = (id: string) => ({
+      type: 'tool-call' as const,
+      call: { id, name: 'test_tool', input: {} },
+    });
+    const { chat, tool, raw } = await chatWith({
+      // As a provider that names each reply's calls call_0, call_1, …
+      stream: [
+        [callOf('call_0'), { type: 'finish', reason: 'tool-calls' }],
+        [callOf('call_0'), callOf('call_1'), { type: 'finish', reason: 'tool-calls' }],
+      ],
+    });
+    let calls = 0;
+    tool(async (signal) => {
+      calls++;
+      // The second reply's second call waits on a read when Stop is pressed.
+      if (calls === 3) await waiting;
+      return String(raw(edit(`page-${calls}`), signal));
+    });
+    const sending = chat.send('Edit both', null);
+    for (let tries = 0; calls < 3 && tries < 50; tries++) await new Promise((r) => setTimeout(r));
+    expect(calls).toBe(3);
+    chat.stop();
+    release();
+    await sending;
+    expect(chat.state().proposals.map((item) => [item.callId, item.state])).toEqual([
+      // Heard by the model with the first reply's answers.
+      ['call_0', 'pending'],
+      // Made in the step Stop cut short: never heard of.
+      ['call_0', 'dropped'],
+    ]);
+    expect(new Set(chat.state().proposals.map((item) => item.step)).size).toBe(2);
+  });
+
+  it('refuses a proposal from a call that has already answered', async () => {
+    const { chat, call, raw, startRunning } = await chatWith();
+    let kept: AbortSignal | null = null;
+    startRunning();
+    await call('done', new AbortController().signal, async (signal) => {
+      kept = signal;
+      return '';
+    });
+    expect(() => raw(edit(), kept!)).toThrow();
+    expect(chat.state().proposals).toEqual([]);
   });
 
   it('says a page it can’t read can’t be included', async () => {
@@ -247,6 +408,109 @@ describe('the page chat', () => {
     await expect(
       chat.send('Look', { spaceId: 's' as SpaceId, pageId: 'p' as PageId, title: 'P' }),
     ).rejects.toBeInstanceOf(ChatUnreadable);
+  });
+
+  it('takes the chat while an included page is read: a second message waits (#1411)', async () => {
+    let release!: () => void;
+    const read = new Promise<void>((resolve) => (release = resolve));
+    const { chat, sent } = await chatWith({
+      readPage: async () => {
+        await read;
+        return included;
+      },
+    });
+    const first = chat.send('Look', page);
+    expect(chat.state().sending).toBe(true);
+    await expect(chat.send('And this', null)).rejects.toThrow();
+    release();
+    await first;
+    expect(chat.state().sending).toBe(false);
+    expect(chat.state().turns.map((turn) => turn.text)).toEqual(['Look']);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain('Look');
+  });
+
+  it('keeps Stop for an approved batch when a message’s page read ends meanwhile', async () => {
+    const gate = () => {
+      let open!: () => void;
+      const opened = new Promise<void>((resolve) => (open = resolve));
+      return { open, opened };
+    };
+    const read = gate();
+    const firstApplied = gate();
+    let applied = 0;
+    const { chat, propose } = await chatWith({
+      readPage: async () => {
+        await read.opened;
+        return included;
+      },
+      applied: async () => {
+        applied++;
+        if (applied === 1) await firstApplied.opened;
+        return { status: 'done', spaceId: 'space' as SpaceId, pageId: null, folderId: null };
+      },
+    });
+    const ids = [propose(), propose()];
+    const sending = chat.send('Look', page);
+    const approving = chat.approve(ids, async () => null);
+    await Promise.resolve();
+    chat.stop();
+    read.open();
+    await sending;
+    firstApplied.open();
+    await approving;
+    expect(applied).toBe(1);
+    expect(chat.state().proposals.map((item) => item.state)).toEqual(['done', 'pending']);
+  });
+
+  it('ends revoked, not unreadable, when the page read is refused for its token', async () => {
+    const { chat, closed } = await chatWith({
+      readPage: async () => {
+        throw new ApiError(401, 'unauthenticated', 'Sign in again.');
+      },
+    });
+    const refused = await chat.send('Look', page).catch((error: unknown) => error);
+    expect(refused).not.toBeInstanceOf(ChatUnreadable);
+    expect(refusalOf((refused as Error).message)).toBe('revoked');
+    expect(chat.state()).toMatchObject({ phase: 'revoked', sending: false });
+    expect(closed).toContain('agent');
+  });
+
+  it('sends nothing once the chat is revoked while the page is read', async () => {
+    let release!: () => void;
+    const read = new Promise<void>((resolve) => (release = resolve));
+    const { chat, sent } = await chatWith({
+      readPage: async () => {
+        await read;
+        return included;
+      },
+    });
+    const sending = chat.send('Look', page);
+    chat.revoked();
+    release();
+    await sending;
+    expect(sent).toEqual([]);
+    expect(chat.state().turns).toEqual([]);
+  });
+
+  it('sends nothing once the agent leaves the person’s contacts while the page is read', async () => {
+    let release!: () => void;
+    const read = new Promise<void>((resolve) => (release = resolve));
+    let listed = [agent];
+    const { chat, sent } = await chatWith({
+      agents: () => listed,
+      readPage: async () => {
+        await read;
+        return included;
+      },
+    });
+    const sending = chat.send('Look', page);
+    // Revoked on another device: the contacts no longer list it.
+    listed = [];
+    release();
+    await expect(sending).rejects.toThrow();
+    expect(sent).toEqual([]);
+    expect(chat.state()).toMatchObject({ phase: 'revoked', turns: [], sending: false });
   });
 
   it('ends at once once the agent is no longer this person’s, dropping what waits', async () => {
