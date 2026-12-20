@@ -588,15 +588,22 @@ export class PhonePlugins {
     // As the record has it now, which a listing up to a minute old may not:
     // turned off, replaced, or the app's own kept there on another device.
     const { pluginOperations } = await client();
-    const approval = pluginOperations
-      .listPluginApprovals(this.#tools().ctx)
-      .find(({ id }) => id === pluginId);
-    if (approval?.ownParts?.includes('search.results')) return null;
-    try {
-      await this.#callerOf(running);
-    } catch {
-      return null;
-    }
+    // The record's say for it, as it is now: turned on at the version it
+    // runs, its page access, and the person's choice of part.
+    const recordNow = async () => {
+      const approval = pluginOperations
+        .listPluginApprovals(this.#tools().ctx)
+        .find(({ id }) => id === pluginId);
+      if (!approval || approval.ownParts?.includes('search.results')) return null;
+      try {
+        await this.#callerOf(running);
+      } catch {
+        return null;
+      }
+      return JSON.stringify([approval.enabled, approval.hash, approval.access, approval.ownParts]);
+    };
+    const before = await recordNow();
+    if (before === null) return null;
     const { searchResultsProps } = await host();
     // No page is shown where it draws.
     const place: CallPlace = {
@@ -613,7 +620,10 @@ export class PhonePlugins {
       },
       inputs,
     ).catch(() => null);
-    return props && { props, binding: bindingOf(entry) };
+    // The record changed while its results were checked, as on another
+    // device, heard in a write meanwhile: nothing, until checked again.
+    if (!props || (await recordNow()) !== before) return null;
+    return { props, binding: bindingOf(entry) };
   }
 
   /** `page`'s `version` at `revision`, as `pluginId` reads it through a page handle (`readShown`). */

@@ -404,7 +404,7 @@ reader.wikistowPluginView = (next) => {
 // itself, and gives the latest (`draw`), or nothing. This draws just that,
 // for the last thing given once its plugins are in place: the view drawn
 // for the inputs before is given the new ones in place, and says, for each,
-// whether it holds something (`replaceState`).
+// whether it drew something (`replaceState`), as the web judges it once drawn.
 let replaceGiven: ReplaceGiven | null = null;
 /** The last given whose plugins are in place: only it draws. */
 let replaceApplied: ReplaceGiven | null = null;
@@ -501,7 +501,7 @@ function drawReplace() {
   const drawn: NonNullable<typeof replaceDrawn> = { view, host, cleanup: undefined, channel };
   replaceChannel(element, channel);
   replaceDrawn = drawn;
-  // Nothing shows for these inputs until the view says it holds something.
+  // Nothing shows for these inputs until the view says it drew something.
   tell({ type: 'replaceState', gen: want.gen, holds: false });
   drawn.cleanup = current.view(element, want.props as never);
 }

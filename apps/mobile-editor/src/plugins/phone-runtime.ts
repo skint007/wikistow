@@ -90,7 +90,7 @@ if (typeof Promise.withResolvers !== 'function') {
 export type ReplaceChannel = {
   /** The number of the inputs the view is drawn with first. */
   gen: number;
-  /** Whether it holds something now for the inputs `gen`; `failed` once it can't draw. */
+  /** Whether it drew something for the inputs `gen` (`holds`), as the web judges it; `failed` once it can't draw. */
   told(state: { gen: number; holds: boolean; failed?: true }): void;
   /** Draw it in place for new inputs, numbered: set by the runtime as it draws the view. */
   give?: (props: unknown, gen: number) => void;
@@ -563,9 +563,9 @@ export function createPhoneRuntime({
               return extra(name, args) ?? general(name, args);
             },
             heard(message) {
-              if (message.type === 'holds') {
-                if (typeof message.gen === 'number' && typeof message.holds === 'boolean')
-                  channel?.told({ gen: message.gen, holds: message.holds });
+              if (message.type === 'drawn') {
+                if (typeof message.gen === 'number')
+                  channel?.told({ gen: message.gen, holds: true });
                 return;
               }
               if (message.type !== 'failed' && message.type !== 'startFailed') return;

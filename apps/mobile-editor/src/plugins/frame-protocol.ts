@@ -107,8 +107,8 @@ export type ToPage =
   /** The events a view frame's handlers listen for now (a home says them in `registered`). */
   | { type: 'listening'; events: string[] }
   /**
-   * Whether a replacing view holds something now, for the inputs numbered
-   * `gen`: text, an image, a control, in its element or a shadow root in it
-   * (`replace` only), said each time that changes.
+   * A replacing view drew something for the inputs numbered `gen`, as the
+   * web judges it once it is drawn (`replace` only); one that drew nothing
+   * says `failed`.
    */
-  | { type: 'holds'; gen: number; holds: boolean };
+  | { type: 'drawn'; gen: number };

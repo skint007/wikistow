@@ -26,6 +26,8 @@ const state = vi.hoisted(() => ({
   read: [] as unknown[],
   shown: [] as unknown[],
   spaces: [] as { id: string; metadata: null }[],
+  /** Done as the spaces are read, as a write meanwhile on another device. */
+  onSpaces: null as (() => void) | null,
   enabled: [] as unknown[],
 }));
 
@@ -41,7 +43,13 @@ vi.mock('@wikistow/client', async (original) => {
       },
       setPluginSettings: async () => {},
     },
-    spaceOperations: { ...real.spaceOperations, loadSpaces: async () => state.spaces },
+    spaceOperations: {
+      ...real.spaceOperations,
+      loadSpaces: async () => {
+        state.onSpaces?.();
+        return state.spaces;
+      },
+    },
   };
 });
 
@@ -996,6 +1004,13 @@ describe('the phone’s plugins', () => {
     expect(await plugins.searchResultsFor('finder', { query: 'none', results: [] })).toMatchObject({
       props: { query: 'none', results: [] },
     });
+    // Turned off while its results were checked: nothing.
+    state.onSpaces = () => {
+      state.approvals = [{ ...finder(inFolder), enabled: false }];
+    };
+    expect(await plugins.searchResultsFor('finder', inside)).toBeNull();
+    state.onSpaces = null;
+    state.approvals = [finder(inFolder)];
     // Its access taken away since: nothing, at once.
     state.approvals = [finder([])];
     expect(await plugins.searchResultsFor('finder', inside)).toBeNull();

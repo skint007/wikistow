@@ -164,11 +164,15 @@ export function SearchTab({
   // Checked again each time the index is built or what was taken away
   // changes, as a page moved where the plugin can't read it.
   const indexBuilt = useRef(0);
-  const again = useMemo(() => (indexBuilt.current += 1), [indexing, keptRuns, withdrawals]);
+  // And at each search asked for, as after a check that failed for a while.
+  const again = useMemo(
+    () => (indexBuilt.current += 1),
+    [indexing, keptRuns, withdrawals, submissions],
+  );
   const { draw, settled } = useReplaceDraw(tools.plugins, inputs, replacer, again);
-  // What its document says its view holds, for which number.
+  // What its document says its view drew, for which number.
   const [holding, setHolding] = useState<{ gen: number; holds: boolean } | null>(null);
-  // Its view shows only once it holds something for what may be drawn now.
+  // Its view shows only once it drew something for what may be drawn now.
   const replaced =
     settled && draw !== null && holding?.gen === draw.gen && holding.holds && inputs !== null;
   // Given again at each search asked for, with the plugins as listed then:
@@ -222,7 +226,7 @@ export function SearchTab({
       <View style={styles.fill}>
         {surface && tools.plugins && (
           // A plugin replaces the results (`search.results`, #1270): its view,
-          // under Search's own, which shows until it holds something for
+          // under Search's own, which shows until it drew something for
           // what may be drawn now.
           <View
             style={StyleSheet.absoluteFill}

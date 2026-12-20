@@ -42,28 +42,6 @@ import type { FrameStart, HandleData, ToFrame, ToPage } from './frame-protocol';
 
 const post = (message: ToPage) => parent.postMessage(message, '*');
 
-/**
- * Each shadow root made in the frame, closed ones too, which only this
- * keeps: whether a replacing view holds something is judged inside them.
- */
-const shadows = new WeakMap<Element, ShadowRoot>();
-/** Told when a shadow root is made, which no mutation of the tree says. */
-let shadowMade: (() => void) | null = null;
-/** The browser's own, before it is wrapped. */
-const ShadowRoots = {
-  attach: Object.getOwnPropertyDescriptor(Element.prototype, 'attachShadow')?.value as (
-    init: ShadowRootInit,
-  ) => ShadowRoot,
-};
-const attachShadow = (element: Element, init: ShadowRootInit) =>
-  Reflect.apply(ShadowRoots.attach, element, [init]) as ShadowRoot;
-Element.prototype.attachShadow = function (this: Element, init: ShadowRootInit) {
-  const root = attachShadow(this, init);
-  shadows.set(this, root);
-  if (shadowMade) queueMicrotask(shadowMade);
-  return root;
-};
-
 /** Calls to the page waiting for its answer, by number. */
 const waiting = new Map<
   number,
@@ -345,113 +323,10 @@ function viewOf(drawing: NonNullable<FrameStart['draw']>): View<never> | undefin
   }
 }
 
-/** What shows something by itself, empty or not: an image, a drawing, a control. */
-const SHOWING = new Set([
-  'img',
-  'svg',
-  'canvas',
-  'video',
-  'audio',
-  'picture',
-  'object',
-  'embed',
-  'input',
-  'button',
-  'select',
-  'textarea',
-]);
-/** What never shows what it holds. */
-const UNSHOWN = new Set(['style', 'script', 'template', 'noscript', 'head']);
-
-/** Whether `element` is drawn at all: not hidden, nor out of the layout. */
-function drawn(element: Element): boolean {
-  if (element instanceof HTMLElement && element.hidden) return false;
-  if (element instanceof HTMLInputElement && element.type === 'hidden') return false;
-  const style = getComputedStyle(element);
-  return style.display !== 'none' && style.visibility !== 'hidden';
-}
-
-/**
- * Whether `node` holds something a person sees: text, or an image or a
- * control, drawn, as the page is rendered: an element with a shadow root,
- * open or closed, shows that root, and a slot in it what is slotted there,
- * or its own fallback. `seen` is told of each shadow root looked in, to follow it.
- */
-function holdsIn(node: Node, seen: (root: ShadowRoot) => void): boolean {
-  if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? '').trim() !== '';
-  let children: Iterable<Node> = node.childNodes;
-  if (node instanceof Element) {
-    const name = node.localName.toLowerCase();
-    if (UNSHOWN.has(name) || !drawn(node)) return false;
-    if (SHOWING.has(name)) return true;
-    const shadow = shadows.get(node) ?? node.shadowRoot;
-    if (shadow) {
-      // Its own children show only where its shadow root slots them.
-      seen(shadow);
-      children = shadow.childNodes;
-    } else if (node instanceof HTMLSlotElement) {
-      const slotted = node.assignedNodes({ flatten: true });
-      if (slotted.length > 0) children = slotted;
-    }
-  } else if (!(node instanceof DocumentFragment)) return false;
-  for (const child of children) if (holdsIn(child, seen)) return true;
-  return false;
-}
-
-/**
- * Say whether the replacing view drawn into `root` for the inputs `gen`
- * holds something, and again each time that changes, as it draws later or
- * clears what it drew; until `stop`.
- */
-function followHolds(root: HTMLElement, gen: number): () => void {
-  let said: boolean | null = null;
-  const observed = new WeakSet<Node>();
-  // Looked at once for all that changed at a time.
-  let looking = false;
-  const soon = () => {
-    if (looking) return;
-    looking = true;
-    queueMicrotask(() => {
-      looking = false;
-      tell();
-    });
-  };
-  const observer = new MutationObserver(soon);
-  const watch = (node: Node) => {
-    if (observed.has(node)) return;
-    observed.add(node);
-    // Any attribute: one hides it, or slots it elsewhere, by its own rules.
-    observer.observe(node, {
-      childList: true,
-      subtree: true,
-      characterData: true,
-      attributes: true,
-    });
-    // What a slot shows changes without its tree changing.
-    node.addEventListener('slotchange', soon);
-  };
-  let stopped = false;
-  const tell = () => {
-    if (stopped) return;
-    const holds = holdsIn(root, watch);
-    if (holds === said) return;
-    said = holds;
-    post({ type: 'holds', gen, holds });
-  };
-  watch(root);
-  shadowMade = tell;
-  tell();
-  return () => {
-    stopped = true;
-    observer.disconnect();
-    if (shadowMade === tell) shadowMade = null;
-  };
-}
-
 /** The inputs a replacing view draws now, or is to draw once it is registered. */
 let replaceInputs: { props: unknown; gen: number } | null = null;
-/** The replacing view drawn now: its element, its cleanup, and what follows it. */
-let replaceDrawn: { root: HTMLElement; cleanup: unknown; stop: () => void } | null = null;
+/** The replacing view drawn now: its element and its cleanup. */
+let replaceDrawn: { root: HTMLElement; cleanup: unknown } | null = null;
 /** The replacing view, once registered and drawn: drawn again only as new inputs come. */
 let replaceView: View<never> | null = null;
 
@@ -467,7 +342,6 @@ function drawReplaced() {
   const was = replaceDrawn;
   replaceDrawn = null;
   if (was) {
-    was.stop();
     try {
       if (typeof was.cleanup === 'function') was.cleanup();
     } catch {
@@ -486,7 +360,12 @@ function drawReplaced() {
     post({ type: 'failed', message: failed(error), gen: inputs.gen });
     return;
   }
-  replaceDrawn = { root, cleanup, stop: followHolds(root, inputs.gen) };
+  replaceDrawn = { root, cleanup };
+  // Drawn into the element, or into an open shadow root it attached there,
+  // as the web judges it (`drawView`), once: nothing drawn, it failed.
+  if (!root.hasChildNodes() && !root.shadowRoot?.hasChildNodes())
+    post({ type: 'failed', message: 'It drew nothing', gen: inputs.gen });
+  else post({ type: 'drawn', gen: inputs.gen });
 }
 
 /** Whether the view is being drawn: setters called then do nothing, as on the web (`drawBlock`). */
