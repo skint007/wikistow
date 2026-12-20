@@ -51,7 +51,7 @@ import {
   useStyles as useParts,
 } from './sharing-parts';
 import { useConfirm } from './WaitingChanges';
-import { DRAFTS_KEY, signedIn, workshopMessage } from './workshop-parts';
+import { afresh, DRAFTS_KEY, signedIn, workshopMessage } from './workshop-parts';
 import type { YouParams } from './YouTab';
 
 type Screen<R extends keyof YouParams> = NativeStackScreenProps<YouParams, R> & {
@@ -135,10 +135,9 @@ export function useStartDraft(tools: PagesTools, open: (draft: DraftSummary) => 
       return false;
     } finally {
       if (mounted.current) setBusy(false);
-      await queries.invalidateQueries({ queryKey: DRAFTS_KEY });
+      await afresh(queries, DRAFTS_KEY);
       // The list only: the review's own query would answer not-found while it closes.
-      if ('proposal' in from)
-        await queries.invalidateQueries({ queryKey: PROPOSALS_KEY, exact: true });
+      if ('proposal' in from) await afresh(queries, PROPOSALS_KEY, true);
     }
   };
   return { start, busy, error, clear: () => setError(null), confirm };
@@ -187,7 +186,7 @@ export function SharedDraftsList({ tools }: { tools: PagesTools }) {
     } catch (failure) {
       setError(workshopMessage(words, failure));
     }
-    await queries.invalidateQueries({ queryKey: SHARED_KEY });
+    await afresh(queries, SHARED_KEY);
   };
   return (
     <View style={parts.stack} testID="workshop-shared">
@@ -276,7 +275,7 @@ export function WorkshopShareScreen({ tools, route, navigation }: Screen<'Worksh
       if (mounted.current) setError(workshopMessage(words, failure));
     } finally {
       if (mounted.current) setBusy(false);
-      await queries.invalidateQueries({ queryKey: sharesKey(draftId) });
+      await afresh(queries, sharesKey(draftId));
     }
   };
   // A server from before shared drafts has no route for them: it answers 404 for a draft listed here.
@@ -441,7 +440,7 @@ export function WorkshopReviewScreen({ tools, route, navigation }: Screen<'Works
       if (mounted.current) setError(workshopMessage(words, failure));
     } finally {
       if (mounted.current) setDeclining(false);
-      await queries.invalidateQueries({ queryKey: PROPOSALS_KEY, exact: true });
+      await afresh(queries, PROPOSALS_KEY, true);
     }
   };
   const data = proposal.data;
@@ -609,7 +608,7 @@ export function Propose({
       setError(workshopMessage(words, failure));
     } finally {
       setBusy(false);
-      await queries.invalidateQueries({ queryKey: key });
+      await afresh(queries, key);
     }
   };
   return (
@@ -732,7 +731,7 @@ export function Publish({
           });
       } finally {
         tools.plugins?.changed();
-        await queries.invalidateQueries({ queryKey: PLUGINS_KEY });
+        await afresh(queries, PLUGINS_KEY);
       }
     });
     // Another change began first: nothing was sent, and the sheet stays to try again.

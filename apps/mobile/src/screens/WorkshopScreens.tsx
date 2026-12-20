@@ -32,7 +32,7 @@ import { SamplePreview } from './SamplePreview';
 import { Heading, Line, Note, SmallButton, Status, useStyles as useParts } from './sharing-parts';
 import { useConfirm } from './WaitingChanges';
 import { WorkshopBuilder } from './WorkshopBuilder';
-import { DRAFTS_KEY, ended, signedIn, workshopMessage } from './workshop-parts';
+import { afresh, DRAFTS_KEY, ended, signedIn, workshopMessage } from './workshop-parts';
 import { ProposalsList, Propose, Publish, SharedDraftsList, useStartDraft } from './WorkshopPeople';
 import type { YouParams } from './YouTab';
 
@@ -156,7 +156,7 @@ function DraftsList({
       if (mounted.current) setError(workshopMessage(words, failure));
     } finally {
       if (mounted.current) setRemoving(false);
-      await queries.invalidateQueries({ queryKey: DRAFTS_KEY });
+      await afresh(queries, DRAFTS_KEY);
     }
   };
   const shown = newDraft.error ?? error;

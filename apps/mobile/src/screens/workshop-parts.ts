@@ -1,6 +1,7 @@
 // What the workshop's screens share (#1272): the drafts' query key, how a
 // request signs the phone out when the session ended, and how a failure
 // is said.
+import type { QueryClient } from '@tanstack/react-query';
 import { ApiError } from '@wikistow/client/api';
 import { pluginMessage } from '../plugin-settings';
 import type { Words } from '../words';
@@ -31,4 +32,18 @@ export function workshopMessage(words: Words, error: unknown): string {
   const said = pluginMessage(words, error);
   if (said !== words.authErrors.generic || error instanceof ApiError) return said;
   return error instanceof Error && error.message ? error.message : said;
+}
+
+/**
+ * Read `queryKey` afresh after a change: a read still on its way from
+ * before the change is cancelled first, so its older answer can't land
+ * after the change and stand for what the server has now.
+ */
+export async function afresh(
+  queries: QueryClient,
+  queryKey: readonly unknown[],
+  exact = false,
+): Promise<void> {
+  await queries.cancelQueries({ queryKey, exact });
+  await queries.invalidateQueries({ queryKey, exact });
 }
