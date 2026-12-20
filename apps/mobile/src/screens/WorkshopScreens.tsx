@@ -618,10 +618,17 @@ function Files({ w, state }: { w: WorkshopText; state: WorkshopState }) {
         ))}
       </View>
       {path && text !== undefined && (
-        <ScrollView horizontal style={[parts.note, styles.code]} testID="workshop-file-text">
-          <Text style={parts.mono} selectable>
-            {text}
-          </Text>
+        // Both ways, within the screen's own scrolling, as the web's `overflow-auto`.
+        <ScrollView
+          nestedScrollEnabled
+          style={[parts.note, styles.code]}
+          testID="workshop-file-text"
+        >
+          <ScrollView horizontal nestedScrollEnabled>
+            <Text style={parts.mono} selectable>
+              {text}
+            </Text>
+          </ScrollView>
         </ScrollView>
       )}
       {path && bytes !== undefined && (
