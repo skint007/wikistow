@@ -17,7 +17,7 @@
 //   wikistowRunCommand({ id, pluginId, commandId, shown: { version, revision } })
 //   wikistowPluginView({ set, language, pluginId, viewId }), in a plugin
 //   page's own document (`viewDocument`): its `app.view` drawn there.
-// To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, call, args },
+// To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, version, call, args },
 // { type: 'commands', commands }, { type: 'commandDone', id, error? },
 // { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
 // each with the read the document was made from (`read`), as the reader's
@@ -30,7 +30,7 @@ import { i18n, showLanguage } from '@/i18n/i18n';
 import type { ShownLanguage } from '@/i18n/languages';
 import type { PropertyData } from '@wikistow/client';
 import { blockLanguage, claimedInline, PluginError } from '@wikistow/plugin-sdk';
-import { createPhoneRuntime, type PluginSet } from './phone-runtime';
+import { createPhoneRuntime, type CallFrom, type PluginSet } from './phone-runtime';
 
 type Reader = {
   ReactNativeWebView?: { postMessage(text: string): void };
@@ -77,13 +77,15 @@ const waiting = new Map<
 >();
 let asked = 0;
 
-function askApp(pluginId: string, call: string, args: unknown[]): Promise<unknown> {
+function askApp(from: CallFrom, call: string, args: unknown[]): Promise<unknown> {
   const id = (asked += 1);
+  const pluginId = from?.id ?? '';
+  const version = from?.version ?? '';
   return new Promise((resolve, reject) => {
     waiting.set(id, { resolve, reject });
     try {
       reader.ReactNativeWebView?.postMessage(
-        JSON.stringify({ type: 'plugin', id, pluginId, call, args, read }),
+        JSON.stringify({ type: 'plugin', id, pluginId, version, call, args, read }),
       );
     } catch {
       waiting.delete(id);
@@ -129,7 +131,7 @@ const phone = createPhoneRuntime({
       if (!caller.live()) throw unloaded();
       // The version the handle was made for, as the web's handle keeps it,
       // whatever the page shows by the time it reads.
-      const version = await askApp(caller.id, 'handle.read', [
+      const version = await askApp(caller, 'handle.read', [
         shown.page,
         { version: shown.version, revision: shown.revision },
       ]);

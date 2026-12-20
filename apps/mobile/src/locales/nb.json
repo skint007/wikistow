@@ -2260,7 +2260,6 @@
     "agoYear": "for 1 år siden",
     "plugin": "Programtillegg",
     "installedNote": "Installert: {{count}} · På: {{on}}",
-    "accessOnWeb": "Velg sidene det kan lese i nettappen, under Innstillinger → Installert.",
     "forbidden": "Du kan ikke endre dette, så ingenting ble endret.",
     "notFound": "Det er ikke lenger i biblioteket, så ingenting ble endret."
   },
@@ -2588,5 +2587,32 @@
     "imageType": "Velg et PNG-, JPEG-, WebP- eller GIF-bilde.",
     "imageUnreadable": "Den filen er ikke et bilde denne appen kan åpne.",
     "imageTooDetailed": "Det bildet har for mange detaljer for et ikon. Prøv et enklere."
+  },
+  "pluginChoices": {
+    "accessTitle": "Sidetilgang",
+    "wholeSpace": "{{name}} (hele området)",
+    "unnamed": "Område uten navn",
+    "gone": "Et sted du ikke lenger kan åpne",
+    "none": "Ingen sider ennå.",
+    "lineRead": "{{place}}: lese",
+    "lineWrite": "{{place}}: lese og skrive",
+    "remove": "Fjern",
+    "where": "Hvor",
+    "choose": "Velg et område eller en mappe",
+    "access": "Tilgang",
+    "read": "Lese",
+    "write": "Lese og skrive",
+    "add": "Legg til",
+    "settingsTitle": "Innstillinger",
+    "settingsNote": "Hver endring lagres med en gang.",
+    "notSaved": "En innstilling ble ikke lagret: {{error}}",
+    "enterBetween": "Skriv inn et tall fra {{min}} til {{max}}.",
+    "enterFrom": "Skriv inn et tall fra {{min}}.",
+    "enterTo": "Skriv inn et tall opptil {{max}}.",
+    "enter": "Skriv inn et tall.",
+    "thisPhone": "Denne telefonen",
+    "offPhone": "Av på denne telefonen. De andre enhetene dine kjører det fortsatt.",
+    "offHereNote": "Å slå av her påvirker ikke de andre enhetene dine",
+    "onPhone": "{{name}} på denne telefonen"
   }
 }

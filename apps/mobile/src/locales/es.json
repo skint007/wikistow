@@ -2260,7 +2260,6 @@
     "agoYear": "hace 1 año",
     "plugin": "Plugin",
     "installedNote": "Instalados: {{count}} · Activados: {{on}}",
-    "accessOnWeb": "Elige las páginas que puede leer en la aplicación web, en Ajustes → Instalados.",
     "forbidden": "No puedes cambiar eso, así que no cambió nada.",
     "notFound": "Ya no está en la biblioteca, así que no cambió nada."
   },
@@ -2588,5 +2587,32 @@
     "imageType": "Elige una imagen PNG, JPEG, WebP o GIF.",
     "imageUnreadable": "Ese archivo no es una imagen que esta app pueda abrir.",
     "imageTooDetailed": "Esa imagen tiene demasiado detalle para un icono. Prueba con una más sencilla."
+  },
+  "pluginChoices": {
+    "accessTitle": "Acceso a páginas",
+    "wholeSpace": "{{name}} (todo el espacio)",
+    "unnamed": "Espacio sin nombre",
+    "gone": "Un lugar que ya no puedes abrir",
+    "none": "Aún no hay páginas.",
+    "lineRead": "{{place}}: lectura",
+    "lineWrite": "{{place}}: lectura y escritura",
+    "remove": "Quitar",
+    "where": "Dónde",
+    "choose": "Elige un espacio o una carpeta",
+    "access": "Acceso",
+    "read": "Lectura",
+    "write": "Lectura y escritura",
+    "add": "Añadir",
+    "settingsTitle": "Ajustes",
+    "settingsNote": "Cada cambio se guarda al hacerlo.",
+    "notSaved": "Un ajuste no se guardó: {{error}}",
+    "enterBetween": "Escribe un número de {{min}} a {{max}}.",
+    "enterFrom": "Escribe un número desde {{min}}.",
+    "enterTo": "Escribe un número hasta {{max}}.",
+    "enter": "Escribe un número.",
+    "thisPhone": "Este teléfono",
+    "offPhone": "Desactivado en este teléfono. Tus otros dispositivos lo siguen ejecutando.",
+    "offHereNote": "Desactivarlo aquí no afecta a tus otros dispositivos",
+    "onPhone": "{{name}} en este teléfono"
   }
 }

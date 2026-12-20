@@ -13,6 +13,7 @@ import * as WebBrowser from 'expo-web-browser';
 import { AppState, Platform } from 'react-native';
 import { accessOf, listedNow } from './access';
 import { phoneKept, type PlainFolder, type PhoneFolders } from './kept';
+import { PluginsOffHere } from './plugins-off-here';
 import { sessionTag, type PlainNote, type SecretText } from './session';
 import { OwedDeclines } from './declined';
 import type { SignInTools } from './sign-in';
@@ -915,6 +916,23 @@ export function folderChoicesNote(): PlainNote {
     },
   };
 }
+
+/** The library plugins turned off on this phone only, by person (`PluginsOffHere`, #1383). */
+export const pluginsOffHere = new PluginsOffHere({
+  read: () => {
+    const file = new File(Paths.document, 'plugins-off-here.json');
+    return file.exists ? file.textSync() : null;
+  },
+  write: (text) => {
+    const file = new File(Paths.document, 'plugins-off-here.json');
+    if (!file.exists) file.create();
+    file.writeSync(text);
+  },
+  clear: () => {
+    const file = new File(Paths.document, 'plugins-off-here.json');
+    if (file.exists) file.delete();
+  },
+});
 
 /** What the phone keeps for offline use, and whose it is. */
 export const kept = phoneKept(phoneFolders(), (session) => sessionTag(session, sha256));

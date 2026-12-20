@@ -14,7 +14,9 @@
 import type { ClientContext, searchOperations, spaceOperations } from '@wikistow/client';
 import type { EditingCaller, HostPages, TrashDone, TrashPorts } from '@wikistow/client/plugin-host';
 import type { InstalledPlugin, PluginScope, pluginRoutes } from '@wikistow/contracts';
+import { checkedSettings, offStill } from '@wikistow/client/plugin-manage';
 import { draftOf } from './plugin-drafts';
+import type { OffHere } from './plugins-off-here';
 import { z } from 'zod';
 
 // Loaded as they're needed, as the client library can be only once
@@ -96,7 +98,15 @@ export type PluginTools = {
   fetch: typeof fetch;
   /** What their page operations need of the app. */
   pages: PluginPagesTools;
+  /** The plugins turned off on this phone only (#1383), which don't run here. */
+  offHere?: OffHere;
 };
+
+/**
+ * Who asks: a plugin by its ID and the version that runs in the page that
+ * asks (its installed hash), or `''` for both in a page's own call (#1394).
+ */
+export type CallFrom = { pluginId: string; version: string };
 
 /** Where a call came from, which answers what only it can: the page shown. */
 export type CallPlace = {
@@ -208,8 +218,9 @@ export class PhonePlugins {
       if (!this.#library) throw error;
       library = this.#library;
     }
+    const off = this.#offHere(approvals);
     const running = approvedPlugins(library, approvals).filter(
-      (plugin) => plugin.enabled && runsOnPhone(plugin),
+      (plugin) => plugin.enabled && runsOnPhone(plugin) && !off.includes(plugin.manifest.id),
     );
     const plugins = await Promise.all(
       running.map(async (plugin): Promise<PhonePlugin | null> => {
@@ -258,13 +269,27 @@ export class PhonePlugins {
     if (this.#ended) return;
     if (running) this.#running = new Map(running.map((plugin) => [plugin.manifest.id, plugin.key]));
     const approvals = approvalsOf(this.#tools().ctx);
+    const off = this.#offHere(approvals);
     for (const [id, caller] of this.#callers) {
       const approval = approvals.find((each) => each.id === id);
-      const approved = approval?.enabled && approval.hash === caller.key;
+      const approved = approval?.enabled && approval.hash === caller.key && !off.includes(id);
       if (approved && (!this.#running || this.#running.get(id) === caller.key)) continue;
       caller.stop.abort();
       this.#callers.delete(id);
     }
+  }
+
+  /**
+   * The plugins off on this phone that the account still approves: one
+   * removed is forgotten, so a later install starts on, as on the web.
+   */
+  #offHere(approvals: readonly { id: string }[]): readonly string[] {
+    const offHere = this.#tools().offHere;
+    if (!offHere) return [];
+    const kept = offHere.get();
+    const off = offStill(kept, approvals);
+    if (off.length < kept.length) offHere.set(off);
+    return off;
   }
 
   /** A plugin's file, as text, read once in the session. */
@@ -311,20 +336,22 @@ export class PhonePlugins {
    * Answer `call` for `pluginId` as the web's host answers it, or refuse
    * it: the plugin must be one the phone runs, and every page it reads is
    * checked against its page access as the person set it now, capped by
-   * its manifest. `place` is the page that asked, for the page shown there.
+   * its manifest. It is answered as the version the page runs (`from`),
+   * and refused once that no longer runs, as while a page still runs the
+   * version before an update (#1394). `place` is the page that asked, for
+   * the page shown there.
    */
-  async answer(
-    pluginId: string,
-    call: string,
-    args: unknown[],
-    place: CallPlace,
-  ): Promise<unknown> {
+  async answer(from: CallFrom, call: string, args: unknown[], place: CallPlace): Promise<unknown> {
     if (this.#ended) throw new PluginRefusal('unloaded', 'The plugin was turned off');
+    const { pluginId, version } = from;
     const set = await this.set();
     const plugin = set.plugins.find((each) => each.plugin.manifest.id === pluginId)?.plugin;
     // A page's own call (`app.navigate` from its location) names no plugin.
     if (!plugin && call !== 'app.navigate')
       throw new PluginRefusal('unloaded', 'The plugin isn’t running');
+    // Another version runs now: what the page runs is unloaded once it hears.
+    if (plugin && plugin.key !== version)
+      throw new PluginRefusal('unloaded', 'That version of the plugin no longer runs');
     const { ctx } = this.#tools();
     const [first] = args;
     const { pluginFailure, pluginOperations } = await client();
@@ -392,7 +419,12 @@ export class PhonePlugins {
           if (!plugin) throw invalid();
           // One of its writes this minute, as its page writes are (`writeLimit`).
           (await this.#callerOf(plugin)).write();
-          await pluginOperations.setPluginSettings(ctx, pluginId, first as never);
+          // Checked against the version's own fields, as the web's runtime checks them.
+          await pluginOperations.setPluginSettings(
+            ctx,
+            pluginId,
+            checkedSettings(plugin.manifest.settings, {}, () => first),
+          );
           // Every page running it hears of it, as the web's other windows do.
           this.changed();
           return null;
@@ -430,7 +462,11 @@ export class PhonePlugins {
     const approval = pluginOperations
       .listPluginApprovals(this.#tools().ctx)
       .find(({ id }) => id === manifest.id);
-    if (!approval?.enabled || approval.hash !== plugin.key) {
+    if (
+      !approval?.enabled ||
+      approval.hash !== plugin.key ||
+      this.#offHere(pluginOperations.listPluginApprovals(this.#tools().ctx)).includes(manifest.id)
+    ) {
       // What it still has under way stops too, as a trash it is asking.
       this.#reconcile(pluginOperations.listPluginApprovals);
       throw new PluginRefusal('unloaded', 'The plugin was turned off');
@@ -472,6 +508,7 @@ export class PhonePlugins {
         : pluginFailure(error);
     const caller: EditingCaller = {
       id: manifest.id,
+      version: plugin.key,
       name: manifest.name,
       signal: stop.signal,
       access: manifest.access,

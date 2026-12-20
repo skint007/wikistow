@@ -26,17 +26,27 @@ export function pluginFrameText(): Promise<string> {
   return frameText;
 }
 
-/** A plugin's call, as the page's runtime asks it. */
-export type PluginCall = { id: number; pluginId: string; call: string; args: unknown[] };
+/**
+ * A plugin's call, as the page's runtime asks it: by the plugin's ID and
+ * the version that runs there (#1394), both empty for the page's own call.
+ */
+export type PluginCall = {
+  id: number;
+  pluginId: string;
+  version: string;
+  call: string;
+  args: unknown[];
+};
 
 /** A plugin's call in what the page said, if it is one. */
 export function pluginCallOf(message: Record<string, unknown>): PluginCall | null {
-  const { id, pluginId, call, args } = message;
+  const { id, pluginId, version, call, args } = message;
   return typeof id === 'number' &&
     typeof pluginId === 'string' &&
+    typeof version === 'string' &&
     typeof call === 'string' &&
     Array.isArray(args)
-    ? { id, pluginId, call, args }
+    ? { id, pluginId, version, call, args }
     : null;
 }
 
@@ -92,10 +102,10 @@ export function usePagePlugins(
   const asked = useRef(drawn);
   asked.current = drawn;
   const heard = useCallback(
-    ({ id, pluginId, call, args }: PluginCall) => {
+    ({ id, pluginId, version, call, args }: PluginCall) => {
       if (!plugins) return;
       const from = asked.current;
-      plugins.answer(pluginId, call, args, latest.current).then(
+      plugins.answer({ pluginId, version }, call, args, latest.current).then(
         (value) => {
           if (asked.current === from) post({ type: 'pluginAnswer', id, value: value ?? null });
         },

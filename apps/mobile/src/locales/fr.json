@@ -2260,7 +2260,6 @@
     "agoYear": "il y a 1 an",
     "plugin": "Plugin",
     "installedNote": "Installés : {{count}} · Activés : {{on}}",
-    "accessOnWeb": "Choisissez les pages qu’il peut lire dans l’application web, sous Réglages → Installés.",
     "forbidden": "Vous ne pouvez pas modifier cela, donc rien n’a changé.",
     "notFound": "Il n’est plus dans la bibliothèque, donc rien n’a changé."
   },
@@ -2588,5 +2587,32 @@
     "imageType": "Choisissez une image PNG, JPEG, WebP ou GIF.",
     "imageUnreadable": "Ce fichier n’est pas une image que cette app peut ouvrir.",
     "imageTooDetailed": "Cette image est trop détaillée pour une icône. Essayez-en une plus simple."
+  },
+  "pluginChoices": {
+    "accessTitle": "Accès aux pages",
+    "wholeSpace": "{{name}} (tout l’espace)",
+    "unnamed": "Espace sans nom",
+    "gone": "Un endroit que vous ne pouvez plus ouvrir",
+    "none": "Pas encore de pages.",
+    "lineRead": "{{place}} : lecture",
+    "lineWrite": "{{place}} : lecture et écriture",
+    "remove": "Retirer",
+    "where": "Où",
+    "choose": "Choisir un espace ou un dossier",
+    "access": "Accès",
+    "read": "Lecture",
+    "write": "Lecture et écriture",
+    "add": "Ajouter",
+    "settingsTitle": "Paramètres",
+    "settingsNote": "Chaque modification est enregistrée aussitôt.",
+    "notSaved": "Un paramètre n’a pas été enregistré : {{error}}",
+    "enterBetween": "Saisissez un nombre de {{min}} à {{max}}.",
+    "enterFrom": "Saisissez un nombre à partir de {{min}}.",
+    "enterTo": "Saisissez un nombre jusqu’à {{max}}.",
+    "enter": "Saisissez un nombre.",
+    "thisPhone": "Ce téléphone",
+    "offPhone": "Désactivé sur ce téléphone. Vos autres appareils le font toujours tourner.",
+    "offHereNote": "Le désactiver ici ne touche pas vos autres appareils",
+    "onPhone": "{{name}} sur ce téléphone"
   }
 }

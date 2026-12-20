@@ -1,6 +1,12 @@
 import type { InstalledPlugin } from '@wikistow/contracts';
 import type { Json, SettingField } from '@wikistow/plugin-sdk';
-import { settingFits } from '@wikistow/plugin-sdk/manifest';
+import {
+  plainTyped,
+  sameTyped,
+  typedText,
+  typedValue,
+  type TypedField,
+} from '@wikistow/client/plugin-manage';
 import {
   useEffect,
   useId,
@@ -183,12 +189,12 @@ function TypedSetting({
 }: {
   id: string;
   described: string | undefined;
-  field: Extract<SettingField, { type: 'text' | 'number' }>;
+  field: TypedField;
   value: Json | undefined;
   onSave: (value: Json) => Promise<boolean>;
 }) {
   const { t } = useT('plugins');
-  const shown = typeof value === 'string' || typeof value === 'number' ? String(value) : '';
+  const shown = typedText(value);
   const [text, setText] = useState(shown);
   const [wrong, setWrong] = useState(false);
   // What was last sent, until it settles, so it isn't sent again by a blur
@@ -200,11 +206,9 @@ function TypedSetting({
   const was = useRef(shown);
   const number = field.type === 'number';
   /** Whether two texts give the same value: `7.0` is 7. */
-  const same = (one: string, other: string) =>
-    one === other ||
-    (number && one.trim() !== '' && other.trim() !== '' && Number(one) === Number(other));
+  const same = (one: string, other: string) => sameTyped(field, one, other);
   /** What is typed, as the value stored would show it: `05` as 5. */
-  const plain = (typed: string) => (number && typed.trim() !== '' ? String(Number(typed)) : typed);
+  const plain = (typed: string) => plainTyped(field, typed);
   // A new value, from here or elsewhere, replaces what is typed only if
   // nothing was typed since the value before, or since what was sent, or
   // it is what was typed: an earlier save landing after the dialog closed
@@ -223,10 +227,9 @@ function TypedSetting({
       setWrong(false);
       return setText(plain(text));
     }
-    const next = number ? Number(text) : text;
-    const fits = (!number || text.trim() !== '') && settingFits(field, next);
-    setWrong(!fits);
-    if (!fits) return;
+    const next = typedValue(field, text);
+    setWrong(next === null);
+    if (next === null) return;
     const mine = { text, saved: false };
     sent.current = mine;
     void onSave(next).then((saved) => {

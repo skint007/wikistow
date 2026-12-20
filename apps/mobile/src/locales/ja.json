@@ -2260,7 +2260,6 @@
     "agoYear": "1 年前",
     "plugin": "プラグイン",
     "installedNote": "インストール済み: {{count}} · オン: {{on}}",
-    "accessOnWeb": "読めるページは、Web アプリの「設定 → インストール済み」で選びます。",
     "forbidden": "これは変更できないため、何も変わっていません。",
     "notFound": "ライブラリにもうないため、何も変わっていません。"
   },
@@ -2588,5 +2587,32 @@
     "imageType": "PNG、JPEG、WebP、GIF のいずれかの画像を選んでください。",
     "imageUnreadable": "このファイルは、このアプリで開ける画像ではありません。",
     "imageTooDetailed": "この画像はアイコンにするには細かすぎます。もっとシンプルな画像をお試しください。"
+  },
+  "pluginChoices": {
+    "accessTitle": "ページへのアクセス",
+    "wholeSpace": "{{name}}（スペース全体）",
+    "unnamed": "名前のないスペース",
+    "gone": "開けなくなった場所",
+    "none": "まだページはありません。",
+    "lineRead": "{{place}}: 閲覧",
+    "lineWrite": "{{place}}: 閲覧と編集",
+    "remove": "削除",
+    "where": "場所",
+    "choose": "スペースかフォルダを選択",
+    "access": "アクセス",
+    "read": "閲覧",
+    "write": "閲覧と編集",
+    "add": "追加",
+    "settingsTitle": "設定",
+    "settingsNote": "変更はすぐに保存されます。",
+    "notSaved": "設定が保存されませんでした: {{error}}",
+    "enterBetween": "{{min}} から {{max}} までの数値を入力してください。",
+    "enterFrom": "{{min}} 以上の数値を入力してください。",
+    "enterTo": "{{max}} 以下の数値を入力してください。",
+    "enter": "数値を入力してください。",
+    "thisPhone": "このスマートフォン",
+    "offPhone": "このスマートフォンではオフです。ほかのデバイスでは引き続き動きます。",
+    "offHereNote": "ここでオフにしても、ほかのデバイスには影響しません",
+    "onPhone": "このスマートフォンの {{name}}"
   }
 }

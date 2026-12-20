@@ -53,7 +53,7 @@ import { ShareSheet } from './ShareSheet';
 import { onShared } from '../../modules/wikistow-share';
 import { heldShare, letGo, nextShare, type HeldShare } from '../shares-in';
 import { editorOpen } from '../unsaved';
-import { keepChoice, seenRestores } from '../device';
+import { keepChoice, pluginsOffHere, seenRestores } from '../device';
 import { RestoreNotice } from './RestoreNotice';
 import { forgetOpenedFiles } from './FileSheet';
 import { AgentToolsProvider } from './agent-parts';
@@ -491,12 +491,14 @@ export function SignedInTabs({
     server: given.server,
     fetch: following.fetch,
     pages: pluginPages,
+    offHere: pluginsOffHere.of(given.ctx),
   });
   pluginTools.current = {
     ctx: given.ctx,
     server: given.server,
     fetch: following.fetch,
     pages: pluginPages,
+    offHere: pluginsOffHere.of(given.ctx),
   };
   const plugins = useMemo(() => new PhonePlugins(() => pluginTools.current, pluginFrameText), []);
   useEffect(() => () => plugins.end(), [plugins]);

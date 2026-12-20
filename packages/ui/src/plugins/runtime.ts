@@ -6,7 +6,6 @@ import {
   isReplaceable,
   PLUGIN_API,
   PluginError,
-  SETTINGS_LIMIT,
   type AppEvent,
   type AppHost,
   type AppLocation,
@@ -26,14 +25,8 @@ import {
   type SpaceSummary,
   type View,
 } from '@wikistow/plugin-sdk';
-import {
-  fencePart,
-  misfit,
-  settingFits,
-  settingsFit,
-  settingsWithDefaults,
-  SettingsValue,
-} from '@wikistow/plugin-sdk/manifest';
+import { fencePart, settingsWithDefaults, SettingsValue } from '@wikistow/plugin-sdk/manifest';
+import { checkedSettings } from '@wikistow/client/plugin-manage';
 import { createContext, use, useSyncExternalStore } from 'react';
 import { formView, readFields } from './block-form';
 import { inlineFieldView } from './inline-field';
@@ -55,7 +48,6 @@ import { inFrame } from './script-frame';
 import { ScriptWorker, type LaunchScript } from './script-worker';
 import { DrewNothing } from './drew-nothing';
 import { refOf, type AnyPluginStore, type PluginRef, type Unavailable } from './store';
-import { bytes } from '../lib/format';
 import { i18n } from '../i18n';
 
 /** What the runtime says went wrong with a plugin, in the language shown. */
@@ -535,22 +527,9 @@ export function createRuntime(store: AnyPluginStore, reach: PluginReach) {
     const id = plugin.manifest.id;
     const done = syncing.then(async () => {
       if (!session.get()) throw new PluginError('locked', 'The vault is locked');
-      // A value its field no longer takes (an update changed the field) reads as the
-      // default, so it goes rather than failing every change after it.
-      const fitting = Object.fromEntries(
-        Object.entries(settings[id] ?? {}).filter(([key, value]) => {
-          const field = plugin.manifest.settings?.find((declared) => declared.key === key);
-          return !field || settingFits(field, value);
-        }),
-      );
-      const read = SettingsValue.safeParse(next(fitting));
-      if (!read.success) throw new PluginError('invalid', 'Settings are a JSON object');
-      const value = read.data;
-      if (!settingsFit(value))
-        throw new PluginError('too-large', `Settings hold at most ${bytes(SETTINGS_LIMIT)}`);
-      const wrong = misfit(plugin.manifest.settings, value);
-      if (wrong) throw new PluginError('invalid', `${wrong.label} can’t be that value`);
-      await store.setSettings(refOf(plugin), value);
+      const value = checkedSettings(plugin.manifest.settings, settings[id] ?? {}, next);
+      // As the version that runs, which a phone page's store names (#1394).
+      await store.setSettings(refOf(plugin), value, plugin.key);
       settings = { ...settings, [id]: value };
       const entry = loaded.get(id);
       if (entry) tell(entry, { event: 'settings.changed', payload: settingsOf(entry.plugin) });
@@ -588,6 +567,7 @@ export function createRuntime(store: AnyPluginStore, reach: PluginReach) {
     const controller = new AbortController();
     const caller: Caller = {
       id,
+      version: plugin.key,
       name: manifest.name,
       signal: controller.signal,
       access: manifest.access,

@@ -2260,7 +2260,6 @@
     "agoYear": "1 year ago",
     "plugin": "Plugin",
     "installedNote": "Installed: {{count}} · On: {{on}}",
-    "accessOnWeb": "Choose the pages it may read in the web app, under Settings → Installed.",
     "forbidden": "You may not change that, so nothing changed.",
     "notFound": "It isn’t in the library any more, so nothing changed."
   },
@@ -2588,5 +2587,32 @@
     "imageType": "Choose a PNG, JPEG, WebP or GIF image.",
     "imageUnreadable": "That file isn’t an image this app can open.",
     "imageTooDetailed": "That image has too much detail for an icon. Try a simpler one."
+  },
+  "pluginChoices": {
+    "accessTitle": "Page access",
+    "wholeSpace": "{{name}} (whole space)",
+    "unnamed": "Unnamed space",
+    "gone": "A place you can no longer open",
+    "none": "No pages yet.",
+    "lineRead": "{{place}}: read",
+    "lineWrite": "{{place}}: read and write",
+    "remove": "Remove",
+    "where": "Where",
+    "choose": "Choose a space or folder",
+    "access": "Access",
+    "read": "Read",
+    "write": "Read and write",
+    "add": "Add",
+    "settingsTitle": "Settings",
+    "settingsNote": "Each change is saved as you make it.",
+    "notSaved": "A setting wasn’t saved: {{error}}",
+    "enterBetween": "Enter a number from {{min}} to {{max}}.",
+    "enterFrom": "Enter a number from {{min}}.",
+    "enterTo": "Enter a number to {{max}}.",
+    "enter": "Enter a number.",
+    "thisPhone": "This phone",
+    "offPhone": "Off on this phone. Your other devices still run it.",
+    "offHereNote": "Off here leaves your other devices alone",
+    "onPhone": "{{name}} on this phone"
   }
 }
