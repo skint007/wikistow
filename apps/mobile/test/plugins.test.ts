@@ -163,8 +163,8 @@ function session(
   listed: () => Promise<unknown> = async () => {},
   /** The plugins off on this phone only. */
   offHere?: { get(): readonly string[]; set(ids: readonly string[]): void },
-  /** What each file waits for before it is served, by its address. */
-  filed: (url: string) => Promise<unknown> = async () => {},
+  /** What each file waits for before it is served. */
+  filed: () => Promise<unknown> = async () => {},
 ) {
   const asked: string[] = [];
   const ctx = {
@@ -191,7 +191,7 @@ function session(
   const send = (async (url: string) => {
     asked.push(url);
     // One `filed` answers itself is served as it says.
-    const given = await filed(url);
+    const given = await filed();
     if (given instanceof Response) return given;
     return new Response(`/* ${url.split('/').at(-1)} */`);
   }) as unknown as typeof fetch;
@@ -519,52 +519,6 @@ describe('the phone’s plugins', () => {
     // Reachable: listed again at once, told, and the theme is there.
     plugins.reachable(true);
     await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(1));
-    expect(plugins.themesNow().map(({ id }) => id)).toEqual(['dusk']);
-    plugins.end();
-  });
-
-  it('shows the places what runs as the record has it at once, while a stylesheet is slow', async () => {
-    state.approvals = [
-      { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
-      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
-    ];
-    // Dusk's stylesheet fails once, then stalls until let go.
-    let duskReads = 0;
-    let letGo = () => {};
-    const stalled = new Promise<void>((resolve) => (letGo = resolve));
-    const { plugins } = session(
-      [{ id: 'on', versions: [{ hash: HASH, manifest: manifest('on') }] }, ...themed().slice(0, 1)],
-      undefined,
-      undefined,
-      undefined,
-      async (url) => {
-        if (!url.endsWith('/dusk.css')) return;
-        duskReads += 1;
-        if (duskReads === 1) throw new Error('offline');
-        await stalled;
-      },
-    );
-    const ids = (set: { plugins: { plugin: { manifest: { id: string } } }[] }) =>
-      set.plugins.map(({ plugin }) => plugin.manifest.id);
-    expect(ids(await plugins.set())).toEqual(['on', 'dusk']);
-    const told = vi.fn();
-    plugins.subscribe(told);
-    // Reachable: the listing left out is asked again, and its stylesheet stalls.
-    plugins.reachable(true);
-    await vi.waitFor(() => expect(duskReads).toBe(2));
-    // Turned off on another device meanwhile: the places are shown what
-    // runs without it at once, not held behind the stylesheet.
-    state.approvals = [{ ...state.approvals[0]!, enabled: false }, state.approvals[1]!];
-    plugins.changed();
-    expect(told).toHaveBeenCalledTimes(1);
-    let shown: Awaited<ReturnType<typeof plugins.shown>> | null = null;
-    void plugins.shown().then((set) => (shown = set));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(shown && ids(shown)).toEqual(['dusk']);
-    // The stylesheet comes: the new listing is told of, with the theme.
-    letGo();
-    await vi.waitFor(() => expect(told).toHaveBeenCalledTimes(2));
-    expect(ids(await plugins.shown())).toEqual(['dusk']);
     expect(plugins.themesNow().map(({ id }) => id)).toEqual(['dusk']);
     plugins.end();
   });

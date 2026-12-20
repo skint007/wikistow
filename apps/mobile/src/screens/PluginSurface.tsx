@@ -78,7 +78,7 @@ export function PluginSurface({
     const give = () => {
       giving.current = giving.current
         .then(async () => {
-          const set = await plugins.shown().catch(() => null);
+          const set = await plugins.set().catch(() => null);
           const script = scriptedIn.current === loads ? '' : await readerPluginsText();
           if (gone || loadsNow.current !== loads) return;
           scriptedIn.current = loads;
@@ -182,7 +182,7 @@ export function useReplacer(
     if (!plugins) return;
     let gone = false;
     const look = () =>
-      void plugins.shown().then(
+      void plugins.set().then(
         (set) => {
           if (!gone) setReplacing(replacerOf(set, region) !== null);
         },

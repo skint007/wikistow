@@ -214,15 +214,6 @@ export class PhonePlugins {
    * hears of changes asks for it then, so its end tells nobody again.
    */
   #toldAhead = false;
-  /** Each change told of (`changed`), counted. */
-  #changesTold = 0;
-  /**
-   * The change a listing is owed for, by count, until one asked after it
-   * ends: meanwhile places are shown the last listing as the record has it
-   * now (`shown`), so one turned off there goes at once, not after a
-   * listing held behind a slow stylesheet. 0 while none is owed.
-   */
-  #owed = 0;
   /** Whether the phone can reach the server now: online, the session confirmed (`reachable`). */
   #reachable = false;
   #retry: { timer: ReturnType<typeof setTimeout> | null; pause: number } = {
@@ -300,21 +291,6 @@ export class PhonePlugins {
     return this.#current().then(({ set }) => set);
   }
 
-  /**
-   * What a place draws now (`PluginSurface`, `useReplacer`): `set`, except
-   * while a listing is owed for a change (`changed`). Then it is the last
-   * listing as the record has it now (`#asNow`), at once, so a plugin
-   * turned off goes from the page while the new listing waits, as for a
-   * slow stylesheet; the new one is told of as it ends, if it differs.
-   */
-  shown(): Promise<PluginSet> {
-    const listing = this.#current();
-    const last = this.#last;
-    if (!this.#owed || !last) return listing.then(({ set }) => set);
-    listing.catch(() => {});
-    return Promise.resolve(this.#asNow(last).set);
-  }
-
   /** The listing standing, or a new one once it is a minute old. */
   #current(): Promise<Listing> {
     const now = Date.now();
@@ -322,7 +298,6 @@ export class PhonePlugins {
     const before = this.#listed?.listing;
     const toldAhead = this.#toldAhead;
     this.#toldAhead = false;
-    const asOf = this.#changesTold;
     this.#listing += 1;
     // A try waiting is this one: its end says whether another is needed.
     if (this.#retry.timer) clearTimeout(this.#retry.timer);
@@ -335,7 +310,7 @@ export class PhonePlugins {
     this.#listingQueue = listing.catch(() => {});
     this.#listed = { at: now, listing };
     void asked.then(
-      (ended) => this.#listingEnded(ended, toldAhead, asOf),
+      (ended) => this.#listingEnded(ended, toldAhead),
       () => {
         // One that fails isn't kept: the next page asks again.
         if (this.#listed?.listing === listing && !before) this.#listed = null;
@@ -349,26 +324,17 @@ export class PhonePlugins {
    * A listing ended: it holds, and what goes by it is told if it changed
    * anything, unless it was told of before it was asked (`changed`). The
    * first, after none failed, tells nobody: all that asked wait for it.
-   * One asked after the change owed (`asOf`) ends what pages were given
-   * meanwhile (`#asNow`), and tells if it differs from that.
    */
-  #listingEnded(listing: Listing, toldAhead: boolean, asOf: number) {
+  #listingEnded(listing: Listing, toldAhead: boolean) {
     this.#listing -= 1;
     if (this.#ended) return;
     const before = this.#last;
     const failedBefore = this.#failed;
-    const owedEnds = this.#owed !== 0 && asOf >= this.#owed;
-    const given = owedEnds && before ? this.#asNow(before) : null;
-    if (owedEnds) this.#owed = 0;
     this.#last = listing;
     this.#failed = false;
     if (listing.complete) this.#retry.pause = RETRY_FIRST_MS;
-    if (given) {
-      if (given.key !== listing.key) this.#tell();
-    } else {
-      const changed = before ? before.key !== listing.key : failedBefore;
-      if (changed && !toldAhead) this.#tell();
-    }
+    const changed = before ? before.key !== listing.key : failedBefore;
+    if (changed && !toldAhead) this.#tell();
     this.#retryIfShort();
   }
 
@@ -595,28 +561,6 @@ export class PhonePlugins {
     return JSON.stringify([recordKey(approvals), this.#offHere(approvals)]);
   }
 
-  /**
-   * `last` as the record and this phone's choices are now: only the
-   * plugins still turned on at the version listed, with their page access
-   * and settings as set now, and only their themes. What places are shown
-   * while a listing is owed (`shown`).
-   */
-  #asNow(last: Listing): Listing {
-    const operations = this.#operations;
-    if (!operations) return last;
-    const approvals = this.#approvalsIn(operations)(this.#tools().ctx);
-    const off = this.#offHere(approvals);
-    const plugins = last.set.plugins.flatMap((each) => {
-      const approval = approvals.find(({ id }) => id === each.plugin.manifest.id);
-      return approval?.enabled && approval.hash === each.plugin.key && !off.includes(approval.id)
-        ? [{ ...each, access: approval.access, settings: approval.settings }]
-        : [];
-    });
-    const kept = new Map(plugins.map(({ plugin }) => [plugin.manifest.id, plugin.key]));
-    const themes = last.themes.filter(({ pluginId, version }) => kept.get(pluginId) === version);
-    return listingOf({ ...last.set, plugins }, themes, last.complete);
-  }
-
   /** A plugin's file, as text, read once in the session. */
   #file(plugin: InstalledPlugin, path: string): Promise<string> {
     const key = `${plugin.manifest.id}/${plugin.key}/${path}`;
@@ -701,10 +645,7 @@ export class PhonePlugins {
       .then(({ pluginOperations }) => this.#reconcile(this.#approvalsIn(pluginOperations)))
       .catch(() => {});
     this.#listed = null;
-    // What hears of it asks for the next listing now, and is shown the
-    // last as the record has it meanwhile (`shown`).
-    this.#changesTold += 1;
-    if (this.#last) this.#owed = this.#changesTold;
+    // What hears of it asks for the next listing now.
     this.#toldAhead = true;
     this.#tell();
   }
@@ -1150,7 +1091,6 @@ export class PhonePlugins {
     if (this.#retry.timer) clearTimeout(this.#retry.timer);
     this.#retry.timer = null;
     this.#last = null;
-    this.#owed = 0;
     for (const caller of this.#callers.values()) caller.stop.abort();
     this.#callers.clear();
     this.#files.clear();
