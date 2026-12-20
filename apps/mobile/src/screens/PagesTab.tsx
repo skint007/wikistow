@@ -86,7 +86,7 @@ import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
 import { VersionScreen } from './VersionScreen';
-import { watchRefusals, type OwnRefusals } from '../own-refusals';
+import { onRefusals, refusalsOf, type Refusals } from '../own-refusals';
 import { PageBar } from './PageBar';
 import { Picture, symbolMarkup } from './Picture';
 import { PageNotices } from './PageNotices';
@@ -1808,24 +1808,19 @@ function goneSince(
   return data !== undefined && data.kind !== 'moved' && stateGone(taken, stateOf(data), asked);
 }
 
-/** This screen's own refusals of the version `query` loads (#1417, `watchRefusals`). */
-function useOwnRefusals(queries: QueryClient, queryKey: readonly unknown[]): OwnRefusals {
+/**
+ * Whether `error` refuses the version a Page screen loads: gone, closed to
+ * this person, or signed out (#1417, `followRefusals`).
+ */
+export const versionRefusal = (error: unknown): boolean =>
+  refusal(error) || failureOf(error) === 'signedOut';
+
+/** The refusals of the version query `queryKey` (#1417, `followRefusals`). */
+function useOwnRefusals(queries: QueryClient, queryKey: readonly unknown[]): Refusals {
+  const cache = queries.getQueryCache();
   const hash = hashKey(queryKey);
-  const [own, setOwn] = useState<OwnRefusals>({ hash, refused: false, count: 0 });
-  const ownNow = useRef(own);
-  ownNow.current = own;
-  useEffect(
-    () =>
-      watchRefusals(
-        queries.getQueryCache(),
-        hash,
-        (error) => refusal(error) || failureOf(error) === 'signedOut',
-        ownNow.current,
-        setOwn,
-      ),
-    [queries, hash],
-  );
-  return own.hash === hash ? own : { hash, refused: false, count: own.count };
+  const subscribe = useCallback((listener: () => void) => onRefusals(cache, listener), [cache]);
+  return useSyncExternalStore(subscribe, () => refusalsOf(cache, hash));
 }
 
 /** The page's actions offered while no version of it shows (#1298). */
@@ -1912,15 +1907,16 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     () => (basis ? (stateOn(basis, view)?.state ?? null) : null),
     [basis, view],
   );
-  // This screen's own refusals of the version (#1417), seen as each of its
-  // loads settles (`watchRefusals`): one stands through a retry that merely
-  // fails, which replaces the query's error, until a load opens it; and
-  // another screen's of the same page, which notes the shared basis, never
-  // counts here. A refusal the query held as the screen opened counts too.
+  // The refusals of this screen's own version query (#1417), recorded as
+  // each of its loads settles, from before the screen opened too
+  // (`followRefusals`): one stands through a retry that merely fails, which
+  // replaces the query's error, until a load opens it. Another screen's
+  // refusal of another version of the page, which notes the shared basis,
+  // never counts here.
   const own = useOwnRefusals(queries, ['page', spaceId, pageId, view ?? null]);
-  const versionRefused =
-    own.refused ||
-    (query.error !== null && (refusal(query.error) || failureOf(query.error) === 'signedOut'));
+  const versionRefused = own.refused || (query.error !== null && versionRefusal(query.error));
+  // Each refusal while one stands closes again what is open (#1417).
+  const refusals = own.refused ? own.count : 0;
   // The page's state from its basis, while no version shows (#1298): not
   // once a load since this screen opened was refused, here or on another
   // screen of the page.
@@ -2134,15 +2130,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   pageOnScreen.current = pageId;
   // A version this screen's own loads found refused (#1298, #1417): what
   // was asked or opened on the page goes, as with access taken away, and
-  // again with each refusal after (`own.count`). Not merely a load that
+  // again with each refusal after (`refusals`). Not merely a load that
   // failed, which leaves them, as on main; nor another screen's refusal of
   // the page, as another visit's of its draft.
   const refusedNow = versionRefused;
-  useEffect(() => cancelAsking(), [pageId, taken?.at, refusedNow, own.count, cancelAsking]);
+  useEffect(() => cancelAsking(), [pageId, taken?.at, refusedNow, refusals, cancelAsking]);
   // History and Discard changes, in sheets bound to the page and its access
   // as they open: either changing closes them (`usePageSheet`). Access as
   // it changes (`accessNow`), so a reader's History stays as pages load.
-  const sheet = usePageSheet([pageId, accessNow(taken), refusedNow, own.count].join(':'));
+  const sheet = usePageSheet([pageId, accessNow(taken), refusedNow, refusals].join(':'));
   // Its comments, against the version shown (#1259), while one does.
   const commentsPage = useMemo(
     () =>

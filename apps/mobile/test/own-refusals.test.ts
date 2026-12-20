@@ -1,96 +1,93 @@
-// One Page screen's own refusals of the version it shows (#1417), from
-// React Query's cache as each load settles.
+// Each page query's own refusals (#1417), recorded from React Query's
+// cache as each load settles, from the moment the client is made.
 import { hashKey, QueryClient } from '@tanstack/react-query';
 import { describe, expect, it } from 'vite-plus/test';
-import { watchRefusals, type OwnRefusals } from '../src/own-refusals.ts';
+import { followRefusals, onRefusals, refusalsOf } from '../src/own-refusals.ts';
 
 class Refused extends Error {}
 const refusedBy = (error: unknown) => error instanceof Refused;
+const KEY = ['page', 's', 'a', null];
 
 function setup() {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const key = ['page', 's', 'a', null];
-  const hash = hashKey(key);
-  const seen: OwnRefusals[] = [];
+  const cache = queries.getQueryCache();
+  followRefusals(cache, refusedBy);
   let answer: () => unknown = () => 'page';
-  const load = (queryKey = key) =>
+  const load = (queryKey: unknown[] = KEY) =>
     queries
       .fetchQuery({ queryKey, queryFn: async () => answer(), staleTime: 0 })
       .catch(() => undefined);
-  const stop = watchRefusals(
-    queries.getQueryCache(),
-    hash,
-    refusedBy,
-    { hash, refused: false, count: 0 },
-    (next) => seen.push(next),
-  );
   return {
     queries,
-    seen,
     load,
     answer: (next: () => unknown) => (answer = next),
-    last: () => seen.at(-1),
-    stop,
+    now: (queryKey: unknown[] = KEY) => refusalsOf(cache, hashKey(queryKey)),
+    cache,
   };
 }
+const refuse = () => {
+  throw new Refused('404');
+};
+const busy = () => {
+  throw new Error('429');
+};
 
-describe('a screen’s own refusals of its version', () => {
-  it('stand through a load that merely fails, until one opens it', async () => {
-    const screen = setup();
-    await screen.load();
-    expect(screen.seen).toEqual([]);
-    screen.answer(() => {
-      throw new Refused('404');
-    });
-    await screen.load();
-    expect(screen.last()).toMatchObject({ refused: true, count: 1 });
-    // Try again, answered 429.
-    screen.answer(() => {
-      throw new Error('429');
-    });
-    await screen.load();
-    expect(screen.last()).toMatchObject({ refused: true, count: 1 });
-    screen.answer(() => 'page');
-    await screen.load();
-    expect(screen.last()).toMatchObject({ refused: false, count: 1 });
-    screen.stop();
+describe('a page query’s refusals', () => {
+  it('stand through a load that merely fails, and a write by hand, until a load opens it', async () => {
+    const page = setup();
+    await page.load();
+    expect(page.now()).toEqual({ refused: false, count: 0 });
+    page.answer(refuse);
+    await page.load();
+    expect(page.now()).toEqual({ refused: true, count: 1 });
+    page.answer(busy);
+    await page.load();
+    expect(page.now()).toEqual({ refused: true, count: 1 });
+    page.queries.setQueryData(KEY, 'set');
+    expect(page.now()).toEqual({ refused: true, count: 1 });
+    page.answer(() => 'page');
+    await page.load();
+    expect(page.now()).toEqual({ refused: false, count: 1 });
+  });
+
+  it('are recorded before a screen looks, a refusal replaced by a 429 since included', async () => {
+    const page = setup();
+    page.answer(refuse);
+    await page.load();
+    page.answer(busy);
+    await page.load();
+    // A screen opening now, on the 429, finds the refusal standing.
+    expect(page.now().refused).toBe(true);
   });
 
   it('count each refusal, one already standing too, so each closes what is open', async () => {
-    const screen = setup();
-    screen.answer(() => {
-      throw new Refused('404');
-    });
-    await screen.load();
-    await screen.load();
-    expect(screen.last()).toMatchObject({ refused: true, count: 2 });
-    screen.stop();
-  });
-
-  it('never count another query’s refusal, as another visit’s of the draft', async () => {
-    const screen = setup();
-    screen.answer(() => {
-      throw new Refused('404');
-    });
-    await screen.load(['page', 's', 'a', 'draft']);
-    expect(screen.seen).toEqual([]);
-    // Nor what was written into the cache by hand.
-    screen.queries.setQueryData(['page', 's', 'a', null], 'set');
-    expect(screen.seen).toEqual([]);
-    screen.stop();
-  });
-
-  it('start afresh for another query, keeping the count', () => {
-    const queries = new QueryClient();
-    const seen: OwnRefusals[] = [];
-    const stop = watchRefusals(
-      queries.getQueryCache(),
-      hashKey(['page', 's', 'b', null]),
-      refusedBy,
-      { hash: hashKey(['page', 's', 'a', null]), refused: true, count: 3 },
-      (next) => seen.push(next),
-    );
-    expect(seen).toEqual([{ hash: hashKey(['page', 's', 'b', null]), refused: false, count: 3 }]);
+    const page = setup();
+    let told = 0;
+    const stop = onRefusals(page.cache, () => (told += 1));
+    page.answer(refuse);
+    await page.load();
+    await page.load();
+    expect(page.now()).toEqual({ refused: true, count: 2 });
+    expect(told).toBe(2);
     stop();
+  });
+
+  it('are each query’s own, as another visit’s of the draft', async () => {
+    const page = setup();
+    page.answer(refuse);
+    await page.load(['page', 's', 'a', 'draft']);
+    expect(page.now()).toEqual({ refused: false, count: 0 });
+    expect(page.now(['page', 's', 'a', 'draft']).refused).toBe(true);
+    // Not other queries' at all.
+    await page.load(['tree', 's']);
+    expect(page.now(['tree', 's'])).toEqual({ refused: false, count: 0 });
+  });
+
+  it('go with their query', async () => {
+    const page = setup();
+    page.answer(refuse);
+    await page.load();
+    page.queries.removeQueries({ queryKey: KEY, exact: true });
+    expect(page.now()).toEqual({ refused: false, count: 0 });
   });
 });
