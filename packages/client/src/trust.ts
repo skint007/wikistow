@@ -194,7 +194,7 @@ export class TrustStore {
   readonly #now: () => Date;
   #changes: ContactsChange[] = [];
   #narrowed = 0;
-  readonly #listeners = new Set<() => void>();
+  #listeners = new Set<() => void>();
 
   constructor(installationId: InstallationId, now: () => Date = () => new Date()) {
     this.installationId = installationId;
@@ -219,18 +219,41 @@ export class TrustStore {
 
   /**
    * Whether what `id` signed at `keyVersion`, checked before and held
-   * since (in memory, or kept on the device), is known to open no more: its
-   * key is one the person declined or removed, or above a pin a decline
-   * restored, as after **Not them?** (section 8.4). A key this store doesn't
-   * know isn't: a later session, offline, may not have taken a person's
-   * earlier keys or agents yet.
+   * since (in memory, or kept on the device), is known to open no more,
+   * as after **Not them?** (section 8.4): the key it was checked with
+   * (`signer`, its key hash) is one the person declined or removed, or
+   * another key now stands at that key version, or it is above a pin a
+   * decline restored. Without `signer`, as for a copy kept before keys were
+   * noted, the key this store holds at that version is judged instead. A
+   * key this store doesn't know isn't known to open no more: a later
+   * session, offline, may not have taken a person's earlier keys or agents
+   * yet.
    */
-  opensNoMore(id: IdentityId, keyVersion: number): boolean {
+  opensNoMore(id: IdentityId, keyVersion: number, signer?: string): boolean {
+    if (signer !== undefined && this.#removed.has(signer)) return true;
     const pinned = this.#pins.get(id);
     const key = pinned?.keyVersion === keyVersion ? pinned : this.#earlier.get(id)?.get(keyVersion);
-    if (key) return this.#removed.has(keyHash(key));
+    if (key) {
+      const held = keyHash(key);
+      return this.#removed.has(held) || (signer !== undefined && signer !== held);
+    }
     // Nothing of theirs above a declined pin is followed, nor opens.
     return pinned !== undefined && pinned.keyVersion < keyVersion && this.isDeclined(pinned);
+  }
+
+  /**
+   * Take over from `previous`, the store this one replaces in a session (as
+   * once an offline unlock is confirmed): its count, and whoever listens to
+   * it. Tell them with `narrow` once this store is the session's.
+   */
+  carryOver(previous: TrustStore): void {
+    this.#narrowed = Math.max(this.#narrowed, previous.#narrowed);
+    this.#listeners = previous.#listeners;
+  }
+
+  /** Count a narrowing, and tell whoever listens: as after `carryOver`, when the store changed whole. */
+  narrow(): void {
+    this.#narrow();
   }
 
   #narrow(): void {
@@ -265,7 +288,12 @@ export class TrustStore {
    * Load the pins, removed keys and labels of the person's opened contacts
    * record. An agent, which never sees the private payload, has no labels.
    */
-  load({ shared, private: own }: Pick<OpenedContacts, 'shared' | 'private'>): void {
+  load(payloads: Pick<OpenedContacts, 'shared' | 'private'>): void {
+    if (this.#take(payloads)) this.#narrow();
+  }
+
+  // `load`'s work: whether what this store opens with narrowed.
+  #take({ shared, private: own }: Pick<OpenedContacts, 'shared' | 'private'>): boolean {
     let narrowed = false;
     for (const pin of shared.contacts) {
       const held = this.#pins.get(pin.identity.id);
@@ -295,7 +323,7 @@ export class TrustStore {
     for (const { id, keyHash: hashed, email } of own?.labels ?? []) {
       this.#labels.set(email, { id, keyHash: hashed });
     }
-    if (narrowed) this.#narrow();
+    return narrowed;
   }
 
   /**
@@ -313,9 +341,8 @@ export class TrustStore {
       if (this.#pins.delete(id)) narrowed = true;
       this.#earlier.delete(id);
     }
-    // Told once `load` has taken the record, so a recheck sees the pins it gave.
-    this.load(payloads);
-    if (narrowed) this.#narrow();
+    // Told once, when the record is taken, so a recheck sees the pins it gave.
+    if (this.#take(payloads) || narrowed) this.#narrow();
   }
 
   /**

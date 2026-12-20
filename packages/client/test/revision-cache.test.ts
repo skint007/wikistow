@@ -179,8 +179,10 @@ describe('opened revisions in one session', () => {
     served.asked = 0;
     await pages.openRevisionOf(ctx, wanted, wanted.audience, wanted.revisionId);
     expect(served.asked).toBe(0);
-    // Its author's key declined here since: neither copy is taken, and the
-    // server's is checked against the keys trusted now.
+    // Its author's key declined here since: neither copy is taken, and it
+    // fails as the server's copy, the same signed record, would. Nothing is
+    // asked, so offline the others in a batch still open.
+    expect(opened.signer).toBe(keyHash(world.owner.identity.public));
     const declined = new TrustStore(world.installationId);
     declined.use(directoryEntry(world.owner.identity.public));
     declined.declineKey(world.owner.identity.public);
@@ -188,9 +190,12 @@ describe('opened revisions in one session', () => {
     Object.assign(ctx, { trust: declined });
     await expect(
       pages.openRevisionOf(ctx, wanted, wanted.audience, wanted.revisionId),
-    ).rejects.toThrow();
-    // Asked of the server (its revision, then the author's directory entry).
-    expect(served.asked).toBeGreaterThan(0);
+    ).rejects.toMatchObject({ code: 'unknown-identity' });
+    ctx.revisions.clear();
+    await expect(
+      pages.openRevisionOf(ctx, wanted, wanted.audience, wanted.revisionId),
+    ).rejects.toMatchObject({ code: 'unknown-identity' });
+    expect(served.asked).toBe(0);
   });
 
   it('checks space, page and audience even when the revision ID is cached', async () => {

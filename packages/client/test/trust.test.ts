@@ -387,6 +387,33 @@ describe('following a rotation (section 8.4)', () => {
     expect(new TrustStore(installationId).opensNoMore(id, 1)).toBe(false);
   });
 
+  it('knows a copy by the key it was checked with, once that key is removed or replaced', () => {
+    const trust = pinnedAt(k1);
+    const signer = keyHash(k1.public);
+    expect(trust.opensNoMore(id, 1, signer)).toBe(false);
+    // Another key at the same key version, confirmed in its place.
+    const other = generateIdentity({ kind: 'human', id, keyVersion: 1 });
+    trust.confirmKey(directoryEntry(other.public));
+    expect(trust.opensNoMore(id, 1, signer)).toBe(true);
+    // A key in `removed` with no pin or earlier key at its version left.
+    const later = pinnedAt(k1);
+    later.declineKey(k2.public);
+    expect(later.opensNoMore(id, 2, keyHash(k2.public))).toBe(true);
+    expect(later.opensNoMore(id, 2)).toBe(false);
+  });
+
+  it('carries its count and listeners over to the store replacing it', () => {
+    const before = pinnedAt(k1);
+    before.declineKey(k2.public);
+    const told: number[] = [];
+    before.subscribe(() => told.push(1));
+    const after = new TrustStore(installationId);
+    after.carryOver(before);
+    after.narrow();
+    expect(after.narrowed).toBe(before.narrowed + 1);
+    expect(told).toEqual([1]);
+  });
+
   it('narrows when a confirmed key replaces a pin, not when one is first pinned', () => {
     const trust = new TrustStore(installationId);
     const at = trust.narrowed;

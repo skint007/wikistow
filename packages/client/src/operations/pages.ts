@@ -512,13 +512,22 @@ export async function fetchRevisions(
   };
   const generation = ctx.revisions.generation;
   // What was checked before is taken only while its author's key isn't
-  // known to open no more: one declined since is asked of the server
-  // again, and checked there as it opens (`TrustStore.opensNoMore`, #1348).
-  const stillOpens = ({ record }: OpenedRevision) =>
-    !ctx.trust.opensNoMore(record.authorId, record.authorKeyVersion);
+  // known to open no more (`TrustStore.opensNoMore`, #1348). One that is
+  // fails as it would from the server, which serves the same signed
+  // record: nothing is asked, so offline the others still open.
+  const opensNoMore = ({ record, signer }: OpenedRevision) =>
+    ctx.trust.opensNoMore(record.authorId, record.authorKeyVersion, signer);
+  const refuse = (revisionId: RevisionId) =>
+    fetched.set(revisionId, () => {
+      throw new CryptoError(
+        'unknown-identity',
+        `The key that signed revision ${revisionId} is one this person declined`,
+      );
+    });
   for (const [revisionId, expected] of wanted) {
     const cached = fresh ? undefined : ctx.revisions.get({ spaceId, revisionId, ...expected });
-    if (cached && stillOpens(cached)) held(cached);
+    if (cached && opensNoMore(cached)) refuse(revisionId);
+    else if (cached) held(cached);
   }
   // Then from the device, where it keeps them (ADR 0009), into memory too.
   const kept = fresh ? undefined : ctx.keptContent;
@@ -532,7 +541,11 @@ export async function fetchRevisions(
         .map(([revisionId, expected]) => kept.version({ spaceId, revisionId, ...expected })),
     );
     for (const opened of found) {
-      if (!opened || !stillOpens(opened)) continue;
+      if (!opened) continue;
+      if (opensNoMore(opened)) {
+        refuse(opened.record.revisionId);
+        continue;
+      }
       ctx.revisions.put(opened, generation);
       held(opened);
     }

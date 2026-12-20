@@ -2129,9 +2129,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [openInBrowser, server, pageSpace, pageId],
   );
   useEffect(() => {
-    // Not the name of a draft, or a page, the server took away.
-    navigation.setOptions({ title: gone || refusedHere ? '' : shown(shownTitle) });
-  }, [navigation, gone, refusedHere, shownTitle]);
+    // Not the name of a draft, or a page, the server took away; nor, till
+    // it is checked again, of one checked under keys trusted no more (#1348),
+    // whose title the tree gave from the same version.
+    navigation.setOptions({ title: gone || refusedHere || unchecked ? '' : shown(shownTitle) });
+  }, [navigation, gone, refusedHere, unchecked, shownTitle]);
   // A question open when the screen turns to another page (from Search),
   // or the server takes this one away, goes unanswered.
   const pageOnScreen = useRef(pageId);
@@ -2396,7 +2398,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // away, and the route's only to an editor while no version shows, as a
   // draft's title the tree gave may not be a reader's to see.
   const actionTitle =
-    gone || refusedHere
+    gone || refusedHere || unchecked
       ? ''
       : opened?.kind === 'page' || openedState?.viewer.role !== 'reader'
         ? shownTitle
