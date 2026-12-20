@@ -12,6 +12,7 @@ import {
   type moveOperations,
 } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it } from 'vite-plus/test';
 import type { Tree } from '../src/pages.ts';
 import {
@@ -21,10 +22,14 @@ import {
   moveNotes,
   moveWay,
   notesText,
+  refusedPages,
   saidText,
   spacesToOffer,
   unreadableText,
+  untitledCopy,
+  withList,
 } from '../src/moves.ts';
+import { checkedOf, recheckOnNarrowing, saidUnder, titled } from '../src/trust-checked.ts';
 import { wordsFor } from '../src/words.ts';
 
 const words = wordsFor('en');
@@ -349,5 +354,102 @@ describe('what a failed move or copy says', () => {
     expect(elsewhere).toMatchObject({ reason: 'published-elsewhere' });
     const plain = new ApiError(409, 'stale-head', 'Changed');
     expect(await copyFailure(plain, async () => [])).toBe(plain);
+  });
+});
+
+describe('what a copy’s refusal names, as trust narrows (#1494)', () => {
+  const preview = {
+    kind: 'copy',
+    copyId: 'c1',
+    nodes: [
+      { sourceId: 'f', kind: 'folder', name: 'Plans' },
+      { sourceId: 'p1', kind: 'page', name: 'Sam NEW title' },
+      { sourceId: 'p2', kind: 'page', name: '  ' },
+    ],
+    unpublished: [{ pageId: 'p1', title: 'Sam NEW title' }],
+  } as unknown as copyOperations.CopyPreview;
+  const refused = new PagesRefused('published-elsewhere', ['p1', 'p2', 'gone']);
+
+  it('names the pages by the preview’s names while trust stands, and each Untitled after', () => {
+    const list = refusedPages(words, refused, preview, 3);
+    expect(list.message).toBe('Pages to detach first: ⁨Sam NEW title⁩, ⁨Untitled⁩, ⁨Untitled⁩');
+    expect(saidUnder(list, 3)).toBe(list.message);
+    expect(saidUnder(list, 4)).toBe('Pages to detach first: ⁨Untitled⁩, ⁨Untitled⁩, ⁨Untitled⁩');
+    expect(
+      refusedPages(words, new PagesRefused('nothing-to-copy', ['p1']), preview, 0).message,
+    ).toBe('Pages with nothing to copy: ⁨Sam NEW title⁩');
+  });
+
+  it('puts the list under the refusal, both ways', () => {
+    const said = withList('Refused.', refusedPages(words, refused, preview, 3));
+    expect(saidUnder(said, 3)).toBe(
+      'Refused.\nPages to detach first: ⁨Sam NEW title⁩, ⁨Untitled⁩, ⁨Untitled⁩',
+    );
+    expect(saidUnder(said, 4)).toBe(
+      'Refused.\nPages to detach first: ⁨Untitled⁩, ⁨Untitled⁩, ⁨Untitled⁩',
+    );
+    expect(withList('Refused.', null)).toEqual({ message: 'Refused.' });
+  });
+
+  it('strips its pages’ names in place as trust narrows, its folders’ kept, and reads it again', async () => {
+    const store = {
+      narrowed: 0,
+      listeners: new Set<() => void>(),
+      subscribe(listener: () => void) {
+        this.listeners.add(listener);
+        return () => void this.listeners.delete(listener);
+      },
+    };
+    const queries = new QueryClient();
+    let reads = 0;
+    let answer: (value: copyOperations.CopyPreview) => void = () => {};
+    const observer = new QueryObserver(queries, {
+      queryKey: ['copy-preview', 'route'],
+      ...titled(
+        () => store,
+        () => {
+          reads += 1;
+          return reads === 1
+            ? Promise.resolve(preview)
+            : new Promise<copyOperations.CopyPreview>((resolve) => (answer = resolve));
+        },
+        untitledCopy,
+      ),
+      staleTime: Infinity,
+      retry: false,
+    });
+    const unheard = observer.subscribe(() => {});
+    await queries.refetchQueries();
+    const stop = recheckOnNarrowing(() => store, queries);
+    const read = observer.getCurrentResult().data!;
+    expect(checkedOf(read)).toBe(0);
+
+    store.narrowed = 1;
+    for (const listener of store.listeners) listener();
+    const stripped = observer.getCurrentResult().data!;
+    expect(stripped.nodes.map((node) => node.name)).toEqual(['Plans', null, null]);
+    expect(stripped.unpublished).toEqual([{ pageId: 'p1', title: null }]);
+    expect(stripped.copyId).toBe('c1');
+    expect(checkedOf(stripped)).toBe(1);
+    // What a refusal names from it meanwhile names none.
+    expect(refusedPages(words, refused, stripped, checkedOf(stripped)!).message).toBe(
+      'Pages to detach first: ⁨Untitled⁩, ⁨Untitled⁩, ⁨Untitled⁩',
+    );
+    // Asked again: the names come back as read under the trust now.
+    await Promise.resolve();
+    expect(reads).toBe(2);
+    const landed = new Promise<copyOperations.CopyPreview>((resolve) => {
+      const off = observer.subscribe(({ data }) => {
+        if (data?.copyId !== 'c2') return;
+        off();
+        resolve(data);
+      });
+    });
+    answer({ ...preview, copyId: 'c2' });
+    const again = await landed;
+    expect(again.nodes[1]?.name).toBe('Sam NEW title');
+    expect(checkedOf(again)).toBe(1);
+    stop();
+    unheard();
   });
 });

@@ -7,12 +7,24 @@ import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { ActivityIndicator, ScrollView, Text, TextInput, View } from 'react-native';
 import { noteActivity } from '../activity';
 import { waitingFor, type Destination } from '../manage';
-import { copyDestinations, copyNotes, notesText, spacesToOffer, type Chosen } from '../moves';
+import {
+  copyDestinations,
+  copyNotes,
+  notesText,
+  refusedPages,
+  spacesToOffer,
+  untitledCopy,
+  withList,
+  type Chosen,
+  type Said,
+} from '../moves';
 import { isolated, openedName, shown, type Tree } from '../pages';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { copyFailureText, copySpaceTo, Stopped } from './node-actions';
+import { checkedOf, saidUnder, titled } from '../trust-checked';
 import { showNotice } from './Notice';
+import { useTrustNow } from './trust-now';
 import { Choices, leaveRoute, RunningHere, useRunsHere } from './move-parts';
 import { placeText } from './MoveScreen';
 import { Button, Problem } from './parts';
@@ -490,12 +502,17 @@ function ConfirmSpace({
       chosen.spaceId,
       chosen.place.parentId,
     ],
-    queryFn: () =>
-      library.manage.previewCopy(ctx, {
-        kind: copy ? 'copy' : 'move',
-        source: { spaceId, nodeId: null },
-        destination: { spaceId: chosen.spaceId, parentId: chosen.place.parentId },
-      }),
+    // Its pages' names only while the phone trusts what it did as it was read (#1494).
+    ...titled(
+      () => ctx.trust,
+      () =>
+        library.manage.previewCopy(ctx, {
+          kind: copy ? 'copy' : 'move',
+          source: { spaceId, nodeId: null },
+          destination: { spaceId: chosen.spaceId, parentId: chosen.place.parentId },
+        }),
+      untitledCopy,
+    ),
     enabled: held === null,
     ...ONCE,
   });
@@ -523,8 +540,10 @@ function ConfirmSpace({
   const runs = useRunsHere(ctx);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The pages a refusal named, by the names the preview opened them by.
-  const [blocked, setBlocked] = useState<string | null>(null);
+  // The pages a refusal named, by the names the preview opened them by,
+  // only while the phone trusts what it did as it read them (#1494).
+  const [blocked, setBlocked] = useState<Said | null>(null);
+  const trustNow = useTrustNow(ctx);
   const [stopped, setStopped] = useState(false);
   // Its finish may have made it, so it isn't offered again.
   const [unsure, setUnsure] = useState(false);
@@ -558,6 +577,7 @@ function ConfirmSpace({
     : null;
 
   const go = async (confirmed: copyOperations.CopyPreview) => {
+    const began = ctx.trust.narrowed;
     setSpent(confirmed.copyId);
     setBlocked(null);
     setStopped(false);
@@ -590,19 +610,11 @@ function ConfirmSpace({
       const text = copyFailureText(tools, caught, copy, true);
       if (text === null) return tools.signedOut();
       const refused = caught instanceof library.manage.PagesRefused ? caught : null;
-      const names = new Map(
-        confirmed.nodes.map((each) => [
-          each.sourceId,
-          shown(each.name?.trim() || words.pages.untitled),
-        ]),
-      );
       const list = refused
-        ? `${refused.reason === 'published-elsewhere' ? words.moves.toDetach : words.moves.nothingToCopy}: ${refused.pageIds
-            .map((id) => isolated(names.get(id) ?? words.pages.untitled))
-            .join(words.sharing.listSeparator)}`
+        ? refusedPages(words, refused, confirmed, checkedOf(confirmed) ?? began)
         : null;
       if (!here) {
-        showNotice({ ctx, message: list ? `${text}\n${list}` : text, failed: true });
+        showNotice({ ctx, ...withList(text, list), failed: true });
         return;
       }
       setError(text);
@@ -646,7 +658,7 @@ function ConfirmSpace({
         </Text>
       )}
       {error && <Problem>{error}</Problem>}
-      {blocked && <Text style={styles.line}>{blocked}</Text>}
+      {blocked && <Text style={styles.line}>{saidUnder(blocked, trustNow)}</Text>}
       {!busy && onBack && <Button testID="move-space-back" quiet label={w.back} onPress={onBack} />}
       {!busy && !onBack && unsure && (
         <Button testID="move-space-close" quiet label={w.close} onPress={onClose} />

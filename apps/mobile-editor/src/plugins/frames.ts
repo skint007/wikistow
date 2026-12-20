@@ -9,6 +9,7 @@
 // there; it loads the frame's runtime (`frame.ts`) from the text the page
 // gives it, and that runs the plugin's code, as a module from a `blob:`.
 import { FRAME_BOOT } from './frame-boot';
+import { answer } from './frame-calls';
 import type { FrameStart, ToFrame, ToPage } from './frame-protocol';
 
 /**
@@ -103,18 +104,6 @@ function listen() {
   });
 }
 
-const errorOf = (error: unknown): { code: string; message: string } => {
-  const code =
-    typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
-      ? error.code
-      : 'failed';
-  const message = error instanceof Error ? error.message : 'Something went wrong';
-  return {
-    code: error instanceof Error && error.name === 'PluginError' ? code : 'failed',
-    message,
-  };
-};
-
 /** Make a plugin's frame in `parent`, which holds it until it is closed. */
 export function openFrame(parent: HTMLElement, options: FrameOptions): Frame {
   listen();
@@ -157,21 +146,11 @@ export function openFrame(parent: HTMLElement, options: FrameOptions): Frame {
           post({ type: 'start', start: options.start() });
         } else options.ready?.(frame);
         return;
-      case 'call': {
-        const { id, call, args } = message;
-        if (typeof id !== 'number' || typeof call !== 'string' || !Array.isArray(args)) return;
-        options.call(call, args).then(
-          (value) => {
-            try {
-              post({ type: 'answer', id, value });
-            } catch {
-              post({ type: 'answer', id, error: { code: 'failed', message: 'It can’t be sent' } });
-            }
-          },
-          (error: unknown) => post({ type: 'answer', id, error: errorOf(error) as never }),
-        );
+      case 'call':
+        // Answered for the load that asked: a frame loaded afresh since
+        // drops it, as its own calls are numbered from zero again (#1495).
+        void answer(message, (call, args) => options.call(call, args), post);
         return;
-      }
       case 'size': {
         const { width, height } = message;
         if (!Number.isFinite(width) || !Number.isFinite(height)) return;
