@@ -227,7 +227,7 @@ describe('WorkshopPlugins', () => {
     const sample = phone.workshop.samples.put({ title: 'Sample', markdown: '' });
     const opened: string[] = [];
     await phone.plugins.answer(
-      greet,
+      { pluginId: '', version: '' },
       'app.navigate',
       [{ kind: 'page', spaceId: 'workshop-samples', pageId: sample.pageId }],
       place(sample.pageId, opened),
@@ -235,7 +235,7 @@ describe('WorkshopPlugins', () => {
     expect(opened).toEqual([sample.pageId]);
     await expect(
       phone.plugins.answer(
-        greet,
+        { pluginId: '', version: '' },
         'app.navigate',
         [{ kind: 'page', spaceId: 'space-1', pageId: 'page-1' }],
         place(sample.pageId, opened),
@@ -256,7 +256,15 @@ describe('WorkshopPlugins', () => {
     const phone = await workshopOn();
     const sample = phone.workshop.samples.put({ title: 'Sample', markdown: 'Hi' });
     const before = await runs(phone, 'greet');
+    // One already on its way as the preview switches is refused too.
+    const during = phone.plugins.answer(
+      before,
+      'pages.read',
+      [{ spaceId: 'workshop-samples', pageId: sample.pageId }],
+      place(sample.pageId),
+    );
     await phone.workshop.allowAppCode(true);
+    await expect(during).rejects.toMatchObject({ code: 'unloaded' });
     await expect(
       phone.plugins.answer(
         before,

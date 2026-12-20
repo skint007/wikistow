@@ -400,18 +400,30 @@ export class WorkshopPlugins {
     return previewSet(this.#workshop, runtime);
   }
 
-  /** The caller for the version that runs now, made once it does; null once nothing does. */
-  async #callerFor(pluginId: string): Promise<Caller> {
-    const running = this.#workshop.previewed();
-    const plugin = running?.plugin;
-    if (this.#ended || !plugin || plugin.manifest.id !== pluginId)
-      throw new PluginRefusal('unloaded', 'The plugin isn’t running');
-    if (this.#caller?.key === plugin.key) return this.#caller.caller;
-    this.#stopCaller();
+  /**
+   * The caller for the version `from` names, while the preview runs it under
+   * that key (`shownKey`, `+ui` included): made once it does, and refused once
+   * another runs, after every wait, so a call never acts for the build that
+   * replaced its own (#1394).
+   */
+  async #callerFor(from: CallFrom): Promise<Caller> {
+    const shown = () => {
+      const plugin = this.#workshop.previewed()?.plugin;
+      if (this.#ended || !plugin || plugin.manifest.id !== from.pluginId)
+        throw new PluginRefusal('unloaded', 'The plugin isn’t running');
+      if (shownKey(this.#workshop) !== from.version)
+        throw new PluginRefusal('unloaded', 'That version of the plugin no longer runs');
+      return plugin;
+    };
+    shown();
+    const key = from.version;
+    if (this.#caller?.key === key) return this.#caller.caller;
     const { writeLimit } = await host();
+    const plugin = shown();
+    if (this.#caller?.key === key) return this.#caller.caller;
+    this.#stopCaller();
     const stop = new AbortController();
     const { manifest } = plugin;
-    const key = plugin.key;
     const caller: Caller = {
       id: manifest.id,
       name: manifest.name,
@@ -419,7 +431,7 @@ export class WorkshopPlugins {
       version: key,
       access: manifest.access,
       scopes: () => [],
-      live: () => !stop.signal.aborted && this.#workshop.previewed()?.plugin.key === key,
+      live: () => !stop.signal.aborted && shownKey(this.#workshop) === key,
       write: writeLimit(),
       // Nothing it changes is shown outside the preview.
       wrote: () => {},
@@ -428,7 +440,7 @@ export class WorkshopPlugins {
     this.#caller = { key, caller, stop };
     // Gone once another version, or none, runs.
     const unwatch = this.#preview.subscribe(() => {
-      if (this.#workshop.previewed()?.plugin.key === key) return;
+      if (shownKey(this.#workshop) === key) return;
       unwatch();
       stop.abort();
       if (this.#caller?.caller === caller) this.#caller = null;
@@ -444,10 +456,7 @@ export class WorkshopPlugins {
   /** Answer `call` for the preview's plugin, as the web's preview runtime answers it. */
   async answer(from: CallFrom, call: string, args: unknown[], place: CallPlace): Promise<unknown> {
     if (this.#ended) throw new PluginRefusal('unloaded', 'The plugin was turned off');
-    const { pluginId, version } = from;
-    // A call from a page still running what the preview ran before (#1394).
-    if (call !== 'app.navigate' && version !== shownKey(this.#workshop))
-      throw new PluginRefusal('unloaded', 'That version of the plugin no longer runs');
+    const { pluginId } = from;
     const { SAMPLE_SPACE } = await workshopLib();
     const workshop = this.#workshop;
     const [first] = args;
@@ -466,7 +475,8 @@ export class WorkshopPlugins {
         }
         throw new PluginRefusal('unsupported', 'The preview opens only its sample pages');
       }
-      const caller = await this.#callerFor(pluginId);
+      // Only for the version the page runs, checked again after each wait.
+      const caller = await this.#callerFor(from);
       if (call.startsWith('pages.')) {
         const pages = workshop.samples.pages(caller);
         const name = call.slice('pages.'.length);
@@ -513,10 +523,14 @@ export class WorkshopPlugins {
     version: 'draft' | 'published',
   ) {
     try {
-      const caller = await this.#callerFor(pluginId);
+      // A handle names no version: the one the preview runs now, still running once read.
+      const caller = await this.#callerFor({ pluginId, version: shownKey(this.#workshop) ?? '' });
       if (!this.#workshop.samples.get().some((sample) => sample.pageId === page.pageId))
         throw elsewhere();
-      return await this.#workshop.samples.handle(caller, { page, version }).read();
+      const read = await this.#workshop.samples.handle(caller, { page, version }).read();
+      if (!caller.live())
+        throw new PluginRefusal('unloaded', 'That version of the plugin no longer runs');
+      return read;
     } catch (error) {
       throw refusal(error);
     }
