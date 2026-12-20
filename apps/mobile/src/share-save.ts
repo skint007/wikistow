@@ -43,7 +43,14 @@ export type ShareSaving = {
 };
 
 export type Outcome =
-  | { kind: 'saved'; pageId: string; waiting: boolean; leftOut: boolean }
+  | {
+      kind: 'saved';
+      pageId: string;
+      waiting: boolean;
+      leftOut: boolean;
+      /** Its files' draft waits on this phone as a conflict, to merge (#1180). */
+      conflict: boolean;
+    }
   /** None of its files went in, and it has no text: its page stays, empty. */
   | { kind: 'empty' }
   | { kind: 'tooLong' }
@@ -156,7 +163,40 @@ export async function saveShare(
       // Found made, nothing of it went into the queue: a change waiting there is another's.
       waiting: Boolean(queued) && !progress.found,
       leftOut: shared.refused > 0 || progress.leftOut.size > 0,
+      conflict: progress.conflict,
     };
+  };
+  // The files' draft of a page found made, refused as someone else's change
+  // landed first (`stale-head`, which the server answers only once it found
+  // the draft's own ID unused): kept in this phone's queue on the first
+  // draft, stopped as a conflict, never sent until the person merges it, as
+  // any change of this phone's that met one. Only where nothing waits for
+  // the page there (`seen: null`), so no other window's change is written
+  // over; else it is tried again once that change has gone. Only with every
+  // file held here, so the change names nothing this phone lacks (#1180).
+  const keptAsConflict = async (
+    payload: Parameters<typeof library.saveDraft>[1]['payload'],
+    refs: readonly AttachmentRef[],
+  ): Promise<Outcome> => {
+    const queue = ctx.keptContent?.queue;
+    if (!queue) return { kind: 'failed' };
+    try {
+      if ((await queue.held(refs)).length < refs.length) return { kind: 'failed' };
+      await queue.saveDraft({
+        page,
+        basedOn: progress.ids.revisionId,
+        region: null,
+        payload,
+        seen: null,
+        stopped: true,
+      });
+    } catch (error) {
+      return failure(error);
+    }
+    progress.conflict = true;
+    progress.refusal = null;
+    progress.saved = true;
+    return saved();
   };
   for (const file of shared.files) {
     if (gone()) return { kind: 'gone' };
@@ -178,7 +218,14 @@ export async function saveShare(
       // phone's queue too until the draft naming it lands; offline, held
       // there only.
       const started = Date.now();
-      const ref = await writer.attach(page, { name: file.name, mediaType: file.mediaType, bytes });
+      const input = { name: file.name, mediaType: file.mediaType, bytes };
+      // Found made, online: to the server at once, as a live session's
+      // editor attaches, whatever waits for the page here, which is another
+      // window's change, not where this share's draft goes (#1191).
+      const ref =
+        progress.found && online()
+          ? await writer.draft(page, { seen: null }).attach(input, { server: true })
+          : await writer.attach(page, input);
       progress.attached.set(file.path, ref);
       const queue = ctx.keptContent?.queue;
       // Taken by the server just now, as the queue says while this session
@@ -305,7 +352,15 @@ export async function saveShare(
           });
         } catch (error) {
           const missing = error instanceof ApiError && error.code === 'missing-blob';
-          throw missing && refusedFile ? refusedFile : error;
+          if (missing && refusedFile) throw refusedFile;
+          // Someone's change landed on the page first, as another window's
+          // this phone's queue sent: never on top of it unseen, nor tried
+          // again on the first draft for ever. Kept on this phone as a
+          // conflict, for the person to merge (#1180).
+          if (error instanceof ApiError && error.code === 'stale-head') {
+            return keptAsConflict(payload, refs);
+          }
+          throw error;
         }
         void queue?.sent(refs).catch(() => {});
         progress.refusal = null;

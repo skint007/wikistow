@@ -173,6 +173,7 @@
     "savedTo": "« {{title}} » enregistré dans {{path}}",
     "failed": "WikiStow n’a pas pu l’enregistrer. Réessayez.",
     "leftOut": "Certains fichiers n’ont pas pu être pris et sont laissés de côté.",
+    "conflict": "Quelqu’un d’autre a enregistré cette page avant, donc ce qui a été partagé attend sur ce téléphone. Modifiez la page pour le fusionner.",
     "unreadable": "WikiStow n’a pas pu lire ce qui a été partagé.",
     "where": "Enregistrer dans",
     "ok": "OK",
