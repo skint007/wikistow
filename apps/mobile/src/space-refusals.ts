@@ -84,16 +84,32 @@ export const onTreeServed = (listener: () => void) => {
 export const treeServedCount = () => served;
 
 const ownerListeners = new Set<(ctx: ClientContext, spaceId: string) => void>();
+// When an owner's read of each space was last refused (`tick`), by session.
+const ownerRefusals = new WeakMap<ClientContext, Map<string, number>>();
 
 /**
  * The server refused an owner's read of `spaceId` (its keys, shares or
- * groups, or one inside a step): the space's screens are told
- * (`onOwnerRefused`). It marks nothing: the space's tree alone says what
- * this person is in it.
+ * groups, or one inside a step): noted with when (`ownerRefusedAt`), and
+ * the space's screens are told (`onOwnerRefused`). It marks nothing of the
+ * space (`spaceRefused`): the space's tree alone says what this person is
+ * in it. What only an owner sees waits, on every screen of the space, one
+ * opened since included, for a tree the server gives to a read asked
+ * after it (`ownerWaits`).
  */
 export function noteOwnerRefused(ctx: ClientContext, spaceId: string): void {
+  let spaces = ownerRefusals.get(ctx);
+  if (!spaces) ownerRefusals.set(ctx, (spaces = new Map()));
+  spaces.set(spaceId, tick());
   for (const listener of [...ownerListeners]) listener(ctx, spaceId);
 }
+
+/** When an owner's read of `spaceId` was last refused (`tick`), or 0. */
+export const ownerRefusedAt = (ctx: ClientContext, spaceId: string): number =>
+  ownerRefusals.get(ctx)?.get(spaceId) ?? 0;
+
+/** Whether what only an owner sees of `spaceId` waits for a newer tree (`noteOwnerRefused`). */
+export const ownerWaits = (ctx: ClientContext, spaceId: string): boolean =>
+  ownerRefusedAt(ctx, spaceId) > treeServedAt(ctx, spaceId);
 
 export const onOwnerRefused = (listener: (ctx: ClientContext, spaceId: string) => void) => {
   ownerListeners.add(listener);

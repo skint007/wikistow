@@ -70,16 +70,16 @@ import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { live, refusal, treeOptions, type PagesTools } from './PagesTab';
-import { tick } from '../access';
 import {
   noteOwnerRefused,
   onOwnerRefused,
+  ownerRefusedAt,
+  ownerWaits,
   onSpaceRefusals,
   onTreeServed,
   spaceDrops,
   spaceRefused,
   spaceRefusalCount,
-  treeServedAt,
   treeServedCount,
 } from '../space-refusals';
 import { LabelledField } from './settings-parts';
@@ -101,6 +101,14 @@ export function useLive(tools: PagesTools): boolean {
 export const treeKey = (spaceId: SpaceId) => ['tree', spaceId];
 
 /**
+ * What the screen of a space's owner does with an error a step met (#1354):
+ * a refusal, from the server, of a read or change the step made closes the
+ * step as the gate does, rather than saying it as an ordinary error. Given
+ * by `useSpaceGate`'s screens; elsewhere, none.
+ */
+export const OwnerRefusals = createContext<((error: unknown) => boolean) | null>(null);
+
+/**
  * A sharing read: asked afresh each time a screen shows it, as the web's
  * dialogs read who has access when they open, and the server having ended
  * the session signs the phone out, as the Pages tab's lists do.
@@ -117,6 +125,13 @@ export function useSharingQuery<T>(
 ) {
   const query = useQuery({ staleTime: 0, ...options });
   useSignedOutOn(tools, query.error);
+  // On an owner's screen of the space, a refusal of what it reads, a step's
+  // preview included, closes the step there as the gate does (#1354).
+  const refusedHere = use(OwnerRefusals);
+  const { error } = query;
+  useEffect(() => {
+    if (error) refusedHere?.(error);
+  }, [error, refusedHere]);
   return query;
 }
 
@@ -146,14 +161,6 @@ async function ownerRead<T>(
     throw error;
   }
 }
-
-/**
- * What the screen of a space's owner does with an error a step met (#1354):
- * a refusal, from the server, of a read or change the step made closes the
- * step as the gate does, rather than saying it as an ordinary error. Given
- * by `useSpaceGate`'s screens; elsewhere, none.
- */
-export const OwnerRefusals = createContext<((error: unknown) => boolean) | null>(null);
 
 /** The space's keys as this app sees them, for its owners: who they are, and who added this one. */
 export function useSpaceKeys(
@@ -230,13 +237,15 @@ export function useSpaceGate(tools: PagesTools, spaceId: SpaceId, drop: () => vo
   const refused = useSpaceRefused(tools, spaceId);
   const tree = useQuery(treeOptions(tools, spaceId));
   useSyncExternalStore(onTreeServed, treeServedCount);
-  // When an owner's read here was last refused (`tick`), or 0.
-  const [ownerRefusedAt, setOwnerRefusedAt] = useState(0);
-  const unconfirmed = ownerRefusedAt > 0 && treeServedAt(ctx, spaceId) < ownerRefusedAt;
-  const [ownDrops, setOwnDrops] = useState(0);
-  const drops = spaceDrops(ctx, spaceId) + ownDrops;
-  const now = useRef({ refused, unconfirmed, drops });
-  now.current = { refused, unconfirmed, drops };
+  // Drawn again as an owner's read of the space is refused, here or before
+  // this screen opened, which it waits on too.
+  const [, setOwnerRefusals] = useState(0);
+  const unconfirmed = ownerWaits(ctx, spaceId);
+  const waitingSince = unconfirmed ? ownerRefusedAt(ctx, spaceId) : 0;
+  // This screen's own drops, counted as each comes, before React draws.
+  const ownDrops = useRef(0);
+  const dropsNow = () => spaceDrops(ctx, spaceId) + ownDrops.current;
+  const drops = dropsNow();
   const dropNow = useRef(drop);
   dropNow.current = drop;
   useEffect(() => {
@@ -246,21 +255,22 @@ export function useSpaceGate(tools: PagesTools, spaceId: SpaceId, drop: () => vo
     () =>
       onOwnerRefused((session, space) => {
         if (session !== ctx || space !== spaceId) return;
-        setOwnerRefusedAt(tick());
-        setOwnDrops((count) => count + 1);
+        ownDrops.current += 1;
+        setOwnerRefusals((count) => count + 1);
         dropNow.current();
       }),
     [ctx, spaceId],
   );
-  // The tree asked again once for each refusal, when no read of it runs.
+  // The tree asked again once for each refusal, when no read of it runs,
+  // never cancelling one another screen of the space started meanwhile.
   const askedFor = useRef(0);
   const idle = tree.fetchStatus === 'idle';
   const { refetch } = tree;
   useEffect(() => {
-    if (!unconfirmed || !idle || askedFor.current === ownerRefusedAt) return;
-    askedFor.current = ownerRefusedAt;
-    void refetch();
-  }, [unconfirmed, idle, ownerRefusedAt, refetch]);
+    if (!waitingSince || !idle || askedFor.current === waitingSince) return;
+    askedFor.current = waitingSince;
+    void refetch({ cancelRefetch: false });
+  }, [waitingSince, idle, refetch]);
   const onRefusal = useCallback(
     (error: unknown) => {
       if (!refusal(error)) return false;
@@ -269,11 +279,13 @@ export function useSpaceGate(tools: PagesTools, spaceId: SpaceId, drop: () => vo
     },
     [ctx, spaceId],
   );
+  // As things stand now, not as last drawn: a refusal heard since the step
+  // began counts at once, even before React draws it.
   const guard =
     <A extends unknown[]>(set: (...args: A) => void) =>
     (...args: A) => {
-      const { refused: gone, unconfirmed: waits, drops: dropped } = now.current;
-      if (!gone && !waits && dropped === drops) set(...args);
+      if (spaceRefused(ctx, spaceId) || ownerWaits(ctx, spaceId) || dropsNow() !== drops) return;
+      set(...args);
     };
   return { refused, unconfirmed, guard, onRefusal };
 }
@@ -296,7 +308,7 @@ export function OwnerUnconfirmed({ tools, spaceId }: { tools: PagesTools; spaceI
         <Button
           testID="owner-unconfirmed-again"
           label={words.ownerWork.tryAgain}
-          onPress={() => void tree.refetch()}
+          onPress={() => void tree.refetch({ cancelRefetch: false })}
         />
       </View>
     </>

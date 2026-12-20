@@ -147,7 +147,17 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
           )}
           {gate}
           {owner && groups.error && (
-            <Problem>{sharingMessage(w, groups.error, library.sharing)}</Problem>
+            <>
+              <Problem>{sharingMessage(w, groups.error, library.sharing)}</Problem>
+              <View style={styles.buttons}>
+                <Button
+                  testID="groups-again"
+                  label={words.ownerWork.tryAgain}
+                  busy={groups.isFetching}
+                  onPress={() => void groups.refetch()}
+                />
+              </View>
+            </>
           )}
           {owner && groups.data && (
             <View style={styles.stack}>
@@ -567,7 +577,17 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
                 <Line muted>{w.groupAbout}</Line>
                 {gate}
                 {owner && groups.error && (
-                  <Problem>{sharingMessage(w, groups.error, library.sharing)}</Problem>
+                  <>
+                    <Problem>{sharingMessage(w, groups.error, library.sharing)}</Problem>
+                    <View style={styles.buttons}>
+                      <Button
+                        testID="group-again"
+                        label={words.ownerWork.tryAgain}
+                        busy={groups.isFetching}
+                        onPress={() => void groups.refetch()}
+                      />
+                    </View>
+                  </>
                 )}
                 {owner && groups.data && !group && !deleted && <Line muted>{w.groupGone}</Line>}
                 {done && <Status testID="group-done">{done}</Status>}

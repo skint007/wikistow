@@ -14,6 +14,8 @@ import {
   onOwnerRefused,
   onSpaceRefusals,
   onTreeServed,
+  ownerRefusedAt,
+  ownerWaits,
   treeServedAt,
   spaceDrops,
   spaceRefused,
@@ -201,5 +203,27 @@ describe('an owner’s read the server refused', () => {
     // Told of each newer tree only.
     expect(told).toBe(2);
     stop();
+  });
+});
+
+describe('what only an owner sees', () => {
+  it('waits, for every screen of the space, from a refusal to a tree asked after it', () => {
+    const ctx = session();
+    expect(ownerWaits(ctx, 's')).toBe(false);
+    const before = tick();
+    noteOwnerRefused(ctx, 's');
+    const refusedAt = ownerRefusedAt(ctx, 's');
+    expect(refusedAt > before).toBe(true);
+    // A screen opened now waits too: kept with the session, not the screen.
+    expect(ownerWaits(ctx, 's')).toBe(true);
+    // A tree read asked before the refusal, answered after it: still waits.
+    noteSpaceServed(ctx, 's', before);
+    expect(ownerWaits(ctx, 's')).toBe(true);
+    noteSpaceServed(ctx, 's', tick());
+    expect(ownerWaits(ctx, 's')).toBe(false);
+    // Nothing of the space's mark, nor another space or session.
+    expect(spaceRefused(ctx, 's')).toBe(false);
+    expect(ownerWaits(ctx, 'other')).toBe(false);
+    expect(ownerWaits(session(), 's')).toBe(false);
   });
 });

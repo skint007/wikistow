@@ -141,7 +141,7 @@ export function MembersScreen({ route, navigation, tools }: Props) {
   const setDoing = guard(setDoingNow);
   const setDone = guard(setDoneNow);
   const self = ctx.identity.public.id;
-  const failed = keys.error ?? shares.error;
+  const failed = keys.error ?? shares.error ?? groups.error;
   const spaceName = shareName(w, tree.data, null);
   useEffect(() => {
     // Back says nothing of a space refused (#1354), as iOS names the tree's space there.
@@ -532,7 +532,21 @@ export function MembersScreen({ route, navigation, tools }: Props) {
                     />
                   )}
                   {owner && failed && (
-                    <Problem>{sharingMessage(w, failed, library.sharing)}</Problem>
+                    <>
+                      <Problem>{sharingMessage(w, failed, library.sharing)}</Problem>
+                      <View style={styles.buttons}>
+                        <Button
+                          testID="members-lists-again"
+                          label={words.ownerWork.tryAgain}
+                          busy={keys.isFetching || shares.isFetching || groups.isFetching}
+                          onPress={() => {
+                            for (const read of [keys, shares, groups]) {
+                              if (read.error) void read.refetch();
+                            }
+                          }}
+                        />
+                      </View>
+                    </>
                   )}
                   {!owner && standing !== null && standing !== 'unconfirmed' && online && (
                     <Working label={w.loading} />
