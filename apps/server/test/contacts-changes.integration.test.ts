@@ -94,6 +94,25 @@ it('tells each of the person’s streams that their record changed, and nobody e
   }
 });
 
+it('tells every open stream when changes may have gone unheard', async () => {
+  const alice = await personWithVault(t);
+  const bob = await personWithVault(t);
+  const stop = new AbortController();
+  try {
+    const [byAlice, byBob] = await Promise.all([
+      hearing(alice, stop.signal),
+      hearing(bob, stop.signal),
+    ]);
+    await expect.poll(() => byAlice.count + byBob.count, SOON).toBe(2);
+    // As when the database listener listens again after its connection dropped.
+    t.contactsChanges.missed();
+    await expect.poll(() => byAlice.count, SOON).toBe(2);
+    await expect.poll(() => byBob.count, SOON).toBe(2);
+  } finally {
+    stop.abort();
+  }
+});
+
 it('reads a newer record written on another device, and says so once', async () => {
   const alice = await personWithVault(t);
   const phone = await openSession(alice.api, alice.vault);

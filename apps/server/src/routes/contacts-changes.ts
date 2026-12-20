@@ -10,11 +10,12 @@ import { mountChangeFeed } from './change-feed.ts';
  * names it (see `listenForTreeChanges`). Soon after, every open stream of
  * that account hears of it, with nothing about what changed: its app reads
  * the record again, as when another of the person's devices turned a plugin
- * off or narrowed its page access. Nobody else hears of it. `close` ends
+ * off or narrowed its page access. Nobody else hears of it. `missed` tells
+ * every open stream, for changes that may have gone unheard. `close` ends
  * every stream, so the server can stop.
  */
 export function mountContactsChangeRoutes(routes: Routes, { db, log }: { db: Database; log: Log }) {
-  return mountChangeFeed(
+  const feed = mountChangeFeed(
     routes,
     { db, log },
     {
@@ -30,6 +31,16 @@ export function mountContactsChangeRoutes(routes: Routes, { db, log }: { db: Dat
       },
     },
   );
+  return {
+    ...feed,
+    /**
+     * Changes may have gone unheard, as while the database listener was
+     * down: every open stream is told, and its app reads its record again.
+     */
+    missed: () => {
+      for (const accountId of feed.accounts()) feed.changed(accountId);
+    },
+  };
 }
 
 export type ContactsChanges = ReturnType<typeof mountContactsChangeRoutes>;

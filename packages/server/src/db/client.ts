@@ -51,10 +51,16 @@ export async function listenForTreeChanges(
     onComment,
     onLive,
     onContacts,
+    onContactsMissed,
   }: {
     onComment?: (change: CommentChange) => void;
     onLive?: (payload: string) => void;
     onContacts?: (accountId: string) => void;
+    /**
+     * Listening on the contacts channel again after its connection dropped:
+     * a new version written meanwhile went unheard, for anyone.
+     */
+    onContactsMissed?: () => void;
   } = {},
 ) {
   const sql = postgres(url, {
@@ -73,7 +79,13 @@ export async function listenForTreeChanges(
   // A live session ended or went, or the draft head of a page with one moved.
   if (onLive) await sql.listen('wikistow_live', onLive);
   // A person's contacts record has a new version, as another device wrote it.
-  if (onContacts) await sql.listen('wikistow_contacts', onContacts);
+  if (onContacts) {
+    let listened = false;
+    await sql.listen('wikistow_contacts', onContacts, () => {
+      if (listened) onContactsMissed?.();
+      listened = true;
+    });
+  }
   return { close: () => sql.end({ timeout: 5 }) };
 }
 

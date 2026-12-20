@@ -422,51 +422,64 @@ export class PhonePlugins {
           : [];
       });
     };
-    // Each one's files, by version: a version's files never change.
-    const read = new Map<string, Pick<PhonePlugin, 'ui' | 'script' | 'styles'>>();
+    // Each one's files, and its themes' stylesheets, by version: a
+    // version's files never change. One whose files can't be read now
+    // doesn't run; a theme whose stylesheet can't be read is left out. Both
+    // are read again with the next listing.
+    const read = new Map<
+      string,
+      { files: Pick<PhonePlugin, 'ui' | 'script' | 'styles'> | null; themes: Listing['themes'] }
+    >();
     const [text] = await Promise.all([
       runtime,
       Promise.all(
         runnable().map(async ({ plugin }) => {
           const { manifest } = plugin;
-          try {
-            const [ui, script, styles] = await Promise.all([
+          const [files, themes] = await Promise.all([
+            Promise.all([
               manifest.ui ? this.#file(plugin, manifest.ui) : null,
               manifest.script ? this.#file(plugin, manifest.script) : null,
               Promise.all(manifest.styles.map((file) => this.#file(plugin, file))),
-            ]);
-            read.set(`${manifest.id}/${plugin.key}`, { ui, script, styles });
-          } catch {
-            // Its files can't be read now: it doesn't run on this page.
-            complete = false;
-          }
+            ]).then(
+              ([ui, script, styles]) => ({ ui, script, styles }),
+              () => {
+                complete = false;
+                return null;
+              },
+            ),
+            Promise.all(
+              themeOptions([plugin]).map(async ({ stylesheet, ...option }) => {
+                try {
+                  const css = await this.#file(plugin, stylesheet);
+                  return { ...option, css, version: plugin.key };
+                } catch {
+                  complete = false;
+                  return null;
+                }
+              }),
+            ),
+          ]);
+          read.set(`${manifest.id}/${plugin.key}`, {
+            files,
+            themes: themes.filter((each) => each !== null),
+          });
         }),
       ),
     ]);
-    const listed = runnable().flatMap(({ plugin, approval }): PhonePlugin[] => {
-      const files = read.get(`${plugin.manifest.id}/${plugin.key}`);
-      return files
-        ? [{ plugin, access: approval.access, settings: approval.settings, ...files }]
-        : [];
+    // What runs, read after every wait, from the record as it is now: one
+    // turned off or narrowed meanwhile is listed as it is now, or not at all.
+    const runs = runnable().flatMap(({ plugin, approval }) => {
+      const got = read.get(`${plugin.manifest.id}/${plugin.key}`);
+      return got?.files ? [{ plugin, approval, files: got.files, themes: got.themes }] : [];
     });
-    // The themes those it runs offer, each with its stylesheet read, in
-    // plugin order: one that can't be read now is left out, as a plugin's
-    // files are, and read again with the next listing.
-    const themes = (
-      await Promise.all(
-        listed.flatMap(({ plugin }) =>
-          themeOptions([plugin]).map(async ({ stylesheet, ...option }) => {
-            try {
-              const css = await this.#file(plugin, stylesheet);
-              return { ...option, css, version: plugin.key };
-            } catch {
-              complete = false;
-              return null;
-            }
-          }),
-        ),
-      )
-    ).filter((each) => each !== null);
+    const listed = runs.map(({ plugin, approval, files }): PhonePlugin => ({
+      plugin,
+      access: approval.access,
+      settings: approval.settings,
+      ...files,
+    }));
+    // The themes those it runs offer, in plugin order.
+    const themes = runs.flatMap((each) => each.themes);
     this.#reconcile(
       pluginOperations.listPluginApprovals,
       listed.map(({ plugin }) => plugin),
@@ -581,11 +594,12 @@ export class PhonePlugins {
     if (this.#ended) return;
     // One turned off, removed or replaced is unloaded at once, as the web
     // unloads it, whether or not a page lists them again.
+    // The record as it is now is told of: a write of this phone's, told of
+    // by its screen, isn't told of again as the record it took (`recordChanged`).
+    if (this.#operations)
+      this.#heardRecord = recordKey(this.#operations.listPluginApprovals(this.#tools().ctx));
     void client()
-      .then(({ pluginOperations }) => {
-        this.#heardRecord = recordKey(pluginOperations.listPluginApprovals(this.#tools().ctx));
-        this.#reconcile(pluginOperations.listPluginApprovals);
-      })
+      .then(({ pluginOperations }) => this.#reconcile(pluginOperations.listPluginApprovals))
       .catch(() => {});
     this.#listed = null;
     // What hears of it asks for the next listing now.
@@ -603,9 +617,13 @@ export class PhonePlugins {
    */
   recordChanged() {
     if (this.#ended) return;
-    void client()
+    // Looked at once what took the record is done, as a screen under You
+    // telling of its own write (`changed`), which then needs no more.
+    void new Promise((resolve) => setTimeout(resolve, 0))
+      .then(client)
       .then(({ pluginOperations }) => {
         if (this.#ended) return;
+        this.#operations = pluginOperations;
         const key = recordKey(pluginOperations.listPluginApprovals(this.#tools().ctx));
         if (key === this.#heardRecord) return;
         this.#heardRecord = key;

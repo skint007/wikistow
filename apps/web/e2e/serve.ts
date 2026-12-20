@@ -110,6 +110,7 @@ const { app, treeChanges, commentChanges, contactsChanges } = createApp({
 const treeListener = await listenForTreeChanges(database.url, treeChanges.changed, {
   onComment: commentChanges.changed,
   onContacts: contactsChanges.changed,
+  onContactsMissed: contactsChanges.missed,
 });
 const fetch: typeof app.fetch = (request, ...rest) => {
   const { pathname, search } = new URL(request.url);

@@ -370,6 +370,18 @@ describe('the phone’s plugins', () => {
     expect((await plugins.set()).plugins).toEqual([]);
   });
 
+  it('lists a plugin as the record has it once every file is read, its themes too', async () => {
+    state.approvals = [
+      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    // Turned off on another device while its stylesheet is read.
+    const { plugins } = session(themed(), undefined, undefined, undefined, async () => {
+      state.approvals = [{ ...state.approvals[0]!, enabled: false }];
+    });
+    expect((await plugins.set()).plugins).toEqual([]);
+    expect(plugins.themesNow()).toEqual([]);
+  });
+
   it('lists again while the server can be reached, after a listing that left a file out', async () => {
     state.approvals = [
       { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },

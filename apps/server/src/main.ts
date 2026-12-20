@@ -57,6 +57,7 @@ const { app, treeChanges, commentChanges, contactsChanges, live, renderer } = cr
 const treeListener = await listenForTreeChanges(config.databaseUrl, treeChanges.changed, {
   onComment: commentChanges.changed,
   onContacts: contactsChanges.changed,
+  onContactsMissed: contactsChanges.missed,
   onLive: (payload) => live.notified(payload),
 });
 

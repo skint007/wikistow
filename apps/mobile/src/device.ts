@@ -421,6 +421,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     watchContactsChanges: client.watchContactsChanges,
     readNewerContacts: client.readNewerContacts,
     watchContacts: client.watchContacts,
+    CryptoError: client.CryptoError,
     comments: {
       rules: client.commentRules,
       pageComments: client.commentOperations.pageComments,

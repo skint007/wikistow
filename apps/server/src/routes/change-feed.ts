@@ -221,6 +221,8 @@ export function mountChangeFeed<Route extends StreamRouteDef, C, S, R>(
   });
 
   return {
+    /** The accounts with a stream open now. */
+    accounts: () => [...new Set([...listeners].map((listener) => listener.accountId))],
     changed: (change: C) => {
       if (listeners.size === 0) return;
       const key = feed.key(change);

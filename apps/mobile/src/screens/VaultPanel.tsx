@@ -213,6 +213,12 @@ export interface OpenVault {
    * keeps pages (ADR 0009, decision 5).
    */
   confirmed: boolean;
+  /**
+   * The session's contacts record, read again while it is open, failed its
+   * checks (`readNewerContacts`, #1442): the vault locks, as when the record
+   * read at confirmation does, once the editor's text is saved or kept.
+   */
+  recordFailed: () => void;
   /** What the vault's settings under You change (`VaultSettings`). */
   keys: VaultKeysTools;
 }
@@ -1766,6 +1772,10 @@ export function VaultPanel({
         ctx: open.ctx,
         fetch: open.fetch,
         confirmed: !open.ctx.unconfirmed,
+        recordFailed: () =>
+          void keepEditsBeforeLock().then(() => {
+            if (!gone.current && unlocked.current === open) void lockNow({ notice: 'failed' });
+          }),
         keys: {
           lockChoice,
           chooseLock,

@@ -78,6 +78,8 @@ export interface PagesLibrary {
   readNewerContacts: typeof import('@wikistow/client').readNewerContacts;
   /** Hear each time the session takes a newer record (`watchContacts`). */
   watchContacts: typeof import('@wikistow/client').watchContacts;
+  /** What a record that fails its checks throws, on which the session must stop. */
+  CryptoError: typeof import('@wikistow/client').CryptoError;
   /** What a page's screen reads it with (`reader.ts`). */
   reader: ReaderLibrary;
   /** What the Search tab's hints read a query and the index's tags with (#1268). */
