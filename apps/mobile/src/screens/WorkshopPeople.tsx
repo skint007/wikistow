@@ -714,13 +714,6 @@ export function Publish({
           if (error instanceof OtherFiles) throw new Error(w.otherFiles);
           throw error;
         }
-        // As the server now has it, whatever a refresh says next.
-        queries.setQueryData<Set<string>>(onlyMeOptions(ctx).queryKey, (was) => {
-          const next = new Set(was ?? []);
-          if (visibility === 'private') next.add(manifest.id);
-          else next.delete(manifest.id);
-          return next;
-        });
         await signedIn(tools, () => install(ctx, request));
         if (mounted.current)
           setNotice({
