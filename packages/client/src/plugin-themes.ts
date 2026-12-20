@@ -97,12 +97,18 @@ export function themeTokens(css: string, palette: string): Record<string, string
       continue;
     }
     const selector = text.slice(at, open).trim();
-    // A block's end, counting nested blocks, as an at-rule's.
+    // A block's end, counting nested blocks, as an at-rule's, but none in a string.
     let depth = 1;
     let end = open + 1;
+    let quote: string | null = null;
     for (; end < text.length && depth > 0; end += 1) {
-      if (text[end] === '{') depth += 1;
-      else if (text[end] === '}') depth -= 1;
+      const char = text[end];
+      if (quote) {
+        if (char === '\\') end += 1;
+        else if (char === quote) quote = null;
+      } else if (char === '"' || char === "'") quote = char;
+      else if (char === '{') depth += 1;
+      else if (char === '}') depth -= 1;
     }
     const body = topLevel(text.slice(open + 1, end - 1));
     const selectors = selector.split(',').map((each) => each.trim());
@@ -134,7 +140,22 @@ function topLevel(body: string): string {
   let depth = 0;
   /** Where the declaration being read starts in `out`: a nested block's prelude goes with it. */
   let from = 0;
+  /** The quote a string read now opened with, and whether the character before was its escape. */
+  let quote: string | null = null;
+  let escaped = false;
   for (const char of body) {
+    if (quote) {
+      if (depth === 0) out += char;
+      if (escaped) escaped = false;
+      else if (char === '\\') escaped = true;
+      else if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      if (depth === 0) out += char;
+      continue;
+    }
     if (depth > 0) {
       if (char === '{') depth += 1;
       else if (char === '}' && --depth === 0) from = out.length;

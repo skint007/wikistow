@@ -320,7 +320,11 @@ export function rgba(colour: string): [number, number, number, number] | null {
     if (r == null || g == null || b == null) return null;
     return [clamp(r), clamp(g), clamp(b), Math.min(alpha, 1)];
   }
-  const hue = /^\d*\.?\d+$/.test(parts[0]!) ? Number(parts[0]) : null;
+  // A hue in degrees, or any of CSS's angle units.
+  const angle = /^(-?\d*\.?\d+)(deg|grad|rad|turn)?$/i.exec(parts[0]!);
+  const turns = { deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 } as const;
+  const unit = (angle?.[2]?.toLowerCase() ?? 'deg') as keyof typeof turns;
+  const hue = angle ? (((Number(angle[1]) * turns[unit]) % 360) + 360) % 360 : null;
   const [sat, light] = parts
     .slice(1, 3)
     .map((part) => (part.endsWith('%') ? number(part, 1) : null));
@@ -395,6 +399,8 @@ export function coverSwatch(cover: string): string[] {
   // One gradient alone, as a theme's band may be: its stops in order.
   if (!/radial-gradient/i.test(cover)) {
     const [first, second, last] = [colours[0], colours[1], colours.at(-1)];
+    // One colour alone, as a solid band: one swatch of it.
+    if (first && colours.length === 1) return [first];
     if (!first || !second || !last) return [];
     return colours.length > 2 ? [first, second, last] : [first, painted([first, second]), second];
   }

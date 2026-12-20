@@ -116,6 +116,10 @@ describe('a plugin theme’s colours', () => {
       coverSwatch('linear-gradient(120deg, #fff, hsl(0, 100%, 50%) 50%, rgb(0%, 0%, 100%))'),
     ).toEqual(['rgba(255, 255, 255, 1)', 'rgba(255, 0, 0, 1)', 'rgba(0, 0, 255, 1)']);
     expect(rgba('hsl(120, 120%, 50%)')).toEqual([0, 255, 0, 1]);
+    expect(rgba('hsl(0deg, 0%, 0%)')).toEqual([0, 0, 0, 1]);
+    expect(rgba('hsl(0.5turn, 100%, 50%)')).toEqual([0, 255, 255, 1]);
+    // A solid band: one swatch of it.
+    expect(coverSwatch('#345678')).toEqual(['#345678']);
     // A band of one gradient, as Dusk's: its stops in order.
     expect(coverSwatch('linear-gradient(120deg, #4b2a5e 0%, #8a3f6b 55%, #e07a5f 100%)')).toEqual([
       '#4b2a5e',

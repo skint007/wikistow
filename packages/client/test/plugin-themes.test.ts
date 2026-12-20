@@ -87,6 +87,13 @@ describe('plugin themes', () => {
         'slate',
       ),
     ).toEqual({ background: '#000', muted: '#222' });
+    // A brace in a string is the string's.
+    expect(
+      themeTokens(
+        ':root { --font-sans: "A{B", serif; & .page-body pre::before { content: "{"; } --primary-foreground: #000; }',
+        'light',
+      ),
+    ).toEqual({ 'font-sans': '"A{B", serif', 'primary-foreground': '#000' });
     expect(
       themeTokens(':root { --primary: #555 ! important } :root { --primary: #ddd }', 'light'),
     ).toEqual({
