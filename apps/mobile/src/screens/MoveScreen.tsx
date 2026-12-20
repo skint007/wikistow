@@ -39,7 +39,7 @@ import {
   type Running,
 } from './node-actions';
 import { titleTrust } from '../trust-checked';
-import { showNotice } from './Notice';
+import { showNotice, type Notice } from './Notice';
 import { Choices, leaveRoute, RunningHere, useRunsHere } from './move-parts';
 import { Button, Problem } from './parts';
 import {
@@ -304,8 +304,12 @@ export function MoveScreen({ route, navigation, tools }: Props) {
    * says how it went. Left meanwhile, it goes on behind, the notice saying
    * so, without Stop, as the web's quiet moves.
    */
-  const onScreen = (message: string, stop: (() => void) | null): Running => ({
-    progress: runs.start(message, stop),
+  const onScreen = (
+    message: string,
+    stop: (() => void) | null,
+    named?: Notice['named'],
+  ): Running => ({
+    progress: runs.start(message, stop, named),
     finish: (next) => {
       const here = runs.end();
       showNotice(next);
@@ -329,14 +333,13 @@ export function MoveScreen({ route, navigation, tools }: Props) {
     // Named as the tree shows it now, with what the phone trusted as it
     // gave that: the notices name it only while it still does (#1479).
     const subject = current === null ? acting : { ...acting, name: current, ...titleTrust(source) };
-    const name = isolated(shown(subject.name));
     if (within) {
       const where = placeText(words, place, thisName, true);
       const moving = naming(tools, subject, ctx.trust.narrowed, (name) =>
         filled(words.manage.moving, { name }),
       );
       let notice: Running;
-      if (crosses) notice = onScreen(moving.message, null);
+      if (crosses) notice = onScreen(moving.message, null, moving.named);
       else {
         leave();
         notice = running(tools, moving.message, moving.named);
@@ -352,10 +355,10 @@ export function MoveScreen({ route, navigation, tools }: Props) {
     }
     if (!copyShown || !dest || !chosenSpace) return;
     const stop = new AbortController();
-    const notice = onScreen(
+    const going = naming(tools, subject, ctx.trust.narrowed, (name) =>
       filled(copy ? words.moves.copying : words.manage.moving, { name }),
-      () => stop.abort(),
     );
+    const notice = onScreen(going.message, () => stop.abort(), going.named);
     const to: Chosen = {
       spaceId: toSpace,
       spaceName: destName ?? words.sharing.thisSpace,

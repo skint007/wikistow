@@ -637,8 +637,11 @@ function FillTemplate({
   const { words, library, ctx } = tools;
   const spaceId = place.spaceId as SpaceId;
   const reachable = useSyncExternalStore(tools.connection.subscribe, () => live(tools));
+  const trustNow = useTrustNow(ctx);
   const read = useQuery({
-    queryKey: templateKey(spaceId, template),
+    // Read again under each count of whom the phone trusts, so a narrowing
+    // never leaves a read checked before as the last one (#1479).
+    queryKey: [...templateKey(spaceId, template), trustNow],
     // With what the phone trusted as it was checked (#1479).
     queryFn: ({ signal }) =>
       checkedNow(
@@ -661,7 +664,6 @@ function FillTemplate({
   // Nor one checked before whom the phone trusts narrowed, as after a
   // decline, whose title and fields its signer wrote (#1479): the form
   // waits while it is read again, keeping what was typed.
-  const trustNow = useTrustNow(ctx);
   const unchecked = data !== undefined && !checkedUnder(data.trustAt, trustNow);
   // A load that failed, a refusal above all, shows nothing it loaded before.
   const current = gone || unchecked || read.isError || !read.isFetchedAfterMount ? undefined : data;

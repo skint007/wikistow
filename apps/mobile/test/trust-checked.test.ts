@@ -384,6 +384,27 @@ describe('a question naming pages its lists read (#1479)', () => {
     expect(checkedUnder(read.at() ?? -1, store.narrowed)).toBe(false);
   });
 
+  it('goes by what trust a joined load began under, not the trust as it was joined', async () => {
+    const store = trust();
+    const read = titlesRead(() => store);
+    // A tree's load began before the narrowing; the plugin's read joins it after.
+    let answer!: () => void;
+    const options = titled(
+      () => store,
+      () =>
+        new Promise<{ pages: { title: string }[] }>(
+          (resolve) => (answer = () => resolve({ pages: [{ title: 'A' }] })),
+        ),
+      (data) => data,
+    );
+    const running = options.queryFn();
+    store.narrow();
+    const joined = read.read(() => running);
+    answer();
+    await joined;
+    expect(read.at()).toBe(0);
+  });
+
   it('is given up at once where trust narrowed since, or the lists disagree', () => {
     const store = trust();
     const signal = new AbortController().signal;

@@ -109,7 +109,9 @@ export function RenamePageScreen({ route, navigation, tools, pageInfo }: Props) 
   // meanwhile reads it again, so Save never writes back an older title.
   const draftHead = found?.info.heads.draftHead ?? null;
   const draft = useQuery({
-    queryKey: ['page', spaceId, pageId, 'rename-draft', draftHead],
+    // Read again under each count of whom the phone trusts, so a narrowing
+    // never leaves a read checked before as the last one (#1479).
+    queryKey: ['page', spaceId, pageId, 'rename-draft', draftHead, trustNow],
     // With what the phone trusted as it was checked (#1479).
     queryFn: () =>
       checkedNow(
