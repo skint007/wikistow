@@ -49,7 +49,13 @@ export type Drawing =
       inline: boolean;
     }
   /** A plugin's own page (`app.view`): its view gets `openPage`, which asks the page. */
-  | { kind: 'appView'; id: string };
+  | { kind: 'appView'; id: string }
+  /**
+   * A region the plugin replaces (`search.results`), given what the app
+   * gives it, as plain data, numbered (`gen`): given new inputs (`props`),
+   * the frame draws them in place.
+   */
+  | { kind: 'replace'; region: string; props: unknown; gen: number };
 
 /** What a frame starts with. */
 export type FrameStart = {
@@ -72,7 +78,9 @@ export type ToFrame =
   | { type: 'event'; event: string; payload: unknown }
   | { type: 'command'; id: number; commandId: string; page: HandleData }
   /** Where the person is now, kept for `host.app.location.get`, told to no handler. */
-  | { type: 'location'; location: AppLocation };
+  | { type: 'location'; location: AppLocation }
+  /** A replacing view's new inputs, numbered: drawn in place of what it drew (`replace` only). */
+  | { type: 'props'; props: unknown; gen: number };
 
 export type Registered = {
   blocks: string[];
@@ -91,9 +99,16 @@ export type ToPage =
   | ({ type: 'registered' } & Registered)
   | { type: 'started' }
   | { type: 'startFailed'; message: string }
-  | { type: 'failed'; message: string }
+  /** `gen`: a replacing view's, for the inputs it failed to draw. */
+  | { type: 'failed'; message: string; gen?: number }
   | { type: 'size'; width: number; height: number }
   | { type: 'commandDone'; id: number; error?: { code: PluginErrorCode; message: string } }
   | { type: 'handlerFailed'; event: string; message: string }
   /** The events a view frame's handlers listen for now (a home says them in `registered`). */
-  | { type: 'listening'; events: string[] };
+  | { type: 'listening'; events: string[] }
+  /**
+   * A replacing view drew something for the inputs numbered `gen`, as the
+   * web judges it once it is drawn (`replace` only); one that drew nothing
+   * says `failed`.
+   */
+  | { type: 'drawn'; gen: number };
