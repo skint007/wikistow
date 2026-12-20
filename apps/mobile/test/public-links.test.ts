@@ -41,6 +41,7 @@ function library(given: { published?: Published; upload?: () => Promise<void> } 
     },
     shareCopy: async (_ctx, _page, options) => {
       ran.push(`shareCopy ${options?.published?.revisionId ?? 'opened'}`);
+      if (options?.drawDiagram) ran.push(`drawn ${JSON.stringify(await options.drawDiagram('A'))}`);
       await given.upload?.();
       return { copyId: 'c1' } as Awaited<ReturnType<LinkLibrary['shareCopy']>>;
     },
@@ -66,6 +67,28 @@ describe('Share public link', () => {
     });
     expect(ran).toEqual(['openPublished', 'turnOn', 'shareCopy r2']);
     expect(steps).toEqual(['turningOn', 'uploading', null]);
+  });
+
+  // As the web's copy has them (#1344).
+  it('hands the copy the phone’s way of drawing its diagrams', async () => {
+    const { links, ran } = library();
+    await uploadPublic(links, ctx, page, {
+      turnOn: false,
+      noted: () => false,
+      step: () => {},
+      drawDiagram: async (source) =>
+        source === 'A' ? { png: new Uint8Array([1]), width: 4 } : null,
+    });
+    expect(ran).toEqual(['openPublished', 'shareCopy r2', 'drawn {"png":{"0":1},"width":4}']);
+    const published = library();
+    await publishLinked(published.links, ctx, page, words, {
+      published: version(PLAIN),
+      publish: async () => version(PLAIN),
+      noted: PLAIN,
+      step: () => {},
+      drawDiagram: async () => null,
+    });
+    expect(published.ran).toEqual(['shareCopy r2', 'drawn null']);
   });
 
   it('only uploads when the link is on already', async () => {

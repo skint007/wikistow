@@ -6,6 +6,7 @@ import {
   failureReason,
   IDLE_MS,
   LOAD_MS,
+  PNG_SCALE,
   READY_MS,
 } from '../src/diagrams.ts';
 
@@ -20,8 +21,18 @@ function framed(diagrams: Diagrams) {
       diagrams.heard(JSON.stringify({ type: 'rendered', id, svg })),
     failed: (id: number, error: string) =>
       diagrams.heard(JSON.stringify({ type: 'failed', id, error })),
+    png: (id: number, png: string, width: number) =>
+      diagrams.heard(JSON.stringify({ type: 'png', id, png, width })),
   };
 }
+
+/** A PNG's signature and a byte, as base64, as the frame's canvas gives it. */
+const PNG = btoa(String.fromCharCode(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7));
+
+/** Lets the frame's answers settle. */
+const settle = async () => {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+};
 
 const WORDS = { notLoaded: 'no Mermaid', tooLong: 'too long', failed: 'failed', locked: 'locked' };
 
@@ -46,6 +57,51 @@ describe('the diagram frame', () => {
     // In other colours, it's another.
     void diagrams.draw('graph TD; A-->B', { dark: true });
     expect(frame.said).toHaveLength(2);
+  });
+
+  // A public copy's diagrams (#1344), as the web's `diagramPng` draws them.
+  it('draws a diagram in Mermaid’s light theme, then has the frame make a PNG of it', async () => {
+    const diagrams = new Diagrams();
+    const frame = framed(diagrams);
+    const drawn = diagrams.png('graph TD; A-->B');
+    frame.ready();
+    expect(frame.said).toEqual([{ type: 'render', id: 0, source: 'graph TD; A-->B', look: null }]);
+    frame.rendered(0, '<svg width="80"/>');
+    await settle();
+    expect(frame.said[1]).toEqual({
+      type: 'png',
+      id: 1,
+      svg: '<svg width="80"/>',
+      scale: PNG_SCALE,
+    });
+    frame.png(1, PNG, 80);
+    const png = await drawn;
+    expect(png?.width).toBe(80);
+    expect(Array.from(png?.png ?? [])).toEqual([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 7]);
+  });
+
+  it('gives no PNG for a diagram that doesn’t draw, or an answer that isn’t one', async () => {
+    const diagrams = new Diagrams();
+    const frame = framed(diagrams);
+    frame.ready();
+    const broken = diagrams.png('nonsense');
+    frame.failed(0, 'Parse error');
+    await expect(broken).resolves.toBeNull();
+
+    const garbled = diagrams.png('graph TD; A-->B');
+    frame.rendered(1, '<svg/>');
+    await settle();
+    frame.png(2, btoa('not a png'), 10);
+    await expect(garbled).resolves.toBeNull();
+
+    const refused = diagrams.png('graph TD; C-->D');
+    frame.rendered(3, '<svg/>');
+    await settle();
+    frame.failed(4, 'tainted canvas');
+    await expect(refused).resolves.toBeNull();
+
+    diagrams.end();
+    await expect(diagrams.png('graph TD; A-->B')).resolves.toBeNull();
   });
 
   it('fails a diagram with Mermaid’s reason, and tries it again when next asked', async () => {

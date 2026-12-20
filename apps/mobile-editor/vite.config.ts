@@ -334,6 +334,8 @@ const diagramHost = {
     const require = createRequire(import.meta.url);
     const mermaid = readFileSync(require.resolve('mermaid/dist/mermaid.min.js'), 'utf8');
     const host = readFileSync(new URL('../web/diagram/host.js', import.meta.url), 'utf8');
+    // The phone's own: a drawn diagram as a PNG, for a public copy (#1344).
+    const png = readFileSync(new URL('./diagram/png.js', import.meta.url), 'utf8');
     const answers = host.split('parent.postMessage(').length - 1;
     if (answers !== 3 || !host.includes('event.source !== parent')) {
       throw new Error('apps/web/diagram/host.js no longer answers its parent as expected');
@@ -349,6 +351,7 @@ const diagramHost = {
     ${script('function wikistowPost(message) { window.ReactNativeWebView.postMessage(JSON.stringify(message)); }')}
     ${script(mermaid)}
     ${script(host.replaceAll('parent.postMessage(', 'wikistowPost('))}
+    ${script(png)}
   </head>
   <body></body>
 </html>
