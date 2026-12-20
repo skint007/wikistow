@@ -210,7 +210,9 @@ export function FolderLookScreen({
   // while offline isn't written into it.
   const base = chosen ?? current;
   const pick = (next: FolderChoice) => {
-    choices.current += 1;
+    // Another picture overtakes one still being made ready; a tint doesn't.
+    if (next.emoji !== base.emoji || next.symbol !== base.symbol || next.image !== base.image)
+      choices.current += 1;
     setProblem(null);
     setChoice({ look: next, head: loaded.head });
   };

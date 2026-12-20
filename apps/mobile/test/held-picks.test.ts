@@ -1,6 +1,6 @@
 import type { PageId, SpaceId } from '@wikistow/contracts';
 import { describe, expect, it } from 'vite-plus/test';
-import { PickKeeper, type PickPlace } from '../src/held-picks.ts';
+import { coverMark, PickKeeper, type PickPlace } from '../src/held-picks.ts';
 
 const me = { server: 'https://wiki.test', accountId: 'me' };
 const other = { server: 'https://wiki.test', accountId: 'other' };
@@ -9,6 +9,7 @@ const banner: PickPlace = {
   spaceId: 's' as SpaceId,
   pageId: 'p' as PageId,
   cover: 'banner',
+  was: coverMark({ kind: 'theme' }),
 };
 
 /** A picker the test answers, and what was let go of. */
@@ -170,6 +171,51 @@ describe('picks across a lock', () => {
     expect(keeper.waiting()).toBeNull();
   });
 
+  it('that wait for the app’s return are let go of at a sign-out, with no return needed', async () => {
+    const keeper = new PickKeeper();
+    keeper.opened(me);
+    keeper.appState('background');
+    const photos = picker();
+    const picked = keeper.pick(banner, photos.open, photos.release);
+    photos.answer('photo');
+    await settle();
+    // The server ended the session: the panel and its listener go.
+    keeper.forget(me);
+    expect(await picked).toBeNull();
+    expect(photos.released).toEqual(['photo']);
+    // And one that lands after the sign-out doesn't wait at all.
+    const late = keeper.pick(banner, photos.open, photos.release);
+    photos.answer('late');
+    expect(await late).toBeNull();
+    expect(photos.released).toEqual(['photo', 'late']);
+  });
+
+  it('let an older pick that lands last go, for the later one', async () => {
+    const keeper = new PickKeeper();
+    keeper.opened(me);
+    const photos = picker();
+    const older = keeper.pick(banner, photos.open, photos.release);
+    const answerOlder = photos.answer;
+    keeper.closed();
+    keeper.opened(me);
+    // Back and unlocked while the older pick is still being made ready: another pick, kept too.
+    const files = picker();
+    const newer = keeper.pick(
+      { kind: 'import', spaceId: 's' as SpaceId, folderId: null },
+      files.open,
+      files.release,
+    );
+    keeper.closed();
+    files.answer('zip');
+    await newer;
+    answerOlder('photo');
+    expect(await older).toBeNull();
+    expect(photos.released).toEqual(['photo']);
+    expect(files.released).toEqual([]);
+    keeper.opened(me);
+    expect(keeper.waiting()?.place.kind).toBe('import');
+  });
+
   it('keep the last one only, and let go of one whose screen couldn’t open', async () => {
     const keeper = new PickKeeper();
     keeper.opened(me);
@@ -203,6 +249,14 @@ describe('picks across a lock', () => {
     stop();
     // Opened, closed, kept, opened, taken.
     expect(told).toBe(5);
+  });
+
+  it('mark a cover part the same only while it is the same', () => {
+    expect(coverMark({ kind: 'theme' })).toBe(coverMark({ kind: 'theme' }));
+    expect(coverMark({ kind: 'theme' })).not.toBe(coverMark({ kind: 'preset', name: 'dawn' }));
+    expect(coverMark({ icon: null, symbol: null })).not.toBe(
+      coverMark({ icon: { attachmentId: 'a' }, symbol: null }),
+    );
   });
 
   it('none chosen is nothing kept', async () => {

@@ -43,7 +43,7 @@ import { accessOfPage, tick } from '../access';
 import { EditSession, type EditBase } from '../editing';
 import { CoverSheet } from './CoverSheet';
 import { pickPicture, type PickedPicture } from '../device';
-import { picks } from '../held-picks';
+import { coverMark, picks } from '../held-picks';
 import { useResumedPick } from './resumed-picks';
 import { bannerImage, iconImage, refusalText, type ReadyImage } from '../image-prep';
 import { isolated, pageAddress, type Tree } from '../pages';
@@ -394,6 +394,10 @@ type Props = NativeStackScreenProps<PagesParams, 'Edit'> & {
  * Opened once: the tools made afresh, as when the connection comes back,
  * keep the draft and what saving it has done.
  */
+/** The part of the cover an image upload of `kind` replaces, to tell whether it changed meanwhile. */
+const coverPart = (cover: EditSession['cover'], kind: 'banner' | 'icon') =>
+  kind === 'banner' ? cover.banner : { icon: cover.icon, symbol: cover.symbol };
+
 export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const colors = useColors();
   const styles = useStyles();
@@ -1209,7 +1213,13 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           if (!picture) {
             // Kept for after the unlock if the vault locks meanwhile: none here, then.
             picture = await picks.pick(
-              { kind: 'cover', spaceId, pageId, cover: kind },
+              {
+                kind: 'cover',
+                spaceId,
+                pageId,
+                cover: kind,
+                was: coverMark(coverPart(editing.cover, kind)),
+              },
               pickPicture,
               (kept) => kept.release(),
             );
@@ -1278,6 +1288,15 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     prepared?.kind === 'draft' && ready,
     ({ place, value }) => {
       if (place.kind !== 'cover') return value.release();
+      // Someone changed it since the photo was picked: theirs stays, as the editor's would.
+      if (
+        !session.current ||
+        coverMark(coverPart(session.current.cover, place.cover)) !== place.was
+      ) {
+        value.release();
+        Alert.alert(words.picks.coverChanged);
+        return;
+      }
       uploadCover(place.cover, () => shownHere.current, undefined, value).catch(
         (error: unknown) => {
           if (shownHere.current && error instanceof Error) Alert.alert(error.message);

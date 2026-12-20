@@ -462,7 +462,14 @@ export function SpaceLookScreen({
   }
   const look = shownLook(current.opened, edits);
   const setPicked = (next: SpaceLook | null) => {
-    choices.current += 1;
+    // Another picture overtakes one still being made ready; a name doesn't.
+    if (
+      !next ||
+      next.emoji !== look.emoji ||
+      next.symbol !== look.symbol ||
+      next.image !== look.image
+    )
+      choices.current += 1;
     setError(null);
     setEdits(next && edited(current.opened, edits, next, current.loaded.head));
   };

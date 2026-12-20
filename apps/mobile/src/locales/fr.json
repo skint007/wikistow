@@ -2783,6 +2783,7 @@
     "useHere": "Utiliser {{theme}} ici"
   },
   "picks": {
-    "kept": "Déverrouillez pour continuer avec la photo ou le fichier choisi."
+    "kept": "Déverrouillez pour continuer avec la photo ou le fichier choisi.",
+    "coverChanged": "La couverture de cette page a changé pendant que le coffre était verrouillé : la photo choisie n’a pas été utilisée."
   }
 }

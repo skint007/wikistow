@@ -2783,6 +2783,7 @@
     "useHere": "Use {{theme}} here"
   },
   "picks": {
-    "kept": "Unlock to go on with the photo or file you chose."
+    "kept": "Unlock to go on with the photo or file you chose.",
+    "coverChanged": "This page’s cover changed while the vault was locked, so the photo you chose wasn’t used."
   }
 }

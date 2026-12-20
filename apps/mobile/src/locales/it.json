@@ -2783,6 +2783,7 @@
     "useHere": "Usa {{theme}} qui"
   },
   "picks": {
-    "kept": "Sblocca per continuare con la foto o il file che hai scelto."
+    "kept": "Sblocca per continuare con la foto o il file che hai scelto.",
+    "coverChanged": "La copertina di questa pagina è cambiata mentre la cassaforte era bloccata, quindi la foto scelta non è stata usata."
   }
 }

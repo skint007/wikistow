@@ -2783,6 +2783,7 @@
     "useHere": "{{theme}} hier verwenden"
   },
   "picks": {
-    "kept": "Entsperre, um mit dem gewählten Foto oder der gewählten Datei weiterzumachen."
+    "kept": "Entsperre, um mit dem gewählten Foto oder der gewählten Datei weiterzumachen.",
+    "coverChanged": "Das Titelbild dieser Seite wurde geändert, während der Tresor gesperrt war, daher wurde das gewählte Foto nicht verwendet."
   }
 }
