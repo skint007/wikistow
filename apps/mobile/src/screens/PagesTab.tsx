@@ -97,6 +97,7 @@ import {
   untitledTree,
 } from '../trust-checked';
 import { useTrustNow } from './trust-now';
+import { carryAsked, noteAsked, noteSpaceRefused } from '../space-refusals';
 import { PageBar } from './PageBar';
 import { Picture, symbolMarkup } from './Picture';
 import { usePageIcon } from './page-icon';
@@ -845,14 +846,47 @@ export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
   // The server's word that the session ended signs the account out from the read itself,
   // heard so whichever screen asked, the assistant's links included, and after it went (#1422).
   // Its pages' titles only while the phone trusts what it did as it was read (#1463).
-  ...titled(
-    () => tools.ctx.trust,
-    hearsSignOut(tools.signedOut, () =>
-      spaceTree(tools, spaceId, live(tools), lostSince(tools.connection)),
-    ),
-    untitledTree,
-  ),
+  ...titledTree(tools, spaceId),
 });
+
+function titledTree(tools: PagesTools, spaceId: SpaceId) {
+  const options = titled(
+    () => tools.ctx.trust,
+    hearsSignOut(tools.signedOut, async () => {
+      // Noted with when it was asked, if the server answered, so the space's
+      // refusals follow this tree (#1354, `followTrees`).
+      const read: ServedTree = { asked: 0, served: false };
+      try {
+        const tree = await spaceTree(
+          tools,
+          spaceId,
+          live(tools),
+          lostSince(tools.connection),
+          read,
+        );
+        if (read.served) noteAsked(tree, read.asked);
+        return tree;
+      } catch (error) {
+        // Marked as it comes, even from a load given up since (#1354).
+        if (read.asked && refusal(error)) noteSpaceRefused(tools.ctx, spaceId, read.asked);
+        throw error;
+      }
+    }),
+    untitledTree,
+  );
+  return {
+    ...options,
+    // What React Query keeps for a tree is noted with when the server last gave it (`noteAsked`).
+    structuralSharing: (before: unknown, next: unknown) => {
+      const kept = options.structuralSharing(before, next);
+      carryAsked(next, kept);
+      return kept;
+    },
+  };
+}
+
+/** Whether, and when, a tree's read asked the server itself. */
+type ServedTree = { asked: number; served: boolean };
 
 /**
  * A space's tree as the server has it, without the changes waiting on this
@@ -905,13 +939,20 @@ export async function spaceTree(
   spaceId: SpaceId,
   fromServer: boolean,
   lost: () => void = () => {},
+  /** Told when the server was asked, and whether it answered. */
+  read?: ServedTree,
 ): Promise<Tree> {
   const { ctx, library } = tools;
   // A queue that can't be read shows the tree as the server has it.
   const entries = (await ctx.keptContent?.queue.entries().catch(() => [])) ?? [];
   const tree = await orKept(
     fromServer,
-    () => library.loadTree(ctx, spaceId),
+    async () => {
+      if (read) read.asked = tick();
+      const loaded = await library.loadTree(ctx, spaceId);
+      if (read) read.served = true;
+      return loaded;
+    },
     async () => {
       try {
         return await library.keptTree(ctx, spaceId);
