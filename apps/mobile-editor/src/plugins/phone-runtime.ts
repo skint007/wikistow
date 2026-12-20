@@ -214,6 +214,11 @@ export type PhoneRuntime = {
   set(next: PluginSet | null): Promise<void>;
   /** Where the person is, which plugins read and are told of. */
   location: ReturnType<typeof createLocation>;
+  /**
+   * The page's palette or theme changed: each open frame is told the look
+   * where its view is, as it was told it as it started.
+   */
+  restyle(): void;
 };
 
 export function createPhoneRuntime({
@@ -301,6 +306,9 @@ export function createPhoneRuntime({
       ]),
     ) as unknown as HostPages;
 
+  /** Each app-code frame open, by where it is: told the page's look again as it changes. */
+  const placed = new Map<Frame, HTMLElement>();
+
   let runtime: PluginRuntime | null = null;
   const own = () => {
     if (!runtime) throw new Error('No runtime yet');
@@ -324,7 +332,7 @@ export function createPhoneRuntime({
     const { manifest } = plugin.plugin;
     const code = plugin.ui;
     if (!current || code === null) throw unloaded();
-    return openFrame(parent, {
+    const frame = openFrame(parent, {
       runtime: current.runtime,
       title: manifest.name,
       pluginId: manifest.id,
@@ -351,6 +359,17 @@ export function createPhoneRuntime({
       ...(options.restarted && { restarted: options.restarted }),
       ...(options.fill && { fill: true }),
     });
+    // Told the page's look again where it is, as the palette or theme changes (`restyle`).
+    placed.set(frame, parent);
+    const shown: Frame = {
+      post: (message, transfer) => frame.post(message, transfer),
+      restyle: (look) => frame.restyle(look),
+      close() {
+        placed.delete(frame);
+        frame.close();
+      },
+    };
+    return shown;
   };
 
   /**
@@ -886,6 +905,9 @@ export function createPhoneRuntime({
   return {
     runtime,
     location,
+    restyle() {
+      for (const [frame, parent] of placed) frame.restyle(lookOf(parent));
+    },
     async set(next) {
       const opening = (current === null) !== (next === null);
       current = next;

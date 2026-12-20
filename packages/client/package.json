@@ -30,6 +30,7 @@
     "./plugin-catalog": "./src/plugin-catalog.ts",
     "./plugin-host": "./src/plugin-host/index.ts",
     "./plugin-manage": "./src/plugin-manage.ts",
+    "./plugin-themes": "./src/plugin-themes.ts",
     "./pictures": "./src/pictures.ts",
     "./reader": "./src/reader/index.ts",
     "./reader/math": "./src/reader/math.ts",

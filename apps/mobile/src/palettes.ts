@@ -2,6 +2,7 @@
 // same names, as the phone draws them (#1263): its native screens' colours
 // (`Colors`), and the tokens a page in a WebView takes. Plain data, with no
 // React Native in it, so the reader's page and Node's tests use it too.
+import { themeTokens } from '@wikistow/client/plugin-themes';
 import type { accountRoutes } from '@wikistow/contracts';
 
 /** A palette's choice, as the account keeps it: `system` follows the phone. */
@@ -240,8 +241,9 @@ export function tokensCss(palette: Palette): string {
  * theme variables from the palette's tokens, each painted over the code
  * block's ground as one plain colour, which is all Mermaid reads.
  */
-export function diagramLook(palette: Palette): DiagramLook {
-  const t: PaletteTokens = TOKENS[palette];
+export function diagramLook(look: Palette | Colors): DiagramLook {
+  const palette = typeof look === 'string' ? look : look.palette;
+  const t: PaletteTokens = typeof look === 'string' ? TOKENS[look] : look.tokens;
   const ground = [t.card, t.muted];
   const paint = (token: string) => painted([...ground, token]);
   return {
@@ -280,20 +282,74 @@ export function painted(colours: string[]): string {
   return `#${hex(r)}${hex(g)}${hex(b)}`;
 }
 
-/** A `#rrggbb` or `rgba(r, g, b, a)` colour's parts, or null for anything else. */
-function rgba(colour: string): [number, number, number, number] | null {
-  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(colour);
-  if (hex) return [parseInt(hex[1]!, 16), parseInt(hex[2]!, 16), parseInt(hex[3]!, 16), 1];
-  const fn = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/.exec(
-    colour,
-  );
+/** A colour's parts as `rgba(r, g, b, a)`, whole numbers, which React Native and `rgba` both read. */
+const canonical = ([r, g, b, a]: [number, number, number, number]) =>
+  `rgba(${Math.round(r)}, ${Math.round(g)}, ${Math.round(b)}, ${Math.round(a * 1000) / 1000})`;
+
+/**
+ * A colour's parts (0–255, and alpha 0–1), or null for anything else: hex
+ * (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`), `rgb()`/`rgba()` and
+ * `hsl()`/`hsla()` with commas, and `transparent`. What the phone's own
+ * screens draw from a theme, and what a diagram's colours are painted from.
+ */
+export function rgba(colour: string): [number, number, number, number] | null {
+  // A channel within 0–255, as CSS clamps one out of range.
+  const clamp = (channel: number) => Math.max(0, Math.min(255, channel));
+  const text = colour.trim();
+  if (/^transparent$/i.test(text)) return [0, 0, 0, 0];
+  const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(text)?.[1];
+  if (hex) {
+    const long = hex.length <= 4 ? hex.replace(/./g, (digit) => digit + digit) : hex;
+    const part = (at: number) => parseInt(long.slice(at, at + 2), 16);
+    return [part(0), part(2), part(4), long.length === 8 ? part(6) / 255 : 1];
+  }
+  const fn = /^(rgba?|hsla?)\(\s*([^)]*)\)$/i.exec(text);
   if (!fn) return null;
-  return [Number(fn[1]), Number(fn[2]), Number(fn[3]), fn[4] === undefined ? 1 : Number(fn[4])];
+  const parts = fn[2]!.split(',').map((each) => each.trim());
+  if (parts.length !== 3 && parts.length !== 4) return null;
+  const number = (part: string, percentOf: number) => {
+    const read = /^([+-]?\d*\.?\d+)(%?)$/.exec(part);
+    if (!read) return null;
+    const value = Number(read[1]);
+    return read[2] ? (value / 100) * percentOf : value;
+  };
+  const given = parts[3] === undefined ? 1 : number(parts[3], 1);
+  if (given === null) return null;
+  const alpha = Math.max(0, Math.min(1, given));
+  if (fn[1]!.toLowerCase().startsWith('rgb')) {
+    const [r, g, b] = parts.slice(0, 3).map((part) => number(part, 255));
+    if (r == null || g == null || b == null) return null;
+    return [clamp(r), clamp(g), clamp(b), Math.min(alpha, 1)];
+  }
+  // A hue in degrees, or any of CSS's angle units.
+  const angle = /^([+-]?\d*\.?\d+)(deg|grad|rad|turn)?$/i.exec(parts[0]!);
+  const turns = { deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 } as const;
+  const unit = (angle?.[2]?.toLowerCase() ?? 'deg') as keyof typeof turns;
+  const hue = angle ? (((Number(angle[1]) * turns[unit]) % 360) + 360) % 360 : null;
+  const [sat, light] = parts
+    .slice(1, 3)
+    .map((part) => (part.endsWith('%') ? number(part, 1) : null));
+  if (hue === null || sat == null || light == null) return null;
+  // Out of range, as CSS clamps it.
+  const [s1, l1] = [Math.max(0, Math.min(1, sat)), Math.max(0, Math.min(1, light))];
+  // As CSS works hsl() out.
+  const k = (n: number) => (n + hue / 30) % 12;
+  const a = s1 * Math.min(l1, 1 - l1);
+  const f = (n: number) => 255 * (l1 - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)));
+  return [clamp(f(0)), clamp(f(8)), clamp(f(4)), Math.min(alpha, 1)];
 }
 
 /** What the native screens draw with. */
 export interface Colors {
+  /** The palette drawn, or under a plugin's theme, the one it is drawn over. */
   palette: Palette;
+  /**
+   * The web's tokens as drawn, by the web's names: the palette's, with a
+   * plugin theme's over them where the phone can draw them (#1270).
+   */
+  tokens: PaletteTokens;
+  /** A plugin's theme shown over the palette: its stylesheet, for the pages in a WebView. */
+  theme: { pluginId: string; id: string; css: string } | null;
   /** Whether it is a light or dark palette, for the phone's own controls and its status bar. */
   scheme: 'light' | 'dark';
   background: string;
@@ -334,17 +390,34 @@ export type FolderTint = (typeof FOLDER_TINT_NAMES)[number];
  * theme's band reads left to right.
  */
 export function coverSwatch(cover: string): string[] {
-  const colours = cover.match(/#[0-9a-f]{6}|rgba?\([^)]*\)/gi) ?? [];
+  // Each stop as `rgba` reads it, in a form React Native reads too (as
+  // written for `#rrggbb`): one it can't read is left out.
+  const colours = (cover.match(/#[0-9a-f]{3,8}\b|(?:rgb|hsl)a?\([^)]*\)/gi) ?? []).flatMap(
+    (stop) => {
+      if (/^#[0-9a-f]{6}$/i.test(stop)) return [stop];
+      const read = rgba(stop);
+      return read ? [canonical(read)] : [];
+    },
+  );
+  // One gradient alone, as a theme's band may be: its stops in order.
+  if (!/radial-gradient/i.test(cover)) {
+    const [first, second, last] = [colours[0], colours[1], colours.at(-1)];
+    // One colour alone, as a solid band: one swatch of it.
+    if (first && colours.length === 1) return [first];
+    if (!first || !second || !last) return [];
+    return colours.length > 2 ? [first, second, last] : [first, painted([first, second]), second];
+  }
   const glow = colours[0];
   const [start, end] = colours.slice(-2);
   if (!glow || !start || !end) return [];
   return [start, painted([start, glow]), end];
 }
 
-const colorsOf = (palette: Palette): Colors => {
-  const t: PaletteTokens = TOKENS[palette];
+const colorsOf = (palette: Palette, t: PaletteTokens = TOKENS[palette]): Colors => {
   return {
     palette,
+    tokens: t,
+    theme: null,
     scheme: palette === 'light' ? 'light' : 'dark',
     background: t.background,
     card: t.card,
@@ -388,3 +461,41 @@ export const PALETTES: Record<Palette, Colors> = {
  */
 export const paletteFor = (choice: ThemeChoice, phone: 'light' | 'dark' | null): Palette =>
   choice === 'system' ? (phone === 'dark' ? 'slate' : 'light') : choice;
+
+/**
+ * A plugin's theme (#1270) as the phone draws it, over the built-in palette
+ * its base names, as the web's: Light for a light theme, Midnight slate
+ * for a dark one. Its stylesheet goes to the pages in a WebView whole; the
+ * phone's own screens take the tokens it sets that they can draw. The
+ * palette's band takes the theme's (`--cover`) for its swatch.
+ */
+export function themedColors(theme: {
+  pluginId: string;
+  id: string;
+  base: 'light' | 'dark';
+  css: string;
+}): Colors {
+  const palette: Palette = theme.base === 'light' ? 'light' : 'slate';
+  const base: Record<string, string> = TOKENS[palette];
+  const set = themeTokens(theme.css, palette);
+  const tokens = Object.fromEntries(
+    Object.entries(base).map(([name, value]) => {
+      const given = set[name];
+      // The band is CSS, for its swatch.
+      if (name === 'cover') return [name, given ?? value];
+      // A colour as `rgba` reads it, given to the phone's own screens and
+      // diagrams in one form both read alike; anything else (another colour
+      // space, a token that reads another) stays the palette's.
+      const read = given === undefined ? null : rgba(given);
+      return [name, read ? canonical(read) : value];
+    }),
+  ) as PaletteTokens;
+  return {
+    ...colorsOf(palette, tokens),
+    theme: { pluginId: theme.pluginId, id: theme.id, css: theme.css },
+  };
+}
+
+/** A theme's stylesheet as it goes in a page's `<style>`: it can't end the element. */
+export const themeStyle = (colors: Pick<Colors, 'theme'>): string =>
+  (colors.theme?.css ?? '').replace(/<\/(style)/gi, '<\\/$1');

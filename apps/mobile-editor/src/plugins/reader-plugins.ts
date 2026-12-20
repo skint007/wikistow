@@ -20,6 +20,7 @@
 //   wikistowPluginReplace({ set, language, region, draw }), in a document of
 //   its own too: the replacing plugin's view drawn there with what the app
 //   decided it may be given (`draw`), or nothing (`draw: null`).
+//   wikistowRestyle(): the page's palette or theme changed in place.
 //   wikistowPlaceState({ showing, ahead, panel }): the version the app shows,
 //   whether it is ahead of the server, and the panel open over it
 //   (`reader-places.tsx`), as they change.
@@ -32,7 +33,7 @@
 // web's status has it),
 // each with the read the document was made from (`read`), as the reader's
 // script says it: only the page's own script knows it, never a frame.
-import css from './reader-plugins.css?inline';
+import styles from './reader-plugins.css?inline';
 import { blockProperties } from '@wikistow/client/plugin-host';
 import { drawBlock, type BlockDrawing } from '@/plugins/block-drawing';
 import type { PluginBlock } from '@/plugins/runtime';
@@ -48,6 +49,7 @@ import {
   type ReplaceChannel,
 } from './phone-runtime';
 import { readerPlaces, type PlaceState } from './reader-places';
+import { markTheme, remark, splitPalettes } from './shadow-tokens';
 
 type Reader = {
   ReactNativeWebView?: { postMessage(text: string): void };
@@ -56,6 +58,7 @@ type Reader = {
   wikistowPluginView?: (given: ViewGiven) => void;
   wikistowPluginReplace?: (given: ReplaceGiven) => void;
   wikistowPlaceState?: (state: PlaceState) => void;
+  wikistowRestyle?: () => void;
   wikistowRunCommand?: (asked: {
     id: number;
     pluginId: string;
@@ -127,6 +130,20 @@ type Answer =
   | { id: number; error: { code: string; message: string } };
 
 const reader = window as unknown as Reader;
+
+// The app's palettes go on the document, under the palette the app shows
+// (`html[data-theme]`), after the reader's own tokens and before a plugin
+// theme's stylesheet, as the web's page has them; each view's shadow root
+// takes the rest of the app's styles, and inherits the palette (#1402).
+const { rest: css, palettes } = splitPalettes(styles);
+{
+  const palette = document.createElement('style');
+  palette.id = 'wikistow-palettes';
+  palette.textContent = palettes;
+  const theme = document.getElementById('wikistow-theme');
+  if (theme) theme.before(palette);
+  else document.head.append(palette);
+}
 const read = document.querySelector('meta[name="wikistow-read"]')?.getAttribute('content') ?? '';
 
 const waiting = new Map<
@@ -241,6 +258,7 @@ function draw(id: string, block: PluginBlock, source: string, inline: boolean) {
   // The app's look, for a script's form and a failure's note: its tokens on the root too.
   style.textContent = css.replaceAll(':root', ':root, :host');
   const element = document.createElement(inline ? 'span' : 'div');
+  markTheme(element);
   root.append(style, element);
   // Read as its source in the page's own text while drawn, as the web's
   // reader marks a plugin's part (`OwnSource`): the code, out of the page, isn't read.
@@ -291,6 +309,11 @@ const tell = (message: object) =>
 // The page's places, where its plugins' views go beside the page, and its panels.
 const places = readerPlaces({ runtime: phone.runtime, css, tell });
 reader.wikistowPlaceState = (state) => places.state(state);
+// The page's palette or theme changed in place: open frames take it too.
+reader.wikistowRestyle = () => {
+  remark();
+  phone.restyle();
+};
 
 // The commands the running plugins registered, told to the app as they change.
 let toldCommands = '';
@@ -414,6 +437,7 @@ function drawView() {
   const style = document.createElement('style');
   style.textContent = css.replaceAll(':root', ':root, :host');
   const element = document.createElement('div');
+  markTheme(element);
   root.append(style, element);
   place.append(host);
   const cleanup = item.view(element, {
@@ -516,6 +540,7 @@ function drawReplace() {
   const style = document.createElement('style');
   style.textContent = css.replaceAll(':root', ':root, :host');
   const element = document.createElement('div');
+  markTheme(element);
   root.append(style, element);
   place.append(host);
   const view = current.view;

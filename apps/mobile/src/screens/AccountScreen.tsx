@@ -16,7 +16,7 @@ import { Connection } from '../connection';
 import type { PhoneKept } from '../kept';
 import type { PagesLibrary } from '../pages';
 import { type Account, SERVER_WAIT_MS, type Session, whoAmI, type WhoAmI } from '../session';
-import { space, themed, useColors } from '../theme';
+import { InTheme, space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { askToDrop } from './ask-to-drop';
 import { rescueEdits, settleEdits } from '../unsaved';
@@ -322,30 +322,39 @@ export function AccountScreen({
       : null;
   // As the server last said: Administration needs it to answer, so it shows only then (#1267).
   const admin = who?.state === 'signed-in' && who.me.account.role === 'admin';
+  // Drawn in the palette where they show: under You, a plugin theme's (#1270).
   const accountCard = account && (
-    <View style={[styles.card, styles.accountCard]}>
-      <Avatar
-        name={account.name}
-        source={account.avatar === null ? null : avatarAddress(session.server, account.avatar)}
-        size={48}
-      />
-      <View style={styles.accountText}>
-        <Text testID="account-name" style={styles.name}>
-          {account.name}
-        </Text>
-        <Text testID="account-email" style={styles.detail}>
-          {account.email}
-        </Text>
-      </View>
-    </View>
+    <InTheme use={useStyles}>
+      {(styles) => (
+        <View style={[styles.card, styles.accountCard]}>
+          <Avatar
+            name={account.name}
+            source={account.avatar === null ? null : avatarAddress(session.server, account.avatar)}
+            size={48}
+          />
+          <View style={styles.accountText}>
+            <Text testID="account-name" style={styles.name}>
+              {account.name}
+            </Text>
+            <Text testID="account-email" style={styles.detail}>
+              {account.email}
+            </Text>
+          </View>
+        </View>
+      )}
+    </InTheme>
   );
   const serverCard = (
-    <View style={styles.card}>
-      <Text style={styles.label}>{words.account.server}</Text>
-      <Text testID="account-server" style={styles.detail}>
-        {session.server}
-      </Text>
-    </View>
+    <InTheme use={useStyles}>
+      {(styles) => (
+        <View style={styles.card}>
+          <Text style={styles.label}>{words.account.server}</Text>
+          <Text testID="account-server" style={styles.detail}>
+            {session.server}
+          </Text>
+        </View>
+      )}
+    </InTheme>
   );
   const signOutButton = (
     <Button

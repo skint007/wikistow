@@ -1,3 +1,4 @@
+import { chosenTheme } from '@wikistow/client/plugin-themes';
 import { accountRoutes } from '@wikistow/contracts';
 import { useEffect } from 'react';
 import { Button } from '@/components/ui/button';
@@ -21,10 +22,7 @@ export const usePluginThemes = () => usePlugins().themes;
 /** The plugin theme in use here, of `themes`, or null: the palette shows. */
 function useThemeInUse(themes: readonly PluginThemeOption[]) {
   const { chosen } = usePluginTheme();
-  return (
-    themes.find((option) => chosen?.pluginId === option.pluginId && chosen.themeId === option.id) ??
-    null
-  );
+  return chosenTheme(themes, chosen);
 }
 
 const choose = (option: PluginThemeOption | null) =>

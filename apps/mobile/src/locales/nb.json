@@ -2773,5 +2773,14 @@
     "inSpace": "I dette området",
     "useOf": "Bruk bildet til «{{name}}»",
     "use": "Bruk dette bildet"
+  },
+  "pluginThemes": {
+    "label": "Temaer fra programtillegg",
+    "state": "Vises bare på denne enheten",
+    "inUse": "{{name}} er i bruk",
+    "dark": "Mørkt, fra {{plugin}}",
+    "light": "Lyst, fra {{plugin}}",
+    "pluginOn": "{{name}} er på her. Kontoens tema er {{theme}}.",
+    "useHere": "Bruk {{theme}} her"
   }
 }
