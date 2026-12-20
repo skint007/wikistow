@@ -85,6 +85,8 @@ import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
 import { VersionScreen } from './VersionScreen';
+import { checkedNow, checkedUnder } from '../trust-checked';
+import { useTrustNow } from './trust-now';
 import { PageBar } from './PageBar';
 import { Picture, symbolMarkup } from './Picture';
 import { usePageIcon } from './page-icon';
@@ -602,17 +604,24 @@ export function Loaded<T>({
   query,
   children,
   hidden = false,
+  unchecked = false,
 }: {
   query: UseQueryResult<T>;
   children: (data: T) => ReactNode;
   /** What it loaded is no longer to be shown, as a draft the server took away. */
   hidden?: boolean;
+  /**
+   * What it loaded was checked before whom the phone trusts narrowed
+   * (#1348, `trust-checked.ts`): not shown, and loading while it is
+   * checked again, until that fails.
+   */
+  unchecked?: boolean;
 }) {
   const styles = useStyles();
   const failure = useSignedOutBy(query);
   const { connection } = useTools();
   const retry = () => void askingFirst(connection, () => void query.refetch());
-  const data = hidden ? undefined : shownData(query);
+  const data = hidden || unchecked ? undefined : shownData(query);
   if (failure !== 'signedOut' && data !== undefined) {
     return (
       <View style={styles.grow}>
@@ -621,7 +630,12 @@ export function Loaded<T>({
       </View>
     );
   }
-  if (query.isPending || failure === 'signedOut') return <Loading />;
+  if (
+    query.isPending ||
+    failure === 'signedOut' ||
+    (unchecked && (query.isFetching || failure === null))
+  )
+    return <Loading />;
   return (
     <ScrollView contentContainerStyle={styles.middle}>
       <OfflineNote retry={false} />
@@ -1342,6 +1356,12 @@ type Opened =
       onDevice: boolean;
       /** The version shown, and the region it opened in, which its comments go by. */
       version: { revisionId: RevisionId; region: Region | null };
+      /**
+       * What the phone trusted as it opened (`TrustStore.narrowed`): once
+       * that narrows, as after a decline, the text isn't shown until a load
+       * checks it against the keys trusted now (#1348).
+       */
+      trustAt: number;
     })
   /** Nothing published yet, for someone who reads only the publication. */
   | { kind: 'empty'; asked: number }
@@ -1624,6 +1644,8 @@ async function openPage(
   before?: Opened,
   /** Told what the load found of the page before its version opens (`PageBasis`). */
   told?: (basis: PageBasis) => void,
+  /** What the phone trusted as the load began (`checkedNow`, #1348). */
+  trustAt = tools.ctx.trust.narrowed,
 ): Promise<Opened> {
   const { ctx, library } = tools;
   const online = live(tools);
@@ -1793,6 +1815,7 @@ async function openPage(
       : payload.extensions,
     onDevice,
     version,
+    trustAt,
   };
 }
 
@@ -1842,15 +1865,22 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const basisKey = ['page', spaceId, pageId, 'basis'];
   const query = useQuery({
     queryKey: ['page', spaceId, pageId, view ?? null],
+    // Checked under the keys trusted as it ends (#1348).
     queryFn: ({ signal, client }) =>
-      openPage(
-        tools,
-        spaceId,
-        pageId,
-        view,
-        signal,
-        client.getQueryData<Opened>(['page', spaceId, pageId, view ?? null]),
-        (found) => client.setQueryData<PageBasis>(basisKey, (before) => newerBasis(before, found)),
+      checkedNow(
+        () => tools.ctx.trust,
+        (trustAt) =>
+          openPage(
+            tools,
+            spaceId,
+            pageId,
+            view,
+            signal,
+            client.getQueryData<Opened>(['page', spaceId, pageId, view ?? null]),
+            (found) =>
+              client.setQueryData<PageBasis>(basisKey, (before) => newerBasis(before, found)),
+            trustAt,
+          ),
       ),
   });
   const { data: basis } = useQuery<PageBasis>({
@@ -1878,8 +1908,14 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   const data = query.data;
   const gone = goneSince(taken, data, data?.kind === 'moved' ? undefined : data?.asked);
   const refusedHere = taken?.refused === true && query.data?.kind !== 'page';
+  // Text checked before whom the phone trusts narrowed, as after a decline,
+  // isn't shown until a load checks it again (#1348): not while that load
+  // runs, nor if it fails, whatever the failure.
+  // The queries load again as it narrows (`recheckOnNarrowing`).
+  const trustNow = useTrustNow(tools.ctx);
+  const unchecked = data?.kind === 'page' && !checkedUnder(data.trustAt, trustNow);
   // As the reader shows it (`shownData`): not a load the phone can no longer show, as offline before it was kept.
-  const opened = gone ? undefined : shownData(query);
+  const opened = gone || unchecked ? undefined : shownData(query);
   const pageSpace = opened?.kind === 'page' ? opened.spaceId : spaceId;
   // A Publish of this phone's for the page, followed from the queue itself,
   // apart from the page's load, which may be a read from before it changed.
@@ -1969,7 +2005,13 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       }),
     [resolved, movedPlaces],
   );
-  const shownTitle = opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : title;
+  // The route's title, the tree's from when it was tapped, only while the
+  // phone trusts what it did as the screen opened (#1348): after a
+  // narrowing, only a version checked since names the page.
+  const openedUnder = useRef(trustNow);
+  const routeTitle = checkedUnder(openedUnder.current, trustNow) ? title : '';
+  const shownTitle =
+    opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : routeTitle;
   const script = useReaderScript();
   // The read the page is drawn from: an older text's whose boxes alone
   // differ only where the reader's script shows them as they are now; else,
@@ -2097,9 +2139,11 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     [openInBrowser, server, pageSpace, pageId],
   );
   useEffect(() => {
-    // Not the name of a draft, or a page, the server took away.
-    navigation.setOptions({ title: gone || refusedHere ? '' : shown(shownTitle) });
-  }, [navigation, gone, refusedHere, shownTitle]);
+    // Not the name of a draft, or a page, the server took away; nor, till
+    // it is checked again, of one checked under keys trusted no more (#1348),
+    // whose title the tree gave from the same version.
+    navigation.setOptions({ title: gone || refusedHere || unchecked ? '' : shown(shownTitle) });
+  }, [navigation, gone, refusedHere, unchecked, shownTitle]);
   // A question open when the screen turns to another page (from Search),
   // or the server takes this one away, goes unanswered.
   const pageOnScreen = useRef(pageId);
@@ -2364,7 +2408,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // away, and the route's only to an editor while no version shows, as a
   // draft's title the tree gave may not be a reader's to see.
   const actionTitle =
-    gone || refusedHere
+    gone || refusedHere || unchecked
       ? ''
       : opened?.kind === 'page' || openedState?.viewer.role !== 'reader'
         ? shownTitle
@@ -2599,7 +2643,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               }
             />
           )}
-          <Loaded query={query} hidden={gone}>
+          <Loaded query={query} hidden={gone} unchecked={unchecked}>
             {(page) => (
               <View style={styles.grow}>
                 <OfflineNote />

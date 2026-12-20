@@ -47,6 +47,12 @@ export type VersionOpened<Body> = {
   actions: VersionActions;
   /** The version as drawn; null for one a newer app saved, which this one can't show. */
   body: Body | null;
+  /**
+   * What the phone trusted as its body was checked (`TrustStore.narrowed`):
+   * once that narrows, as after a decline, it isn't shown, nor kept for a
+   * recheck, until it is read and checked again (#1348).
+   */
+  trustAt: number;
 };
 
 /**
@@ -83,16 +89,22 @@ export type VersionSteps<Body> = {
  * refuses the page or the version, or History doesn't list it; never
  * another version. `before`, what this screen shows now, stays as it is
  * offline, where nothing can be asked; a version's body is kept (a
- * version never changes) while access is asked again. Only this load's own
- * answers count: never what other screens noted of the page meanwhile.
+ * version never changes) while access is asked again, but only while the
+ * phone trusts what it did as the body was checked (`trustAt`, #1348):
+ * else it is read and checked again, and offline it can't be. Only this
+ * load's own answers count: never what other screens noted of the page
+ * meanwhile.
  */
 export async function openVersion<Body>(
   { spaceId, revisionId }: { spaceId: SpaceId; revisionId: RevisionId },
   steps: VersionSteps<Body>,
-  before?: VersionShown<Body>,
+  before: VersionShown<Body> | undefined,
+  /** What the phone trusts as this load begins (`TrustStore.narrowed`). */
+  trustAt: number,
 ): Promise<VersionShown<Body>> {
+  const kept = before?.kind === 'version' && before.trustAt !== trustAt ? undefined : before;
   if (!steps.live()) {
-    if (before) return before;
+    if (kept) return kept;
     throw steps.offline();
   }
   try {
@@ -103,12 +115,13 @@ export async function openVersion<Body>(
     }
     const listed = listedVersion(await steps.history(), revisionId);
     if (!listed) throw new ApiError(404, 'not-found', 'History doesn’t list that version');
-    const body = before?.kind === 'version' ? before.body : await steps.body();
+    const body = kept?.kind === 'version' ? kept.body : await steps.body();
     return {
       kind: 'version',
       seq: listed.seq,
       actions: versionActions(info),
       body,
+      trustAt,
     };
   } catch (error) {
     if (steps.refused(error)) return { kind: 'refused', error };
