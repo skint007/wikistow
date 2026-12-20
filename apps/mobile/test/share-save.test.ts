@@ -588,6 +588,30 @@ describe('saving a share', () => {
     share.progress.release?.();
   });
 
+  it('keeps no conflict naming a file neither this phone nor the server has (#1180)', async () => {
+    const device = await phone();
+    const share = shareOf('a');
+    // Made, then offline: its file is kept on the phone only.
+    theirsAsMade(device, true);
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    // The queue no longer holds it, as when a change of keys failed to move it.
+    const ref = share.progress.attached.get('a')!;
+    share.progress.release?.();
+    await device.queue().sent([ref]);
+    expect(await device.queue().held([ref])).toEqual([]);
+    const pageId = share.progress.ids.pageId;
+    await theirsLand(device, pageId);
+    device.state.online = true;
+
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    expect(await device.queue().entry(pageId)).toBeNull();
+    expect(share.progress).toMatchObject({ saved: false, conflict: false });
+  });
+
   it('keeps no conflict while the account is full, trying again once there’s room (#1180)', async () => {
     const device = await phone();
     const share = shareOf('a');
