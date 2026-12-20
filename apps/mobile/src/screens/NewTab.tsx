@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { queueOperations } from '@wikistow/client';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { PageId, RevisionId, SpaceId } from '@wikistow/contracts';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -35,7 +36,8 @@ import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import { live, pageInfo, shownData, treeChanged, treeOptions, type PagesTools } from './PagesTab';
-import { loadPlaces, pathText, placeKey } from './places';
+import { loadTrees, pathText, placeKey } from './places';
+import { goneSince, placeChanges, placesOf, type Place, type PlacesTree } from '../made-places';
 
 type Making = 'page' | 'folder' | 'template';
 
@@ -95,8 +97,9 @@ function failureText(error: unknown, tools: PagesTools, where = ''): string | nu
 /**
  * The New tab (#1240), as Navigation B planned it: New page, New folder and
  * New page from template…, as the web's sidebar makes them. Each asks
- * where it goes, among every place the person can make pages (`loadPlaces`;
- * not folders made on this phone and not sent yet, #1292), and its title or name. A page or
+ * where it goes, among every place the person can make pages (`placesOf`),
+ * folders made on this phone and not sent yet among them, as the web's tree
+ * offers them (#1292), and its title or name. A page or
  * folder goes through the page writer, as the web's do: offline, or with
  * no answer, it is made on this phone and sent once the server answers. A
  * page made opens in the editor over its page; a folder, its tree (`opened`). From a template needs
@@ -179,7 +182,6 @@ function MakeForm({
   const headerHeight = useHeaderHeight();
   const { words, ctx, library } = tools;
   const queries = useQueryClient();
-  const [places, setPlaces] = useState<SharePlace[] | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -218,21 +220,137 @@ function MakeForm({
     if (running.current) again.current = true;
     else setChanges((n) => n + 1);
   };
+  // The places are drawn from the trees as loaded and the newest read of
+  // the queue, again whenever either changes (`placesOf`, #1292): what was
+  // made, renamed, moved, deleted, discarded or stopped on this phone shows
+  // by that one read, at once, never from a list drawn before. Each read is
+  // numbered as it starts, and only one newer than the read shown replaces
+  // it. A load of the trees notes the read shown as it starts (`from`): a
+  // change in that read or one since, gone from the newest, was sent,
+  // discarded or ended since, which the trees may not show yet, so where
+  // its folder is, and what is in it, is held back (`goneSince`) until trees
+  // loaded after it say. A folder made here and sent then comes back from
+  // the server under the same key and path.
+  // `from`, by space: only a tree the server gave counts, never one kept,
+  // which may be older than a change sent since.
+  type Loaded = { trees: PlacesTree[]; home: SpaceId | null; from: ReadonlyMap<string, number> };
+  type Queued = {
+    entries: readonly queueOperations.QueueEntry[];
+    read: number;
+    // The place changes of each read shown since the trees' load started.
+    seen: { read: number; keys: ReadonlySet<string> }[];
+  };
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [queued, setQueued] = useState<Queued | null>(null);
+  // As they are now, before React draws them, for Create (`chosenPlace`).
+  const loadedNow = useRef<Loaded | null>(null);
+  const queuedNow = useRef<Queued | null>(null);
+  const reads = useRef(0);
+  const shownRead = useRef(0);
+  const showRead = (read: number, entries: readonly queueOperations.QueueEntry[]) => {
+    shownRead.current = read;
+    // Kept back to the oldest tree's start, which a space's held places read from.
+    const starts = [...(loadedNow.current?.from.values() ?? [])];
+    const from = starts.length > 0 ? Math.min(...starts) : 0;
+    const keys = placeChanges(entries);
+    const before = queuedNow.current?.seen.at(-1)?.keys;
+    const next: Queued = {
+      entries,
+      read,
+      seen: [
+        ...(queuedNow.current?.seen ?? []).filter((each) => each.read >= from),
+        { read, keys },
+      ],
+    };
+    queuedNow.current = next;
+    setQueued(next);
+    // A change sent, discarded or ended: the trees loaded again show what it did.
+    if (before && goneSince([before], keys).size > 0) reloadPlaces();
+  };
+  const readQueue = () => {
+    const read = ++reads.current;
+    const queue = toolsNow.current.ctx.keptContent?.queue;
+    void (queue ? queue.entries() : Promise.resolve([])).then(
+      (entries) => {
+        // Only a read newer than the one shown replaces it.
+        if (!gone.current && read > shownRead.current) showRead(read, entries);
+      },
+      // One that fails for now leaves the read before; the first, an empty queue.
+      () => {
+        if (!gone.current && read > shownRead.current && shownRead.current === 0) {
+          showRead(read, []);
+        }
+      },
+    );
+  };
+  const queue = ctx.keptContent?.queue ?? null;
+  useEffect(() => {
+    readQueue();
+    if (!queue) return;
+    // A change made, discarded, stopped or sent: drawn from a new read at once.
+    return queue.subscribe(() => readQueue());
+  }, [queue]);
+  // A copy from a template needs the server, as the folder it goes to.
+  const draw = (from: Loaded | null, read: Queued | null) => {
+    if (!from || !read) return null;
+    const now = placeChanges(read.entries);
+    const helds = new Map<string, ReadonlySet<string>>();
+    const held = (spaceId: string): ReadonlySet<string> => {
+      const start = from.from.get(spaceId) ?? 0;
+      let found = helds.get(spaceId);
+      if (!found) {
+        found = goneSince(
+          read.seen.filter((each) => each.read >= start).map((each) => each.keys),
+          now,
+        );
+        helds.set(spaceId, found);
+      }
+      return found;
+    };
+    const list = placesOf(library.withQueued, from.trees, read.entries, {
+      made: making !== 'template',
+      held,
+    });
+    return { list, held };
+  };
+  const drawn = useMemo(() => draw(loaded, queued), [loaded, queued, library, making]);
+  const places = drawn?.list ?? null;
   const defaulted = useRef(false);
   // The place chosen, by what the form showed it as: one that is listed
   // under another path since, moved or renamed, is let go, never taken for
   // what the person chose.
   const chosenPath = useRef<string | null>(null);
-  const choose = (each: SharePlace | null) => {
+  const chosenChain = useRef<string[]>([]);
+  const chosenSpace = useRef<string | null>(null);
+  const choose = (each: Place | null) => {
     chosenPath.current = each ? pathText(each, words) : null;
+    chosenChain.current = each?.chain ?? [];
+    chosenSpace.current = each?.spaceId ?? null;
     setChosen(each ? placeKey(each) : null);
+  };
+  /** The place chosen as `list` has it: listed, not held back, and under the path chosen. */
+  const chosenIn = (list: readonly Place[] | null | undefined, key: string | null) => {
+    const found = list?.find((each) => placeKey(each) === key);
+    return found && !found.held && pathText(found, words) === chosenPath.current ? found : null;
   };
   useEffect(() => {
     loads.current += 1;
     const mine = loads.current;
     const current = () => !gone.current && mine === loads.current;
     running.current = true;
-    void loadPlaces(toolsNow.current)
+    const start = shownRead.current;
+    const fromOf = (trees: readonly PlacesTree[]) =>
+      new Map(
+        trees.map(({ spaceId, served }) => [
+          spaceId as string,
+          served ? start : (loadedNow.current?.from.get(spaceId) ?? 0),
+        ]),
+      );
+    const show = (next: Loaded) => {
+      loadedNow.current = next;
+      setLoaded(next);
+    };
+    void loadTrees(toolsNow.current)
       .finally(() => {
         if (mine !== loads.current || gone.current) return;
         running.current = false;
@@ -242,44 +360,67 @@ function MakeForm({
         }
       })
       .then(
-        ({ places: found, home }) => {
-          if (!current()) return;
-          setPlaces(found);
-          // Only the home space's top, the person's own: never another place,
-          // as a shared folder others would read, without their choosing it.
-          const first = found.find((each) => each.spaceId === home && each.folderId === null);
-          // The home space's top is chosen first, once. A place chosen that
-          // is gone since, or listed under another path, is let go, for the
-          // person to choose again, never another chosen for them, which
-          // might be read by others.
-          if (!defaulted.current) {
-            if (first) defaulted.current = true;
-            if (chosenPath.current === null) {
-              choose(first ?? null);
-              return;
-            }
-          }
-          if (chosenPath.current === null) return;
-          const still = found.find((each) => placeKey(each) === chosenNow.current);
-          if (!still || pathText(still, words) !== chosenPath.current) {
-            choose(null);
-            setPlaceNote(words.newTab.placeChanged);
-          }
+        ({ trees, home }) => {
+          if (current()) show({ trees, home, from: fromOf(trees) });
         },
         (error: unknown) => {
           if (!current()) return;
           if (failureText(error, toolsNow.current) === null) toolsNow.current.signedOut();
-          else setPlaces([]);
+          else show({ trees: [], home: null, from: new Map() });
         },
       );
   }, [online, changes]);
   const chosenNow = useRef(chosen);
   chosenNow.current = chosen;
-  const place = places?.find((each) => placeKey(each) === chosen) ?? null;
+  // Each time the places are drawn: the home space's top chosen first, once,
+  // and a place chosen that is listed under another path since, or gone,
+  // let go. One held back, or gone from the list while a folder it was in
+  // is held back, waits for trees loaded since: chosen still, not made in.
+  useEffect(() => {
+    if (!drawn || !places || !loaded) return;
+    // Only the home space's top, the person's own: never another place,
+    // as a shared folder others would read, without their choosing it.
+    const first = places.find(
+      (each) => each.spaceId === loaded.home && each.folderId === null && !each.held,
+    );
+    // The home space's top is chosen first, once. A place chosen that is
+    // gone since, or listed under another path, is let go, for the person
+    // to choose again, never another chosen for them, which might be read
+    // by others.
+    if (!defaulted.current) {
+      if (first) defaulted.current = true;
+      if (chosenPath.current === null) {
+        choose(first ?? null);
+        return;
+      }
+    }
+    if (chosenPath.current === null) return;
+    const still = places.find((each) => placeKey(each) === chosenNow.current);
+    const held = drawn.held(chosenSpace.current ?? '');
+    const waiting = still ? still.held : chosenChain.current.some((id) => held.has(id));
+    if (waiting) return;
+    if (!still || pathText(still, words) !== chosenPath.current) {
+      choose(null);
+      setPlaceNote(words.newTab.placeChanged);
+    }
+  }, [places]);
+  const place = chosenIn(places, chosen);
+  // The place chosen, held back or not, as long as it is listed under the
+  // path chosen: what is chosen in it, as a template and its fields, stays
+  // while it waits, not made in.
+  const kept = places?.find(
+    (each) => placeKey(each) === chosen && pathText(each, words) === chosenPath.current,
+  );
+  // Held back, a folder a change just sent may have moved, renamed or
+  // deleted isn't shown, nor offered, until the trees say where it is.
+  const offered = useMemo(() => places?.filter((each) => !each.held) ?? null, [places]);
 
   /** Make it, once: what the editor shows first, then what was made opens. */
   const make = async (work: () => Promise<Made>) => {
     if (busy) return;
+    // As the newest read and trees have it, even before React draws them:
+    // one stopped, moved or held back since isn't made in.
+    if (!chosenIn(draw(loadedNow.current, queuedNow.current)?.list, chosenNow.current)) return;
     // One editor at a time: the open one shows, to be left first.
     if (editorOpen()) {
       Alert.alert(words.newTab.leaveEditor);
@@ -310,8 +451,11 @@ function MakeForm({
 
   const create = () => {
     const typed = nameOf(name);
-    if (!place || typed === null) return;
-    const spaceId = place.spaceId as SpaceId;
+    // As the newest read and trees have it, even before React draws them:
+    // one stopped, moved or held back since isn't made in.
+    const target = chosenIn(draw(loadedNow.current, queuedNow.current)?.list, chosen);
+    if (!place || !target || typed === null) return;
+    const spaceId = target.spaceId as SpaceId;
     const writer = library.pageWriter(ctx, () => live(toolsNow.current));
     // Sent at once, as the web's dialog sends it: nothing is awaited between
     // the press and the write, so what it goes to is what the form showed.
@@ -319,12 +463,12 @@ function MakeForm({
       if (making === 'folder') {
         const folderId = await writer.newFolder({
           spaceId,
-          parentId: place.folderId,
+          parentId: target.folderId,
           name: typed,
         });
         return { kind: 'folder', spaceId, folderId, name: typed };
       }
-      const pageId = await writer.newPage({ spaceId, parentId: place.folderId, title: typed });
+      const pageId = await writer.newPage({ spaceId, parentId: target.folderId, title: typed });
       return { kind: 'page', spaceId, pageId, name: typed };
     });
   };
@@ -363,13 +507,13 @@ function MakeForm({
           {!online && making !== 'template' ? ` ${words.newTab.savedHere}` : ''}
         </Text>
         <Text style={styles.label}>{words.newTab.where}</Text>
-        {places === null ? (
+        {offered === null ? (
           <ActivityIndicator color={colors.primary} />
-        ) : places.length === 0 ? (
+        ) : offered.length === 0 ? (
           <Text style={styles.detail}>{words.share.nowhere}</Text>
         ) : (
           <View style={styles.group}>
-            {places.map((each, index) => {
+            {offered.map((each, index) => {
               const key = placeKey(each);
               const picked = key === chosen;
               return (
@@ -387,7 +531,7 @@ function MakeForm({
                   }}
                   style={({ pressed }) => [
                     styles.row,
-                    index < places.length - 1 && styles.divided,
+                    index < offered.length - 1 && styles.divided,
                     pressed && styles.pressed,
                   ]}
                 >
@@ -396,7 +540,11 @@ function MakeForm({
                     size={20}
                     color={picked ? colors.primary : colors.muted}
                   />
-                  <Text style={[styles.rowText, styles.grow]}>{pathText(each, words)}</Text>
+                  <View style={styles.grow}>
+                    <Text style={styles.rowText}>{pathText(each, words)}</Text>
+                    {/* Made here, as the editor marks a page: what is made in it waits behind it. */}
+                    {each.made && <Text style={styles.detail}>{words.edit.notSentYet}</Text>}
+                  </View>
                 </Pressable>
               );
             })}
@@ -404,13 +552,13 @@ function MakeForm({
         )}
         {placeNote && <Problem>{placeNote}</Problem>}
         {making === 'template' ? (
-          place && (
+          kept && (
             <ChooseTemplate
               // The pick and what was typed stay while only the folder changes.
-              key={place.spaceId}
+              key={kept.spaceId}
               tools={tools}
-              place={place}
-              busy={busy}
+              place={kept}
+              busy={busy || !place}
               make={make}
             />
           )
