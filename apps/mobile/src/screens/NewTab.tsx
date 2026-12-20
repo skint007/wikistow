@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import type { queueOperations } from '@wikistow/client';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { PageId, RevisionId, SpaceId } from '@wikistow/contracts';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -35,7 +36,8 @@ import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import { live, pageInfo, shownData, treeChanged, treeOptions, type PagesTools } from './PagesTab';
-import { loadPlaces, pathText, placeKey } from './places';
+import { madeState, offeredNow, stoppedNow, type MadeState } from '../made-places';
+import { loadPlaces, pathText, placeKey, type Place } from './places';
 
 type Making = 'page' | 'folder' | 'template';
 
@@ -95,8 +97,9 @@ function failureText(error: unknown, tools: PagesTools, where = ''): string | nu
 /**
  * The New tab (#1240), as Navigation B planned it: New page, New folder and
  * New page from template…, as the web's sidebar makes them. Each asks
- * where it goes, among every place the person can make pages (`loadPlaces`;
- * not folders made on this phone and not sent yet, #1292), and its title or name. A page or
+ * where it goes, among every place the person can make pages (`loadPlaces`),
+ * folders made on this phone and not sent yet among them, as the web's tree
+ * offers them (#1292), and its title or name. A page or
  * folder goes through the page writer, as the web's do: offline, or with
  * no answer, it is made on this phone and sent once the server answers. A
  * page made opens in the editor over its page; a folder, its tree (`opened`). From a template needs
@@ -179,7 +182,7 @@ function MakeForm({
   const headerHeight = useHeaderHeight();
   const { words, ctx, library } = tools;
   const queries = useQueryClient();
-  const [places, setPlaces] = useState<SharePlace[] | null>(null);
+  const [places, setPlaces] = useState<Place[] | null>(null);
   const [chosen, setChosen] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -218,12 +221,47 @@ function MakeForm({
     if (running.current) again.current = true;
     else setChanges((n) => n + 1);
   };
+  // The newest read of the queue (`now`), which places in folders made on
+  // this phone are offered by (`offeredNow`): each read is numbered as it
+  // starts, its own for each queue event and the one each load of places
+  // made from, and only one newer than what shows replaces it, so places
+  // and what they're offered by never come from reads that disagree for
+  // long, and a folder discarded, stopped or sent isn't offered from a list
+  // drawn before. Not for a template, whose copy needs the server.
+  const queue = making === 'template' ? null : (ctx.keptContent?.queue ?? null);
+  const [now, setNow] = useState<MadeState | null>(null);
+  const nowRef = useRef(now);
+  nowRef.current = now;
+  const reads = useRef(0);
+  const shownRead = useRef(0);
+  const readQueue = (): Promise<queueOperations.QueueEntry[]> => {
+    const read = ++reads.current;
+    const entries = queue ? queue.entries() : Promise.resolve([]);
+    void entries.then(
+      (all) => {
+        if (gone.current || read <= shownRead.current) return;
+        shownRead.current = read;
+        setNow(madeState(all));
+      },
+      () => {},
+    );
+    return entries;
+  };
+  useEffect(() => {
+    if (!queue) return;
+    // A folder made here, discarded, stopped or sent: offered by this read
+    // at once, and places loaded again, which list it as the server has it.
+    return queue.subscribe(() => {
+      void readQueue();
+      reloadPlaces();
+    });
+  }, [queue]);
   const defaulted = useRef(false);
   // The place chosen, by what the form showed it as: one that is listed
   // under another path since, moved or renamed, is let go, never taken for
   // what the person chose.
   const chosenPath = useRef<string | null>(null);
-  const choose = (each: SharePlace | null) => {
+  const choose = (each: Place | null) => {
     chosenPath.current = each ? pathText(each, words) : null;
     setChosen(each ? placeKey(each) : null);
   };
@@ -232,7 +270,7 @@ function MakeForm({
     const mine = loads.current;
     const current = () => !gone.current && mine === loads.current;
     running.current = true;
-    void loadPlaces(toolsNow.current)
+    void loadPlaces(toolsNow.current, queue ? { queued: readQueue() } : {})
       .finally(() => {
         if (mine !== loads.current || gone.current) return;
         running.current = false;
@@ -261,7 +299,11 @@ function MakeForm({
           }
           if (chosenPath.current === null) return;
           const still = found.find((each) => placeKey(each) === chosenNow.current);
-          if (!still || pathText(still, words) !== chosenPath.current) {
+          if (
+            !still ||
+            pathText(still, words) !== chosenPath.current ||
+            stoppedNow(still.made, nowRef.current)
+          ) {
             choose(null);
             setPlaceNote(words.newTab.placeChanged);
           }
@@ -275,7 +317,23 @@ function MakeForm({
   }, [online, changes]);
   const chosenNow = useRef(chosen);
   chosenNow.current = chosen;
-  const place = places?.find((each) => placeKey(each) === chosen) ?? null;
+  // As the newest read of the queue has them: one in a folder made here
+  // that isn't waiting there now isn't offered, nor made in, at Create.
+  const offered = useMemo(
+    () => places?.filter((each) => offeredNow(each.made, now)) ?? null,
+    [places, now],
+  );
+  const place = offered?.find((each) => placeKey(each) === chosen) ?? null;
+  // One in a folder made here that stopped since is let go, said so: what
+  // was made there would wait behind it. One that went otherwise, as sent,
+  // waits for the places loaded again, which say whether it stays.
+  const chosenPlace = places?.find((each) => placeKey(each) === chosen) ?? null;
+  const stoppedChosen = chosenPlace !== null && stoppedNow(chosenPlace.made, now);
+  useEffect(() => {
+    if (!stoppedChosen) return;
+    choose(null);
+    setPlaceNote(words.newTab.placeChanged);
+  }, [stoppedChosen]);
 
   /** Make it, once: what the editor shows first, then what was made opens. */
   const make = async (work: () => Promise<Made>) => {
@@ -363,13 +421,13 @@ function MakeForm({
           {!online && making !== 'template' ? ` ${words.newTab.savedHere}` : ''}
         </Text>
         <Text style={styles.label}>{words.newTab.where}</Text>
-        {places === null ? (
+        {offered === null ? (
           <ActivityIndicator color={colors.primary} />
-        ) : places.length === 0 ? (
+        ) : offered.length === 0 ? (
           <Text style={styles.detail}>{words.share.nowhere}</Text>
         ) : (
           <View style={styles.group}>
-            {places.map((each, index) => {
+            {offered.map((each, index) => {
               const key = placeKey(each);
               const picked = key === chosen;
               return (
@@ -387,7 +445,7 @@ function MakeForm({
                   }}
                   style={({ pressed }) => [
                     styles.row,
-                    index < places.length - 1 && styles.divided,
+                    index < offered.length - 1 && styles.divided,
                     pressed && styles.pressed,
                   ]}
                 >
@@ -396,7 +454,13 @@ function MakeForm({
                     size={20}
                     color={picked ? colors.primary : colors.muted}
                   />
-                  <Text style={[styles.rowText, styles.grow]}>{pathText(each, words)}</Text>
+                  <View style={styles.grow}>
+                    <Text style={styles.rowText}>{pathText(each, words)}</Text>
+                    {/* Made here, as the tree marks it: what is made in it waits behind it. */}
+                    {each.made[0] === each.folderId && (
+                      <Text style={styles.detail}>{words.edit.notSentYet}</Text>
+                    )}
+                  </View>
                 </Pressable>
               );
             })}
