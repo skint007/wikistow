@@ -173,6 +173,7 @@
     "savedTo": "„{{title}}“ in {{path}} gespeichert",
     "failed": "WikiStow konnte es nicht speichern. Versuche es erneut.",
     "leftOut": "Einige Dateien konnten nicht übernommen werden und fehlen.",
+    "conflict": "Jemand anderes hat diese Seite zuerst gespeichert, daher wartet das Geteilte auf diesem Telefon. Bearbeite die Seite, um es zusammenzuführen.",
     "unreadable": "WikiStow konnte das Geteilte nicht lesen.",
     "where": "Speichern in",
     "ok": "OK",

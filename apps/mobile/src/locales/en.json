@@ -173,6 +173,7 @@
     "savedTo": "Saved “{{title}}” to {{path}}",
     "failed": "WikiStow couldn’t save it. Try again.",
     "leftOut": "Some files couldn’t be taken, and are left out.",
+    "conflict": "Someone else saved this page first, so what was shared waits on this phone. Edit the page to merge it.",
     "unreadable": "WikiStow couldn’t read what was shared.",
     "where": "Save in",
     "ok": "OK",

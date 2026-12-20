@@ -173,6 +173,7 @@
     "savedTo": "已将“{{title}}”保存到 {{path}}",
     "failed": "WikiStow 无法保存。请重试。",
     "leftOut": "部分文件无法获取，已略去。",
+    "conflict": "其他人先保存了此页面，因此分享的内容在此手机上等待。编辑页面以合并。",
     "unreadable": "WikiStow 无法读取共享的内容。",
     "where": "保存到",
     "ok": "确定",
