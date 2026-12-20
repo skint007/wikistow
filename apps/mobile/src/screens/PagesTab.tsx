@@ -87,7 +87,15 @@ import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
 import { VersionScreen } from './VersionScreen';
 import { onRefusals, refusalsOf, type Refusals } from '../own-refusals';
-import { checkedNow, checkedUnder } from '../trust-checked';
+import {
+  askedUnder,
+  checkedList,
+  checkedNow,
+  checkedUnder,
+  titled,
+  titleTrust,
+  untitledTree,
+} from '../trust-checked';
 import { useTrustNow } from './trust-now';
 import { PageBar } from './PageBar';
 import { Picture, symbolMarkup } from './Picture';
@@ -236,6 +244,12 @@ export type PagesParams = {
     pageId: PageId;
     title: string;
     emoji: string | null;
+    /**
+     * What the phone trusted as `title` was read (`TrustStore.narrowed`),
+     * where a list gave it (`titled`): it shows only while the phone still
+     * does (#1463). Without it, while it trusts what it did as the screen opened.
+     */
+    trustAt?: number;
     /** The draft or the publication, as the web's `?view=`; as the web opens it when not given (`pageView`). */
     view?: PageViewName;
     /** Opened at an address a move took it from, which the page says (`useArrivedMoved`). */
@@ -324,8 +338,13 @@ const newComments = (tools: PagesTools, queries: QueryClient) => ({
   tools,
   live: () => live(tools),
   // Fetched again once the space's tree changed (invalidated), as a new page's comment needs it.
+  // Its titles only as checked under what the phone trusts now (#1463).
   treeOf: (spaceId: SpaceId) =>
-    queries.fetchQuery({ ...treeOptions(tools, spaceId), staleTime: Number.POSITIVE_INFINITY }),
+    checkedList(
+      () => tools.ctx.trust,
+      () =>
+        queries.fetchQuery({ ...treeOptions(tools, spaceId), staleTime: Number.POSITIVE_INFINITY }),
+    ),
 });
 
 /** The Pages tab: the spaces and what's shared, then a space's or folder's tree, then a page. */
@@ -356,7 +375,14 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         <Stack.Screen
           name="Page"
           component={PageScreen}
-          options={({ route }) => ({ title: route.params.title })}
+          // Not a title read before whom the phone trusts narrowed (#1463).
+          options={({ route }) => ({
+            title:
+              route.params.trustAt === undefined ||
+              checkedUnder(route.params.trustAt, tools.ctx.trust.narrowed)
+                ? route.params.title
+                : '',
+          })}
         />
         <Stack.Screen
           name="Version"
@@ -816,8 +842,13 @@ export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
   queryKey: ['tree', spaceId],
   // The server's word that the session ended signs the account out from the read itself,
   // heard so whichever screen asked, the assistant's links included, and after it went (#1422).
-  queryFn: hearsSignOut(tools.signedOut, () =>
-    spaceTree(tools, spaceId, live(tools), lostSince(tools.connection)),
+  // Its pages' titles only while the phone trusts what it did as it was read (#1463).
+  ...titled(
+    () => tools.ctx.trust,
+    hearsSignOut(tools.signedOut, () =>
+      spaceTree(tools, spaceId, live(tools), lostSince(tools.connection)),
+    ),
+    untitledTree,
   ),
 });
 
@@ -830,24 +861,34 @@ export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
  */
 export const servedTreeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
   queryKey: ['tree', spaceId, 'served'],
-  queryFn: async (): Promise<{ tree: Tree; fromServer: boolean }> => {
-    // Whether the server gave it, this time, not what the phone kept, which
-    // may be older than a refusal since.
-    let fromServer = false;
-    const tree = await orKept(
-      live(tools),
-      async () => {
-        const loaded = await tools.library.loadTree(tools.ctx, spaceId);
-        fromServer = true;
-        return loaded;
-      },
-      () => tools.library.keptTree(tools.ctx, spaceId),
-      tools.library,
-      lostSince(tools.connection),
-    );
-    return { tree, fromServer };
-  },
+  // Its pages' titles only while the phone trusts what it did as it was read (#1463).
+  ...titled(
+    () => tools.ctx.trust,
+    () => servedTree(tools, spaceId),
+    (served) => ({ ...served, tree: untitledTree(served.tree) }),
+  ),
 });
+
+async function servedTree(
+  tools: PagesTools,
+  spaceId: SpaceId,
+): Promise<{ tree: Tree; fromServer: boolean }> {
+  // Whether the server gave it, this time, not what the phone kept, which
+  // may be older than a refusal since.
+  let fromServer = false;
+  const tree = await orKept(
+    live(tools),
+    async () => {
+      const loaded = await tools.library.loadTree(tools.ctx, spaceId);
+      fromServer = true;
+      return loaded;
+    },
+    () => tools.library.keptTree(tools.ctx, spaceId),
+    tools.library,
+    lostSince(tools.connection),
+  );
+  return { tree, fromServer };
+}
 
 /**
  * A space's tree as the phone shows it: from the server (`fromServer`), or
@@ -1193,6 +1234,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                         pageId: row.id,
                         title: row.name,
                         emoji: row.emoji,
+                        ...titleTrust(query.data),
                       })
                 }
               />
@@ -1230,6 +1272,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                   pageId: page.pageId,
                   title: page.title,
                   emoji: null,
+                  ...titleTrust(query.data),
                   ...(page.draftOnly && { view: 'draft' as const }),
                 })
               }
@@ -2034,8 +2077,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // The route's title, the tree's from when it was tapped, only while the
   // phone trusts what it did as the screen opened (#1348): after a
   // narrowing, only a version checked since names the page.
+  // As the list that gave it read it, where it says (#1463).
   const openedUnder = useRef(trustNow);
-  const routeTitle = checkedUnder(openedUnder.current, trustNow) ? title : '';
+  const titleAt = route.params.trustAt ?? openedUnder.current;
+  const routeTitle = checkedUnder(titleAt, trustNow) ? title : '';
   const shownTitle =
     opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : routeTitle;
   const script = useReaderScript();
@@ -2150,7 +2195,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       replaceOwn(navigation, route, 'Page', {
         spaceId: opened.spaceId,
         pageId: opened.pageId,
-        title,
+        // The title it opened with, and what the phone trusted as it was read (#1463).
+        title: routeTitle,
+        trustAt: titleAt,
         emoji,
         ...(view && { view }),
         // At the heading held now: the link's, or one chosen since; none once let go.
@@ -2159,7 +2206,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         moved: true,
       });
     }
-  }, [opened, navigation, route, title, emoji, view, aim]);
+  }, [opened, navigation, route, routeTitle, titleAt, emoji, view, aim]);
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],
@@ -2171,7 +2218,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     navigation.setOptions({ title: gone || refusedHere || unchecked ? '' : shown(shownTitle) });
   }, [navigation, gone, refusedHere, unchecked, shownTitle]);
   // A question open when the screen turns to another page (from Search),
-  // or the server takes this one away, goes unanswered.
+  // or the server takes this one away, goes unanswered; so does one open
+  // as whom the phone trusts narrows, which names the page by a title
+  // checked before (#1463).
   const pageOnScreen = useRef(pageId);
   pageOnScreen.current = pageId;
   // A version this screen's own loads found refused (#1298, #1417): what
@@ -2180,11 +2229,16 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // failed, which leaves them, as on main; nor another screen's refusal of
   // the page, as another visit's of its draft.
   const refusedNow = versionRefused;
-  useEffect(() => cancelAsking(), [pageId, taken?.at, refusedNow, refusals, cancelAsking]);
+  useEffect(
+    () => cancelAsking(),
+    [pageId, taken?.at, refusedNow, refusals, trustNow, cancelAsking],
+  );
   // History and Discard changes, in sheets bound to the page and its access
   // as they open: either changing closes them (`usePageSheet`). Access as
   // it changes (`accessNow`), so a reader's History stays as pages load.
-  const sheet = usePageSheet([pageId, accessNow(taken), refusedNow, refusals].join(':'));
+  // Whom the phone trusts too: each names the page, or shows its versions,
+  // as checked before it narrowed (#1463).
+  const sheet = usePageSheet([pageId, accessNow(taken), refusedNow, refusals, trustNow].join(':'));
   // Its comments, against the version shown (#1259), while one does.
   const commentsPage = useMemo(
     () =>
@@ -2425,12 +2479,20 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     : null;
   // An action asks nothing once a version this screen's loads found was
   // refused: one that read the queue first, meanwhile, asks nothing (#1298).
+  // Nor once whom the phone trusts narrowed since it began, as the title it
+  // names the page by was checked before (#1463): each action takes the
+  // question of the screen as it was pressed.
   const standsNow = useRef(false);
   standsNow.current = !refusedNow;
-  const askWhileStands = useCallback(
-    (...args: Parameters<typeof askHere>) =>
-      standsNow.current ? askHere(...args) : Promise.resolve(false),
-    [askHere],
+  const askWhileStands = useMemo(
+    () =>
+      askedUnder(
+        () => tools.ctx.trust,
+        trustNow,
+        (...args: Parameters<typeof askHere>) =>
+          standsNow.current ? askHere(...args) : Promise.resolve(false),
+      ),
+    [askHere, trustNow, tools.ctx],
   );
   // The title actions and sheets go by: none for a page the server took
   // away, and the route's only to an editor while no version shows, as a
