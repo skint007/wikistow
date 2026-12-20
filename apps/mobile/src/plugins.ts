@@ -443,9 +443,12 @@ export class PhonePlugins {
   /** List again if the last listing failed or left something out, while the server can be reached. */
   #retryIfShort(now = false) {
     if (this.#ended || !this.#reachable || this.#retry.timer) return;
-    // One under way says how it went as it ends, its stylesheets too.
-    if (this.#listing > 0 || this.#sheetsFor) return;
-    if (!this.#failed && this.#last?.complete && !this.#sheetsShort) return;
+    // One under way says how it went as it ends.
+    if (this.#listing > 0) return;
+    const listed = !this.#failed && this.#last?.complete;
+    // Its stylesheets being read say how they went as they end; a listing
+    // that left a plugin out is asked again meanwhile, never after them.
+    if (listed && (this.#sheetsFor || !this.#sheetsShort)) return;
     const pause = now ? 0 : this.#retry.pause;
     if (!now) this.#retry.pause = Math.min(this.#retry.pause * 2, LISTED_MS);
     this.#retry.timer = setTimeout(() => {

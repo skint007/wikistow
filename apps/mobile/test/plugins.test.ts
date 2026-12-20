@@ -557,6 +557,32 @@ describe('the phone’s plugins', () => {
     expect((await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id)).toEqual(['on']);
   });
 
+  it('lists a plugin left out again while a theme’s stylesheet is still read', async () => {
+    state.approvals = [
+      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+      { id: 'off', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    let sheet!: () => void;
+    const slow = new Promise<void>((resolve) => (sheet = resolve));
+    let missing = true;
+    const { plugins } = session(themed(), undefined, undefined, undefined, async (url) => {
+      if (url.endsWith('/dusk.css')) await slow;
+      if (url.endsWith('/off/' + HASH + '/ui.js') && missing)
+        return new Response('gone for now', { status: 503 });
+    });
+    plugins.reachable(true);
+    const ids = async () => (await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id);
+    expect(await ids()).toEqual(['dusk']);
+    missing = false;
+    // Asked again after its pause, while dusk's stylesheet is still held.
+    const told = vi.fn();
+    plugins.subscribe(told);
+    await vi.waitFor(() => expect(told).toHaveBeenCalled(), { timeout: RETRY_FIRST_MS * 3 });
+    expect(await ids()).toEqual(['dusk', 'off']);
+    sheet();
+    plugins.end();
+  });
+
   it('lists again while the server can be reached, after a listing that left a file out', async () => {
     state.approvals = [
       { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
