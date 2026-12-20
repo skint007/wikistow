@@ -683,7 +683,7 @@ export class WorkshopPlugins {
           caller.write();
           workshop.setSettings(listing.pluginId, (first ?? {}) as never);
           await this.#preview.refresh();
-          return null;
+          return still(null);
         case 'enable':
           if (typeof first !== 'boolean') throw invalid();
           // Turned off: nothing runs in the preview, as the web's preview unloads.
