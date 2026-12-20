@@ -356,6 +356,19 @@ export class PhoneIndex {
   }
 
   /**
+   * The page's headings' names in the index shown, read now if they are
+   * still to be read, as a link asks for them (#1355): said (`named`) once read.
+   */
+  readHeadingsOf(spaceId: SpaceId, pageId: PageId) {
+    const indexing = this.#shown.indexing;
+    if (indexing?.state !== 'ready') return;
+    void indexing.index.readHeadingsOf(spaceId, pageId).then((read) => {
+      if (!read || this.#ended || this.#shown.indexing !== indexing) return;
+      this.#set({ ...this.#shown, named: this.#shown.named + 1 });
+    });
+  }
+
+  /**
    * Whether a page the index holds is this person's to see now, as built
    * at `indexing`: what the server took away isn't found, a page refused,
    * or one this person reads now, but at its publication only. As the

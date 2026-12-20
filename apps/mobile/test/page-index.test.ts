@@ -177,6 +177,22 @@ describe('the phone’s search index, its headings', () => {
     expect(index.get().named).toBe(1);
   });
 
+  it('reads a page’s first as a link asks, and says so', async () => {
+    const { index, builds } = harness();
+    index.want();
+    const asked: string[] = [];
+    const built = {
+      ...reading().index,
+      readHeadingsOf: async (_spaceId: string, pageId: string) => (asked.push(pageId), true),
+    };
+    builds[0]!.finish(built);
+    await settled();
+    index.readHeadingsOf('s' as never, 'plan' as never);
+    await settled();
+    expect(asked).toEqual(['plan']);
+    expect(index.get().named).toBe(1);
+  });
+
   it('says nothing when none were read, and gives up reading for an index replaced or reset', async () => {
     const { index, builds } = harness();
     index.want();

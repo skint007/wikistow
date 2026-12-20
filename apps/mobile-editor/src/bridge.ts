@@ -186,6 +186,11 @@ export type FromEditor =
   | { type: 'remove'; id: string }
   /** The space's pages are wanted, as for Add property's key suggestions (`PropertyKeys.load`). */
   | { type: 'wantIndex' }
+  /**
+   * A link waits for the page's headings: the index is wanted, and the
+   * page's are read before the rest the app is still reading (#1355).
+   */
+  | { type: 'wantHeadings'; pageId: string }
   | { type: 'attachment'; id: string }
   /**
    * The text as it is now, for the app's `read`, with the title as typed,

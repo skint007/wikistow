@@ -7,7 +7,7 @@
 // wanted only once the text has a query block or a reference to another
 // page, Add property asks for the keys the folder's pages use, or a link
 // asks for another page's headings (`want`).
-import type { SpaceId } from '@wikistow/contracts';
+import type { PageId, SpaceId } from '@wikistow/contracts';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DiagramFailed } from '../diagrams';
 import type { Tree } from '../pages';
@@ -65,6 +65,8 @@ export function useEditorParts(
   text: (markdown: string) => void;
   /** The index is wanted from now on, as for Add property's key suggestions. */
   want: () => void;
+  /** A link asks for the page's headings: the index is wanted, and its names read first. */
+  wantHeadings: (pageId: string) => void;
   /** The space's tree was loaded again: its folders go to the editor. */
   treeChanged: () => void;
 } {
@@ -83,6 +85,13 @@ export function useEditorParts(
     [lib, want],
   );
   const { indexing, keptRuns, named } = usePhoneIndex(tools.index, once);
+  const wantHeadings = useCallback(
+    (pageId: string) => {
+      want();
+      if (spaceId) tools.index.readHeadingsOf(spaceId, pageId as PageId);
+    },
+    [want, spaceId, tools.index],
+  );
   const withdrawals = useSyncExternalStore(onWithdrawn, withdrawnCount);
   const treeNow = useRef(tree);
   treeNow.current = tree;
@@ -176,7 +185,7 @@ export function useEditorParts(
     },
     [tools.diagrams, post],
   );
-  return { draw, text, want, treeChanged };
+  return { draw, text, want, wantHeadings, treeChanged };
 }
 
 const nullable = (names: readonly string[] | null) => (names === null ? null : [...names]);

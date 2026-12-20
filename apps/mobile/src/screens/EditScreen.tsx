@@ -269,6 +269,7 @@ type Message =
   | { type: 'title'; title: string; plugin: boolean }
   | { type: 'remove'; id: string }
   | { type: 'wantIndex' }
+  | { type: 'wantHeadings'; pageId: string }
   | { type: 'attachment'; id: string }
   | { type: 'text'; id: number; markdown: string; title: string | null; places: Typed[] }
   | { type: 'revised'; id: number; ok: boolean }
@@ -327,6 +328,10 @@ function messageOf(data: string): Message | null {
       return typeof message['id'] === 'string' ? { type: 'remove', id: message['id'] } : null;
     case 'wantIndex':
       return { type: 'wantIndex' };
+    case 'wantHeadings':
+      return typeof message['pageId'] === 'string'
+        ? { type: 'wantHeadings', pageId: message['pageId'] }
+        : null;
     case 'attachment':
       return typeof message['id'] === 'string' ? { type: 'attachment', id: message['id'] } : null;
     case 'text':
@@ -1761,6 +1766,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       files.current = files.current.filter((ref) => ref.id !== message.id);
     } else if (message.type === 'wantIndex') {
       parts.want();
+    } else if (message.type === 'wantHeadings') {
+      parts.wantHeadings(message.pageId);
     } else if (message.type === 'diagram') {
       parts.draw(message);
     } else if (message.type === 'attachment') {

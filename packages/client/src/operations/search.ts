@@ -157,6 +157,18 @@ export class PageIndex extends SearchIndex<SearchPage> {
   }
 
   /**
+   * Read the page's headings' names now, if they are still to be read, as
+   * when a link asks for them while the rest are read (`readHeadings`).
+   * Gives whether it read them.
+   */
+  async readHeadingsOf(spaceId: SpaceId, pageId: PageId): Promise<boolean> {
+    const names = this.#lookup().byPage.get(pageKey(spaceId, pageId))?.page.headingNames;
+    if (!names?.toRead) return false;
+    await names.read();
+    return true;
+  }
+
+  /**
    * Read the headings' names of its pages that aren't read yet, a page at
    * a time, giving way to whatever else waits between pages once
    * `sliceMs` have gone (`giveWay`), so neither search nor the app waits

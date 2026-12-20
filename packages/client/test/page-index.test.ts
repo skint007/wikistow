@@ -228,6 +228,26 @@ describe('a page’s headings', () => {
     expect(asked).toHaveLength(4);
   });
 
+  it('reads one page’s first when a link asks for it', async () => {
+    const asked: string[] = [];
+    const index = new PageIndex();
+    const docs = ['a', 'b'].map((id) => page(home, id, [], '')[0]);
+    for (const doc of docs) {
+      index.addText(doc, {
+        title: doc.pageId,
+        text: '',
+        headingNames: new HeadingNames(null, async () => (asked.push(doc.pageId), [doc.pageId])),
+      });
+    }
+    expect(await index.readHeadingsOf(home, PageId.parse('b'))).toBe(true);
+    expect(index.headings(home, PageId.parse('b'))).toEqual(['b']);
+    // Read once: neither it nor a page the index doesn't hold is read again.
+    expect(await index.readHeadingsOf(home, PageId.parse('b'))).toBe(false);
+    expect(await index.readHeadingsOf(work, PageId.parse('b'))).toBe(false);
+    expect(await index.readHeadings()).toBe(1);
+    expect(asked).toEqual(['b', 'a']);
+  });
+
   it('stops reading once its signal aborts, and the next index reads what was left', async () => {
     const index = new PageIndex();
     const stop = new AbortController();
