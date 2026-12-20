@@ -229,6 +229,9 @@ function useApproval(tools: PagesTools, data: PluginData, acts: ReturnType<typeo
             // A fresh install starts on here, as on the web: a choice left
             // from an install removed elsewhere goes.
             const fresh = !approvalsOf(tools.ctx).some(({ id }) => id === request.id);
+            // Nor does a settings change left from the install before, made
+            // while its removal was on its way.
+            if (fresh) settingsSavesIn(tools.ctx).forget(request.id);
             await install(tools.ctx, request);
             if (fresh) {
               const off = pluginsOffHere.of(tools.ctx);
