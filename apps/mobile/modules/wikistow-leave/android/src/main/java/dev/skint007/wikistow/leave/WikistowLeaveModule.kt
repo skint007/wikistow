@@ -5,9 +5,12 @@
 // app watches (`watch`), and its own activity is in the background, this
 // looks at the app's task every quarter second: the person going to
 // another app, Home, Recents, a notification or the screen going off all
-// hide the task, and it says "hidden". It says "long" once the app has been
-// away that long: past Android's minute as the previous app, the app can
-// be frozen and see nothing more. The screen going off and Android closing
+// hide the task, and another app's screen opened in it, as a viewer the
+// picker opens, takes the picker's place on top: either way it says
+// "hidden". A pick that settles while the app is away leaves the rest of
+// that stretch watched. It says "long" once the app has been away 45
+// seconds: past Android's minute as the previous app, the app can be
+// frozen and see nothing more. The screen going off and Android closing
 // its system dialogs (Home, Recents) are said too, as they come.
 package dev.skint007.wikistow.leave
 
@@ -32,21 +35,32 @@ class WikistowLeaveModule : Module() {
   private val main = Handler(Looper.getMainLooper())
   private var receiver: BroadcastReceiver? = null
 
-  // Pickers being watched, the task they show in, and when the app went away.
+  // Pickers being watched, and the task they show in.
   private var watching = 0
   private var taskId: Int? = null
+
+  // A stretch away begun while a picker was open: watched until the app is
+  // back in front, or has said the person left, however the pick goes.
   private var awaySince: Long? = null
+  private var stretch = false
   private var said = false
+
+  // The other app that may be on top of the task in this stretch: the
+  // first seen, the picker. Any other, as a viewer the picker opens, is leaving.
+  private var picker: String? = null
 
   private val look = object : Runnable {
     override fun run() {
       val since = awaySince ?: return
-      if (watching == 0 || said) return
-      val hidden = !taskVisible()
-      val long = android.os.SystemClock.elapsedRealtime() - since >= AWAY_MS
-      if (hidden || long) {
+      if (!stretch || said) return
+      val left = when {
+        !onTop() -> "hidden"
+        android.os.SystemClock.elapsedRealtime() - since >= AWAY_MS -> "long"
+        else -> null
+      }
+      if (left != null) {
         said = true
-        sendEvent("onLeave", mapOf("reason" to if (hidden) "hidden" else "long"))
+        sendEvent("onLeave", mapOf("reason" to left))
         return
       }
       main.postDelayed(this, LOOK_MS)
@@ -60,21 +74,15 @@ class WikistowLeaveModule : Module() {
     // Whether this phone can tell: a task says whether it is visible from Android 12L.
     Constant("canWatch") { Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2 }
 
-    // One of the app's own pickers opens (true) or settles (false).
+    // One of the app's own pickers opens (true) or settles (false). One
+    // settling while the app is away leaves its stretch watched.
     Function("watch") { on: Boolean ->
       main.post {
         if (on) {
           watching += 1
-          if (watching == 1) {
-            taskId = appContext.currentActivity?.taskId
-            said = false
-          }
+          if (watching == 1 && !stretch) taskId = appContext.currentActivity?.taskId
         } else if (watching > 0) {
           watching -= 1
-          if (watching == 0) {
-            main.removeCallbacks(look)
-            taskId = null
-          }
         }
       }
     }
@@ -82,7 +90,10 @@ class WikistowLeaveModule : Module() {
     OnActivityEntersBackground {
       main.post {
         awaySince = android.os.SystemClock.elapsedRealtime()
-        if (watching > 0 && !said) {
+        if (watching > 0 && !stretch) {
+          stretch = true
+          said = false
+          picker = null
           main.removeCallbacks(look)
           main.postDelayed(look, LOOK_MS)
         }
@@ -91,10 +102,12 @@ class WikistowLeaveModule : Module() {
 
     OnActivityEntersForeground {
       main.post {
-        awaySince = null
-        main.removeCallbacks(look)
         // Back from the picker: a later stretch away is told afresh.
+        awaySince = null
+        stretch = false
         said = false
+        picker = null
+        main.removeCallbacks(look)
       }
     }
 
@@ -107,15 +120,25 @@ class WikistowLeaveModule : Module() {
     }
   }
 
-  private fun taskVisible(): Boolean {
+  /**
+   * Whether the app's task is still in front with only the app's own
+   * screens or its picker on top: not hidden by another app or the screen,
+   * and no other app's screen opened in it, as a viewer the picker opens.
+   */
+  private fun onTop(): Boolean {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S_V2) return false
     val context = appContext.reactContext ?: return false
     val manager = context.getSystemService(ActivityManager::class.java) ?: return false
     val id = taskId ?: return false
-    // A task gone, or one that can't be read, isn't visible.
-    return runCatching {
-      manager.appTasks.any { task -> task.taskInfo?.let { it.taskId == id && it.isVisible } == true }
-    }.getOrDefault(false)
+    // A task gone, or one that can't be read, isn't in front.
+    val info = runCatching {
+      manager.appTasks.firstNotNullOfOrNull { task -> task.taskInfo?.takeIf { it.taskId == id } }
+    }.getOrNull() ?: return false
+    if (!info.isVisible) return false
+    val top = info.topActivity?.packageName ?: return false
+    if (top == context.packageName) return true
+    val first = picker ?: top.also { picker = it }
+    return top == first
   }
 
   private fun start() {

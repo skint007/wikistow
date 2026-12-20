@@ -217,6 +217,18 @@ describe('locking by itself', () => {
     }
   });
 
+  // Expo makes the picked image ready after its picker returns, before the pick settles.
+  it('still locks on a sign of leaving after the pick settled while the app was away', async () => {
+    const c = clock();
+    c.auto.choose({ idle: null, background: true });
+    const settled = c.auto.ownPicker();
+    c.auto.appState('background');
+    settled();
+    c.auto.left('hidden');
+    await c.settle();
+    expect(c.asked).toEqual([0]);
+  });
+
   it('locks on Home pressed as the picker opens, before the app is in the background', async () => {
     const c = clock();
     c.auto.choose({ idle: null, background: true });
