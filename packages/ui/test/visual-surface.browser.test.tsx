@@ -2512,6 +2512,55 @@ describe('link completion', () => {
     });
   });
 
+  it('takes no old heading while a link’s headings are looked up again', async () => {
+    let found: (headings: string[]) => void = () => {};
+    let asks = 0;
+    asking(() => (asks++ === 0 ? ['Dates'] : new Promise((resolve) => (found = resolve))), true);
+    try {
+      const m = await mount('Go');
+      await typeAtEnd(m, ' [[Plan#');
+      await expect.poll(options).toEqual(['Dates']);
+      // The page's headings changed, and are still being read.
+      await type('T');
+      await expect.poll(options).toEqual([]);
+      found(['Times']);
+      await expect.poll(options).toEqual(['Times']);
+      await type('i');
+      // Enter, while they're looked up again, takes none of them.
+      await userEvent.keyboard('{Enter}');
+      expect(m.handle.read()).not.toContain('Times]]');
+    } finally {
+      found([]);
+    }
+  });
+
+  it('works out nothing as the editor changes while it hasn’t focus', async () => {
+    const asked = asking(() => ['Dates'], true);
+    const m = await mount('Go');
+    await typeAtEnd(m, ' [[Plan#');
+    await expect.poll(options).toEqual(['Dates']);
+    m.dom.blur();
+    await expect.poll(options).toEqual([]);
+    const before = asked.count;
+    // As the index changing redraws what the editor shows.
+    const view = viewOf(m.dom);
+    act(() => view.dispatch(view.state.tr.setMeta('redraw', true)));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(options()).toEqual([]);
+    expect(asked.count).toBe(before);
+  });
+
+  it('offers a link’s headings again after Escape once nothing matched', async () => {
+    asking(() => ['Dates'], false);
+    const m = await mount('Go');
+    await typeAtEnd(m, ' [[Plan#z');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(options()).toEqual([]);
+    await userEvent.keyboard('{Escape}');
+    await userEvent.keyboard('{Backspace}');
+    await expect.poll(options).toEqual(['Dates']);
+  });
+
   it('opens no list as the links change while the editor hasn’t focus', async () => {
     const asked = asking(() => ['Dates'], true);
     const m = await mount('Go');

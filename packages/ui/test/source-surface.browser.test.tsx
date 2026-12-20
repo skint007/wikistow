@@ -1,3 +1,4 @@
+import { currentCompletions } from '@codemirror/autocomplete';
 import { insertNewline, undo } from '@codemirror/commands';
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
@@ -40,7 +41,7 @@ afterEach(() => {
 // React's `act` warns unless it's told it runs in a test.
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-function mount(initial: string): Mounted {
+function mount(initial: string, assist: LinkAssist = links): Mounted {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
@@ -55,7 +56,7 @@ function mount(initial: string): Mounted {
           ref={ref}
           initial={initial}
           onChange={(markdown) => changes.push(markdown)}
-          links={links}
+          links={assist}
           attachments={{ list: [], url: async () => null }}
           onFiles={(files, place) =>
             new Promise<void>((over) => void uploads.push({ files, place, over }))
@@ -89,6 +90,34 @@ const pageTexts = {
 };
 
 describe('the source surface', () => {
+  // As the phone's are, a lookup in the index it was sent (#1355).
+  it('looks a link’s headings up again as each character is typed, when they are cheap', async () => {
+    let offer = ['Dates', 'Days'];
+    let asks = 0;
+    const m = mount('Go ', {
+      ...links,
+      pages: [{ id: 'plan', title: 'Plan', folders: [] }],
+      headings: async () => (asks++, offer),
+      cheapHeadings: true,
+    });
+    const typed = (text: string) =>
+      act(() =>
+        m.view.dispatch({
+          changes: { from: m.view.state.doc.length, insert: text },
+          selection: { anchor: m.view.state.doc.length + text.length },
+          userEvent: 'input.type',
+        }),
+      );
+    const labels = () => currentCompletions(m.view.state).map((option) => option.label);
+    typed('[[Plan#');
+    await expect.poll(labels).toEqual(['Dates', 'Days']);
+    // Dates taken away while the list is open: the next character offers what the page has now.
+    offer = ['Days'];
+    typed('D');
+    await expect.poll(labels).toEqual(['Days']);
+    expect(asks).toBe(2);
+  });
+
   for (const [name, text] of Object.entries(pageTexts)) {
     it(`gives back ${name} text exactly, and reports no edit for opening it`, () => {
       const m = mount(text);

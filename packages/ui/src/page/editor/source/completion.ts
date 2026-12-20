@@ -42,7 +42,8 @@ export function wikilinkCompletions(assist: () => LinkAssist): CompletionSource 
     const inReference = REFERENCE_PAGE.test(opening) && !/``=[ \t]*$/.test(opening);
     if (!linkable(context.state, match.from, inReference)) return null;
     if (inReference && match.text.includes('#')) return null;
-    const found = await linkOptions(match.text, assist(), () =>
+    const links = assist();
+    const found = await linkOptions(match.text, links, () =>
       context.state.doc.sliceString(0, undefined, '\n'),
     );
     if (!found || context.aborted) return null;
@@ -60,7 +61,9 @@ export function wikilinkCompletions(assist: () => LinkAssist): CompletionSource 
         ...(type === 'create' ? { section: said('links.newPage') } : {}),
         apply: insertLink(text, accepted),
       })),
-      validFor: TYPING,
+      // Headings cheap to look up are looked up again as each character is
+      // typed, so one taken away isn't offered (`LinkAssist.cheapHeadings`).
+      ...(links.cheapHeadings && match.text.includes('#') ? {} : { validFor: TYPING }),
     };
   };
 }
