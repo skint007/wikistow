@@ -52,6 +52,13 @@ export type PhonePlugin = {
   ui: string | null;
   script: string | null;
   styles: string[];
+  /**
+   * How many times its page access narrowed under a caller this session
+   * (#1470): a page runs it afresh when this changes, though the access
+   * listed may be what it ran with, as after a widening and a narrowing.
+   * None where nothing restarts it, as the workshop's builds.
+   */
+  restart?: number;
 };
 
 /** What a page runs (`PluginSet`): the plugins, and the frame's runtime they run with. */
@@ -268,6 +275,10 @@ export class PhonePlugins {
    * or once its page access narrows (#1470), so what it asked under the
    * access before is never answered. `access`: the widest it has had since.
    */
+  /** Each plugin's restarts this session (`PhonePlugin.restart`). */
+  readonly #restarts = new Map<string, number>();
+  /** The places are to be told of a restart, once this turn ends. */
+  #restartTold = false;
   readonly #callers = new Map<
     string,
     { key: string; access: readonly PluginScope[]; write: () => void; stop: AbortController }
@@ -498,18 +509,20 @@ export class PhonePlugins {
       const got = read.get(`${plugin.manifest.id}/${plugin.key}`);
       return got?.files ? [{ plugin, approval, files: got.files, themes: got.themes }] : [];
     });
+    // The themes those it runs offer, in plugin order.
+    const themes = runs.flatMap((each) => each.themes);
+    this.#reconcile(
+      this.#approvalsIn(pluginOperations),
+      runs.map(({ plugin }) => plugin),
+    );
+    // Each with its restarts as they are once its callers were looked at.
     const listed = runs.map(({ plugin, approval, files }): PhonePlugin => ({
       plugin,
       access: approval.access,
       settings: approval.settings,
       ...files,
+      restart: this.#restarts.get(plugin.manifest.id) ?? 0,
     }));
-    // The themes those it runs offer, in plugin order.
-    const themes = runs.flatMap((each) => each.themes);
-    this.#reconcile(
-      this.#approvalsIn(pluginOperations),
-      listed.map(({ plugin }) => plugin),
-    );
     return listingOf({ runtime: text, plugins: listed }, themes, complete);
   }
 
@@ -538,6 +551,7 @@ export class PhonePlugins {
         if (accessNarrows(caller.access, approval.access)) {
           caller.stop.abort();
           this.#callers.set(id, { ...caller, stop: new AbortController() });
+          this.#restarted(id);
         }
         this.#callers.get(id)!.access = approval.access;
         continue;
@@ -566,6 +580,23 @@ export class PhonePlugins {
       return offStill(still, approvals);
     }
     return offStill(kept, approvals);
+  }
+
+  /**
+   * `id`'s page access narrowed under a caller, which may have read under
+   * the wider access (#1470): every page runs it afresh, so nothing it drew
+   * from that read stays. Listed anew, and the places told once this turn
+   * ends, as they may already have the narrowed access listed.
+   */
+  #restarted(id: string) {
+    this.#restarts.set(id, (this.#restarts.get(id) ?? 0) + 1);
+    this.#listed = null;
+    if (this.#restartTold) return;
+    this.#restartTold = true;
+    queueMicrotask(() => {
+      this.#restartTold = false;
+      if (!this.#ended) this.#tell();
+    });
   }
 
   /**
@@ -900,6 +931,7 @@ export class PhonePlugins {
       own.stop.abort();
       own = { ...own, stop: new AbortController() };
       this.#callers.set(manifest.id, own);
+      this.#restarted(manifest.id);
     }
     if (!own) {
       own = { key: plugin.key, access: [], write: h.writeLimit(), stop: new AbortController() };
@@ -1155,13 +1187,14 @@ const recordKey = (
 function listingOf(set: PluginSet, themes: Listing['themes'], complete: boolean): Listing {
   const key = JSON.stringify([
     set.runtime.length,
-    set.plugins.map(({ plugin, access, settings, ui, script, styles }) => [
+    set.plugins.map(({ plugin, access, settings, ui, script, styles, restart }) => [
       plugin.manifest.id,
       plugin.key,
       plugin.enabled,
       plugin.ownParts,
       access,
       settings,
+      restart,
       ui !== null,
       script !== null,
       styles.length,

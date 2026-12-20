@@ -56,6 +56,8 @@ export type PhonePlugin = {
   ui: string | null;
   script: string | null;
   styles: string[];
+  /** How many times the app saw its page access narrow (#1470): it runs afresh as this changes. */
+  restart?: number;
 };
 
 /** The plugins to run, and the frame's runtime (`frame.ts`, built) they run with. */

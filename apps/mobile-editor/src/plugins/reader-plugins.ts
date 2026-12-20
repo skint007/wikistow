@@ -33,7 +33,7 @@
 // To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, version, call, args },
 // { type: 'commands', commands }, { type: 'commandDone', id, error? },
 // { type: 'panels', panels }, { type: 'panelShown', open }, { type: 'panelClosed' },
-// { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
+// { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'viewGone' }, { type: 'openPage', page },
 // { type: 'replacer', pluginId }, { type: 'replaceState', gen, holds },
 // { type: 'problems', problems } (each running plugin's, with its build's key, as the
 // web's status has it), { type: 'set', keys } and { type: 'started', keys } (the
@@ -127,13 +127,14 @@ const setKey = (set: PluginSet | null) =>
     ? 'null'
     : JSON.stringify([
         set.runtime.length,
-        set.plugins.map(({ plugin, access, settings }) => [
+        set.plugins.map(({ plugin, access, settings, restart }) => [
           plugin.manifest.id,
           plugin.key,
           plugin.enabled,
           plugin.ownParts,
           access,
           settings,
+          restart ?? 0,
         ]),
       ]);
 
@@ -502,8 +503,12 @@ function drawView() {
     .get()
     .regions['app.view'].find(({ pluginId, id }) => pluginId === now.pluginId && id === now.viewId);
   if (!item) {
+    const was = viewDrawn !== null;
     undrawView();
     if (viewStarted) tell({ type: 'viewMissing' });
+    // Gone while its plugins are set again, as one started afresh (#1470):
+    // its title, which may name what it read, goes with it.
+    else if (was) tell({ type: 'viewGone' });
     return;
   }
   if (viewDrawn?.view === item.view) return;
