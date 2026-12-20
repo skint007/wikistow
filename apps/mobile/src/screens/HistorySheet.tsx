@@ -14,9 +14,10 @@ import { Sheet, useSheetStyles, SmallButton, useMounted, type SheetProps } from 
 /**
  * History, as the web's sheet (`history-sheet.tsx`, ADR 0008): the page's
  * published versions, newest first, the newest `LISTED` until more are
- * asked for; an editor can restore one as the draft, which then shows.
- * Viewing one on the page is still the browser's (#1336). A version made by changes while reading says what changed,
- * and a run of them by one publisher folds into its newest.
+ * asked for. **View** opens one on a screen of its own (`VersionScreen`,
+ * #1336), the newest back on the page; an editor can restore one as the
+ * draft, which then shows. A version made by changes while reading says
+ * what changed, and a run of them by one publisher folds into its newest.
  */
 export function HistorySheet({
   tools,
@@ -56,6 +57,27 @@ export function HistorySheet({
     retry: false,
   });
   const changeOf = (version: Version) => changes.data?.get(version.revisionId) ?? null;
+  // The publication the page shows, as the web's `showing`: in the draft
+  // view none, when the newest counts as shown.
+  const showing =
+    opened?.audience === 'published' ? (opened.heads.publishedHead ?? opened.lastPublished) : null;
+  const isShowing = (version: Version, index: number) =>
+    showing === version.revisionId || (showing === null && index === 0);
+  // The publication the page has now, which History may not list yet when
+  // someone published since it opened.
+  const publication = opened?.heads.publishedHead ?? opened?.lastPublished ?? null;
+  /** As the web's View: the page's own publication on the page, any other on its own screen. */
+  const view = (version: Version) => {
+    onClose();
+    if (version.revisionId === publication) navigation.setParams({ view: 'published' });
+    else
+      navigation.push('Version', {
+        spaceId: page.spaceId,
+        pageId: page.pageId,
+        revisionId: version.revisionId,
+        seq: version.publishedSeq,
+      });
+  };
   const lines = historyLines({
     shown,
     changeOf,
@@ -185,6 +207,13 @@ export function HistorySheet({
               })}
             </Text>
             <View style={styles.row}>
+              <SmallButton
+                testID={`history-view-${seq}`}
+                label={isShowing(version, index) ? said.showing : said.view}
+                // Not while a restore runs: the sheet stays for its outcome.
+                disabled={isShowing(version, index) || restoring !== null}
+                onPress={() => view(version)}
+              />
               {canRestore && index > 0 && (
                 <SmallButton
                   testID={`history-restore-${seq}`}
