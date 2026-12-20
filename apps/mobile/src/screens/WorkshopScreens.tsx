@@ -25,7 +25,9 @@ import { Button, Problem } from './parts';
 import { SamplePreview } from './SamplePreview';
 import { Heading, Line, Note, SmallButton, Status, useStyles as useParts } from './sharing-parts';
 import { useConfirm } from './WaitingChanges';
-import { WorkshopBuilder } from './WorkshopBuilder';
+import { openWorkshops } from './WorkshopChatScreen';
+import { aiSessionOpener } from '../assistant';
+import { workshopReference } from './workshop-parts';
 import { afresh, DRAFTS_KEY, ended, signedIn, workshopMessage } from './workshop-parts';
 import { ProposalsList, Propose, Publish, SharedDraftsList, useStartDraft } from './WorkshopPeople';
 import type { YouParams } from './YouTab';
@@ -239,12 +241,19 @@ export function WorkshopDraftScreen({ route, navigation, tools }: Screen<'Worksh
   const [confirm, ask] = useConfirm(words, 600);
   const asking = useRef(ask);
   asking.current = ask;
+  // Counts openings: Clear conversation opens the draft afresh, its files as they are.
+  const [opening, setOpening] = useState(0);
 
   useEffect(() => {
     let gone = false;
     let opened: PhoneWorkshop | null = null;
+    setPhone(null);
+    const lib = tools.library.assistant;
+    const send: typeof fetch = tools.fetch ?? ((url, init) => fetch(url, init));
     void openPhoneWorkshop({
       api: tools.ctx.api,
+      openSession: aiSessionOpener(lib, tools.server, send),
+      reference: workshopReference,
       draftId,
       sharedBy,
       words: w,
@@ -273,6 +282,10 @@ export function WorkshopDraftScreen({ route, navigation, tools }: Screen<'Worksh
       (made) => {
         if (gone) return made.end();
         opened = made;
+        openWorkshops.set(made.workshop.id, {
+          phone: made,
+          reopen: () => setOpening((count) => count + 1),
+        });
         setPhone(made);
       },
       (error: unknown) => {
@@ -281,10 +294,11 @@ export function WorkshopDraftScreen({ route, navigation, tools }: Screen<'Worksh
     );
     return () => {
       gone = true;
+      if (opened) openWorkshops.delete(opened.workshop.id);
       opened?.end();
     };
     // One workshop for the screen's draft: the words it says are the language's at opening.
-  }, [tools.ctx.api, draftId, sharedBy]);
+  }, [tools.ctx.api, draftId, sharedBy, opening]);
 
   const state = useWorkshop(phone);
   const name = state?.draft?.name ?? route.params.name;
@@ -308,8 +322,16 @@ export function WorkshopDraftScreen({ route, navigation, tools }: Screen<'Worksh
   const { workshop } = phone;
   return (
     <>
-      <WorkshopBuilder queue={phone.builds} />
       <ScrollView contentContainerStyle={parts.screen} testID="workshop-draft">
+        <View style={parts.buttons}>
+          <Button
+            testID="workshop-assistant"
+            label={words.assistant.title}
+            // Once the draft is open: its tools work only on a draft that is.
+            disabled={state.phase !== 'ready'}
+            onPress={() => navigation.navigate('WorkshopChat', { workshopId: workshop.id })}
+          />
+        </View>
         <PreviewStatus tools={tools} workshop={workshop} state={state} />
         <Propose tools={tools} workshop={workshop} state={state} />
         {state.running && (
@@ -495,6 +517,7 @@ function Samples({ tools, phone }: { tools: PagesTools; phone: PhoneWorkshop }) 
             onLeft={(pageId) => {
               if (pageId === sample.pageId) setSelected(null);
             }}
+            onProblems={phone.problemsSaid}
           />
         </>
       ) : (

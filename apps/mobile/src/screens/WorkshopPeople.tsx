@@ -654,10 +654,11 @@ export function Propose({
 export function Publish({
   tools,
   workshop,
-  version,
+  version: running,
 }: {
   tools: PagesTools;
   workshop: WorkshopModel;
+  /** The version in the preview now: what Publish… offers. */
   version: Version;
 }) {
   const parts = useParts();
@@ -669,7 +670,13 @@ export function Publish({
   // The session's one change to plugins at a time, as every plugin screen's (`PluginWork`).
   const work = workIn(ctx);
   const changing = useSyncExternalStore(work.subscribe, work.busy);
-  const [asking, setAsking] = useState(false);
+  // The version the person chose to publish, as it was when they pressed
+  // Publish…: the sheet and its confirmation stay on it, whatever the
+  // assistant previews meanwhile.
+  const [asked, setAsked] = useState<Version | null>(null);
+  const asking = asked !== null;
+  const setAsking = (on: false) => on || setAsked(null);
+  const version = asked ?? running;
   const [choice, setChoice] = useState<pluginRoutes.PluginVisibility | null>(null);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ text: string; failed: boolean } | null>(null);
@@ -761,7 +768,7 @@ export function Publish({
         onPress={() => {
           setNotice(null);
           setChoice(null);
-          setAsking(true);
+          setAsked(running);
         }}
       />
       {notice &&

@@ -6,6 +6,26 @@ import { ApiError } from '@wikistow/client/api';
 import { pluginMessage } from '../plugin-settings';
 import type { Words } from '../words';
 import type { PagesTools } from './PagesTab';
+import { Asset } from 'expo-asset';
+import { File } from 'expo-file-system';
+
+/** The SDK reference the workshop's model reads, built by `apps/mobile-editor` as text. */
+const REFERENCE = require('../../assets/editor/workshop-reference.txt') as number;
+
+let referenceText: Promise<string> | null = null;
+/** The SDK's guide, host interface and theme tokens, read once from the app's files. */
+export function workshopReference(): Promise<string> {
+  referenceText ??= (async () => {
+    const asset = Asset.fromModule(REFERENCE);
+    await asset.downloadAsync();
+    if (!asset.localUri) throw new Error('The SDK reference is missing');
+    return new File(asset.localUri).text();
+  })();
+  referenceText.catch(() => {
+    referenceText = null;
+  });
+  return referenceText;
+}
 
 /** The person's drafts, most recently changed first, as the web's `draftsQuery`. */
 export const DRAFTS_KEY = ['plugin-drafts'];

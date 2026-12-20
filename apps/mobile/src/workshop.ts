@@ -8,9 +8,11 @@
 // answered here, from the workshop's own sample pages: it reaches no page
 // of the person's, no server and no key.
 import type { ApiClient } from '@wikistow/client/api';
+import type { AiSession, AiSessionOptions } from '@wikistow/client';
 import type {
   Built,
   BuildResult,
+  WorkshopChat,
   SampleTrashRequest,
   WorkshopModel,
   WorkshopPreview,
@@ -207,6 +209,9 @@ async function resultOf(said: Extract<BuildSaid, { type: 'built' }>): Promise<Bu
   };
 }
 
+/** The key a build is given to the page under: another once its app code may run. */
+const givenKey = (key: string, appCode: boolean) => (appCode ? `${key}+ui` : key);
+
 /** The preview's plugin as a page runs it, with its files' text from the build. */
 async function previewSet(workshop: WorkshopModel, runtime: string): Promise<PluginSet> {
   const previewed = workshop.previewed();
@@ -217,9 +222,10 @@ async function previewSet(workshop: WorkshopModel, runtime: string): Promise<Plu
   // runtime then starts it afresh, as the web's does after the empty
   // listing between (`allowAppCode`). The page lists again only once both
   // refreshes have passed, so the same key would keep what ran before.
-  const plugin = workshop.state().appCode
-    ? { ...previewed.plugin, key: `${previewed.plugin.key}+ui` }
-    : previewed.plugin;
+  const plugin = {
+    ...previewed.plugin,
+    key: givenKey(previewed.plugin.key, workshop.state().appCode),
+  };
   const { manifest } = plugin;
   const { files } = workshop.versionFiles(running.version);
   const decoder = new TextDecoder();
@@ -257,9 +263,30 @@ async function previewSet(workshop: WorkshopModel, runtime: string): Promise<Plu
  * report's registrations are the page's to tell, which the assistant asks
  * for; until a page tells them, there are none.
  */
+/**
+ * What the version in the preview says it draws, as its manifest says it:
+ * its plugin ID, the key of the build the page is given (`previewSet`),
+ * its block types and bare fences.
+ */
+type Claims = { id: string; key: string; blocks: readonly string[]; fences: readonly string[] };
+
 class PhonePreview implements WorkshopPreview {
   readonly #listeners = new Set<() => void>();
   #stopped = false;
+  /** What the version in the preview claims, for the report, as its manifest says it. */
+  #claims: () => Claims | null = () => null;
+  /** What went wrong as each build started, by its key, as the sample page last said. */
+  #problems: readonly { key: string; problem: string }[] = [];
+
+  /** What the version running claims, read as the report asks. */
+  claimsFrom(claims: () => Claims | null) {
+    this.#claims = claims;
+  }
+
+  /** What went wrong as the plugins the sample page runs started, by build. */
+  problemsSaid(problems: readonly { key: string; problem: string }[]) {
+    this.#problems = problems;
+  }
 
   subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
@@ -279,8 +306,34 @@ class PhonePreview implements WorkshopPreview {
     this.#listeners.clear();
   }
 
+  /**
+   * What the report reads (#1272): the blocks the running version's
+   * manifest claims, which the sample page's runtime draws, and its startup
+   * problem as the page said it. Its commands, regions and spans aren't
+   * known here until the preview has a runtime of its own (#1439).
+   */
   get() {
-    return { plugins: [], commands: [], blocks: new Map(), inline: new Map(), regions: {} };
+    const claims = this.#claims();
+    const blocks = new Map<string, unknown>();
+    if (claims) {
+      for (const type of claims.blocks) blocks.set(`plugin:${claims.id}/${type}`, true);
+      for (const fence of claims.fences) blocks.set(fence, true);
+    }
+    return {
+      plugins: claims
+        ? [
+            {
+              plugin: { manifest: { id: claims.id } },
+              // Only the build given now: one given before may still say what it said.
+              problem: this.#problems.find(({ key }) => key === claims.key)?.problem ?? null,
+            },
+          ]
+        : [],
+      commands: [],
+      blocks,
+      inline: new Map(),
+      regions: {},
+    };
   }
 
   async blockResults() {
@@ -293,7 +346,10 @@ class PhonePreview implements WorkshopPreview {
   indexChanged() {}
 
   async runCommand(): Promise<void> {
-    throw new PluginRefusal('unsupported', 'Run a command from the sample page shown');
+    throw new PluginRefusal(
+      'unsupported',
+      'The phone’s preview can’t run commands yet: ask the person to try the command in the web app',
+    );
   }
 }
 
@@ -308,40 +364,91 @@ export type WorkshopTools = {
   runtime: () => Promise<string>;
   /** Ask the person before the preview's plugin moves samples to the trash. */
   askTrash: (request: SampleTrashRequest, signal: AbortSignal) => Promise<boolean>;
+  /** The AI conversation through the session's server (`aiSessionOpener`). */
+  openSession: (options: AiSessionOptions) => AiSession;
+  /** The SDK reference the model reads (`workshop-reference.txt`). */
+  reference: () => Promise<string>;
 };
 
-/** A workshop open on the phone: the client's, its builds, and its plugins as the preview's page asks. */
+/**
+ * A workshop open on the phone: its conversation, which holds the client's
+ * workshop, its builds, and its plugins as the preview's page asks.
+ */
 export type PhoneWorkshop = {
+  chat: WorkshopChat;
   workshop: WorkshopModel;
   builds: BuildQueue;
   plugins: WorkshopPlugins;
+  /** What the sample page said went wrong as the plugins it runs started, by build. */
+  problemsSaid: (problems: readonly { key: string; problem: string }[]) => void;
+  /** Close the conversation, which keeps what changed last with the draft, and the workshop. */
   end: () => void;
 };
 
-/** Open the workshop on a draft: it reads it, builds it, and previews what built. */
+/**
+ * Open the workshop on a draft, with its conversation, as the web's
+ * `WorkshopChat` opens one: it reads the draft and what it keeps, builds
+ * it and previews what built; the conversation is kept with the draft.
+ */
 export async function openPhoneWorkshop(tools: WorkshopTools): Promise<PhoneWorkshop> {
-  const { WorkshopModel } = await workshopLib();
+  const { WorkshopChat, WorkshopModel } = await workshopLib();
+  const reference = await tools.reference();
   const builds = new BuildQueue();
-  const workshop = new WorkshopModel({
-    draftId: tools.draftId,
-    sharedBy: tools.sharedBy,
-    api: tools.api,
-    words: workshopWords(tools.words),
-    errorMessage: tools.errorMessage,
-    build: builds.build,
-    askTrash: tools.askTrash,
-  });
   const preview = new PhonePreview();
-  const plugins = new WorkshopPlugins(workshop, preview, tools.runtime);
-  workshop.open(preview);
+  let plugins: WorkshopPlugins | null = null;
+  const w = tools.words;
+  const chat = new WorkshopChat({
+    draftId: tools.draftId,
+    api: tools.api,
+    workshop: (after) => {
+      const workshop = new WorkshopModel({
+        draftId: tools.draftId,
+        ...(after && { after }),
+        sharedBy: tools.sharedBy,
+        api: tools.api,
+        words: workshopWords(w),
+        errorMessage: tools.errorMessage,
+        build: builds.build,
+        askTrash: tools.askTrash,
+      });
+      plugins = new WorkshopPlugins(workshop, preview, tools.runtime);
+      preview.claimsFrom(() => {
+        const plugin = workshop.previewed()?.plugin;
+        if (!plugin) return null;
+        const { manifest } = plugin;
+        return {
+          id: manifest.id,
+          key: givenKey(plugin.key, workshop.state().appCode),
+          blocks: manifest.blocks,
+          fences: Object.keys(manifest.fences ?? {}),
+        };
+      });
+      workshop.open(preview);
+      return workshop;
+    },
+    openSession: tools.openSession,
+    reference: () => reference,
+    // The phone's workshop opens under You, where no page is on screen to copy.
+    readPage: () => Promise.reject(new Error('No page to copy on the phone')),
+    words: {
+      tooLong: () => w.chatTooLong,
+      notKept: (why) => filled(w.chatNotKept, { why }),
+      stillWriting: () => w.chatStillWriting,
+    },
+    errorMessage: tools.errorMessage,
+  });
+  const made = plugins as WorkshopPlugins | null;
+  if (!made) throw new Error('The workshop didn’t open');
   return {
-    workshop,
+    chat,
+    workshop: chat.workshop,
     builds,
-    plugins,
+    plugins: made,
+    problemsSaid: (problems) => preview.problemsSaid(problems),
     end: () => {
       builds.end();
-      plugins.end();
-      workshop.end();
+      made.end();
+      chat.close();
     },
   };
 }

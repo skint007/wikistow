@@ -1,3 +1,4 @@
+import { createAiSession } from '@wikistow/client';
 import { pluginDraftRoutes } from '@wikistow/contracts';
 import { describe, expect, it } from 'vite-plus/test';
 import type { ApiClient } from '@wikistow/client/api';
@@ -19,6 +20,8 @@ const MANIFEST = {
   styles: ['greet.css'],
   access: 'write',
   blocks: ['greet'],
+  // As the build page sends a manifest, with the SDK's defaults filled in.
+  themes: [],
 };
 
 /** ASCII text in base64url without padding, as the build page sends files. */
@@ -143,6 +146,14 @@ async function workshopOn() {
     errorMessage: () => 'failed',
     runtime: async () => 'frame runtime',
     askTrash: async () => true,
+    // A model that never answers: these tests send it nothing.
+    openSession: (options) =>
+      createAiSession({
+        ...options,
+        baseUrl: 'http://ai.invalid',
+        fetch: () => Promise.reject(new Error('No model in this test')),
+      }),
+    reference: async () => 'The SDK reference',
   });
   // The opening build, as the page is sent it.
   const asked = new Promise<BuildAsked>((resolve) => phone.builds.loaded(resolve));
@@ -250,6 +261,41 @@ describe('WorkshopPlugins', () => {
     await expect(
       phone.plugins.answer(greet, 'pages.list', [], place(sample.pageId)),
     ).rejects.toMatchObject({ code: 'unloaded' });
+    phone.end();
+  });
+});
+
+describe('openPhoneWorkshop', () => {
+  it('opens the workshop with its conversation, and ending closes both', async () => {
+    const phone = await workshopOn();
+    expect(phone.chat.workshop).toBe(phone.workshop);
+    expect(phone.chat.session.state().status).not.toBe('closed');
+    phone.end();
+    expect(phone.chat.session.state().status).toBe('closed');
+    expect(phone.workshop.state().phase).toBe('ended');
+  });
+
+  it('reports the blocks the version’s manifest claims, and the problem the page said', async () => {
+    const phone = await workshopOn();
+    phone.workshop.samples.put({
+      title: 'Sample',
+      markdown: '```plugin:greet/greet\nhi\n```',
+    });
+    const key = (await phone.plugins.set()).plugins[0]?.plugin.key ?? '';
+    // One said of a build given before isn't this one's.
+    phone.problemsSaid([{ key: 'draft-older', problem: 'An older build threw' }]);
+    expect(((await phone.workshop.report()) as { problem: string | null }).problem).toBeNull();
+    phone.problemsSaid([{ key, problem: 'It threw as it started' }]);
+    const report = (await phone.workshop.report()) as {
+      problem: string | null;
+      registered: { blocks: string[] };
+      samples: { blocks: { block: string; drawn?: string }[] }[];
+    };
+    expect(report.problem).toBe('It threw as it started');
+    expect(report.registered.blocks).toEqual(['plugin:greet/greet']);
+    expect(report.samples.at(-1)?.blocks).toEqual([
+      { block: 'plugin:greet/greet', drawn: 'by its view' },
+    ]);
     phone.end();
   });
 });

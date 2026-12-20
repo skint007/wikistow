@@ -21,7 +21,6 @@ import { ChatComposer, ToolCallLine } from '../ai/chat-composer';
 import { NO_LINKS, ReplyText } from '../ai/reply-text';
 import { errorMessage } from '../errors';
 import { useT } from '../i18n';
-import { useClient } from '../vault/store';
 import { openWorkshop } from './drafts';
 import type { WorkshopChat } from './workshop-chat';
 import { ErrorLine } from '@/components/use-action';
@@ -277,7 +276,6 @@ function Reply({
 /** The message box, offering to copy the page on screen into the preview. */
 function Composer({ chat, running }: { chat: WorkshopChat; running: boolean }) {
   const { t } = useT('plugins');
-  const ctx = useClient();
   const { page } = useChatStore();
   const [text, setText] = useState('');
   const [copied, setCopied] = useState<string | null>(null);
@@ -299,7 +297,7 @@ function Composer({ chat, running }: { chat: WorkshopChat; running: boolean }) {
     if (!page) return;
     setError(null);
     try {
-      await chat.copyPage(ctx, page);
+      await chat.copyPage(page);
       setCopied(page.pageId);
     } catch {
       setError(t('workshop.notCopied'));

@@ -29,7 +29,8 @@
 // { type: 'panels', panels }, { type: 'panelShown', open }, { type: 'panelClosed' },
 // { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
 // { type: 'replacer', pluginId }, { type: 'replaceState', gen, holds },
-// { type: 'problems', problems } (each running plugin's, as the web's status has it),
+// { type: 'problems', problems } (each running plugin's, with its build's key, as the
+// web's status has it),
 // each with the read the document was made from (`read`), as the reader's
 // script says it: only the page's own script knows it, never a frame.
 import styles from './reader-plugins.css?inline';
@@ -336,11 +337,10 @@ phone.runtime.subscribe(() => {
 // it (`PluginStatus.problem`), told as it changes: the workshop shows it.
 let toldProblems = '';
 phone.runtime.subscribe(() => {
-  const problems = phone.runtime
-    .get()
-    .plugins.flatMap(({ plugin, problem }) =>
-      problem ? [{ pluginId: plugin.manifest.id, problem }] : [],
-    );
+  const problems = phone.runtime.get().plugins.flatMap(({ plugin, problem }) =>
+    // With the build it is of, so a problem of one given before isn't taken for the next's.
+    problem ? [{ pluginId: plugin.manifest.id, key: plugin.key, problem }] : [],
+  );
   const text = JSON.stringify(problems);
   if (text === toldProblems) return;
   toldProblems = text;
@@ -377,6 +377,8 @@ let giving: Promise<void> = Promise.resolve();
 
 reader.wikistowPlugins = (next) => {
   given = next;
+  // Told afresh for each set given, even where it says what it said before.
+  toldProblems = '';
   // Where the person is, as `host.app.location` reads it. Events aren't
   // told to plugins on the phone yet (#1270's next part).
   phone.location.routed({ kind: 'page', ...next.page, version: next.version });
