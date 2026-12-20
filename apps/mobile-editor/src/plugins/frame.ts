@@ -542,6 +542,15 @@ async function start(given: FrameStart) {
       throw new Error('Its ui file defines no plugin');
     await (definition.activate as (host: AppHost) => unknown)(host);
   } catch (error) {
+    // A view's frame runs the plugin's start again only to draw that view,
+    // and the writes it makes as it starts are refused there (#1469): one
+    // registered before its start failed draws, as the web keeps what a
+    // failed start registered. Its home says how its start went.
+    if (given.role === 'view' && given.draw && viewOf(given.draw)) {
+      post({ type: 'started' });
+      draw(given);
+      return;
+    }
     post({ type: 'startFailed', message: failed(error) });
     return;
   }

@@ -300,7 +300,19 @@ export class PhonePlugins {
    */
   readonly #callers = new Map<
     string,
-    { key: string; access: readonly PluginScope[]; write: () => void; stop: AbortController }
+    {
+      key: string;
+      access: readonly PluginScope[];
+      write: () => void;
+      stop: AbortController;
+      /**
+       * The start of it, by its page's number for it, that makes the
+       * writes it makes as it starts (#1469), once a session at its
+       * version: the first to ask (`start.writes`). Kept across a
+       * narrowing, as its writes this minute are: the web starts it once.
+       */
+      starts: { writer: string | null };
+    }
   >();
   /**
    * The page access each plugin was answered under since a listing last
@@ -982,6 +994,14 @@ export class PhonePlugins {
           // Every page running it hears of it, as the web's other windows do.
           this.changed();
           return null;
+        case 'start.writes': {
+          // Whether this start of it makes the writes it makes as it starts
+          // (#1469): the first to ask, of its version, while it runs.
+          if (!plugin || !asked || typeof first !== 'string' || first === '' || first.length > 100)
+            throw invalid();
+          asked.starts.writer ??= first;
+          return asked.starts.writer === first;
+        }
         case 'enable':
           if (!plugin || typeof first !== 'boolean') throw invalid();
           await pluginOperations.setPluginEnabled(ctx, pluginId, first);
@@ -1041,7 +1061,13 @@ export class PhonePlugins {
       this.#callers.set(manifest.id, own);
     }
     if (!own) {
-      own = { key: plugin.key, access: [], write: h.writeLimit(), stop: new AbortController() };
+      own = {
+        key: plugin.key,
+        access: [],
+        write: h.writeLimit(),
+        stop: new AbortController(),
+        starts: { writer: null },
+      };
       this.#callers.set(manifest.id, own);
     }
     own.access = approval.access;
