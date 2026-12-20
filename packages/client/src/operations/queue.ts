@@ -4035,6 +4035,14 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   // one whose request may have landed waits in a move entry (`move`): it
   // shows where that puts it too, as what is made in it goes there (#1292).
   const made = new Set<string>(here.flatMap((entry) => (madeOffline(entry) ? [entry.id] : [])));
+  // Folders made offline, waiting, by ID, for one the server lists already.
+  const madeFolders = new Map(
+    here.flatMap((entry) =>
+      entry.kind === 'folder' && entry.failure === null
+        ? [[entry.id as string, entry] as const]
+        : [],
+    ),
+  );
   const moved = new Map<string, QueuedMove>();
   for (const entry of here) {
     const { id } = entry;
@@ -4147,6 +4155,13 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
     ...tree,
     folders: [
       ...tree.folders.map(placed).map((folder) => {
+        // Made offline and listed, as one whose answer was lost: renamed
+        // since, its entry holds the name and look it is sent with.
+        const own = madeFolders.get(folder.id);
+        if (own && folder.metadata?.opened.kind === 'current') {
+          const opened = { kind: 'current' as const, metadata: own.metadata };
+          return { ...folder, metadata: { ...folder.metadata, opened } };
+        }
         const changes = renames.get(folder.id);
         const opened = folder.metadata?.opened;
         if (!changes || !folder.metadata || opened?.kind !== 'current') return folder;

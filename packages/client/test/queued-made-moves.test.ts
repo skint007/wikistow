@@ -90,4 +90,27 @@ describe('withQueued and a move of what was made offline', () => {
     const shown = queueOperations.withQueued(tree, spaceId, [inThere, loop]);
     expect(shown.folders.map((folder) => folder.id)).toEqual([]);
   });
+
+  it('names one the server lists, made offline and renamed since, as its entry does', () => {
+    const listed = {
+      ...tree,
+      folders: [
+        ...tree.folders,
+        {
+          id: 'made',
+          parentId: null,
+          permissionVersion: 1,
+          position: null,
+          metadata: {
+            head: 'm0',
+            opened: { kind: 'current', metadata: { name: 'Old' } },
+            region: { kind: 'owner' },
+          },
+        },
+      ],
+    } as unknown as Tree;
+    const shown = queueOperations.withQueued(listed, spaceId, [made]);
+    const metadata = shown.folders.find((folder) => folder.id === 'made')?.metadata;
+    expect(metadata?.opened.kind === 'current' && metadata.opened.metadata.name).toBe('Made');
+  });
 });

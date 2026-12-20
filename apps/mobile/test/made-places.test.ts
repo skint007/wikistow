@@ -36,6 +36,7 @@ const trees = (...folders: ReturnType<typeof serverFolder>[]): PlacesTree[] => [
       folders,
       agentActivity: null,
     } as unknown as PlacesTree['tree'],
+    served: true,
   },
 ];
 
@@ -81,7 +82,7 @@ const deleted = (id: string): Entry =>
 const GONE = { kind: 'gone' } as const;
 
 const shown = (from: PlacesTree[], entries: Entry[], made = true, held = new Set<string>()) =>
-  placesOf(queueOperations.withQueued, from, entries, { made, held }).map(
+  placesOf(queueOperations.withQueued, from, entries, { made, held: () => held }).map(
     (place) => `${place.path.join(' / ')}${place.made ? ' *' : ''}${place.held ? ' (held)' : ''}`,
   );
 const rename = (id: string, name: string): Entry =>
@@ -167,8 +168,9 @@ describe('placesOf', () => {
   });
 
   it('marks nothing the server lists already, as one renamed while it went', () => {
+    // Its answer lost, then renamed: the name it is sent with, unmarked.
     const entries = [folder('s', null, { tried: true, name: 'Renamed' })];
-    expect(shown(trees(serverFolder('s', null)), entries)).toEqual(['Home', 'Home / Folder s']);
+    expect(shown(trees(serverFolder('s', null)), entries)).toEqual(['Home', 'Home / Renamed']);
   });
 
   it('places one whose request may have landed at the top, moved there', () => {
@@ -203,6 +205,16 @@ describe('placesOf', () => {
       'Home / Folder a (held)',
       'Home / Folder a / Folder m * (held)',
       'Home / Folder t',
+    ]);
+  });
+
+  it('holds back one moved into a folder the trees don’t have yet, and all in it', () => {
+    // S moved into B, made here and sent since: the trees not loaded again lack B.
+    const from = trees(serverFolder('s', null));
+    expect(shown(from, [move('s', 'b'), folder('m', 's')])).toEqual([
+      'Home',
+      'Home / Folder s (held)',
+      'Home / Folder s / Folder m * (held)',
     ]);
   });
 

@@ -61,9 +61,11 @@ export async function loadTrees(
       // What the server says of the space stands: only with no answer from
       // it is what's kept read, whose roles may be older.
       let tree: PlacesTree['tree'] | null = null;
+      let served = false;
       if (online) {
         try {
           tree = await library.loadStructure(ctx, spaceId);
+          served = true;
         } catch (error) {
           if (signedOutError(error)) throw error;
           if (!noWord(error)) return null;
@@ -81,7 +83,7 @@ export async function loadTrees(
           agentActivity: null,
         };
       }
-      return { spaceId, tree };
+      return { spaceId, tree, served };
     }),
   );
   return { trees: trees.filter((each) => each !== null), home };

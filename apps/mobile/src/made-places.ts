@@ -21,8 +21,12 @@ type WithQueued = typeof queueOperations.withQueued;
  */
 export type Place = SharePlace & { made: boolean; chain: string[]; held: boolean };
 
-/** A space's tree as loaded, from the server or as kept, without the queue: its folders, not its pages. */
-export type PlacesTree = { spaceId: SpaceId; tree: Omit<Tree, 'pages'> };
+/**
+ * A space's tree as loaded, without the queue: its folders, not its pages;
+ * from the server this time (`served`), or as kept, which may be older than
+ * a change sent since.
+ */
+export type PlacesTree = { spaceId: SpaceId; tree: Omit<Tree, 'pages'>; served: boolean };
 
 /** Whether `entry` is a page or folder made on this phone, which the server may not have. */
 const madeHere = (entry: Entry) =>
@@ -66,13 +70,18 @@ export function goneSince(
  * web's tree offers them. Not a folder whose own entry stopped, made here
  * or on the server already, nor anything in it: what is made there waits
  * behind it. Without `made`, as for a copy the server makes, or a share,
- * none made here. One in a folder of `held` is marked so.
+ * none made here. One in a folder `held` for its space is marked so, as
+ * is one moved here into a folder the tree doesn't have yet, as one made
+ * here and sent since, which `withQueued` leaves where it was.
  */
 export function placesOf(
   withQueued: WithQueued,
   trees: readonly PlacesTree[],
   entries: readonly Entry[],
-  { made, held = new Set() }: { made: boolean; held?: ReadonlySet<string> },
+  {
+    made,
+    held = () => new Set(),
+  }: { made: boolean; held?: (spaceId: SpaceId) => ReadonlySet<string> },
 ): Place[] {
   const changes = made ? entries : entries.filter((entry) => !madeHere(entry));
   return trees.flatMap(({ spaceId, tree }) => {
@@ -92,6 +101,11 @@ export function placesOf(
     const parents = new Map<string, string | null>(
       queued.folders.map((folder) => [folder.id, folder.parentId]),
     );
+    const holding = new Set<string>(held(spaceId));
+    for (const entry of changes) {
+      if (entry.kind !== 'move' || entry.spaceId !== spaceId || entry.failure !== null) continue;
+      if (entry.parentId !== null && !parents.has(entry.parentId)) holding.add(entry.id);
+    }
     /** The folders `id` is in, from the top, itself last; null where they loop. */
     const chainOf = (id: string): string[] | null => {
       const up: string[] = [];
@@ -122,7 +136,7 @@ export function placesOf(
         ...place,
         made: place.folderId !== null && ours.has(place.folderId),
         chain,
-        held: chain.some((id) => held.has(id)),
+        held: chain.some((id) => holding.has(id)),
       };
     });
   });

@@ -231,7 +231,9 @@ function MakeForm({
   // its folder is, and what is in it, is held back (`goneSince`) until trees
   // loaded after it say. A folder made here and sent then comes back from
   // the server under the same key and path.
-  type Loaded = { trees: PlacesTree[]; home: SpaceId | null; from: number };
+  // `from`, by space: only a tree the server gave counts, never one kept,
+  // which may be older than a change sent since.
+  type Loaded = { trees: PlacesTree[]; home: SpaceId | null; from: ReadonlyMap<string, number> };
   type Queued = {
     entries: readonly queueOperations.QueueEntry[];
     read: number;
@@ -247,7 +249,9 @@ function MakeForm({
   const shownRead = useRef(0);
   const showRead = (read: number, entries: readonly queueOperations.QueueEntry[]) => {
     shownRead.current = read;
-    const from = loadedNow.current?.from ?? 0;
+    // Kept back to the oldest tree's start, which a space's held places read from.
+    const starts = [...(loadedNow.current?.from.values() ?? [])];
+    const from = starts.length > 0 ? Math.min(...starts) : 0;
     const keys = placeChanges(entries);
     const before = queuedNow.current?.seen.at(-1)?.keys;
     const next: Queued = {
@@ -289,10 +293,20 @@ function MakeForm({
   // A copy from a template needs the server, as the folder it goes to.
   const draw = (from: Loaded | null, read: Queued | null) => {
     if (!from || !read) return null;
-    const held = goneSince(
-      read.seen.filter((each) => each.read >= from.from).map((each) => each.keys),
-      placeChanges(read.entries),
-    );
+    const now = placeChanges(read.entries);
+    const helds = new Map<string, ReadonlySet<string>>();
+    const held = (spaceId: string): ReadonlySet<string> => {
+      const start = from.from.get(spaceId) ?? 0;
+      let found = helds.get(spaceId);
+      if (!found) {
+        found = goneSince(
+          read.seen.filter((each) => each.read >= start).map((each) => each.keys),
+          now,
+        );
+        helds.set(spaceId, found);
+      }
+      return found;
+    };
     const list = placesOf(library.withQueued, from.trees, read.entries, {
       made: making !== 'template',
       held,
@@ -307,9 +321,11 @@ function MakeForm({
   // what the person chose.
   const chosenPath = useRef<string | null>(null);
   const chosenChain = useRef<string[]>([]);
+  const chosenSpace = useRef<string | null>(null);
   const choose = (each: Place | null) => {
     chosenPath.current = each ? pathText(each, words) : null;
     chosenChain.current = each?.chain ?? [];
+    chosenSpace.current = each?.spaceId ?? null;
     setChosen(each ? placeKey(each) : null);
   };
   /** The place chosen as `list` has it: listed, not held back, and under the path chosen. */
@@ -322,7 +338,14 @@ function MakeForm({
     const mine = loads.current;
     const current = () => !gone.current && mine === loads.current;
     running.current = true;
-    const from = shownRead.current;
+    const start = shownRead.current;
+    const fromOf = (trees: readonly PlacesTree[]) =>
+      new Map(
+        trees.map(({ spaceId, served }) => [
+          spaceId as string,
+          served ? start : (loadedNow.current?.from.get(spaceId) ?? 0),
+        ]),
+      );
     const show = (next: Loaded) => {
       loadedNow.current = next;
       setLoaded(next);
@@ -338,12 +361,12 @@ function MakeForm({
       })
       .then(
         ({ trees, home }) => {
-          if (current()) show({ trees, home, from });
+          if (current()) show({ trees, home, from: fromOf(trees) });
         },
         (error: unknown) => {
           if (!current()) return;
           if (failureText(error, toolsNow.current) === null) toolsNow.current.signedOut();
-          else show({ trees: [], home: null, from });
+          else show({ trees: [], home: null, from: new Map() });
         },
       );
   }, [online, changes]);
@@ -373,7 +396,8 @@ function MakeForm({
     }
     if (chosenPath.current === null) return;
     const still = places.find((each) => placeKey(each) === chosenNow.current);
-    const waiting = still ? still.held : chosenChain.current.some((id) => drawn.held.has(id));
+    const held = drawn.held(chosenSpace.current ?? '');
+    const waiting = still ? still.held : chosenChain.current.some((id) => held.has(id));
     if (waiting) return;
     if (!still || pathText(still, words) !== chosenPath.current) {
       choose(null);
@@ -381,10 +405,22 @@ function MakeForm({
     }
   }, [places]);
   const place = chosenIn(places, chosen);
+  // The place chosen, held back or not, as long as it is listed under the
+  // path chosen: what is chosen in it, as a template and its fields, stays
+  // while it waits, not made in.
+  const kept = places?.find(
+    (each) => placeKey(each) === chosen && pathText(each, words) === chosenPath.current,
+  );
+  // Held back, a folder a change just sent may have moved, renamed or
+  // deleted isn't shown, nor offered, until the trees say where it is.
+  const offered = useMemo(() => places?.filter((each) => !each.held) ?? null, [places]);
 
   /** Make it, once: what the editor shows first, then what was made opens. */
   const make = async (work: () => Promise<Made>) => {
     if (busy) return;
+    // As the newest read and trees have it, even before React draws them:
+    // one stopped, moved or held back since isn't made in.
+    if (!chosenIn(draw(loadedNow.current, queuedNow.current)?.list, chosenNow.current)) return;
     // One editor at a time: the open one shows, to be left first.
     if (editorOpen()) {
       Alert.alert(words.newTab.leaveEditor);
@@ -471,13 +507,13 @@ function MakeForm({
           {!online && making !== 'template' ? ` ${words.newTab.savedHere}` : ''}
         </Text>
         <Text style={styles.label}>{words.newTab.where}</Text>
-        {places === null ? (
+        {offered === null ? (
           <ActivityIndicator color={colors.primary} />
-        ) : places.length === 0 ? (
+        ) : offered.length === 0 ? (
           <Text style={styles.detail}>{words.share.nowhere}</Text>
         ) : (
           <View style={styles.group}>
-            {places.map((each, index) => {
+            {offered.map((each, index) => {
               const key = placeKey(each);
               const picked = key === chosen;
               return (
@@ -495,7 +531,7 @@ function MakeForm({
                   }}
                   style={({ pressed }) => [
                     styles.row,
-                    index < places.length - 1 && styles.divided,
+                    index < offered.length - 1 && styles.divided,
                     pressed && styles.pressed,
                   ]}
                 >
@@ -516,13 +552,13 @@ function MakeForm({
         )}
         {placeNote && <Problem>{placeNote}</Problem>}
         {making === 'template' ? (
-          place && (
+          kept && (
             <ChooseTemplate
               // The pick and what was typed stay while only the folder changes.
-              key={place.spaceId}
+              key={kept.spaceId}
               tools={tools}
-              place={place}
-              busy={busy}
+              place={kept}
+              busy={busy || !place}
               make={make}
             />
           )
