@@ -175,10 +175,12 @@ export function SearchTab({
   // Checked again each time the index is built or what was taken away
   // changes, as a page moved where the plugin can't read it.
   const indexBuilt = useRef(0);
-  // And at each search asked for, as after a check that failed for a while.
+  // And at each search asked for, as after a check that failed for a while,
+  // and each query the typing paused on, so one typed again is checked
+  // afresh rather than taken as the one settled before it.
   const again = useMemo(
     () => (indexBuilt.current += 1),
-    [indexing, keptRuns, withdrawals, submissions],
+    [indexing, keptRuns, withdrawals, submissions, paused],
   );
   const { draw, settled } = useReplaceDraw(tools.plugins, inputs, replacer, again);
   // What its document says its view drew, for which number.
