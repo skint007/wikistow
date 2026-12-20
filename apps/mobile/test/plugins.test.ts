@@ -455,6 +455,13 @@ describe('the phone’s plugins', () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
     expect((await plugins.set()).plugins).toEqual([]);
     expect(kept).toEqual(['on']);
+    // The session's own record drops it too (a write of its own merged the
+    // removal), while a newer unrelated version is heard of: forgotten.
+    state.approvals = [];
+    plugins.observe({ mark: { version: 3, contactsHash: 'h3' }, approvals: [] } as never);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await plugins.set();
+    expect(kept).toEqual([]);
   });
 
   it('lists again while the server can be reached, after a listing that left a file out', async () => {

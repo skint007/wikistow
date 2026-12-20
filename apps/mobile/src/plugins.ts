@@ -519,26 +519,24 @@ export class PhonePlugins {
   }
 
   /**
-   * The plugins off on this phone that the account still approves: one
-   * removed is forgotten, so a later install starts on, as on the web.
-   * Forgotten for good only once the session's own record has it removed:
-   * a removal seen only in a newer version heard of (`observe`) leaves the
-   * choice kept, as the session may still go by a record that approves it.
+   * The plugins off on this phone that the account still approves:
+   * `approvals`, as the phone goes by them now (`#approvalsIn`). One the
+   * session's own record no longer approves is forgotten for good, so a
+   * later install starts on, as on the web; a removal seen only in a newer
+   * version heard of (`observe`) leaves it kept until the session's record
+   * has it too, as the session may still go by one that approves it.
    */
   #offHere(approvals: readonly { id: string }[]): readonly string[] {
     const offHere = this.#tools().offHere;
     if (!offHere) return [];
     const kept = offHere.get();
-    const off = offStill(kept, approvals);
-    if (off.length < kept.length && !this.#observedAhead()) offHere.set(off);
-    return off;
-  }
-
-  /** Whether the phone goes by a newer version heard of than the session holds (`observe`). */
-  #observedAhead(): boolean {
-    const observed = this.#observed;
-    if (!observed) return false;
-    return observed.version > (this.#tools().ctx.contacts.book.mark?.version ?? 0);
+    const operations = this.#operations;
+    if (operations) {
+      const still = offStill(kept, operations.listPluginApprovals(this.#tools().ctx));
+      if (still.length < kept.length) offHere.set(still);
+      return offStill(still, approvals);
+    }
+    return offStill(kept, approvals);
   }
 
   /** A plugin's file, as text, read once in the session. */
@@ -678,7 +676,11 @@ export class PhonePlugins {
       .then(({ pluginOperations }) => {
         if (this.#ended) return;
         this.#operations = pluginOperations;
-        const key = recordKey(this.#approvalsIn(pluginOperations)(this.#tools().ctx));
+        const ctx = this.#tools().ctx;
+        // What the session's own record no longer approves is forgotten
+        // here, whether or not what runs changed (`#offHere`).
+        this.#offHere(this.#approvalsIn(pluginOperations)(ctx));
+        const key = recordKey(this.#approvalsIn(pluginOperations)(ctx));
         if (key === this.#heardRecord) return;
         this.#heardRecord = key;
         this.changed();
