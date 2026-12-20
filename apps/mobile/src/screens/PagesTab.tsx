@@ -789,14 +789,23 @@ export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
  */
 export const servedTreeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
   queryKey: ['tree', spaceId, 'served'],
-  queryFn: () =>
-    orKept(
+  queryFn: async (): Promise<{ tree: Tree; fromServer: boolean }> => {
+    // Whether the server gave it, this time, not what the phone kept, which
+    // may be older than a refusal since.
+    let fromServer = false;
+    const tree = await orKept(
       live(tools),
-      () => tools.library.loadTree(tools.ctx, spaceId),
+      async () => {
+        const loaded = await tools.library.loadTree(tools.ctx, spaceId);
+        fromServer = true;
+        return loaded;
+      },
       () => tools.library.keptTree(tools.ctx, spaceId),
       tools.library,
       lostSince(tools.connection),
-    ),
+    );
+    return { tree, fromServer };
+  },
 });
 
 /**
@@ -880,6 +889,17 @@ export const treeChanged = (queries: QueryClient, spaceId: string): Promise<void
 /** `queryKey` loaded again after a change, as `treeChanged`: a first load still running is given up first. */
 export async function reloaded(queries: QueryClient, queryKey: readonly unknown[]): Promise<void> {
   if (queries.getQueryData(queryKey) === undefined) await queries.cancelQueries({ queryKey });
+  else {
+    // Under it, a first load of its own still running, as a space's tree as
+    // served beside its tree (#1407): given up too.
+    const first = queries
+      .getQueryCache()
+      .findAll({ queryKey })
+      .filter((query) => query.state.data === undefined);
+    await Promise.all(
+      first.map((query) => queries.cancelQueries({ queryKey: query.queryKey, exact: true })),
+    );
+  }
   await queries.invalidateQueries({ queryKey });
 }
 

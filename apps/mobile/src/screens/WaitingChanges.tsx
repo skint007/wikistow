@@ -355,9 +355,9 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
       case 'discard':
         return void discard(entry);
       case 'ok':
-      case 'theirs':
         return dropped(queue.discard(key(entry)));
       case 'yours':
+      case 'theirs':
         // Drawn by `RenameChoice`, which knows theirs.
         return undefined;
     }
@@ -376,10 +376,9 @@ export function WaitingChanges({ tools }: { tools: PagesTools }) {
             <RenameChoice
               tools={tools}
               entry={row.entry}
-              onYours={(theirs) =>
-                dropped(queue.renameOnTop(row.entry.id as QueuedRename['id'], theirs))
-              }
-              onTheirs={() => act(row, 'theirs')}
+              onYours={(theirs) => queue.renameOnTop(row.entry.id as QueuedRename['id'], theirs)}
+              onTheirs={() => queue.discard(key(row.entry))}
+              failed={() => Alert.alert(words.edit.notSaved)}
             />
           ) : (
             row.choices.length > 0 && (
@@ -430,24 +429,45 @@ function choiceLabel(words: Words, choice: Choice): string {
  * the server has it (`servedTreeOptions`), never with what waits on this
  * phone, as a delete behind the rename, applied; refused, as after access
  * was taken away, it is unknown (`shownData`), and only Theirs is offered.
+ * Yours goes on top of theirs only as the server gave it on its last load:
+ * not as kept, offline, which may be older than access taken away, nor
+ * after a load since failed. One choice a row: both wait once one is made.
  */
 function RenameChoice({
   tools,
   entry,
   onYours,
   onTheirs,
+  failed,
 }: {
   tools: PagesTools;
   entry: QueuedRename;
-  onYours: (theirs: LoadedMetadata) => void;
-  onTheirs: () => void;
+  onYours: (theirs: LoadedMetadata) => Promise<unknown>;
+  onTheirs: () => Promise<unknown>;
+  failed: () => void;
 }) {
   const styles = useStyles();
   const { words, library } = tools;
   const served = useQuery(servedTreeOptions(tools, entry.spaceId));
-  const found = shownData(served)?.folders.find((folder) => folder.id === entry.id)?.metadata;
+  const shownTree = shownData(served);
+  const found = shownTree?.tree.folders.find((folder) => folder.id === entry.id)?.metadata;
   // One this app can't read, being newer, is as unknown: nothing could go on top of it.
   const theirs = found?.opened.kind === 'current' ? found : null;
+  const onServer = theirs !== null && shownTree?.fromServer === true && !served.isError;
+  // Taken at the press, before anything renders again: a second tap, of
+  // either, does nothing while the first is sent, or once it was.
+  const chose = useRef(false);
+  const [choosing, setChoosing] = useState(false);
+  const choose = (work: () => Promise<unknown>) => {
+    if (chose.current) return;
+    chose.current = true;
+    setChoosing(true);
+    work().catch(() => {
+      chose.current = false;
+      setChoosing(false);
+      failed();
+    });
+  };
   // As Yours sends it; while theirs is unknown, as renamed here, and not offered.
   const yours = library.offlineChanges.renameYours(entry, theirs);
   const w = words.offlineChanges;
@@ -457,14 +477,15 @@ function RenameChoice({
         testID={`change-yours-${entry.id}`}
         label={w.yours}
         metadata={yours}
-        disabled={!theirs}
-        onPress={() => theirs && onYours(theirs)}
+        disabled={choosing || !onServer}
+        onPress={() => theirs && onServer && choose(() => onYours(theirs))}
       />
       <Look
         testID={`change-theirs-${entry.id}`}
         label={theirs ? w.theirs : w.theirsUnknown}
         metadata={theirs}
-        onPress={onTheirs}
+        disabled={choosing}
+        onPress={() => choose(onTheirs)}
       />
     </View>
   );
