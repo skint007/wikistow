@@ -1,4 +1,5 @@
 import {
+  HeadingNames,
   otherPages,
   PageId,
   parsePageQuery,
@@ -30,7 +31,15 @@ export function indexOf(spaceId: string, opening: IndexOpening): searchOperation
         spaceId: SpaceId.parse(spaceId),
         pageId: PageId.parse(doc.pageId),
       } as searchOperations.SearchPage,
-      { title, text: '', headingNames, properties, links, updated },
+      {
+        title,
+        text: '',
+        // Not read here: null until the app sends them.
+        headingNames: new HeadingNames(headingNames),
+        properties,
+        links,
+        updated,
+      },
     );
   }
   return index;

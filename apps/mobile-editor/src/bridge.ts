@@ -30,8 +30,12 @@ export type IndexOpening = {
     properties: PropertyData[];
     links: IndexedLink[];
     updated: string | null;
-    /** Its headings, as the reader names them (`PageIndex.headings`), for `[[Page#` (#1355). */
-    headingNames: string[];
+    /**
+     * Its headings, as the reader names them (`PageIndex.headings`), for
+     * `[[Page#` (#1355); null while the app hasn't read them yet, as it
+     * reads them after the index is built, and sends the index again then.
+     */
+    headingNames: string[] | null;
   }[];
   /** The space's folders, or null when the app couldn't load its tree. */
   folders: { id: string; parentId: string | null; name: string | null }[] | null;

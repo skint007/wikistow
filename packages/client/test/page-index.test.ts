@@ -5,6 +5,7 @@ import { headingTexts, indexHeadings } from '../src/reader/reading.ts';
 import {
   FolderId,
   generateIdentity,
+  HeadingNames,
   IdentityId,
   InstallationId,
   PageId,
@@ -48,6 +49,11 @@ function indexOf(...pages: ReturnType<typeof page>[]) {
   for (const [doc, content] of pages) index.add(doc, content);
   return index;
 }
+
+// Whom a kept index is sealed for.
+const installationId = InstallationId.parse('test-installation');
+const identity = generateIdentity({ id: IdentityId.parse('alice'), kind: 'human' });
+const ctx = { installationId, identity } as unknown as ClientContext;
 
 const ids = (entries: readonly { pageId: string }[]) => entries.map(({ pageId }) => pageId);
 
@@ -182,6 +188,71 @@ describe('a page’s headings', () => {
     expect(indexHeadings(linked)).toEqual(headingTexts(linked));
   });
 
+  it('reads them once the index is ready, giving way between pages, and shares what it read', async () => {
+    const asked: string[] = [];
+    // Each read takes a moment, by this clock.
+    let clock = 0;
+    const read = async (markdown: string) => {
+      asked.push(markdown);
+      clock += 1;
+      return markdown === 'fails' ? Promise.reject(new Error('unreadable')) : [markdown];
+    };
+    const index = new PageIndex();
+    const docs = ['a', 'b', 'c', 'fails'].map((id) => page(home, id, [], '')[0]);
+    for (const doc of docs) {
+      index.addText(doc, {
+        title: doc.pageId,
+        text: '',
+        headingNames: new HeadingNames(null, () => read(doc.pageId)),
+      });
+    }
+    // Nothing is read as it's built: a page's are null until read.
+    expect(asked).toEqual([]);
+    expect(index.headings(home, PageId.parse('a'))).toBeNull();
+    // A page at a time, giving way once each slice is spent: here, two pages.
+    const ways: string[][] = [];
+    const reading = index.readHeadings({
+      sliceMs: 2,
+      now: () => clock,
+      giveWay: async () => void ways.push([...asked]),
+    });
+    expect(await reading).toBe(4);
+    expect(asked).toEqual(['a', 'b', 'c', 'fails']);
+    expect(ways).toEqual([['a', 'b']]);
+    expect(index.headings(home, PageId.parse('a'))).toEqual(['a']);
+    // One that can't be read has none.
+    expect(index.headings(home, PageId.parse('fails'))).toEqual([]);
+    // An index derived from it, or built from what it kept, reads nothing again.
+    const derived = index.with([[docs[0]!]]);
+    expect(await derived.readHeadings()).toBe(0);
+    expect(asked).toHaveLength(4);
+  });
+
+  it('stops reading once its signal aborts, and the next index reads what was left', async () => {
+    const index = new PageIndex();
+    const stop = new AbortController();
+    const docs = ['a', 'b'].map((id) => page(home, id, [], '')[0]);
+    for (const doc of docs) {
+      index.addText(doc, {
+        title: doc.pageId,
+        text: '',
+        headingNames: new HeadingNames(null, async () => {
+          stop.abort();
+          return [doc.pageId];
+        }),
+      });
+    }
+    expect(await index.readHeadings({ signal: stop.signal })).toBe(1);
+    expect(index.headings(home, PageId.parse('b'))).toBeNull();
+    // Still to read in what it kept, which isn't sealed till read.
+    const kept = keptPages(index);
+    expect([...openKept(ctx, sealKept(ctx, kept, '1.0.0'), '1.0.0')!.keys()]).toEqual(['a-r1']);
+    const next = new PageIndex();
+    for (const doc of docs) next.addText(doc, kept.get(doc.revisionId)!);
+    expect(await next.readHeadings()).toBe(1);
+    expect(next.headings(home, PageId.parse('b'))).toEqual(['b']);
+  });
+
   it('holds what was read, for the version it holds, and none for a page it doesn’t hold', () => {
     const [doc] = page(home, 'plan', [], '');
     const index = new PageIndex();
@@ -253,9 +324,6 @@ describe('the pages linking to a page', () => {
 });
 
 describe('a kept index', () => {
-  const installationId = InstallationId.parse('test-installation');
-  const identity = generateIdentity({ id: IdentityId.parse('alice'), kind: 'human' });
-  const ctx = { installationId, identity } as unknown as ClientContext;
   const kept = keptPages(
     indexOf(page(home, 'bean-soup', [recipes], '---\ntags: [soup, [hot]]\nservings: 4\n---\nB')),
   );

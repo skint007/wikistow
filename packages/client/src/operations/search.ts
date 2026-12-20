@@ -18,6 +18,7 @@ import { foldPropertyName, type PropertyData } from '../markdown/properties.ts';
 import type { PagePayload } from '../payload.ts';
 import {
   hasTag,
+  HeadingNames,
   indexedContent,
   SearchIndex,
   type IndexedLink,
@@ -145,12 +146,46 @@ export class PageIndex extends SearchIndex<SearchPage> {
   /**
    * The names of the page's headings, in order, as the reader names them,
    * in the version this index holds, or a change waiting on this device
-   * over it: what `[[Page#` offers (#1355). Read only by an index built
-   * with `readHeadings` (`indexHeadings`, which reads the first 64 KB of a
-   * page's body), and none for a page this person can't open.
+   * over it: what `[[Page#` offers (#1355). Null while they aren't read
+   * yet (`readHeadings`). Read only by an index built with `readHeadings`
+   * (`indexHeadings`, which reads the first 64 KB of a page's body), and
+   * none for a page this person can't open.
    */
-  headings(spaceId: SpaceId, pageId: PageId): readonly string[] {
-    return this.#lookup().byPage.get(pageKey(spaceId, pageId))?.page.headingNames ?? [];
+  headings(spaceId: SpaceId, pageId: PageId): readonly string[] | null {
+    const held = this.#lookup().byPage.get(pageKey(spaceId, pageId));
+    return held ? held.page.headingNames.names : [];
+  }
+
+  /**
+   * Read the headings' names of its pages that aren't read yet, a page at
+   * a time, giving way to whatever else waits between pages once
+   * `sliceMs` have gone (`giveWay`), so neither search nor the app waits
+   * on them (#1355). It ends early if `signal` aborts. Indexes holding the
+   * same pages share what is read. Gives how many were read.
+   */
+  async readHeadings({
+    signal,
+    sliceMs = READ_SLICE_MS,
+    giveWay = nextTask,
+    now = Date.now,
+  }: {
+    signal?: AbortSignal;
+    sliceMs?: number;
+    giveWay?: () => Promise<void>;
+    now?: () => number;
+  } = {}): Promise<number> {
+    let [from, read] = [now(), 0];
+    for (const page of this.pages()) {
+      if (!page.headingNames.toRead) continue;
+      if (now() - from >= sliceMs) {
+        await giveWay();
+        from = now();
+      }
+      if (signal?.aborted) break;
+      await page.headingNames.read();
+      read += 1;
+    }
+    return read;
   }
 
   /**
@@ -271,7 +306,7 @@ export class PageIndex extends SearchIndex<SearchPage> {
         title: text.title,
         text: text.text,
         headings: text.headings ?? [],
-        headingNames: text.headingNames ?? [],
+        headingNames: HeadingNames.of(text.headingNames),
         properties: text.properties ?? [],
         links: text.links ?? [],
         updated: text.updated ?? null,
@@ -330,13 +365,17 @@ export class PageIndex extends SearchIndex<SearchPage> {
  */
 const typedOver = new WeakSet<Readonly<IndexedPage<SearchPage>>>();
 
-/** Whether `held` holds `content`: its title, text, headings and their names, properties, links and time. */
+/**
+ * Whether `held` holds `content`: its title, text, headings and their
+ * names, properties, links and time. Names not read yet aren't known to
+ * be the same.
+ */
 function sameText(held: Readonly<IndexedPage<SearchPage>>, content: IndexedText): boolean {
   return (
     held.title === content.title &&
     held.text === content.text &&
     JSON.stringify(held.headings) === JSON.stringify(content.headings ?? []) &&
-    JSON.stringify(held.headingNames) === JSON.stringify(content.headingNames ?? []) &&
+    held.headingNames.same(HeadingNames.of(content.headingNames)) &&
     JSON.stringify(held.properties) === JSON.stringify(content.properties ?? []) &&
     JSON.stringify(held.links) === JSON.stringify(content.links ?? []) &&
     held.updated === (content.updated ?? null)
@@ -485,8 +524,10 @@ export const nameOf = (loaded: LoadedMetadata | null) =>
  * content never changes. Others come from the revision cache where they can.
  * With `readLinks`, each page also keeps its links (`indexedLinks`), for
  * `PageIndex.linksTo`, read with it; without, none, as search needs none.
- * With `readHeadings`, it keeps its headings' names, for `PageIndex.headings`
- * (#1355), as the phone's editor offers them; without, none. A page taken
+ * With `readHeadings`, it keeps how to read its headings' names, which
+ * `PageIndex.readHeadings` reads once the index is built, for
+ * `PageIndex.headings` (#1355), as the phone's editor offers them;
+ * without, none. A page taken
  * from `kept` keeps what the index it came from read, so build from an
  * index read with the same options.
  * If the cache is cleared (the vault locks, or access changes) or `signal`
@@ -921,7 +962,8 @@ export type KeptPages = ReadonlyMap<
     title: string;
     text: string;
     headings: readonly number[];
-    headingNames: readonly string[];
+    /** As read, or to be read (`HeadingNames`). */
+    headingNames: readonly string[] | HeadingNames;
     properties: readonly Readonly<PropertyData>[];
     links: readonly Readonly<IndexedLink>[];
     updated: string | null;
@@ -942,7 +984,8 @@ export const keptPages = (index: SearchIndex<SearchPage>): KeptPages =>
           title,
           text,
           headings,
-          headingNames,
+          // As read, or still to read, for the next index to read.
+          headingNames: headingNames.names ?? headingNames,
           properties,
           links,
           updated,
@@ -984,16 +1027,23 @@ const KEPT_KEY = 'search-index-key/v1';
 const keptAd = (ctx: ClientContext, build: string) =>
   canonical('search-index/v1', [ctx.installationId, ctx.identity.public.id, build]);
 
-/** `kept`, sealed for this person on this server and build. */
+/**
+ * `kept`, sealed for this person on this server and build. A page whose
+ * headings' names aren't read yet is left out, to be read again.
+ */
 export function sealKept(ctx: ClientContext, kept: KeptPages, build: string): Uint8Array {
-  const json = [...kept].map(([id, page]) => [
+  const named = [...kept].flatMap(([id, page]) => {
+    const names = HeadingNames.of(page.headingNames).names;
+    return names ? [[id, page, names] as const] : [];
+  });
+  const json = named.map(([id, page, names]) => [
     id,
     page.spaceId,
     page.pageId,
     page.title,
     page.text,
     page.headings,
-    page.headingNames,
+    names,
     page.properties,
     page.links.map(({ key, pageId }) => [key, pageId]),
     page.updated,
@@ -1065,7 +1115,10 @@ async function contentOfPayload(
   return {
     title: payload.title,
     ...indexedContent(payload.markdown),
-    headingNames: readHeadings ? await readHeadings(payload.markdown).catch(() => []) : [],
+    // Read once the index is ready (`PageIndex.readHeadings`), not now.
+    headingNames: readHeadings
+      ? new HeadingNames(null, () => readHeadings(payload.markdown))
+      : HeadingNames.none,
     links: readLinks ? await indexedLinks(payload, readLinks) : [],
   };
 }
@@ -1077,7 +1130,10 @@ async function contentOfPayload(
  */
 export type ReadHeadings = (markdown: string) => Promise<readonly string[]>;
 
-/** What reading a page for the index reads beyond its text, if asked: its links, its headings' names. */
+/**
+ * What reading a page for the index reads beyond its text, if asked: its
+ * links, and how to read its headings' names, later.
+ */
 type PageReads = { readLinks?: ReadWikilinks | undefined; readHeadings?: ReadHeadings | undefined };
 
 // Where a wikilink may be written: every one is, in the body, a property's
@@ -1143,3 +1199,9 @@ export async function readableSpaces(ctx: ClientContext): Promise<SpaceId[]> {
 // Listed, then gone or closed to this person before its tree was loaded.
 export const unreachable = (error: unknown) =>
   error instanceof ApiError && (error.status === 403 || error.status === 404);
+
+/** How long `PageIndex.readHeadings` reads before it gives way: under a frame. */
+const READ_SLICE_MS = 8;
+
+/** After what else is waiting: timers, input, a frame to draw. */
+const nextTask = () => new Promise<void>((resume) => setTimeout(resume, 0));

@@ -155,9 +155,12 @@ function Editor({
       // its tables and references are. Before the app has sent one, it is
       // asked for, and the link's headings wait for it, as the web's wait
       // for the page's read.
+      // The app reads them after it builds the index: an ask waits for
+      // the linked page's.
       headings: async (linked) => {
-        const now = await sent.read(wantIndex);
-        return now ? linkHeadings(now.headings(SpaceId.parse(spaceId), PageId.parse(linked))) : [];
+        const page = [SpaceId.parse(spaceId), PageId.parse(linked)] as const;
+        const now = await sent.read(wantIndex, (index) => index.headings(...page) !== null);
+        return linkHeadings(now?.headings(...page) ?? []);
       },
       // This one's as typed, read as the web's (`readHeadings`).
       ownHeadings: async (markdown) => linkHeadings(await readHeadings(markdown)),

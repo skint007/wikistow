@@ -2429,6 +2429,58 @@ describe('link completion', () => {
       headingsOf = async () => [];
     }
   });
+
+  // Headings withdrawn while the list is closed aren't offered once it opens again.
+  it('finds a link’s headings again after its list closed as the editor lost focus', async () => {
+    const offers = [['Dates'], ['Times']];
+    let asks = 0;
+    headingsOf = async () => (asks++, offers.shift() ?? []);
+    try {
+      const m = await mount('Go');
+      await typeAtEnd(m, ' [[Plan#');
+      await expect.poll(options).toEqual(['Dates']);
+      m.dom.blur();
+      await expect.poll(options).toEqual([]);
+      m.dom.focus();
+      await type('T');
+      await expect.poll(options).toEqual(['Times']);
+      expect(asks).toBe(2);
+    } finally {
+      headingsOf = async () => [];
+    }
+  });
+
+  it('finds a link’s headings again after its list closed as nothing matched', async () => {
+    const offers = [['Dates'], ['Times']];
+    headingsOf = async () => offers.shift() ?? [];
+    try {
+      const m = await mount('Go');
+      await typeAtEnd(m, ' [[Plan#');
+      await expect.poll(options).toEqual(['Dates']);
+      await type('x');
+      await expect.poll(options).toEqual([]);
+      await userEvent.keyboard('{Backspace}');
+      await expect.poll(options).toEqual(['Times']);
+    } finally {
+      headingsOf = async () => [];
+    }
+  });
+
+  it('keeps a link’s headings while its list stays open', async () => {
+    let asks = 0;
+    headingsOf = async () => (asks++, ['Dates', 'Days']);
+    try {
+      const m = await mount('Go');
+      await typeAtEnd(m, ' [[Plan#');
+      await expect.poll(options).toEqual(['Dates', 'Days']);
+      await type('Da');
+      await type('t');
+      await expect.poll(options).toEqual(['Dates']);
+      expect(asks).toBe(1);
+    } finally {
+      headingsOf = async () => [];
+    }
+  });
 });
 
 describe('Shift+Enter', () => {

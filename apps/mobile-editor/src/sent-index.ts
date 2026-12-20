@@ -3,7 +3,9 @@
  * while the app builds it again), one, or that its build failed. A read
  * before the app has sent one asks for it (`want`) and waits for it, so an
  * ask made as the editor opens isn't answered with nothing for good, as a
- * completion list would keep that answer (#1355).
+ * completion list would keep that answer (#1355). A read may wait for one
+ * that has what it reads (`has`), as a page's headings, which the app
+ * sends once it has read them.
  */
 export class SentIndex<T> {
   #now: T | 'failed' | null = null;
@@ -17,9 +19,9 @@ export class SentIndex<T> {
     this.#waiting.clear();
   }
 
-  /** The index, once the app has sent one, or null if its build failed. */
-  async read(want: () => void): Promise<T | null> {
-    while (this.#now === null) {
+  /** The index, once the app has sent one that `has` what's read, or null if its build failed. */
+  async read(want: () => void, has: (index: T) => boolean = () => true): Promise<T | null> {
+    while (this.#now === null || (this.#now !== 'failed' && !has(this.#now))) {
       want();
       await new Promise<void>((resume) => this.#waiting.add(resume));
     }

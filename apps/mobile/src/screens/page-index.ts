@@ -32,8 +32,12 @@ export type Indexing =
     }
   | { state: 'failed'; why: string };
 
-/** The index as shown, and how many keeper passes there have been: a new object at each change. */
-export type IndexShown = { indexing: Indexing | null; keptRuns: number };
+/**
+ * The index as shown, how many keeper passes there have been, and how many
+ * times headings' names were read for it since it was built
+ * (`PageIndex.readHeadings`): a new object at each change.
+ */
+export type IndexShown = { indexing: Indexing | null; keptRuns: number; named: number };
 
 /** A page as the index holds it, as far as what's allowed reads it. */
 export type Indexed = {
@@ -54,11 +58,13 @@ export type Indexed = {
  * meanwhile, so a run of changes never keeps it from being built.
  */
 export class PhoneIndex {
-  #shown: IndexShown = { indexing: null, keptRuns: 0 };
+  #shown: IndexShown = { indexing: null, keptRuns: 0, named: 0 };
   readonly #listeners = new Set<() => void>();
   // Whether the pages changed since the index was built: built again when wanted.
   #stale = true;
   #building: AbortController | null = null;
+  // Reading the headings' names of the index shown, after its build (#1355).
+  #naming: AbortController | null = null;
   // The index last built, whose pages the next build takes again (`keptPages`).
   #last: PageIndex | null = null;
   #running = false;
@@ -299,6 +305,7 @@ export class PhoneIndex {
             ...this.#shown,
             indexing: { state: 'ready', index, builtAt, startedAt, keptThen },
           });
+          this.#readHeadings(index);
         },
         (error: unknown) => {
           if (stop.signal.aborted) return;
@@ -331,6 +338,22 @@ export class PhoneIndex {
         for (const waiting of [...this.#latestWaiting]) waiting();
       });
   };
+
+  /**
+   * The headings' names of `index`, now shown, read after its build, a
+   * few pages at a time, so that neither Search nor the app waits on the
+   * reader's parse of every page (#1355). Said (`named`) once read, if
+   * any were; one read for an index shown before is given up.
+   */
+  #readHeadings(index: PageIndex) {
+    this.#naming?.abort();
+    const naming = new AbortController();
+    this.#naming = naming;
+    void index.readHeadings({ signal: naming.signal }).then((read) => {
+      if (naming.signal.aborted || this.#ended || read === 0) return;
+      this.#set({ ...this.#shown, named: this.#shown.named + 1 });
+    });
+  }
 
   /**
    * Whether a page the index holds is this person's to see now, as built
@@ -396,6 +419,7 @@ export class PhoneIndex {
   reset() {
     if (this.#ended) return;
     this.#building?.abort();
+    this.#naming?.abort();
     this.#building = null;
     this.#running = false;
     this.#again = false;
@@ -413,6 +437,7 @@ export class PhoneIndex {
   end() {
     this.#ended = true;
     this.#building?.abort();
+    this.#naming?.abort();
     clearTimeout(this.#timer);
     for (const stop of this.#stops ?? []) stop();
     this.#listeners.clear();

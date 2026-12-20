@@ -54,37 +54,45 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 /** An index holding one page, named `name`, for what reads it through `latest`. */
 const made = (name: string) => {
   const entry = { spaceId: 's', pageId: name, revisionId: 'r', draft: false, unpublished: false };
-  return { list: () => [entry], linksTo: () => [], page: () => entry };
+  return { list: () => [entry], linksTo: () => [], page: () => entry, readHeadings: read(0) };
 };
+/** Reads none of its headings' names, as when there are none to read. */
+function read(count: number) {
+  return async () => count;
+}
+/** An index known by its name alone. */
+const plain = (name: string) => ({ name, readHeadings: read(0) });
 /** Which made index a plugin was given. */
 const named = (index: unknown) => (index as ReturnType<typeof made>).list()[0]!.pageId;
 
 describe('the phone’s search index, reset', () => {
   it('gives up a build under way, and what it built never shows', async () => {
     const { index, builds } = harness();
+    const before = plain('before');
     index.want();
     expect(builds).toHaveLength(1);
     index.reset();
     expect(builds[0]!.signal.aborted).toBe(true);
     // Built afresh at once, as it is wanted.
     expect(builds).toHaveLength(2);
-    builds[0]!.finish('before');
+    builds[0]!.finish(before);
     await settled();
     expect(index.get().indexing).toEqual({ state: 'building' });
-    builds[1]!.finish('after');
+    builds[1]!.finish(plain('after'));
     await settled();
-    expect(index.get().indexing).toMatchObject({ state: 'ready', index: 'after' });
+    expect(index.get().indexing).toMatchObject({ state: 'ready', index: { name: 'after' } });
   });
 
   it('takes nothing again from the index built before it', async () => {
     const { index, builds } = harness();
+    const before = plain('before');
     const stop = index.want();
-    builds[0]!.finish('before');
+    builds[0]!.finish(before);
     await settled();
     // A later build reads again what the last one read.
     index.build();
-    expect(builds[1]!.kept).toEqual({ from: 'before' });
-    builds[1]!.finish('before');
+    expect(builds[1]!.kept).toEqual({ from: before });
+    builds[1]!.finish(before);
     await settled();
     stop();
     index.reset();
@@ -139,5 +147,62 @@ describe('the phone’s search index, reset', () => {
     await settled();
     expect(named(await latest)).toBe('second');
     stop();
+  });
+});
+
+// What `[[Page#` offers is read after the index is built (#1355).
+describe('the phone’s search index, its headings', () => {
+  /** An index whose headings' names are read when told, noting what stops it. */
+  const reading = () => {
+    let done: (count: number) => void = () => {};
+    const signals: AbortSignal[] = [];
+    const index = {
+      readHeadings: ({ signal }: { signal: AbortSignal }) => {
+        signals.push(signal);
+        return new Promise<number>((resolve) => (done = resolve));
+      },
+    };
+    return { index, signals, done: (count: number) => done(count) };
+  };
+
+  it('shows the index first, then says once its names are read', async () => {
+    const { index, builds } = harness();
+    index.want();
+    const first = reading();
+    builds[0]!.finish(first.index);
+    await settled();
+    expect(index.get()).toMatchObject({ indexing: { state: 'ready' }, named: 0 });
+    first.done(3);
+    await settled();
+    expect(index.get().named).toBe(1);
+  });
+
+  it('says nothing when none were read, and gives up reading for an index replaced or reset', async () => {
+    const { index, builds } = harness();
+    index.want();
+    const first = reading();
+    builds[0]!.finish(first.index);
+    await settled();
+    first.done(0);
+    await settled();
+    expect(index.get().named).toBe(0);
+    // A newer index shown: the older one's reading is given up, and says nothing.
+    index.build();
+    const second = reading();
+    builds[1]!.finish(second.index);
+    await settled();
+    index.build();
+    const third = reading();
+    builds[2]!.finish(third.index);
+    await settled();
+    expect(second.signals[0]!.aborted).toBe(true);
+    second.done(2);
+    await settled();
+    expect(index.get().named).toBe(0);
+    index.reset();
+    expect(third.signals[0]!.aborted).toBe(true);
+    third.done(2);
+    await settled();
+    expect(index.get().named).toBe(0);
   });
 });

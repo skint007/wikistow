@@ -110,7 +110,9 @@ export class LinkCompletion {
   #dismissed: number | null = null;
   #asked = 0;
   // The headings found for the link typed at `from` up to its `#`, kept
-  // while only the heading is typed: they may take a while to read (#87).
+  // while only the heading is typed, as they may take a while to read
+  // (#87), but only while their list is open, or being found: closed for
+  // any reason, they are found again from what the page offers then (#1355).
   #headings: { from: number; target: string; found: Promise<LinkOptions | null> } | null = null;
 
   constructor(
@@ -131,6 +133,12 @@ export class LinkCompletion {
   };
 
   list = (): CompletionList => this.#list;
+
+  /** The list closed, and the headings it was found from forgotten (#1355). */
+  #close() {
+    this.#headings = null;
+    if (this.#list) this.#show(null);
+  }
 
   #show(list: CompletionList) {
     this.#list = list;
@@ -163,8 +171,8 @@ export class LinkCompletion {
     // the page offers then (#1355).
     if (typing?.kind !== 'link' || !typing.typed.includes('#')) this.#headings = null;
     if (!typing || this.#dismissed === typing.from) {
-      if (!typing) [this.#dismissed, this.#headings] = [null, null];
-      if (this.#list) this.#show(null);
+      if (!typing) this.#dismissed = null;
+      this.#close();
       return;
     }
     // The pages listed for the link before its `#` aren't options for its
@@ -188,7 +196,7 @@ export class LinkCompletion {
           ? matching(found.options, typed)
           : matchingProperties(found.options, typed);
       if (!found || options.length === 0) {
-        this.#show(null);
+        this.#close();
         return;
       }
       this.#start = found.start;
@@ -297,7 +305,7 @@ export class LinkCompletion {
         return true;
       case 'Escape':
         this.#dismissed = this.#typing?.from ?? null;
-        this.#show(null);
+        this.#close();
         return true;
       default:
         return false;
@@ -318,6 +326,7 @@ export class LinkCompletion {
               this.#view = null;
               this.#asked++;
               this.#list = null;
+              this.#headings = null;
             },
           };
         },
@@ -326,7 +335,7 @@ export class LinkCompletion {
           handleDOMEvents: {
             blur: () => {
               this.#asked++;
-              if (this.#list) this.#show(null);
+              this.#close();
               this.#typing = null;
               return false;
             },

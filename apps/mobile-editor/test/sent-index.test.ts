@@ -22,4 +22,26 @@ describe('the index the app sent', () => {
     sent.set('failed');
     await expect(read).resolves.toBeNull();
   });
+
+  it('waits for one that has what is read, as a page’s headings the app reads after its build', async () => {
+    const sent = new SentIndex<{ named: boolean }>();
+    sent.set({ named: false });
+    const read = sent.read(
+      () => {},
+      (index) => index.named,
+    );
+    let answered = false;
+    void read.then(() => (answered = true));
+    await Promise.resolve();
+    expect(answered).toBe(false);
+    sent.set({ named: true });
+    await expect(read).resolves.toEqual({ named: true });
+    // None once a build fails, whatever it waited for.
+    const failing = sent.read(
+      () => {},
+      () => false,
+    );
+    sent.set('failed');
+    await expect(failing).resolves.toBeNull();
+  });
 });

@@ -30,8 +30,8 @@ type IndexOpening = {
     properties: unknown[];
     links: { key: string; pageId: string | null }[];
     updated: string | null;
-    /** Its headings, as the reader names them, for `[[Page#` (#1355). */
-    headingNames: string[];
+    /** Its headings, as the reader names them, for `[[Page#` (#1355); null until read. */
+    headingNames: string[] | null;
   }[];
   /** The space's folders, or null when its tree couldn't be loaded. */
   folders: { id: string; parentId: string | null; name: string | null }[] | null;
@@ -82,7 +82,7 @@ export function useEditorParts(
     },
     [lib, want],
   );
-  const { indexing, keptRuns } = usePhoneIndex(tools.index, once);
+  const { indexing, keptRuns, named } = usePhoneIndex(tools.index, once);
   const withdrawals = useSyncExternalStore(onWithdrawn, withdrawnCount);
   const treeNow = useRef(tree);
   treeNow.current = tree;
@@ -118,8 +118,9 @@ export function useEditorParts(
         properties: [...entry.properties],
         links: [...entry.links],
         updated: entry.updated,
-        // In the same version as the rest, a change waiting here included.
-        headingNames: [...indexing.index.headings(spaceId, entry.pageId)],
+        // In the same version as the rest, a change waiting here included,
+        // once read: they are read after the index is built, and sent then.
+        headingNames: nullable(indexing.index.headings(spaceId, entry.pageId)),
       }));
     // None when the tree couldn't be loaded: the editor opens only once it
     // was asked for, so it says the folders couldn't be loaded, rather than
@@ -133,9 +134,22 @@ export function useEditorParts(
     const index: IndexOpening = { pages, folders };
     post({ type: 'index', index });
     // `withdrawals` and `keptRuns`: sent again when something is taken away,
-    // or the keeper kept what changed; `drawn`: a page drawn afresh has none;
+    // or the keeper kept what changed; `named`: headings' names were read; `drawn`: a page drawn afresh has none;
     // `trees`: the space's tree loaded again.
-  }, [ready, once, spaceId, indexing, tools.index, lib, post, withdrawals, keptRuns, drawn, trees]);
+  }, [
+    ready,
+    once,
+    spaceId,
+    indexing,
+    tools.index,
+    lib,
+    post,
+    withdrawals,
+    keptRuns,
+    named,
+    drawn,
+    trees,
+  ]);
 
   // Each answered to the editor page that asked: one drawn afresh asks again.
   const drawnNow = useRef(drawn);
@@ -164,3 +178,5 @@ export function useEditorParts(
   );
   return { draw, text, want, treeChanged };
 }
+
+const nullable = (names: readonly string[] | null) => (names === null ? null : [...names]);

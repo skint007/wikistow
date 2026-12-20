@@ -428,11 +428,17 @@ describe('a search index', () => {
     });
     const readHeadings = async (markdown: string) => indexHeadings(markdown);
     const names = (index: search.PageIndex) => index.headings(lib.spaceId, lib.page.pageId);
+    // Read once the index is built.
+    const read = async (index: search.PageIndex) => {
+      expect(names(index)).toBeNull();
+      await index.readHeadings();
+      return index;
+    };
     expect(names(await search.indexSpaces(ed.ctx))).toEqual([]);
-    const edited = await search.indexSpaces(ed.ctx, { readHeadings });
+    const edited = await read(await search.indexSpaces(ed.ctx, { readHeadings }));
     expect(names(edited)).toEqual(['user_id', 'Draft only']);
     // A reader's are the publication's, which has none.
-    expect(names(await search.indexSpaces(bob.ctx, { readHeadings }))).toEqual([]);
+    expect(names(await read(await search.indexSpaces(bob.ctx, { readHeadings })))).toEqual([]);
     // A save over the version held brings its own.
     const basedOn = await draftHead(ed, lib.page);
     const written = await pages.editDraft(ed.ctx, lib.page, { markdown: '# Renamed' });
@@ -445,7 +451,7 @@ describe('a search index', () => {
       },
       { readHeadings },
     );
-    expect(names(saved)).toEqual(['Renamed']);
+    expect(names(await read(saved))).toEqual(['Renamed']);
   });
 
   it('drops a page saved into the index once its editor loses it', async () => {
