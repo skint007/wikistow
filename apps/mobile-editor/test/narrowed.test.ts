@@ -30,17 +30,19 @@ describe('a plugin whose page access narrows (#1470)', () => {
 });
 
 describe('a plugin’s writes this minute across its restarts (#1470)', () => {
-  it('count on the first activation’s counter for the same version', () => {
-    const counted: string[] = [];
-    const caller = (version: string, name: string) => ({
-      id: 'a',
-      version,
-      write: () => void counted.push(name),
+  it('count on one counter for each version', () => {
+    let made = 0;
+    const write = writesKept(() => {
+      made += 1;
+      const mine = made;
+      return () => void counted.push(mine);
     });
-    const write = writesKept();
-    write(caller('1', 'first'))();
-    write(caller('1', 'restarted'))();
-    write(caller('2', 'updated'))();
-    expect(counted).toEqual(['first', 'first', 'updated']);
+    const counted: number[] = [];
+    const plugin = (key: string) => ({ manifest: { id: 'a' }, key });
+    // The first activation, one started afresh, and an update.
+    write(plugin('1'))();
+    write(plugin('1'))();
+    write(plugin('2'))();
+    expect(counted).toEqual([1, 1, 2]);
   });
 });

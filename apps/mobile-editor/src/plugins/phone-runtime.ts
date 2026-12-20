@@ -31,7 +31,7 @@ import {
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createLocation } from '@/plugins/location';
-import type { Caller, HostPages } from '@/plugins/pages';
+import { writeLimit, type Caller, type HostPages } from '@/plugins/pages';
 import {
   createRuntime,
   type PluginRuntime,
@@ -44,7 +44,7 @@ import { FailedNote } from '@/plugins/views';
 import pluginHost from '../../../web/public/plugin-host.js?raw';
 import type { Drawing, HandleData, Registered, ToPage } from './frame-protocol';
 import { lookOf, openFrame, type Frame } from './frames';
-import { withoutNarrowed } from './narrowed';
+import { withoutNarrowed, writesKept } from './narrowed';
 
 /** A plugin as the app gives it: approved, turned on, its files read. */
 export type PhonePlugin = {
@@ -886,6 +886,8 @@ export function createPhoneRuntime({
 
   runtime = createRuntime(store, {
     session,
+    // One count a version, which an activation started afresh counts on (#1470).
+    writeLimit: writesKept(writeLimit),
     pages,
     handle,
     changed: () => {},

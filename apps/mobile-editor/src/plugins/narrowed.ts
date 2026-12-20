@@ -36,17 +36,18 @@ export function withoutNarrowed<S extends { plugins: Entry[] }>(
 }
 
 /**
- * Each plugin version's count of writes this minute, kept for the page's
- * life: the first activation's (`caller.write`), so one started afresh as
- * its page access narrowed counts on from it, as the app's caller does.
+ * Each plugin version's count of writes this minute (`make`), kept for the
+ * page's life, which every activation of it counts against: one started
+ * afresh as its page access narrowed counts on, its settings and inserts
+ * alike, as the app's caller does and as one activation would.
  */
-export function writesKept() {
+export function writesKept(make: () => () => void) {
   const kept = new Map<string, () => void>();
-  return (caller: { id: string; version: string; write: () => void }) => {
-    const key = `${caller.id}/${caller.version}`;
+  return (plugin: { manifest: { id: string }; key: string }) => {
+    const key = `${plugin.manifest.id}/${plugin.key}`;
     let write = kept.get(key);
     if (!write) {
-      write = caller.write;
+      write = make();
       kept.set(key, write);
     }
     return write;
