@@ -91,10 +91,17 @@ describe('fitted', () => {
     const shown = fitted(bar, menu, measured, room);
     expect(ids(shown?.bar ?? [])).toEqual(['history', 'comment', 'share', 'edit', 'publish']);
     expect(ids(shown?.menu ?? [])).toEqual(['rename']);
-    expect(shown?.widths.get('comment')).toBe(61 + 2 * BAR.inset);
-    // No narrower than a whole tap target, however short its label.
-    expect(shown?.widths.get('edit')).toBe(BAR.target);
-    expect(fitted(bar, menu, () => 10, room)?.widths.get('edit')).toBe(BAR.target);
+    // Each as wide as its label, no narrower than a whole tap target, and
+    // the room left shared evenly: the bar is filled to its edge.
+    const widths = shown?.widths ?? new Map<string, number>();
+    const share = (widths.get('edit') ?? 0) - BAR.target;
+    expect(share).toBeGreaterThan(0);
+    expect(widths.get('comment')).toBeCloseTo(61 + 2 * BAR.inset + share);
+    expect(widths.get('history')).toBeCloseTo(42 + 2 * BAR.inset + share);
+    const used = [...widths.values()].reduce((sum, width) => sum + width, 0);
+    expect(2 * BAR.edge + used + BAR.more + 5 * BAR.gap).toBeCloseTo(room);
+    const short = fitted(bar, menu, () => 10, room)?.widths;
+    expect(short?.get('edit')).toBeCloseTo(short?.get('comment') ?? 0);
   });
 
   it('moves History, then Share, to the top of the menu, for labels that would not fit', () => {

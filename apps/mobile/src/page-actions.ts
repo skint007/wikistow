@@ -125,12 +125,16 @@ export const BAR = {
  */
 const GIVES_WAY: readonly string[] = ['history', 'share', 'comment'];
 
-/** What the bar shows, once its labels are measured: each item's own width beside the others. */
+/** What the bar shows, once its labels are measured: each item's own width. */
 export type Fitted = {
   bar: PageAction[];
   /** Those moved off the bar first, in the bar's order, then the menu's own. */
   menu: PageAction[];
-  /** Each item's width on the bar, by ID, before what's left over is shared among them. */
+  /**
+   * Each item's width on the bar, by ID: its label's, and an even share of
+   * the room left over. Given as widths, not as flex bases: Yoga splits the
+   * bar evenly when items grow from bases of their own.
+   */
   widths: Map<string, number>;
 };
 
@@ -184,9 +188,10 @@ export function fitted(
     staying.splice(staying.indexOf(next), 1);
     moved.add(next.id);
   }
+  const share = staying.length > 0 ? Math.max(0, room - needs()) / staying.length : 0;
   return {
     bar: staying,
     menu: [...bar.filter(({ id }) => moved.has(id)), ...menu],
-    widths,
+    widths: new Map(staying.map(({ id }) => [id, (widths.get(id) ?? 0) + share])),
   };
 }

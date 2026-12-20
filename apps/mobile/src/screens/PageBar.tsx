@@ -128,7 +128,7 @@ export function PageBar({
           onPress={() => press(action)}
           style={({ pressed }) => [
             styles.item,
-            fit ? { flexBasis: fit.widths.get(action.id) ?? 0 } : styles.even,
+            fit ? { flexGrow: 0, width: fit.widths.get(action.id) ?? 0 } : styles.even,
             action.primary && styles.primary,
             (pressed || action.waits || action.disabled) && styles.dimmed,
           ]}
@@ -248,7 +248,8 @@ const useStyles = themed((colors) => ({
     gap: 2,
     paddingHorizontal: BAR.inset,
   },
-  // Before the labels are measured: as wide as each other.
+  // Before the labels are measured: as wide as each other. Once they are,
+  // each is given its width (`fitted`), and shrinking takes up a rounding.
   even: { flexBasis: 0 },
   more: { flexGrow: 0, flexShrink: 0, width: BAR.more },
   measures: { position: 'absolute', left: 0, top: 0, opacity: 0, alignItems: 'flex-start' },
