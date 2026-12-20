@@ -341,6 +341,62 @@ describe('following a rotation (section 8.4)', () => {
     expect(trust.requireForOpening(id, 1)).toEqual({ identity: k1.public, earlier: true });
   });
 
+  it('narrows on a decline of a followed key, from this device or loaded from the record', () => {
+    // Followed: pinned at k2, with k1 earlier, as after a follow loads.
+    const trust = pinnedAt(k1);
+    const [pinned] = trust.takeChanges();
+    const change = trust.followChange(chain);
+    if (!change || pinned?.kind !== 'pin') throw new Error('expected a pin and a follow');
+    const followed = [pinned, change].reduce(applyContactsChange, newContactsPayloads());
+    trust.load(followed);
+    trust.addEarlierKeys(chain);
+    const told: number[] = [];
+    const stop = trust.subscribe(() => told.push(trust.narrowed));
+    const before = trust.narrowed;
+    expect(trust.opensNoMore(id, 2)).toBe(false);
+    expect(trust.opensNoMore(id, 1)).toBe(false);
+    // Loading the same record again, or one that only adds, narrows nothing.
+    trust.load(followed);
+    expect(trust.narrowed).toBe(before);
+    // Another device declined the follow: the record moves the pin back.
+    const declined = applyContactsChange(followed, {
+      kind: 'decline-follow',
+      from: pinned.pin,
+      chain: [keyHash(k2.public)],
+      removedAt: '2026-11-27T09:00:00.000Z',
+    });
+    trust.load(declined);
+    expect(trust.narrowed).toBe(before + 1);
+    expect(told).toEqual([before + 1]);
+    // Signed by the declined key: known to open no more. The restored pin's
+    // earlier writing still opens.
+    expect(trust.opensNoMore(id, 2)).toBe(true);
+    expect(trust.opensNoMore(id, 1)).toBe(false);
+    trust.load(declined);
+    expect(trust.narrowed).toBe(before + 1);
+    stop();
+    // A key declined here narrows at once; the same key again doesn't.
+    const other = pinnedAt(k1);
+    const at = other.narrowed;
+    other.declineKey(k2.public);
+    other.declineKey(k2.public);
+    expect(other.narrowed).toBe(at + 1);
+    expect(told).toEqual([before + 1]);
+    // A key this store doesn't know isn't known to open no more, as in a
+    // later session offline, before earlier keys are taken.
+    expect(new TrustStore(installationId).opensNoMore(id, 1)).toBe(false);
+  });
+
+  it('narrows when a confirmed key replaces a pin, not when one is first pinned', () => {
+    const trust = new TrustStore(installationId);
+    const at = trust.narrowed;
+    trust.use(directoryEntry(k1.public));
+    trust.confirmKey(directoryEntry(k1.public));
+    expect(trust.narrowed).toBe(at);
+    trust.confirmKey(directoryEntry(k2.public));
+    expect(trust.narrowed).toBe(at + 1);
+  });
+
   it('opens with its own retired keys', () => {
     const now = generateIdentity({ kind: 'human', id, keyVersion: 2 });
     openWithRetired(now, [k1]);

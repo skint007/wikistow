@@ -511,9 +511,14 @@ export async function fetchRevisions(
     else fetched.set(opened.record.revisionId, () => opened);
   };
   const generation = ctx.revisions.generation;
+  // What was checked before is taken only while its author's key isn't
+  // known to open no more: one declined since is asked of the server
+  // again, and checked there as it opens (`TrustStore.opensNoMore`, #1348).
+  const stillOpens = ({ record }: OpenedRevision) =>
+    !ctx.trust.opensNoMore(record.authorId, record.authorKeyVersion);
   for (const [revisionId, expected] of wanted) {
     const cached = fresh ? undefined : ctx.revisions.get({ spaceId, revisionId, ...expected });
-    if (cached) held(cached);
+    if (cached && stillOpens(cached)) held(cached);
   }
   // Then from the device, where it keeps them (ADR 0009), into memory too.
   const kept = fresh ? undefined : ctx.keptContent;
@@ -527,7 +532,7 @@ export async function fetchRevisions(
         .map(([revisionId, expected]) => kept.version({ spaceId, revisionId, ...expected })),
     );
     for (const opened of found) {
-      if (!opened) continue;
+      if (!opened || !stillOpens(opened)) continue;
       ctx.revisions.put(opened, generation);
       held(opened);
     }

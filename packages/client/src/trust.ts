@@ -186,17 +186,56 @@ export class TrustStore {
   // Each person whose rotation the person declined, and the key hash of the
   // pin it restored (`wikistow.declined`, section 8.4): while it is their
   // pin, it counts for opening only, and nothing of theirs is followed.
-  readonly #declined = new Map<IdentityId, Set<string>>();
+  #declined = new Map<IdentityId, Set<string>>();
   // Each pin as the record holds it, with its method and when it was made.
   readonly #pinRecords = new Map<IdentityId, Pin>();
   // Each label's key, by its normalized email.
   readonly #labels = new Map<string, { id: string; keyHash: string }>();
   readonly #now: () => Date;
   #changes: ContactsChange[] = [];
+  #narrowed = 0;
+  readonly #listeners = new Set<() => void>();
 
   constructor(installationId: InstallationId, now: () => Date = () => new Date()) {
     this.installationId = installationId;
     this.#now = now;
+  }
+
+  /**
+   * How many times what this store opens with has narrowed: a key declined
+   * or removed, a pin moved or forgotten. What was checked before it last
+   * moved may not open now, so a screen showing it checks it again
+   * (`subscribe`). It never moves when a key is only added.
+   */
+  get narrowed(): number {
+    return this.#narrowed;
+  }
+
+  /** Be told each time `narrowed` moves; returns the way to stop. */
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.#listeners.add(listener);
+    return () => void this.#listeners.delete(listener);
+  };
+
+  /**
+   * Whether what `id` signed at `keyVersion`, checked before and held
+   * since (in memory, or kept on the device), is known to open no more: its
+   * key is one the person declined or removed, or above a pin a decline
+   * restored, as after **Not them?** (section 8.4). A key this store doesn't
+   * know isn't: a later session, offline, may not have taken a person's
+   * earlier keys or agents yet.
+   */
+  opensNoMore(id: IdentityId, keyVersion: number): boolean {
+    const pinned = this.#pins.get(id);
+    const key = pinned?.keyVersion === keyVersion ? pinned : this.#earlier.get(id)?.get(keyVersion);
+    if (key) return this.#removed.has(keyHash(key));
+    // Nothing of theirs above a declined pin is followed, nor opens.
+    return pinned !== undefined && pinned.keyVersion < keyVersion && this.isDeclined(pinned);
+  }
+
+  #narrow(): void {
+    this.#narrowed += 1;
+    for (const listener of [...this.#listeners]) listener();
   }
 
   /**
@@ -227,6 +266,7 @@ export class TrustStore {
    * record. An agent, which never sees the private payload, has no labels.
    */
   load({ shared, private: own }: Pick<OpenedContacts, 'shared' | 'private'>): void {
+    let narrowed = false;
     for (const pin of shared.contacts) {
       const held = this.#pins.get(pin.identity.id);
       // The record moved the pin since this session took it, as when another
@@ -235,20 +275,27 @@ export class TrustStore {
       if (held && !sameKeys(held, pin.identity)) {
         this.#pins.delete(pin.identity.id);
         this.#earlier.delete(pin.identity.id);
+        narrowed = true;
       }
       this.#pin(pin.identity);
       this.#pinRecords.set(pin.identity.id, pin);
     }
-    for (const { keyHash: removed } of shared.removed) this.#removed.add(removed);
-    this.#declined.clear();
+    for (const { keyHash: removed } of shared.removed) {
+      if (!this.#removed.has(removed)) narrowed = true;
+      this.#removed.add(removed);
+    }
+    const before = this.#declined;
+    this.#declined = new Map();
     for (const { id, keyHash: hashed } of declinedIn(shared.extensions)) {
       const ids = this.#declined.get(id) ?? new Set<string>();
       ids.add(hashed);
       this.#declined.set(id, ids);
+      if (!before.get(id)?.has(hashed)) narrowed = true;
     }
     for (const { id, keyHash: hashed, email } of own?.labels ?? []) {
       this.#labels.set(email, { id, keyHash: hashed });
     }
+    if (narrowed) this.#narrow();
   }
 
   /**
@@ -261,11 +308,14 @@ export class TrustStore {
     payloads: Pick<OpenedContacts, 'shared' | 'private'>,
     dropped: readonly PublicIdentity[],
   ): void {
+    let narrowed = false;
     for (const { id } of dropped) {
-      this.#pins.delete(id);
+      if (this.#pins.delete(id)) narrowed = true;
       this.#earlier.delete(id);
     }
+    // Told once `load` has taken the record, so a recheck sees the pins it gave.
     this.load(payloads);
+    if (narrowed) this.#narrow();
   }
 
   /**
@@ -569,7 +619,8 @@ export class TrustStore {
     const confirmed = Object.freeze(PublicIdentity.parse(identity));
     this.#pins.set(identity.id, confirmed);
     // Earlier keys came from a chain to the pin this replaces.
-    if (pinned && !sameKeys(pinned, confirmed)) this.#earlier.delete(identity.id);
+    const moved = pinned !== undefined && !sameKeys(pinned, confirmed);
+    if (moved) this.#earlier.delete(identity.id);
     this.#removed.delete(hashed);
     this.#declined.delete(identity.id);
     const pin = {
@@ -589,6 +640,8 @@ export class TrustStore {
       this.#changes.push({ kind: 'pin', pin, label: { name: entry.name, email } });
       this.#pinRecords.set(identity.id, pin);
     }
+    // What the pin it replaces signed no longer opens.
+    if (moved) this.#narrow();
     return confirmed;
   }
 
@@ -603,6 +656,7 @@ export class TrustStore {
       keyHash: hashed,
       removedAt: this.#timestamp(),
     });
+    this.#narrow();
   }
 
   /**

@@ -12,9 +12,11 @@ import {
   pageOperations as pages,
   RevisionCache,
   SpaceId,
+  TrustStore,
   type ClientContext,
 } from '../src/index.ts';
 import { buildWorld } from './fixture/world.ts';
+import { directoryEntry } from './support/testing.ts';
 
 /** The fixture server through the operations' HTTP contract. */
 function fixture() {
@@ -157,6 +159,38 @@ describe('opened revisions in one session', () => {
     expect(rewritten.map(({ record, createdAt }) => [record.revisionId, createdAt])).toEqual([
       [wanted.revisionId, TAKEN],
     ]);
+  });
+
+  it('takes one held in memory or kept on the device only while its author’s key still opens it', async () => {
+    const { ctx, world, served } = fixture();
+    const wanted = {
+      spaceId: world.spaceId,
+      pageId: world.page,
+      audience: 'draft' as const,
+      revisionId: world.revisions.privateDraft,
+    };
+    const opened = await pages.openRevisionOf(ctx, wanted, wanted.audience, wanted.revisionId);
+    const kept = {
+      hasVersion: (id: string) => id === wanted.revisionId,
+      version: async () => opened,
+      refreshVersion: async () => {},
+    };
+    Object.assign(ctx, { keptContent: kept });
+    served.asked = 0;
+    await pages.openRevisionOf(ctx, wanted, wanted.audience, wanted.revisionId);
+    expect(served.asked).toBe(0);
+    // Its author's key declined here since: neither copy is taken, and the
+    // server's is checked against the keys trusted now.
+    const declined = new TrustStore(world.installationId);
+    declined.use(directoryEntry(world.owner.identity.public));
+    declined.declineKey(world.owner.identity.public);
+    expect(opened.record.authorId).toBe(world.owner.id);
+    Object.assign(ctx, { trust: declined });
+    await expect(
+      pages.openRevisionOf(ctx, wanted, wanted.audience, wanted.revisionId),
+    ).rejects.toThrow();
+    // Asked of the server (its revision, then the author's directory entry).
+    expect(served.asked).toBeGreaterThan(0);
   });
 
   it('checks space, page and audience even when the revision ID is cached', async () => {
