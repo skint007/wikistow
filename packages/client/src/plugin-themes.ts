@@ -61,17 +61,27 @@ export function readThemeChoice(value: unknown): ThemeChoice | null {
   return typeof pluginId === 'string' && typeof themeId === 'string' ? { pluginId, themeId } : null;
 }
 
-/** A rule that sets a theme's tokens: `:root` or `[data-theme]`, as the SDK's guide says to. */
-const TOKEN_SELECTOR = /^(?::root|\[data-theme(?:=(?:"[^"]*"|'[^']*'|[^\]]*))?\])$/;
+/** A selector that sets a theme's tokens: `:root` or `[data-theme]`, as the SDK's guide says to, or `[data-theme="…"]`. */
+const TOKEN_SELECTOR = /^(?::root|\[data-theme(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\])$/;
+
+/** Whether `selector` applies on a page whose `data-theme` is `palette`, as the web's page sets it. */
+function applies(selector: string, palette: string): boolean {
+  const match = TOKEN_SELECTOR.exec(selector);
+  if (!match) return false;
+  const named = match[1] ?? match[2] ?? match[3];
+  return named === undefined || named.trim() === palette;
+}
 
 /**
  * The tokens a theme's stylesheet sets (`--name: value`), on `:root` or
  * `[data-theme]`, as a later rule overrides an earlier one, for an app that
- * can't draw its stylesheet, as the phone's own screens. Comments, at-rules'
+ * can't draw its stylesheet, as the phone's own screens; a rule for one
+ * palette (`[data-theme="slate"]`) only for `palette`, the one the theme is
+ * drawn over, whose name the page has as its `data-theme`. Comments, at-rules'
  * blocks and other rules are passed over, and so is a value that reads
  * another (`var(…)`), which only a stylesheet can work out.
  */
-export function themeTokens(css: string): Record<string, string> {
+export function themeTokens(css: string, palette: string): Record<string, string> {
   const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const tokens: Record<string, string> = {};
   let at = 0;
@@ -88,7 +98,7 @@ export function themeTokens(css: string): Record<string, string> {
     }
     const body = text.slice(open + 1, end - 1);
     const selectors = selector.split(',').map((each) => each.trim());
-    if (!selector.startsWith('@') && selectors.some((each) => TOKEN_SELECTOR.test(each))) {
+    if (!selector.startsWith('@') && selectors.some((each) => applies(each, palette))) {
       for (const declaration of body.split(';')) {
         const match = /^\s*--([a-zA-Z0-9-]+)\s*:\s*([\s\S]+?)\s*$/.exec(declaration);
         if (!match) continue;

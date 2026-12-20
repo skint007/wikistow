@@ -128,6 +128,8 @@ export class PhonePlugins {
   /** The library as last listed in this session, for when the server is away. */
   #library: pluginRoutes.LibraryPlugin[] | null = null;
   readonly #listeners = new Set<() => void>();
+  /** Told as each new listing ends with what runs, as after one that failed: what reads it reads again. */
+  readonly #listedListeners = new Set<() => void>();
   /** How many times the plugins changed in this session, for what draws them (`changes`). */
   #changes = 0;
   #ended = false;
@@ -158,6 +160,16 @@ export class PhonePlugins {
     return () => void this.#listeners.delete(listener);
   };
 
+  /**
+   * Told each time a new listing ends, whoever asked for it: what reads the
+   * plugins outside a page, as their themes, reads them again, as a page's
+   * listing after an offline start may be the first that works.
+   */
+  onListed = (listener: () => void) => {
+    this.#listedListeners.add(listener);
+    return () => void this.#listedListeners.delete(listener);
+  };
+
   /** How many times the plugins changed in this session: what You's plugin screens draw again by. */
   changes = () => this.#changes;
 
@@ -179,9 +191,15 @@ export class PhonePlugins {
     this.#listingQueue = set.catch(() => {});
     this.#listed = { at: now, set };
     // One that fails isn't kept: the next page asks again.
-    set.catch(() => {
-      if (this.#listed?.set === set) this.#listed = null;
-    });
+    set.then(
+      () => {
+        if (this.#ended) return;
+        for (const listener of [...this.#listedListeners]) listener();
+      },
+      () => {
+        if (this.#listed?.set === set) this.#listed = null;
+      },
+    );
     return set;
   }
 

@@ -54,16 +54,28 @@ export function usePluginThemeColors(
   const [themes, setThemes] = useState<readonly PhoneTheme[]>([]);
   useEffect(() => {
     let gone = false;
-    const list = () =>
+    // Only the latest read's answer: one that ends after a newer one, as a
+    // slow stylesheet's from before a plugin was turned off, says nothing.
+    let asked = 0;
+    const list = () => {
+      const read = (asked += 1);
       void plugins.themes().then(
-        (listed) => !gone && setThemes(listed),
+        (listed) => {
+          if (!gone && read === asked) setThemes(listed);
+        },
         () => {},
       );
+    };
     list();
-    const stop = plugins.subscribe(list);
+    // Read again as the plugins change, and as a listing ends, as the first
+    // that works after an offline start: a read already answered from it
+    // reads it again at once, and asks nothing more of the server.
+    const stopChanges = plugins.subscribe(list);
+    const stopListed = plugins.onListed(list);
     return () => {
       gone = true;
-      stop();
+      stopChanges();
+      stopListed();
     };
   }, [plugins]);
   const store = chosenHere();

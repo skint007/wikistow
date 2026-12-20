@@ -19,9 +19,11 @@ describe('the reader plugins’ theme', () => {
     expect(left).not.toMatch(/\[data-theme="[a-z]+"\]\s*\{/);
     expect(left).not.toMatch(/--background\s*:/);
     expect(left).not.toMatch(/--foreground\s*:/);
-    // The tokens every palette shares, and the utilities' names.
-    expect(left).toMatch(/--backdrop\s*:/);
-    expect(left).toMatch(/--banner-ocean\s*:/);
+    // The tokens every palette shares go with them, where a theme can set
+    // them over; the utilities' names stay.
+    expect(left).not.toMatch(/--backdrop\s*:/);
+    expect(palettes).toMatch(/--backdrop\s*:/);
+    expect(palettes).toMatch(/--banner-ocean\s*:/);
     expect(left).toMatch(/--color-background:\s*var\(--background\)/);
     expect(left).toContain('@custom-variant dark');
   });
@@ -29,12 +31,12 @@ describe('the reader plugins’ theme', () => {
   it('takes them out of the styles as built too', () => {
     expect(
       splitPalettes(
-        ':root,[data-theme=light]{color-scheme:light;--background:#fff}[data-theme=slate]{--background:#000}:root,[data-theme]{--backdrop:#00000080}.a{color:red}',
+        ':root,:host{--spacing:.25rem}:root,[data-theme=light]{color-scheme:light;--background:#fff}[data-theme=slate]{--background:#000}:root{--banner-ocean:red}:root,[data-theme]{--backdrop:#00000080}.a{color:red}',
       ),
     ).toEqual({
-      rest: ':root,[data-theme]{--backdrop:#00000080}.a{color:red}',
+      rest: ':root,:host{--spacing:.25rem}.a{color:red}',
       palettes:
-        ':root,[data-theme=light]{color-scheme:light;--background:#fff}[data-theme=slate]{--background:#000}',
+        ':root,[data-theme=light]{color-scheme:light;--background:#fff}[data-theme=slate]{--background:#000}:root{--banner-ocean:red}:root,[data-theme]{--backdrop:#00000080}',
     });
   });
 

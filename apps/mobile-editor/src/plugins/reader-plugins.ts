@@ -17,6 +17,7 @@
 //   wikistowRunCommand({ id, pluginId, commandId, shown: { version, revision } })
 //   wikistowPluginView({ set, language, pluginId, viewId }), in a plugin
 //   page's own document (`viewDocument`): its `app.view` drawn there.
+//   wikistowRestyle(): the page's palette or theme changed in place.
 //   wikistowPlaceState({ showing, ahead, panel }): the version the app shows,
 //   whether it is ahead of the server, and the panel open over it
 //   (`reader-places.tsx`), as they change.
@@ -45,6 +46,7 @@ type Reader = {
   wikistowPluginAnswer?: (answer: Answer) => void;
   wikistowPluginView?: (given: ViewGiven) => void;
   wikistowPlaceState?: (state: PlaceState) => void;
+  wikistowRestyle?: () => void;
   wikistowRunCommand?: (asked: {
     id: number;
     pluginId: string;
@@ -253,6 +255,8 @@ const tell = (message: object) =>
 // The page's places, where its plugins' views go beside the page, and its panels.
 const places = readerPlaces({ runtime: phone.runtime, css, tell });
 reader.wikistowPlaceState = (state) => places.state(state);
+// The page's palette or theme changed in place: open frames take it too.
+reader.wikistowRestyle = () => phone.restyle();
 
 // The commands the running plugins registered, told to the app as they change.
 let toldCommands = '';

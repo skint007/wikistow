@@ -2272,7 +2272,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   });
   const restyle = () =>
     body.current?.injectJavaScript(
-      `(function(s,t){document.documentElement.setAttribute('data-theme',${JSON.stringify(paletteNow.current)});if(s)s.textContent=${JSON.stringify(tokensCss(paletteNow.current))};if(t)t.textContent=${JSON.stringify(colorsNow.current.theme?.css ?? '')};})(document.getElementById(${JSON.stringify(TOKENS_ID)}),document.getElementById(${JSON.stringify(THEME_ID)})); true;`,
+      `(function(s,t){document.documentElement.setAttribute('data-theme',${JSON.stringify(paletteNow.current)});if(s)s.textContent=${JSON.stringify(tokensCss(paletteNow.current))};if(t)t.textContent=${JSON.stringify(colorsNow.current.theme?.css ?? '')};if(window.wikistowRestyle)window.wikistowRestyle();})(document.getElementById(${JSON.stringify(TOKENS_ID)}),document.getElementById(${JSON.stringify(THEME_ID)})); true;`,
     );
   const colorsNow = useRef(colors);
   colorsNow.current = colors;

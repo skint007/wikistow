@@ -72,7 +72,9 @@ export type ToFrame =
   | { type: 'event'; event: string; payload: unknown }
   | { type: 'command'; id: number; commandId: string; page: HandleData }
   /** Where the person is now, kept for `host.app.location.get`, told to no handler. */
-  | { type: 'location'; location: AppLocation };
+  | { type: 'location'; location: AppLocation }
+  /** The page's look where the view is now (`lookOf`), as its palette or theme changed: in place of the one it started with. */
+  | { type: 'look'; look: string };
 
 export type Registered = {
   blocks: string[];

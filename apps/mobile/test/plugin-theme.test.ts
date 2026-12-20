@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { PALETTES, themedColors, themeStyle, tokensOf } from '../src/palettes.ts';
+import {
+  diagramLook,
+  PALETTES,
+  rgba,
+  themedColors,
+  themeStyle,
+  tokensOf,
+} from '../src/palettes.ts';
 import { PluginThemeChoice } from '../src/plugin-theme.ts';
 
 // A plugin theme on the phone (#1270): chosen on this phone only and kept,
@@ -72,6 +79,26 @@ describe('a plugin theme’s colours', () => {
     expect(colors.tokens.cover).toContain('#4b2a5e');
     expect(colors.cover.length).toBeGreaterThan(0);
     expect(colors.theme).toEqual({ pluginId: 'p', id: 't', css });
+  });
+
+  it('reads the colours a theme may set, and paints diagrams from them', () => {
+    expect(rgba('#fff')).toEqual([255, 255, 255, 1]);
+    expect(rgba('#0f08')).toEqual([0, 255, 0, 0x88 / 255]);
+    expect(rgba('rgba(240, 166, 202, 0.14)')).toEqual([240, 166, 202, 0.14]);
+    expect(rgba('rgb(100%, 0%, 0%)')).toEqual([255, 0, 0, 1]);
+    expect(rgba('hsl(0, 100%, 50%)')).toEqual([255, 0, 0, 1]);
+    expect(rgba('oklch(0.3 0.05 300)')).toBeNull();
+    expect(rgba('rgb(0 0 0 / 10%)')).toBeNull();
+    const colors = themedColors({
+      pluginId: 'p',
+      id: 't',
+      base: 'dark',
+      css: ':root { --foreground: #fff; --muted: #333333; --card: hsl(0, 0%, 20%); }',
+    });
+    // Its text is the theme's white, apart from the ground it is drawn on.
+    const { variables } = diagramLook(colors);
+    expect(variables['textColor']).not.toBe(variables['background']);
+    expect(variables['textColor']).toBe('#ffffff');
   });
 
   it('draws a light theme over Light', () => {

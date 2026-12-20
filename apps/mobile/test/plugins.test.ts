@@ -269,6 +269,28 @@ describe('the phone’s plugins', () => {
     ]);
   });
 
+  it('says each new listing as it ends, and not a listing answered from the last', async () => {
+    state.approvals = [
+      { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    const { plugins } = session([
+      { id: 'on', versions: [{ hash: HASH, manifest: manifest('on') }] },
+    ]);
+    let heard = 0;
+    plugins.onListed(() => (heard += 1));
+    await plugins.set();
+    await Promise.resolve();
+    expect(heard).toBe(1);
+    // Within the minute: the same listing, said once.
+    await plugins.set();
+    await Promise.resolve();
+    expect(heard).toBe(1);
+    plugins.changed();
+    await plugins.set();
+    await Promise.resolve();
+    expect(heard).toBe(2);
+  });
+
   it('lists afresh and tells the pages when the person changes their plugins under You', async () => {
     state.approvals = [
       { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },

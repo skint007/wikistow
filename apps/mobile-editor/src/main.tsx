@@ -681,6 +681,12 @@ function showPalette(palette: string, theme = '') {
   style.textContent = theme;
 }
 
+/** The palette or theme changed with the editor open: so does what its plugins' frames draw. */
+function restyle(palette: string, theme?: string) {
+  showPalette(palette, theme);
+  editorPlugins.restyle();
+}
+
 function Root() {
   const [opening, setOpening] = useState<Opening | null>(null);
   // A merge on its own, with no editor (#1274), once its words have loaded.
@@ -717,7 +723,7 @@ function Root() {
           return;
         }
         if (message.type === 'look') {
-          showPalette(message.palette, message.theme);
+          restyle(message.palette, message.theme);
           return;
         }
         if (message.type === 'mergeOnly') {

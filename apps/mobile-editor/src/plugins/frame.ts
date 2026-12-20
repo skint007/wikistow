@@ -442,13 +442,18 @@ function setter(key: string, value: unknown) {
   ask('view.setProperty', [key, value]).catch(() => {});
 }
 
+/** The page's look, as the frame last had it: the first of its styles. */
+let look: HTMLStyleElement | null = null;
+
 async function start(given: FrameStart) {
   started = given;
   location = given.location;
   document.documentElement.lang = given.language;
-  for (const css of given.styles) {
+  for (const [at, css] of given.styles.entries()) {
     const style = document.createElement('style');
     style.textContent = css;
+    // The first is the page's look, given again as it changes (`look`).
+    if (at === 0) look = style;
     document.head.append(style);
   }
   const host = hostFor(given);
@@ -556,6 +561,10 @@ addEventListener('message', (event: MessageEvent<ToFrame>) => {
     case 'location':
       // Where the person is now, as `host.app.location.get` reads it.
       location = message.location;
+      return;
+    case 'look':
+      // The page's palette or theme changed: what the view draws takes it.
+      if (look && typeof message.look === 'string') look.textContent = message.look;
       return;
   }
 });

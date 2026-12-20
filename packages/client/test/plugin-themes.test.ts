@@ -54,20 +54,24 @@ describe('plugin themes', () => {
   });
 
   it('reads the tokens a theme sets, as a later rule overrides an earlier', () => {
-    const tokens = themeTokens(dusk);
+    const tokens = themeTokens(dusk, 'slate');
     expect(tokens['background']).toBe('#1b1424');
     expect(tokens['primary-soft']).toBe('rgba(240, 166, 202, 0.14)');
     expect(tokens['cover']).toBe('linear-gradient(120deg, #4b2a5e 0%, #8a3f6b 55%, #e07a5f 100%)');
     // Not a page rule's.
     expect(Object.keys(tokens).every((name) => !name.includes(' '))).toBe(true);
     expect(
-      themeTokens(`
+      themeTokens(
+        `
         /* :root { --background: red; } */
         :root, [data-theme] { --background: #111; --primary: var(--x); }
         .page-body h1 { --background: blue; }
         @media (min-width: 1px) { :root { --card: #222; } }
         [data-theme="slate"] { --background: #333 !important; }
-      `),
+        [data-theme="light"] { --background: #fff; }
+      `,
+        'slate',
+      ),
     ).toEqual({ background: '#333' });
   });
 });

@@ -282,15 +282,48 @@ export function painted(colours: string[]): string {
   return `#${hex(r)}${hex(g)}${hex(b)}`;
 }
 
-/** A `#rrggbb` or `rgba(r, g, b, a)` colour's parts, or null for anything else. */
-function rgba(colour: string): [number, number, number, number] | null {
-  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(colour);
-  if (hex) return [parseInt(hex[1]!, 16), parseInt(hex[2]!, 16), parseInt(hex[3]!, 16), 1];
-  const fn = /^rgba?\(\s*([\d.]+)\s*,\s*([\d.]+)\s*,\s*([\d.]+)\s*(?:,\s*([\d.]+)\s*)?\)$/.exec(
-    colour,
-  );
+/**
+ * A colour's parts (0–255, and alpha 0–1), or null for anything else: hex
+ * (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`), `rgb()`/`rgba()` and
+ * `hsl()`/`hsla()` with commas, and `transparent`. What the phone's own
+ * screens draw from a theme, and what a diagram's colours are painted from.
+ */
+export function rgba(colour: string): [number, number, number, number] | null {
+  const text = colour.trim();
+  if (/^transparent$/i.test(text)) return [0, 0, 0, 0];
+  const hex = /^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(text)?.[1];
+  if (hex) {
+    const long = hex.length <= 4 ? hex.replace(/./g, (digit) => digit + digit) : hex;
+    const part = (at: number) => parseInt(long.slice(at, at + 2), 16);
+    return [part(0), part(2), part(4), long.length === 8 ? part(6) / 255 : 1];
+  }
+  const fn = /^(rgba?|hsla?)\(\s*([^)]*)\)$/i.exec(text);
   if (!fn) return null;
-  return [Number(fn[1]), Number(fn[2]), Number(fn[3]), fn[4] === undefined ? 1 : Number(fn[4])];
+  const parts = fn[2]!.split(',').map((each) => each.trim());
+  if (parts.length !== 3 && parts.length !== 4) return null;
+  const number = (part: string, percentOf: number) => {
+    const read = /^(\d*\.?\d+)(%?)$/.exec(part);
+    if (!read) return null;
+    const value = Number(read[1]);
+    return read[2] ? (value / 100) * percentOf : value;
+  };
+  const alpha = parts[3] === undefined ? 1 : number(parts[3], 1);
+  if (alpha === null) return null;
+  if (fn[1]!.toLowerCase().startsWith('rgb')) {
+    const [r, g, b] = parts.slice(0, 3).map((part) => number(part, 255));
+    if (r == null || g == null || b == null) return null;
+    return [Math.min(r, 255), Math.min(g, 255), Math.min(b, 255), Math.min(alpha, 1)];
+  }
+  const hue = /^\d*\.?\d+$/.test(parts[0]!) ? Number(parts[0]) : null;
+  const [sat, light] = parts
+    .slice(1, 3)
+    .map((part) => (part.endsWith('%') ? number(part, 1) : null));
+  if (hue === null || sat == null || light == null) return null;
+  // As CSS works hsl() out.
+  const k = (n: number) => (n + hue / 30) % 12;
+  const a = sat * Math.min(light, 1 - light);
+  const f = (n: number) => 255 * (light - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)));
+  return [f(0), f(8), f(4), Math.min(alpha, 1)];
 }
 
 /** What the native screens draw with. */
@@ -401,14 +434,6 @@ export const paletteFor = (choice: ThemeChoice, phone: 'light' | 'dark' | null):
   choice === 'system' ? (phone === 'dark' ? 'slate' : 'light') : choice;
 
 /**
- * A colour the phone's own screens can draw, as a theme may set it: hex,
- * or `rgb()`/`rgba()`/`hsl()`/`hsla()` with commas. Anything else (another
- * colour space, a gradient, a token that reads another) stays the palette's.
- */
-const NATIVE_COLOUR =
-  /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\(\s*[\d.]+%?\s*(?:,\s*[\d.]+%?\s*){2,3}\)|transparent)$/i;
-
-/**
  * A plugin's theme (#1270) as the phone draws it, over the built-in palette
  * its base names, as the web's: Light for a light theme, Midnight slate
  * for a dark one. Its stylesheet goes to the pages in a WebView whole; the
@@ -423,12 +448,15 @@ export function themedColors(theme: {
 }): Colors {
   const palette: Palette = theme.base === 'light' ? 'light' : 'slate';
   const base: Record<string, string> = TOKENS[palette];
-  const set = themeTokens(theme.css);
+  const set = themeTokens(theme.css, palette);
   const tokens = Object.fromEntries(
     Object.entries(base).map(([name, value]) => {
       const given = set[name];
+      // A colour the phone's own screens draw, and diagrams paint from, as
+      // `rgba` reads it; anything else (another colour space, a token that
+      // reads another) stays the palette's. The band is CSS, for its swatch.
       const drawn =
-        name === 'cover' ? given !== undefined : given !== undefined && NATIVE_COLOUR.test(given);
+        name === 'cover' ? given !== undefined : given !== undefined && rgba(given) !== null;
       return [name, drawn ? given : value];
     }),
   ) as PaletteTokens;
