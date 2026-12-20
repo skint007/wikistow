@@ -356,7 +356,8 @@ const diagramHost = {
 
 /** Of the shell's catalogs, only what the reader's plugins show: a panel's dialog (#1270). */
 const READER_SHELL_WORDS = ['dialog'];
-const shellCatalogs = /packages\/ui\/src\/locales\/[^/]+\/shell\.json$/;
+// Not English's, which the UI imports whole for its own reads, as `errors.ts` does at load.
+const shellCatalogs = /packages\/ui\/src\/locales\/(?!en\/)[^/]+\/shell\.json$/;
 const readerShellWords = {
   name: 'wikistow-reader-shell-words',
   enforce: 'pre' as const,

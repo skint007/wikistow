@@ -10,9 +10,8 @@
 import type { PropertyData } from '@wikistow/client';
 import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import { useCallback, useEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
-import { BackHandler } from 'react-native';
 import type { WebView } from 'react-native-webview';
 import {
   commandsOf,
@@ -91,8 +90,6 @@ export function useReaderPlugins(
 ) {
   const latest = useRef(shown);
   latest.current = shown;
-  const aheadNow = useRef(ahead);
-  aheadNow.current = ahead;
   const opener = useRef(open);
   opener.current = open;
   const leaving = useRef(left);
@@ -132,7 +129,7 @@ export function useReaderPlugins(
           language,
           properties,
           ...parts,
-          ahead: aheadNow.current,
+          ...placeState(),
         };
         run(`${script};window.wikistowPlugins && window.wikistowPlugins(${JSON.stringify(sent)})`);
       };
@@ -161,7 +158,7 @@ export function useReaderPlugins(
     return () => {
       gone = true;
     };
-  }, [shown, doc, give, ahead]);
+  }, [shown, doc, give]);
   // The commands the document loaded now registered, as it last said; none for another.
   const [commands, setCommands] = useState<{
     doc: number;
@@ -174,45 +171,62 @@ export function useReaderPlugins(
     pageId: string;
     list: PluginPanel[];
   } | null>(null);
-  /** The document showing one of its panels, as it last said; null while none shows. */
-  const [panelShown, setPanelShown] = useState<number | null>(null);
   /**
-   * The panel the person chose, by the document it was opened in: kept
-   * while it shows, so a document drawn afresh for the same page opens it again.
+   * The panel open on the page, as the web's page keeps which one is: the
+   * app's alone, which each document is told (`placeState`) and shows while
+   * its plugin has it registered. It goes as the person closes it, or the
+   * screen shows another page; another version, in a document drawn afresh,
+   * keeps it.
    */
-  const chosenPanel = useRef<{ doc: number; pageId: string; pluginId: string; id: string } | null>(
-    null,
-  );
-  const openIn = useCallback(
-    (pluginId: string, id: string) =>
-      run(
-        `window.wikistowOpenPanel && window.wikistowOpenPanel(${JSON.stringify({ pluginId, id })})`,
-      ),
-    [run],
-  );
-  /** Open one of the document's panels over the page, as the person chose it in its menu. */
-  const openPanel = useCallback(
-    (pluginId: string, id: string) => {
-      const from = docNow.current;
-      const pageId = latest.current?.page.pageId;
-      if (from === null || !pageId) return;
-      chosenPanel.current = { doc: from, pageId, pluginId, id };
-      openIn(pluginId, id);
-    },
-    [openIn],
-  );
-  // Back closes the panel shown first, while this screen is in front, as
-  // the web's Escape closes its dialog.
-  const showingPanel = panelShown !== null && panelShown === doc;
+  const [panel, setPanel] = useState<{ pageId: string; pluginId: string; id: string } | null>(null);
+  const shownPage = shown?.page.pageId ?? null;
+  const panelHere = panel && panel.pageId === shownPage ? panel : null;
+  /** What the document's places are told: whether the page is ahead, and the panel open. */
+  const placeNow = useRef({
+    ahead,
+    panel: panelHere && { pluginId: panelHere.pluginId, id: panelHere.id },
+  });
+  placeNow.current = {
+    ahead,
+    panel: panelHere && { pluginId: panelHere.pluginId, id: panelHere.id },
+  };
+  const placeState = useCallback(() => placeNow.current, []);
+  // Told at once, as it changes, to a document that has the plugins'
+  // script: never behind a listing of the plugins. One that doesn't yet is
+  // told with its plugins.
+  const placeText = JSON.stringify(placeNow.current);
+  useEffect(() => {
+    if (doc === null || givenIn.current !== doc) return;
+    run(`window.wikistowPlaceState && window.wikistowPlaceState(${placeText})`);
+  }, [placeText, doc, run]);
+  /** Open one of the page's panels over it, as the person chose it in its menu. */
+  const openPanel = useCallback((pluginId: string, id: string) => {
+    const pageId = latest.current?.page.pageId;
+    if (pageId) setPanel({ pageId, pluginId, id });
+  }, []);
+  /** The document showing the panel, as it last said; null while none shows. */
+  const [panelShown, setPanelShown] = useState<number | null>(null);
+  // While it shows, going back closes it first, as the web's Escape closes
+  // its dialog: Android's Back and the header's, which go through the
+  // stack, and the swipe back, which is turned off meanwhile. A screen
+  // taken away for a reason (the page deleted, moved) still goes.
+  const showingPanel = panelHere !== null && panelShown !== null && panelShown === doc;
+  const navigation = useNavigation();
   useFocusEffect(
     useCallback(() => {
       if (!showingPanel) return;
-      const back = BackHandler.addEventListener('hardwareBackPress', () => {
-        run('window.wikistowClosePanel && window.wikistowClosePanel()');
-        return true;
+      navigation.setOptions({ gestureEnabled: false });
+      const stop = navigation.addListener('beforeRemove', (event) => {
+        const { type } = event.data.action;
+        if (type !== 'GO_BACK' && type !== 'POP') return;
+        event.preventDefault();
+        setPanel(null);
       });
-      return () => back.remove();
-    }, [showingPanel, run]),
+      return () => {
+        stop();
+        navigation.setOptions({ gestureEnabled: true });
+      };
+    }, [showingPanel, navigation]),
   );
   /** Commands run, waiting for the document to say they're done, by number. */
   const running = useRef(
@@ -277,28 +291,16 @@ export function useReaderPlugins(
         const page = latest.current?.page.pageId;
         if (!list || from === null || !page) return true;
         setPanels({ doc: from, pageId: page, list });
-        // The panel open as the page was drawn afresh, as for another
-        // version: opened again in this document, if its plugin runs here.
-        // Its first list says, once its plugins have started.
-        const chosen = chosenPanel.current;
-        // Not over a page ahead of the server, whose panels wait.
-        if (chosen && chosen.doc !== from && aheadNow.current) chosenPanel.current = null;
-        else if (chosen && chosen.doc !== from) {
-          const there =
-            chosen.pageId === page &&
-            list.some(({ pluginId, id }) => pluginId === chosen.pluginId && id === chosen.id);
-          chosenPanel.current = there ? { ...chosen, doc: from } : null;
-          if (there) openIn(chosen.pluginId, chosen.id);
-        }
         return true;
       }
       if (message.type === 'panelShown') {
         const from = docNow.current;
-        if (from === null) return true;
-        const open = message['open'] === true;
-        setPanelShown(open ? from : null);
-        // Closed in the document that shows it: by the person, or as its plugin stopped.
-        if (!open && chosenPanel.current?.doc === from) chosenPanel.current = null;
+        if (from !== null) setPanelShown(message['open'] === true ? from : null);
+        return true;
+      }
+      if (message.type === 'panelClosed') {
+        // The person closed it in its dialog.
+        if (docNow.current !== null) setPanel(null);
         return true;
       }
       if (message.type === 'commandDone') {

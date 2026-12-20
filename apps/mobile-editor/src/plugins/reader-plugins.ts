@@ -12,16 +12,16 @@
 // page's "…" menu, and each runs here on the page as read, when the app asks.
 //
 // From the app (`injectJavaScript`):
-//   wikistowPlugins({ set, page, version, revision, language, properties, blocks, spans, ahead })
+//   wikistowPlugins({ set, page, version, revision, language, properties, blocks, spans, ahead, panel })
 //   wikistowPluginAnswer({ id, value } | { id, error })
 //   wikistowRunCommand({ id, pluginId, commandId, shown: { version, revision } })
 //   wikistowPluginView({ set, language, pluginId, viewId }), in a plugin
 //   page's own document (`viewDocument`): its `app.view` drawn there.
-//   wikistowOpenPanel({ pluginId, id }), wikistowClosePanel(): a panel
-//   chosen in the page's menu, shown over the page (`reader-places.tsx`).
+//   wikistowPlaceState({ ahead, panel }): whether the page is ahead of the
+//   server, and the panel open over it (`reader-places.tsx`), as they change.
 // To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, call, args },
 // { type: 'commands', commands }, { type: 'commandDone', id, error? },
-// { type: 'panels', panels }, { type: 'panelShown', open },
+// { type: 'panels', panels }, { type: 'panelShown', open }, { type: 'panelClosed' },
 // { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
 // each with the read the document was made from (`read`), as the reader's
 // script says it: only the page's own script knows it, never a frame.
@@ -41,8 +41,7 @@ type Reader = {
   wikistowPlugins?: (given: Given) => void;
   wikistowPluginAnswer?: (answer: Answer) => void;
   wikistowPluginView?: (given: ViewGiven) => void;
-  wikistowOpenPanel?: (panel: OpenPanel) => void;
-  wikistowClosePanel?: () => void;
+  wikistowPlaceState?: (state: PlaceState) => void;
   wikistowRunCommand?: (asked: {
     id: number;
     pluginId: string;
@@ -65,12 +64,15 @@ type Given = {
   blocks: { id: string; language: string; source: string }[];
   /** Each span a plugin claims (`plugin:<id>/<type> …`), by its element's ID. */
   spans: { id: string; code: string }[];
-  /**
-   * What shows is ahead of the server, as a draft waiting on the phone: the
-   * page's places wait, as their handles would read the version before it.
-   */
-  ahead?: boolean;
-};
+} & PlaceState;
+
+/**
+ * What the app says of the page's places, with the plugins and as it
+ * changes: whether what shows is ahead of the server, as a draft waiting on
+ * the phone, while which they wait, as their handles would read the version
+ * before it; and the panel open on the page, if any.
+ */
+type PlaceState = { ahead: boolean; panel: OpenPanel | null };
 
 /** What the app gives a plugin page's document: the plugins, and which view to draw. */
 type ViewGiven = { set: PluginSet | null; language: string; pluginId: string; viewId: string };
@@ -241,8 +243,7 @@ const tell = (message: object) =>
 
 // The page's places, where its plugins' views go beside the page, and its panels.
 const places = readerPlaces({ runtime: phone.runtime, css, tell });
-reader.wikistowOpenPanel = (panel) => places.openPanel(panel);
-reader.wikistowClosePanel = () => places.closePanel();
+reader.wikistowPlaceState = (state) => places.state(state);
 
 // The commands the running plugins registered, told to the app as they change.
 let toldCommands = '';
@@ -302,13 +303,12 @@ reader.wikistowPlugins = (next) => {
       revision: next.revision,
       draft: null,
     },
-    next.ahead === true,
+    { ahead: next.ahead, panel: next.panel },
   );
   giving = giving.then(async () => {
     await showLanguage(next.language as ShownLanguage).catch(() => {});
     await phone.set(next.set);
     claim();
-    places.started();
   });
 };
 

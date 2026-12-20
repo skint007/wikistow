@@ -9,9 +9,11 @@
 //
 // A plugin's `page.panel` opens, when the person chooses it in the page's
 // "…" menu, in a dialog over the page, as the web's opens from its page
-// menu: the web's own `Dialog`, in a shadow root of its own. It closes as
-// its plugin stops, and the app is told whether one shows, so the phone's
-// Back closes it first.
+// menu: the web's own `Dialog`, in a shadow root of its own. Which one is
+// open is the app's to say, as the web's page keeps it: it shows while its
+// plugin has it registered, and again once it has it again. The app is told
+// whether one shows, so the phone's Back closes it first, and when the
+// person closes it in its dialog.
 import {
   Dialog,
   DialogContent,
@@ -110,8 +112,6 @@ export function readerPlaces({
   let shown: ShownPage | null = null;
   /** What shows is ahead of the server, as a draft waiting on the phone. */
   let ahead = false;
-  /** The plugins given have started, or had their time to. */
-  let started = false;
 
   /** A shadow root of its own in a new element, with the app's styles, and the element to draw in. */
   const shadowed = (tag: 'div' | 'span' = 'div') => {
@@ -194,24 +194,12 @@ export function readerPlaces({
     }
     for (const key of [...drawn.keys()]) if (!wanted.has(key)) undraw(key);
     tellPanels();
-    // A panel whose plugin stopped closes, as the web's does, and one over a page ahead of the server.
-    const open = panel.open;
-    if (
-      open &&
-      (ahead ||
-        !regions['page.panel'].some(
-          ({ pluginId, id }) => pluginId === open.pluginId && id === open.id,
-        ))
-    )
-      setPanel(null);
+    showPanel();
   };
 
   // The panels the running plugins registered, told to the app as they change.
   let toldPanels = '';
   const tellPanels = () => {
-    // Not until the plugins given have started: the app reopens a panel by
-    // the first list a document tells it, which must have them all.
-    if (!started) return;
     const panels: PanelEntry[] = shown
       ? runtime
           .get()
@@ -232,8 +220,11 @@ export function readerPlaces({
     tell({ type: 'panels', panels });
   };
 
-  // The panel shown, if any, in a dialog of its own over the page, with the
-  // page it shows: one state, so the dialog draws both as one.
+  // The panel the app says is open (`chosen`), as the web's page keeps
+  // which one is: shown over the page while its plugin has it registered,
+  // and the page shown is on the server; otherwise not, and shown again
+  // once it can be, as the web's shows again a panel whose plugin runs again.
+  let chosen: OpenPanel | null = null;
   let panel: PanelState = { open: null, shown: null };
   let panelRoot: Root | null = null;
   const panelListeners = new Set<() => void>();
@@ -242,57 +233,75 @@ export function readerPlaces({
     panelListeners.add(listener);
     return () => void panelListeners.delete(listener);
   };
-  let toldOpen = false;
-  const setPanel = (open: OpenPanel | null) => {
-    const next = open && shown ? open : null;
-    if (panel.open === next && panel.shown === shown) return;
-    panel = { open: next, shown };
-    for (const listener of panelListeners) listener();
-    if (toldOpen !== (next !== null)) {
-      toldOpen = next !== null;
-      tell({ type: 'panelShown', open: toldOpen });
+  let toldShown = false;
+  /** Show the chosen panel if it can be now, or nothing; and tell the app whether one shows. */
+  const showPanel = () => {
+    const want = chosen;
+    const registered =
+      want !== null &&
+      runtime
+        .get()
+        .regions['page.panel'].some(
+          ({ pluginId, id }) => pluginId === want.pluginId && id === want.id,
+        );
+    const open = want && registered && shown && !ahead ? want : null;
+    if (open && !panelRoot) {
+      const { host, element } = shadowed();
+      document.body.append(host);
+      panelRoot = createRoot(element);
+      panelRoot.render(
+        <PluginsContext value={runtime}>
+          <Panel now={panelNow} changes={panelChanges} onDismiss={dismiss} />
+        </PluginsContext>,
+      );
     }
+    if (panel.open !== open || panel.shown !== shown) {
+      panel = { open, shown };
+      for (const listener of panelListeners) listener();
+    }
+    if (toldShown !== (open !== null)) {
+      toldShown = open !== null;
+      tell({ type: 'panelShown', open: toldShown });
+    }
+  };
+  /** The person closed the panel shown, in its dialog: the app's choice goes. */
+  const dismiss = () => {
+    // Only while it shows: one hidden here closes its dialog, which says so too.
+    if (!panel.open) return;
+    chosen = null;
+    showPanel();
+    tell({ type: 'panelClosed' });
   };
 
   runtime.subscribe(draw);
 
   return {
-    /** The page shown now, which each view's handle reads; null while it has none. */
-    shown(next: ShownPage | null, aheadNow = false) {
-      ahead = aheadNow;
+    /**
+     * The page shown now, which each view's handle reads, or null while it
+     * has none; whether it is ahead of the server; and the panel the app
+     * says is open on it.
+     */
+    shown(next: ShownPage | null, state: { ahead: boolean; panel: OpenPanel | null }) {
+      ahead = state.ahead;
+      chosen = state.panel;
       const was = shown;
+      // The same version keeps its object, so its views aren't drawn again.
       const same =
         was !== null &&
         next !== null &&
         was.page.spaceId === next.page.spaceId &&
-        was.page.pageId === next.page.pageId;
-      // Another version of the same page keeps the version object for the same one.
-      if (!(same && was.version === next.version && was.revision === next.revision)) shown = next;
+        was.page.pageId === next.page.pageId &&
+        was.version === next.version &&
+        was.revision === next.revision;
+      if (!same) shown = next;
       draw();
-      // Another version of the page keeps its panel, drawn for it; another page, or none, closes it.
-      setPanel(same ? panel.open : null);
     },
-    /** The plugins given have started: their panels are told from now. */
-    started() {
-      started = true;
-      tellPanels();
+    /** What the app says now, as it changes: whether the page is ahead, and the panel open. */
+    state(state: { ahead: boolean; panel: OpenPanel | null }) {
+      ahead = state.ahead;
+      chosen = state.panel;
+      draw();
     },
-    /** Open one of the page's panels, as the person chose it in the page's menu. */
-    openPanel(next: OpenPanel) {
-      if (!shown || ahead) return;
-      if (!panelRoot) {
-        const { host, element } = shadowed();
-        document.body.append(host);
-        panelRoot = createRoot(element);
-        panelRoot.render(
-          <PluginsContext value={runtime}>
-            <Panel now={panelNow} changes={panelChanges} onClose={() => setPanel(null)} />
-          </PluginsContext>,
-        );
-      }
-      setPanel({ pluginId: next.pluginId, id: next.id });
-    },
-    closePanel: () => setPanel(null),
   };
 }
 
@@ -302,16 +311,16 @@ type PanelState = { open: OpenPanel | null; shown: ShownPage | null };
 /**
  * The panel shown, as the web's `page.panel` place draws a plugin's: a
  * dialog with its title, from whom it comes, and its view of the page
- * shown. One whose plugin stopped closes.
+ * shown. Closed by the person, it says so (`onDismiss`).
  */
 function Panel({
   now,
   changes,
-  onClose,
+  onDismiss,
 }: {
   now: () => PanelState;
   changes: (listener: () => void) => () => void;
-  onClose: () => void;
+  onDismiss: () => void;
 }) {
   const { regions, plugins } = usePlugins();
   const { t } = useT('plugins');
@@ -322,7 +331,7 @@ function Panel({
   const nameOf = (pluginId: string) =>
     plugins.find(({ plugin }) => plugin.manifest.id === pluginId)?.plugin.manifest.name ?? pluginId;
   return (
-    <Dialog open={Boolean(showing && page)} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open={Boolean(showing && page)} onOpenChange={(next) => !next && onDismiss()}>
       {showing && page && (
         <DialogContent>
           <DialogHeader>

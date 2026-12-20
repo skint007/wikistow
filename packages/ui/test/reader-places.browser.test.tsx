@@ -71,6 +71,10 @@ function recorder(text: string) {
   return { view: view as View<never>, drawn, undone: () => undone };
 }
 
+/** Nothing ahead of the server, and no panel open: what most of these tests show. */
+const plain = { ahead: false, panel: null };
+const notes = { pluginId: 'tidy', id: 'notes' };
+
 const page = (revision = 'r1', pageId = 'p'): ShownPage => ({
   page: { spaceId: 's', pageId },
   version: 'published',
@@ -106,7 +110,7 @@ describe('the phone reader’s places', () => {
       { region: 'page.toolbar', pluginId: 'tidy', id: 't', view: button.view },
     ]);
     const places = readerPlaces({ runtime, css: '', tell: () => {} });
-    places.shown(page());
+    places.shown(page(), plain);
 
     // The toolbar's row over the banner; the header between banner and title.
     expect(document.body.firstElementChild).toBe(box('page.toolbar'));
@@ -138,13 +142,13 @@ describe('the phone reader’s places', () => {
       { region: 'page.header', pluginId: 'tidy', id: 'h', view: header.view },
     ]);
     const places = readerPlaces({ runtime: fake.runtime, css: '', tell: () => {} });
-    places.shown(page());
+    places.shown(page(), plain);
     // The same version given again, as the plugins list again: drawn once still.
-    places.shown(page());
+    places.shown(page(), plain);
     fake.register([{ region: 'page.header', pluginId: 'tidy', id: 'h', view: header.view }]);
     expect(header.drawn).toHaveLength(1);
     // Another version: drawn afresh for it.
-    places.shown(page('r2'));
+    places.shown(page('r2'), plain);
     expect(header.drawn).toHaveLength(2);
     expect(header.undone()).toBe(1);
     // Its plugin registers another view instead: the first goes, and so does an empty place.
@@ -153,77 +157,9 @@ describe('the phone reader’s places', () => {
     expect(box('page.header')).toBeNull();
     expect(other.drawn).toHaveLength(1);
     // No page shown: nothing is.
-    places.shown(null);
+    places.shown(null, plain);
     expect(other.undone()).toBe(1);
     expect(box('page.footer')).toBeNull();
-  });
-
-  it('lists the panels to the app, and shows the one chosen over the page until it is closed', async () => {
-    readerBody();
-    const told: { type: string }[] = [];
-    const panel = recorder('panel');
-    const fake = fakeRuntime([
-      { region: 'page.panel', pluginId: 'tidy', id: 'notes', title: 'Notes', view: panel.view },
-    ]);
-    const places = readerPlaces({
-      runtime: fake.runtime,
-      css: '',
-      tell: (message) => void told.push(message as { type: string }),
-    });
-    places.shown(page());
-    // Told once the plugins given have started, not before.
-    expect(told).toEqual([]);
-    places.started();
-    expect(told).toContainEqual({
-      type: 'panels',
-      panels: [{ pluginId: 'tidy', id: 'notes', title: 'Notes', name: 'Tidy' }],
-    });
-
-    await act(async () => places.openPanel({ pluginId: 'tidy', id: 'notes' }));
-    expect(told.at(-1)).toEqual({ type: 'panelShown', open: true });
-    expect(panel.drawn).toHaveLength(1);
-    const dialog = panel.drawn[0]!.element.closest('dialog');
-    expect(dialog?.open).toBe(true);
-    expect(dialog?.querySelector('h2')?.textContent).toBe('Notes');
-    expect(dialog?.textContent).toContain('Tidy');
-
-    // Another version of the same page keeps it, drawn for that one.
-    await act(async () => places.shown(page('r2')));
-    expect(panel.drawn).toHaveLength(2);
-    expect(panel.drawn[1]!.element.closest('dialog')?.open).toBe(true);
-
-    // Closed from the app, as by Back.
-    await act(async () => places.closePanel());
-    expect(told.at(-1)).toEqual({ type: 'panelShown', open: false });
-    expect(panel.undone()).toBe(2);
-  });
-
-  it('closes a panel as its plugin stops, or as another page shows', async () => {
-    readerBody();
-    const told: { type: string; open?: boolean }[] = [];
-    const panel = recorder('panel');
-    const registered: Item[] = [
-      { region: 'page.panel', pluginId: 'tidy', id: 'notes', title: 'Notes', view: panel.view },
-    ];
-    const fake = fakeRuntime(registered);
-    const places = readerPlaces({
-      runtime: fake.runtime,
-      css: '',
-      tell: (message) => void told.push(message as { type: string }),
-    });
-    places.shown(page());
-    places.started();
-    await act(async () => places.openPanel({ pluginId: 'tidy', id: 'notes' }));
-    await act(async () => fake.register([]));
-    expect(told.at(-1)).toEqual({ type: 'panelShown', open: false });
-    expect(told).toContainEqual({ type: 'panels', panels: [] });
-    expect(panel.undone()).toBe(1);
-
-    fake.register(registered);
-    await act(async () => places.openPanel({ pluginId: 'tidy', id: 'notes' }));
-    expect(told.at(-1)).toEqual({ type: 'panelShown', open: true });
-    await act(async () => places.shown(page('r1', 'other')));
-    expect(told.at(-1)).toEqual({ type: 'panelShown', open: false });
   });
 
   it('places a view registered late among the others without moving them', () => {
@@ -234,7 +170,7 @@ describe('the phone reader’s places', () => {
       { region: 'page.header', pluginId: 'tidy', id: 'b', view: second.view },
     ]);
     const places = readerPlaces({ runtime: fake.runtime, css: '', tell: () => {} });
-    places.shown(page());
+    places.shown(page(), plain);
     const hostOf = (view: ReturnType<typeof recorder>) =>
       (view.drawn.at(-1)!.element.getRootNode() as ShadowRoot).host;
     const kept = hostOf(second);
@@ -256,13 +192,62 @@ describe('the phone reader’s places', () => {
     expect([...box('page.header')!.children]).toEqual([hostOf(first), kept]);
   });
 
-  it('holds the places, and panels, while what shows is ahead of the server', async () => {
+  it('lists the panels to the app, and shows the one it says is open while it can', async () => {
+    readerBody();
+    const told: { type: string; open?: boolean }[] = [];
+    const panel = recorder('panel');
+    const registered: Item[] = [
+      { region: 'page.panel', pluginId: 'tidy', id: 'notes', title: 'Notes', view: panel.view },
+    ];
+    const fake = fakeRuntime(registered);
+    const places = readerPlaces({
+      runtime: fake.runtime,
+      css: '',
+      tell: (message) => void told.push(message as { type: string }),
+    });
+    places.shown(page(), plain);
+    expect(told).toContainEqual({
+      type: 'panels',
+      panels: [{ pluginId: 'tidy', id: 'notes', title: 'Notes', name: 'Tidy' }],
+    });
+
+    await act(async () => places.state({ ahead: false, panel: notes }));
+    expect(told.at(-1)).toEqual({ type: 'panelShown', open: true });
+    expect(panel.drawn).toHaveLength(1);
+    const dialog = panel.drawn[0]!.element.closest('dialog');
+    expect(dialog?.open).toBe(true);
+    expect(dialog?.querySelector('h2')?.textContent).toBe('Notes');
+    expect(dialog?.textContent).toContain('Tidy');
+
+    // Another version of the same page: drawn for that one, still open.
+    await act(async () => places.shown(page('r2'), { ahead: false, panel: notes }));
+    expect(panel.drawn).toHaveLength(2);
+    expect(panel.drawn[1]!.element.closest('dialog')?.open).toBe(true);
+
+    // Its plugin stops: it hides, and the app's choice stands; back, it shows again.
+    await act(async () => fake.register([]));
+    expect(told.at(-1)).toEqual({ type: 'panelShown', open: false });
+    expect(told.some(({ type }) => type === 'panelClosed')).toBe(false);
+    await act(async () => fake.register(registered));
+    expect(told.at(-1)).toEqual({ type: 'panelShown', open: true });
+
+    // Ahead of the server, it waits, and shows again once saved.
+    await act(async () => places.state({ ahead: true, panel: notes }));
+    expect(told.at(-1)).toEqual({ type: 'panelShown', open: false });
+    await act(async () => places.shown(page('r3'), { ahead: false, panel: notes }));
+    expect(told.at(-1)).toEqual({ type: 'panelShown', open: true });
+
+    // The app closes it, as Back does.
+    await act(async () => places.state(plain));
+    expect(told.at(-1)).toEqual({ type: 'panelShown', open: false });
+    expect(told.some(({ type }) => type === 'panelClosed')).toBe(false);
+  });
+
+  it('tells the app when the person closes the panel in its dialog', async () => {
     readerBody();
     const told: { type: string }[] = [];
-    const header = recorder('header');
     const panel = recorder('panel');
     const fake = fakeRuntime([
-      { region: 'page.header', pluginId: 'tidy', id: 'h', view: header.view },
       { region: 'page.panel', pluginId: 'tidy', id: 'notes', title: 'Notes', view: panel.view },
     ]);
     const places = readerPlaces({
@@ -270,24 +255,31 @@ describe('the phone reader’s places', () => {
       css: '',
       tell: (message) => void told.push(message as { type: string }),
     });
-    places.shown(page(), true);
-    places.started();
+    await act(async () => places.shown(page(), { ahead: false, panel: notes }));
+    const dialog = panel.drawn[0]!.element.closest('dialog')!;
+    const close = [...dialog.querySelectorAll('button')].find(
+      (each) => each.textContent?.includes('dialog.close') || each.querySelector('.sr-only'),
+    );
+    await act(async () => close?.click());
+    expect(told).toContainEqual({ type: 'panelClosed' });
+    expect(told.at(-1)).toEqual({ type: 'panelClosed' });
+    expect(panel.undone()).toBe(1);
+  });
+
+  it('holds the places while what shows is ahead of the server', async () => {
+    readerBody();
+    const header = recorder('header');
+    const fake = fakeRuntime([
+      { region: 'page.header', pluginId: 'tidy', id: 'h', view: header.view },
+    ]);
+    const places = readerPlaces({ runtime: fake.runtime, css: '', tell: () => {} });
+    places.shown(page(), { ahead: true, panel: null });
     expect(box('page.header')).toBeNull();
-    // Listed still, for the app's menu to say they wait.
-    expect(told).toContainEqual({
-      type: 'panels',
-      panels: [{ pluginId: 'tidy', id: 'notes', title: 'Notes', name: 'Tidy' }],
-    });
-    await act(async () => places.openPanel({ pluginId: 'tidy', id: 'notes' }));
-    expect(panel.drawn).toHaveLength(0);
-    // Saved: drawn.
-    places.shown(page('r2'));
+    // Saved: drawn; ahead again, at once: undone.
+    places.shown(page('r2'), plain);
     expect(header.drawn).toHaveLength(1);
-    await act(async () => places.openPanel({ pluginId: 'tidy', id: 'notes' }));
-    expect(panel.drawn).toHaveLength(1);
-    // Ahead again: the open panel closes, and the views wait.
-    await act(async () => places.shown(page('r2'), true));
-    expect(told.at(-1)).toEqual({ type: 'panelShown', open: false });
+    places.state({ ahead: true, panel: null });
     expect(box('page.header')).toBeNull();
+    expect(header.undone()).toBe(1);
   });
 });
