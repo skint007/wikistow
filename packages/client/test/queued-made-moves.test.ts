@@ -76,4 +76,18 @@ describe('withQueued and a move of what was made offline', () => {
     const shown = queueOperations.withQueued(tree, spaceId, [made, move('made', { kind: 'gone' })]);
     expect(parentOf(shown, 'made')).toBeNull();
   });
+
+  it('shows one moved to the top there', () => {
+    const inThere = { ...made, parentId: 'there' } as Entry;
+    const top = { ...move('made'), parentId: null } as Entry;
+    expect(parentOf(queueOperations.withQueued(tree, spaceId, [inThere, top]), 'made')).toBeNull();
+  });
+
+  it('leaves out what changes put in a loop, as one sent before the tree loads again', () => {
+    // `there` moved into `made`, which is made in `there`.
+    const inThere = { ...made, parentId: 'there' } as Entry;
+    const loop = { ...move('there'), parentId: 'made' } as Entry;
+    const shown = queueOperations.withQueued(tree, spaceId, [inThere, loop]);
+    expect(shown.folders.map((folder) => folder.id)).toEqual([]);
+  });
 });

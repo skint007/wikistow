@@ -13,8 +13,13 @@ import { sharePlaces, type SharePlace } from './share';
 type Entry = queueOperations.QueueEntry;
 type WithQueued = typeof queueOperations.withQueued;
 
-/** A place, and whether its folder is one made on this phone and not sent yet. */
-export type Place = SharePlace & { made: boolean };
+/**
+ * A place; whether its folder is one made on this phone and not sent yet
+ * (`made`); the folders it is in, from the top, itself last (`chain`); and
+ * whether it is held back (`held`), as one a change just sent may have
+ * moved, renamed or deleted, until trees loaded since say where it is.
+ */
+export type Place = SharePlace & { made: boolean; chain: string[]; held: boolean };
 
 /** A space's tree as loaded, from the server or as kept, without the queue: its folders, not its pages. */
 export type PlacesTree = { spaceId: SpaceId; tree: Omit<Tree, 'pages'> };
@@ -23,68 +28,102 @@ export type PlacesTree = { spaceId: SpaceId; tree: Omit<Tree, 'pages'> };
 const madeHere = (entry: Entry) =>
   entry.kind === 'folder' || (entry.kind === 'page' && entry.newPage !== null);
 
+/** The changes in a read of the queue that decide where a folder is, or what it is called. */
+export const placeChanges = (entries: readonly Entry[]): Set<string> =>
+  new Set(
+    entries.flatMap((entry) =>
+      entry.kind === 'folder' ||
+      entry.kind === 'rename' ||
+      entry.kind === 'move' ||
+      entry.kind === 'delete'
+        ? [`${entry.kind}:${entry.id}`]
+        : [],
+    ),
+  );
+
+/**
+ * The folders whose change in `before`, reads of the queue since the trees
+ * started loading, is gone from `now`, the newest: sent, discarded or ended
+ * since. The trees may not show what it did yet, so where such a folder is,
+ * and what is in it, isn't known until trees loaded after that.
+ */
+export function goneSince(
+  before: Iterable<ReadonlySet<string>>,
+  now: ReadonlySet<string>,
+): Set<string> {
+  const gone = new Set<string>();
+  for (const read of before) {
+    for (const key of read) if (!now.has(key)) gone.add(key.slice(key.indexOf(':') + 1));
+  }
+  return gone;
+}
+
 /**
  * Every place in `trees` the person can make pages (`sharePlaces`), with
  * the changes waiting in `entries` applied as the Pages tab's tree applies
  * them (`withQueued`): folders renamed, moved or deleted here where they
  * are now, and, with `made`, folders made here and not sent yet, as the
- * web's tree offers them. Not one whose creation stopped, nor anything in
- * it: what is made there would only wait behind it. Without `made`, as for
- * a copy the server makes, or a share, none made here.
+ * web's tree offers them. Not a folder whose own entry stopped, made here
+ * or on the server already, nor anything in it: what is made there waits
+ * behind it. Without `made`, as for a copy the server makes, or a share,
+ * none made here. One in a folder of `held` is marked so.
  */
 export function placesOf(
   withQueued: WithQueued,
   trees: readonly PlacesTree[],
   entries: readonly Entry[],
-  { made }: { made: boolean },
+  { made, held = new Set() }: { made: boolean; held?: ReadonlySet<string> },
 ): Place[] {
   const changes = made ? entries : entries.filter((entry) => !madeHere(entry));
   return trees.flatMap(({ spaceId, tree }) => {
     // Its folders only: the pages don't decide where a share can go.
     const queued = withQueued({ ...tree, pages: [] }, spaceId, changes);
     const listed = new Set<string>(tree.folders.map((folder) => folder.id));
-    // Made here, and not on the server as the tree has it: each stopped or not.
-    const ours = new Map(
-      changes.flatMap((entry) =>
-        entry.kind === 'folder' && entry.spaceId === spaceId && !listed.has(entry.id)
-          ? [[entry.id as string, entry.failure !== null] as const]
-          : [],
-      ),
+    const own = changes.filter(
+      (entry): entry is Extract<Entry, { kind: 'folder' }> =>
+        entry.kind === 'folder' && entry.spaceId === spaceId,
+    );
+    const stopped = new Set<string>(
+      own.flatMap((entry) => (entry.failure !== null ? [entry.id] : [])),
+    );
+    const ours = new Set<string>(
+      own.flatMap((entry) => (entry.failure === null && !listed.has(entry.id) ? [entry.id] : [])),
     );
     const parents = new Map<string, string | null>(
       queued.folders.map((folder) => [folder.id, folder.parentId]),
     );
-    const held = new Map<string, boolean>();
-    /** Whether a folder made here that stopped is `id` or above it. */
-    const behindStopped = (id: string | null): boolean => {
-      const seen: string[] = [];
-      let at = id;
-      let found = false;
-      while (at !== null && !held.has(at) && !seen.includes(at)) {
-        seen.push(at);
-        if (ours.get(at) === true) {
-          found = true;
-          break;
-        }
-        at = parents.get(at) ?? null;
+    /** The folders `id` is in, from the top, itself last; null where they loop. */
+    const chainOf = (id: string): string[] | null => {
+      const up: string[] = [];
+      for (let at: string | null = id; at !== null; at = parents.get(at) ?? null) {
+        if (up.includes(at)) return null;
+        up.push(at);
       }
-      if (!found && at !== null) found = held.get(at) ?? false;
-      for (const each of seen) held.set(each, found);
-      return found;
+      return up.reverse();
     };
+    const chains = new Map<string, string[]>();
+    for (const folder of queued.folders) {
+      const chain = chainOf(folder.id);
+      if (chain && !chain.some((id) => stopped.has(id))) chains.set(folder.id, chain);
+    }
     return sharePlaces(spaceId, {
       space: queued.space && { role: queued.space.role, name: openedName(queued.space.metadata) },
       shares: queued.shares,
       folders: queued.folders
-        .filter((folder) => !behindStopped(folder.id))
+        .filter((folder) => chains.has(folder.id))
         .map((folder) => ({
           id: folder.id as FolderId,
           parentId: folder.parentId as FolderId | null,
           name: openedName(folder.metadata),
         })),
-    }).map((place) => ({
-      ...place,
-      made: place.folderId !== null && ours.get(place.folderId) === false,
-    }));
+    }).map((place) => {
+      const chain = place.folderId === null ? [] : (chains.get(place.folderId) ?? []);
+      return {
+        ...place,
+        made: place.folderId !== null && ours.has(place.folderId),
+        chain,
+        held: chain.some((id) => held.has(id)),
+      };
+    });
   });
 }

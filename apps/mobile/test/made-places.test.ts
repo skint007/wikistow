@@ -1,7 +1,7 @@
 import { queueOperations } from '@wikistow/client';
 import type { SpaceId } from '@wikistow/contracts';
 import { describe, expect, it } from 'vite-plus/test';
-import { placesOf, type PlacesTree } from '../src/made-places.ts';
+import { goneSince, placeChanges, placesOf, type PlacesTree } from '../src/made-places.ts';
 
 // The New tab's places, from the trees as loaded and a read of the queue
 // (#1292): folders made on this phone where the queue has them now.
@@ -80,10 +80,21 @@ const deleted = (id: string): Entry =>
 
 const GONE = { kind: 'gone' } as const;
 
-const shown = (from: PlacesTree[], entries: Entry[], made = true) =>
-  placesOf(queueOperations.withQueued, from, entries, { made }).map(
-    (place) => `${place.path.join(' / ')}${place.made ? ' *' : ''}`,
+const shown = (from: PlacesTree[], entries: Entry[], made = true, held = new Set<string>()) =>
+  placesOf(queueOperations.withQueued, from, entries, { made, held }).map(
+    (place) => `${place.path.join(' / ')}${place.made ? ' *' : ''}${place.held ? ' (held)' : ''}`,
   );
+const rename = (id: string, name: string): Entry =>
+  ({
+    kind: 'rename',
+    id,
+    spaceId,
+    base: { head: `m-${id}`, metadata: named(`Folder ${id}`), region: { kind: 'owner' } },
+    changes: { name },
+    sending: null,
+    failure: null,
+    at: ++at,
+  }) as unknown as Entry;
 
 describe('placesOf', () => {
   it('offers folders made here, marked, in what is made here or on the server', () => {
@@ -156,11 +167,60 @@ describe('placesOf', () => {
   });
 
   it('marks nothing the server lists already, as one renamed while it went', () => {
-    const entries = [folder('s', null, { failure: GONE, name: 'Renamed' })];
+    const entries = [folder('s', null, { tried: true, name: 'Renamed' })];
     expect(shown(trees(serverFolder('s', null)), entries)).toEqual(['Home', 'Home / Folder s']);
+  });
+
+  it('places one whose request may have landed at the top, moved there', () => {
+    const entries = [folder('a', 's', { tried: true }), move('a', null)];
+    expect(shown(trees(serverFolder('s', null)), entries)).toEqual([
+      'Home',
+      'Home / Folder a *',
+      'Home / Folder s',
+    ]);
+  });
+
+  it('leaves out what changes sent since the trees loaded put in a loop', () => {
+    // B was in A; B moved to the top, M made in B, A moved into M. Once B's
+    // move is sent, the trees not loaded since still have B in A.
+    const from = trees(serverFolder('a', null), serverFolder('b', 'a'));
+    expect(shown(from, [folder('m', 'b'), move('a', 'm')])).toEqual(['Home']);
+  });
+
+  it('leaves out what is in a folder the server lists whose own entry stopped', () => {
+    const entries = [folder('s', null, { failure: GONE, name: 'Renamed' }), folder('m', 's')];
+    expect(shown(trees(serverFolder('s', null), serverFolder('t', null)), entries)).toEqual([
+      'Home',
+      'Home / Folder t',
+    ]);
+  });
+
+  it('marks as held what is in a folder whose change went since the trees loaded', () => {
+    // A renamed here, and sent: the trees still have its old name.
+    const from = trees(serverFolder('a', null), serverFolder('t', null));
+    expect(shown(from, [folder('m', 'a')], true, new Set(['a']))).toEqual([
+      'Home',
+      'Home / Folder a (held)',
+      'Home / Folder a / Folder m * (held)',
+      'Home / Folder t',
+    ]);
   });
 
   it('offers one made in a space whose tree is the space alone', () => {
     expect(shown(trees(), [folder('a', null)])).toEqual(['Home', 'Home / Folder a *']);
+  });
+});
+
+describe('goneSince', () => {
+  it('names the folders whose place change is gone from the newest read', () => {
+    const before = placeChanges([rename('a', 'New'), folder('m', 'a'), move('b', null)]);
+    const now = placeChanges([folder('m', 'a'), rename('b', 'Other')]);
+    expect([...goneSince([before], now)].toSorted()).toEqual(['a', 'b']);
+  });
+
+  it('counts each kind apart, and nothing for the rest of the queue', () => {
+    const page = { kind: 'page', id: 'p', spaceId, newPage: null } as unknown as Entry;
+    expect([...placeChanges([page, deleted('d')])]).toEqual(['delete:d']);
+    expect(goneSince([placeChanges([page])], new Set()).size).toBe(0);
   });
 });

@@ -37,7 +37,7 @@ import { filled } from '../words';
 import { Button, Problem } from './parts';
 import { live, pageInfo, shownData, treeChanged, treeOptions, type PagesTools } from './PagesTab';
 import { loadTrees, pathText, placeKey } from './places';
-import { placesOf, type PlacesTree } from '../made-places';
+import { goneSince, placeChanges, placesOf, type Place, type PlacesTree } from '../made-places';
 
 type Making = 'page' | 'folder' | 'template';
 
@@ -223,40 +223,59 @@ function MakeForm({
   // The places are drawn from the trees as loaded and the newest read of
   // the queue, again whenever either changes (`placesOf`, #1292): what was
   // made, renamed, moved, deleted, discarded or stopped on this phone shows
-  // by that one read, at once, never from a list drawn before. Each change
-  // to the queue is counted (`event`), and both a read of it and a load of
-  // the trees say how many came before they started, so a place gone from
-  // the list is known gone once the trees loaded after the change that took
-  // it say so too: a folder made here and sent comes back from the server
-  // under the same key and path.
-  const events = useRef(0);
-  const [loaded, setLoaded] = useState<{
-    trees: PlacesTree[];
-    home: SpaceId | null;
-    event: number;
-  } | null>(null);
-  const [queued, setQueued] = useState<{
+  // by that one read, at once, never from a list drawn before. Each read is
+  // numbered as it starts, and only one newer than the read shown replaces
+  // it. A load of the trees notes the read shown as it starts (`from`): a
+  // change in that read or one since, gone from the newest, was sent,
+  // discarded or ended since, which the trees may not show yet, so where
+  // its folder is, and what is in it, is held back (`goneSince`) until trees
+  // loaded after it say. A folder made here and sent then comes back from
+  // the server under the same key and path.
+  type Loaded = { trees: PlacesTree[]; home: SpaceId | null; from: number };
+  type Queued = {
     entries: readonly queueOperations.QueueEntry[];
-    event: number;
-  } | null>(null);
+    read: number;
+    // The place changes of each read shown since the trees' load started.
+    seen: { read: number; keys: ReadonlySet<string> }[];
+  };
+  const [loaded, setLoaded] = useState<Loaded | null>(null);
+  const [queued, setQueued] = useState<Queued | null>(null);
+  // As they are now, before React draws them, for Create (`chosenPlace`).
+  const loadedNow = useRef<Loaded | null>(null);
+  const queuedNow = useRef<Queued | null>(null);
   const reads = useRef(0);
   const shownRead = useRef(0);
+  const showRead = (read: number, entries: readonly queueOperations.QueueEntry[]) => {
+    shownRead.current = read;
+    const from = loadedNow.current?.from ?? 0;
+    const keys = placeChanges(entries);
+    const before = queuedNow.current?.seen.at(-1)?.keys;
+    const next: Queued = {
+      entries,
+      read,
+      seen: [
+        ...(queuedNow.current?.seen ?? []).filter((each) => each.read >= from),
+        { read, keys },
+      ],
+    };
+    queuedNow.current = next;
+    setQueued(next);
+    // A change sent, discarded or ended: the trees loaded again show what it did.
+    if (before && goneSince([before], keys).size > 0) reloadPlaces();
+  };
   const readQueue = () => {
     const read = ++reads.current;
-    const event = events.current;
     const queue = toolsNow.current.ctx.keptContent?.queue;
     void (queue ? queue.entries() : Promise.resolve([])).then(
       (entries) => {
         // Only a read newer than the one shown replaces it.
-        if (gone.current || read <= shownRead.current) return;
-        shownRead.current = read;
-        setQueued({ entries, event });
+        if (!gone.current && read > shownRead.current) showRead(read, entries);
       },
       // One that fails for now leaves the read before; the first, an empty queue.
       () => {
-        if (gone.current || read <= shownRead.current || shownRead.current > 0) return;
-        shownRead.current = read;
-        setQueued({ entries: [], event });
+        if (!gone.current && read > shownRead.current && shownRead.current === 0) {
+          showRead(read, []);
+        }
       },
     );
   };
@@ -264,39 +283,50 @@ function MakeForm({
   useEffect(() => {
     readQueue();
     if (!queue) return;
-    // A change made, discarded, stopped or sent: drawn from a new read at
-    // once, and the trees loaded again, which list what was sent.
-    return queue.subscribe(() => {
-      events.current += 1;
-      readQueue();
-      reloadPlaces();
-    });
+    // A change made, discarded, stopped or sent: drawn from a new read at once.
+    return queue.subscribe(() => readQueue());
   }, [queue]);
-  const places = useMemo(
-    () =>
-      loaded && queued
-        ? placesOf(library.withQueued, loaded.trees, queued.entries, {
-            // A copy from a template needs the server, as the folder it goes to.
-            made: making !== 'template',
-          })
-        : null,
-    [loaded, queued, library, making],
-  );
+  // A copy from a template needs the server, as the folder it goes to.
+  const draw = (from: Loaded | null, read: Queued | null) => {
+    if (!from || !read) return null;
+    const held = goneSince(
+      read.seen.filter((each) => each.read >= from.from).map((each) => each.keys),
+      placeChanges(read.entries),
+    );
+    const list = placesOf(library.withQueued, from.trees, read.entries, {
+      made: making !== 'template',
+      held,
+    });
+    return { list, held };
+  };
+  const drawn = useMemo(() => draw(loaded, queued), [loaded, queued, library, making]);
+  const places = drawn?.list ?? null;
   const defaulted = useRef(false);
   // The place chosen, by what the form showed it as: one that is listed
   // under another path since, moved or renamed, is let go, never taken for
   // what the person chose.
   const chosenPath = useRef<string | null>(null);
-  const choose = (each: SharePlace | null) => {
+  const chosenChain = useRef<string[]>([]);
+  const choose = (each: Place | null) => {
     chosenPath.current = each ? pathText(each, words) : null;
+    chosenChain.current = each?.chain ?? [];
     setChosen(each ? placeKey(each) : null);
+  };
+  /** The place chosen as `list` has it: listed, not held back, and under the path chosen. */
+  const chosenIn = (list: readonly Place[] | null | undefined, key: string | null) => {
+    const found = list?.find((each) => placeKey(each) === key);
+    return found && !found.held && pathText(found, words) === chosenPath.current ? found : null;
   };
   useEffect(() => {
     loads.current += 1;
     const mine = loads.current;
     const current = () => !gone.current && mine === loads.current;
     running.current = true;
-    const event = events.current;
+    const from = shownRead.current;
+    const show = (next: Loaded) => {
+      loadedNow.current = next;
+      setLoaded(next);
+    };
     void loadTrees(toolsNow.current)
       .finally(() => {
         if (mine !== loads.current || gone.current) return;
@@ -308,26 +338,28 @@ function MakeForm({
       })
       .then(
         ({ trees, home }) => {
-          if (current()) setLoaded({ trees, home, event });
+          if (current()) show({ trees, home, from });
         },
         (error: unknown) => {
           if (!current()) return;
           if (failureText(error, toolsNow.current) === null) toolsNow.current.signedOut();
-          else setLoaded({ trees: [], home: null, event });
+          else show({ trees: [], home: null, from });
         },
       );
   }, [online, changes]);
   const chosenNow = useRef(chosen);
   chosenNow.current = chosen;
   // Each time the places are drawn: the home space's top chosen first, once,
-  // and a place chosen that is listed under another path since let go.
-  // One gone from the list is let go once the trees loaded since the change
-  // that took it say so too; till then, it is chosen still, but not made in.
+  // and a place chosen that is listed under another path since, or gone,
+  // let go. One held back, or gone from the list while a folder it was in
+  // is held back, waits for trees loaded since: chosen still, not made in.
   useEffect(() => {
-    if (!places || !loaded || !queued) return;
+    if (!drawn || !places || !loaded) return;
     // Only the home space's top, the person's own: never another place,
     // as a shared folder others would read, without their choosing it.
-    const first = places.find((each) => each.spaceId === loaded.home && each.folderId === null);
+    const first = places.find(
+      (each) => each.spaceId === loaded.home && each.folderId === null && !each.held,
+    );
     // The home space's top is chosen first, once. A place chosen that is
     // gone since, or listed under another path, is let go, for the person
     // to choose again, never another chosen for them, which might be read
@@ -341,13 +373,14 @@ function MakeForm({
     }
     if (chosenPath.current === null) return;
     const still = places.find((each) => placeKey(each) === chosenNow.current);
-    const settled = loaded.event >= queued.event;
-    if (still ? pathText(still, words) !== chosenPath.current : settled) {
+    const waiting = still ? still.held : chosenChain.current.some((id) => drawn.held.has(id));
+    if (waiting) return;
+    if (!still || pathText(still, words) !== chosenPath.current) {
       choose(null);
       setPlaceNote(words.newTab.placeChanged);
     }
   }, [places]);
-  const place = places?.find((each) => placeKey(each) === chosen) ?? null;
+  const place = chosenIn(places, chosen);
 
   /** Make it, once: what the editor shows first, then what was made opens. */
   const make = async (work: () => Promise<Made>) => {
@@ -382,8 +415,11 @@ function MakeForm({
 
   const create = () => {
     const typed = nameOf(name);
-    if (!place || typed === null) return;
-    const spaceId = place.spaceId as SpaceId;
+    // As the newest read and trees have it, even before React draws them:
+    // one stopped, moved or held back since isn't made in.
+    const target = chosenIn(draw(loadedNow.current, queuedNow.current)?.list, chosen);
+    if (!place || !target || typed === null) return;
+    const spaceId = target.spaceId as SpaceId;
     const writer = library.pageWriter(ctx, () => live(toolsNow.current));
     // Sent at once, as the web's dialog sends it: nothing is awaited between
     // the press and the write, so what it goes to is what the form showed.
@@ -391,12 +427,12 @@ function MakeForm({
       if (making === 'folder') {
         const folderId = await writer.newFolder({
           spaceId,
-          parentId: place.folderId,
+          parentId: target.folderId,
           name: typed,
         });
         return { kind: 'folder', spaceId, folderId, name: typed };
       }
-      const pageId = await writer.newPage({ spaceId, parentId: place.folderId, title: typed });
+      const pageId = await writer.newPage({ spaceId, parentId: target.folderId, title: typed });
       return { kind: 'page', spaceId, pageId, name: typed };
     });
   };

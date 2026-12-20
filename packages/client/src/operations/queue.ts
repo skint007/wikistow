@@ -4089,7 +4089,9 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const pages: Tree['pages'] = [];
   for (const entry of here) {
     if (listed.has(entry.id) || !madeOffline(entry)) continue;
-    const parentId = moved.get(entry.id)?.parentId ?? parentOf(entry);
+    const move = moved.get(entry.id);
+    // A move to the top of the space has a null parent of its own.
+    const parentId = move ? move.parentId : parentOf(entry);
     if (entry.kind === 'folder') {
       const region = regionUnder(parentId);
       if (!region) continue;
@@ -4133,8 +4135,14 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const deleted = new Set<string>(
     here.flatMap((entry) => (entry.kind === 'delete' ? [entry.id] : [])),
   );
-  const kept = (id: string | null | undefined): boolean =>
-    id == null || (!deleted.has(id) && kept(parents.get(id)));
+  // Not what is in a loop, either, as changes sent since the tree loaded,
+  // a move put back among them, can make one until it loads again.
+  const kept = (id: string | null | undefined, seen = new Set<string>()): boolean => {
+    if (id == null) return true;
+    if (deleted.has(id) || seen.has(id)) return false;
+    seen.add(id);
+    return kept(parents.get(id), seen);
+  };
   return {
     ...tree,
     folders: [
