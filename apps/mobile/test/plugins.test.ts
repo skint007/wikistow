@@ -565,22 +565,33 @@ describe('the phone’s plugins', () => {
     let sheet!: () => void;
     const slow = new Promise<void>((resolve) => (sheet = resolve));
     let missing = true;
-    const { plugins } = session(themed(), undefined, undefined, undefined, async (url) => {
-      if (url.endsWith('/dusk.css')) await slow;
-      if (url.endsWith('/off/' + HASH + '/ui.js') && missing)
-        return new Response('gone for now', { status: 503 });
-    });
-    plugins.reachable(true);
-    const ids = async () => (await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id);
-    expect(await ids()).toEqual(['dusk']);
-    missing = false;
-    // Asked again after its pause, while dusk's stylesheet is still held.
-    const told = vi.fn();
-    plugins.subscribe(told);
-    await vi.waitFor(() => expect(told).toHaveBeenCalled(), { timeout: RETRY_FIRST_MS * 3 });
-    expect(await ids()).toEqual(['dusk', 'off']);
-    sheet();
-    plugins.end();
+    const listings = vi.fn(async () => {});
+    vi.useFakeTimers();
+    try {
+      const { plugins } = session(themed(), undefined, listings, undefined, async (url) => {
+        if (url.endsWith('/dusk.css')) await slow;
+        if (url.endsWith('/off/' + HASH + '/ui.js') && missing)
+          return new Response('gone for now', { status: 503 });
+      });
+      plugins.reachable(true);
+      const ids = async () => (await plugins.set()).plugins.map(({ plugin }) => plugin.manifest.id);
+      expect(await ids()).toEqual(['dusk']);
+      missing = false;
+      const told = vi.fn();
+      plugins.subscribe(told);
+      // Not before its pause.
+      await vi.advanceTimersByTimeAsync(RETRY_FIRST_MS - 1);
+      expect(listings).toHaveBeenCalledTimes(1);
+      // Then asked again, while dusk's stylesheet is still held.
+      await vi.advanceTimersByTimeAsync(1);
+      expect(listings).toHaveBeenCalledTimes(2);
+      expect(told).toHaveBeenCalledTimes(1);
+      expect(await ids()).toEqual(['dusk', 'off']);
+      sheet();
+      plugins.end();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('lists again while the server can be reached, after a listing that left a file out', async () => {
