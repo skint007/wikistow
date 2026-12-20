@@ -6,7 +6,7 @@
 // lock happens as it would. What was chosen is kept here instead: its
 // handle only, never read, for the account it was chosen for. Once that
 // account unlocks again, the screen that asked opens again and goes on
-// with it (`ResumePicks`). Another account's unlock, or a sign-out, lets it
+// with it (`useResumePicks`). Another account's unlock, or a sign-out, lets it
 // go. In memory only.
 import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
 
@@ -17,7 +17,11 @@ export type PickAccount = { server: string; accountId: string };
 export type PickPlace =
   // `was`, the cover as the editor had it (`coverMark`): any change to it since drops the pick.
   | { kind: 'cover'; spaceId: SpaceId; pageId: PageId; cover: 'banner' | 'icon'; was: string }
-  | { kind: 'import'; spaceId: SpaceId; folderId: FolderId | null };
+  | { kind: 'import'; spaceId: SpaceId; folderId: FolderId | null }
+  // A folder's or space's image (#1466). `head`, the version of its metadata
+  // the photo was picked on: one since drops the pick, as a choice made goes.
+  | { kind: 'folder-look'; spaceId: SpaceId; folderId: FolderId; head: string }
+  | { kind: 'space-look'; spaceId: SpaceId; head: string };
 
 /** A pick kept across a lock, as `waiting` names it. */
 export type WaitingPick = { id: string; place: PickPlace };

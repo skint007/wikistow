@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vite-plus/test';
 import type { AiMessage } from '../src/ai.ts';
 import type { Caller } from '../src/plugin-host/pages.ts';
-import { COPY_LEFT_OUT, keptMessages } from '../src/workshop/kept.ts';
+import { COPY_LEFT_OUT, KeptWorkshop, keptMessages } from '../src/workshop/kept.ts';
 import { SAMPLE_SPACE, sampleStore } from '../src/workshop/samples.ts';
 
 /** The workshop's samples, where no plugin asks to move one to the trash. */
@@ -128,5 +128,26 @@ describe('samples the plugin writes', () => {
     expect(rows.map(({ title }) => title)).toEqual(['Kept', 'Made']);
     expect(rows[0]?.updated).toBeNull();
     expect(rows[1]?.updated && rows[1].updated >= before).toBe(true);
+  });
+});
+
+describe('a kept sample that isn’t text', () => {
+  it('reads as empty text, and the rest of the workshop is still read (#1472)', () => {
+    const kept = KeptWorkshop.parse({
+      kept: 1,
+      messages: [],
+      turns: [],
+      toldCopy: false,
+      versions: [],
+      samples: [
+        { pageId: 'sample-1', title: null, markdown: 'Kept', data: null },
+        { ...own, data: { n: 1 } },
+      ],
+      made: 2,
+    });
+    expect(kept.samples).toEqual([
+      { pageId: 'sample-1', title: '', markdown: 'Kept', data: null },
+      { ...own, data: { n: 1 } },
+    ]);
   });
 });
