@@ -248,7 +248,22 @@ export class PhonePlugins {
         }
       }),
     );
-    const listed = plugins.filter((each) => each !== null);
+    // As the record and this phone's choices are once its files are read: one
+    // turned off, here or for the account, or replaced while they downloaded
+    // doesn't start.
+    const now = pluginOperations.listPluginApprovals(ctx);
+    const offNow = this.#offHere(now);
+    const listed = plugins.filter(
+      (each): each is PhonePlugin =>
+        each !== null &&
+        !offNow.includes(each.plugin.manifest.id) &&
+        now.some(
+          (approval) =>
+            approval.id === each.plugin.manifest.id &&
+            approval.enabled &&
+            approval.hash === each.plugin.key,
+        ),
+    );
     this.#reconcile(
       pluginOperations.listPluginApprovals,
       listed.map(({ plugin }) => plugin),

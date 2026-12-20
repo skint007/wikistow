@@ -1057,6 +1057,32 @@ describe('the phone’s plugins', () => {
     expect(await refusal(reading)).toBe('unloaded');
   });
 
+  it('starts no plugin turned off while its files were read', async () => {
+    state.approvals = [
+      { id: 'one', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+      { id: 'two', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    let off: readonly string[] = [];
+    const offHere = { get: () => off, set: (ids: readonly string[]) => void (off = ids) };
+    let answer!: () => void;
+    const { plugins } = session(
+      [
+        { id: 'one', versions: [{ hash: HASH, manifest: manifest('one') }] },
+        { id: 'two', versions: [{ hash: HASH, manifest: manifest('two') }] },
+      ],
+      undefined,
+      () => new Promise<void>((resolve) => (answer = resolve)),
+      offHere,
+    );
+    const listing = plugins.set();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    // One turned off here, the other for the account, before the listing ends.
+    off = ['one'];
+    state.approvals = [state.approvals[0]!, { ...state.approvals[1]!, enabled: false }];
+    answer();
+    expect((await listing).plugins).toEqual([]);
+  });
+
   it('keeps off here a plugin installed while a listing was on its way', async () => {
     state.approvals = [
       { id: 'one', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
