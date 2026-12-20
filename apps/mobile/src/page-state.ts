@@ -55,8 +55,6 @@ export type PageBasis = Omit<PageState, 'audience' | 'detach'> & {
    * finds it again.
    */
   refused?: true;
-  /** The Page screen (its route key) whose load met that refusal. */
-  refusedBy?: string;
 };
 
 /** The page's state on `view`, and the version that shows, as the web opens it (`pageView`); null for none. */
@@ -79,20 +77,26 @@ export function stateOn(
   };
 }
 
+/** A refusal a Page screen's own version query met: of which query (`key`), and when. */
+export type HeldRefusal = { key: string; at: number } | null;
+
 /**
- * Whether a refusal the page's loads found (`basis.refused`) stops what is
- * asked and opened on the Page screen `screen` (its route key), which
- * opened the page at `since`: only one that screen's own load met. The
- * basis is shared by every screen of the page, so another visit's refusal
- * (a draft refused on a second screen of the page, say) leaves this
- * screen's questions and sheets as they were (#1417). Its own stays
- * through a retry that merely fails, until a newer load finds the page.
+ * The refusal a Page screen holds to, from what its own version query
+ * says now (#1298, #1417): one met (`refused`) is held, from when it came
+ * (`errorAt`), through a retry that clears the error or replaces it with
+ * one that merely failed (a 429), until that query loads the page again
+ * (`dataAt` after it) or the screen turns to another query (`key`). Kept
+ * by each screen, never in the page's shared basis, so a refusal another
+ * screen of the page met stops nothing here.
  */
-export const basisRefused = (
-  basis: Pick<PageBasis, 'asked' | 'refused' | 'refusedBy'> | undefined,
-  since: number,
-  screen: string,
-): boolean => basis?.refused === true && basis.refusedBy === screen && basis.asked > since;
+export function heldRefusal(
+  held: HeldRefusal,
+  now: { key: string; refused: boolean; errorAt: number; dataAt: number },
+): HeldRefusal {
+  if (now.refused) return { key: now.key, at: now.errorAt };
+  if (held === null || held.key !== now.key || now.dataAt > held.at) return null;
+  return held;
+}
 
 /** The newer of two loads' findings, by when each was asked: a load overtaken never undoes a newer one's. */
 export const newerBasis = (before: PageBasis | undefined, next: PageBasis): PageBasis =>

@@ -1,6 +1,6 @@
 import type { SpaceId } from '@wikistow/contracts';
 import { describe, expect, it } from 'vite-plus/test';
-import { basisRefused, newerBasis, stateGone, stateOn, type PageBasis } from '../src/page-state.ts';
+import { heldRefusal, newerBasis, stateGone, stateOn, type PageBasis } from '../src/page-state.ts';
 
 const heads = {
   draftHead: 'd2',
@@ -113,17 +113,25 @@ describe('what the server took away since', () => {
   });
 });
 
-describe('a refusal the page’s loads found', () => {
-  it('stops the screen whose load met it, once found since it opened', () => {
-    expect(basisRefused(basis({ refused: true, refusedBy: 'a1', asked: 5 }), 3, 'a1')).toBe(true);
-    // Found before this screen opened the page: an earlier visit's.
-    expect(basisRefused(basis({ refused: true, refusedBy: 'a1', asked: 5 }), 7, 'a1')).toBe(false);
-    expect(basisRefused(basis({ asked: 5 }), 3, 'a1')).toBe(false);
-    expect(basisRefused(undefined, 3, 'a1')).toBe(false);
+describe('the refusal a screen holds to', () => {
+  const refused = { key: 'a:', refused: true, errorAt: 10, dataAt: 5 };
+
+  it('holds one its query met, through a retry that clears the error or merely fails', () => {
+    const held = heldRefusal(null, refused);
+    expect(held).toEqual({ key: 'a:', at: 10 });
+    // Retrying with nothing cached: the error cleared while it runs.
+    expect(heldRefusal(held, { ...refused, refused: false, errorAt: 0, dataAt: 0 })).toBe(held);
+    // Then a 429: the version cached from before shows again, but the refusal stands.
+    expect(heldRefusal(held, { ...refused, refused: false, errorAt: 12, dataAt: 5 })).toBe(held);
   });
 
-  it('leaves every other screen of the page, as after another visit’s draft was refused', () => {
-    // A, then B, then A again, whose draft was refused: the first A asks as before.
-    expect(basisRefused(basis({ refused: true, refusedBy: 'a2', asked: 5 }), 3, 'a1')).toBe(false);
+  it('lets go once its query loads the page again, or the screen turns to another', () => {
+    const held = heldRefusal(null, refused);
+    expect(heldRefusal(held, { ...refused, refused: false, dataAt: 11 })).toBeNull();
+    expect(heldRefusal(held, { ...refused, key: 'a:draft', refused: false })).toBeNull();
+  });
+
+  it('holds nothing its query didn’t meet, as another screen’s refusal on the shared basis', () => {
+    expect(heldRefusal(null, { ...refused, refused: false })).toBeNull();
   });
 });

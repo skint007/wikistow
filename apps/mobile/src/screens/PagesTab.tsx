@@ -125,7 +125,8 @@ import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import {
   newerBasis,
   stateGone,
-  basisRefused,
+  heldRefusal,
+  type HeldRefusal,
   stateOn,
   type PageBasis,
   type PageInfo,
@@ -1802,11 +1803,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         view,
         signal,
         client.getQueryData<Opened>(['page', spaceId, pageId, view ?? null]),
-        // A refusal is this screen's own: another screen of the page isn't stopped by it (#1417).
-        (found) =>
-          client.setQueryData<PageBasis>(basisKey, (before) =>
-            newerBasis(before, found.refused ? { ...found, refusedBy: route.key } : found),
-          ),
+        (found) => client.setQueryData<PageBasis>(basisKey, (before) => newerBasis(before, found)),
       ),
   });
   const { data: basis } = useQuery<PageBasis>({
@@ -1848,8 +1845,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     () => (basis ? (stateOn(basis, view)?.state ?? null) : null),
     [basis, view],
   );
-  // A refusal of the version is noted on the basis itself, so a retry
-  // under way, which clears the query's error, doesn't bring it back.
+  // A refusal of the version: noted on the basis too, so a retry under
+  // way, which clears the query's error, doesn't bring back the state
+  // while no version shows (`standing`); this screen holds it too (below).
   const versionRefused =
     query.error !== null && (refusal(query.error) || failureOf(query.error) === 'signedOut');
   const standing =
@@ -2060,9 +2058,18 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   pageOnScreen.current = pageId;
   // A version this screen's loads found refused (#1298): what was asked or
   // opened on the page goes, as with access taken away. Not merely a load
-  // that failed, which leaves them, as on main. Only this screen's own:
-  // another visit's refusal of the page leaves them too (#1417).
-  const refusedNow = versionRefused || basisRefused(basis, since, route.key);
+  // that failed, which leaves them, as on main. Held by this screen from
+  // its own version query, through a retry that clears the error or fails
+  // otherwise, until that query loads again: never the shared basis's,
+  // which another visit's refusal sets (#1417).
+  const held = useRef<HeldRefusal>(null);
+  held.current = heldRefusal(held.current, {
+    key: `${pageId}:${view ?? ''}`,
+    refused: versionRefused,
+    errorAt: query.errorUpdatedAt,
+    dataAt: query.dataUpdatedAt,
+  });
+  const refusedNow = held.current !== null;
   useEffect(() => cancelAsking(), [pageId, taken?.at, refusedNow, cancelAsking]);
   // History and Discard changes, in sheets bound to the page and its access
   // as they open: either changing closes them (`usePageSheet`). Access as
