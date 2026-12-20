@@ -311,7 +311,8 @@ function Messages({
                 links={links}
                 results={results}
                 chat={chat}
-                proposals={state.proposals}
+                // Its own calls' proposals: calls of other replies may have the same IDs.
+                proposals={state.proposals.filter((item) => item.step === index)}
                 applying={state.applying}
               />
             );
@@ -610,21 +611,21 @@ function Composer({
   const [text, setText] = useState('');
   const [included, setIncluded] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // From Send until chat.send settles: it reads the included page, then waits out the reply.
-  const [sending, setSending] = useState(false);
   // From Send until the reply starts. After Stop, a tool call still settling isn't shown as work.
   const [starting, setStarting] = useState(false);
   if (starting && replying) setStarting(false);
   // A message on its way, from this box or one drawn before it (#1411).
   const taken = useSyncExternalStore(chat.subscribe, () => chat.state().sending);
   const running = replying || applying;
-  const busy = running || sending || taken;
+  const busy = running || taken;
   const including = page !== null && included === page.pageId;
   const send = async () => {
     const message = text.trim();
-    if (!message || busy) return;
+    // The chat as it is now, not as last drawn: a second press comes before that.
+    const now = chat.state();
+    if (!message || now.sending || now.applying || chat.session()?.state().status === 'running')
+      return;
     setError(null);
-    setSending(true);
     setStarting(true);
     try {
       const sent = chat.send(message, including ? page : null);
@@ -643,7 +644,6 @@ function Composer({
             : t('chat.sendFailed'),
       );
     } finally {
-      setSending(false);
       setStarting(false);
     }
   };

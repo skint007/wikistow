@@ -573,7 +573,8 @@ function Messages({
                 streaming={ai.status === 'running' && index === ai.messages.length - 1}
                 links={links}
                 results={results}
-                proposals={state.proposals}
+                // Its own calls' proposals: calls of other replies may have the same IDs.
+                proposals={state.proposals.filter((item) => item.step === index)}
                 busy={state.applying}
                 approve={approve}
                 reject={(id) => chat.reject(id)}
@@ -907,18 +908,19 @@ function Composer({
   const including = includedAt === turns;
   const setIncluding = (on: boolean) => setIncludedAt(on ? turns : null);
   const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
   const [starting, setStarting] = useState(false);
   if (starting && replying) setStarting(false);
   // A message on its way, from this screen or one opened before it (#1411).
   const taken = useSyncExternalStore(chat.subscribe, () => chat.state().sending);
   const running = replying || applying;
-  const busy = running || sending || taken;
+  const busy = running || taken;
   const send = async () => {
     const message = text.trim();
-    if (!message || busy || disabled) return;
+    // The chat as it is now, not as last drawn: a second press comes before that.
+    const now = chat.state();
+    if (!message || disabled || now.sending || now.applying) return;
+    if (chat.session()?.state().status === 'running') return;
     setError(null);
-    setSending(true);
     setStarting(true);
     try {
       const sent = chat.send(message, including ? page : null);
@@ -939,7 +941,6 @@ function Composer({
               : w.sendFailed,
       );
     } finally {
-      setSending(false);
       setStarting(false);
     }
   };

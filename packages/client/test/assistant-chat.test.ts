@@ -3,7 +3,13 @@
 // Merge…, and Stop, Reject and revoking say what became of each.
 import { describe, expect, it } from 'vite-plus/test';
 import { z } from 'zod';
-import type { AiDispatcher, AiSession, AiSessionOptions } from '../src/ai.ts';
+import {
+  createAiSession,
+  type AiDispatcher,
+  type AiSession,
+  type AiSessionOptions,
+} from '../src/ai.ts';
+import type { aiRoutes } from '@wikistow/contracts';
 import type * as agentTools from '../src/agent-tools.ts';
 import {
   AssistantChat,
@@ -70,10 +76,13 @@ async function chatWith({
   }),
   agents = () => [agent],
   readPage,
+  stream,
 }: {
   applied?: (merge?: agentTools.ApplyOptions['merge']) => Promise<agentTools.Applied>;
   agents?: () => { agentId: IdentityId }[];
   readPage?: AssistantChatPorts['readPage'];
+  /** A real AI session, whose model answers each request with the next of these. */
+  stream?: aiRoutes.AiEvent[][];
 } = {}) {
   let propose: AgentProposeFn | null = null;
   let dispatcher: AiDispatcher | null = null;
@@ -98,7 +107,15 @@ async function chatWith({
     onChanged: (change) => changed.push(change),
     openSession: (options: AiSessionOptions) => {
       dispatcher = options.dispatcher ?? null;
-      return session;
+      if (!stream) return session;
+      let request = 0;
+      return createAiSession({
+        ...options,
+        fetch: async () =>
+          new Response(
+            (stream[request++] ?? []).map((event) => `${JSON.stringify(event)}\n`).join(''),
+          ),
+      });
     },
     label: (proposal) => proposalLabel(proposal).key,
     ports: {
@@ -140,6 +157,10 @@ async function chatWith({
   return {
     chat,
     call,
+    /** Run `run` for each tool call from now on. */
+    tool: (run: (signal: AbortSignal) => Promise<string>) => {
+      toolRun = run;
+    },
     /** The chat's own `propose`, as the agent's tools are given it. */
     raw: (change: ReturnType<typeof edit>, signal: AbortSignal) => propose!(change, signal),
     /** Propose `change` from a call of a reply running now, as the agent's tools do. */
@@ -300,30 +321,74 @@ describe('the page chat', () => {
 
   it('keeps a stopped tool’s late proposal out of the next reply, and its call (#1418)', async () => {
     const { chat, call, raw, startRunning, stopRunning } = await chatWith();
-    let release!: () => void;
-    const read = new Promise<void>((resolve) => (release = resolve));
+    const gate = () => {
+      let open!: () => void;
+      const opened = new Promise<void>((resolve) => (open = resolve));
+      return { open, opened };
+    };
+    const firstRead = gate();
+    const secondRead = gate();
     // A folder proposal waiting on its tree read when the person presses Stop.
     const first = new AbortController();
     startRunning();
     const stuck = call('first', first.signal, async (signal) => {
-      await read;
+      await firstRead.opened;
       return String(raw(edit('first'), signal));
     });
     first.abort();
     stopRunning();
-    // The next reply's call proposes, then the stopped tool's read ends.
+    // The next reply's call is under way when the stopped tool's read ends.
     startRunning();
-    await call('second', new AbortController().signal, async (signal) =>
-      String(raw(edit('second'), signal)),
-    );
-    release();
+    const next = call('second', new AbortController().signal, async (signal) => {
+      await secondRead.opened;
+      return String(raw(edit('second'), signal));
+    });
+    firstRead.open();
     const answer = await stuck;
     expect(refusalOf(answer.output)).toBe('stopped');
+    secondRead.open();
+    await next;
     expect(
       chat
         .state()
         .proposals.map((item) => [item.callId, 'pageId' in item.proposal && item.proposal.pageId]),
     ).toEqual([['second', 'second']]);
+  });
+
+  it('drops on Stop only the stopped step’s proposals, though another reply’s call had its ID', async () => {
+    let release!: () => void;
+    const waiting = new Promise<void>((resolve) => (release = resolve));
+    const callOf = (id: string) => ({
+      type: 'tool-call' as const,
+      call: { id, name: 'test_tool', input: {} },
+    });
+    const { chat, tool, raw } = await chatWith({
+      // As a provider that names each reply's calls call_0, call_1, …
+      stream: [
+        [callOf('call_0'), { type: 'finish', reason: 'tool-calls' }],
+        [callOf('call_0'), callOf('call_1'), { type: 'finish', reason: 'tool-calls' }],
+      ],
+    });
+    let calls = 0;
+    tool(async (signal) => {
+      calls++;
+      // The second reply's second call waits on a read when Stop is pressed.
+      if (calls === 3) await waiting;
+      return String(raw(edit(`page-${calls}`), signal));
+    });
+    const sending = chat.send('Edit both', null);
+    for (let tries = 0; calls < 3 && tries < 50; tries++) await new Promise((r) => setTimeout(r));
+    expect(calls).toBe(3);
+    chat.stop();
+    release();
+    await sending;
+    expect(chat.state().proposals.map((item) => [item.callId, item.state])).toEqual([
+      // Heard by the model with the first reply's answers.
+      ['call_0', 'pending'],
+      // Made in the step Stop cut short: never heard of.
+      ['call_0', 'dropped'],
+    ]);
+    expect(new Set(chat.state().proposals.map((item) => item.step)).size).toBe(2);
   });
 
   it('refuses a proposal from a call that has already answered', async () => {
@@ -393,6 +458,26 @@ describe('the page chat', () => {
     await sending;
     expect(sent).toEqual([]);
     expect(chat.state().turns).toEqual([]);
+  });
+
+  it('sends nothing once the agent leaves the person’s contacts while the page is read', async () => {
+    let release!: () => void;
+    const read = new Promise<void>((resolve) => (release = resolve));
+    let listed = [agent];
+    const { chat, sent } = await chatWith({
+      agents: () => listed,
+      readPage: async () => {
+        await read;
+        return included;
+      },
+    });
+    const sending = chat.send('Look', page);
+    // Revoked on another device: the contacts no longer list it.
+    listed = [];
+    release();
+    await expect(sending).rejects.toThrow();
+    expect(sent).toEqual([]);
+    expect(chat.state()).toMatchObject({ phase: 'revoked', turns: [], sending: false });
   });
 
   it('ends at once once the agent is no longer this person’s, dropping what waits', async () => {
