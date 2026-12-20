@@ -2,8 +2,10 @@
 // turning a page's link on and off, uploading its public page, and Publish
 // on a page with a link, which updates the public page too. A readable copy
 // goes up only from a button in one of the phone's sheets, never in the
-// background. No screen here, so Node's tests run it; the sheets are
-// `PublicLinkSheet` and `PublishLinkedSheet`.
+// background. A copy's Mermaid diagrams go up as PNG images, as the web's
+// do (ADR 0010), drawn by the phone's diagram frame (`Diagrams.png`, #1344).
+// No screen here, so Node's tests run it; the sheets are `PublicLinkSheet`
+// and `PublishLinkedSheet`.
 import { ApiError } from '@wikistow/client/api';
 import type { ClientContext, publicLinkOperations, RevisionId } from '@wikistow/client';
 import type { PageId, SpaceId } from '@wikistow/contracts';
@@ -85,6 +87,13 @@ export class Unnoted extends Error {
 export type Step = 'turningOn' | 'uploading' | 'turningOff' | 'publishing' | 'updating';
 
 /**
+ * A copy's Mermaid diagram `source` as a PNG and the width it shows at, or
+ * null where it doesn't draw, which leaves its source in the copy
+ * (`shareCopy`'s `drawDiagram`).
+ */
+export type DrawDiagram = (source: string) => Promise<{ png: Uint8Array; width: number } | null>;
+
+/**
  * Turn the link on (`turnOn`) or only update it, and upload the published
  * version, as the web's dialog does: opened first, so a version this app
  * can't read turns no link on; refused (`Unnoted`) when it shows other
@@ -98,11 +107,13 @@ export async function uploadPublic(
     turnOn,
     noted,
     step,
+    drawDiagram,
   }: {
     turnOn: boolean;
     /** Whether the note on screen was worked out from this version. */
     noted: (revisionId: RevisionId) => boolean;
     step: (step: Step | null) => void;
+    drawDiagram?: DrawDiagram;
   },
 ): Promise<void> {
   try {
@@ -116,7 +127,7 @@ export async function uploadPublic(
       await library.turnOn(ctx, page.pageId);
     }
     step('uploading');
-    await library.shareCopy(ctx, page, { published });
+    await library.shareCopy(ctx, page, { published, ...(drawDiagram && { drawDiagram }) });
   } finally {
     step(null);
   }
@@ -164,12 +175,14 @@ export async function publishLinked(
     publish,
     noted,
     step,
+    drawDiagram,
   }: {
     published: Published | null;
     /** Publish the draft, answering the version published. */
     publish: () => Promise<Published>;
     noted: string | null | undefined;
     step: (step: Step | null) => void;
+    drawDiagram?: DrawDiagram;
   },
 ): Promise<void> {
   let version = published;
@@ -184,7 +197,10 @@ export async function publishLinked(
   }
   step('updating');
   try {
-    await library.shareCopy(ctx, page, { published: version });
+    await library.shareCopy(ctx, page, {
+      published: version,
+      ...(drawDiagram && { drawDiagram }),
+    });
   } catch (caught) {
     // A newer publication can't be sent from here, which has only this one.
     const code = caught instanceof ApiError ? caught.code : null;

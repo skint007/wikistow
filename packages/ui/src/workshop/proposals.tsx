@@ -1,3 +1,4 @@
+import { agoOf } from '@wikistow/client/workshop';
 import { pluginProposalRoutes } from '@wikistow/contracts';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
@@ -48,12 +49,12 @@ const draftProposalQuery = (draftId: string) =>
 
 /** When something was sent, as a list says it: "just now", "5 min ago", "on 3 Dec 2026". */
 function when(t: TFunction<'plugins'>, iso: string) {
-  const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60_000);
-  if (minutes < 1) return t('when.justNow');
-  if (minutes < 60) return t('when.minutes', { count: minutes });
-  if (minutes < 24 * 60) return t('when.hours', { count: Math.floor(minutes / 60) });
-  if (minutes < 7 * 24 * 60) return t('when.days', { count: Math.floor(minutes / (24 * 60)) });
-  return t('when.on', { date: day(iso) });
+  const ago = agoOf(iso);
+  return ago.kind === 'justNow'
+    ? t('when.justNow')
+    : ago.kind === 'on'
+      ? t('when.on', { date: day(ago.iso) })
+      : t(`when.${ago.kind}`, { count: ago.count });
 }
 
 /**

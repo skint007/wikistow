@@ -1,12 +1,17 @@
 import { toBase64 } from '@wikistow/client';
-import { ApiError } from '@wikistow/client/api';
-import { pluginDraftRoutes, pluginProposalRoutes } from '@wikistow/contracts';
+import {
+  agoOf,
+  draftToReplace,
+  oldServerStart,
+  startDraft,
+  type DraftStart,
+} from '@wikistow/client/workshop';
+import { pluginDraftRoutes } from '@wikistow/contracts';
 import { MANIFEST_FILE } from '@wikistow/plugin-sdk/manifest';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useState, type ReactNode } from 'react';
 import { Trans } from 'react-i18next';
-import type { z } from 'zod';
 import { Name } from '@/components/name';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -42,13 +47,7 @@ export const draftsQuery = queryOptions({
   queryFn: async () => (await api.call(pluginDraftRoutes.listDrafts)).drafts,
 });
 
-/**
- * What a new draft starts from: nothing, a library version (`from`),
- * `files` and `binary`, or a proposal for one of the person's plugins.
- */
-export type DraftStart =
-  | Omit<z.input<typeof pluginDraftRoutes.createDraft.body>, 'replaces'>
-  | { proposal: string };
+export type { DraftStart } from '@wikistow/client/workshop';
 
 /**
  * Open the workshop on draft `draftId`, in place of any conversation, with
@@ -88,26 +87,11 @@ export function useNewDraft(): {
 
   const create = async (from: DraftStart, replaces?: string) => {
     try {
-      const { draft } =
-        'proposal' in from
-          ? await api.call(pluginProposalRoutes.openProposal, {
-              params: { proposalId: from.proposal },
-              body: replaces ? { replaces } : {},
-            })
-          : await api.call(pluginDraftRoutes.createDraft, {
-              body: replaces ? { ...from, replaces } : from,
-            });
+      const draft = await startDraft(api, from, replaces);
       openWorkshop(draft.id);
       return true;
     } catch (failure) {
-      // A server from before fonts and images in drafts refuses `binary` as a field it doesn't
-      // know, and one from before #363 a kind it doesn't know.
-      const old =
-        failure instanceof ApiError &&
-        failure.code === 'invalid-request' &&
-        'binary' in from &&
-        from.binary;
-      setError(old ? oldServer() : errorMessage(failure));
+      setError(oldServerStart(failure, from) ? oldServer() : errorMessage(failure));
       return false;
     } finally {
       await queryClient.invalidateQueries({ queryKey: draftsQuery.queryKey });
@@ -124,7 +108,7 @@ export function useNewDraft(): {
     setMaking(true);
     try {
       const drafts = await queryClient.fetchQuery({ ...draftsQuery, staleTime: 0 });
-      const oldest = drafts.length >= pluginDraftRoutes.MAX_DRAFTS ? drafts.at(-1) : undefined;
+      const oldest = draftToReplace(drafts);
       if (!oldest) return await create(from);
       return await new Promise<boolean>((done) => setAsking({ from, oldest, done }));
     } catch (failure) {
@@ -264,12 +248,12 @@ async function readProject(chosen: File[]): Promise<DraftStart> {
 
 /** When a draft's files last changed, as the list says it: "Changed 5 min ago". */
 function changed(t: TFunction<'plugins'>, iso: string) {
-  const minutes = Math.floor((Date.now() - Date.parse(iso)) / 60_000);
-  if (minutes < 1) return t('changed.justNow');
-  if (minutes < 60) return t('changed.minutes', { count: minutes });
-  if (minutes < 24 * 60) return t('changed.hours', { count: Math.floor(minutes / 60) });
-  if (minutes < 7 * 24 * 60) return t('changed.days', { count: Math.floor(minutes / (24 * 60)) });
-  return t('changed.on', { date: day(iso) });
+  const ago = agoOf(iso);
+  return ago.kind === 'justNow'
+    ? t('changed.justNow')
+    : ago.kind === 'on'
+      ? t('changed.on', { date: day(ago.iso) })
+      : t(`changed.${ago.kind}`, { count: ago.count });
 }
 
 /**

@@ -17,6 +17,7 @@ import type {
   ShownCover,
 } from '@wikistow/client';
 import { coverImages, coverShown } from '../cover';
+import { shownImages } from '../page-images';
 import { FolderLookScreen } from './LookScreens';
 import { AssistantScreen } from './AssistantScreen';
 import { AddAssistantScreen } from './AddAssistantScreen';
@@ -73,7 +74,6 @@ import {
   type PlaceRow,
   type Tree,
   type Unnamed,
-  readImages,
 } from '../pages';
 import { space, themed, tokensCss, useColors } from '../theme';
 import { treeRows, type TreeRow } from '../tree-rows';
@@ -84,6 +84,7 @@ import { Button, Problem } from './parts';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
+import { VersionScreen } from './VersionScreen';
 import { PageBar } from './PageBar';
 import { Picture, symbolMarkup } from './Picture';
 import { PageNotices } from './PageNotices';
@@ -243,6 +244,11 @@ export type PagesParams = {
     /** The heading a link named (`#dates`), which it opens at, as the web's page does (#1322). */
     heading?: string;
   };
+  /**
+   * One older version of the page, read-only, as History's View opens it
+   * (#1336), the web's `?rev=`; `seq` is its number, as History says it.
+   */
+  Version: { spaceId: SpaceId; pageId: PageId; revisionId: RevisionId; seq: number };
   /** New comments (#1259), as the web's Comments page lists them. */
   Comments: undefined;
   /** A plugin's own page (`app.view`, #1270), as `host.app.navigate` opens one. */
@@ -346,6 +352,14 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
           component={PageScreen}
           options={({ route }) => ({ title: route.params.title })}
         />
+        <Stack.Screen
+          name="Version"
+          options={({ route }) => ({
+            title: filled(tools.words.pageHistory.version, { n: String(route.params.seq) }),
+          })}
+        >
+          {(props) => <VersionScreen {...props} tools={tools} />}
+        </Stack.Screen>
         <Stack.Screen name="Edit">
           {(props) => <EditScreen {...props} tools={tools} pageInfo={pageInfo} />}
         </Stack.Screen>
@@ -471,7 +485,11 @@ function failureOf(error: unknown): Failure | 'signedOut' {
 
 /** Ends the session when `query` was refused for being signed out, as anywhere in the app. */
 function useSignedOutBy(query: UseQueryResult<unknown>) {
-  const { signedOut } = useTools();
+  return useSignedOutWith(query, useTools().signedOut);
+}
+
+/** As `useSignedOutBy`, outside the Pages tab's tools, with its `signedOut`. */
+export function useSignedOutWith(query: UseQueryResult<unknown>, signedOut: () => void) {
   const failure = query.error ? failureOf(query.error) : null;
   useEffect(() => {
     if (failure === 'signedOut') signedOut();
@@ -489,7 +507,7 @@ function useSignedOutBy(query: UseQueryResult<unknown>) {
  * The server's own refusal: gone, or closed to this person. Not a page a
  * proxy between answered with, which WikiStow's error body doesn't come in.
  */
-const refusal = (error: unknown): error is ApiError =>
+export const refusal = (error: unknown): error is ApiError =>
   error instanceof ApiError &&
   [403, 404, 410].includes(error.status) &&
   error.code !== 'unreadable-response';
@@ -786,6 +804,34 @@ export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
 });
 
 /**
+ * A space's tree as the server has it, without the changes waiting on this
+ * phone: from the server, or offline as kept. Under the tree's key, so what
+ * reloads the tree (`treeChanged`, the tree-change stream) reloads it too.
+ * For "theirs" in a rename someone else changed meanwhile (#1407), which a
+ * change waiting behind it, such as a delete, mustn't hide or change.
+ */
+export const servedTreeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
+  queryKey: ['tree', spaceId, 'served'],
+  queryFn: async (): Promise<{ tree: Tree; fromServer: boolean }> => {
+    // Whether the server gave it, this time, not what the phone kept, which
+    // may be older than a refusal since.
+    let fromServer = false;
+    const tree = await orKept(
+      live(tools),
+      async () => {
+        const loaded = await tools.library.loadTree(tools.ctx, spaceId);
+        fromServer = true;
+        return loaded;
+      },
+      () => tools.library.keptTree(tools.ctx, spaceId),
+      tools.library,
+      lostSince(tools.connection),
+    );
+    return { tree, fromServer };
+  },
+});
+
+/**
  * A space's tree as the phone shows it: from the server (`fromServer`), or
  * what's kept, with the changes waiting on this phone (`withQueued`), as the
  * web's `treeQuery` shows them, folders and pages made here and not sent
@@ -866,6 +912,17 @@ export const treeChanged = (queries: QueryClient, spaceId: string): Promise<void
 /** `queryKey` loaded again after a change, as `treeChanged`: a first load still running is given up first. */
 export async function reloaded(queries: QueryClient, queryKey: readonly unknown[]): Promise<void> {
   if (queries.getQueryData(queryKey) === undefined) await queries.cancelQueries({ queryKey });
+  else {
+    // Under it, a first load of its own still running, as a space's tree as
+    // served beside its tree (#1407): given up too.
+    const first = queries
+      .getQueryCache()
+      .findAll({ queryKey })
+      .filter((query) => query.state.data === undefined);
+    await Promise.all(
+      first.map((query) => queries.cancelQueries({ queryKey: query.queryKey, exact: true })),
+    );
+  }
   await queries.invalidateQueries({ queryKey });
 }
 
@@ -1323,18 +1380,6 @@ function newestAnswer(
   return true;
 }
 
-/** The largest image shown, and all a page's images together: a phone's memory is the WebView's too. */
-const IMAGE_LIMIT = 8 * 1024 * 1024;
-const IMAGES_LIMIT = 24 * 1024 * 1024;
-
-const base64 = (bytes: Uint8Array): string => {
-  let text = '';
-  for (let at = 0; at < bytes.length; at += 0x8000) {
-    text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
-  }
-  return btoa(text);
-};
-
 /**
  * Open the page as the web does: its info (`loadPage`), then its shown
  * version, the draft for someone who has one, else the publication, or for
@@ -1707,26 +1752,18 @@ async function openPage(
   }
   // The cover's images too, its banner's and its icon's (#1244).
   const cover = library.reader.coverOf(payload);
-  const shownImages = new Map(read.images);
-  for (const id of coverImages(cover)) shownImages.set(id, (shownImages.get(id) ?? 0) + 1);
-  // Offline, only those kept or queued: one not kept shows as not loaded at once.
-  const wanted = [...shownImages].flatMap(([id, uses]) => {
-    const attachment = payload.attachments.find((each) => each.id === id);
-    if (!attachment) return [];
-    const here = ctx.keptContent?.hasBlob(attachment.blobHash) || queued.has(attachment.blobHash);
-    if (!online && !here) return [];
-    return [{ id, uses, size: attachment.size, attachment }];
+  const images = await shownImages({
+    attachments: payload.attachments,
+    shown: read.images,
+    cover,
+    // Offline, only those kept or queued: one not kept shows as not loaded at once.
+    here: online
+      ? undefined
+      : (attachment) =>
+          !!ctx.keptContent?.hasBlob(attachment.blobHash) || queued.has(attachment.blobHash),
+    read: (attachment) => library.readAttachment(ctx, ref, audience, attachment),
+    signal,
   });
-  const loaded = await readImages(
-    wanted,
-    (attachment) => library.readAttachment(ctx, ref, audience, attachment),
-    { each: IMAGE_LIMIT, all: IMAGES_LIMIT, signal },
-  );
-  const images = new Map<string, string>();
-  for (const { id, attachment } of wanted) {
-    const bytes = loaded.get(id);
-    if (bytes) images.set(id, `data:${attachment.mediaType};base64,${base64(bytes)}`);
-  }
   return {
     ...state,
     kind: 'page',

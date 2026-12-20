@@ -4,9 +4,10 @@ import {
   goneKey,
   nothingLeft,
   publishTriedAgain,
+  renameYours,
   stoppedAbove,
 } from '../src/offline-changes.ts';
-import type { QueueEntry, QueuedFolder } from '../src/operations/queue.ts';
+import type { QueueEntry, QueuedFolder, QueuedRename } from '../src/operations/queue.ts';
 
 const GONE = { kind: 'gone' } as const;
 const REFUSED = { kind: 'refused', message: 'Over the limit' } as const;
@@ -162,5 +163,41 @@ describe('stoppedAbove', () => {
     const a = folder('a', 'b');
     const b = folder('b', 'a');
     expect(stoppedAbove(newPage('p', 'a'), [a, b])).toBeNull();
+  });
+});
+
+describe('renameYours', () => {
+  const rename = {
+    kind: 'rename',
+    id: 'f1',
+    spaceId: 's1',
+    base: { head: 'm1', metadata: { ...metadata('Old'), emoji: '📁' }, region: { kind: 'owner' } },
+    changes: { name: 'Mine' },
+    sending: null,
+    failure: { kind: 'conflict' },
+    at: 1,
+  } as unknown as QueuedRename;
+  const theirs = {
+    head: 'm2',
+    region: { kind: 'owner' },
+    opened: { kind: 'current', metadata: { ...metadata('Theirs'), emoji: '🌲', tint: 'green' } },
+  } as const;
+
+  it('puts the changes made here on top of theirs, keeping what they changed besides', () => {
+    const yours = renameYours(rename, theirs as never);
+    expect(yours.opened).toMatchObject({
+      kind: 'current',
+      metadata: { name: 'Mine', emoji: '🌲', tint: 'green' },
+    });
+  });
+
+  it('shows the folder as renamed here while theirs is unknown or in a newer format', () => {
+    expect(renameYours(rename, null).opened).toMatchObject({
+      metadata: { name: 'Mine', emoji: '📁' },
+    });
+    const newer = { ...theirs, opened: { kind: 'newer-format', format: { major: 2, minor: 0 } } };
+    expect(renameYours(rename, newer as never).opened).toMatchObject({
+      metadata: { name: 'Mine', emoji: '📁' },
+    });
   });
 });

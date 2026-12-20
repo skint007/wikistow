@@ -1,4 +1,4 @@
-import type { AiMessage } from '@wikistow/client';
+import type { AiMessage } from '../ai.ts';
 import { aiRoutes } from '@wikistow/contracts';
 import { z } from 'zod';
 

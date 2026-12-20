@@ -41,6 +41,7 @@ import {
   PluginPaneScreen,
   ServerScreen,
 } from './PluginScreens';
+import { WorkshopDraftScreen, WorkshopScreen } from './WorkshopScreens';
 
 export type YouParams = {
   Home: undefined;
@@ -58,6 +59,10 @@ export type YouParams = {
   PluginsServer: undefined;
   /** One plugin of the server's library, as the web's plugin dialog. */
   AboutPlugin: { pluginId: string };
+  /** The plugin workshop (#1272): the person's drafts. */
+  Workshop: undefined;
+  /** A draft open in the workshop; `sharedBy` names whoever shared one not the person's own. */
+  WorkshopDraft: { draftId: string; name: string; sharedBy?: string | null };
   /** Agents (#1266), and the screens they open. */
   Agents: undefined;
   AgentAdd: undefined;
@@ -168,6 +173,12 @@ function YouStack({ tools, pages, home }: { tools: YouTools; pages: PagesTools; 
         <Stack.Screen name="AboutPlugin" options={{ title: w.plugin }}>
           {(props) => <AboutPluginScreen {...props} tools={pages} />}
         </Stack.Screen>
+        <Stack.Screen name="Workshop" options={{ title: words.workshop.title }}>
+          {(props) => <WorkshopScreen {...props} tools={pages} />}
+        </Stack.Screen>
+        <Stack.Screen name="WorkshopDraft" options={{ title: words.workshop.title }}>
+          {(props) => <WorkshopDraftScreen {...props} tools={pages} />}
+        </Stack.Screen>
         <Stack.Screen
           name="Agents"
           component={AgentsScreen}
@@ -271,7 +282,10 @@ function AdminRows({ words }: { words: Words }) {
   );
 }
 
-/** Plugins, as the web's Settings group of that name: Installed, Catalog and This server. */
+/**
+ * Plugins, as the web's Settings group of that name: Installed, Catalog and
+ * This server, and the plugin workshop, which Build and test opens there.
+ */
 export function PluginRows({ words }: { words: Words }) {
   const styles = useStyles();
   const navigation = useNavigation<NativeStackNavigationProp<YouParams>>();
@@ -299,6 +313,12 @@ export function PluginRows({ words }: { words: Words }) {
           label={w.thisServer}
           detail={w.thisServerRow}
           onPress={() => navigation.navigate('PluginsServer')}
+        />
+        <ScreenRow
+          testID="plugins-workshop-row"
+          label={words.workshop.title}
+          detail={words.workshop.row}
+          onPress={() => navigation.navigate('Workshop')}
           last
         />
       </View>

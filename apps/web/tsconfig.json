@@ -9,6 +9,7 @@
     "src",
     "vite.config.ts",
     "meaning.ts",
+    "workshop-library.ts",
     "e2e",
     "screenshots",
     "drill",
