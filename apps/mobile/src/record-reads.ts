@@ -2,16 +2,19 @@
 // (#1442): one read at a time, one more after it for any change heard
 // meanwhile, and a read that fails for want of the server tried again after
 // a pause, so a change heard is never lost to a refusal like a proxy's 429.
-// A record that fails its checks stops it: the session must end, as at
-// unlock. Kept apart from the screens, so it runs in Node's tests.
+// A record that fails its checks isn't taken (`readNewerContacts`) and isn't
+// read again until the next change: the session goes on with the record it
+// checked, and its next write or unlock meets the same failure and stops
+// there, as it would on its own. Kept apart from the screens, so it runs in
+// Node's tests.
 
 /** The first pause after a read that failed, doubled after each in a row, up to the longest. */
 export const READ_AGAIN_MS = 2_000;
 const LONGEST_MS = 30_000;
 
-/** How a failed read ends the reading, rather than being tried again. */
+/** How a failed read ends, rather than being tried again. */
 export type ReadEnds = {
-  /** The record failed its checks: the session must stop (`recordFailed`). */
+  /** The record failed its checks: not taken, and not read again until the next change. */
   failed: (error: unknown) => boolean;
   /** The server said the session is over: asked about, as anywhere in the app (`recheck`). */
   signedOut: (error: unknown) => boolean;
@@ -20,7 +23,7 @@ export type ReadEnds = {
 export class RecordReads {
   readonly #read: () => Promise<unknown>;
   readonly #ends: ReadEnds;
-  readonly #on: { failed: () => void; signedOut: () => void };
+  readonly #on: { signedOut: () => void };
   readonly #signal: AbortSignal;
   #running = false;
   #again = false;
@@ -29,7 +32,7 @@ export class RecordReads {
   constructor(
     read: () => Promise<unknown>,
     ends: ReadEnds,
-    on: { failed: () => void; signedOut: () => void },
+    on: { signedOut: () => void },
     signal: AbortSignal,
   ) {
     this.#read = read;
@@ -59,11 +62,8 @@ export class RecordReads {
           pause = READ_AGAIN_MS;
         } catch (error) {
           if (this.#signal.aborted) return;
-          if (this.#ends.failed(error)) {
-            this.#stopped = true;
-            this.#on.failed();
-            return;
-          }
+          // Not taken: nothing more until the next change heard.
+          if (this.#ends.failed(error)) continue;
           if (this.#ends.signedOut(error)) {
             this.#stopped = true;
             this.#on.signedOut();

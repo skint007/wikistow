@@ -76,8 +76,6 @@ export type Following = {
    * session ended signs the phone out; a proxy's 401 leaves it be.
    */
   recheck: () => void;
-  /** The contacts record, read again, failed its checks: the vault locks (`OpenVault.recordFailed`). */
-  recordFailed: () => void;
 };
 
 const onAppState = (listener: () => void) => {
@@ -95,7 +93,7 @@ const onAppState = (listener: () => void) => {
 function useFollowing(
   queries: QueryClient,
   tools: PagesTools,
-  { fetch, confirmed, recheck, recordFailed }: Following,
+  { fetch, confirmed, recheck }: Following,
   keeper: Keeper,
 ) {
   const { ctx, library, server, connection } = tools;
@@ -224,15 +222,15 @@ function useFollowing(
     // device, as a plugin turned off or its page access narrowed there
     // (#1442): read and taken, which tells what follows it
     // (`watchContacts`). Read too as the stream opens, for what came before.
-    // One read at a time, tried again while the server can't answer it;
-    // one that fails its checks locks the vault, as at confirmation.
+    // One read at a time, tried again while the server can't answer it; one
+    // that fails its checks isn't taken (`record-reads.ts`).
     const reads = new RecordReads(
       () => library.readNewerContacts(ctx),
       {
         failed: (error) => error instanceof library.CryptoError,
         signedOut: (error) => error instanceof ApiError && error.code === 'unauthenticated',
       },
-      { failed: recordFailed, signedOut: recheck },
+      { signedOut: recheck },
       stop.signal,
     );
     void library.watchContactsChanges({
@@ -245,7 +243,7 @@ function useFollowing(
       stop.abort();
       settled();
     };
-  }, [live, active, ctx, library, server, fetch, recheck, recordFailed, queries, keeper]);
+  }, [live, active, ctx, library, server, fetch, recheck, queries, keeper]);
 }
 
 // As the web's sending (`useOfflineChanges`): a change waits this long after

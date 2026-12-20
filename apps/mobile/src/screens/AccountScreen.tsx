@@ -475,12 +475,7 @@ export function AccountScreen({
                 confirmed: open.confirmed,
                 fetch: open.fetch,
               }}
-              following={{
-                fetch: open.fetch,
-                confirmed: open.confirmed,
-                recheck,
-                recordFailed: open.recordFailed,
-              }}
+              following={{ fetch: open.fetch, confirmed: open.confirmed, recheck }}
               // A decline's warnings that a lock dropped, shown again inside
               // the tabs, which refresh access as they are found; then the
               // notices of keys replaced (#1262).

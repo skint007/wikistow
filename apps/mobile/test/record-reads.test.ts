@@ -7,7 +7,7 @@ class Invalid extends Error {}
 class SignedOut extends Error {}
 
 function reads(read: () => Promise<unknown>) {
-  const on = { failed: vi.fn(), signedOut: vi.fn() };
+  const on = { signedOut: vi.fn() };
   const stop = new AbortController();
   const reader = new RecordReads(
     read,
@@ -66,20 +66,33 @@ describe('reading the record again', () => {
     expect(tries).toBe(3);
     await vi.advanceTimersByTimeAsync(READ_AGAIN_MS * 10);
     expect(tries).toBe(3);
-    expect(on.failed).not.toHaveBeenCalled();
+    expect(on.signedOut).not.toHaveBeenCalled();
   });
 
-  it('stops on a record that fails its checks, or a session that is over', async () => {
-    const invalid = reads(() => Promise.reject(new Invalid()));
+  it('takes nothing more of a record that fails its checks until the next change', async () => {
+    vi.useFakeTimers();
+    let tries = 0;
+    const invalid = reads(async () => {
+      tries += 1;
+      throw new Invalid();
+    });
     invalid.reader.heard();
-    await vi.waitFor(() => expect(invalid.on.failed).toHaveBeenCalledTimes(1));
+    await vi.advanceTimersByTimeAsync(READ_AGAIN_MS * 20);
+    expect(tries).toBe(1);
+    // The next change heard reads again.
     invalid.reader.heard();
-    await new Promise((resolve) => setTimeout(resolve, 10));
-    expect(invalid.on.failed).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(tries).toBe(2);
+    expect(invalid.on.signedOut).not.toHaveBeenCalled();
+  });
+
+  it('stops once the session is over, and asks about it', async () => {
     const over = reads(() => Promise.reject(new SignedOut()));
     over.reader.heard();
     await vi.waitFor(() => expect(over.on.signedOut).toHaveBeenCalledTimes(1));
-    expect(over.on.failed).not.toHaveBeenCalled();
+    over.reader.heard();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(over.on.signedOut).toHaveBeenCalledTimes(1);
   });
 
   it('stops trying once its signal aborts', async () => {

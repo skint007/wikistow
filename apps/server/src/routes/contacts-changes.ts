@@ -23,6 +23,8 @@ export function mountContactsChangeRoutes(routes: Routes, { db, log }: { db: Dat
       event: () => ({ changed: true as const }),
       failed: 'contacts-changes-failed',
       key: (accountId: string) => accountId,
+      // Nothing else tells an idle app of a version it missed.
+      againOnFailure: true,
       audience: {
         opened: () => undefined,
         // Only the account's own streams: nothing to read beyond whose they are.

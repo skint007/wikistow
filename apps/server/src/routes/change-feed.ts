@@ -86,6 +86,12 @@ export function mountChangeFeed<Route extends StreamRouteDef, C, S, R>(
     key: (change: C) => string;
     /** Slow to `BUSY_GATHER_MS` for something told of within that time. */
     slowWhenBusy?: boolean;
+    /**
+     * A gathering that fails, as when the database can't check the
+     * streams' sessions, is gathered again and told after the slow pause,
+     * rather than dropped: for a feed nothing else catches up on.
+     */
+    againOnFailure?: boolean;
     audience: Audience<C, S, R>;
   },
 ) {
@@ -117,7 +123,11 @@ export function mountChangeFeed<Route extends StreamRouteDef, C, S, R>(
           const changes = gathered;
           gathered = new Map();
           timer = null;
-          tell(changes).catch(failed);
+          tell(changes).catch((error: unknown) => {
+            failed(error);
+            if (!feed.againOnFailure || closing.signal.aborted) return;
+            for (const [key, change] of changes) if (!busy.has(key)) busy.add(key, change);
+          });
         }, ms);
       },
       stop: () => timer && clearTimeout(timer),
