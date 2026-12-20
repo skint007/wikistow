@@ -43,12 +43,15 @@ const pages: LinkablePage[] = [
   { id: 'notes-home', title: 'Notes', folders: ['Home'] },
 ];
 
+// Another page's headings, as a test gives them.
+let headingsOf: LinkAssist['headings'] = async () => [];
+
 const links: LinkAssist = {
   pages,
   targets: () => null,
   selfId: 'self',
   table: new Map(),
-  headings: async () => [],
+  headings: (pageId) => headingsOf(pageId),
   ownHeadings: async () => [],
   create: () => {},
   pick: () => {},
@@ -2386,6 +2389,30 @@ describe('the visual surface', () => {
       m.unmount();
       expect(m.uploads[1]?.place('![bed.png](attachment:a1)')).toBe(false);
     });
+  });
+});
+
+describe('link completion', () => {
+  const options = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.textContent);
+
+  // As on the phone, where they wait for the app's index (#1355).
+  it('takes the pages listed away once a heading is typed, while its headings are found', async () => {
+    let found: (headings: string[]) => void = () => {};
+    headingsOf = () => new Promise((resolve) => (found = resolve));
+    try {
+      const m = await mount('Go');
+      await typeAtEnd(m, ' [[Pla');
+      await expect.poll(options).toContain('Plan');
+      await type('n#');
+      await expect.poll(options).toEqual([]);
+      // Enter writes no page in place of the heading being typed.
+      await userEvent.keyboard('{Enter}');
+      await expect.poll(() => m.handle.read()).toContain('Plan#');
+      expect(m.handle.read()).not.toContain('[[Plan]]');
+    } finally {
+      found([]);
+      headingsOf = async () => [];
+    }
   });
 });
 

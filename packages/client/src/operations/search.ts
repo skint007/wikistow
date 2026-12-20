@@ -485,6 +485,8 @@ export const nameOf = (loaded: LoadedMetadata | null) =>
  * content never changes. Others come from the revision cache where they can.
  * With `readLinks`, each page also keeps its links (`indexedLinks`), for
  * `PageIndex.linksTo`, read with it; without, none, as search needs none.
+ * With `readHeadings`, it keeps its headings' names, for `PageIndex.headings`
+ * (#1355), as the phone's editor offers them; without, none.
  * If the cache is cleared (the vault locks, or access changes) or `signal`
  * aborts, it stops with `IndexAbandoned` and what it built is dropped.
  *
@@ -501,6 +503,7 @@ export async function indexSpaces(
     onProgress,
     signal,
     readLinks,
+    readHeadings,
   }: {
     spaceIds?: readonly SpaceId[];
     kept?: KeptPages | null;
@@ -508,6 +511,7 @@ export async function indexSpaces(
     onProgress?: (progress: IndexProgress) => void;
     signal?: AbortSignal;
     readLinks?: ReadWikilinks;
+    readHeadings?: ReadHeadings;
   } = {},
 ): Promise<PageIndex> {
   const live = liveness(ctx, signal);
@@ -531,7 +535,7 @@ export async function indexSpaces(
     timed: from === 'server',
     live,
     onProgress,
-    readLinks,
+    reads: { readLinks, readHeadings },
     each: (doc, content) => content && index.addText(doc, content),
   });
   return index;
@@ -593,7 +597,8 @@ export type SavedVersion = {
  * before it. Otherwise, as when the page is new to the index, someone
  * else's version came between, or access changed, its space is listed.
  * A save, given as it is written, needs nothing from the server. Links are
- * kept with `readLinks`, as `indexSpaces` keeps them.
+ * kept with `readLinks`, and headings' names with `readHeadings`, as
+ * `indexSpaces` keeps them.
  *
  * In a space listed, a change waiting on this device goes in over the
  * version it was typed over (`waitingOver`). It is read from the queue as
@@ -608,10 +613,12 @@ export async function updateIndex(
     onProgress,
     signal,
     readLinks,
+    readHeadings,
   }: {
     onProgress?: (progress: IndexProgress) => void;
     signal?: AbortSignal;
     readLinks?: ReadWikilinks;
+    readHeadings?: ReadHeadings;
   } = {},
 ): Promise<PageIndex> {
   const live = liveness(ctx, signal);
@@ -650,7 +657,7 @@ export async function updateIndex(
       timed: true,
       live,
       onProgress,
-      readLinks,
+      reads: { readLinks, readHeadings },
       each: (doc, content) => {
         // The version held, opened again only for its time (`reuse`).
         const again =
@@ -662,7 +669,9 @@ export async function updateIndex(
         );
       },
     });
-    pages.push(...(await waitingOver(ctx, index, pages, { live, readLinks })));
+    pages.push(
+      ...(await waitingOver(ctx, index, pages, { live, reads: { readLinks, readHeadings } })),
+    );
   }
   for (const [key, saved] of saves) {
     const held = index.page(saved.spaceId, saved.pageId);
@@ -682,7 +691,7 @@ export async function updateIndex(
         unpublished: false,
       },
       {
-        ...(await contentOfPayload(saved.payload, readLinks)),
+        ...(await contentOfPayload(saved.payload, { readLinks, readHeadings })),
         updated: times.has(key) ? (times.get(key) ?? null) : held.updated,
         // Still on this device (`OfflineQueue.drafts`): typed over its base.
         ...(saved.revisionId === saved.basedOn ? { waiting: true as const } : {}),
@@ -705,7 +714,7 @@ async function waitingOver(
   ctx: ClientContext,
   index: PageIndex,
   listed: readonly (readonly [SearchPage, (IndexedText | WaitingText | VersionTime)?])[],
-  { live, readLinks }: { live: () => void; readLinks: ReadWikilinks | undefined },
+  { live, reads }: { live: () => void; reads: PageReads },
 ): Promise<[SearchPage, WaitingText][]> {
   const drafts = (await ctx.keptContent?.queue.drafts().catch(() => null)) ?? [];
   live();
@@ -722,7 +731,7 @@ async function waitingOver(
       // As a save is labelled: what was typed is no reader's, nor a restore any more.
       { ...doc, draft: true },
       {
-        ...(await contentOfPayload(draft.payload, readLinks)),
+        ...(await contentOfPayload(draft.payload, reads)),
         // The version's time as listed, or as held when reused.
         updated: given
           ? (given.updated ?? null)
@@ -817,7 +826,7 @@ async function readPages(
     timed,
     live,
     onProgress,
-    readLinks,
+    reads,
     each,
   }: {
     reuse: (spaceId: SpaceId, pageId: PageId, head: RevisionId) => IndexedText | 'held' | undefined;
@@ -825,7 +834,7 @@ async function readPages(
     timed: boolean;
     live: () => void;
     onProgress: ((progress: IndexProgress) => void) | undefined;
-    readLinks: ReadWikilinks | undefined;
+    reads: PageReads;
     each: (doc: SearchPage, content: IndexedText | null) => void;
   },
 ): Promise<void> {
@@ -857,7 +866,7 @@ async function readPages(
       const opened = new Map<PageId, Awaited<ReturnType<typeof contentOf>>>();
       for (const page of unkept) {
         live();
-        opened.set(page.id, await contentOf(versions?.get(page.id), readLinks));
+        opened.set(page.id, await contentOf(versions?.get(page.id), reads));
       }
       live();
       for (const page of chunk) {
@@ -1030,13 +1039,13 @@ export function openKept(ctx: ClientContext, sealed: Uint8Array, build: string):
   }
 }
 
-/** What a version gives the index, when it opens, its links read with `readLinks`. */
+/** What a version gives the index, when it opens, read with `reads`. */
 async function contentOf(
   version: OpenedRevision | null | undefined,
-  readLinks: ReadWikilinks | undefined,
+  reads: PageReads,
 ): Promise<{ revisionId: RevisionId; content: IndexedText } | null> {
   if (version?.opened.kind !== 'current') return null;
-  const content = await contentOfPayload(version.opened.payload, readLinks);
+  const content = await contentOfPayload(version.opened.payload, reads);
   return {
     revisionId: version.record.revisionId,
     content: { ...content, updated: version.createdAt },
@@ -1045,18 +1054,29 @@ async function contentOf(
 
 /**
  * What a payload gives the index: its title, its text and properties, and
- * with `readLinks`, its links.
+ * with `readLinks`, its links, with `readHeadings`, its headings' names.
  */
 async function contentOfPayload(
   payload: Pick<PagePayload, 'title' | 'markdown' | 'extensions'>,
-  readLinks: ReadWikilinks | undefined,
+  { readLinks, readHeadings }: PageReads,
 ): Promise<IndexedText> {
   return {
     title: payload.title,
     ...indexedContent(payload.markdown),
+    headingNames: readHeadings ? await readHeadings(payload.markdown).catch(() => []) : [],
     links: readLinks ? await indexedLinks(payload, readLinks) : [],
   };
 }
+
+/**
+ * Reads the names of a page's headings, as the reader names them, which
+ * `[[Page#` offers (#1355): `indexHeadings` in `@wikistow/client/reader`,
+ * maybe somewhere it can end. None if it can't.
+ */
+export type ReadHeadings = (markdown: string) => Promise<readonly string[]>;
+
+/** What reading a page for the index reads beyond its text, if asked: its links, its headings' names. */
+type PageReads = { readLinks?: ReadWikilinks | undefined; readHeadings?: ReadHeadings | undefined };
 
 // Where a wikilink may be written: every one is, in the body, a property's
 // value or a reference, as the tokenizer reads it (`wikilinkSyntax`), and

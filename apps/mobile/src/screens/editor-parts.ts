@@ -91,6 +91,10 @@ export function useEditorParts(
 
   useEffect(() => {
     if (!ready || !once || !spaceId) return;
+    // A state the index has left since this render, as a failed build that
+    // the editor's first want started again: the next render sends the
+    // state it is in, so the editor isn't told of a failure that's over (#1355).
+    if (tools.index.get().indexing !== indexing) return;
     if (indexing?.state !== 'ready') {
       // The editor shows its tables as still being built until it has the
       // pages, a build after a failure too, and says so when it failed.

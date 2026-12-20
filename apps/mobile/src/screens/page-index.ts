@@ -260,13 +260,20 @@ export class PhoneIndex {
     // Each page's links too, which query tables' page links and Linked from
     // read through (`IndexedEntry.links`), as the web's index keeps them.
     const readLinks = library.readWikilinksHere;
+    // And its headings' names, which the editor offers after `[[Page#` (#1355).
+    const readHeadings = library.indexHeadings;
     void (async () => {
       const built = await library
-        .indexSpaces(opened, { from, kept, signal: stop.signal, readLinks })
+        .indexSpaces(opened, { from, kept, signal: stop.signal, readLinks, readHeadings })
         .catch((error: unknown) => {
           // No answer, though it seemed online: from what's kept, as the web falls back.
           if (from !== 'server' || !opened.keptContent || !noWord(error)) throw error;
-          return library.indexSpaces(opened, { from: 'kept', signal: stop.signal, readLinks });
+          return library.indexSpaces(opened, {
+            from: 'kept',
+            signal: stop.signal,
+            readLinks,
+            readHeadings,
+          });
         });
       // The drafts waiting on this phone, at the version they're based on,
       // as the page shows them (ADR 0009, decision 7), as the web's index takes them.
@@ -280,7 +287,7 @@ export class PhoneIndex {
             opened,
             built,
             { spaces: [], saved },
-            { signal: stop.signal, readLinks },
+            { signal: stop.signal, readLinks, readHeadings },
           );
     })()
       .then(

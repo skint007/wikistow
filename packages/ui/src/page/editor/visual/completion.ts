@@ -163,6 +163,18 @@ export class LinkCompletion {
       if (this.#list) this.#show(null);
       return;
     }
+    // The pages listed for the link before its `#` aren't options for its
+    // heading: gone at once, so Enter can't write one while the headings
+    // are found, which may take a while, as on the phone (#1355).
+    const list = this.#list;
+    if (
+      list &&
+      typing.kind === 'link' &&
+      typing.typed.includes('#') &&
+      list.options.some((option) => option.type !== 'heading')
+    ) {
+      this.#show(null);
+    }
     void this.#options(typing).then((found) => {
       if (asked !== this.#asked || this.#view !== view) return;
       const typed = typing.typed.slice(found?.start ?? 0);

@@ -137,6 +137,30 @@ export function headingTexts(markdown: string): string[] {
 }
 
 /**
+ * The names of a page's headings as `headingTexts` gives them, which is
+ * what `headingId` names and a link to one names, for the search index to
+ * keep (`readHeadings` in `indexSpaces`, #1355). Only the first `limit`
+ * characters of the body are read, cut at a line's end, so a page of any
+ * size is read in bounded time: a heading past them isn't there, and one
+ * whose setext underline is past them isn't one. The cut only leaves
+ * headings out: one before it is read as in the whole page, but that a
+ * link or footnote defined past it keeps its brackets, which no link
+ * names (`writableInLink`).
+ */
+export function indexHeadings(markdown: string, limit = INDEX_HEADINGS_LIMIT): string[] {
+  const { body } = splitFrontmatter(markdown);
+  const end = body.length <= limit ? body.length : body.lastIndexOf('\n', limit);
+  const texts: string[] = [];
+  for (const node of markdownNodes(parseMarkdown(body.slice(0, Math.max(end, 0))))) {
+    if (node.type === 'heading') texts.push(markdownText(node).trim());
+  }
+  return texts;
+}
+
+/** How much of a page's body `indexHeadings` reads: as much as the index keeps of its text. */
+const INDEX_HEADINGS_LIMIT = 64 * 1024;
+
+/**
  * A comment's text, read as the reader reads a page but with only GitHub's
  * syntax and wikilinks (ADR 0014, decision 4): no raw HTML, math, alerts
  * or heading ids. What the tree holds is drawn plainly; nothing in it
