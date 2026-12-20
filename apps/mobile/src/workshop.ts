@@ -282,6 +282,12 @@ export type RunAsked = {
   key: string;
 };
 
+/** How the app tells the runtime's document: a command to run, the sample shown. */
+export type RuntimePosts = {
+  run: (asked: RunAsked) => void;
+  shown: (page: { spaceId: string; pageId: string } | null) => void;
+};
+
 /** The listing that runs in the preview now, as the runtime is judged by it. */
 type Current = () => { build: string | null; key: string | null };
 
@@ -296,7 +302,9 @@ type Current = () => { build: string | null; key: string | null };
 export class PreviewRuntime {
   readonly #current: Current;
   readonly #problems: (problems: readonly { key: string; problem: string }[]) => void;
-  #post: ((asked: RunAsked) => void) | null = null;
+  #post: RuntimePosts | null = null;
+  /** The sample the preview shows, which the document's location says. */
+  #shown: { spaceId: string; pageId: string } | null = null;
   #commands: readonly PluginCommand[] = [];
   /** The keys the document was last given and set in place. */
   #set: readonly string[] = [];
@@ -326,10 +334,11 @@ export class PreviewRuntime {
     for (const waiter of [...this.#waiting]) waiter();
   }
 
-  /** A document loaded, and takes commands with `post`: nothing before it holds. */
-  loaded(post: (asked: RunAsked) => void) {
+  /** A document loaded, and is told with `post`: nothing before it holds. */
+  loaded(post: RuntimePosts) {
     this.#fail();
     this.#post = post;
+    post.shown(this.#shown);
     this.#commands = [];
     this.#set = [];
     this.#started.clear();
@@ -432,8 +441,18 @@ export class PreviewRuntime {
       this.#running.set(id, (error) =>
         error === undefined ? resolve() : reject(new Error(error)),
       );
-      post({ id, ...asked, key });
+      post.run({ id, ...asked, key });
     });
+  }
+
+  /**
+   * The sample the preview shows now, or none: where the plugin sees the
+   * person (`host.app.location`), as the web's preview routes it there.
+   */
+  show(page: { spaceId: string; pageId: string } | null) {
+    if (this.#shown?.pageId === page?.pageId && this.#shown?.spaceId === page?.spaceId) return;
+    this.#shown = page && { spaceId: page.spaceId, pageId: page.pageId };
+    this.#post?.shown(this.#shown);
   }
 
   end() {
@@ -925,12 +944,8 @@ export class WorkshopPlugins {
       const [first, second, change] = args;
       const ref = first as { spaceId?: unknown; pageId?: unknown } | null;
       const { SAMPLE_SPACE } = await workshopLib();
-      if (
-        ref?.spaceId !== SAMPLE_SPACE ||
-        typeof ref.pageId !== 'string' ||
-        !this.#workshop.samples.get().some((sample) => sample.pageId === ref.pageId)
-      )
-        throw invalid();
+      // One that isn't there now, as trashed, is the store's to refuse: `not-found`.
+      if (ref?.spaceId !== SAMPLE_SPACE || typeof ref.pageId !== 'string') throw invalid();
       const page = { spaceId: SAMPLE_SPACE, pageId: ref.pageId };
       if (!this.#runs(listing))
         throw new PluginRefusal('unloaded', 'That version of the plugin no longer runs');

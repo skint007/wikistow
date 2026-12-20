@@ -168,7 +168,7 @@ async function workshopOn() {
     reference: async () => 'The SDK reference',
   });
   // The workshop's runtime, as its document says it started each build it is given.
-  phone.runtime.loaded(() => {});
+  phone.runtime.loaded({ run: () => {}, shown: () => {} });
   const starting = phone.workshop.subscribe(() => {
     void phone.plugins.set().then(({ plugins }) => {
       const key = plugins[0]?.plugin.key;
@@ -416,9 +416,17 @@ describe('WorkshopPlugins, by the listing a call names (#1445)', () => {
     );
     const asked = new Promise<BuildAsked>((resolve) => phone.builds.loaded(resolve));
     await phone.builds.heard(JSON.stringify({ type: 'ready' }));
+    // The runtime says it started the next build as soon as it is listed.
+    const starting = phone.workshop.subscribe(() => {
+      void phone.plugins.set().then(({ plugins }) => {
+        const key = plugins[0]?.plugin.key;
+        if (key) phone.runtime.heard({ type: 'started', keys: [key] });
+      });
+    });
     const building = phone.workshop.buildAndPreview(true);
     await phone.builds.heard(builtFor(await asked, 'hash-b'));
     await building;
+    starting();
     slow.go();
     await expect(read).rejects.toMatchObject({ code: 'unloaded' });
     // The next build runs: what the first still asks is refused.
@@ -476,7 +484,7 @@ describe('the workshop’s runtime (#1439)', () => {
   /** The runtime's document, loaded: what it is asked to run, each answered as `said`. */
   async function loadedRuntime(phone: Awaited<ReturnType<typeof workshopOn>>) {
     const asked: RunAsked[] = [];
-    phone.runtime.loaded((each) => asked.push(each));
+    phone.runtime.loaded({ run: (each) => asked.push(each), shown: () => {} });
     const { version } = await listed(phone);
     phone.runtime.heard({ type: 'set', keys: [version] });
     phone.runtime.heard({ type: 'started', keys: [version] });
@@ -581,6 +589,35 @@ describe('the workshop’s runtime (#1439)', () => {
     expect(phone.workshop.samples.get().find((one) => one.pageId === sample.pageId)?.title).toBe(
       'T',
     );
+    phone.end();
+  });
+
+  it('says a sample a command trashed isn’t there, as the web’s handle does', async () => {
+    const phone = await workshopOn();
+    const sample = phone.workshop.samples.put({ title: 'Sample', markdown: 'Hi' });
+    const { version } = await loadedRuntime(phone);
+    const from = { pluginId: 'greet', version };
+    const page = { spaceId: 'workshop-samples', pageId: sample.pageId };
+    await phone.plugins.answerRuntime(from, 'pages.trash', [[page]]);
+    await expect(
+      phone.plugins.answerRuntime(from, 'handle.read', [page, { version: 'draft' }]),
+    ).rejects.toMatchObject({ code: 'not-found' });
+    phone.end();
+  });
+
+  it('tells its document the sample shown, there now and in each document loaded after', async () => {
+    const phone = await workshopOn();
+    const shown: unknown[] = [];
+    phone.runtime.loaded({ run: () => {}, shown: (page) => shown.push(page) });
+    const page = { spaceId: 'workshop-samples', pageId: 'sample-a' };
+    phone.runtime.show(page);
+    phone.runtime.show(page);
+    phone.runtime.show(null);
+    phone.runtime.show(page);
+    const after: unknown[] = [];
+    phone.runtime.loaded({ run: () => {}, shown: (each) => after.push(each) });
+    expect(shown).toEqual([null, page, null, page]);
+    expect(after).toEqual([page]);
     phone.end();
   });
 

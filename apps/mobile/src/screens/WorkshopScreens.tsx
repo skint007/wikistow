@@ -38,6 +38,9 @@ type Screen<R extends keyof YouParams> = NativeStackScreenProps<YouParams, R> & 
 
 type DraftSummary = pluginDraftRoutes.DraftSummary;
 
+/** The space the samples are in, as the client names it (`SAMPLE_SPACE`). */
+const SAMPLE_SPACE = 'workshop-samples';
+
 const draftsOptions = (tools: PagesTools) => ({
   queryKey: DRAFTS_KEY,
   // Read afresh on every screen, as the web reads it on every mount.
@@ -486,6 +489,12 @@ function Samples({ tools, phone }: { tools: PagesTools; phone: PhoneWorkshop }) 
   const sample = samples.find((page) => page.pageId === selected) ?? samples[0] ?? null;
   // A command's `host.app.navigate` opens a sample here, as the web's preview does.
   useEffect(() => phone.plugins.onOpened(setSelected), [phone.plugins]);
+  // Where its plugin sees the person: on the sample shown, as the web's preview routes it.
+  const shownId = sample?.pageId ?? null;
+  useEffect(() => {
+    phone.runtime.show(shownId === null ? null : { spaceId: SAMPLE_SPACE, pageId: shownId });
+  }, [phone.runtime, shownId]);
+  useEffect(() => () => phone.runtime.show(null), [phone.runtime]);
   /** How the last command failed, kept here: it may have taken its sample away. */
   const [failed, setFailed] = useState<string | null>(null);
   return (

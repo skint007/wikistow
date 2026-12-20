@@ -451,6 +451,8 @@ export function createPhoneRuntime({
                   const settle = () => {
                     startsWaiting -= 1;
                     showCommands();
+                    // Its start ends only now, with its commands in place.
+                    if (startedFully()) resolveStarted();
                   };
                   void going.then(settle, settle);
                 }
@@ -598,7 +600,9 @@ export function createPhoneRuntime({
               case 'started':
                 starting = false;
                 showCommands();
-                resolveStarted();
+                // Started once its start's navigations are answered too, as
+                // its commands show (#1439): what reads them then has them.
+                if (startedFully()) resolveStarted();
                 return;
               case 'startFailed':
                 starting = false;

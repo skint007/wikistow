@@ -19,6 +19,8 @@
 //   document (#1439): its plugins run with no page drawn, and its commands
 //   run on the sample page each names (`page`), with a handle that edits it
 //   in the draft version, as the web's preview's editor does.
+//   wikistowPreviewShown(page | null), there: the sample the preview shows,
+//   where `host.app.location` says the person is, as the web's preview has it.
 //   wikistowPluginView({ set, language, pluginId, viewId }), in a plugin
 //   page's own document (`viewDocument`): its `app.view` drawn there.
 //   wikistowPluginReplace({ set, language, region, draw }), in a document of
@@ -77,6 +79,8 @@ type Reader = {
     key?: string;
   }) => void;
   wikistowPreviewRuntime?: (given: { set: PluginSet | null; language: string }) => void;
+  /** The sample the workshop's preview shows, where its plugin sees the person; null for none. */
+  wikistowPreviewShown?: (page: { spaceId: string; pageId: string } | null) => void;
 };
 
 /** What the app gives the reader's plugins. */
@@ -393,8 +397,6 @@ reader.wikistowRunCommand = ({ id, pluginId, commandId, shown, page: named, key 
       : previewRuntime
         ? named
         : given?.page;
-  if (previewRuntime && page)
-    phone.location.routed({ kind: 'page', ...page, version: shown.version });
   // On the version the app shows as the person chose it, which may be newer
   // than the one this document was last given while its plugins list again.
   const run = page
@@ -464,6 +466,14 @@ reader.wikistowPreviewRuntime = (next) => {
       ),
     ).then(() => tell({ type: 'started', keys }));
   });
+};
+
+reader.wikistowPreviewShown = (page) => {
+  phone.location.routed(
+    page
+      ? { kind: 'page', spaceId: page.spaceId, pageId: page.pageId, version: 'draft' }
+      : { kind: 'other' },
+  );
 };
 
 // A plugin's own page (`app.view`), in a document of its own (#1270), as

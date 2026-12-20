@@ -52,18 +52,24 @@ export function WorkshopRuntime({ phone }: { phone: PhoneWorkshop }) {
           const fresh = scriptedIn.current !== loads;
           const script = fresh ? await readerPluginsText() : '';
           if (gone || loadsNow.current !== loads) return;
-          if (fresh) {
-            scriptedIn.current = loads;
-            runtime.loaded((asked: RunAsked) =>
-              run(
-                `window.wikistowRunCommand && window.wikistowRunCommand(${JSON.stringify(asked)})`,
-              ),
-            );
-          }
           const given = { set, language: languageNow.current };
           run(
             `${script};window.wikistowPreviewRuntime && window.wikistowPreviewRuntime(${JSON.stringify(given)})`,
           );
+          // Told once its script is in, which these reach.
+          if (fresh) {
+            scriptedIn.current = loads;
+            runtime.loaded({
+              run: (asked: RunAsked) =>
+                run(
+                  `window.wikistowRunCommand && window.wikistowRunCommand(${JSON.stringify(asked)})`,
+                ),
+              shown: (page) =>
+                run(
+                  `window.wikistowPreviewShown && window.wikistowPreviewShown(${JSON.stringify(page)})`,
+                ),
+            });
+          }
         })
         .catch(() => {});
     };
