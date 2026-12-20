@@ -179,3 +179,66 @@ export function askedUnder<Args extends unknown[]>(
   return (...args) =>
     checkedUnder(trustAt, trust().narrowed) ? ask(...args) : Promise.resolve(false);
 }
+
+/**
+ * What the phone trusted as the lists that name some pages (`titled`)
+ * were read, for what names them after, as a plugin's trash question
+ * (#1479): `read` runs a list's load and notes its count; `at` is that
+ * count, or null where two lists were read under different ones.
+ */
+export function titlesRead(trust: Trust) {
+  let at: number | null | undefined;
+  return {
+    read: async <T>(load: () => Promise<T>): Promise<T> => {
+      const before = trust().narrowed;
+      const data = await load();
+      const read = checkedOf(data) ?? before;
+      at = at === undefined || at === read ? read : null;
+      return data;
+    },
+    at: (): number | null => at ?? null,
+  };
+}
+
+/**
+ * A signal that aborts as `signal` does, or once whom the phone trusts
+ * narrows from `trustAt`, at once if it has or `trustAt` is null: for a
+ * question naming pages by titles checked then, which goes unanswered
+ * (#1479). `stop` stops listening.
+ */
+export function givenUpOnNarrowing(
+  trust: () => Pick<TrustStore, 'subscribe' | 'narrowed'>,
+  trustAt: number | null,
+  signal: AbortSignal,
+): { signal: AbortSignal; stop: () => void } {
+  const gone = new AbortController();
+  const stands = () => trustAt !== null && checkedUnder(trustAt, trust().narrowed);
+  const abort = () => gone.abort();
+  if (signal.aborted || !stands()) {
+    abort();
+    return { signal: gone.signal, stop: () => {} };
+  }
+  signal.addEventListener('abort', abort, { once: true });
+  // The session's store as it is now: confirming an unlock replaces it,
+  // keeping its listeners.
+  const unheard = trust().subscribe(() => {
+    if (!stands()) abort();
+  });
+  const stop = () => {
+    signal.removeEventListener('abort', abort);
+    unheard();
+  };
+  gone.signal.addEventListener('abort', stop, { once: true });
+  return { signal: gone.signal, stop };
+}
+
+/**
+ * What a line naming a page by a title checked at `named.trustAt` says
+ * while the phone trusts as at `trustNow`: `message`, or once that narrowed,
+ * `named.untitled`, which names none (#1479).
+ */
+export const saidUnder = (
+  said: { message: string; named?: { trustAt: number; untitled: string } | undefined },
+  trustNow: number,
+): string =>
+  said.named && !checkedUnder(said.named.trustAt, trustNow) ? said.named.untitled : said.message;

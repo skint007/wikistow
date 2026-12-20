@@ -1,4 +1,5 @@
 import { pluginRoutes, structureRoutes } from '@wikistow/contracts';
+import type { TrashPorts } from '@wikistow/client/plugin-host';
 import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { draftOpened } from '../src/plugin-drafts.ts';
 import { takenAway } from '../src/withdrawals.ts';
@@ -121,7 +122,10 @@ const TREE = {
 };
 
 /** The phone's part of the page operations, each call heard. */
-function phonePages(more: Partial<PluginPagesTools['trash']> = {}) {
+function phonePages({
+  ask,
+  ...more
+}: Partial<PluginPagesTools['trash']> & { ask?: TrashPorts['ask'] } = {}) {
   const heard = {
     changed: [] as string[],
     asked: [] as unknown[],
@@ -140,10 +144,15 @@ function phonePages(more: Partial<PluginPagesTools['trash']> = {}) {
     trash: {
       spaces: async () => [{ id: SPACE, role: 'owner' }],
       adder: async () => 'owner',
-      ask: async (asked) => {
-        heard.asked.push(asked);
-        return true;
-      },
+      asking: () => ({
+        tree: async () => TREE as never,
+        ask:
+          ask ??
+          (async (asked) => {
+            heard.asked.push(asked);
+            return true;
+          }),
+      }),
       remove: async (_ctx, page) => {
         heard.removed.push(page.pageId);
         return 'trashed';

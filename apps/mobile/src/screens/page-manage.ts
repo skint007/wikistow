@@ -11,6 +11,7 @@ import { filled, type Words } from '../words';
 import { useManage } from './ManageSheet';
 import * as act from './node-actions';
 import type { PageShown } from './PageActions';
+import { titleTrust } from '../trust-checked';
 
 const heldText = (words: Words, held: Held | null) =>
   held === null
@@ -21,7 +22,7 @@ const heldText = (words: Words, held: Held | null) =>
 
 /** The page's Rename…, Move to…, Copy to… and Delete page, as the tree's sheet offers them for the page. */
 export function usePageManage(shown_: PageShown): (PageAction | null)[] {
-  const { tools, navigation, page, opened, ask, onScreen, title, live } = shown_;
+  const { tools, navigation, page, opened, ask, onScreen, title, titleAt, live } = shown_;
   const { words } = tools;
   const queries = useQueryClient();
   const manage = useManage(tools, page.spaceId);
@@ -42,6 +43,8 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
             },
           ) ?? title,
         parentId: listed.parentId as FolderId | null,
+        // What the phone trusted as the tree gave that name (#1479).
+        ...titleTrust(tree),
       }
     : null;
   const offers: Offered[] =
@@ -76,6 +79,7 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
               // For the screen's header only: the rename starts from the
               // draft's title as it is when the screen reads it.
               title,
+              trustAt: titleAt,
             }),
         }
       : null;
@@ -129,7 +133,8 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
                 ? deleteKind(tree, acting, entries, tools.library.manage.droppedOnDelete)
                 : 'trash';
               // Named as the screen shows it, as the web's page dialog names it.
-              const named = { ...acting, name: title || acting.name };
+              // With what the phone trusted as that was checked (#1479).
+              const named = title ? { ...acting, name: title, trustAt: titleAt } : acting;
               // Asked only about the page still in front, as it was offered.
               if (onScreen() !== page.pageId || !navigation.isFocused()) return;
               // The page's own screen, which goes once it is deleted.

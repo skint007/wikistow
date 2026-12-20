@@ -52,6 +52,8 @@ import { GiveTo } from './GiveAccess';
 import { ConfirmFirst } from './OwnerConfirm';
 import { Button, Problem } from './parts';
 import { OfflineNote, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
+import { checkedNow } from '../trust-checked';
+import { useTrustNow } from './trust-now';
 import {
   AccessChoice,
   ChangeReview,
@@ -355,10 +357,17 @@ function ConfirmShare({
   useHolding(onBusy, busy);
   const [records, setRecords] = useState<number | null>(null);
   const online = useLive(tools);
-  // Looked over afresh every time: it is what the owner confirms.
+  // Looked over afresh every time: it is what the owner confirms. Again as
+  // whom the phone trusts narrows, as it names pages by their titles: none
+  // read before shows, nor is confirmed, meanwhile or if it fails (#1479).
+  const trustNow = useTrustNow(ctx);
   const preview = useSharingQuery(tools, {
-    queryKey: ['sharing', 'share-preview', spaceId, rootId],
-    queryFn: () => library.sharing.previewShare(ctx, { spaceId, rootId }),
+    queryKey: ['sharing', 'share-preview', spaceId, rootId, trustNow],
+    queryFn: () =>
+      checkedNow(
+        () => ctx.trust,
+        () => library.sharing.previewShare(ctx, { spaceId, rootId }),
+      ),
     staleTime: 0,
     gcTime: 0,
     enabled: online,

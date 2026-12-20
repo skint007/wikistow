@@ -16,6 +16,7 @@ import { shownChildren, type Tree, type Unnamed } from '../pages';
 import * as act from './node-actions';
 import { NodeSheet, type ExtraItem } from './NodeSheet';
 import { useOwnerStanding } from './sharing-parts';
+import { titleTrust } from '../trust-checked';
 import { queueQuery, shownData, treeOptions, useOwnerActs, type PagesTools } from './PagesTab';
 
 /** What a sheet acts on: a page or folder of the tree, or the top of the space (#1300). */
@@ -201,6 +202,8 @@ export function ManageSheet({
           ...target.acting,
           parentId: node?.parentId ?? null,
           name: nodeName(tree, target.acting, unnamed) ?? target.acting.name,
+          // What the phone trusted as the tree gave that name (#1479).
+          ...titleTrust(tree),
         };
   const here = { tools, queries, tree, entries };
   const folderName =

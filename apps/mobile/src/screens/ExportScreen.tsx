@@ -20,6 +20,7 @@ import { openForSharing, shareWritten } from './FileSheet';
 import { failureText } from './node-actions';
 import { live, queueQuery, type PagesParams, type PagesTools } from './PagesTab';
 import { Button, Problem } from './parts';
+import { useTitleUnder } from './trust-now';
 
 type Props = NativeStackScreenProps<PagesParams, 'Export'> & { tools: PagesTools };
 
@@ -40,7 +41,14 @@ class TooLarge extends Error {}
 
 export function ExportScreen({ route, navigation, tools }: Props) {
   const { words, library, ctx } = tools;
-  const { spaceId, folderId, pageId, name } = route.params;
+  const { spaceId, folderId, pageId } = route.params;
+  // A page's title only while the phone trusts what it did as that was
+  // checked (#1479); a folder's or the space's name stays.
+  const pageName = useTitleUnder(ctx, route.params.name, route.params.trustAt);
+  const name = pageId === undefined ? route.params.name : (pageName ?? words.pages.untitled);
+  // As it is when the share sheet opens, after the person is back in the app.
+  const nameNow = useRef(name);
+  nameNow.current = name;
   const styles = useStyles();
   const colors = useColors();
   const online = useSyncExternalStore(tools.connection.subscribe, () => live(tools));
@@ -107,7 +115,7 @@ export function ExportScreen({ route, navigation, tools }: Props) {
     try {
       await shareWritten(written, {
         mimeType: 'application/zip',
-        title: filled(words.transfer.exportTitle, { name: shown(name) }),
+        title: filled(words.transfer.exportTitle, { name: shown(nameNow.current) }),
       });
       if (leave && !gone.current) navigation.goBack();
     } catch {
