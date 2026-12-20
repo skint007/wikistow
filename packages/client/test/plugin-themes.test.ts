@@ -87,6 +87,9 @@ describe('plugin themes', () => {
         'slate',
       ),
     ).toEqual({ background: '#000', muted: '#222' });
+    expect(themeTokens('[data-theme = "slate"] { --card: #123 }', 'slate')).toEqual({
+      card: '#123',
+    });
     // A brace in a string is the string's.
     expect(
       themeTokens(

@@ -38,7 +38,7 @@ import type { PropertyData } from '@wikistow/client';
 import { blockLanguage, claimedInline, PluginError } from '@wikistow/plugin-sdk';
 import { createPhoneRuntime, type PluginSet } from './phone-runtime';
 import { readerPlaces, type PlaceState } from './reader-places';
-import { splitPalettes } from './shadow-tokens';
+import { markTheme, remark, splitPalettes } from './shadow-tokens';
 
 type Reader = {
   ReactNativeWebView?: { postMessage(text: string): void };
@@ -205,6 +205,7 @@ function draw(id: string, block: PluginBlock, source: string, inline: boolean) {
   // The app's look, for a script's form and a failure's note: its tokens on the root too.
   style.textContent = css.replaceAll(':root', ':root, :host');
   const element = document.createElement(inline ? 'span' : 'div');
+  markTheme(element);
   root.append(style, element);
   // Read as its source in the page's own text while drawn, as the web's
   // reader marks a plugin's part (`OwnSource`): the code, out of the page, isn't read.
@@ -256,7 +257,10 @@ const tell = (message: object) =>
 const places = readerPlaces({ runtime: phone.runtime, css, tell });
 reader.wikistowPlaceState = (state) => places.state(state);
 // The page's palette or theme changed in place: open frames take it too.
-reader.wikistowRestyle = () => phone.restyle();
+reader.wikistowRestyle = () => {
+  remark();
+  phone.restyle();
+};
 
 // The commands the running plugins registered, told to the app as they change.
 let toldCommands = '';
@@ -379,6 +383,7 @@ function drawView() {
   const style = document.createElement('style');
   style.textContent = css.replaceAll(':root', ':root, :host');
   const element = document.createElement('div');
+  markTheme(element);
   root.append(style, element);
   place.append(host);
   const cleanup = item.view(element, {

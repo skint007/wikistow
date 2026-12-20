@@ -308,20 +308,21 @@ export function rgba(colour: string): [number, number, number, number] | null {
   const parts = fn[2]!.split(',').map((each) => each.trim());
   if (parts.length !== 3 && parts.length !== 4) return null;
   const number = (part: string, percentOf: number) => {
-    const read = /^(\d*\.?\d+)(%?)$/.exec(part);
+    const read = /^([+-]?\d*\.?\d+)(%?)$/.exec(part);
     if (!read) return null;
     const value = Number(read[1]);
     return read[2] ? (value / 100) * percentOf : value;
   };
-  const alpha = parts[3] === undefined ? 1 : number(parts[3], 1);
-  if (alpha === null) return null;
+  const given = parts[3] === undefined ? 1 : number(parts[3], 1);
+  if (given === null) return null;
+  const alpha = Math.max(0, Math.min(1, given));
   if (fn[1]!.toLowerCase().startsWith('rgb')) {
     const [r, g, b] = parts.slice(0, 3).map((part) => number(part, 255));
     if (r == null || g == null || b == null) return null;
     return [clamp(r), clamp(g), clamp(b), Math.min(alpha, 1)];
   }
   // A hue in degrees, or any of CSS's angle units.
-  const angle = /^(-?\d*\.?\d+)(deg|grad|rad|turn)?$/i.exec(parts[0]!);
+  const angle = /^([+-]?\d*\.?\d+)(deg|grad|rad|turn)?$/i.exec(parts[0]!);
   const turns = { deg: 1, grad: 0.9, rad: 180 / Math.PI, turn: 360 } as const;
   const unit = (angle?.[2]?.toLowerCase() ?? 'deg') as keyof typeof turns;
   const hue = angle ? (((Number(angle[1]) * turns[unit]) % 360) + 360) % 360 : null;
@@ -329,10 +330,12 @@ export function rgba(colour: string): [number, number, number, number] | null {
     .slice(1, 3)
     .map((part) => (part.endsWith('%') ? number(part, 1) : null));
   if (hue === null || sat == null || light == null) return null;
+  // Out of range, as CSS clamps it.
+  const [s1, l1] = [Math.max(0, Math.min(1, sat)), Math.max(0, Math.min(1, light))];
   // As CSS works hsl() out.
   const k = (n: number) => (n + hue / 30) % 12;
-  const a = sat * Math.min(light, 1 - light);
-  const f = (n: number) => 255 * (light - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)));
+  const a = s1 * Math.min(l1, 1 - l1);
+  const f = (n: number) => 255 * (l1 - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)));
   return [clamp(f(0)), clamp(f(8)), clamp(f(4)), Math.min(alpha, 1)];
 }
 

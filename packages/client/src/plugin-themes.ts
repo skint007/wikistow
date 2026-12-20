@@ -62,7 +62,8 @@ export function readThemeChoice(value: unknown): ThemeChoice | null {
 }
 
 /** A selector that sets a theme's tokens: `:root` or `[data-theme]`, as the SDK's guide says to, or `[data-theme="…"]`. */
-const TOKEN_SELECTOR = /^(?::root|\[data-theme(?:=(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\])$/;
+const TOKEN_SELECTOR =
+  /^(?::root|\[\s*data-theme\s*(?:=\s*(?:"([^"]*)"|'([^']*)'|([^\]\s]*))\s*)?\])$/;
 
 /** Whether `selector` applies on a page whose `data-theme` is `palette`, as the web's page sets it. */
 function applies(selector: string, palette: string): boolean {

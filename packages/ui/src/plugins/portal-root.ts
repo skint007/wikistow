@@ -10,6 +10,8 @@ export function portalRoot(element: HTMLElement): { box: HTMLElement | null; rem
   if (!(root instanceof ShadowRoot)) return { box: null, remove: () => {} };
   const box = document.createElement('div');
   box.dataset['portal'] = '';
+  // No box of its own in the layout: an inline field's line goes on past it.
+  box.style.display = 'contents';
   root.append(box);
   return { box, remove: () => box.remove() };
 }

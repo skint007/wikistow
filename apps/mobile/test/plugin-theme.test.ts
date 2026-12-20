@@ -117,6 +117,8 @@ describe('a plugin theme’s colours', () => {
     ).toEqual(['rgba(255, 255, 255, 1)', 'rgba(255, 0, 0, 1)', 'rgba(0, 0, 255, 1)']);
     expect(rgba('hsl(120, 120%, 50%)')).toEqual([0, 255, 0, 1]);
     expect(rgba('hsl(0deg, 0%, 0%)')).toEqual([0, 0, 0, 1]);
+    expect(rgba('rgb(-1, 0, 0)')).toEqual([0, 0, 0, 1]);
+    expect(rgba('hsl(+120deg, 100%, 50%)')).toEqual([0, 255, 0, 1]);
     expect(rgba('hsl(0.5turn, 100%, 50%)')).toEqual([0, 255, 255, 1]);
     // A solid band: one swatch of it.
     expect(coverSwatch('#345678')).toEqual(['#345678']);

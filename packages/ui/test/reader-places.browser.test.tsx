@@ -2,6 +2,7 @@ import type { PageViewProps, View } from '@wikistow/plugin-sdk';
 import { act } from 'react';
 import { afterEach, describe, expect, it } from 'vite-plus/test';
 import { readerPlaces } from '../../../apps/mobile-editor/src/plugins/reader-places.tsx';
+import { remark } from '../../../apps/mobile-editor/src/plugins/shadow-tokens.ts';
 import type { PluginRuntime, PluginsSnapshot, ShownPage } from '../src/plugins/runtime.ts';
 
 // The phone reader's places (#1270): where plugins' views go beside the
@@ -170,6 +171,22 @@ describe('the phone reader’s places', () => {
     places.shown(null, at(null));
     expect(other.undone()).toBe(1);
     expect(box('page.footer')).toBeNull();
+  });
+
+  it('gives each view the page’s palette name, for the app’s dark styles, and again as it changes', () => {
+    readerBody();
+    document.documentElement.dataset['theme'] = 'slate';
+    const header = recorder('header');
+    const { runtime } = fakeRuntime([
+      { region: 'page.header', pluginId: 'tidy', id: 'h', view: header.view },
+    ]);
+    readerPlaces({ runtime, css: '', tell: () => {} }).shown(page(), at(page()));
+    const element = header.drawn[0]!.element;
+    expect(element.dataset['theme']).toBe('slate');
+    document.documentElement.dataset['theme'] = 'light';
+    remark();
+    expect(element.dataset['theme']).toBe('light');
+    delete document.documentElement.dataset['theme'];
   });
 
   it('places a view registered late among the others without moving them', () => {

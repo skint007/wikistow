@@ -30,3 +30,33 @@ export function splitPalettes(css: string): { rest: string; palettes: string } {
     throw new Error('theme.css no longer sets its palettes as expected');
   return { rest: css.replace(PALETTE_RULE, ''), palettes: palettes.join('') };
 }
+
+/** Each element a view is drawn in, in a shadow root, which takes the page's `data-theme`. */
+const marked = new Set<HTMLElement>();
+
+/**
+ * Give `element`, the root of what a shadow root draws, the page's palette
+ * name, as its `data-theme`, and again as it changes (`remark`): the app's
+ * dark variants (`dark:`) go by an ancestor's, which a shadow root's own
+ * elements can't see past their host.
+ */
+export function markTheme(element: HTMLElement) {
+  marked.add(element);
+  const theme = document.documentElement.dataset['theme'];
+  if (theme) element.dataset['theme'] = theme;
+}
+
+/** The page's palette changed: every element marked takes its name; those gone are let go. */
+export function remark() {
+  const theme = document.documentElement.dataset['theme'];
+  for (const element of marked) {
+    // Its host left the page, as a view undone: drawn no more.
+    const root = element.getRootNode();
+    if (root instanceof ShadowRoot && !root.host.isConnected) {
+      marked.delete(element);
+      continue;
+    }
+    if (theme) element.dataset['theme'] = theme;
+    else delete element.dataset['theme'];
+  }
+}

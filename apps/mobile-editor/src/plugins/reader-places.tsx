@@ -31,6 +31,7 @@ import {
   type ShownPage,
 } from '@/plugins/runtime';
 import { drawView, PluginView } from '@/plugins/views';
+import { markTheme } from './shadow-tokens';
 import { useSyncExternalStore } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
@@ -147,6 +148,7 @@ export function readerPlaces({
     const style = document.createElement('style');
     style.textContent = css.replaceAll(':root', ':root, :host');
     const element = document.createElement(tag);
+    markTheme(element);
     root.append(style, element);
     return { host, element };
   };
