@@ -48,6 +48,8 @@ function olderServer() {
     heads: new Map<PageId, RevisionId>(),
     /** Every draft saved, by ID, which a save again under it finds landed. */
     landed: new Set<RevisionId>(),
+    /** The draft a save goes on was removed (retention): refused before the request goes. */
+    baseGone: false,
   };
   const uploadBlob = async (_page: unknown, blob: Uint8Array) => {
     if (!state.online) throw noAnswer();
@@ -122,8 +124,20 @@ async function phone() {
     newPayload,
     uploadHeld: (_ctx: ClientContext, page: unknown, blob: Uint8Array) =>
       server.uploadBlob(page as never, blob),
-    saveDraft: ((_ctx: ClientContext, input: Parameters<ServerWrites['saveDraft']>[0]) =>
-      server.saveDraft(input)) as unknown as PagesLibrary['saveDraft'],
+    // As the app's: the request's own failure is heard, not one before it,
+    // as a base draft retention removed, which the fake makes `stale-head`.
+    saveDraft: (async (
+      _ctx: ClientContext,
+      input: Parameters<ServerWrites['saveDraft']>[0] & { requestFailed?: (e: unknown) => void },
+    ) => {
+      if (state.baseGone) {
+        throw new ApiError(409, 'stale-head', 'Someone saved since you loaded the page');
+      }
+      return server.saveDraft(input).catch((error: unknown) => {
+        input.requestFailed?.(error);
+        throw error;
+      });
+    }) as unknown as PagesLibrary['saveDraft'],
   };
   const saving = (): ShareSaving => ({
     ctx: { keptContent: kept } as unknown as ClientContext,
@@ -526,6 +540,61 @@ describe('saving a share', () => {
       kind: 'saved',
       conflict: true,
     });
+  });
+
+  it('keeps no conflict for a stale base found before the request went (#1180)', async () => {
+    const device = await phone();
+    const share = shareOf('a');
+    theirsAsMade(device, true);
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    const pageId = share.progress.ids.pageId;
+    await theirsLand(device, pageId);
+    device.state.online = true;
+    // Its base gone, as by draft retention: the server was never asked.
+    device.state.baseGone = true;
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    expect(await device.queue().entry(pageId)).toBeNull();
+    expect(share.progress).toMatchObject({ saved: false, conflict: false });
+    share.progress.release?.();
+  });
+
+  it('attaches again from the share’s copy a file this phone lacks, before keeping the conflict (#1180)', async () => {
+    const device = await phone();
+    const share = shareOf('a');
+    theirsAsMade(device);
+    // Found, online: its file goes to the server at attach, then the sheet goes.
+    expect(
+      await saveShare(
+        device.saving(),
+        share,
+        place,
+        'Seeds',
+        () => share.progress.attached.size === 1,
+      ),
+    ).toEqual({ kind: 'gone' });
+    const lost = share.progress.attached.get('a')!;
+    // The queue no longer holds it, as in a session that kept nothing.
+    share.progress.release?.();
+    await device.queue().sent([lost]);
+    expect(await device.queue().held([lost])).toEqual([]);
+    const pageId = share.progress.ids.pageId;
+    await theirsLand(device, pageId);
+
+    const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
+
+    expect(outcome).toMatchObject({ kind: 'saved', conflict: true });
+    const ref = share.progress.attached.get('a')!;
+    expect(ref.blobHash).not.toBe(lost.blobHash);
+    expect(await device.queue().entry(pageId)).toMatchObject({
+      payload: { attachments: [ref] },
+      failure: { kind: 'conflict' },
+    });
+    expect(await device.queue().held([ref])).toEqual([ref]);
+    share.progress.release?.();
   });
 
   it('sends a found share’s files to the server at attach beside another window’s change (#1191)', async () => {

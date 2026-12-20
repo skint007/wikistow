@@ -95,6 +95,8 @@ export async function saveShare(
   gone: () => boolean,
   /** Tried again once already, after a file was refused with the draft. */
   again = false,
+  /** Tried again once already, its files this phone lacked attached again (#1180). */
+  reattached = false,
 ): Promise<Outcome> {
   const { ctx, library, online } = saving;
   const { shared, progress } = share;
@@ -166,14 +168,18 @@ export async function saveShare(
       conflict: progress.conflict,
     };
   };
-  // The files' draft of a page found made, refused as someone else's change
-  // landed first (`stale-head`, which the server answers only once it found
-  // the draft's own ID unused): kept in this phone's queue on the first
-  // draft, stopped as a conflict, never sent until the person merges it, as
-  // any change of this phone's that met one. Only where nothing waits for
-  // the page there (`seen: null`), so no other window's change is written
-  // over; else it is tried again once that change has gone. Only with every
-  // file held here, so the change names nothing this phone lacks (#1180).
+  // The files' draft of a page found made, refused by the server as
+  // someone else's change landed first (`stale-head`, answered only once it
+  // found the draft's own ID unused): kept in this phone's queue on the
+  // first draft, stopped as a conflict, never sent until the person merges
+  // it, as any change of this phone's that met one. On that draft as given,
+  // never moved onto the change this phone's queue just sent (`asBased`),
+  // whose text it doesn't hold. Only where nothing waits for the page there
+  // (`seen: null`), so no other window's change is written over; else it is
+  // tried again once that change has gone. Only with every file held here,
+  // so the change names nothing this phone lacks: one it lacks, as one
+  // attached in a session that kept nothing, is attached again from the
+  // share's copy, once (#1180).
   const keptAsConflict = async (
     payload: Parameters<typeof library.saveDraft>[1]['payload'],
     refs: readonly AttachmentRef[],
@@ -181,7 +187,16 @@ export async function saveShare(
     const queue = ctx.keptContent?.queue;
     if (!queue) return { kind: 'failed' };
     try {
-      if ((await queue.held(refs)).length < refs.length) return { kind: 'failed' };
+      const held = new Set((await queue.held(refs)).map((ref) => ref.blobHash));
+      const lacking = shared.files.filter((file) => {
+        const ref = progress.attached.get(file.path);
+        return ref && !held.has(ref.blobHash);
+      });
+      if (lacking.length > 0) {
+        if (reattached) return { kind: 'failed' };
+        for (const file of lacking) progress.attached.delete(file.path);
+        return saveShare(saving, share, place, title, gone, again, true);
+      }
       await queue.saveDraft({
         page,
         basedOn: progress.ids.revisionId,
@@ -189,6 +204,7 @@ export async function saveShare(
         payload,
         seen: null,
         stopped: true,
+        asBased: true,
       });
     } catch (error) {
       return failure(error);
@@ -312,16 +328,18 @@ export async function saveShare(
       }
       progress.refusal = found ? null : 'online';
       // Saved again without the one refused.
-      if (found) return saveShare(saving, share, place, title, gone, again);
+      if (found) return saveShare(saving, share, place, title, gone, again, reattached);
     }
     const filesBefore = progress.filesSent;
     progress.filesSent = true;
     try {
       // Found made, its page is the server's, where another window may have
       // kept a change for it, here or elsewhere: the files' draft goes to the
-      // server only, online, as below, never into this phone's queue, so it
-      // writes over nothing, and a change waiting meets it as a conflict
-      // (#1127). Offline, it waits to be online.
+      // server only, online, as below, never into a change waiting in this
+      // phone's queue, so it writes over nothing, and a change waiting meets
+      // it as a conflict (#1127). Only a conflict the server answered goes
+      // into the queue, as a change of its own, stopped (#1180). Offline, it
+      // waits to be online.
       if (progress.found) {
         if (!online()) return { kind: 'failed' };
         const queue = ctx.keptContent?.queue;
@@ -343,12 +361,17 @@ export async function saveShare(
             refusedFile = error;
           }
         }
+        // What the server answered the request itself, if it went: a
+        // `stale-head` from before it, as for a base draft retention
+        // removed, says nothing of whether an earlier try landed.
+        let answered: unknown = null;
         try {
           await library.saveDraft(ctx, {
             page,
             basedOn: progress.ids.revisionId,
             payload,
             revisionId: progress.ids.filesRevisionId,
+            requestFailed: (error) => void (answered = error),
           });
         } catch (error) {
           const missing = error instanceof ApiError && error.code === 'missing-blob';
@@ -357,7 +380,7 @@ export async function saveShare(
           // this phone's queue sent: never on top of it unseen, nor tried
           // again on the first draft for ever. Kept on this phone as a
           // conflict, for the person to merge (#1180).
-          if (error instanceof ApiError && error.code === 'stale-head') {
+          if (error === answered && error instanceof ApiError && error.code === 'stale-head') {
             return keptAsConflict(payload, refs);
           }
           throw error;
@@ -406,7 +429,7 @@ export async function saveShare(
         // A file refused with the draft: found before it's tried again.
         if (fileRefused(error)) {
           progress.refusal = 'check';
-          if (!again) return saveShare(saving, share, place, title, gone, true);
+          if (!again) return saveShare(saving, share, place, title, gone, true, reattached);
         }
         return failure(error);
       }

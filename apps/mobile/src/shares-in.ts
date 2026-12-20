@@ -23,7 +23,8 @@ export type ShareProgress = {
   /**
    * Found made (`duplicate`), on the server: a change waiting for it, as
    * one another window kept, isn't this share's, which saves to the server
-   * only from then on (#1127).
+   * only from then on (#1127), unless the server answers it as a conflict:
+   * then it is kept on this phone, stopped (#1180).
    */
   found: boolean;
   attached: Map<string, AttachmentRef>;
