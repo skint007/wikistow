@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { keepShowing, replaceDrawFor } from '../src/screens/search-replaced.ts';
+import { replaceDrawFor, replaceShows } from '../src/screens/search-replaced.ts';
 
 // What a plugin replacing Search's results is to draw (#1270), as the app
 // alone decides it: what the plugin may be given now, numbered afresh only
@@ -70,68 +70,27 @@ describe('what a plugin replacing the search results draws', () => {
     expect(await replaceDrawFor(null, null, next)).toBeNull();
   });
 
-  it('keeps the view drawn before as only the query typed changes, and covers it otherwise', () => {
-    const draw = (gen: number, binding = 'v1', pluginId = 'finder') => ({
-      pluginId,
-      binding,
-      props: { query: `q${gen}`, results: [] },
+  it('shows the view once it drew for the draw given now, while every result may be shown', () => {
+    const draw = (gen: number) => ({
+      pluginId: 'finder',
+      binding: 'v1',
+      props: { query: `q${gen}`, results: [result('a')] },
       gen,
     });
-    const context = '["finder",0,1]';
-    const held = { gen: 1, pluginId: 'finder', binding: 'v1', context, results: [] };
     const holds = (gen: number, yes = true) => ({ gen, holds: yes });
-    const base = { context, drawContext: context, held, mayShow: () => true };
-    // Drawn for what is given now.
-    expect(keepShowing({ ...base, draw: draw(1), settled: true, holding: holds(1) })).toBe(true);
-    // A pause gave it a new query: kept while that is checked, then while it draws.
-    expect(keepShowing({ ...base, draw: draw(1), settled: false, holding: holds(1) })).toBe(true);
-    expect(keepShowing({ ...base, draw: draw(2), settled: true, holding: holds(1) })).toBe(true);
-    // The new one drew nothing: covered.
-    expect(keepShowing({ ...base, draw: draw(2), settled: true, holding: holds(2, false) })).toBe(
+    const base = { mayShow: () => true };
+    expect(replaceShows({ ...base, draw: draw(1), settled: true, holding: holds(1) })).toBe(true);
+    // A new query typed: covered while it is checked, and until it draws.
+    expect(replaceShows({ ...base, draw: draw(1), settled: false, holding: holds(1) })).toBe(false);
+    expect(replaceShows({ ...base, draw: draw(2), settled: true, holding: holds(1) })).toBe(false);
+    // It drew nothing, or nothing may be drawn.
+    expect(replaceShows({ ...base, draw: draw(2), settled: true, holding: holds(2, false) })).toBe(
       false,
     );
-    // Nothing may be drawn for the new query, as a result it can't read.
-    expect(keepShowing({ ...base, draw: null, settled: true, holding: holds(1) })).toBe(false);
-    // Another version or access, or another plugin: covered until it draws.
-    expect(keepShowing({ ...base, draw: draw(2, 'v2'), settled: true, holding: holds(1) })).toBe(
-      false,
-    );
+    expect(replaceShows({ ...base, draw: null, settled: true, holding: holds(1) })).toBe(false);
+    // A result it drew may no longer be shown, as the keeper took it away.
     expect(
-      keepShowing({ ...base, draw: draw(2, 'v1', 'other'), settled: true, holding: holds(1) }),
-    ).toBe(false);
-    // The plugins changed, the index was built again, something was taken
-    // away or a search asked for: covered while it is checked again.
-    const later = '["finder",1,1]';
-    expect(
-      keepShowing({ ...base, context: later, draw: draw(1), settled: false, holding: holds(1) }),
-    ).toBe(false);
-    expect(
-      keepShowing({
-        ...base,
-        context: later,
-        drawContext: later,
-        draw: draw(2),
-        settled: true,
-        holding: holds(1),
-      }),
-    ).toBe(false);
-    // A result it drew may no longer be shown: covered, kept or not.
-    const gone = { ...base, mayShow: () => false };
-    expect(keepShowing({ ...gone, draw: draw(1), settled: true, holding: holds(1) })).toBe(false);
-    expect(keepShowing({ ...gone, draw: draw(1), settled: false, holding: holds(1) })).toBe(false);
-    // Drawn and said while the next query is checked: kept in its turn.
-    expect(
-      keepShowing({
-        ...base,
-        held: { ...held, gen: 2 },
-        draw: draw(2),
-        settled: false,
-        holding: holds(2),
-      }),
-    ).toBe(true);
-    // Nothing drawn before: covered until the first draws.
-    expect(
-      keepShowing({ ...base, held: null, draw: draw(1), settled: false, holding: holds(1) }),
+      replaceShows({ mayShow: () => false, draw: draw(1), settled: true, holding: holds(1) }),
     ).toBe(false);
   });
 });

@@ -21,7 +21,7 @@ import type { PageId, SpaceId } from '@wikistow/contracts';
 import { notOpened, type CallPlace } from '../plugins';
 import { PluginSurface, useReplacer } from './PluginSurface';
 import { leavePageFromTab } from './plugin-pages';
-import { keepShowing, usePausedQuery, useReplaceDraw, type HeldDraw } from './search-replaced';
+import { replaceShows, usePausedQuery, useReplaceDraw } from './search-replaced';
 import { editorOpen } from '../unsaved';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
@@ -180,35 +180,9 @@ export function SearchTab({
     () => (indexBuilt.current += 1),
     [indexing, keptRuns, withdrawals, submissions],
   );
-  const { draw, settled, context, drawContext } = useReplaceDraw(
-    tools.plugins,
-    inputs,
-    replacer,
-    again,
-  );
+  const { draw, settled } = useReplaceDraw(tools.plugins, inputs, replacer, again);
   // What its document says its view drew, for which number.
   const [holding, setHolding] = useState<{ gen: number; holds: boolean } | null>(null);
-  // The last draw it said its view holds something for, with what it was worked out in.
-  // Noted as it says so, while a newer query is checked too, if it was
-  // worked out with all else as it is now.
-  const [held, setHeld] = useState<HeldDraw | null>(null);
-  if (
-    draw &&
-    holding?.holds &&
-    holding.gen === draw.gen &&
-    drawContext === context &&
-    (held?.gen !== draw.gen || held.context !== drawContext)
-  )
-    setHeld({
-      gen: draw.gen,
-      pluginId: draw.pluginId,
-      binding: draw.binding,
-      context: drawContext,
-      results: draw.props.results,
-    });
-  // Nothing may be drawn, checked or not yet: the page took its view
-  // away, so nothing it drew is kept to show.
-  if (draw === null && held !== null) setHeld(null);
   // Whether every result a view drew may still be shown now, as what the
   // keeper took away during a pass: one no longer covers it at once.
   const mayShow = (shown: readonly { spaceId: string; pageId: string }[]) => {
@@ -219,19 +193,8 @@ export function SearchTab({
       return entry !== undefined && allowed(entry);
     });
   };
-  // Its view shows once it drew something for what may be drawn now, and
-  // keeps showing as the query typed changes, while only that changed.
-  const replaced =
-    inputs !== null &&
-    keepShowing({
-      draw,
-      settled,
-      context,
-      drawContext,
-      holding,
-      held,
-      mayShow,
-    });
+  // Its view shows only once it drew something for what may be drawn now.
+  const replaced = inputs !== null && replaceShows({ draw, settled, holding, mayShow });
   // Given again at each search asked for, with the plugins as listed then:
   // a listing renewed since, as one plugin's version taken out, reaches it.
   const replacePayload = useMemo(
@@ -328,7 +291,6 @@ export function SearchTab({
               reset={() => {
                 setReplacer(null);
                 setHolding(null);
-                setHeld(null);
               }}
               padded
               testID="search-replaced"
