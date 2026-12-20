@@ -149,7 +149,8 @@ export class PageIndex extends SearchIndex<SearchPage> {
    * in the version this index holds, or a change waiting on this device
    * over it: what `[[Page#` offers (#1355). Null while they aren't read
    * yet (`readHeadings`). Read only by an index built with `readHeadings`
-   * (`indexHeadings`, which reads the first 64 KB of a page's body), and
+   * (`indexHeadings`, which reads the first 65,536 characters of a page's
+   * body, in UTF-16 code units), and
    * none for a page this person can't open.
    */
   headings(spaceId: SpaceId, pageId: PageId): readonly string[] | null {
