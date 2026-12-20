@@ -81,7 +81,7 @@ export function usePagePlugins(
     const give = () => {
       const mine = (asked += 1);
       const latest = () => !gone && mine === asked;
-      void plugins.set().then(
+      void plugins.shown().then(
         (set) => {
           if (latest()) post({ type: 'plugins', set });
         },

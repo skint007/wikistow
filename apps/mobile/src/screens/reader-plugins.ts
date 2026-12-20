@@ -64,6 +64,8 @@ export type ReaderShown = {
  */
 export type ReaderPluginSource = {
   set: () => Promise<Awaited<ReturnType<PhonePlugins['set']>>>;
+  /** What a page draws now, where it differs from `set` (`PhonePlugins.shown`). */
+  shown?: () => Promise<Awaited<ReturnType<PhonePlugins['shown']>>>;
   subscribe: (listener: () => void) => () => void;
   answer: PhonePlugins['answer'];
   readVersion: (
@@ -132,7 +134,7 @@ export function useReaderPlugins(
     (doc: number, alive: () => boolean) => {
       const next = async () => {
         if (!plugins) return;
-        const set = await plugins.set();
+        const set = await (plugins.shown ? plugins.shown() : plugins.set());
         const now = latest.current;
         const given = givenIn.current === doc;
         if (!alive() || !now || (!given && !runsCode(set))) return;
