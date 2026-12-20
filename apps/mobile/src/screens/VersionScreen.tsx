@@ -126,27 +126,29 @@ export function VersionScreen({
       // What it shows now, the server's last word on it: a load that
       // merely fails changes nothing, and a version's body is kept, while
       // the phone trusts what it did as it was checked (#1348).
-      checkedNow(ctx.trust, (trustAt) =>
-        openVersion(
-          { spaceId, revisionId },
-          {
-            live: () => live(tools),
-            info: () => library.loadPage(ctx, pageId),
-            // As the server lists it, before anything else is asked: whether
-            // it lists the version is the answer, and the publishers' keys
-            // History checks too could fail after it, losing it. The body
-            // shown is checked as every version is (`openRevisionOf`).
-            history: () =>
-              ctx.api
-                .call(pageRoutes.history, { params: { pageId } })
-                .then(({ versions }) => versions),
-            body: () => versionBody(tools, { spaceId, pageId }, revisionId, signal),
-            offline: () => new library.NotKept(),
-            refused: refusal,
-          },
-          client.getQueryData<VersionShown<VersionBody>>(queryKey),
-          trustAt,
-        ),
+      checkedNow(
+        () => ctx.trust,
+        (trustAt) =>
+          openVersion(
+            { spaceId, revisionId },
+            {
+              live: () => live(tools),
+              info: () => library.loadPage(ctx, pageId),
+              // As the server lists it, before anything else is asked: whether
+              // it lists the version is the answer, and the publishers' keys
+              // History checks too could fail after it, losing it. The body
+              // shown is checked as every version is (`openRevisionOf`).
+              history: () =>
+                ctx.api
+                  .call(pageRoutes.history, { params: { pageId } })
+                  .then(({ versions }) => versions),
+              body: () => versionBody(tools, { spaceId, pageId }, revisionId, signal),
+              offline: () => new library.NotKept(),
+              refused: refusal,
+            },
+            client.getQueryData<VersionShown<VersionBody>>(queryKey),
+            trustAt,
+          ),
       ),
     gcTime: 0,
     retry: false,

@@ -1865,18 +1865,20 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
     queryKey: ['page', spaceId, pageId, view ?? null],
     // Checked under the keys trusted as it ends (#1348).
     queryFn: ({ signal, client }) =>
-      checkedNow(tools.ctx.trust, (trustAt) =>
-        openPage(
-          tools,
-          spaceId,
-          pageId,
-          view,
-          signal,
-          client.getQueryData<Opened>(['page', spaceId, pageId, view ?? null]),
-          (found) =>
-            client.setQueryData<PageBasis>(basisKey, (before) => newerBasis(before, found)),
-          trustAt,
-        ),
+      checkedNow(
+        () => tools.ctx.trust,
+        (trustAt) =>
+          openPage(
+            tools,
+            spaceId,
+            pageId,
+            view,
+            signal,
+            client.getQueryData<Opened>(['page', spaceId, pageId, view ?? null]),
+            (found) =>
+              client.setQueryData<PageBasis>(basisKey, (before) => newerBasis(before, found)),
+            trustAt,
+          ),
       ),
   });
   const { data: basis } = useQuery<PageBasis>({
@@ -2001,7 +2003,13 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       }),
     [resolved, movedPlaces],
   );
-  const shownTitle = opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : title;
+  // The route's title, the tree's from when it was tapped, only while the
+  // phone trusts what it did as the screen opened (#1348): after a
+  // narrowing, only a version checked since names the page.
+  const openedUnder = useRef(trustNow);
+  const routeTitle = checkedUnder(openedUnder.current, trustNow) ? title : '';
+  const shownTitle =
+    opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : routeTitle;
   const script = useReaderScript();
   // The read the page is drawn from: an older text's whose boxes alone
   // differ only where the reader's script shows them as they are now; else,

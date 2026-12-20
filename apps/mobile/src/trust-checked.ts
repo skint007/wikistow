@@ -9,7 +9,8 @@
 import type { QueryClient } from '@tanstack/react-query';
 import type { TrustStore } from '@wikistow/client';
 
-type Trust = Pick<TrustStore, 'narrowed'>;
+/** The session's trust store as it is now: confirming an offline unlock replaces it whole. */
+type Trust = () => Pick<TrustStore, 'narrowed'>;
 
 /**
  * Run `load` until it ends with the phone trusting what it did as it
@@ -22,9 +23,9 @@ export async function checkedNow<T>(
   load: (trustAt: number) => Promise<T>,
 ): Promise<T> {
   for (;;) {
-    const trustAt = trust.narrowed;
+    const trustAt = trust().narrowed;
     const loaded = await load(trustAt);
-    if (trust.narrowed === trustAt) return loaded;
+    if (trust().narrowed === trustAt) return loaded;
   }
 }
 

@@ -221,22 +221,18 @@ export class TrustStore {
    * Whether what `id` signed at `keyVersion`, checked before and held
    * since (in memory, or kept on the device), is known to open no more,
    * as after **Not them?** (section 8.4): the key it was checked with
-   * (`signer`, its key hash) is one the person declined or removed, or
-   * another key now stands at that key version, or it is above a pin a
-   * decline restored. Without `signer`, as for a copy kept before keys were
-   * noted, the key this store holds at that version is judged instead. A
-   * key this store doesn't know isn't known to open no more: a later
-   * session, offline, may not have taken a person's earlier keys or agents
-   * yet.
+   * (`signer`, its key hash) is one the person declined or removed, or the
+   * key this store holds at that version is, or it is above a pin a decline
+   * restored. Only a decline, which only grows what's removed, makes it so,
+   * and each one moves `narrowed`. A key this store doesn't know isn't
+   * known to open no more: a later session, offline, may not have taken a
+   * person's earlier keys or agents yet.
    */
   opensNoMore(id: IdentityId, keyVersion: number, signer?: string): boolean {
     if (signer !== undefined && this.#removed.has(signer)) return true;
     const pinned = this.#pins.get(id);
     const key = pinned?.keyVersion === keyVersion ? pinned : this.#earlier.get(id)?.get(keyVersion);
-    if (key) {
-      const held = keyHash(key);
-      return this.#removed.has(held) || (signer !== undefined && signer !== held);
-    }
+    if (key) return this.#removed.has(keyHash(key));
     // Nothing of theirs above a declined pin is followed, nor opens.
     return pinned !== undefined && pinned.keyVersion < keyVersion && this.isDeclined(pinned);
   }
