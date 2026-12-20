@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { queueOperations, SpaceId } from '../src/index.ts';
+import { folderSymbolChange, queueOperations, SpaceId } from '../src/index.ts';
 
 // A folder or page made offline whose request may have landed waits for a
 // move in a move entry (`OfflineQueue.move`): the tree shows it where that
@@ -83,12 +83,60 @@ describe('withQueued and a move of what was made offline', () => {
     expect(parentOf(queueOperations.withQueued(tree, spaceId, [inThere, top]), 'made')).toBeNull();
   });
 
-  it('leaves out what changes put in a loop, as one sent before the tree loads again', () => {
-    // `there` moved into `made`, which is made in `there`.
+  it('lets go of the move that closes a loop, as the server refuses it, and keeps the rest', () => {
+    // `there` moved into `made`, which is made in `there`: refused when
+    // sent, as nothing moves into itself. What is in either, and what is
+    // beside them, shows where it is.
     const inThere = { ...made, parentId: 'there' } as Entry;
     const loop = { ...move('there'), parentId: 'made' } as Entry;
-    const shown = queueOperations.withQueued(tree, spaceId, [inThere, loop]);
-    expect(shown.folders.map((folder) => folder.id)).toEqual([]);
+    const withChild = {
+      ...tree,
+      folders: [
+        ...tree.folders,
+        { id: 'child', parentId: 'there', permissionVersion: 1, position: null, metadata: null },
+        { id: 'beside', parentId: null, permissionVersion: 1, position: null, metadata: null },
+      ],
+    } as unknown as Tree;
+    const shown = queueOperations.withQueued(withChild, spaceId, [inThere, loop]);
+    expect(Object.fromEntries(shown.folders.map((folder) => [folder.id, folder.parentId]))).toEqual(
+      { there: null, child: 'there', beside: null, made: 'there' },
+    );
+  });
+
+  it('starts one the server lists from where it has it now, not where it was made', () => {
+    // `a` made at the top, its answer lost, and moved under `d` since by
+    // another device. Then `d` moved into `f`, made offline, and `f` into
+    // `a`: sent in turn, the second is refused, as `a` is in `f` by then.
+    const a = { ...made, id: 'a', parentId: null } as Entry;
+    const f = { ...made, id: 'f', parentId: null, at: 2 } as Entry;
+    const listed = {
+      ...tree,
+      folders: [
+        { id: 'd', parentId: null, permissionVersion: 1, position: null, metadata: null },
+        { id: 'a', parentId: 'd', permissionVersion: 1, position: null, metadata: null },
+      ],
+    } as unknown as Tree;
+    const shown = queueOperations.withQueued(listed, spaceId, [
+      a,
+      f,
+      { ...move('d', null, 3), parentId: 'f' } as Entry,
+      { ...move('f', null, 4), parentId: 'a' } as Entry,
+    ]);
+    expect(Object.fromEntries(shown.folders.map((folder) => [folder.id, folder.parentId]))).toEqual(
+      { d: 'f', a: 'd', f: null },
+    );
+  });
+
+  it('puts one made offline where its move waiting places it, as the sender does', () => {
+    const at = (position?: string) =>
+      ({ ...move('page', null, 4), ...(position !== undefined && { position }) }) as Entry;
+    const positionOf = (shown: Tree) => shown.pages.find((node) => node.id === 'page')?.position;
+    expect(positionOf(queueOperations.withQueued(tree, spaceId, [page, at('a0V')]))).toBe('a0V');
+    expect(positionOf(queueOperations.withQueued(tree, spaceId, [page, at()]))).toBeNull();
+    const folder = queueOperations
+      .withQueued(tree, spaceId, [made, { ...move('made'), position: 'a1' } as Entry])
+      .folders.find((node) => node.id === 'made');
+    expect(folder?.position).toBe('a1');
   });
 
   it('names one the server lists, made offline and renamed since, as its entry does', () => {
@@ -103,7 +151,10 @@ describe('withQueued and a move of what was made offline', () => {
           position: null,
           metadata: {
             head: 'm0',
-            opened: { kind: 'current', metadata: { name: 'Old' } },
+            opened: {
+              kind: 'current',
+              metadata: { format: { major: 1, minor: 0 }, name: 'Old', extensions: {} },
+            },
             region: { kind: 'owner' },
           },
         },
@@ -112,5 +163,35 @@ describe('withQueued and a move of what was made offline', () => {
     const shown = queueOperations.withQueued(listed, spaceId, [made]);
     const metadata = shown.folders.find((folder) => folder.id === 'made')?.metadata;
     expect(metadata?.opened.kind === 'current' && metadata.opened.metadata.name).toBe('Made');
+  });
+
+  it('keeps what the server holds that the entry leaves, as its rename is sent on top of it', () => {
+    // Another device gave it a book since; the entry's rename keeps it.
+    const book = folderSymbolChange('book');
+    const listed = {
+      ...tree,
+      folders: [
+        {
+          id: 'made',
+          parentId: null,
+          permissionVersion: 1,
+          position: null,
+          metadata: {
+            head: 'm0',
+            opened: {
+              kind: 'current',
+              metadata: { format: { major: 1, minor: 0 }, name: 'Old', extensions: book },
+            },
+            region: { kind: 'owner' },
+          },
+        },
+      ],
+    } as unknown as Tree;
+    const shown = queueOperations.withQueued(listed, spaceId, [made]);
+    const metadata = shown.folders.find((folder) => folder.id === 'made')?.metadata;
+    expect(metadata?.opened.kind === 'current' && metadata.opened.metadata).toMatchObject({
+      name: 'Made',
+      extensions: book,
+    });
   });
 });

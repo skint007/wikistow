@@ -2707,12 +2707,7 @@ export class OfflineQueue {
       const { folders } = await loadStructure(ctx, spaceId);
       const now = folders.find((folder) => folder.id === folderId)?.metadata;
       if (!now || now.opened.kind !== 'current') return 'sent';
-      const changes = {
-        name: metadata.name,
-        emoji: metadata.emoji ?? null,
-        ...(metadata.tint !== undefined && { tint: metadata.tint }),
-        extensions: metadata.extensions,
-      };
+      const changes = madeChanges(metadata);
       if (reads(now.opened.metadata, changes)) return 'sent';
       await updateMetadata(ctx, {
         spaceId,
@@ -4006,6 +4001,35 @@ function reads(metadata: NodeMetadata, changes: FolderChanges): boolean {
   );
 }
 
+/**
+ * What a folder made offline, on the server already, is sent to read as
+ * its entry does (`#renameMade`), on top of what the server holds.
+ */
+const madeChanges = (metadata: NodeMetadata): FolderChanges => ({
+  name: metadata.name,
+  emoji: metadata.emoji ?? null,
+  ...(metadata.tint !== undefined && { tint: metadata.tint }),
+  extensions: metadata.extensions,
+});
+
+/** The IDs in a loop of `parents`, if there is one. */
+function loopIn(parents: ReadonlyMap<string, string | null>): string[] | null {
+  const done = new Set<string>();
+  for (const start of parents.keys()) {
+    const path: string[] = [];
+    const on = new Set<string>();
+    let id: string | null | undefined = start;
+    while (id != null && !done.has(id)) {
+      if (on.has(id)) return path.slice(path.indexOf(id));
+      on.add(id);
+      path.push(id);
+      id = parents.get(id);
+    }
+    for (const seen of path) done.add(seen);
+  }
+  return null;
+}
+
 /** What a folder renamed offline is called and looks like now, on this device. */
 export const renamedMetadata = (entry: QueuedRename): NodeMetadata =>
   reviseMetadata({ kind: 'current', metadata: entry.base.metadata }, entry.changes);
@@ -4024,12 +4048,16 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const here = entries.filter((entry) => entry.spaceId === spaceId);
   if (here.length === 0) return tree;
   const listed = new Set<string>([...tree.folders, ...tree.pages].map((node) => node.id));
-  const parents = new Map<string, string | null>(
-    [...tree.folders, ...tree.pages].map((node) => [node.id, node.parentId]),
-  );
-  for (const entry of here) {
-    if (madeOffline(entry)) parents.set(entry.id, parentOf(entry));
-  }
+  // Where each is before the moves waiting: where the server has it, and
+  // one made offline where it is made, unless the server lists it already,
+  // as another device may have moved it since.
+  const based = new Map<string, string | null>([
+    ...[...tree.folders, ...tree.pages].map((node) => [node.id, node.parentId] as const),
+    ...here.flatMap((entry) =>
+      madeOffline(entry) && !listed.has(entry.id) ? [[entry.id, parentOf(entry)] as const] : [],
+    ),
+  ]);
+  const parents = new Map(based);
   // Only one on its way, into a place the tree has: a stopped one shows
   // where the server has it. One made offline moves in its own entry, but
   // one whose request may have landed waits in a move entry (`move`): it
@@ -4051,6 +4079,20 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
     if (entry.parentId !== null && !parents.has(entry.parentId)) continue;
     moved.set(id, entry);
     parents.set(id, entry.parentId);
+  }
+  // Changes sent since the tree loaded, a move put back among them, can
+  // make a loop until it loads again. Sent in turn, the move that closes
+  // one is refused, as nothing moves into itself (`#sendMove`): the newest
+  // in each loop is let go here, and what it moves shows where it was.
+  for (let loop = loopIn(parents); loop; loop = loopIn(parents)) {
+    const moves = loop.flatMap((id) => moved.get(id) ?? []);
+    const newest = moves.reduce<QueuedMove | undefined>(
+      (a, b) => (a && a.at > b.at ? a : b),
+      undefined,
+    );
+    if (!newest) break;
+    moved.delete(newest.id);
+    parents.set(newest.id, based.get(newest.id) ?? null);
   }
   // In its new place, and where it goes there: where the person put it, or
   // where the server will, at the end of a folder with an order of its own.
@@ -4097,18 +4139,21 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const pages: Tree['pages'] = [];
   for (const entry of here) {
     if (listed.has(entry.id) || !madeOffline(entry)) continue;
-    const move = moved.get(entry.id);
-    // A move to the top of the space has a null parent of its own.
-    const parentId = move ? move.parentId : parentOf(entry);
+    // Made here: by name until the server places it (`placeAtEnd`), or
+    // where a move or an order waiting puts it, as for one listed.
+    const { parentId, position } = placed({
+      id: entry.id,
+      parentId: parentOf(entry),
+      position: null,
+    });
     if (entry.kind === 'folder') {
       const region = regionUnder(parentId);
       if (!region) continue;
-      // Made here: by name until the server places it (`placeAtEnd`).
       folders.push({
         id: entry.id,
         parentId,
         permissionVersion: 0,
-        position: null,
+        position,
         metadata: {
           head: entry.head,
           opened: { kind: 'current', metadata: entry.metadata },
@@ -4123,7 +4168,7 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
         draftHead: entry.newPage.revisionId,
         publishedHead: null,
         draftChanges: true,
-        position: null,
+        position,
         title: entry.payload.title,
         ...labelCover(entry.payload, 'draft'),
         region: regionUnder(parentId) ?? OWNER_REGION,
@@ -4143,8 +4188,7 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
   const deleted = new Set<string>(
     here.flatMap((entry) => (entry.kind === 'delete' ? [entry.id] : [])),
   );
-  // Not what is in a loop, either, as changes sent since the tree loaded,
-  // a move put back among them, can make one until it loads again.
+  // Nor what is in a loop still, so a walk up always ends.
   const kept = (id: string | null | undefined, seen = new Set<string>()): boolean => {
     if (id == null) return true;
     if (deleted.has(id) || seen.has(id)) return false;
@@ -4158,11 +4202,7 @@ export function withQueued(tree: Tree, spaceId: SpaceId, entries: readonly Queue
         // Made offline and listed, as one whose answer was lost: renamed
         // since, its entry holds the name and look it is sent with.
         const own = madeFolders.get(folder.id);
-        if (own && folder.metadata?.opened.kind === 'current') {
-          const opened = { kind: 'current' as const, metadata: own.metadata };
-          return { ...folder, metadata: { ...folder.metadata, opened } };
-        }
-        const changes = renames.get(folder.id);
+        const changes = own ? madeChanges(own.metadata) : renames.get(folder.id);
         const opened = folder.metadata?.opened;
         if (!changes || !folder.metadata || opened?.kind !== 'current') return folder;
         const metadata = reviseMetadata(opened, changes);
