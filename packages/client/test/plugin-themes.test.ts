@@ -80,6 +80,13 @@ describe('plugin themes', () => {
         'light',
       ),
     ).toEqual({ foreground: '#000', card: '#222' });
+    // Only a rule's own declarations, and the value that holds, even one it leaves to the palette.
+    expect(
+      themeTokens(
+        ':root { --background: #000; --foreground: #fff; @media print { --background: #fff; } &:hover { --card: #333; } --muted: #222; } :root { --foreground: var(--ink); }',
+        'slate',
+      ),
+    ).toEqual({ background: '#000', muted: '#222' });
     expect(
       themeTokens(':root { --primary: #555 ! important } :root { --primary: #ddd }', 'light'),
     ).toEqual({

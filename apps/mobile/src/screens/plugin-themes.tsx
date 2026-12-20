@@ -90,5 +90,6 @@ export function usePluginThemeColors(
 
 /** Leave any plugin theme chosen here, as choosing a palette does on the web. */
 export const leavePluginTheme = () => {
-  if (chosenHere().get()) void chosenHere().choose(null);
+  // Even before what was kept is read: a choice made now outlasts it.
+  void chosenHere().choose(null);
 };

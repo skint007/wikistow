@@ -392,6 +392,12 @@ export function coverSwatch(cover: string): string[] {
       return read ? [canonical(read)] : [];
     },
   );
+  // One gradient alone, as a theme's band may be: its stops in order.
+  if (!/radial-gradient/i.test(cover)) {
+    const [first, second, last] = [colours[0], colours[1], colours.at(-1)];
+    if (!first || !second || !last) return [];
+    return colours.length > 2 ? [first, second, last] : [first, painted([first, second]), second];
+  }
   const glow = colours[0];
   const [start, end] = colours.slice(-2);
   if (!glow || !start || !end) return [];

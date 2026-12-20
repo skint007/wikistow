@@ -104,14 +104,14 @@ export function themeTokens(css: string, palette: string): Record<string, string
       if (text[end] === '{') depth += 1;
       else if (text[end] === '}') depth -= 1;
     }
-    const body = text.slice(open + 1, end - 1);
+    const body = topLevel(text.slice(open + 1, end - 1));
     const selectors = selector.split(',').map((each) => each.trim());
     if (!selector.startsWith('@') && selectors.some((each) => applies(each, palette))) {
       for (const declaration of body.split(';')) {
         const match = /^\s*--([a-zA-Z0-9-]+)\s*:\s*([\s\S]+?)\s*$/.exec(declaration);
         if (!match) continue;
         const [, name, value] = match;
-        if (!name || !value || /var\(/i.test(value)) continue;
+        if (!name || !value) continue;
         const marked = /\s*!\s*important$/i.test(value);
         if (important.has(name) && !marked) continue;
         if (marked) important.add(name);
@@ -120,5 +120,33 @@ export function themeTokens(css: string, palette: string): Record<string, string
     }
     at = end;
   }
-  return tokens;
+  // The value that holds, as the page works it out; one that reads another
+  // token, which only a stylesheet can work out, is left to the palette.
+  return Object.fromEntries(Object.entries(tokens).filter(([, value]) => !/var\(/i.test(value)));
+}
+
+/**
+ * A rule's own declarations, without the blocks nested in it (`@media`,
+ * `&:hover`), which hold only where those apply.
+ */
+function topLevel(body: string): string {
+  let out = '';
+  let depth = 0;
+  /** Where the declaration being read starts in `out`: a nested block's prelude goes with it. */
+  let from = 0;
+  for (const char of body) {
+    if (depth > 0) {
+      if (char === '{') depth += 1;
+      else if (char === '}' && --depth === 0) from = out.length;
+      continue;
+    }
+    if (char === '{') {
+      out = out.slice(0, from);
+      depth = 1;
+      continue;
+    }
+    out += char;
+    if (char === ';') from = out.length;
+  }
+  return out;
 }
