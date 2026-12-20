@@ -22,6 +22,7 @@ import { Alert, AppState } from 'react-native';
 import { changeResolved } from '../access';
 import { recheckOnNarrowing } from '../trust-checked';
 import { AccessChanged } from './access-changed';
+import { followRefusals } from '../own-refusals';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { RecordReads } from '../record-reads';
 import { ApiError } from '@wikistow/client/api';
@@ -35,10 +36,12 @@ import {
   checkOpenPage,
   PagesTab,
   reloaded,
+  versionRefusal,
   treeChanged,
   type PagesParams,
   type PagesTools,
 } from './PagesTab';
+import { useResumePicks } from './resumed-picks';
 import { SearchTab } from './SearchTab';
 import { NewTab, openMade } from './NewTab';
 import { PhoneIndex } from './page-index';
@@ -355,7 +358,7 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
   }, [ctx, queue, sending]);
 }
 
-type TabParams = {
+export type TabParams = {
   Pages: NavigatorScreenParams<PagesParams> | undefined;
   Search: undefined;
   New: undefined;
@@ -408,15 +411,17 @@ export function SignedInTabs({
   notice?: ReactNode;
 }) {
   const palette = useColors();
-  const [queries] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          // A list that fails says so, with Try again; nothing is retried behind the person's back.
-          queries: { retry: false, staleTime: 30_000 },
-        },
-      }),
-  );
+  const [queries] = useState(() => {
+    const client = new QueryClient({
+      defaultOptions: {
+        // A list that fails says so, with Try again; nothing is retried behind the person's back.
+        queries: { retry: false, staleTime: 30_000 },
+      },
+    });
+    // Each page query's refusals, from before any screen loads (#1417).
+    followRefusals(client.getQueryCache(), versionRefusal);
+    return client;
+  });
   // What was loaded holds decrypted names: it goes when the tabs do, on
   // Lock or signing out, and a load still running then lands nowhere.
   useEffect(
@@ -667,6 +672,8 @@ export function SignedInTabs({
     };
   }, []);
   const navigation = useNavigationContainerRef<TabParams>();
+  // A photo or file picked before the vault locked goes on in the screen that asked (#1378).
+  useResumePicks(navigation);
   const { words } = pages;
   const online = useSyncExternalStore(
     pages.connection.subscribe,

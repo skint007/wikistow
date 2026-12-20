@@ -173,6 +173,7 @@
     "savedTo": "«{{title}}» guardado en {{path}}",
     "failed": "WikiStow no pudo guardarlo. Inténtalo de nuevo.",
     "leftOut": "Algunos archivos no se pudieron tomar y se omiten.",
+    "conflict": "Otra persona guardó esta página antes, así que lo compartido espera en este teléfono. Edita la página para combinarlo.",
     "unreadable": "WikiStow no pudo leer lo que se compartió.",
     "where": "Guardar en",
     "ok": "Aceptar",
@@ -1993,8 +1994,7 @@
     "done": "Importado. Páginas: {{pages}}. Carpetas: {{folders}}. Adjuntos: {{attachments}}.",
     "doneExisting": "Páginas ya importadas, que se dejaron como estaban: {{count}}.",
     "unreadableFile": "No es un archivo JEX ni zip, o no se puede leer.",
-    "waitingNote": "Los cambios hechos en este teléfono que aún no se han enviado no están en la exportación: tiene lo que tiene el servidor.",
-    "locksOnLeave": "«Bloquear al salir de la app» está activado, y el selector de archivos de Android cuenta como salir de la app: la bóveda se bloquearía mientras eliges. Desactívalo en Tú para importar en este teléfono."
+    "waitingNote": "Los cambios hechos en este teléfono que aún no se han enviado no están en la exportación: tiene lo que tiene el servidor."
   },
   "whatsNew": {
     "title": "Novedades",
@@ -2782,6 +2782,10 @@
     "light": "Claro, de {{plugin}}",
     "pluginOn": "{{name}} está activo aquí. El tema de tu cuenta es {{theme}}.",
     "useHere": "Usar {{theme}} aquí"
+  },
+  "picks": {
+    "kept": "Desbloquea para seguir con la foto o el archivo que elegiste.",
+    "coverChanged": "La portada de esta página cambió mientras la bóveda estaba bloqueada, así que no se usó la foto que elegiste."
   },
   "recovery": {
     "title": "Título",

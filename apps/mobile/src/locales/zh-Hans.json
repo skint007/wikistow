@@ -173,6 +173,7 @@
     "savedTo": "已将“{{title}}”保存到 {{path}}",
     "failed": "WikiStow 无法保存。请重试。",
     "leftOut": "部分文件无法获取，已略去。",
+    "conflict": "其他人先保存了此页面，因此分享的内容在此手机上等待。编辑页面以合并。",
     "unreadable": "WikiStow 无法读取共享的内容。",
     "where": "保存到",
     "ok": "确定",
@@ -1993,8 +1994,7 @@
     "done": "已导入。页面：{{pages}}。文件夹：{{folders}}。附件：{{attachments}}。",
     "doneExisting": "已导入过、保持原样的页面：{{count}}。",
     "unreadableFile": "这不是 JEX 或 zip 文件，或者无法读取。",
-    "waitingNote": "在这部手机上做的、尚未发送的更改不在导出中：导出的是服务器上的内容。",
-    "locksOnLeave": "“离开应用时锁定”已开启，而 Android 的文件选择器算作离开应用：你选择文件时保管库会被锁定。请在“你”中关闭它，以便在这部手机上导入。"
+    "waitingNote": "在这部手机上做的、尚未发送的更改不在导出中：导出的是服务器上的内容。"
   },
   "whatsNew": {
     "title": "新功能",
@@ -2782,6 +2782,10 @@
     "light": "浅色，来自 {{plugin}}",
     "pluginOn": "此处正在使用 {{name}}。你账户的主题是 {{theme}}。",
     "useHere": "在此处使用 {{theme}}"
+  },
+  "picks": {
+    "kept": "解锁后将继续使用你选择的照片或文件。",
+    "coverChanged": "保管库锁定期间此页面的封面已更改，因此未使用你选择的照片。"
   },
   "recovery": {
     "title": "标题",

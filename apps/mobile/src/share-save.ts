@@ -43,7 +43,14 @@ export type ShareSaving = {
 };
 
 export type Outcome =
-  | { kind: 'saved'; pageId: string; waiting: boolean; leftOut: boolean }
+  | {
+      kind: 'saved';
+      pageId: string;
+      waiting: boolean;
+      leftOut: boolean;
+      /** Its files' draft waits on this phone as a conflict, to merge (#1180). */
+      conflict: boolean;
+    }
   /** None of its files went in, and it has no text: its page stays, empty. */
   | { kind: 'empty' }
   | { kind: 'tooLong' }
@@ -146,17 +153,64 @@ export async function saveShare(
   const saved = async (): Promise<Outcome> => {
     // Anything of it still in this phone's queue: not on the server yet, so
     // nothing to open there.
-    // Found made, nothing of it went there: what waits there is another's, not read.
+    // Found made, its page is on the server: what waits there is another's,
+    // not read, or the share's own conflict, which `conflict` says.
     const queued = progress.found
       ? null
       : await ctx.keptContent?.queue.entryNow(page.pageId).catch(() => null);
     return {
       kind: 'saved',
       pageId: page.pageId,
-      // Found made, nothing of it went into the queue: a change waiting there is another's.
+      // Found made, nothing waits to be sent for it: a change waiting there is
+      // another's, or its own, stopped as a conflict (`conflict`).
       waiting: Boolean(queued) && !progress.found,
       leftOut: shared.refused > 0 || progress.leftOut.size > 0,
+      conflict: progress.conflict,
     };
+  };
+  // The files' draft of a page found made, refused by the server as
+  // someone else's change landed first (`stale-head`, answered only once it
+  // found the draft's own ID unused): kept in this phone's queue on the
+  // first draft, stopped as a conflict, never sent until the person merges
+  // it, as any change of this phone's that met one. On that draft as given,
+  // never moved onto the change this phone's queue just sent (`asBased`),
+  // whose text it doesn't hold. Only where nothing waits for the page there,
+  // its draft (`seen: null`, under the queue's lock) nor anything else, as a
+  // publish, so no other window's change is written over or held back; else
+  // it is tried again once that has gone. Only while every file it names
+  // is held here, which its send uploads again before it, whenever the
+  // person merges: never relying on an upload the server lets go of after a
+  // day. One this phone lacks, as one a change of keys failed to move,
+  // leaves it to be tried again, as the share's offline save waits, and the
+  // share's copies stay (#1180).
+  const keptAsConflict = async (
+    payload: Parameters<typeof library.saveDraft>[1]['payload'],
+    refs: readonly AttachmentRef[],
+  ): Promise<Outcome> => {
+    const queue = ctx.keptContent?.queue;
+    if (!queue) return { kind: 'failed' };
+    try {
+      if ((await queue.held(refs)).length < refs.length) return { kind: 'failed' };
+      // Nothing waits for the page here at all, as a publish another window
+      // queued after its change, which the conflict would hold back, or stop:
+      // read strictly, so one that can't be read now never counts as none.
+      if ((await queue.waitingNow(page.pageId)).length > 0) return { kind: 'failed' };
+      await queue.saveDraft({
+        page,
+        basedOn: progress.ids.revisionId,
+        region: null,
+        payload,
+        seen: null,
+        stopped: true,
+        asBased: true,
+      });
+    } catch (error) {
+      return failure(error);
+    }
+    progress.conflict = true;
+    progress.refusal = null;
+    progress.saved = true;
+    return saved();
   };
   for (const file of shared.files) {
     if (gone()) return { kind: 'gone' };
@@ -178,7 +232,14 @@ export async function saveShare(
       // phone's queue too until the draft naming it lands; offline, held
       // there only.
       const started = Date.now();
-      const ref = await writer.attach(page, { name: file.name, mediaType: file.mediaType, bytes });
+      const input = { name: file.name, mediaType: file.mediaType, bytes };
+      // Found made, online: to the server at once, as a live session's
+      // editor attaches, whatever waits for the page here, which is another
+      // window's change, not where this share's draft goes (#1191).
+      const ref =
+        progress.found && online()
+          ? await writer.draft(page, { seen: null }).attach(input, { server: true })
+          : await writer.attach(page, input);
       progress.attached.set(file.path, ref);
       const queue = ctx.keptContent?.queue;
       // Taken by the server just now, as the queue says while this session
@@ -272,9 +333,11 @@ export async function saveShare(
     try {
       // Found made, its page is the server's, where another window may have
       // kept a change for it, here or elsewhere: the files' draft goes to the
-      // server only, online, as below, never into this phone's queue, so it
-      // writes over nothing, and a change waiting meets it as a conflict
-      // (#1127). Offline, it waits to be online.
+      // server only, online, as below, never into a change waiting in this
+      // phone's queue, so it writes over nothing, and a change waiting meets
+      // it as a conflict (#1127). Only a conflict the server answered goes
+      // into the queue, as a change of its own, stopped (#1180). Offline, it
+      // waits to be online.
       if (progress.found) {
         if (!online()) return { kind: 'failed' };
         const queue = ctx.keptContent?.queue;
@@ -282,6 +345,8 @@ export async function saveShare(
         // the page writer's doesn't: the server may have it still, and only
         // `missing-blob` says it doesn't, bringing back that refusal (#1048).
         let refusedFile: unknown = null;
+        // Each refused so, with why.
+        const refusedRefs: { ref: AttachmentRef; error: unknown }[] = [];
         for (const ref of await onlyHere(queue, progress, refs)) {
           const blob = await queue?.blob(ref.blobHash).catch(() => null);
           if (!blob) return { kind: 'failed' };
@@ -294,18 +359,47 @@ export async function saveShare(
               fileRefused(error) || (error instanceof ApiError && error.status === 413);
             if (!refusedHere) throw error;
             refusedFile = error;
+            refusedRefs.push({ ref, error });
           }
         }
+        // What the server answered the request itself, if it went: a
+        // `stale-head` from before it, as for a base draft retention
+        // removed, says nothing of whether an earlier try landed.
+        let answered: unknown = null;
         try {
           await library.saveDraft(ctx, {
             page,
             basedOn: progress.ids.revisionId,
             payload,
             revisionId: progress.ids.filesRevisionId,
+            requestFailed: (error) => void (answered = error),
           });
         } catch (error) {
           const missing = error instanceof ApiError && error.code === 'missing-blob';
-          throw missing && refusedFile ? refusedFile : error;
+          if (missing && refusedFile) throw refusedFile;
+          // Someone's change landed on the page first, as another window's
+          // this phone's queue sent: never on top of it unseen, nor tried
+          // again on the first draft for ever. Kept on this phone as a
+          // conflict, for the person to merge (#1180).
+          if (error === answered && error instanceof ApiError && error.code === 'stale-head') {
+            // A conflict never keeps a file the server just refused, which
+            // its send would meet again: refused for good, as too large, it
+            // is left out, and the draft goes again without it; the account
+            // full, it's tried again once there's room (#1180).
+            const full = refusedRefs.find((each) => !fileRefused(each.error));
+            if (full) throw full.error;
+            if (refusedRefs.length === 0) return keptAsConflict(payload, refs);
+            for (const { ref } of refusedRefs) {
+              for (const file of shared.files) {
+                if (progress.attached.get(file.path)?.blobHash !== ref.blobHash) continue;
+                progress.attached.delete(file.path);
+                progress.leftOut.add(file.path);
+              }
+            }
+            void queue?.sent(refusedRefs.map(({ ref }) => ref)).catch(() => {});
+            return saveShare(saving, share, place, title, gone, again);
+          }
+          throw error;
         }
         void queue?.sent(refs).catch(() => {});
         progress.refusal = null;

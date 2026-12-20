@@ -173,6 +173,7 @@
     "savedTo": "“{{title}}” salvo em {{path}}",
     "failed": "O WikiStow não conseguiu salvar. Tente de novo.",
     "leftOut": "Alguns arquivos não puderam ser incluídos e ficaram de fora.",
+    "conflict": "Outra pessoa salvou esta página antes, então o que foi compartilhado aguarda neste telefone. Edite a página para mesclar.",
     "unreadable": "O WikiStow não conseguiu ler o que foi compartilhado.",
     "where": "Salvar em",
     "ok": "OK",
@@ -1993,8 +1994,7 @@
     "done": "Importado. Páginas: {{pages}}. Pastas: {{folders}}. Anexos: {{attachments}}.",
     "doneExisting": "Páginas já importadas, deixadas como estavam: {{count}}.",
     "unreadableFile": "Este não é um arquivo JEX ou zip, ou não pode ser lido.",
-    "waitingNote": "As alterações feitas neste celular que ainda não foram enviadas não estão na exportação: ela tem o que o servidor tem.",
-    "locksOnLeave": "“Bloquear ao sair do app” está ativado, e o seletor de arquivos do Android conta como sair do app: o cofre seria bloqueado enquanto você escolhe. Desative em Você para importar neste celular."
+    "waitingNote": "As alterações feitas neste celular que ainda não foram enviadas não estão na exportação: ela tem o que o servidor tem."
   },
   "whatsNew": {
     "title": "Novidades",
@@ -2782,6 +2782,10 @@
     "light": "Claro, de {{plugin}}",
     "pluginOn": "{{name}} está ativo aqui. O tema da sua conta é {{theme}}.",
     "useHere": "Usar {{theme}} aqui"
+  },
+  "picks": {
+    "kept": "Desbloqueie para continuar com a foto ou o arquivo que você escolheu.",
+    "coverChanged": "A capa desta página mudou enquanto o cofre estava bloqueado, então a foto que você escolheu não foi usada."
   },
   "recovery": {
     "title": "Título",
