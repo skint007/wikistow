@@ -10,7 +10,7 @@ import { isolated, openedName, shown, type Tree } from '../pages';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { commentTime } from './CommentsSheet';
-import type { PagesParams, PagesTools } from './PagesTab';
+import { titleTrust, type PagesParams, type PagesTools } from './PagesTab';
 
 type Row = commentOperations.NewComment;
 
@@ -176,6 +176,7 @@ export function CommentsScreen({
                     pageId: row.pageId,
                     title: row.title,
                     emoji: null,
+                    ...titleTrust(query.data),
                     ...(row.audience === 'draft' && { view: 'draft' as const }),
                     thread: row.thread,
                   })

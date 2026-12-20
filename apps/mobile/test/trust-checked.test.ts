@@ -7,6 +7,7 @@ import {
   askedUnder,
   checkedList,
   checkedNow,
+  checkedOf,
   checkedUnder,
   recheckOnNarrowing,
   titled,
@@ -203,6 +204,9 @@ describe('the titles lists show (#1463)', () => {
     await vi.waitFor(() =>
       expect(tree.observer.getCurrentResult().data?.pages[0]?.title).toBe('same'),
     );
+    // Noted with what the phone trusts now, for a title it gives a route (`trustAt`).
+    expect(checkedOf(tree.observer.getCurrentResult().data)).toBe(store.narrowed);
+    expect(checkedOf(undefined)).toBeUndefined();
     stop();
     tree.stop();
     queries.clear();

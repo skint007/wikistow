@@ -73,6 +73,10 @@ export function titled<T extends object>(
   };
 }
 
+/** What the phone trusted as `data`, an answer of a list that names pages (`titled`), was read. */
+export const checkedOf = (data: unknown): number | undefined =>
+  isObject(data) ? checkedAt.get(data) : undefined;
+
 /**
  * `read`'s answer, a list that names pages (`titled`), as checked under
  * what the phone trusts now: one read before it narrowed, as a load

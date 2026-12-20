@@ -90,6 +90,7 @@ import { onRefusals, refusalsOf, type Refusals } from '../own-refusals';
 import {
   askedUnder,
   checkedList,
+  checkedOf,
   checkedNow,
   checkedUnder,
   titled,
@@ -243,6 +244,12 @@ export type PagesParams = {
     pageId: PageId;
     title: string;
     emoji: string | null;
+    /**
+     * What the phone trusted as `title` was read (`TrustStore.narrowed`),
+     * where a list gave it (`titled`): it shows only while the phone still
+     * does (#1463). Without it, while it trusts what it did as the screen opened.
+     */
+    trustAt?: number;
     /** The draft or the publication, as the web's `?view=`; as the web opens it when not given (`pageView`). */
     view?: PageViewName;
     /** Opened at an address a move took it from, which the page says (`useArrivedMoved`). */
@@ -326,6 +333,12 @@ export type PagesParams = {
 
 const Stack = createNativeStackNavigator<PagesParams>();
 
+/** The Page route's note of what the phone trusted as a list gave its title (`trustAt`), where it says. */
+export function titleTrust(list: unknown): { trustAt?: number } {
+  const trustAt = checkedOf(list);
+  return trustAt === undefined ? {} : { trustAt };
+}
+
 /** What New comments reads (#1259): the server, and each space's tree as the tab loads it. */
 const newComments = (tools: PagesTools, queries: QueryClient) => ({
   tools,
@@ -368,7 +381,14 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         <Stack.Screen
           name="Page"
           component={PageScreen}
-          options={({ route }) => ({ title: route.params.title })}
+          // Not a title read before whom the phone trusts narrowed (#1463).
+          options={({ route }) => ({
+            title:
+              route.params.trustAt === undefined ||
+              checkedUnder(route.params.trustAt, tools.ctx.trust.narrowed)
+                ? route.params.title
+                : '',
+          })}
         />
         <Stack.Screen
           name="Version"
@@ -1220,6 +1240,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                         pageId: row.id,
                         title: row.name,
                         emoji: row.emoji,
+                        ...titleTrust(query.data),
                       })
                 }
               />
@@ -1257,6 +1278,7 @@ function TreeScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
                   pageId: page.pageId,
                   title: page.title,
                   emoji: null,
+                  ...titleTrust(query.data),
                   ...(page.draftOnly && { view: 'draft' as const }),
                 })
               }
@@ -2061,8 +2083,10 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // The route's title, the tree's from when it was tapped, only while the
   // phone trusts what it did as the screen opened (#1348): after a
   // narrowing, only a version checked since names the page.
+  // As the list that gave it read it, where it says (#1463).
   const openedUnder = useRef(trustNow);
-  const routeTitle = checkedUnder(openedUnder.current, trustNow) ? title : '';
+  const titleAt = route.params.trustAt ?? openedUnder.current;
+  const routeTitle = checkedUnder(titleAt, trustNow) ? title : '';
   const shownTitle =
     opened?.kind === 'page' ? opened.title.trim() || words.pages.untitled : routeTitle;
   const script = useReaderScript();
@@ -2177,9 +2201,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
       replaceOwn(navigation, route, 'Page', {
         spaceId: opened.spaceId,
         pageId: opened.pageId,
-        // The title it opened with only while the phone trusts what it did
-        // then (#1463): the new screen can't tell when it was read.
+        // The title it opened with, and what the phone trusted as it was read (#1463).
         title: routeTitle,
+        trustAt: titleAt,
         emoji,
         ...(view && { view }),
         // At the heading held now: the link's, or one chosen since; none once let go.
@@ -2188,7 +2212,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
         moved: true,
       });
     }
-  }, [opened, navigation, route, routeTitle, emoji, view, aim]);
+  }, [opened, navigation, route, routeTitle, titleAt, emoji, view, aim]);
   const inBrowser = useCallback(
     () => void openInBrowser(pageAddress(server, pageSpace, pageId)).catch(() => {}),
     [openInBrowser, server, pageSpace, pageId],
