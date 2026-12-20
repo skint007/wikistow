@@ -195,6 +195,7 @@ export function ShareSheet({
       const open = outcome.waiting ? null : { spaceId: place.spaceId, pageId: outcome.pageId };
       const notes = [
         ...(outcome.waiting ? [words.edit.notSentYet] : []),
+        ...(outcome.conflict ? [words.share.conflict] : []),
         ...(outcome.leftOut ? [words.share.leftOut] : []),
       ];
       if (notes.length === 0) {

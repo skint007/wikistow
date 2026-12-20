@@ -173,6 +173,7 @@
     "savedTo": "«{{title}}» salvato in {{path}}",
     "failed": "WikiStow non è riuscito a salvarlo. Riprova.",
     "leftOut": "Alcuni file non sono stati presi e vengono esclusi.",
+    "conflict": "Qualcun altro ha salvato prima questa pagina, quindi ciò che è stato condiviso attende su questo telefono. Modifica la pagina per unirlo.",
     "unreadable": "WikiStow non è riuscito a leggere ciò che è stato condiviso.",
     "where": "Salva in",
     "ok": "OK",

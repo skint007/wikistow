@@ -173,6 +173,7 @@
     "savedTo": "«{{title}}» guardado en {{path}}",
     "failed": "WikiStow no pudo guardarlo. Inténtalo de nuevo.",
     "leftOut": "Algunos archivos no se pudieron tomar y se omiten.",
+    "conflict": "Otra persona guardó esta página antes, así que lo compartido espera en este teléfono. Edita la página para combinarlo.",
     "unreadable": "WikiStow no pudo leer lo que se compartió.",
     "where": "Guardar en",
     "ok": "Aceptar",
