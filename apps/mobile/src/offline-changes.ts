@@ -16,7 +16,13 @@ type Entry = queueOperations.QueueEntry;
  */
 export type OfflineRules = Pick<
   typeof import('@wikistow/client'),
-  'changeName' | 'goneKey' | 'nothingLeft' | 'publishTriedAgain' | 'REFUSED_KEY' | 'stoppedAbove'
+  | 'changeName'
+  | 'goneKey'
+  | 'nothingLeft'
+  | 'publishTriedAgain'
+  | 'REFUSED_KEY'
+  | 'renameYours'
+  | 'stoppedAbove'
 >;
 
 /** A choice a change offers, as the web's note offers it. */
@@ -30,6 +36,13 @@ export type Choice =
   | 'copyText'
   /** Drop it, asked first. */
   | 'discard'
+  /**
+   * For a rename someone else changed meanwhile: send the changes made here
+   * on top of theirs (`renameOnTop`), shown with the folder as it would be.
+   */
+  | 'yours'
+  /** For a rename someone else changed meanwhile: theirs stays, and the rename goes (`discard`). */
+  | 'theirs'
   /** Nothing left to save of it: told, it goes (`discard`). */
   | 'ok';
 
@@ -101,7 +114,7 @@ function stoppedText(rules: OfflineRules, words: Words, entry: Entry): string {
   if (entry.kind === 'page' && !entry.newPage) return pageFailureText(words, failure);
   if (failure?.kind === 'gone') return goneWords(words, goneKey(entry));
   if (entry.kind === 'rename' && failure?.kind === 'conflict') {
-    return words.offlineChanges.renamedDiscard;
+    return words.offlineChanges.renamedChoose;
   }
   const reason = failure?.kind === 'refused' ? failure.message : '';
   return `${refusedWords(words, REFUSED_KEY[entry.kind])} ${reason}`.trim();
@@ -127,9 +140,9 @@ function choicesFor(rules: OfflineRules, entry: Entry, entries: readonly Entry[]
   }
   // One that waits may be on its way: it isn't dropped.
   if (!failure) return [];
-  // Someone else changed the folder meanwhile: theirs stays, and the
-  // person changes it again (the web's note also offers Yours, #1407).
-  if (entry.kind === 'rename' && failure.kind === 'conflict') return ['discard'];
+  // Someone else changed the folder meanwhile: which stays, as the web's
+  // note asks it (#1407).
+  if (entry.kind === 'rename' && failure.kind === 'conflict') return ['yours', 'theirs'];
   if (nothingLeft(entry)) {
     return [
       ...(entry.kind === 'publish' && publishTriedAgain(entry, entries)

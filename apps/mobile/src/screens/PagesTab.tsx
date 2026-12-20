@@ -484,7 +484,11 @@ function failureOf(error: unknown): Failure | 'signedOut' {
 
 /** Ends the session when `query` was refused for being signed out, as anywhere in the app. */
 function useSignedOutBy(query: UseQueryResult<unknown>) {
-  const { signedOut } = useTools();
+  return useSignedOutWith(query, useTools().signedOut);
+}
+
+/** As `useSignedOutBy`, outside the Pages tab's tools, with its `signedOut`. */
+export function useSignedOutWith(query: UseQueryResult<unknown>, signedOut: () => void) {
   const failure = query.error ? failureOf(query.error) : null;
   useEffect(() => {
     if (failure === 'signedOut') signedOut();
@@ -795,6 +799,34 @@ export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
 });
 
 /**
+ * A space's tree as the server has it, without the changes waiting on this
+ * phone: from the server, or offline as kept. Under the tree's key, so what
+ * reloads the tree (`treeChanged`, the tree-change stream) reloads it too.
+ * For "theirs" in a rename someone else changed meanwhile (#1407), which a
+ * change waiting behind it, such as a delete, mustn't hide or change.
+ */
+export const servedTreeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
+  queryKey: ['tree', spaceId, 'served'],
+  queryFn: async (): Promise<{ tree: Tree; fromServer: boolean }> => {
+    // Whether the server gave it, this time, not what the phone kept, which
+    // may be older than a refusal since.
+    let fromServer = false;
+    const tree = await orKept(
+      live(tools),
+      async () => {
+        const loaded = await tools.library.loadTree(tools.ctx, spaceId);
+        fromServer = true;
+        return loaded;
+      },
+      () => tools.library.keptTree(tools.ctx, spaceId),
+      tools.library,
+      lostSince(tools.connection),
+    );
+    return { tree, fromServer };
+  },
+});
+
+/**
  * A space's tree as the phone shows it: from the server (`fromServer`), or
  * what's kept, with the changes waiting on this phone (`withQueued`), as the
  * web's `treeQuery` shows them, folders and pages made here and not sent
@@ -875,6 +907,17 @@ export const treeChanged = (queries: QueryClient, spaceId: string): Promise<void
 /** `queryKey` loaded again after a change, as `treeChanged`: a first load still running is given up first. */
 export async function reloaded(queries: QueryClient, queryKey: readonly unknown[]): Promise<void> {
   if (queries.getQueryData(queryKey) === undefined) await queries.cancelQueries({ queryKey });
+  else {
+    // Under it, a first load of its own still running, as a space's tree as
+    // served beside its tree (#1407): given up too.
+    const first = queries
+      .getQueryCache()
+      .findAll({ queryKey })
+      .filter((query) => query.state.data === undefined);
+    await Promise.all(
+      first.map((query) => queries.cancelQueries({ queryKey: query.queryKey, exact: true })),
+    );
+  }
   await queries.invalidateQueries({ queryKey });
 }
 
