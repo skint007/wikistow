@@ -9,16 +9,12 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { PageId, SpaceId } from '@wikistow/contracts';
 import { z } from 'zod';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { Platform, StyleSheet, Text, View } from 'react-native';
-import { WebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
-import { mayOpenView, notOpened, refusalOf, type CallPlace } from '../plugins';
-import { viewDocument } from '../reader';
+import { useCallback, useMemo, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+import { mayOpenView, notOpened, type CallPlace } from '../plugins';
 import { space, useColors } from '../theme';
-import { useShownLanguage } from '../words';
-import { pluginCallOf } from './page-plugins';
 import { leavePage } from './plugin-pages';
-import { readerPluginsText } from './reader-plugins';
+import { PluginSurface } from './PluginSurface';
 import type { PagesParams, PagesTools } from './PagesTab';
 
 type Props = NativeStackScreenProps<PagesParams, 'PluginView'> & { tools: PagesTools };
@@ -27,51 +23,8 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
   const { pluginId, viewId } = route.params;
   const { plugins, words } = tools;
   const colors = useColors();
-  const language = useShownLanguage();
-  // A document of its own for each palette and language: drawn afresh as
-  // either changes, so one document never runs the plugins twice.
-  const doc = useMemo(
-    () => ({ ...viewDocument(colors.palette), language }),
-    [colors.palette, language],
-  );
-  const view = useRef<ComponentRef<typeof WebView>>(null);
   const [missing, setMissing] = useState(false);
-  // How many times the document loaded: what is given goes to the one loaded now.
-  const [loads, setLoads] = useState(0);
-  const run = useCallback((code: string) => view.current?.injectJavaScript(`${code}; true;`), []);
-
-  // The plugins, given once the document is there, with the script the
-  // first time for each load, and again as they change: one after another,
-  // so the script never goes twice to one document.
-  useEffect(() => {
-    if (!plugins || loads === 0) return;
-    let gone = false;
-    let scripted = false;
-    let giving: Promise<void> = Promise.resolve();
-    const give = () => {
-      giving = giving
-        .then(async () => {
-          const set = await plugins.set().catch(() => null);
-          const script = scripted ? '' : await readerPluginsText();
-          if (gone) return;
-          scripted = true;
-          const given = { set, language: doc.language, pluginId, viewId };
-          run(
-            `${script};window.wikistowPluginView && window.wikistowPluginView(${JSON.stringify(given)})`,
-          );
-        })
-        .catch(() => {
-          if (!gone) setMissing(true);
-        });
-    };
-    give();
-    const stop = plugins.subscribe(give);
-    return () => {
-      gone = true;
-      stop();
-    };
-    // The document's own language: a new one comes with a new document.
-  }, [plugins, loads, pluginId, viewId, run]);
+  const payload = useMemo(() => ({ pluginId, viewId }), [pluginId, viewId]);
 
   // What its calls are answered with: no page is shown here.
   const place = useMemo<CallPlace>(
@@ -104,40 +57,12 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
     [navigation, pluginId, viewId],
   );
 
-  const onMessage = useCallback(
-    (event: WebViewMessageEvent) => {
-      let message: Record<string, unknown>;
-      try {
-        const parsed: unknown = JSON.parse(event.nativeEvent.data);
-        if (typeof parsed !== 'object' || parsed === null) return;
-        message = parsed as Record<string, unknown>;
-      } catch {
-        return;
-      }
-      // Only the document's own script knows its read mark.
-      if (message['read'] !== doc.mark) return;
-      const from = loads;
+  const heard = useCallback(
+    (message: Record<string, unknown>) => {
       switch (message['type']) {
-        case 'plugin': {
-          const call = pluginCallOf(message);
-          if (!call || !plugins) return;
-          const answer = (reply: object) => {
-            if (from === loadsNow.current)
-              run(
-                `window.wikistowPluginAnswer && window.wikistowPluginAnswer(${JSON.stringify(reply)})`,
-              );
-          };
-          plugins.answer(call.pluginId, call.call, call.args, place).then(
-            (value) => answer({ id: call.id, value: value ?? null }),
-            (error: unknown) => answer({ id: call.id, error: refusalOf(error) }),
-          );
-          return;
-        }
         case 'openPage': {
-          const page = message['page'];
-          if (typeof page !== 'object' || page === null) return;
           // Checked as the web's route checks them.
-          const ref = z.object({ spaceId: SpaceId, pageId: PageId }).safeParse(page);
+          const ref = z.object({ spaceId: SpaceId, pageId: PageId }).safeParse(message['page']);
           if (ref.success) place.open(ref.data);
           return;
         }
@@ -152,36 +77,20 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
           return;
       }
     },
-    [doc.mark, loads, plugins, place, navigation, run],
+    [place, navigation],
   );
-  const loadsNow = useRef(loads);
-  loadsNow.current = loads;
-
-  // Nothing loads but its own document, and a plugin's frame its own.
-  const follow = (
-    request: Parameters<NonNullable<WebViewProps['onShouldStartLoadWithRequest']>>[0],
-  ): boolean => {
-    const { url } = request;
-    if (request.isTopFrame === false) return url === 'about:srcdoc' || url === 'about:blank';
-    return url === 'about:blank' || url.startsWith('about:blank#') || url.startsWith('data:');
-  };
 
   if (!plugins) return <Missing />;
   return (
     <View style={styles.fill}>
-      <WebView
-        key={doc.mark}
-        ref={view}
+      <PluginSurface
+        plugins={plugins}
+        entry="wikistowPluginView"
+        payload={payload}
+        place={place}
+        heard={heard}
+        failed={() => setMissing(true)}
         testID="plugin-view"
-        style={{ backgroundColor: colors.background }}
-        source={{ html: doc.html }}
-        originWhitelist={['*']}
-        javaScriptEnabled
-        onLoadEnd={() => setLoads((count) => count + 1)}
-        onMessage={onMessage}
-        onShouldStartLoadWithRequest={follow}
-        setSupportMultipleWindows={false}
-        {...(Platform.OS === 'ios' && { allowsLinkPreview: false })}
       />
       {/* Over the page, which stays: a view registered late, or its plugin
           turned on again, still shows there and takes the note away. */}

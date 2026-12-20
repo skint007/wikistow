@@ -12,14 +12,23 @@
 // page's "…" menu, and each runs here on the page as read, when the app asks.
 //
 // From the app (`injectJavaScript`):
-//   wikistowPlugins({ set, page, version, revision, language, properties, blocks, spans })
+//   wikistowPlugins({ set, page, version, revision, language, properties, blocks, spans, showing, ahead, panel })
 //   wikistowPluginAnswer({ id, value } | { id, error })
 //   wikistowRunCommand({ id, pluginId, commandId, shown: { version, revision } })
 //   wikistowPluginView({ set, language, pluginId, viewId }), in a plugin
 //   page's own document (`viewDocument`): its `app.view` drawn there.
+//   wikistowPluginReplace({ set, language, region, draw }), in a document of
+//   its own too: the replacing plugin's view drawn there with what the app
+//   decided it may be given (`draw`), or nothing (`draw: null`).
+//   wikistowPlaceState({ showing, ahead, panel }): the version the app shows,
+//   whether it is ahead of the server, and the panel open over it
+//   (`reader-places.tsx`), as they change.
 // To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, call, args },
 // { type: 'commands', commands }, { type: 'commandDone', id, error? },
+// { type: 'panels', panels }, { type: 'panelShown', open }, { type: 'panelClosed' },
 // { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
+// { type: 'replacer', pluginId }, { type: 'replaceState', gen, holds },
+// { type: 'problems', problems } (each running plugin's, as the web's status has it),
 // each with the read the document was made from (`read`), as the reader's
 // script says it: only the page's own script knows it, never a frame.
 import css from './reader-plugins.css?inline';
@@ -30,13 +39,21 @@ import { i18n, showLanguage } from '@/i18n/i18n';
 import type { ShownLanguage } from '@/i18n/languages';
 import type { PropertyData } from '@wikistow/client';
 import { blockLanguage, claimedInline, PluginError } from '@wikistow/plugin-sdk';
-import { createPhoneRuntime, type PluginSet } from './phone-runtime';
+import {
+  createPhoneRuntime,
+  replaceChannel,
+  type PluginSet,
+  type ReplaceChannel,
+} from './phone-runtime';
+import { readerPlaces, type PlaceState } from './reader-places';
 
 type Reader = {
   ReactNativeWebView?: { postMessage(text: string): void };
   wikistowPlugins?: (given: Given) => void;
   wikistowPluginAnswer?: (answer: Answer) => void;
   wikistowPluginView?: (given: ViewGiven) => void;
+  wikistowPluginReplace?: (given: ReplaceGiven) => void;
+  wikistowPlaceState?: (state: PlaceState) => void;
   wikistowRunCommand?: (asked: {
     id: number;
     pluginId: string;
@@ -59,7 +76,46 @@ type Given = {
   blocks: { id: string; language: string; source: string }[];
   /** Each span a plugin claims (`plugin:<id>/<type> …`), by its element's ID. */
   spans: { id: string; code: string }[];
+} & PlaceState;
+
+/**
+ * What the app gives a replaced region's document: the plugins, the region,
+ * and what to draw there, which the app decided alone: the plugin whose
+ * view may draw, what it is given, checked against its page access, and
+ * the app's number for that; or nothing.
+ */
+type ReplaceGiven = {
+  set: PluginSet | null;
+  language: string;
+  region: 'search.results';
+  /**
+   * `binding`: the plugin's version and page access the app checked it
+   * against (`bindingOf`), drawn only with those plugins in place.
+   */
+  draw: { pluginId: string; binding: string; props: unknown; gen: number } | null;
 };
+
+/** The plugin's version and page access, as the app checked them for a draw (`bindingOf` there). */
+const bindingOf = (set: PluginSet | null, pluginId: string) => {
+  const entry = set?.plugins.find(({ plugin }) => plugin.manifest.id === pluginId);
+  return entry ? JSON.stringify([entry.plugin.key, entry.access]) : null;
+};
+
+/** What of a set its plugins start again for, as `phone.set` takes it: unchanged, nothing to set again. */
+const setKey = (set: PluginSet | null) =>
+  set === null
+    ? 'null'
+    : JSON.stringify([
+        set.runtime.length,
+        set.plugins.map(({ plugin, access, settings }) => [
+          plugin.manifest.id,
+          plugin.key,
+          plugin.enabled,
+          plugin.ownParts,
+          access,
+          settings,
+        ]),
+      ]);
 
 /** What the app gives a plugin page's document: the plugins, and which view to draw. */
 type ViewGiven = { set: PluginSet | null; language: string; pluginId: string; viewId: string };
@@ -228,6 +284,10 @@ phone.runtime.subscribe(claim);
 const tell = (message: object) =>
   reader.ReactNativeWebView?.postMessage(JSON.stringify({ ...message, read }));
 
+// The page's places, where its plugins' views go beside the page, and its panels.
+const places = readerPlaces({ runtime: phone.runtime, css, tell });
+reader.wikistowPlaceState = (state) => places.state(state);
+
 // The commands the running plugins registered, told to the app as they change.
 let toldCommands = '';
 phone.runtime.subscribe(() => {
@@ -244,6 +304,21 @@ phone.runtime.subscribe(() => {
   if (text === toldCommands) return;
   toldCommands = text;
   tell({ type: 'commands', commands });
+});
+
+// What went wrong as each running plugin started, as the web's status says
+// it (`PluginStatus.problem`), told as it changes: the workshop shows it.
+let toldProblems = '';
+phone.runtime.subscribe(() => {
+  const problems = phone.runtime
+    .get()
+    .plugins.flatMap(({ plugin, problem }) =>
+      problem ? [{ pluginId: plugin.manifest.id, problem }] : [],
+    );
+  const text = JSON.stringify(problems);
+  if (text === toldProblems) return;
+  toldProblems = text;
+  tell({ type: 'problems', problems });
 });
 
 // A command the person chose in the page's menu: run on the page as read,
@@ -279,6 +354,15 @@ reader.wikistowPlugins = (next) => {
   // Where the person is, as `host.app.location` reads it. Events aren't
   // told to plugins on the phone yet (#1270's next part).
   phone.location.routed({ kind: 'page', ...next.page, version: next.version });
+  places.shown(
+    {
+      page: { ...next.page },
+      version: next.version,
+      revision: next.revision,
+      draft: null,
+    },
+    { showing: next.showing, ahead: next.ahead, panel: next.panel },
+  );
   giving = giving.then(async () => {
     await showLanguage(next.language as ShownLanguage).catch(() => {});
     await phone.set(next.set);
@@ -345,5 +429,137 @@ reader.wikistowPluginView = (next) => {
     await phone.set(next.set);
     viewStarted = true;
     drawView();
+  });
+};
+
+// A region a plugin replaces (`search.results`, #1270), in a document of its
+// own, as the web's `Replaceable` draws it. The app alone decides what is
+// drawn: it hears which plugin's view replaces the region here
+// (`replacer`), works out what that plugin may be given from what it shows
+// itself, and gives the latest (`draw`), or nothing. This draws just that,
+// for the last thing given once its plugins are in place: the view drawn
+// for the inputs before is given the new ones in place, and says, for each,
+// whether it drew something (`replaceState`), as the web judges it once drawn.
+let replaceGiven: ReplaceGiven | null = null;
+/** The last given whose plugins are in place: only it draws. */
+let replaceApplied: ReplaceGiven | null = null;
+/** The view drawn now, the plugin's, and its channel. */
+let replaceDrawn: {
+  view: unknown;
+  host: HTMLElement;
+  cleanup: void | (() => void);
+  channel: ReplaceChannel;
+} | null = null;
+/** A view that failed, with the inputs it failed for: not drawn again for them. */
+let replaceFailed: { view: unknown; gen: number } | null = null;
+let toldReplacer: string | null | undefined = undefined;
+
+function undrawReplace() {
+  const was = replaceDrawn;
+  replaceDrawn = null;
+  if (!was) return;
+  try {
+    if (typeof was.cleanup === 'function') was.cleanup();
+  } finally {
+    was.host.remove();
+  }
+}
+
+/** Tell the app whose view replaces the region here, as that changes. */
+function tellReplacer() {
+  const now = replaceApplied;
+  if (!now) return;
+  const pluginId = phone.runtime.get().replaced[now.region]?.pluginId ?? null;
+  if (pluginId === toldReplacer) return;
+  toldReplacer = pluginId;
+  tell({ type: 'replacer', pluginId });
+}
+
+function drawReplace() {
+  const now = replaceApplied;
+  // A newer one is on its way, with its plugins: it draws.
+  if (!now || now !== replaceGiven) return;
+  tellReplacer();
+  const want = now.draw;
+  const current = phone.runtime.get().replaced[now.region];
+  // Nothing to draw, another plugin's view here than the app decided for,
+  // or its plugins here not those the app checked it against.
+  if (
+    !want ||
+    !current ||
+    current.pluginId !== want.pluginId ||
+    bindingOf(now.set, want.pluginId) !== want.binding
+  ) {
+    undrawReplace();
+    if (want) tell({ type: 'replaceState', gen: want.gen, holds: false });
+    return;
+  }
+  if (replaceDrawn?.view === current.view) {
+    // The same view: given the new inputs in place.
+    if (replaceDrawn.channel.gen !== want.gen) {
+      replaceDrawn.channel.gen = want.gen;
+      replaceDrawn.channel.give?.(want.props, want.gen);
+    }
+    return;
+  }
+  undrawReplace();
+  if (replaceFailed?.view === current.view && replaceFailed.gen === want.gen) return;
+  const place = document.getElementById('plugin-view') ?? document.body;
+  const host = document.createElement('div');
+  host.className = 'plugin-block';
+  const root = host.attachShadow({ mode: 'closed' });
+  const style = document.createElement('style');
+  style.textContent = css.replaceAll(':root', ':root, :host');
+  const element = document.createElement('div');
+  root.append(style, element);
+  place.append(host);
+  const view = current.view;
+  const channel: ReplaceChannel = {
+    gen: want.gen,
+    told(state) {
+      // Only the view drawn now speaks, for the inputs it has now.
+      if (replaceDrawn !== drawn) return;
+      if (state.failed) {
+        // Its frame is gone. Failed for the inputs it has now: not drawn
+        // again for them. For older ones: drawn afresh for these.
+        const now = state.gen === channel.gen;
+        if (now) replaceFailed = { view, gen: channel.gen };
+        tell({ type: 'replaceState', gen: channel.gen, holds: false });
+        undrawReplace();
+        if (!now) drawReplace();
+        return;
+      }
+      if (state.gen === channel.gen)
+        tell({ type: 'replaceState', gen: state.gen, holds: state.holds });
+    },
+  };
+  const drawn: NonNullable<typeof replaceDrawn> = { view, host, cleanup: undefined, channel };
+  replaceChannel(element, channel);
+  replaceDrawn = drawn;
+  // Nothing shows for these inputs until the view says it drew something.
+  tell({ type: 'replaceState', gen: want.gen, holds: false });
+  drawn.cleanup = current.view(element, want.props as never);
+}
+
+// Its plugins changed, as one registering its view late or turned off: drawn again.
+phone.runtime.subscribe(drawReplace);
+
+/** The plugins set last, as `setKey` says them. */
+let replaceSetKey: string | null = null;
+
+reader.wikistowPluginReplace = (next) => {
+  replaceGiven = next;
+  giving = giving.then(async () => {
+    // Given something newer meanwhile: only the latest is set and drawn.
+    if (replaceGiven !== next) return;
+    await showLanguage(next.language as ShownLanguage).catch(() => {});
+    // The same plugins as last set: nothing starts again, nor waits.
+    const key = setKey(next.set);
+    if (key !== replaceSetKey) {
+      await phone.set(next.set);
+      replaceSetKey = key;
+    }
+    replaceApplied = next;
+    drawReplace();
   });
 };

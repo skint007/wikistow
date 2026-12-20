@@ -14,6 +14,7 @@ import {
   type SpaceId,
   type UnlockedVault,
 } from '@wikistow/client';
+import type { AiDispatcher, AiSessionOptions } from '@wikistow/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -26,14 +27,17 @@ import { vaultStore } from '../src/vault/store.ts';
 import { pollActing } from './acting.ts';
 
 // The agent's session, its tools and its saves, in place of a server: the
-// chat proposes through `propose`, and an approved edit always overlaps.
+// chat's one tool proposes `change` through `propose` with its call's own
+// signal, as the agent's tools do, and an approved edit always overlaps.
 const fake = vi.hoisted(() => ({
-  propose: null as ((change: never) => number) | null,
+  change: null as unknown,
+  dispatcher: null as AiDispatcher | null,
   applied: [] as (string | null)[],
   merge: null as unknown as agentTools.ProposalMerge,
 }));
 vi.mock('@wikistow/client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@wikistow/client')>();
+  const { z } = await import('zod');
   const agent = { agentId: 'helper', name: 'Helper' };
   return {
     ...actual,
@@ -45,10 +49,15 @@ vi.mock('@wikistow/client', async (importOriginal) => {
       listScope: async () => [
         { spaceId: 'space', folderId: null, name: 'Notes', access: 'editor' },
       ],
-      agentTools: (options: { propose: (change: never) => number }) => {
-        fake.propose = options.propose;
-        return [];
-      },
+      agentTools: (options: agentTools.AgentToolsOptions) => [
+        {
+          name: 'propose_test',
+          description: 'Proposes what the test gives it.',
+          input: z.object({}),
+          run: async (_input: object, signal: AbortSignal) =>
+            String(options.propose(fake.change as never, signal)),
+        },
+      ],
       applyProposal: async (
         _ctx: unknown,
         _proposal: unknown,
@@ -72,13 +81,16 @@ vi.mock('../src/ai/chat-panel.tsx', () => ({ ChatPanel: () => <p>The chat panel<
 vi.mock('../src/ai/session.ts', () => ({
   aiStatusQuery: { queryKey: ['ai-status'] },
   // A reply that runs until stopped, so the agent's tools may propose.
-  openAiSession: () => ({
-    state: () => ({ status: 'running', messages: [] }),
-    subscribe: () => () => {},
-    stop: () => {},
-    close: () => {},
-    send: async () => {},
-  }),
+  openAiSession: (options: AiSessionOptions) => {
+    fake.dispatcher = options.dispatcher ?? null;
+    return {
+      state: () => ({ status: 'running', messages: [] }),
+      subscribe: () => () => {},
+      stop: () => {},
+      close: () => {},
+      send: async () => {},
+    };
+  },
 }));
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -223,8 +235,8 @@ async function chatWithEdits() {
   );
   chatStore.start(chat);
   await vi.waitFor(() => expect(chat.state().phase).toBe('ready'));
-  for (const markdown of ['One, edited.\n\nTwo.\n', 'One.\n\nTwo, edited.\n']) {
-    fake.propose?.({
+  for (const [n, markdown] of ['One, edited.\n\nTwo.\n', 'One.\n\nTwo, edited.\n'].entries()) {
+    fake.change = {
       kind: 'edit-page',
       summary: 'Edit',
       spaceId: 'space',
@@ -234,7 +246,11 @@ async function chatWithEdits() {
       before: { title: 'Plan', markdown: 'One.\n\nTwo.\n' },
       title: 'Plan',
       markdown,
-    } as never);
+    };
+    await fake.dispatcher!.dispatch(
+      { id: `call-${n}`, name: 'propose_test', input: {} },
+      new AbortController().signal,
+    );
   }
   await render(<ChatMerges />);
   const states = () => chat.state().proposals.map((item) => item.state);

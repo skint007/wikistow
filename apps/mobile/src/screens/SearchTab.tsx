@@ -1,11 +1,12 @@
 import type { NavigationProp, ParamListBase } from '@react-navigation/native';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   Alert,
   FlatList,
   Pressable,
   ScrollView,
+  StyleSheet,
   Text,
   TextInput,
   View,
@@ -16,6 +17,11 @@ import { space, themed, useColors } from '../theme';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import type { PagesTools } from './PagesTab';
+import type { PageId, SpaceId } from '@wikistow/contracts';
+import { notOpened, type CallPlace } from '../plugins';
+import { PluginSurface, useReplacer } from './PluginSurface';
+import { leavePageFromTab } from './plugin-pages';
+import { useReplaceDraw } from './search-replaced';
 import { editorOpen } from '../unsaved';
 import { onWithdrawn, withdrawnCount } from '../withdrawals';
 import { usePhoneIndex } from './page-index';
@@ -68,11 +74,24 @@ export function SearchTab({
   const styles = useStyles();
   const { words } = tools;
   const [query, setQuery] = useState(asked?.query ?? '');
+  // The query the person searched for: the keyboard's search key, a tag's
+  // shortcut or link. A plugin replacing the results draws only that one,
+  // while the field holds it; as they type, the app's own list shows (#1421).
+  const [submitted, setSubmitted] = useState<string | null>(asked?.query ?? null);
+  // Each search asked for, the same again too: its plugins are listed and given again.
+  const [submissions, setSubmissions] = useState(0);
+  const submit = (search: string) => {
+    setSubmitted(search);
+    setSubmissions((count) => count + 1);
+  };
   // Each one asked for afresh, the same tag again too.
   const askedAt = asked?.asked;
   const askedQuery = asked?.query;
   useEffect(() => {
-    if (askedQuery !== undefined) setQuery(askedQuery);
+    if (askedQuery === undefined) return;
+    setQuery(askedQuery);
+    setSubmitted(askedQuery);
+    setSubmissions((count) => count + 1);
   }, [askedQuery, askedAt]);
   // The session's index, built while the tab is shown and kept current (`PhoneIndex`).
   const { indexing, keptRuns } = usePhoneIndex(tools.index);
@@ -93,7 +112,9 @@ export function SearchTab({
     if (indexing?.state !== 'ready' || looking) return [];
     return tagShortcuts(indexing.index, hints, tools.index.allowed(indexing));
   }, [indexing, looking, hints, withdrawals, keptRuns, tools.index]);
-  const open = (hit: Found) => {
+  const open = (
+    hit: Pick<Found, 'spaceId' | 'pageId' | 'inDraft'> & { title: { text: string } },
+  ) => {
     // One editor at a time: one open stays where it is, and is left first.
     if (editorOpen()) {
       navigation.navigate('Pages');
@@ -114,6 +135,92 @@ export function SearchTab({
     });
   };
 
+  // A running plugin that replaces the results (`search.results`, #1270), as
+  // its manifest says: Search then holds a document for its view.
+  const mayReplace = useReplacer(tools.plugins, 'search.results', submissions);
+  // Only for a query found in an index with pages, as the web's search asks.
+  const indexReady = indexing?.state === 'ready' && indexing.index.size > 0;
+  const surface = mayReplace && tools.plugins !== undefined && indexReady;
+  // What it would be given: the query searched for and the results shown
+  // for it now, as the web gives them.
+  const inputs = useMemo(
+    () =>
+      surface && looking && submitted !== null && submitted === query
+        ? {
+            query,
+            results: results.map((hit) => ({
+              spaceId: hit.spaceId,
+              pageId: hit.pageId,
+              title: hit.indexedTitle,
+              draft: hit.inDraft,
+            })),
+          }
+        : null,
+    [surface, looking, submitted, query, results],
+  );
+  // Whose view replaces them in its document, as it says.
+  const [replacer, setReplacer] = useState<string | null>(null);
+  // What it may draw, decided here alone, numbered.
+  // Checked again each time the index is built or what was taken away
+  // changes, as a page moved where the plugin can't read it.
+  const indexBuilt = useRef(0);
+  // And at each search asked for, as after a check that failed for a while.
+  const again = useMemo(
+    () => (indexBuilt.current += 1),
+    [indexing, keptRuns, withdrawals, submissions],
+  );
+  const { draw, settled } = useReplaceDraw(tools.plugins, inputs, replacer, again);
+  // What its document says its view drew, for which number.
+  const [holding, setHolding] = useState<{ gen: number; holds: boolean } | null>(null);
+  // Its view shows only once it drew something for what may be drawn now.
+  const replaced =
+    settled && draw !== null && holding?.gen === draw.gen && holding.holds && inputs !== null;
+  // Given again at each search asked for, with the plugins as listed then:
+  // a listing renewed since, as one plugin's version taken out, reaches it.
+  const replacePayload = useMemo(
+    () => ({ region: 'search.results', draw, asked: submissions }),
+    [draw, submissions],
+  );
+  // What its calls are answered with: no page is shown here; a page it opens
+  // opens as a result does, in the Pages tab, only while Search is in front.
+  const openRef = useRef(open);
+  openRef.current = open;
+  const replacePlace = useMemo<CallPlace>(
+    () => ({
+      page: null,
+      read: () => Promise.reject(new Error('No page is shown here')),
+      open: (page) =>
+        navigation.isFocused() &&
+        openRef.current({
+          spaceId: page.spaceId as SpaceId,
+          pageId: page.pageId as PageId,
+          title: { text: '' },
+          inDraft: page.version === 'draft',
+        }),
+      // A page it moved to the trash leaves the Pages tab's stack.
+      left: (page) => leavePageFromTab(navigation, page.pageId),
+      // One of its own pages, on a tap in its view (#1401), in the Pages tab,
+      // as a result opens. Never for its start, which would leave Search as
+      // it opens: that waits for another page, and isn't used up here.
+      openView: (view, why) => {
+        if (!why.activated) {
+          if (why.starting) return false;
+          throw notOpened();
+        }
+        if (!navigation.isFocused()) return false;
+        // One editor at a time: one open stays where it is, as for a result.
+        if (editorOpen()) {
+          navigation.navigate('Pages');
+          Alert.alert(words.search.leaveEditor);
+          return true;
+        }
+        navigation.navigate('Pages', { screen: 'PluginView', params: view, initial: false });
+        return true;
+      },
+    }),
+    [navigation, words],
+  );
+
   return (
     <View style={styles.screen}>
       <TextInput
@@ -123,7 +230,9 @@ export function SearchTab({
         onChangeText={(text) => {
           noteActivity();
           setQuery(text);
+          setSubmitted(null);
         }}
+        onSubmitEditing={() => submit(query)}
         placeholder={words.search.searchPages}
         placeholderTextColor={colors.muted}
         autoCapitalize="none"
@@ -132,93 +241,148 @@ export function SearchTab({
         returnKeyType="search"
         accessibilityLabel={words.search.searchPages}
       />
-      {indexing?.state === 'failed' ? (
-        <View style={styles.note}>
-          <Problem>{filled(words.search.indexFailed, { error: isolated(indexing.why) })}</Problem>
-          <Button label={words.search.tryAgain} onPress={tools.index.build} />
-        </View>
-      ) : indexing?.state !== 'ready' ? (
-        <View style={styles.note}>
-          <ActivityIndicator color={colors.primary} />
-          <Text style={styles.hint}>{words.search.finding}</Text>
-        </View>
-      ) : !looking ? (
-        indexing.index.size === 0 ? (
-          <Text style={[styles.hint, styles.note]}>{words.search.nothing}</Text>
-        ) : (
-          <ScrollView
-            testID="search-hints"
-            contentContainerStyle={styles.note}
-            keyboardShouldPersistTaps="handled"
+      <View style={styles.fill}>
+        {surface && tools.plugins && (
+          // A plugin replaces the results (`search.results`, #1270): its view,
+          // under Search's own, which shows until it drew something for
+          // what may be drawn now.
+          <View
+            style={StyleSheet.absoluteFill}
+            // Covered, as Search's own shows: not reached by touch nor a screen reader.
+            pointerEvents={replaced ? 'auto' : 'none'}
+            importantForAccessibility={replaced ? 'auto' : 'no-hide-descendants'}
+            accessibilityElementsHidden={!replaced}
           >
-            <Text style={styles.hint}>{words.search.description}</Text>
-            {/* How to filter, as the web's search says before a query. */}
-            <Text style={styles.hint}>{words.searchHints.filters}</Text>
-            {tags.length > 0 && (
-              <View style={styles.tags}>
-                <Text style={styles.tagsTitle} accessibilityRole="header">
-                  {words.searchHints.tags}
-                </Text>
-                <View style={styles.tagRow}>
-                  {tags.map(({ tag, query: search }) => (
-                    <Pressable
-                      key={search}
-                      testID={`search-tag-${tag}`}
-                      accessibilityRole="button"
-                      accessibilityLabel={filled(words.searchHints.searchTag, {
-                        query: isolated(search),
-                      })}
-                      onPress={() => {
-                        noteActivity();
-                        setQuery(search);
-                      }}
-                      style={({ pressed }) => [styles.tag, pressed && styles.pressed]}
-                    >
-                      <Text style={styles.tagText} numberOfLines={1}>
-                        {tag}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
+            <PluginSurface
+              plugins={tools.plugins}
+              entry="wikistowPluginReplace"
+              payload={replacePayload}
+              place={replacePlace}
+              heard={(message) => {
+                if (message['type'] === 'replacer') {
+                  const pluginId = message['pluginId'];
+                  setReplacer(typeof pluginId === 'string' ? pluginId : null);
+                } else if (message['type'] === 'replaceState') {
+                  const { gen, holds } = message;
+                  if (typeof gen === 'number' && typeof holds === 'boolean')
+                    setHolding({ gen, holds });
+                }
+              }}
+              failed={() => setHolding(null)}
+              reset={() => {
+                setReplacer(null);
+                setHolding(null);
+              }}
+              padded
+              testID="search-replaced"
+            />
+          </View>
+        )}
+        {!replaced && (
+          <View style={[styles.fill, surface && styles.over]}>
+            {indexing?.state === 'failed' ? (
+              <View style={styles.note}>
+                <Problem>
+                  {filled(words.search.indexFailed, { error: isolated(indexing.why) })}
+                </Problem>
+                <Button label={words.search.tryAgain} onPress={tools.index.build} />
               </View>
+            ) : indexing?.state !== 'ready' ? (
+              <View style={styles.note}>
+                <ActivityIndicator color={colors.primary} />
+                <Text style={styles.hint}>{words.search.finding}</Text>
+              </View>
+            ) : !looking ? (
+              indexing.index.size === 0 ? (
+                <Text style={[styles.hint, styles.note]}>{words.search.nothing}</Text>
+              ) : (
+                <ScrollView
+                  testID="search-hints"
+                  contentContainerStyle={styles.note}
+                  keyboardShouldPersistTaps="handled"
+                >
+                  <Text style={styles.hint}>{words.search.description}</Text>
+                  {/* How to filter, as the web's search says before a query. */}
+                  <Text style={styles.hint}>{words.searchHints.filters}</Text>
+                  {tags.length > 0 && (
+                    <View style={styles.tags}>
+                      <Text style={styles.tagsTitle} accessibilityRole="header">
+                        {words.searchHints.tags}
+                      </Text>
+                      <View style={styles.tagRow}>
+                        {tags.map(({ tag, query: search }) => (
+                          <Pressable
+                            key={search}
+                            testID={`search-tag-${tag}`}
+                            accessibilityRole="button"
+                            accessibilityLabel={filled(words.searchHints.searchTag, {
+                              query: isolated(search),
+                            })}
+                            onPress={() => {
+                              noteActivity();
+                              setQuery(search);
+                              submit(search);
+                            }}
+                            style={({ pressed }) => [styles.tag, pressed && styles.pressed]}
+                          >
+                            <Text style={styles.tagText} numberOfLines={1}>
+                              {tag}
+                            </Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    </View>
+                  )}
+                </ScrollView>
+              )
+            ) : (
+              <FlatList
+                testID="search-results"
+                data={results}
+                keyExtractor={(hit) => `${hit.spaceId}/${hit.pageId}`}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={styles.list}
+                ListEmptyComponent={<Text style={styles.hint}>{words.search.noMatch}</Text>}
+                renderItem={({ item: hit }) => (
+                  <Pressable
+                    testID={`found-${hit.pageId}`}
+                    accessibilityRole="button"
+                    onPress={() => open(hit)}
+                    style={({ pressed }) => [styles.hit, pressed && styles.pressed]}
+                  >
+                    <MarkedText marked={hit.title} style={styles.title} />
+                    <Text style={styles.place} numberOfLines={1}>
+                      {hit.place}
+                    </Text>
+                    {(hit.draft || hit.unpublished) && (
+                      <Text style={styles.status}>
+                        {hit.draft ? words.search.draft : words.search.unpublished}
+                      </Text>
+                    )}
+                    <Snippet hit={hit} />
+                  </Pressable>
+                )}
+              />
             )}
-          </ScrollView>
-        )
-      ) : (
-        <FlatList
-          testID="search-results"
-          data={results}
-          keyExtractor={(hit) => `${hit.spaceId}/${hit.pageId}`}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={styles.list}
-          ListEmptyComponent={<Text style={styles.hint}>{words.search.noMatch}</Text>}
-          renderItem={({ item: hit }) => (
-            <Pressable
-              testID={`found-${hit.pageId}`}
-              accessibilityRole="button"
-              onPress={() => open(hit)}
-              style={({ pressed }) => [styles.hit, pressed && styles.pressed]}
-            >
-              <MarkedText marked={hit.title} style={styles.title} />
-              <Text style={styles.place} numberOfLines={1}>
-                {hit.place}
-              </Text>
-              {(hit.draft || hit.unpublished) && (
-                <Text style={styles.status}>
-                  {hit.draft ? words.search.draft : words.search.unpublished}
-                </Text>
-              )}
-              <Snippet hit={hit} />
-            </Pressable>
-          )}
-        />
-      )}
+          </View>
+        )}
+      </View>
     </View>
   );
 }
 
 const useStyles = themed((colors) => ({
   screen: { flex: 1, backgroundColor: colors.background },
+  fill: { flex: 1 },
+  // Over a plugin's view, which shows through only once it holds something.
+  over: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: colors.background,
+  },
   field: {
     margin: space.medium,
     paddingHorizontal: space.medium,

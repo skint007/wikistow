@@ -311,7 +311,8 @@ function Messages({
                 links={links}
                 results={results}
                 chat={chat}
-                proposals={state.proposals}
+                // Its own calls' proposals: calls of other replies may have the same IDs.
+                proposals={state.proposals.filter((item) => item.step === index)}
                 applying={state.applying}
               />
             );
@@ -610,19 +611,21 @@ function Composer({
   const [text, setText] = useState('');
   const [included, setIncluded] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // From Send until chat.send settles: it reads the included page, then waits out the reply.
-  const [sending, setSending] = useState(false);
   // From Send until the reply starts. After Stop, a tool call still settling isn't shown as work.
   const [starting, setStarting] = useState(false);
   if (starting && replying) setStarting(false);
+  // A message on its way, from this box or one drawn before it (#1411).
+  const taken = useSyncExternalStore(chat.subscribe, () => chat.state().sending);
   const running = replying || applying;
-  const busy = running || sending;
+  const busy = running || taken;
   const including = page !== null && included === page.pageId;
   const send = async () => {
     const message = text.trim();
-    if (!message || busy) return;
+    // The chat as it is now, not as last drawn: a second press comes before that.
+    const now = chat.state();
+    if (!message || now.sending || now.applying || chat.session()?.state().status === 'running')
+      return;
     setError(null);
-    setSending(true);
     setStarting(true);
     try {
       const sent = chat.send(message, including ? page : null);
@@ -630,7 +633,8 @@ function Composer({
       setIncluded(null);
       await sent;
     } catch (caught) {
-      setText(message);
+      // Back in the box, unless something new was typed meanwhile, as while the page was read.
+      setText((now) => (now.trim() === '' ? message : now));
       // The chat's own refusal, written for the model, shows translated here too.
       const refusal = caught instanceof Error ? refusalKey(caught.message) : null;
       setError(
@@ -641,7 +645,6 @@ function Composer({
             : t('chat.sendFailed'),
       );
     } finally {
-      setSending(false);
       setStarting(false);
     }
   };
@@ -675,10 +678,10 @@ function Composer({
         )
       }
       error={error}
-      working={running || starting}
+      working={running || starting || taken}
       running={running}
       disabled={disabled}
-      canSend={!disabled && !sending && text.trim() !== ''}
+      canSend={!disabled && !busy && text.trim() !== ''}
       onSend={() => void send()}
       onStop={() => chat.stop()}
     />

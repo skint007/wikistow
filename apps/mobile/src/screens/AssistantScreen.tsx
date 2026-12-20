@@ -7,13 +7,14 @@
 // session across pages (`assistantStore`), as the web keeps it.
 import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { QueryObserver, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AiMessage, AiSession } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { aiRoutes, type IdentityId, type PageId, type SpaceId } from '@wikistow/contracts';
 import {
   memo,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -49,6 +50,7 @@ import {
   type ProposalItem,
 } from '../assistant';
 import { noteActivity } from '../activity';
+import { aiProvider, confirm, confirmedOf, guardedFetch, keepCurrent } from '../ai-provider';
 import { answerWithin } from '../deadline';
 import { ORDER, type PageAction } from '../page-actions';
 import { isolated, shown } from '../pages';
@@ -66,15 +68,22 @@ import { Line, SmallButton, Status, useStyles as useParts } from './sharing-part
 export const endedSession = (error: unknown) =>
   error instanceof ApiError && error.code === 'unauthenticated';
 
-/** Whether this server has AI set up, and with which provider and model, as the web's `aiStatusQuery`. */
+/**
+ * Whether this server has AI set up, and with which provider and model, as
+ * the web's `aiStatusQuery`, and at which of this phone's AI settings saves
+ * it was read (`aiProvider`, #1422).
+ */
 export const aiStatusOptions = (tools: PagesTools) => ({
   queryKey: ['ai-status'],
-  // The server's word that the session ended signs the account out, from the read itself.
-  queryFn: () =>
-    tools.ctx.api.call(aiRoutes.status).catch((error: unknown) => {
+  queryFn: async () => {
+    const generation = aiProvider.generation();
+    // The server's word that the session ended signs the account out, from the read itself.
+    const status = await tools.ctx.api.call(aiRoutes.status).catch((error: unknown) => {
       if (endedSession(error)) tools.signedOut();
       throw error;
-    }),
+    });
+    return { ...status, generation };
+  },
   staleTime: 5 * 60_000,
 });
 
@@ -117,6 +126,18 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
   const status = useQuery(aiStatusOptions(tools));
   const chat = useSyncExternalStore(assistantStore.subscribe, () => assistantStore.chatOf(ctx));
   const data = status.data;
+  // Read before this phone's own AI settings save, or while one goes, the
+  // status may name the provider the save replaced (#1422): it is read again
+  // once no save goes, here, as the save's own reload may have gone to the
+  // query client a lock since replaced. What it said stays shown meanwhile.
+  useSyncExternalStore(aiProvider.subscribe, aiProvider.generation);
+  const current = data !== undefined && aiProvider.holds(data.generation);
+  const queries = useQueryClient();
+  useEffect(
+    // Reading only when it asks (`refetch`): a failed read waits for Try again.
+    () => keepCurrent(new QueryObserver(queries, { ...aiStatusOptions(tools), enabled: false })),
+    [queries, tools],
+  );
   return (
     <KeyboardAvoidingView
       style={styles.fill}
@@ -143,7 +164,7 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
           // The provider may have changed since: nothing more is sent while the
           // server is asked again, nor after it failed to say.
           stale={
-            status.isError || status.isFetching
+            status.isError || status.isFetching || !current
               ? { failed: status.isError && !status.isFetching, retry: () => void status.refetch() }
               : null
           }
@@ -247,7 +268,14 @@ export function startChat(
 ): { chat: Chat; ended: AbortController } {
   const { ctx, library, words, server } = tools;
   const lib = library.assistant;
-  const send: typeof fetch = tools.fetch ?? ((url, init) => fetch(url, init));
+  const direct: typeof fetch = tools.fetch ?? ((url, init) => fetch(url, init));
+  // Each model request only while the provider is the one the person sent under (#1422):
+  // otherwise the reply stops before it, as a reply running when a save starts.
+  const send = guardedFetch(
+    direct,
+    () => confirmedOf(chat),
+    () => chat.session()?.stop(),
+  );
   // The agent's own requests carry its token, never the person's cookie, and follow no
   // redirect; ending the chat (a lock, New conversation) gives up those under way (`ended`).
   const ended = new AbortController();
@@ -268,7 +296,7 @@ export function startChat(
   return { chat, ended };
 }
 
-type Provider = { host: string; model: string };
+type Provider = { host: string; model: string; generation: number };
 
 /** The AI status being read again, or failed to be, with how to try again. */
 type Stale = { failed: boolean; retry: () => void } | null;
@@ -333,6 +361,7 @@ function Conversation({
           chat={chat}
           state={state}
           host={provider.host}
+          at={provider.generation}
           page={page}
           openPage={openPage}
           stale={stale}
@@ -502,6 +531,7 @@ function Messages({
   chat,
   state,
   host,
+  at,
   page,
   openPage,
   stale,
@@ -511,6 +541,8 @@ function Messages({
   chat: Chat;
   state: ChatState;
   host: string;
+  /** Which AI settings save the provider shown was read at (`aiProvider`). */
+  at: number;
   page: PageRef | null;
   openPage: OpenPage;
   stale: Stale;
@@ -573,7 +605,8 @@ function Messages({
                 streaming={ai.status === 'running' && index === ai.messages.length - 1}
                 links={links}
                 results={results}
-                proposals={state.proposals}
+                // Its own calls' proposals: calls of other replies may have the same IDs.
+                proposals={state.proposals.filter((item) => item.step === index)}
                 busy={state.applying}
                 approve={approve}
                 reject={(id) => chat.reject(id)}
@@ -625,6 +658,7 @@ function Messages({
         applying={state.applying}
         disabled={state.phase !== 'ready' || stale !== null}
         stale={stale}
+        at={at}
       />
     </>
   );
@@ -884,6 +918,7 @@ function Composer({
   applying,
   disabled,
   stale,
+  at,
 }: {
   tools: PagesTools;
   chat: Chat;
@@ -892,6 +927,7 @@ function Composer({
   applying: boolean;
   disabled: boolean;
   stale: Stale;
+  at: number;
 }) {
   const parts = useParts();
   const styles = useStyles();
@@ -907,16 +943,23 @@ function Composer({
   const including = includedAt === turns;
   const setIncluding = (on: boolean) => setIncludedAt(on ? turns : null);
   const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
   const [starting, setStarting] = useState(false);
   if (starting && replying) setStarting(false);
+  // A message on its way, from this screen or one opened before it (#1411).
+  const taken = useSyncExternalStore(chat.subscribe, () => chat.state().sending);
   const running = replying || applying;
-  const busy = running || sending;
+  const busy = running || taken;
   const send = async () => {
     const message = text.trim();
-    if (!message || busy || disabled) return;
+    // The chat as it is now, not as last drawn: a second press comes before that.
+    const now = chat.state();
+    if (!message || disabled || now.sending || now.applying) return;
+    if (chat.session()?.state().status === 'running') return;
+    // Under the provider shown, as it is now: a save may have started since this was drawn.
+    // Only a message that goes confirms it, so no other send's word can stand for this one's.
+    if (!aiProvider.holds(at)) return;
+    confirm(chat, at);
     setError(null);
-    setSending(true);
     setStarting(true);
     try {
       const sent = chat.send(message, including ? page : null);
@@ -937,7 +980,6 @@ function Composer({
               : w.sendFailed,
       );
     } finally {
-      setSending(false);
       setStarting(false);
     }
   };
@@ -972,7 +1014,7 @@ function Composer({
         </View>
       )}
       {error && <Problem>{error}</Problem>}
-      {(running || starting) && (
+      {(running || starting || taken) && (
         <View style={styles.aboutLine} accessibilityLiveRegion="polite">
           <ActivityIndicator size="small" color={colors.muted} />
           <Text style={parts.small}>{w.working}</Text>
@@ -1000,7 +1042,7 @@ function Composer({
           <SmallButton
             testID="assistant-send"
             label={w.send}
-            disabled={disabled || sending || text.trim() === ''}
+            disabled={disabled || busy || text.trim() === ''}
             onPress={() => void send()}
           />
         )}

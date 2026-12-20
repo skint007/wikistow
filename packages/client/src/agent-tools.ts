@@ -114,8 +114,12 @@ export type PageRef = { spaceId: SpaceId; pageId: PageId; title: string };
 export type AgentToolsOptions = {
   /** The agent's own session, never its person's. */
   ctx: ClientContext;
-  /** Hand a proposal to the person. Answers its ID; it waits there for their decision. */
-  propose: (change: ProposedChange & { summary: string }) => number;
+  /**
+   * Hand a proposal to the person. Answers its ID; it waits there for their
+   * decision. `signal` is the tool call's own: a call stopped or ended
+   * proposes nothing (it throws), so a proposal belongs to the call that made it.
+   */
+  propose: (change: ProposedChange & { summary: string }, signal: AbortSignal) => number;
   /** A page a tool read or found, for the chat to link to. */
   noticePage?: (page: PageRef) => void;
 };
@@ -270,20 +274,23 @@ export function agentTools({ ctx, propose, noticePage }: AgentToolsOptions, canE
         markdown: z.string(),
         summary: z.string().max(300).describe('One line for the person: what and why.'),
       }),
-      run: async ({ spaceId, folderId, title, markdown, summary }) => {
+      run: async ({ spaceId, folderId, title, markdown, summary }, signal) => {
         checkPayloadSize(newPayload({ title, markdown }));
         const at = await place(ctx, spaceId, folderId);
         return proposed(
-          propose({
-            kind: 'create-page',
-            spaceId,
-            parentId: folderId,
-            where: at.name,
-            shareId: at.shareId,
-            title,
-            markdown,
-            summary,
-          }),
+          propose(
+            {
+              kind: 'create-page',
+              spaceId,
+              parentId: folderId,
+              where: at.name,
+              shareId: at.shareId,
+              title,
+              markdown,
+              summary,
+            },
+            signal,
+          ),
         );
       },
     }),
@@ -302,7 +309,7 @@ export function agentTools({ ctx, propose, noticePage }: AgentToolsOptions, canE
           .optional(),
         summary: z.string().max(300).describe('One line for the person: what and why.'),
       }),
-      run: async ({ pageId, baseRevisionId, title, markdown, replacements, summary }) => {
+      run: async ({ pageId, baseRevisionId, title, markdown, replacements, summary }, signal) => {
         if (markdown !== undefined && replacements !== undefined) {
           throw new Error('Give the whole markdown or replacements, not both.');
         }
@@ -328,17 +335,20 @@ export function agentTools({ ctx, propose, noticePage }: AgentToolsOptions, canE
         checkPayloadSize(revisePayload(base.opened, next));
         notice(info.spaceId, pageId, before.title);
         return proposed(
-          propose({
-            kind: 'edit-page',
-            spaceId: info.spaceId,
-            pageId,
-            base: baseRevisionId,
-            shareId:
-              shareAt(await spaces.loadTree(ctx, info.spaceId), info.parentId)?.shareId ?? null,
-            before: { title: before.title, markdown: before.markdown },
-            ...next,
-            summary,
-          }),
+          propose(
+            {
+              kind: 'edit-page',
+              spaceId: info.spaceId,
+              pageId,
+              base: baseRevisionId,
+              shareId:
+                shareAt(await spaces.loadTree(ctx, info.spaceId), info.parentId)?.shareId ?? null,
+              before: { title: before.title, markdown: before.markdown },
+              ...next,
+              summary,
+            },
+            signal,
+          ),
         );
       },
     }),
@@ -352,18 +362,21 @@ export function agentTools({ ctx, propose, noticePage }: AgentToolsOptions, canE
         name: z.string().trim().min(1).max(200),
         summary: z.string().max(300).describe('One line for the person: what and why.'),
       }),
-      run: async ({ spaceId, parentId, name, summary }) => {
+      run: async ({ spaceId, parentId, name, summary }, signal) => {
         const at = await place(ctx, spaceId, parentId);
         return proposed(
-          propose({
-            kind: 'create-folder',
-            spaceId,
-            parentId,
-            where: at.name,
-            shareId: at.shareId,
-            name,
-            summary,
-          }),
+          propose(
+            {
+              kind: 'create-folder',
+              spaceId,
+              parentId,
+              where: at.name,
+              shareId: at.shareId,
+              name,
+              summary,
+            },
+            signal,
+          ),
         );
       },
     }),
@@ -377,7 +390,7 @@ export function agentTools({ ctx, propose, noticePage }: AgentToolsOptions, canE
         parentId: FolderId.nullable().describe('The folder it goes into; null for the top.'),
         summary: z.string().max(300).describe('One line for the person: what and why.'),
       }),
-      run: async ({ spaceId, id, parentId, summary }) => {
+      run: async ({ spaceId, id, parentId, summary }, signal) => {
         const tree = await spaces.loadTree(ctx, spaceId);
         const node =
           tree.folders.find((f) => f.id === id) ?? tree.pages.find((p) => p.id === id) ?? null;
@@ -388,15 +401,18 @@ export function agentTools({ ctx, propose, noticePage }: AgentToolsOptions, canE
           throw new Error('That move crosses a share; only the space’s owners can make it.');
         }
         return proposed(
-          propose({
-            kind: 'move',
-            name:
-              'title' in node ? (node.title ?? 'Untitled') : (nameOf(node.metadata) ?? 'Folder'),
-            from: placeName(tree, node.parentId),
-            where: placeName(tree, parentId),
-            preview,
-            summary,
-          }),
+          propose(
+            {
+              kind: 'move',
+              name:
+                'title' in node ? (node.title ?? 'Untitled') : (nameOf(node.metadata) ?? 'Folder'),
+              from: placeName(tree, node.parentId),
+              where: placeName(tree, parentId),
+              preview,
+              summary,
+            },
+            signal,
+          ),
         );
       },
     }),
