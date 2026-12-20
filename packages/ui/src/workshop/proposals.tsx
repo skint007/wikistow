@@ -1,4 +1,4 @@
-import { agoOf } from '@wikistow/client/workshop';
+import { agoOf, proposeOffer } from '@wikistow/client/workshop';
 import { pluginProposalRoutes } from '@wikistow/contracts';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
@@ -71,8 +71,9 @@ export function Propose({ workshop }: { workshop: Workshop }) {
   const { data } = useQuery({ ...query, enabled: copy !== null && workshop.sharedBy === null });
   const [asking, setAsking] = useState(false);
   const { busy, error, run } = useAction();
-  if (!copy || workshop.sharedBy !== null || phase !== 'ready' || !data?.to) return null;
-  const to = data.to.name;
+  const offer = proposeOffer({ copy, sharedBy: workshop.sharedBy, phase }, data);
+  if (!offer || !copy || !data) return null;
+  const { to } = offer;
   const propose = async () => {
     await run(async () => {
       await api.call(pluginProposalRoutes.proposeDraft, {

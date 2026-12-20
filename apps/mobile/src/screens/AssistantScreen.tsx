@@ -864,7 +864,15 @@ function ProposalDetail({
 }
 
 /** `before` and `after` as a line diff, long unchanged runs folded; `after` whole when too long. */
-function LineDiff({ tools, before, after }: { tools: PagesTools; before: string; after: string }) {
+export function LineDiff({
+  tools,
+  before,
+  after,
+}: {
+  tools: PagesTools;
+  before: string;
+  after: string;
+}) {
   const styles = useStyles();
   const parts = useParts();
   const lib = tools.library.assistant;
