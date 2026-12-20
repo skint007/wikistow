@@ -41,6 +41,11 @@ export type PageShown = {
   opened: PageState | null;
   /** The page's title as the screen shows it: the version's, or the tree's while it opens. */
   title: string;
+  /**
+   * What the phone trusted as `title` was checked (`TrustStore.narrowed`):
+   * a screen it is carried to shows it only while the phone still does (#1479).
+   */
+  titleAt: number;
   /** Open the page in the web app. */
   inBrowser: () => void;
   /** Online, and the session confirmed (`live`): what reads and writes the server go by. */
@@ -613,7 +618,15 @@ function useEdit({ tools, navigation, page, opened }: PageShown): PageAction | n
  * exports a folder, on its own screen (`ExportScreen`). It needs the
  * server.
  */
-function useExport({ tools, navigation, page, opened, title, live }: PageShown): PageAction | null {
+function useExport({
+  tools,
+  navigation,
+  page,
+  opened,
+  title,
+  titleAt,
+  live,
+}: PageShown): PageAction | null {
   // What waits on this phone, as the page's other menu actions read it.
   const { entries } = useManage(tools, page.spaceId);
   if (!opened) return null;
@@ -636,6 +649,7 @@ function useExport({ tools, navigation, page, opened, title, live }: PageShown):
         spaceId: page.spaceId,
         pageId: page.pageId,
         name: title || tools.words.pages.untitled,
+        trustAt: titleAt,
       }),
   };
 }

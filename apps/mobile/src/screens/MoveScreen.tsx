@@ -32,12 +32,14 @@ import {
   copyTo,
   moveFailureText,
   moveTo,
+  naming,
   running,
   Stopped,
   unreadableOf,
   type Running,
 } from './node-actions';
-import { showNotice } from './Notice';
+import { titleTrust } from '../trust-checked';
+import { showNotice, type Notice } from './Notice';
 import { Choices, leaveRoute, RunningHere, useRunsHere } from './move-parts';
 import { Button, Problem } from './parts';
 import {
@@ -302,8 +304,12 @@ export function MoveScreen({ route, navigation, tools }: Props) {
    * says how it went. Left meanwhile, it goes on behind, the notice saying
    * so, without Stop, as the web's quiet moves.
    */
-  const onScreen = (message: string, stop: (() => void) | null): Running => ({
-    progress: runs.start(message, stop),
+  const onScreen = (
+    message: string,
+    stop: (() => void) | null,
+    named?: Notice['named'],
+  ): Running => ({
+    progress: runs.start(message, stop, named),
     finish: (next) => {
       const here = runs.end();
       showNotice(next);
@@ -324,17 +330,21 @@ export function MoveScreen({ route, navigation, tools }: Props) {
     if (!ready || !place || !source) return;
     setBusy(true);
     const here = { tools, queries, tree: source, entries };
-    const name = isolated(shown(current ?? acting.name));
+    // Named as the tree shows it now, with what the phone trusted as it
+    // gave that: the notices name it only while it still does (#1479).
+    const subject = current === null ? acting : { ...acting, name: current, ...titleTrust(source) };
     if (within) {
       const where = placeText(words, place, thisName, true);
-      const moving = filled(words.manage.moving, { name });
+      const moving = naming(tools, subject, ctx.trust.narrowed, (name) =>
+        filled(words.manage.moving, { name }),
+      );
       let notice: Running;
-      if (crosses) notice = onScreen(moving, null);
+      if (crosses) notice = onScreen(moving.message, null, moving.named);
       else {
         leave();
-        notice = running(tools, moving);
+        notice = running(tools, moving.message, moving.named);
       }
-      void moveTo(here, acting, place, where, { shown: movesShown, notice }).catch(
+      void moveTo(here, subject, place, where, { shown: movesShown, notice }).catch(
         (error: unknown) => {
           const text = moveFailureText(tools, error, acting.kind);
           if (text === null) tools.signedOut();
@@ -345,10 +355,10 @@ export function MoveScreen({ route, navigation, tools }: Props) {
     }
     if (!copyShown || !dest || !chosenSpace) return;
     const stop = new AbortController();
-    const notice = onScreen(
+    const going = naming(tools, subject, ctx.trust.narrowed, (name) =>
       filled(copy ? words.moves.copying : words.manage.moving, { name }),
-      () => stop.abort(),
     );
+    const notice = onScreen(going.message, () => stop.abort(), going.named);
     const to: Chosen = {
       spaceId: toSpace,
       spaceName: destName ?? words.sharing.thisSpace,
@@ -361,7 +371,7 @@ export function MoveScreen({ route, navigation, tools }: Props) {
         shown(each.name?.trim() || words.pages.untitled),
       ]),
     );
-    void copyTo(here, acting, copyShown, to, {
+    void copyTo(here, subject, copyShown, to, {
       notice,
       signal: stop.signal,
       ownsDestination: dest.space?.role === 'owner',

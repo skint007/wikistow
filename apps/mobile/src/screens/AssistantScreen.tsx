@@ -63,6 +63,8 @@ import { live, treeOptions, type PagesParams, type PagesTools } from './PagesTab
 import { Button, Problem } from './parts';
 import { ReplyMarkdown, type MdNode, type ReplyLinks } from './ReplyMarkdown';
 import { Line, SmallButton, Status, useStyles as useParts } from './sharing-parts';
+import { useTitleUnder, useTrustNow } from './trust-now';
+import { checkedUnder } from '../trust-checked';
 
 /** Whether `error` is the server saying the session ended. */
 export const endedSession = (error: unknown) =>
@@ -96,6 +98,7 @@ export function useAssistantAction({
   navigation,
   page,
   title,
+  titleAt,
   live: online,
 }: PageShown): PageAction | null {
   const { data } = useQuery({ ...aiStatusOptions(tools), enabled: online() });
@@ -110,7 +113,7 @@ export function useAssistantAction({
     waits: online() ? null : tools.words.pagePublish.needsConnection,
     run: () =>
       navigation.push('Assistant', {
-        page: { ...page, title: title || w.untitled },
+        page: { ...page, title: title || w.untitled, trustAt: titleAt },
       }),
   };
 }
@@ -137,6 +140,26 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
     // Reading only when it asks (`refetch`): a failed read waits for Try again.
     () => keepCurrent(new QueryObserver(queries, { ...aiStatusOptions(tools), enabled: false })),
     [queries, tools],
+  );
+  // The page it was opened from, by its title only while the phone trusts
+  // what it did as that was checked: after a narrowing, neither offered nor
+  // sent by it (#1479).
+  // What it sends notes the trust its title was checked under, which the
+  // message it makes is shown by (`includedTitle`).
+  const from = route.params.page;
+  const fromTitle = useTitleUnder(ctx, from?.title ?? '', from?.trustAt);
+  const trustNow = useTrustNow(ctx);
+  const page = useMemo<Included | null>(
+    () =>
+      from
+        ? {
+            spaceId: from.spaceId,
+            pageId: from.pageId,
+            title: fromTitle ?? w.untitled,
+            ...(fromTitle !== null && { trustAt: trustNow }),
+          }
+        : null,
+    [from, fromTitle, trustNow, w],
   );
   return (
     <KeyboardAvoidingView
@@ -169,7 +192,7 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
               : null
           }
           provider={data}
-          page={route.params.page ?? null}
+          page={page}
           navigation={navigation}
         />
       ) : (
@@ -371,6 +394,22 @@ function Conversation({
   );
 }
 
+/**
+ * The page a message included, as the phone offered it: its title, and
+ * what the phone trusted as that was checked (`trustAt`), none for Untitled.
+ */
+type Included = PageRef & { trustAt?: number };
+
+/**
+ * The title a message says it included, only while the phone trusts what
+ * it did as that was checked; Untitled after (#1479), a message sent
+ * before a narrowing, or one still being sent as it came, included.
+ */
+const includedTitle = (context: Included, trustNow: number, untitled: string): string =>
+  context.trustAt === undefined || checkedUnder(context.trustAt, trustNow)
+    ? context.title
+    : untitled;
+
 type OpenPage = (page: {
   spaceId: string;
   pageId: string;
@@ -554,6 +593,7 @@ function Messages({
   const lib = library.assistant;
   const subscribe = useCallback((listener: () => void) => session.subscribe(listener), [session]);
   const ai = useSyncExternalStore(subscribe, session.state);
+  const trustNow = useTrustNow(tools.ctx);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const results = lib.toolResults(ai.messages);
   const links = useReplyLinks(tools, state, openPage);
@@ -592,7 +632,7 @@ function Messages({
                 key={index}
                 words={words}
                 text={sent?.text ?? message.text}
-                included={sent?.context?.title ?? null}
+                included={sent?.context ? includedTitle(sent.context, trustNow, w.untitled) : null}
               />
             );
           }
