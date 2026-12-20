@@ -101,3 +101,89 @@ export function arranged(
       .map(({ action }) => action);
   return { bar: of('bar'), menu: of('menu') };
 }
+
+/** The bar's measures in points, as `PageBar` draws it: they decide what fits (`fitted`). */
+export const BAR = {
+  /** Between the bar's edge and its first and last item. */
+  edge: 8,
+  /** Between two items. */
+  gap: 8,
+  /** Inside an item, on each side of its label. */
+  inset: 4,
+  /** The icon above a label. */
+  icon: 22,
+  /** The "…" item. */
+  more: 48,
+} as const;
+
+/**
+ * The bar's actions that go to the "…" menu first when their labels don't
+ * all fit (#1488), by ID. Anything else on the bar goes after them, from
+ * the left; the primary action, Publish, never goes.
+ */
+const GIVES_WAY: readonly string[] = ['history', 'share', 'comment'];
+
+/** What the bar shows, once its labels are measured: each item's own width beside the others. */
+export type Fitted = {
+  bar: PageAction[];
+  /** Those moved off the bar first, in the bar's order, then the menu's own. */
+  menu: PageAction[];
+  /** Each item's width on the bar, by ID, before what's left over is shared among them. */
+  widths: Map<string, number>;
+};
+
+/**
+ * The bar laid out in `room` points, with each label's width as drawn
+ * (`labelWidth`, undefined while it isn't measured): each item as wide as
+ * its label, so a short one leaves room for a long one, and what still
+ * doesn't fit moved to the "…" menu, rather than shrunk or cut short.
+ * Null until the bar and every label have been measured: the bar is drawn
+ * as before then. A primary action alone too wide for the bar stays on it,
+ * cut short.
+ */
+export function fitted(
+  bar: readonly PageAction[],
+  menu: readonly PageAction[],
+  labelWidth: (label: string) => number | undefined,
+  room: number,
+): Fitted | null {
+  if (!(room > 0)) return null;
+  const widths = new Map<string, number>();
+  for (const action of bar) {
+    const label = labelWidth(action.label);
+    if (label === undefined) return null;
+    widths.set(action.id, Math.max(label, BAR.icon) + 2 * BAR.inset);
+  }
+  const staying = [...bar];
+  const moved = new Set<string>();
+  const needs = () => {
+    const more = menu.length + moved.size > 0;
+    const items = staying.length + (more ? 1 : 0);
+    return (
+      2 * BAR.edge +
+      staying.reduce((sum, { id }) => sum + (widths.get(id) ?? 0), 0) +
+      (more ? BAR.more : 0) +
+      BAR.gap * Math.max(0, items - 1)
+    );
+  };
+  const rank = ({ id }: PageAction) => {
+    const at = GIVES_WAY.indexOf(id);
+    return at === -1 ? GIVES_WAY.length : at;
+  };
+  while (needs() > room) {
+    const next = staying
+      .filter((action) => !action.primary)
+      .reduce<PageAction | null>(
+        (best, action) => (!best || rank(action) < rank(best) ? action : best),
+        null,
+      );
+    if (!next) break;
+    staying.splice(staying.indexOf(next), 1);
+    moved.add(next.id);
+  }
+  return {
+    bar: staying,
+    menu: [...bar.filter(({ id }) => moved.has(id)), ...menu],
+    widths,
+  };
+}

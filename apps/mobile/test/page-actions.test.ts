@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { arranged, ORDER, type PageAction } from '../src/page-actions.ts';
+import { arranged, BAR, fitted, ORDER, type PageAction } from '../src/page-actions.ts';
 
 const action = (id: string, place: PageAction['place'], order: number): PageAction => ({
   id,
@@ -49,5 +49,82 @@ describe('arranged', () => {
 
   it('gives every action its own place', () => {
     expect(new Set(Object.values(ORDER)).size).toBe(Object.values(ORDER).length);
+  });
+});
+
+describe('fitted', () => {
+  // A page with a draft to publish: the fullest bar.
+  const labelled = (labels: string[]) => {
+    const ids = ['history', 'comment', 'share', 'edit', 'publish'];
+    return ids.map((id, at) => ({
+      ...action(id, 'bar', ORDER[id as 'history']),
+      label: labels[at] ?? id,
+      ...(id === 'publish' && { primary: true }),
+    }));
+  };
+  const menu = [action('rename', 'menu', ORDER.rename)];
+  // Label widths as iOS draws them at 12pt, about.
+  const widths: Record<string, number> = {
+    History: 42,
+    Comments: 61,
+    Share: 34,
+    Edit: 25,
+    Publish: 46,
+    История: 50,
+    Комментарии: 80,
+    Поделиться: 70,
+    Редактировать: 92,
+    Опубликовать: 86,
+  };
+  const measured = (label: string) => widths[label];
+  // An iPhone's narrowest screen.
+  const room = 375;
+
+  it('waits for the bar and every label to be measured', () => {
+    const bar = labelled(['History', 'Comments', 'Share', 'Edit', 'Publish']);
+    expect(fitted(bar, menu, measured, 0)).toBeNull();
+    expect(fitted(bar, menu, (label) => (label === 'Share' ? undefined : 40), room)).toBeNull();
+  });
+
+  it('keeps every action where each is as wide as its label', () => {
+    const bar = labelled(['History', 'Comments', 'Share', 'Edit', 'Publish']);
+    const shown = fitted(bar, menu, measured, room);
+    expect(ids(shown?.bar ?? [])).toEqual(['history', 'comment', 'share', 'edit', 'publish']);
+    expect(ids(shown?.menu ?? [])).toEqual(['rename']);
+    expect(shown?.widths.get('comment')).toBe(61 + 2 * BAR.inset);
+    // No narrower than its icon.
+    expect(shown?.widths.get('edit')).toBe(25 + 2 * BAR.inset);
+    expect(fitted(bar, menu, () => 10, room)?.widths.get('edit')).toBe(BAR.icon + 2 * BAR.inset);
+  });
+
+  it('moves History, then Share, to the top of the menu, for labels that would not fit', () => {
+    const bar = labelled(['История', 'Комментарии', 'Поделиться', 'Редактировать', 'Опубликовать']);
+    const shown = fitted(bar, menu, measured, room);
+    expect(ids(shown?.bar ?? [])).toEqual(['comment', 'edit', 'publish']);
+    expect(ids(shown?.menu ?? [])).toEqual(['history', 'share', 'rename']);
+    const used =
+      2 * BAR.edge +
+      [80, 92, 86].reduce((sum, width) => sum + width + 2 * BAR.inset, 0) +
+      BAR.more +
+      3 * BAR.gap;
+    expect(used).toBeLessThanOrEqual(room);
+  });
+
+  it('counts the "…" item a move brings, where the menu had nothing', () => {
+    const bar = labelled(['History', 'Comments', 'Share', 'Edit', 'Publish']);
+    // Room for all five without "…", not for four with it.
+    const all =
+      2 * BAR.edge + [42, 61, 34, 25, 46].reduce((s, w) => s + w + 2 * BAR.inset, 0) + 4 * BAR.gap;
+    expect(ids(fitted(bar, [], measured, all)?.bar ?? [])).toHaveLength(5);
+    const shown = fitted(bar, [], measured, all - 1);
+    expect(ids(shown?.bar ?? [])).toEqual(['comment', 'share', 'edit', 'publish']);
+    expect(ids(shown?.menu ?? [])).toEqual(['history']);
+  });
+
+  it('moves the rest from the left, and never the primary action', () => {
+    const bar = labelled(['History', 'Comments', 'Share', 'Edit', 'Publish']);
+    const shown = fitted(bar, menu, () => 500, room);
+    expect(ids(shown?.bar ?? [])).toEqual(['publish']);
+    expect(ids(shown?.menu ?? [])).toEqual(['history', 'comment', 'share', 'edit', 'rename']);
   });
 });
