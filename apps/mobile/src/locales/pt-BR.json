@@ -2657,8 +2657,6 @@
     "failed": "Algo deu errado.",
     "levelTheme": "Tema",
     "levelScript": "Script",
-    "levelApp": "App",
-    "commands": "Comandos",
-    "commandFailed": "“{{title}}” não terminou: {{why}}"
+    "levelApp": "App"
   }
 }

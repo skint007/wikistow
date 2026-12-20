@@ -2657,8 +2657,6 @@
     "failed": "문제가 생겼습니다.",
     "levelTheme": "테마",
     "levelScript": "스크립트",
-    "levelApp": "앱",
-    "commands": "명령",
-    "commandFailed": "“{{title}}”을(를) 마치지 못했습니다: {{why}}"
+    "levelApp": "앱"
   }
 }

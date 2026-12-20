@@ -2657,8 +2657,6 @@
     "failed": "出了点问题。",
     "levelTheme": "主题",
     "levelScript": "脚本",
-    "levelApp": "应用",
-    "commands": "命令",
-    "commandFailed": "“{{title}}”未完成：{{why}}"
+    "levelApp": "应用"
   }
 }
