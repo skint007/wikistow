@@ -21,6 +21,7 @@ import {
   runsCode,
   mayOpenView,
   notOpened,
+  type CallFrom,
   type CallPlace,
   type PhonePlugins,
   type PluginCommand,
@@ -66,7 +67,7 @@ export type ReaderPluginSource = {
   subscribe: (listener: () => void) => () => void;
   answer: PhonePlugins['answer'];
   readVersion: (
-    pluginId: string,
+    from: CallFrom,
     page: { spaceId: string; pageId: string },
     version: 'draft' | 'published',
     revision: string,
@@ -359,13 +360,13 @@ export function useReaderPlugins(
       );
       const place: CallPlace = {
         page: now.page,
-        read: (pluginId, asked) => {
+        read: (asking, asked) => {
           // The version the handle was made for, if this document showed it.
           const at = versionOf(asked);
           if (asked !== undefined && (!at || !showedIn.current.get(from ?? -1)?.has(keyOf(at))))
             return Promise.reject(new PluginRefusal('invalid', 'Invalid arguments or ID'));
           const { version, revision } = at ?? now;
-          return plugins.readVersion(pluginId, now.page, version, revision);
+          return plugins.readVersion(asking, now.page, version, revision);
         },
         open: (page) => opener.current(page),
         left: (page) => leaving.current(page),

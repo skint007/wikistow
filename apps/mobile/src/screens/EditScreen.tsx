@@ -738,7 +738,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       page: { spaceId, pageId },
       // What the editor holds, saved first, as Comment saves it: only a
       // version the server holds, with all of it, is read.
-      read: async (pluginId) => {
+      read: async (from) => {
         const editing = session.current;
         const closed = () => new PluginRefusal('unloaded', 'The draft view was closed');
         if (!editing || editing.closed || !tools.plugins) throw closed();
@@ -757,7 +757,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
                 'This draft has changes saved on this device only. Try again once they are sent.',
               )
             : new PluginRefusal('failed', 'The draft couldn’t be saved');
-        return tools.plugins.readVersion(pluginId, { spaceId, pageId }, 'draft', saved.revisionId);
+        return tools.plugins.readVersion(from, { spaceId, pageId }, 'draft', saved.revisionId);
       },
       // In the editor's place, so leaving saves and asks as it does (`usePreventRemove`).
       open: (page) =>
