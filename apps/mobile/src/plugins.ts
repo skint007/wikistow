@@ -670,6 +670,12 @@ export const refusalOf = (error: unknown): { code: string; message: string } =>
 /** A command a page's plugins registered, as its menu lists it. */
 export type PluginCommand = { pluginId: string; id: string; title: string; name: string };
 
+/** A panel the page's plugins registered (`page.panel`), as the page's menu lists it: as a command is. */
+export type PluginPanel = PluginCommand;
+
+/** The panels in what the page said, if they are well formed: each as a command is. */
+export const panelsOf = (value: unknown): PluginPanel[] | null => commandsOf(value);
+
 /** The commands in what the page said, if they are well formed. */
 export function commandsOf(value: unknown): PluginCommand[] | null {
   if (!Array.isArray(value)) return null;

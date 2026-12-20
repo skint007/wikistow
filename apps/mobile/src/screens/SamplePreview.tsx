@@ -111,6 +111,8 @@ export function SamplePreview({
     open: (page) => onOpen(page.pageId),
     left: (page) => onLeft(page.pageId),
     openView: () => {},
+    // A sample is never ahead of the server: it has none.
+    ahead: false,
   });
   /** What went wrong as the plugin started, as the page last said, for the document it said it of. */
   const [problems, setProblems] = useState<{ doc: number; list: string[] } | null>(null);
