@@ -117,7 +117,14 @@ export function PageBar({
               )}
             </View>
           )}
-          <Text numberOfLines={1} style={[styles.label, action.primary && styles.primaryLabel]}>
+          {/* iOS's type is wider than Android's: "Comments" beside Publish
+              was cut to "Comm…" there, so it shrinks a little to fit first. */}
+          <Text
+            numberOfLines={1}
+            adjustsFontSizeToFit={Platform.OS === 'ios'}
+            minimumFontScale={0.8}
+            style={[styles.label, action.primary && styles.primaryLabel]}
+          >
             {action.label}
           </Text>
         </Pressable>

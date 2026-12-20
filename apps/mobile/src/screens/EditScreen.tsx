@@ -41,6 +41,7 @@ import {
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { accessOfPage, tick } from '../access';
 import { EditSession, type EditBase } from '../editing';
+import { editorPageFor } from '../editor-page';
 import { CoverSheet } from './CoverSheet';
 import { pickPicture, type PickedPicture } from '../device';
 import { coverMark, picks } from '../held-picks';
@@ -118,7 +119,7 @@ export function loadEditor(): Promise<string> {
     const asset = Asset.fromModule(EDITOR);
     await asset.downloadAsync();
     if (!asset.localUri) throw new Error('The editor is missing');
-    return new File(asset.localUri).text();
+    return editorPageFor(await new File(asset.localUri).text(), Platform.OS);
   })();
   editorHtml.catch(() => {
     editorHtml = null;
