@@ -3,7 +3,8 @@ import { syntaxTree } from '@codemirror/language';
 import type { EditorState } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 import { foldPropertyName, splitFrontmatter, type PropertyData } from '@wikistow/client';
-import { linkOptions, TYPING, TYPING_LINK } from '../link-completions';
+import { linkOptions, TYPING, TYPING_LINK, type LinkOption } from '../link-completions';
+import { linkedPage } from '../link-model';
 import type { OtherPages } from '../../other-pages';
 import {
   matchingProperties,
@@ -46,7 +47,9 @@ export function wikilinkCompletions(assist: () => LinkAssist): CompletionSource 
     const found = await linkOptions(match.text, links, () =>
       context.state.doc.sliceString(0, undefined, '\n'),
     );
-    if (!found || context.aborted) return null;
+    // Nor once the editor lost focus while they were found, as a phone's
+    // index read for them: blurred, it shows none.
+    if (!found || context.aborted || (context.view && !context.view.hasFocus)) return null;
     return {
       from: match.from + found.start,
       options: (inReference
@@ -61,11 +64,32 @@ export function wikilinkCompletions(assist: () => LinkAssist): CompletionSource 
         ...(type === 'create' ? { section: said('links.newPage') } : {}),
         apply: insertLink(text, accepted),
       })),
-      // Headings cheap to look up are looked up again as each character is
-      // typed, so one taken away isn't offered (`LinkAssist.cheapHeadings`).
-      ...(links.cheapHeadings && match.text.includes('#') ? {} : { validFor: TYPING }),
+      validFor: stillValid(match.text, links, found.options, assist),
     };
   };
+}
+
+/**
+ * While the options found for `typed` still hold as more is typed: what's
+ * typed fits one (`TYPING`), and for another page's headings looked up in
+ * what's here (`LinkAssist.headingsNow`), the page still has the ones they
+ * offered (#1355). Otherwise they are found again, so a heading taken away
+ * isn't offered; the option chosen is kept while they hold.
+ */
+function stillValid(
+  typed: string,
+  links: LinkAssist,
+  offered: readonly LinkOption[],
+  assist: () => LinkAssist,
+): RegExp | ((text: string) => boolean) {
+  const hash = typed.indexOf('#');
+  if (hash < 0 || !links.headingsNow || !links.pages) return TYPING;
+  const scope = { pages: links.pages, table: links.table, selfId: links.selfId };
+  const pageId = linkedPage(typed.slice(2, hash).trim(), scope);
+  if (pageId === null || pageId === links.selfId) return TYPING;
+  const names = JSON.stringify(offered.map((option) => option.text));
+  return (text) =>
+    TYPING.test(text) && JSON.stringify(assist().headingsNow?.(pageId) ?? null) === names;
 }
 
 // Whether a link may start at `from`: not an embed, and not in code, HTML

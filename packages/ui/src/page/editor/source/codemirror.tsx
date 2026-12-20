@@ -271,6 +271,10 @@ function extensions({
       icons: false,
       // The list only opens inside `[[` or after `` `= ``, where Enter means to accept.
       interactionDelay: 0,
+      // Where headings are looked up again as they change, a list whose
+      // options are being found again isn't shown (#1355): it may name a
+      // heading taken away.
+      tooltipClass: () => (assist().headingsNow ? 'cm-headings-now' : ''),
     }),
     linkMarks(assist),
     fileDrops(() => latest().onFiles),

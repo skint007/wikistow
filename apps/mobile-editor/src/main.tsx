@@ -168,9 +168,12 @@ function Editor({
       },
       // This one's as typed, read as the web's (`readHeadings`).
       ownHeadings: async (markdown) => linkHeadings(await readHeadings(markdown)),
-      // A lookup in the index sent, once it has them: asked again each time,
-      // never kept, so a heading the app's index no longer has isn't offered.
-      cheapHeadings: true,
+      // The same lookup, at once: the editors keep no headings it no longer
+      // gives, so a heading the app's index no longer has isn't offered.
+      headingsNow: (linked) => {
+        const names = sent.now()?.headings(SpaceId.parse(spaceId), PageId.parse(linked));
+        return names ? linkHeadings(names) : null;
+      },
       // Made by the app, which then says what links may name.
       create: opening.canCreate
         ? (title) => {

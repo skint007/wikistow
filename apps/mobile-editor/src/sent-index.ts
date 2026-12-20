@@ -11,6 +11,11 @@ export class SentIndex<T> {
   #now: T | 'failed' | null = null;
   readonly #waiting = new Set<() => void>();
 
+  /** The index sent now, or null while there's none or its build failed. */
+  now(): T | null {
+    return this.#now === 'failed' ? null : this.#now;
+  }
+
   /** What the app sent now. */
   set(now: T | 'failed' | null): void {
     this.#now = now;

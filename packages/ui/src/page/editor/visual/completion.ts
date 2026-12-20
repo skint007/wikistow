@@ -121,7 +121,7 @@ export class LinkCompletion {
   #asked = 0;
   // The headings found for the link typed at `from` up to its `#`, kept
   // while only the heading is typed: they may take a while to read (#87).
-  // Never when they're cheap to look up again (`LinkAssist.cheapHeadings`).
+  // Never when they're cheap to look up again (`LinkAssist.headingsNow`).
   #headings: { from: number; target: string; found: Promise<LinkOptions | null> } | null = null;
   // What the list shown is for (`forTyping`): typing it isn't for closes it at once.
   #shownFor: string | null = null;
@@ -174,6 +174,9 @@ export class LinkCompletion {
       this.#asked++;
       this.#typing = null;
       this.#finding = false;
+      // Out of the link the person closed the list of, as when Find
+      // selects a match: the next link gets its list.
+      if (!typingAt(view.state)) [this.#dismissed, this.#headings] = [null, null];
       if (this.#list) this.#show(null);
       return;
     }
@@ -193,11 +196,13 @@ export class LinkCompletion {
     // or another link's headings, goes at once, so Enter can't write one of
     // its options while this typing's are found, which may take a while, as
     // on the phone (#1355). So does a link's headings' list when they are
-    // looked up again (`LinkAssist.cheapHeadings`): what the lookup finds
+    // looked up again (`LinkAssist.headingsNow`): what the lookup finds
     // now may have none of them.
     const shownFor = forTyping(typing);
     const again =
-      typing.kind === 'link' && typing.typed.includes('#') && this.#links().cheapHeadings;
+      typing.kind === 'link' &&
+      typing.typed.includes('#') &&
+      this.#links().headingsNow !== undefined;
     if (this.#list && (this.#shownFor !== shownFor || again)) this.#show(null);
     this.#finding = true;
     void this.#options(typing).then((found) => {
@@ -238,7 +243,7 @@ export class LinkCompletion {
       );
     }
     const links = this.#links();
-    if (hash < 0 || links.cheapHeadings) return linkOptions(typing.typed, links, this.#markdown);
+    if (hash < 0 || links.headingsNow) return linkOptions(typing.typed, links, this.#markdown);
     const target = typing.typed.slice(0, hash + 1);
     const kept = this.#headings;
     if (kept?.from === typing.from && kept.target === target) return kept.found;

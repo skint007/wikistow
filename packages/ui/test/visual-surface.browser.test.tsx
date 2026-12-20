@@ -2408,12 +2408,12 @@ describe('link completion', () => {
   const asking = (offer: () => Promise<string[]> | string[], cheap: boolean) => {
     const asked = { count: 0 };
     headingsOf = async () => (asked.count++, offer());
-    links.cheapHeadings = cheap;
+    if (cheap) links.headingsNow = () => null;
     return asked;
   };
   afterEach(() => {
     headingsOf = async () => [];
-    delete links.cheapHeadings;
+    delete links.headingsNow;
   });
 
   // As on the phone, where they wait for the app's index (#1355).
@@ -2548,6 +2548,21 @@ describe('link completion', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(options()).toEqual([]);
     expect(asked.count).toBe(before);
+  });
+
+  it('gives the next link its list after the person closed one, the editor changed while it hadn’t focus', async () => {
+    asking(() => ['Dates'], true);
+    const m = await mount('Go');
+    await typeAtEnd(m, ' [[Plan#');
+    await expect.poll(options).toEqual(['Dates']);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(options).toEqual([]);
+    m.dom.blur();
+    // As Find selects a match, then replaces it.
+    const view = viewOf(m.dom);
+    act(() => view.dispatch(view.state.tr.setSelection(new AllSelection(view.state.doc))));
+    await typeAtEnd(m, 'D');
+    await expect.poll(options).toEqual(['Dates']);
   });
 
   it('offers a link’s headings again after Escape once nothing matched', async () => {
