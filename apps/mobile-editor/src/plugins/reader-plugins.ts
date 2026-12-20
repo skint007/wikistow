@@ -58,7 +58,7 @@ import {
   type ReplaceChannel,
 } from './phone-runtime';
 import { readerPlaces, type PlaceState } from './reader-places';
-import { markTheme, remark, splitPalettes } from './shadow-tokens';
+import { markTheme, remark, splitPalettes, unmarkTheme } from './shadow-tokens';
 
 type Reader = {
   ReactNativeWebView?: { postMessage(text: string): void };
@@ -565,7 +565,7 @@ let replaceGiven: ReplaceGiven | null = null;
 /** The last given whose plugins are in place: only it draws. */
 let replaceApplied: ReplaceGiven | null = null;
 
-/** How long the drawing in view stays while the next is drawing. */
+/** How long the drawing in view stays while newer ones are drawing, from the first. */
 const PENDING_MS = 3_000;
 
 /** One drawing of the plugin's view, for one number, in a host of its own. */
@@ -573,12 +573,14 @@ type ReplaceDrawing = {
   view: unknown;
   gen: number;
   host: HTMLElement;
+  /** What it draws in, marked with the page's palette (`markTheme`). */
+  element: HTMLElement;
   cleanup: void | (() => void);
   /** It said it drew something, hidden: it may take the place once the app lets it. */
   ready: boolean;
-  /** While it is drawing: ends the one in view once it took too long. */
-  timer?: ReturnType<typeof setTimeout>;
 };
+/** Ends the drawing in view once newer ones have been drawing too long, however many came. */
+let staleTimer: ReturnType<typeof setTimeout> | undefined;
 /** The drawing in view, which said it drew something for its number. */
 let replaceShown: ReplaceDrawing | null = null;
 /** The drawing for the latest number, hidden until it says it drew something. */
@@ -591,7 +593,7 @@ let toldShown: number | null | undefined = undefined;
 
 function endDrawing(drawing: ReplaceDrawing | null) {
   if (!drawing) return;
-  clearTimeout(drawing.timer);
+  unmarkTheme(drawing.element);
   try {
     if (typeof drawing.cleanup === 'function') drawing.cleanup();
   } finally {
@@ -602,6 +604,9 @@ function endDrawing(drawing: ReplaceDrawing | null) {
 /** Tell the app which number's drawing is in view now, as that changes. */
 function tellShown() {
   const gen = replaceShown?.gen ?? null;
+  // Another in view, or none: its time starts afresh once a newer draws.
+  clearTimeout(staleTimer);
+  staleTimer = undefined;
   if (gen === toldShown) return;
   toldShown = gen;
   tell({ type: 'replaceShown', gen });
@@ -612,7 +617,6 @@ function swapReplace(gen: number | null | undefined) {
   const next = replacePending;
   if (gen === undefined || gen === null || !next || next.gen !== gen || !next.ready) return;
   const before = replaceShown;
-  clearTimeout(next.timer);
   replacePending = null;
   replaceShown = next;
   hide(next.host, false);
@@ -643,11 +647,12 @@ function tellReplacer() {
   tell({ type: 'replacer', pluginId });
 }
 
-/** Hidden, as a drawing waiting to be shown is: laid out, but never seen, touched or read. */
+/**
+ * Hidden, as a drawing waiting to be shown is: laid out in the same place
+ * as the one in view, as wide, but never seen, touched or read.
+ */
 function hide(host: HTMLElement, hidden: boolean) {
   host.style.visibility = hidden ? 'hidden' : '';
-  host.style.position = hidden ? 'absolute' : '';
-  host.style.inset = hidden ? '0 0 auto 0' : '';
   host.inert = hidden;
   if (hidden) host.setAttribute('aria-hidden', 'true');
   else host.removeAttribute('aria-hidden');
@@ -697,8 +702,12 @@ function drawReplace() {
     return;
   }
   const place = document.getElementById('plugin-view') ?? document.body;
+  // The one in view and the one drawing, in one cell, as wide as each other.
+  place.style.display = 'grid';
   const host = document.createElement('div');
   host.className = 'plugin-block';
+  host.style.gridArea = '1 / 1';
+  host.style.minWidth = '0';
   hide(host, true);
   const root = host.attachShadow({ mode: 'closed' });
   const style = document.createElement('style');
@@ -708,7 +717,14 @@ function drawReplace() {
   root.append(style, element);
   place.append(host);
   const view = current.view;
-  const drawing: ReplaceDrawing = { view, gen: want.gen, host, cleanup: undefined, ready: false };
+  const drawing: ReplaceDrawing = {
+    view,
+    gen: want.gen,
+    host,
+    element,
+    cleanup: undefined,
+    ready: false,
+  };
   const channel: ReplaceChannel = {
     gen: want.gen,
     told(state) {
@@ -736,13 +752,16 @@ function drawReplace() {
   };
   replaceChannel(element, channel);
   replacePending = drawing;
-  // Drawing too long: the one in view, for an older query, goes meanwhile.
-  drawing.timer = setTimeout(() => {
-    if (replacePending !== drawing || !replaceShown) return;
-    endDrawing(replaceShown);
-    replaceShown = null;
-    tellShown();
-  }, PENDING_MS);
+  // Newer ones drawing too long, from the first: the one in view, for an
+  // older query, goes meanwhile.
+  if (replaceShown && staleTimer === undefined)
+    staleTimer = setTimeout(() => {
+      staleTimer = undefined;
+      if (!replacePending || !replaceShown) return;
+      endDrawing(replaceShown);
+      replaceShown = null;
+      tellShown();
+    }, PENDING_MS);
   const cleanup = current.view(element, want.props as never);
   // Ended already, as one that failed as it drew: what it left goes too.
   if (replacePending !== drawing && replaceShown !== drawing) {
