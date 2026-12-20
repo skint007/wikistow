@@ -2783,5 +2783,11 @@
     "light": "Chiaro, da {{plugin}}",
     "pluginOn": "Qui è attivo {{name}}. Il tema del tuo account è {{theme}}.",
     "useHere": "Usa {{theme}} qui"
+  },
+  "recovery": {
+    "title": "Titolo",
+    "text": "Testo",
+    "place": "Scritto durante l’unione, in {{place}}",
+    "placeUnnamed": "Scritto durante l’unione"
   }
 }
