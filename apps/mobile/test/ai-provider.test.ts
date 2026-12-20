@@ -1,10 +1,11 @@
 // The assistant and this phone's own AI settings saves (#1422): nothing is
 // sent under a provider a save may have replaced, a message or a running
 // reply's next model request alike.
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { aiDispatcher, aiTool, createAiSession } from '@wikistow/client';
 import { describe, expect, it } from 'vite-plus/test';
 import { z } from 'zod';
-import { aiProvider, confirm, confirmedOf, guardedFetch } from '../src/ai-provider.ts';
+import { aiProvider, confirm, confirmedOf, guardedFetch, keepCurrent } from '../src/ai-provider.ts';
 
 const lines = (...events: object[]) =>
   new Response(events.map((event) => `${JSON.stringify(event)}\n`).join(''));
@@ -143,5 +144,61 @@ describe('a conversation’s model requests', () => {
     expect(requests).toHaveLength(1);
     expect(session.state()).toMatchObject({ status: 'idle', finish: 'stopped', failure: null });
     end!();
+  });
+});
+
+describe('the AI status on the chat’s screen', () => {
+  it('is read again after a read begun during a save ends with the same answer', async () => {
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let reads = 0;
+    let hold: Promise<void> = Promise.resolve();
+    const options = {
+      queryKey: ['ai-status'],
+      queryFn: async () => {
+        reads++;
+        const at = aiProvider.generation();
+        await hold;
+        return { enabled: true, host: 'ai.test', model: 'm', generation: at };
+      },
+      staleTime: 5 * 60_000,
+    };
+    const end = aiProvider.begin();
+    // Read while the save goes, as by a query client a lock made meanwhile.
+    await queries.fetchQuery(options);
+    const stop = keepCurrent(new QueryObserver(queries, options));
+    // Another read begins while the save goes, as on coming back to the app, and is slow.
+    let release!: () => void;
+    hold = new Promise((resolve) => (release = resolve));
+    const slow = queries.refetchQueries({ queryKey: ['ai-status'] });
+    end();
+    hold = Promise.resolve();
+    release();
+    await slow;
+    // Its answer was the same as before; the screen read once more, at the generation now.
+    await expect
+      .poll(() => queries.getQueryData<{ generation: number }>(['ai-status'])?.generation)
+      .toBe(aiProvider.generation());
+    expect(reads).toBe(3);
+    stop();
+  });
+
+  it('waits for Try again after a read fails', async () => {
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let reads = 0;
+    const options = {
+      queryKey: ['ai-status'],
+      queryFn: async () => {
+        reads++;
+        if (reads > 1) throw new Error('offline');
+        return { enabled: true, host: 'ai.test', model: 'm', generation: aiProvider.generation() };
+      },
+      staleTime: 5 * 60_000,
+    };
+    await queries.fetchQuery(options);
+    const stop = keepCurrent(new QueryObserver(queries, options));
+    aiProvider.begin()();
+    await expect.poll(() => queries.getQueryState(['ai-status'])?.status).toBe('error');
+    expect(reads).toBe(2);
+    stop();
   });
 });

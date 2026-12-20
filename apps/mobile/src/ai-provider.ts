@@ -99,3 +99,36 @@ export function guardedFetch(
     return asked;
   };
 }
+
+/** What `keepCurrent` needs of a query's observer for the AI status. */
+export type StatusObserver = {
+  getCurrentResult(): {
+    data?: { generation: number } | undefined;
+    isFetching: boolean;
+    isError: boolean;
+  };
+  subscribe(listener: () => void): () => void;
+  refetch(): Promise<unknown>;
+};
+
+/**
+ * Read the AI status again once no save goes and no read does, the save's
+ * own included, and again after each read that ends still at an older
+ * generation, as one begun while a save went: its answer may be the same
+ * data, so each change of the read is heard, not only of what it said. A
+ * failed read waits for Try again. Answers how to stop.
+ */
+export function keepCurrent(observer: StatusObserver): () => void {
+  const check = () => {
+    const read = observer.getCurrentResult();
+    if (read.isFetching || read.isError || saving !== 0) return;
+    if (read.data !== undefined && read.data.generation !== generation) void observer.refetch();
+  };
+  const stopReads = observer.subscribe(check);
+  const stopSaves = aiProvider.subscribe(check);
+  check();
+  return () => {
+    stopReads();
+    stopSaves();
+  };
+}

@@ -7,7 +7,7 @@
 // session across pages (`assistantStore`), as the web keeps it.
 import { useIsFocused } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { QueryObserver, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { AiMessage, AiSession } from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import { aiRoutes, type IdentityId, type PageId, type SpaceId } from '@wikistow/contracts';
@@ -50,7 +50,7 @@ import {
   type ProposalItem,
 } from '../assistant';
 import { noteActivity } from '../activity';
-import { aiProvider, confirm, confirmedOf, guardedFetch } from '../ai-provider';
+import { aiProvider, confirm, confirmedOf, guardedFetch, keepCurrent } from '../ai-provider';
 import { answerWithin } from '../deadline';
 import { ORDER, type PageAction } from '../page-actions';
 import { isolated, shown } from '../pages';
@@ -130,16 +130,13 @@ export function AssistantScreen({ route, navigation, tools }: Props) {
   // status may name the provider the save replaced (#1422): it is read again
   // once no save goes, here, as the save's own reload may have gone to the
   // query client a lock since replaced. What it said stays shown meanwhile.
-  const generation = useSyncExternalStore(aiProvider.subscribe, aiProvider.generation);
-  const saving = useSyncExternalStore(aiProvider.subscribe, aiProvider.saving);
+  useSyncExternalStore(aiProvider.subscribe, aiProvider.generation);
   const current = data !== undefined && aiProvider.holds(data.generation);
-  const { refetch } = status;
-  useEffect(() => {
-    // Joining a read under way, as the save's own: a second would cancel it.
-    if (data !== undefined && saving === 0 && data.generation !== generation) {
-      void refetch({ cancelRefetch: false });
-    }
-  }, [data, saving, generation, refetch]);
+  const queries = useQueryClient();
+  useEffect(
+    () => keepCurrent(new QueryObserver(queries, aiStatusOptions(tools))),
+    [queries, tools],
+  );
   return (
     <KeyboardAvoidingView
       style={styles.fill}
