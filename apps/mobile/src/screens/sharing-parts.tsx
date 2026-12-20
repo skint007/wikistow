@@ -69,7 +69,19 @@ import {
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
-import { live, type PagesTools } from './PagesTab';
+import { live, refusal, treeOptions, type PagesTools } from './PagesTab';
+import { tick } from '../access';
+import {
+  noteOwnerRefused,
+  onOwnerRefused,
+  onSpaceRefusals,
+  onTreeServed,
+  spaceDrops,
+  spaceRefused,
+  spaceRefusalCount,
+  treeServedAt,
+  treeServedCount,
+} from '../space-refusals';
 import { LabelledField } from './settings-parts';
 import { ownerWorkChanged } from './PendingOwnerWork';
 
@@ -117,6 +129,32 @@ export function useSignedOutOn(tools: PagesTools, error: unknown) {
   }, [out, signedOut]);
 }
 
+/**
+ * `read`, an owner's read of the space. Refused, the space's screens are
+ * told (#1354, `noteOwnerRefused`): they hide what only an owner sees until
+ * a newer tree says what this person is in the space. It marks nothing.
+ */
+async function ownerRead<T>(
+  tools: PagesTools,
+  spaceId: SpaceId,
+  read: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (refusal(error)) noteOwnerRefused(tools.ctx, spaceId);
+    throw error;
+  }
+}
+
+/**
+ * What the screen of a space's owner does with an error a step met (#1354):
+ * a refusal, from the server, of a read or change the step made closes the
+ * step as the gate does, rather than saying it as an ordinary error. Given
+ * by `useSpaceGate`'s screens; elsewhere, none.
+ */
+export const OwnerRefusals = createContext<((error: unknown) => boolean) | null>(null);
+
 /** The space's keys as this app sees them, for its owners: who they are, and who added this one. */
 export function useSpaceKeys(
   tools: PagesTools,
@@ -129,7 +167,8 @@ export function useSpaceKeys(
   const { ctx, library } = tools;
   return useSharingQuery(tools, {
     queryKey: ['sharing', 'keys', spaceId],
-    queryFn: () => library.sharing.spaceKeys(ctx, spaceId, { refresh: true }),
+    queryFn: () =>
+      ownerRead(tools, spaceId, () => library.sharing.spaceKeys(ctx, spaceId, { refresh: true })),
     enabled: enabled && online && !observeOnly,
   });
 }
@@ -156,12 +195,130 @@ export function useOwnerStanding(
   });
 }
 
+/**
+ * Whether the server refused the space to this person since its last
+ * answer (#1354, `space-refusals.ts`), as after another owner removed them:
+ * an owner's screens of it show nothing of it then, but say so.
+ */
+export function useSpaceRefused(tools: PagesTools, spaceId: SpaceId): boolean {
+  useSyncExternalStore(onSpaceRefusals, spaceRefusalCount);
+  return spaceRefused(tools.ctx, spaceId);
+}
+
+/**
+ * What an owner's screen of a space does as the server refuses it to this
+ * person (#1354). Two things hide what it showed:
+ * - `refused`: the space's tree was refused (`space-refusals.ts`), as after
+ *   another owner removed this person or the space was deleted. The screen
+ *   says the space is gone. Only a tree the server gives to a read asked
+ *   after that lifts it.
+ * - `unconfirmed`: an owner's read of the space was refused here, its keys,
+ *   shares or groups, or one inside a step (`OwnerRefusals`). What only an
+ *   owner sees hides until a tree the server gives to a read asked after
+ *   that, which says what this person is in the space. The tree is asked
+ *   again for it, only once no read of it is under way, which it never
+ *   cancels. It touches nothing of the space's mark.
+ * As either comes, `drop` lets go of everything under way or said there,
+ * its steps, notices and sheets. Nothing navigates: Back leaves.
+ * `guard` wraps a setter of what the screen does or says: it takes effect
+ * only while neither stands, and only for work started since the latest
+ * drop, so a step finishing after one, access back or not, starts or says
+ * nothing. `onRefusal` is what the screen gives its steps (`OwnerRefusals`).
+ */
+export function useSpaceGate(tools: PagesTools, spaceId: SpaceId, drop: () => void) {
+  const { ctx } = tools;
+  const refused = useSpaceRefused(tools, spaceId);
+  const tree = useQuery(treeOptions(tools, spaceId));
+  useSyncExternalStore(onTreeServed, treeServedCount);
+  // When an owner's read here was last refused (`tick`), or 0.
+  const [ownerRefusedAt, setOwnerRefusedAt] = useState(0);
+  const unconfirmed = ownerRefusedAt > 0 && treeServedAt(ctx, spaceId) < ownerRefusedAt;
+  const [ownDrops, setOwnDrops] = useState(0);
+  const drops = spaceDrops(ctx, spaceId) + ownDrops;
+  const now = useRef({ refused, unconfirmed, drops });
+  now.current = { refused, unconfirmed, drops };
+  const dropNow = useRef(drop);
+  dropNow.current = drop;
+  useEffect(() => {
+    if (refused) dropNow.current();
+  }, [refused]);
+  useEffect(
+    () =>
+      onOwnerRefused((session, space) => {
+        if (session !== ctx || space !== spaceId) return;
+        setOwnerRefusedAt(tick());
+        setOwnDrops((count) => count + 1);
+        dropNow.current();
+      }),
+    [ctx, spaceId],
+  );
+  // The tree asked again once for each refusal, when no read of it runs.
+  const askedFor = useRef(0);
+  const idle = tree.fetchStatus === 'idle';
+  const { refetch } = tree;
+  useEffect(() => {
+    if (!unconfirmed || !idle || askedFor.current === ownerRefusedAt) return;
+    askedFor.current = ownerRefusedAt;
+    void refetch();
+  }, [unconfirmed, idle, ownerRefusedAt, refetch]);
+  const onRefusal = useCallback(
+    (error: unknown) => {
+      if (!refusal(error)) return false;
+      noteOwnerRefused(ctx, spaceId);
+      return true;
+    },
+    [ctx, spaceId],
+  );
+  const guard =
+    <A extends unknown[]>(set: (...args: A) => void) =>
+    (...args: A) => {
+      const { refused: gone, unconfirmed: waits, drops: dropped } = now.current;
+      if (!gone && !waits && dropped === drops) set(...args);
+    };
+  return { refused, unconfirmed, guard, onRefusal };
+}
+
+/**
+ * What an owner's screen of a space shows in place of what only an owner
+ * sees while that waits for a newer tree (`useSpaceGate`'s `unconfirmed`):
+ * that it is loading, or why the tree didn't come, with Try again.
+ */
+export function OwnerUnconfirmed({ tools, spaceId }: { tools: PagesTools; spaceId: SpaceId }) {
+  const styles = useStyles();
+  const { words, library } = tools;
+  const w = words.sharing;
+  const tree = useQuery(treeOptions(tools, spaceId));
+  if (tree.isFetching || !tree.error) return <Working label={w.loading} />;
+  return (
+    <>
+      <Problem>{sharingMessage(w, tree.error, library.sharing)}</Problem>
+      <View style={styles.buttons}>
+        <Button
+          testID="owner-unconfirmed-again"
+          label={words.ownerWork.tryAgain}
+          onPress={() => void tree.refetch()}
+        />
+      </View>
+    </>
+  );
+}
+
+/** What an owner's screen of a space shows once the server refused the space (#1354). */
+export function SpaceRefused({ tools }: { tools: PagesTools }) {
+  return (
+    <View testID="space-refused">
+      <Problem>{tools.words.sharing.spaceRefused}</Problem>
+    </View>
+  );
+}
+
 /** A space's shares and their members, for its owners. */
 export function useShares(tools: PagesTools, spaceId: SpaceId, enabled: boolean) {
   const online = useLive(tools);
   return useSharingQuery(tools, {
     queryKey: ['sharing', 'shares', spaceId],
-    queryFn: () => tools.library.sharing.listShares(tools.ctx, spaceId),
+    queryFn: () =>
+      ownerRead(tools, spaceId, () => tools.library.sharing.listShares(tools.ctx, spaceId)),
     enabled: enabled && online,
   });
 }
@@ -171,7 +328,8 @@ export function useGroups(tools: PagesTools, spaceId: SpaceId, enabled: boolean)
   const online = useLive(tools);
   return useSharingQuery(tools, {
     queryKey: ['sharing', 'groups', spaceId],
-    queryFn: () => tools.library.sharing.loadGroups(tools.ctx, spaceId),
+    queryFn: () =>
+      ownerRead(tools, spaceId, () => tools.library.sharing.loadGroups(tools.ctx, spaceId)),
     enabled: enabled && online,
   });
 }
@@ -265,6 +423,8 @@ export function useAction(tools: PagesTools, message?: (error: unknown) => strin
   }, []);
   const say =
     message ?? ((e: unknown) => sharingMessage(tools.words.sharing, e, tools.library.sharing));
+  // A refusal on an owner's screen of the space closes the step there (#1354).
+  const refusedHere = use(OwnerRefusals);
   const run = async (work: () => Promise<void>) => {
     if (running.current) return;
     if (!live(tools)) {
@@ -281,6 +441,7 @@ export function useAction(tools: PagesTools, message?: (error: unknown) => strin
         tools.signedOut();
         return;
       }
+      if (refusedHere?.(caught)) return;
       if (mounted.current) setError(say(caught));
     } finally {
       running.current = false;
@@ -391,7 +552,9 @@ export type Choice = { id: string; label: string; destructive?: boolean; run: ()
  * (`PageBar`): what is chosen runs once the sheet has gone, as iOS shows
  * nothing else while a sheet is closing.
  */
-export function useSheet(words: Words): [ReactNode, (title: string, choices: Choice[]) => void] {
+export function useSheet(
+  words: Words,
+): [ReactNode, (title: string, choices: Choice[]) => void, () => void] {
   const styles = useStyles();
   const [open, setOpen] = useState<{ title: string; choices: Choice[] } | null>(null);
   const [visible, setVisible] = useState(false);
@@ -409,6 +572,12 @@ export function useSheet(words: Words): [ReactNode, (title: string, choices: Cho
     chosen.current = null;
     setOpen({ title, choices });
     setVisible(true);
+  }, []);
+  // Closed with nothing chosen, a choice tapped and not run yet included (#1354).
+  const close = useCallback(() => {
+    chosen.current = null;
+    setVisible(false);
+    setOpen(null);
   }, []);
   const element = (
     <Modal
@@ -450,7 +619,7 @@ export function useSheet(words: Words): [ReactNode, (title: string, choices: Cho
       </View>
     </Modal>
   );
-  return [element, show];
+  return [element, show, close];
 }
 
 /** The access choice, as the web's `AccessSelect`: its value, and a sheet to change it. */
@@ -681,8 +850,11 @@ export function useKeyReview(
       }),
     [],
   );
+  // Only the review this panel was opened for: one cancelled since, as
+  // when the space was refused (#1354), closes nothing a newer one opened.
   const close = (outcome: KeyOutcome) => {
-    pending?.resolve(outcome);
+    if (!pending || open.current !== pending.resolve) return;
+    pending.resolve(outcome);
     open.current = null;
     setPending(null);
   };
@@ -696,7 +868,13 @@ export function useKeyReview(
       toTop={toTop}
     />
   );
-  return { panel, review };
+  /** Closes the review open, if any, as cancelled. */
+  const cancel = useCallback(() => {
+    open.current?.('cancelled');
+    open.current = null;
+    setPending(null);
+  }, []);
+  return { panel, review, cancel };
 }
 
 function KeyChangePanel({
@@ -855,6 +1033,8 @@ export function PersonFinder({
   const w = words.sharing;
   const listing = useServerPeople(tools);
   const describe = describer(tools);
+  // A refusal on an owner's screen of the space closes the step there (#1354).
+  const refusedHere = use(OwnerRefusals);
   const [access, setAccess] = useState<Access>('reader');
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -916,6 +1096,7 @@ export function PersonFinder({
         tools.signedOut();
         return;
       }
+      if (refusedHere?.(caught)) return;
       setError(sharingMessage(w, caught, library.sharing));
     } finally {
       looking.current = false;

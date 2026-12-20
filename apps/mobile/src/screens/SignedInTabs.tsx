@@ -23,6 +23,7 @@ import { changeResolved } from '../access';
 import { recheckOnNarrowing } from '../trust-checked';
 import { AccessChanged } from './access-changed';
 import { followRefusals } from '../own-refusals';
+import { followTrees } from '../space-refusals';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { RecordReads } from '../record-reads';
 import { ApiError } from '@wikistow/client/api';
@@ -632,6 +633,8 @@ export function SignedInTabs({
     () => recheckOnNarrowing(given.ctx.trust, queries, () => index.reset()),
     [given.ctx, queries, index],
   );
+  // The spaces the server refused, as their trees settle (#1354).
+  useEffect(() => followTrees(queries.getQueryCache(), given.ctx), [queries, given.ctx]);
   useFollowing(queries, pages, following, keeper);
   useSending(queries, pages, following.confirmed);
   // What another app shared (#1046): taken once the vault is open, when the

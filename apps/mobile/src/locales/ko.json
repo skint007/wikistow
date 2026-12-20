@@ -1103,7 +1103,8 @@
     "foldersCount": "폴더 수: {{count}}",
     "groupsCount": "그룹 수: {{count}}",
     "sealingProgress": "키를 봉인하는 중… 완료된 버전: {{count}}",
-    "agentConfirmFailed": "{{agent}}이(가) 그룹에 들어왔지만 승인이 끝나지 않았습니다. 내 에이전트 페이지에서 승인하세요."
+    "agentConfirmFailed": "{{agent}}이(가) 그룹에 들어왔지만 승인이 끝나지 않았습니다. 내 에이전트 페이지에서 승인하세요.",
+    "spaceRefused": "이 스페이스는 더 이상 없습니다."
   },
   "files": {
     "decrypting": "{{name}} 복호화하는 중…",
