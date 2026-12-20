@@ -787,7 +787,12 @@ export class PhonePlugins {
     // unloads it, whether or not a page lists them again.
     // The record as it is now is told of: a write of this phone's, told of
     // by its screen, isn't told of again as the record it took (`recordChanged`).
-    if (this.#operations) this.#heardRecord = this.#goesBy(this.#operations);
+    // So is a restart it owes (#1485): the look at the record this write
+    // took then finds none left, and tells nobody again.
+    if (this.#operations) {
+      this.#heardRecord = this.#goesBy(this.#operations);
+      this.#restartNarrowed(this.#approvalsIn(this.#operations)(this.#tools().ctx));
+    }
     void client()
       .then(({ pluginOperations }) => this.#reconcile(this.#approvalsIn(pluginOperations)))
       .catch(() => {});

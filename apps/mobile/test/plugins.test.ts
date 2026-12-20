@@ -1686,6 +1686,26 @@ describe('the phone’s plugins', () => {
       expect(listed(await plugins.set())).toMatchObject({ restart: 1 });
     });
 
+    it('tells once where a write here takes the narrowed record, and its look follows', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
+      try {
+        const { plugins, told } = await setUp();
+        state.approvals = [{ ...approval, access: [whole] }];
+        await plugins.answer(as('lister'), 'app.spaces', [], place);
+        // A write of this phone's merged the record narrowed back: its screen tells first.
+        state.approvals = [approval];
+        plugins.changed();
+        plugins.recordChanged();
+        vi.runAllTimers();
+        vi.useRealTimers();
+        expect(listed(await plugins.set())).toMatchObject({ access: [folder], restart: 1 });
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        expect(told).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('runs on where nothing read under the wider access', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout'] });
       try {
