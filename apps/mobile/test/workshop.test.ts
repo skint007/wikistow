@@ -1,0 +1,239 @@
+import { pluginDraftRoutes } from '@wikistow/contracts';
+import { describe, expect, it } from 'vite-plus/test';
+import type { ApiClient } from '@wikistow/client/api';
+import en from '../src/locales/en.json';
+import { PluginRefusal, type CallPlace } from '../src/plugins.ts';
+import { BuildQueue, openPhoneWorkshop, workshopWords, type BuildAsked } from '../src/workshop.ts';
+
+// The workshop on the phone (#1272): builds go to the build page once it
+// says it's ready, and the preview's plugin is answered from the sample
+// pages only.
+
+const MANIFEST = {
+  api: 1,
+  id: 'greet',
+  name: 'Greet',
+  version: '1.0.0',
+  ui: 'ui.js',
+  script: 'script.js',
+  styles: ['greet.css'],
+  access: 'write',
+  blocks: ['greet'],
+};
+
+const toBase64 = (text: string) => Buffer.from(text).toString('base64url');
+
+/** What the build page says for `asked`: a build of its manifest, with these files' text. */
+const builtFor = (asked: BuildAsked, hash = 'hash-a') =>
+  JSON.stringify({
+    type: 'built',
+    id: asked.id,
+    diagnostics: [],
+    built: {
+      manifest: JSON.parse(new Map(asked.texts).get('wikistow-plugin.json') ?? '{}'),
+      files: ['greet.css', 'script.js', 'ui.js', 'wikistow-plugin.json'],
+      hash,
+      bytes: [
+        ['ui.js', toBase64('export default {}')],
+        ['script.js', toBase64('// script')],
+        ['greet.css', toBase64('.greet{}')],
+        ['wikistow-plugin.json', toBase64('{}')],
+      ],
+    },
+  });
+
+/** A build page's posts, each awaited as it comes. */
+function page() {
+  const sent: BuildAsked[] = [];
+  let waiting: ((asked: BuildAsked) => void) | null = null;
+  return {
+    sent,
+    post: (asked: BuildAsked) => {
+      sent.push(asked);
+      waiting?.(asked);
+      waiting = null;
+    },
+    next: () => new Promise<BuildAsked>((resolve) => (waiting = resolve)),
+  };
+}
+
+describe('BuildQueue', () => {
+  it('sends nothing until the page says it is ready, then answers each build by number', async () => {
+    const queue = new BuildQueue();
+    const loaded = page();
+    queue.loaded(loaded.post);
+    const sending = loaded.next();
+    const first = queue.build(new Map([['wikistow-plugin.json', '{}']]), new Map());
+    // Its files are ready to go once `build` has read them: still nothing sent.
+    await import('@wikistow/client');
+    expect(loaded.sent).toHaveLength(0);
+    await queue.heard(JSON.stringify({ type: 'ready' }));
+    await queue.heard(builtFor(await sending));
+    const result = await first;
+    expect(result.built?.hash).toBe('hash-a');
+    expect(new TextDecoder().decode(result.built?.bytes.get('ui.js'))).toBe('export default {}');
+  });
+
+  it('fails the builds a page had once it stops, and sends the next to the page loaded after', async () => {
+    const queue = new BuildQueue();
+    const before = page();
+    queue.loaded(before.post);
+    await queue.heard(JSON.stringify({ type: 'ready' }));
+    const sending = before.next();
+    const lost = queue.build(new Map(), new Map());
+    await sending;
+    queue.gone();
+    expect((await lost).diagnostics[0]?.message).toBe('The plugin builder stopped.');
+    const after = page();
+    const next = queue.build(new Map([['wikistow-plugin.json', '{}']]), new Map());
+    await import('@wikistow/client');
+    queue.loaded(after.post);
+    const again = after.next();
+    await queue.heard(JSON.stringify({ type: 'ready' }));
+    await queue.heard(builtFor(await again, 'hash-b'));
+    expect((await next).built?.hash).toBe('hash-b');
+    expect(before.sent).toHaveLength(1);
+  });
+
+  it('fails every build while the page says esbuild couldn’t start', async () => {
+    const queue = new BuildQueue();
+    queue.loaded(() => {});
+    const waiting = queue.build(new Map(), new Map());
+    await import('@wikistow/client');
+    await queue.heard(JSON.stringify({ type: 'broken', message: 'No WebAssembly' }));
+    expect((await waiting).built).toBeNull();
+    expect((await queue.build(new Map(), new Map())).diagnostics[0]?.message).toBe(
+      'No WebAssembly',
+    );
+  });
+});
+
+describe('workshopWords', () => {
+  it('says what the assistant may read in English, whatever the language shown', () => {
+    const shown = { ...en.workshop, modelNotBuilt: 'Version {{version}} hat nicht gebaut.' };
+    const words = workshopWords(shown);
+    expect(words.english('notBuilt', { version: 3 })).toBe('Version 3 didn’t build.');
+    expect(words.said('tooLarge')).toBe(en.workshop.modelTooLarge);
+  });
+});
+
+/** A workshop on a draft whose builds the test answers, as the build page would. */
+async function workshopOn() {
+  const api = {
+    call: async (route: unknown) => {
+      if (route === pluginDraftRoutes.getDraft)
+        return {
+          draft: { id: 'd', name: 'Greet', files: 1, updatedAt: '', from: null },
+          files: [{ path: 'wikistow-plugin.json', text: JSON.stringify(MANIFEST) }],
+        };
+      if (route === pluginDraftRoutes.getDraftWorkshop) return { workshop: null, revision: 0 };
+      throw new Error('Unexpected call');
+    },
+  } as unknown as ApiClient;
+  const phone = await openPhoneWorkshop({
+    api,
+    draftId: 'd',
+    sharedBy: null,
+    words: en.workshop,
+    errorMessage: () => 'failed',
+    runtime: async () => 'frame runtime',
+    askTrash: async () => true,
+  });
+  // The opening build, as the page is sent it.
+  const asked = new Promise<BuildAsked>((resolve) => phone.builds.loaded(resolve));
+  await phone.builds.heard(JSON.stringify({ type: 'ready' }));
+  await phone.builds.heard(builtFor(await asked));
+  await new Promise<void>((resolve) => {
+    const check = () => {
+      if (!phone.workshop.state().opening) {
+        stop();
+        resolve();
+      }
+    };
+    const stop = phone.workshop.subscribe(check);
+    check();
+  });
+  return phone;
+}
+
+const place = (pageId: string, opened: string[] = []): CallPlace => ({
+  page: { spaceId: 'workshop-samples', pageId },
+  read: async () => ({ read: true }),
+  open: (page) => void opened.push(page.pageId),
+});
+
+describe('WorkshopPlugins', () => {
+  it('gives the page the version in the preview, with its files’ text, its app code once allowed', async () => {
+    const phone = await workshopOn();
+    const set = await phone.plugins.set();
+    expect(set.runtime).toBe('frame runtime');
+    expect(set.plugins.map(({ ui, script, styles }) => ({ ui, script, styles }))).toEqual([
+      { ui: null, script: '// script', styles: ['.greet{}'] },
+    ]);
+    expect(set.plugins[0]?.access).toEqual([
+      { spaceId: 'workshop-samples', folderId: null, access: 'write' },
+    ]);
+    await phone.workshop.allowAppCode(true);
+    expect((await phone.plugins.set()).plugins[0]?.ui).toBe('export default {}');
+    phone.end();
+  });
+
+  it('answers the plugin from the sample pages only', async () => {
+    const phone = await workshopOn();
+    const sample = phone.workshop.samples.put({ title: 'Sample', markdown: 'Hi' });
+    const read = (await phone.plugins.answer(
+      'greet',
+      'pages.read',
+      [{ spaceId: 'workshop-samples', pageId: sample.pageId }],
+      place(sample.pageId),
+    )) as { markdown: string };
+    expect(read.markdown).toBe('Hi');
+    await expect(
+      phone.plugins.answer(
+        'greet',
+        'pages.read',
+        [{ spaceId: 'space-1', pageId: 'page-1' }],
+        place(sample.pageId),
+      ),
+    ).rejects.toMatchObject({ code: 'not-found' });
+    const made = (await phone.plugins.answer(
+      'greet',
+      'pages.create',
+      [{ spaceId: 'workshop-samples', folderId: null }, { title: 'Made' }],
+      place(sample.pageId),
+    )) as { pageId: string };
+    expect(phone.workshop.samples.get().map(({ pageId }) => pageId)).toContain(made.pageId);
+    phone.end();
+  });
+
+  it('opens only a sample page, and refuses a plugin that isn’t running', async () => {
+    const phone = await workshopOn();
+    const sample = phone.workshop.samples.put({ title: 'Sample', markdown: '' });
+    const opened: string[] = [];
+    await phone.plugins.answer(
+      'greet',
+      'app.navigate',
+      [{ kind: 'page', spaceId: 'workshop-samples', pageId: sample.pageId }],
+      place(sample.pageId, opened),
+    );
+    expect(opened).toEqual([sample.pageId]);
+    await expect(
+      phone.plugins.answer(
+        'greet',
+        'app.navigate',
+        [{ kind: 'page', spaceId: 'space-1', pageId: 'page-1' }],
+        place(sample.pageId, opened),
+      ),
+    ).rejects.toMatchObject({ code: 'unsupported' });
+    await expect(
+      phone.plugins.answer('other', 'pages.list', [], place(sample.pageId)),
+    ).rejects.toBeInstanceOf(PluginRefusal);
+    // Turned off from the plugin: nothing runs in the preview.
+    await phone.plugins.answer('greet', 'enable', [false], place(sample.pageId));
+    expect(phone.workshop.state().running).toBeNull();
+    await expect(
+      phone.plugins.answer('greet', 'pages.list', [], place(sample.pageId)),
+    ).rejects.toMatchObject({ code: 'unloaded' });
+    phone.end();
+  });
+});
