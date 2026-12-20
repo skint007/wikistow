@@ -3,6 +3,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useHeaderHeight } from '@react-navigation/elements';
 import {
+  replaceEqualDeep,
   skipToken,
   useQuery,
   useQueryClient,
@@ -85,7 +86,7 @@ import { WebView, type WebViewProps } from 'react-native-webview';
 import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
 import { VersionScreen } from './VersionScreen';
-import { servedRead } from '../space-refusals';
+import { carryAsked, noteAsked } from '../space-refusals';
 import { PageBar } from './PageBar';
 import { Picture, symbolMarkup } from './Picture';
 import { PageNotices } from './PageNotices';
@@ -800,10 +801,30 @@ export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
   queryKey: ['tree', spaceId],
   // The server's word that the session ended signs the account out from the read itself,
   // heard so whichever screen asked, the assistant's links included, and after it went (#1422).
-  queryFn: hearsSignOut(tools.signedOut, () =>
-    spaceTree(tools, spaceId, live(tools), lostSince(tools.connection)),
-  ),
+  queryFn: hearsSignOut(tools.signedOut, async () => {
+    // Noted with when it was asked, if the server answered, so the space's
+    // refusals follow this tree (#1354, `followTrees`).
+    const read: ServedTree = { asked: 0, served: false };
+    try {
+      const tree = await spaceTree(tools, spaceId, live(tools), lostSince(tools.connection), read);
+      if (read.served) noteAsked(tree, read.asked);
+      return tree;
+    } catch (error) {
+      if (read.asked) noteAsked(error, read.asked);
+      throw error;
+    }
+  }),
+  // A tree the same as before is kept as it was, as React Query keeps it,
+  // with when the server last gave it (`noteAsked`).
+  structuralSharing: (before: unknown, next: unknown) => {
+    const kept = replaceEqualDeep(before, next);
+    carryAsked(next, kept);
+    return kept;
+  },
 });
+
+/** Whether, and when, a tree's read asked the server itself. */
+type ServedTree = { asked: number; served: boolean };
 
 /**
  * A space's tree as the server has it, without the changes waiting on this
@@ -821,12 +842,7 @@ export const servedTreeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
     const tree = await orKept(
       live(tools),
       async () => {
-        const loaded = await servedRead(
-          tools.ctx,
-          spaceId,
-          () => tools.library.loadTree(tools.ctx, spaceId),
-          refusal,
-        );
+        const loaded = await tools.library.loadTree(tools.ctx, spaceId);
         fromServer = true;
         return loaded;
       },
@@ -851,14 +867,20 @@ export async function spaceTree(
   spaceId: SpaceId,
   fromServer: boolean,
   lost: () => void = () => {},
+  /** Told when the server was asked, and whether it answered. */
+  read?: ServedTree,
 ): Promise<Tree> {
   const { ctx, library } = tools;
   // A queue that can't be read shows the tree as the server has it.
   const entries = (await ctx.keptContent?.queue.entries().catch(() => [])) ?? [];
   const tree = await orKept(
     fromServer,
-    // The server's word on the space: a refusal marks it (#1354).
-    () => servedRead(ctx, spaceId, () => library.loadTree(ctx, spaceId), refusal),
+    async () => {
+      if (read) read.asked = tick();
+      const loaded = await library.loadTree(ctx, spaceId);
+      if (read) read.served = true;
+      return loaded;
+    },
     async () => {
       try {
         return await library.keptTree(ctx, spaceId);

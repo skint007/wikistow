@@ -1,13 +1,16 @@
-// The spaces the server refused this person since (#1354): only the
-// server's own reads mark and clear them, each by when it was asked.
+// The spaces the server refused this person since (#1354): the space's
+// tree query decides, by when each of its reads was asked.
+import { QueryClient, replaceEqualDeep } from '@tanstack/react-query';
 import type { ClientContext } from '@wikistow/client';
 import { describe, expect, it } from 'vite-plus/test';
 import { tick } from '../src/access.ts';
 import {
+  carryAsked,
+  followTrees,
+  noteAsked,
   noteSpaceRefused,
   noteSpaceServed,
   onSpaceRefusals,
-  servedRead,
   spaceDrops,
   spaceRefused,
   spaceRefusalCount,
@@ -18,11 +21,10 @@ class Refused extends Error {}
 const refused = (error: unknown) => error instanceof Refused;
 
 describe('a space the server refused', () => {
-  it('stays refused until a read asked after the refusal is answered', () => {
+  it('stays refused until a read asked after the refusal came is answered', () => {
     const ctx = session();
     const before = tick();
-    const refusedAt = tick();
-    noteSpaceRefused(ctx, 's', refusedAt);
+    noteSpaceRefused(ctx, 's', tick());
     expect(spaceRefused(ctx, 's')).toBe(true);
     // An answer to a read asked before the refusal, arriving late.
     noteSpaceServed(ctx, 's', before);
@@ -34,20 +36,21 @@ describe('a space the server refused', () => {
     expect(spaceRefused(session(), 's')).toBe(false);
   });
 
-  it('isn’t cleared by a read already under way as the refusal came, answered after it', () => {
+  it('isn’t cleared by a read under way as the refusal came, asked after the refused one', () => {
     const ctx = session();
-    // A tree read asked first, then a groups read, refused.
-    const tree = tick();
-    const groups = tick();
-    noteSpaceRefused(ctx, 's', groups);
-    // The tree read, asked before the refusal came, opens its old answer.
-    noteSpaceServed(ctx, 's', tree);
-    expect(spaceRefused(ctx, 's')).toBe(true);
-    // Even one asked after the refused read, if before its refusal came.
+    const refusedRead = tick();
     const between = tick();
-    noteSpaceRefused(ctx, 's', tick());
+    noteSpaceRefused(ctx, 's', refusedRead);
     noteSpaceServed(ctx, 's', between);
     expect(spaceRefused(ctx, 's')).toBe(true);
+  });
+
+  it('isn’t refused by a refusal of a read asked before a later answer', () => {
+    const ctx = session();
+    const early = tick();
+    noteSpaceServed(ctx, 's', tick());
+    noteSpaceRefused(ctx, 's', early);
+    expect(spaceRefused(ctx, 's')).toBe(false);
   });
 
   it('counts each time the space comes to be refused, for work started before', () => {
@@ -59,44 +62,6 @@ describe('a space the server refused', () => {
     noteSpaceServed(ctx, 's', tick());
     noteSpaceRefused(ctx, 's', tick());
     expect(spaceDrops(ctx, 's')).toBe(2);
-  });
-
-  it('isn’t refused by a refusal of a read asked before a later answer', () => {
-    const ctx = session();
-    const early = tick();
-    noteSpaceServed(ctx, 's', tick());
-    noteSpaceRefused(ctx, 's', early);
-    expect(spaceRefused(ctx, 's')).toBe(false);
-  });
-
-  it('is noted by the server’s reads only: a failure that isn’t a refusal changes nothing', async () => {
-    const ctx = session();
-    await expect(
-      servedRead(
-        ctx,
-        's',
-        async () => {
-          throw new Refused('gone');
-        },
-        refused,
-      ),
-    ).rejects.toBeInstanceOf(Refused);
-    expect(spaceRefused(ctx, 's')).toBe(true);
-    // Offline, or a busy server: still refused.
-    const busy = new Error('429');
-    await expect(
-      servedRead(
-        ctx,
-        's',
-        async () => {
-          throw busy;
-        },
-        refused,
-      ),
-    ).rejects.toBe(busy);
-    expect(spaceRefused(ctx, 's')).toBe(true);
-    await expect(servedRead(ctx, 's', async () => 'tree', refused)).resolves.toBe('tree');
-    expect(spaceRefused(ctx, 's')).toBe(false);
   });
 
   it('tells its listeners when a space is refused or cleared, not on every answer', () => {
@@ -112,6 +77,92 @@ describe('a space the server refused', () => {
     noteSpaceServed(ctx, 's', tick());
     expect(told).toBe(2);
     expect(spaceRefusalCount()).toBe(count + 2);
+    stop();
+  });
+});
+
+describe('the space’s tree query', () => {
+  /** A tree query as `treeOptions` makes it: what the server answers, noted with when it was asked. */
+  function setup() {
+    const ctx = session();
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const stop = followTrees(queries.getQueryCache(), ctx, refused);
+    let answer: () => object = () => ({ pages: ['a'] });
+    let kept = false;
+    const load = () =>
+      queries
+        .fetchQuery({
+          queryKey: ['tree', 's'],
+          staleTime: 0,
+          queryFn: async () => {
+            const asked = tick();
+            try {
+              const tree = answer();
+              if (!kept) noteAsked(tree, asked);
+              return tree;
+            } catch (error) {
+              noteAsked(error, asked);
+              throw error;
+            }
+          },
+          structuralSharing: (before: unknown, next: unknown) => {
+            const same = replaceEqualDeep(before, next);
+            carryAsked(next, same);
+            return same;
+          },
+        })
+        .catch(() => undefined);
+    return {
+      ctx,
+      load,
+      answer: (next: () => object) => (answer = next),
+      offline: (on: boolean) => (kept = on),
+      stop,
+    };
+  }
+
+  it('marks the space as its read is refused, and clears it with the tree given after', async () => {
+    const space = setup();
+    await space.load();
+    expect(spaceRefused(space.ctx, 's')).toBe(false);
+    space.answer(() => {
+      throw new Refused('404');
+    });
+    await space.load();
+    expect(spaceRefused(space.ctx, 's')).toBe(true);
+    // A busy server: still refused.
+    space.answer(() => {
+      throw new Error('429');
+    });
+    await space.load();
+    expect(spaceRefused(space.ctx, 's')).toBe(true);
+    // What's kept, offline: still refused.
+    space.offline(true);
+    space.answer(() => ({ pages: ['a'] }));
+    await space.load();
+    expect(spaceRefused(space.ctx, 's')).toBe(true);
+    // The server's tree, the same as the one kept before: cleared all the same.
+    space.offline(false);
+    await space.load();
+    expect(spaceRefused(space.ctx, 's')).toBe(false);
+    space.stop();
+  });
+
+  it('follows only the space’s own tree query', async () => {
+    const ctx = session();
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const stop = followTrees(queries.getQueryCache(), ctx, refused);
+    const refusal = new Refused('404');
+    noteAsked(refusal, tick());
+    await queries
+      .fetchQuery({
+        queryKey: ['tree', 's', 'served'],
+        queryFn: async () => {
+          throw refusal;
+        },
+      })
+      .catch(() => undefined);
+    expect(spaceRefused(ctx, 's')).toBe(false);
     stop();
   });
 });

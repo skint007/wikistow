@@ -1,12 +1,16 @@
 // The spaces the server refused this person since (#1354): gone, or closed
 // to them, as after another owner removed them or the space was deleted.
 // Members and owners, Groups and a group's screen show nothing of a space
-// marked so, as the web goes home. Only the server's own reads mark and
-// clear it, by when each was asked (`tick`): a refusal stands until a read
-// asked after it came is answered. A read asked before then, even one
-// answered later, or what's kept standing in offline, never lifts it; and
-// a refusal of a read asked before an answer already taken changes
-// nothing. As `withdrawals.ts` notes pages. Pure, so Node's tests run it.
+// marked so, as the web goes home. The space's tree decides, as its query
+// (`['tree', spaceId]`) settles with an answer from the server itself,
+// followed in React Query's cache (`followTrees`), so a mark clears only
+// once the tree the screens go by is the new answer: a refusal marks the
+// space, and only a tree the server gave to a read asked after that came
+// (`tick`) clears it. A read under way as it came, even one answered after
+// it, or what's kept standing in offline, never lifts it; and a refusal of
+// a read asked before an answer already taken changes nothing. Pure but
+// for React Query's cache, so Node's tests run it.
+import type { QueryCache } from '@tanstack/react-query';
 import type { ClientContext } from '@wikistow/client';
 import { tick } from './access';
 
@@ -37,7 +41,7 @@ function told(before: boolean, ctx: ClientContext, spaceId: string) {
   for (const listener of [...listeners]) listener();
 }
 
-/** The server refused a read of `spaceId` asked at `asked`, just now. */
+/** The server refused a read of `spaceId`'s tree asked at `asked`, just now. */
 export function noteSpaceRefused(ctx: ClientContext, spaceId: string, asked: number): void {
   const before = spaceRefused(ctx, spaceId);
   const mark = markOf(ctx, spaceId);
@@ -48,7 +52,7 @@ export function noteSpaceRefused(ctx: ClientContext, spaceId: string, asked: num
   told(before, ctx, spaceId);
 }
 
-/** The server answered a read of `spaceId` asked at `asked`. */
+/** The server gave `spaceId`'s tree to a read asked at `asked`. */
 export function noteSpaceServed(ctx: ClientContext, spaceId: string, asked: number): void {
   const before = spaceRefused(ctx, spaceId);
   const mark = markOf(ctx, spaceId);
@@ -56,7 +60,7 @@ export function noteSpaceServed(ctx: ClientContext, spaceId: string, asked: numb
   told(before, ctx, spaceId);
 }
 
-/** Whether the server refused `spaceId` since it last answered a read asked after that. */
+/** Whether the server refused `spaceId` since it last gave its tree to a read asked after that. */
 export function spaceRefused(ctx: ClientContext, spaceId: string): boolean {
   const mark = marks.get(ctx)?.get(spaceId);
   return mark !== undefined && mark.refusedAt > mark.served;
@@ -69,27 +73,49 @@ export function spaceRefused(ctx: ClientContext, spaceId: string): boolean {
 export const spaceDrops = (ctx: ClientContext, spaceId: string): number =>
   marks.get(ctx)?.get(spaceId)?.drops ?? 0;
 
+// When the read that gave each tree, or each refusal, was asked: only
+// those from the server itself are noted (`noteAsked`).
+const askedOf = new WeakMap<object, number>();
+
 /**
- * `read`, a read of `spaceId` from the server itself, noted as it ends: a
- * refusal (`refused`) marks the space, an answer clears a mark that came
- * before it was asked. Any other failure, offline or a busy server, notes
- * nothing.
+ * `answer`, a tree the server gave or its refusal, came from a read asked
+ * at `asked`: noted with it for `followTrees`. Not what's kept.
  */
-export async function servedRead<T>(
+export function noteAsked(answer: unknown, asked: number): void {
+  if (typeof answer === 'object' && answer !== null) askedOf.set(answer, asked);
+}
+
+/** `kept`, what React Query keeps for a tree it was given as `next`, came from `next`'s read. */
+export function carryAsked(next: unknown, kept: unknown): void {
+  if (typeof next !== 'object' || next === null) return;
+  const asked = askedOf.get(next);
+  if (asked !== undefined) noteAsked(kept, asked);
+}
+
+/**
+ * Follow each space's tree query (`['tree', spaceId]`) in `cache` as it
+ * settles: an answer from the server clears what was refused before it
+ * was asked, and a refusal (`refused`) from the server marks the space.
+ * Returns the way to stop.
+ */
+export function followTrees(
+  cache: Pick<QueryCache, 'subscribe'>,
   ctx: ClientContext,
-  spaceId: string,
-  read: () => Promise<T>,
   refused: (error: unknown) => boolean,
-): Promise<T> {
-  const asked = tick();
-  try {
-    const answer = await read();
-    noteSpaceServed(ctx, spaceId, asked);
-    return answer;
-  } catch (error) {
-    if (refused(error)) noteSpaceRefused(ctx, spaceId, asked);
-    throw error;
-  }
+): () => void {
+  return cache.subscribe((event) => {
+    if (event.type !== 'updated') return;
+    const [kind, spaceId, ...more] = event.query.queryKey as unknown[];
+    if (kind !== 'tree' || typeof spaceId !== 'string' || more.length > 0) return;
+    const { action } = event;
+    if (action.type === 'success' && !action.manual) {
+      const asked = askedOf.get(action.data as object);
+      if (asked !== undefined) noteSpaceServed(ctx, spaceId, asked);
+    } else if (action.type === 'error' && refused(action.error)) {
+      const asked = askedOf.get(action.error as object);
+      if (asked !== undefined) noteSpaceRefused(ctx, spaceId, asked);
+    }
+  });
 }
 
 export const onSpaceRefusals = (listener: () => void) => {

@@ -138,8 +138,12 @@ export function MembersScreen({ route, navigation, tools }: Props) {
   const failed = keys.error ?? shares.error;
   const spaceName = shareName(w, tree.data, null);
   useEffect(() => {
-    navigation.setOptions({ title: w.membersTitle });
-  }, [navigation, w]);
+    // Back says nothing of a space refused (#1354), as iOS names the tree's space there.
+    navigation.setOptions({
+      title: w.membersTitle,
+      headerBackButtonDisplayMode: refused ? 'minimal' : 'default',
+    });
+  }, [navigation, w, refused]);
 
   // Leaving for another screen: what was said here is for this visit only, as the web's dialog closing clears it.
   const go: typeof navigation.push = (...args) => {
@@ -485,7 +489,8 @@ export function MembersScreen({ route, navigation, tools }: Props) {
           contentContainerStyle={styles.screen}
           keyboardShouldPersistTaps="handled"
         >
-          <OfflineNote />
+          {/* Not over a space refused: what the phone kept of it isn't shown. */}
+          {!refused && <OfflineNote />}
           {refused && <SpaceRefused tools={tools} />}
           {!refused && panel}
           {/* Kept under the key-change warning, so what was being done survives it. */}

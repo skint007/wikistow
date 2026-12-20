@@ -70,13 +70,7 @@ import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
 import { live, refusal, type PagesTools } from './PagesTab';
-import {
-  onSpaceRefusals,
-  servedRead,
-  spaceDrops,
-  spaceRefused,
-  spaceRefusalCount,
-} from '../space-refusals';
+import { onSpaceRefusals, spaceDrops, spaceRefused, spaceRefusalCount } from '../space-refusals';
 import { LabelledField } from './settings-parts';
 import { ownerWorkChanged } from './PendingOwnerWork';
 
@@ -124,6 +118,25 @@ export function useSignedOutOn(tools: PagesTools, error: unknown) {
   }, [out, signedOut]);
 }
 
+/**
+ * `read`, an owner's read of the space; refused, the space's tree is
+ * asked again, whose answer says whether the space is still this
+ * person's (#1354, `space-refusals.ts`): only the tree marks or clears it.
+ */
+async function treeOnRefusal<T>(
+  queries: QueryClient,
+  spaceId: SpaceId,
+  read: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (refusal(error))
+      void queries.invalidateQueries({ queryKey: ['tree', spaceId], exact: true });
+    throw error;
+  }
+}
+
 /** The space's keys as this app sees them, for its owners: who they are, and who added this one. */
 export function useSpaceKeys(
   tools: PagesTools,
@@ -134,14 +147,12 @@ export function useSpaceKeys(
 ) {
   const online = useLive(tools);
   const { ctx, library } = tools;
+  const queries = useQueryClient();
   return useSharingQuery(tools, {
     queryKey: ['sharing', 'keys', spaceId],
     queryFn: () =>
-      servedRead(
-        ctx,
-        spaceId,
-        () => library.sharing.spaceKeys(ctx, spaceId, { refresh: true }),
-        refusal,
+      treeOnRefusal(queries, spaceId, () =>
+        library.sharing.spaceKeys(ctx, spaceId, { refresh: true }),
       ),
     enabled: enabled && online && !observeOnly,
   });
@@ -219,15 +230,11 @@ export function SpaceRefused({ tools }: { tools: PagesTools }) {
 /** A space's shares and their members, for its owners. */
 export function useShares(tools: PagesTools, spaceId: SpaceId, enabled: boolean) {
   const online = useLive(tools);
+  const queries = useQueryClient();
   return useSharingQuery(tools, {
     queryKey: ['sharing', 'shares', spaceId],
     queryFn: () =>
-      servedRead(
-        tools.ctx,
-        spaceId,
-        () => tools.library.sharing.listShares(tools.ctx, spaceId),
-        refusal,
-      ),
+      treeOnRefusal(queries, spaceId, () => tools.library.sharing.listShares(tools.ctx, spaceId)),
     enabled: enabled && online,
   });
 }
@@ -235,15 +242,11 @@ export function useShares(tools: PagesTools, spaceId: SpaceId, enabled: boolean)
 /** A space's groups, shares and direct grants, for its owners: for showing only. */
 export function useGroups(tools: PagesTools, spaceId: SpaceId, enabled: boolean) {
   const online = useLive(tools);
+  const queries = useQueryClient();
   return useSharingQuery(tools, {
     queryKey: ['sharing', 'groups', spaceId],
     queryFn: () =>
-      servedRead(
-        tools.ctx,
-        spaceId,
-        () => tools.library.sharing.loadGroups(tools.ctx, spaceId),
-        refusal,
-      ),
+      treeOnRefusal(queries, spaceId, () => tools.library.sharing.loadGroups(tools.ctx, spaceId)),
     enabled: enabled && online,
   });
 }
@@ -761,8 +764,11 @@ export function useKeyReview(
       }),
     [],
   );
+  // Only the review this panel was opened for: one cancelled since, as
+  // when the space was refused (#1354), closes nothing a newer one opened.
   const close = (outcome: KeyOutcome) => {
-    pending?.resolve(outcome);
+    if (!pending || open.current !== pending.resolve) return;
+    pending.resolve(outcome);
     open.current = null;
     setPending(null);
   };

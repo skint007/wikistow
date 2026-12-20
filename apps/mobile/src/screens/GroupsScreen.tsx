@@ -130,7 +130,8 @@ export function GroupsScreen({ route, navigation, tools }: ListProps) {
         contentContainerStyle={styles.screen}
         keyboardShouldPersistTaps="handled"
       >
-        <OfflineNote />
+        {/* Not over a space refused: what the phone kept of it isn't shown. */}
+        {!refused && <OfflineNote />}
         {!refused && (
           <Line muted>{filled(w.groupsAbout, { name: named(shareName(w, tree, null)) })}</Line>
         )}
@@ -305,6 +306,7 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
   const { tree, owner, gate, refused, guard } = useOwnerGate(tools, spaceId, () => {
     setDoingNow(null);
     setDoneNow(null);
+    setDeletedNow(false);
     closeSheet();
     cancelReview();
   });
@@ -332,7 +334,8 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
   const setDoing = guard(setDoingNow);
   const setDone = guard(setDoneNow);
   // Once it's deleted, the screen says so instead of showing the group gone.
-  const [deleted, setDeleted] = useState(false);
+  const [deleted, setDeletedNow] = useState(false);
+  const setDeleted = guard(setDeletedNow);
   const headerHeight = useHeaderHeight();
   const name = group ? groupName(w, group) : w.groupTitle;
   useEffect(() => {
@@ -537,7 +540,7 @@ export function GroupScreen({ route, navigation, tools }: GroupProps) {
           contentContainerStyle={styles.screen}
           keyboardShouldPersistTaps="handled"
         >
-          <OfflineNote />
+          {!refused && <OfflineNote />}
           {refused ? gate : panel}
           {!refused && (
             <View style={[styles.stack, panel !== null && { display: 'none' }]}>
