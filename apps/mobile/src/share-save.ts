@@ -177,8 +177,9 @@ export async function saveShare(
   // whose text it doesn't hold. Only where nothing waits for the page there
   // (`seen: null`), so no other window's change is written over; else it is
   // tried again once that change has gone. Only while every file it names
-  // is held here, or was taken by the server within the hour, as noted
-  // (`uploaded`): one neither has, as one a change of keys failed to move,
+  // is held here, which its send uploads again before it, whenever the
+  // person merges: never relying on an upload the server lets go of after a
+  // day. One this phone lacks, as one a change of keys failed to move,
   // leaves it to be tried again, as the share's offline save waits, and the
   // share's copies stay (#1180).
   const keptAsConflict = async (
@@ -188,13 +189,7 @@ export async function saveShare(
     const queue = ctx.keptContent?.queue;
     if (!queue) return { kind: 'failed' };
     try {
-      const held = new Set((await queue.held(refs)).map((ref) => ref.blobHash));
-      const taken = (ref: AttachmentRef) => {
-        const at = progress.uploaded.get(ref.blobHash);
-        const since = at === undefined ? Infinity : Date.now() - at;
-        return since >= 0 && since < UPLOADED_MS;
-      };
-      if (!refs.every((ref) => held.has(ref.blobHash) || taken(ref))) return { kind: 'failed' };
+      if ((await queue.held(refs)).length < refs.length) return { kind: 'failed' };
       await queue.saveDraft({
         page,
         basedOn: progress.ids.revisionId,

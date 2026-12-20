@@ -588,7 +588,7 @@ describe('saving a share', () => {
     share.progress.release?.();
   });
 
-  it('keeps no conflict naming a file neither this phone nor the server has (#1180)', async () => {
+  it('keeps no conflict naming a file this phone doesn’t hold (#1180)', async () => {
     const device = await phone();
     const share = shareOf('a');
     // Made, then offline: its file is kept on the phone only.
@@ -610,6 +610,34 @@ describe('saving a share', () => {
     });
     expect(await device.queue().entry(pageId)).toBeNull();
     expect(share.progress).toMatchObject({ saved: false, conflict: false });
+  });
+
+  it('keeps no conflict naming a file the server took just now but this phone lost (#1180)', async () => {
+    const device = await phone();
+    const share = shareOf('a');
+    theirsAsMade(device);
+    // Found, online: its file goes to the server at attach, then the sheet goes.
+    expect(
+      await saveShare(
+        device.saving(),
+        share,
+        place,
+        'Seeds',
+        () => share.progress.attached.size === 1,
+      ),
+    ).toEqual({ kind: 'gone' });
+    const ref = share.progress.attached.get('a')!;
+    expect(share.progress.uploaded.has(ref.blobHash)).toBe(true);
+    // The queue no longer holds it: the server lets go of it after a day,
+    // maybe before the person merges, so the conflict waits for it.
+    share.progress.release?.();
+    await device.queue().sent([ref]);
+    const pageId = share.progress.ids.pageId;
+    await theirsLand(device, pageId);
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    expect(await device.queue().entry(pageId)).toBeNull();
   });
 
   it('keeps no conflict while the account is full, trying again once there’s room (#1180)', async () => {
