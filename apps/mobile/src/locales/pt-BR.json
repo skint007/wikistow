@@ -2795,6 +2795,7 @@
   },
   "picks": {
     "kept": "Desbloqueie para continuar com a foto ou o arquivo que você escolheu.",
+    "preparing": "Preparando a foto que você escolheu…",
     "coverChanged": "A capa desta página mudou enquanto o cofre estava bloqueado, então a foto que você escolheu não foi usada."
   }
 }

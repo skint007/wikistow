@@ -2795,6 +2795,7 @@
   },
   "picks": {
     "kept": "Sblocca per continuare con la foto o il file che hai scelto.",
+    "preparing": "Preparazione della foto che hai scelto…",
     "coverChanged": "La copertina di questa pagina è cambiata mentre la cassaforte era bloccata, quindi la foto scelta non è stata usata."
   }
 }

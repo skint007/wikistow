@@ -2795,6 +2795,7 @@
   },
   "picks": {
     "kept": "Lås opp for å fortsette med bildet eller filen du valgte.",
+    "preparing": "Gjør klar bildet du valgte …",
     "coverChanged": "Forsiden til denne siden ble endret mens hvelvet var låst, så bildet du valgte ble ikke brukt."
   }
 }

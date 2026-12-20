@@ -50,6 +50,13 @@ module.exports = {
         // person's language only if the app lists it here, and English
         // otherwise, whatever the app's own catalogs hold.
         CFBundleLocalizations: LANGUAGES,
+        // The status bar follows the palette shown, not the phone's light
+        // or dark: App.tsx sets the windows' style to the palette's
+        // (`Appearance.setColorScheme`), and expo-status-bar sets the bar's
+        // (a plugin theme's too, SignedInTabs.tsx). Both reach the bar only
+        // when no screen decides it: with screens deciding, iOS 27 drops the
+        // app-wide style, and react-native-screens' "auto" reads the phone's.
+        UIViewControllerBasedStatusBarAppearance: false,
       },
       supportsTablet: true,
     },

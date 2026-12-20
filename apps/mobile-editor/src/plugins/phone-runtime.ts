@@ -31,7 +31,7 @@ import {
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { createLocation } from '@/plugins/location';
-import type { Caller, HostPages } from '@/plugins/pages';
+import { writeLimit, type Caller, type HostPages } from '@/plugins/pages';
 import {
   createRuntime,
   type PluginRuntime,
@@ -44,6 +44,7 @@ import { FailedNote } from '@/plugins/views';
 import pluginHost from '../../../web/public/plugin-host.js?raw';
 import type { Drawing, HandleData, Registered, ToPage } from './frame-protocol';
 import { lookOf, openFrame, type Frame } from './frames';
+import { withoutNarrowed, writesKept } from './narrowed';
 
 /** A plugin as the app gives it: approved, turned on, its files read. */
 export type PhonePlugin = {
@@ -232,6 +233,8 @@ export function createPhoneRuntime({
   handle: (caller: Caller, shown: ShownPage) => PageHandle;
 }): PhoneRuntime {
   let current: PluginSet | null = null;
+  /** The sets given, each listed after the one before (`set`). */
+  let setting: Promise<void> = Promise.resolve();
   // Another object for each set given: the runtime ends what runs and starts afresh.
   let token: object | null = null;
   const listeners = new Set<() => void>();
@@ -883,6 +886,8 @@ export function createPhoneRuntime({
 
   runtime = createRuntime(store, {
     session,
+    // One count a version, which an activation started afresh counts on (#1470).
+    writeLimit: writesKept(writeLimit),
     pages,
     handle,
     changed: () => {},
@@ -913,16 +918,29 @@ export function createPhoneRuntime({
       for (const [frame, parent] of placed) frame.restyle(lookOf(parent));
     },
     async set(next) {
-      const opening = (current === null) !== (next === null);
-      current = next;
-      // Opened or ended: what ran ends, and what is listed starts afresh.
-      if (opening) {
-        token = next ? {} : null;
-        for (const listener of listeners) listener();
-      }
       const own = runtime;
+      // Each set is listed in turn, after the one before, whoever gives it
+      // and whether or not they wait: one never reads what a later one put.
+      const applied = setting.then(async () => {
+        const opening = (current === null) !== (next === null);
+        // One whose page access narrowed ends first, with what it drew, and
+        // starts again below with the rest (#1470).
+        const first = withoutNarrowed(current, next);
+        if (first && own) {
+          current = first;
+          await own.refresh();
+        }
+        current = next;
+        // Opened or ended: what ran ends, and what is listed starts afresh.
+        if (opening) {
+          token = next ? {} : null;
+          for (const listener of listeners) listener();
+        }
+        await own?.refresh();
+      });
+      setting = applied.catch(() => {});
+      await applied;
       if (!own) return;
-      await own.refresh();
       // Each one's start, or its time up: one whose `activate` waits on
       // something, as the page shown, holds up nothing.
       await Promise.all(
