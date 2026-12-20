@@ -81,8 +81,34 @@ type ReplaceGiven = {
   set: PluginSet | null;
   language: string;
   region: 'search.results';
-  draw: { pluginId: string; props: unknown; gen: number } | null;
+  /**
+   * `binding`: the plugin's version and page access the app checked it
+   * against (`bindingOf`), drawn only with those plugins in place.
+   */
+  draw: { pluginId: string; binding: string; props: unknown; gen: number } | null;
 };
+
+/** The plugin's version and page access, as the app checked them for a draw (`bindingOf` there). */
+const bindingOf = (set: PluginSet | null, pluginId: string) => {
+  const entry = set?.plugins.find(({ plugin }) => plugin.manifest.id === pluginId);
+  return entry ? JSON.stringify([entry.plugin.key, entry.access]) : null;
+};
+
+/** What of a set its plugins start again for, as `phone.set` takes it: unchanged, nothing to set again. */
+const setKey = (set: PluginSet | null) =>
+  set === null
+    ? 'null'
+    : JSON.stringify([
+        set.runtime.length,
+        set.plugins.map(({ plugin, access, settings }) => [
+          plugin.manifest.id,
+          plugin.key,
+          plugin.enabled,
+          plugin.ownParts,
+          access,
+          settings,
+        ]),
+      ]);
 
 /** What the app gives a plugin page's document: the plugins, and which view to draw. */
 type ViewGiven = { set: PluginSet | null; language: string; pluginId: string; viewId: string };
@@ -421,8 +447,14 @@ function drawReplace() {
   tellReplacer();
   const want = now.draw;
   const current = phone.runtime.get().replaced[now.region];
-  // Nothing to draw, or another plugin's view here than the app decided for.
-  if (!want || !current || current.pluginId !== want.pluginId) {
+  // Nothing to draw, another plugin's view here than the app decided for,
+  // or its plugins here not those the app checked it against.
+  if (
+    !want ||
+    !current ||
+    current.pluginId !== want.pluginId ||
+    bindingOf(now.set, want.pluginId) !== want.binding
+  ) {
     undrawReplace();
     if (want) tell({ type: 'replaceState', gen: want.gen, holds: false });
     return;
@@ -453,9 +485,13 @@ function drawReplace() {
       // Only the view drawn now speaks, for the inputs it has now.
       if (replaceDrawn !== drawn) return;
       if (state.failed) {
-        replaceFailed = { view, gen: channel.gen };
+        // Its frame is gone. Failed for the inputs it has now: not drawn
+        // again for them. For older ones: drawn afresh for these.
+        const now = state.gen === channel.gen;
+        if (now) replaceFailed = { view, gen: channel.gen };
         tell({ type: 'replaceState', gen: channel.gen, holds: false });
         undrawReplace();
+        if (!now) drawReplace();
         return;
       }
       if (state.gen === channel.gen)
@@ -473,11 +509,21 @@ function drawReplace() {
 // Its plugins changed, as one registering its view late or turned off: drawn again.
 phone.runtime.subscribe(drawReplace);
 
+/** The plugins set last, as `setKey` says them. */
+let replaceSetKey: string | null = null;
+
 reader.wikistowPluginReplace = (next) => {
   replaceGiven = next;
   giving = giving.then(async () => {
+    // Given something newer meanwhile: only the latest is set and drawn.
+    if (replaceGiven !== next) return;
     await showLanguage(next.language as ShownLanguage).catch(() => {});
-    await phone.set(next.set);
+    // The same plugins as last set: nothing starts again, nor waits.
+    const key = setKey(next.set);
+    if (key !== replaceSetKey) {
+      await phone.set(next.set);
+      replaceSetKey = key;
+    }
     replaceApplied = next;
     drawReplace();
   });

@@ -154,7 +154,11 @@ export function SearchTab({
   // Whose view replaces them in its document, as it says.
   const [replacer, setReplacer] = useState<string | null>(null);
   // What it may draw, decided here alone, numbered.
-  const { draw, settled } = useReplaceDraw(tools.plugins, inputs, replacer);
+  // Checked again each time the index is built or what was taken away
+  // changes, as a page moved where the plugin can't read it.
+  const indexBuilt = useRef(0);
+  const again = useMemo(() => (indexBuilt.current += 1), [indexing, keptRuns, withdrawals]);
+  const { draw, settled } = useReplaceDraw(tools.plugins, inputs, replacer, again);
   // What its document says its view holds, for which number.
   const [holding, setHolding] = useState<{ gen: number; holds: boolean } | null>(null);
   // Its view shows only once it holds something for what may be drawn now.
@@ -208,7 +212,13 @@ export function SearchTab({
           // A plugin replaces the results (`search.results`, #1270): its view,
           // under Search's own, which shows until it holds something for
           // what may be drawn now.
-          <View style={StyleSheet.absoluteFill}>
+          <View
+            style={StyleSheet.absoluteFill}
+            // Covered, as Search's own shows: not reached by touch nor a screen reader.
+            pointerEvents={replaced ? 'auto' : 'none'}
+            importantForAccessibility={replaced ? 'auto' : 'no-hide-descendants'}
+            accessibilityElementsHidden={!replaced}
+          >
             <PluginSurface
               plugins={tools.plugins}
               entry="wikistowPluginReplace"

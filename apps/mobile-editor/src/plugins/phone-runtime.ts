@@ -572,7 +572,13 @@ export function createPhoneRuntime({
               clearTimeout(timer);
               own().viewFailed(pluginId, new Error(message.message));
               note = fail();
-              channel?.told({ gen: -1, holds: false, failed: true });
+              // For the inputs it failed on, if it says; otherwise those it has now.
+              channel?.told({
+                gen:
+                  'gen' in message && typeof message.gen === 'number' ? message.gen : channel.gen,
+                holds: false,
+                failed: true,
+              });
             },
             sized: () => clearTimeout(timer),
             ...((page || channel) && { fill: true }),

@@ -977,7 +977,10 @@ describe('the phone’s plugins', () => {
     ]);
     const result = (pageId: string) => ({ spaceId: SPACE, pageId, title: pageId, draft: false });
     const inside = { query: 'soup', results: [result('page-in')] };
-    expect(await plugins.searchResultsFor('finder', inside)).toEqual(inside);
+    expect(await plugins.searchResultsFor('finder', inside)).toEqual({
+      props: inside,
+      binding: JSON.stringify([HASH, inFolder]),
+    });
     // One result it can't read: nothing, so none goes missing.
     expect(
       await plugins.searchResultsFor('finder', {

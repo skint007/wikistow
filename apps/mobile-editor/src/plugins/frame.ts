@@ -361,26 +361,40 @@ const SHOWING = new Set([
   'textarea',
 ]);
 /** What never shows what it holds. */
-const UNSHOWN = new Set(['style', 'script', 'template', 'noscript']);
+const UNSHOWN = new Set(['style', 'script', 'template', 'noscript', 'head']);
+
+/** Whether `element` is drawn at all: not hidden, nor out of the layout. */
+function drawn(element: Element): boolean {
+  if (element instanceof HTMLElement && element.hidden) return false;
+  if (element instanceof HTMLInputElement && element.type === 'hidden') return false;
+  const style = getComputedStyle(element);
+  return style.display !== 'none' && style.visibility !== 'hidden';
+}
 
 /**
  * Whether `node` holds something a person sees: text, or an image or a
- * control, in it or in a shadow root in it, open or closed. `seen` is told
- * of each shadow root looked in, to follow it.
+ * control, drawn, as the page is rendered: an element with a shadow root,
+ * open or closed, shows that root, and a slot in it what is slotted there,
+ * or its own fallback. `seen` is told of each shadow root looked in, to follow it.
  */
 function holdsIn(node: Node, seen: (root: ShadowRoot) => void): boolean {
   if (node.nodeType === Node.TEXT_NODE) return (node.textContent ?? '').trim() !== '';
+  let children: Iterable<Node> = node.childNodes;
   if (node instanceof Element) {
     const name = node.localName.toLowerCase();
-    if (UNSHOWN.has(name)) return false;
+    if (UNSHOWN.has(name) || !drawn(node)) return false;
     if (SHOWING.has(name)) return true;
     const shadow = shadows.get(node) ?? node.shadowRoot;
     if (shadow) {
+      // Its own children show only where its shadow root slots them.
       seen(shadow);
-      if (holdsIn(shadow, seen)) return true;
+      children = shadow.childNodes;
+    } else if (node instanceof HTMLSlotElement) {
+      const slotted = node.assignedNodes({ flatten: true });
+      if (slotted.length > 0) children = slotted;
     }
   } else if (!(node instanceof DocumentFragment)) return false;
-  for (const child of node.childNodes) if (holdsIn(child, seen)) return true;
+  for (const child of children) if (holdsIn(child, seen)) return true;
   return false;
 }
 
@@ -396,7 +410,14 @@ function followHolds(root: HTMLElement, gen: number): () => void {
   const watch = (node: Node) => {
     if (observed.has(node)) return;
     observed.add(node);
-    observer.observe(node, { childList: true, subtree: true, characterData: true });
+    observer.observe(node, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      // Hidden or shown again, or slotted elsewhere.
+      attributes: true,
+      attributeFilter: ['hidden', 'style', 'class', 'slot', 'type'],
+    });
   };
   const tell = () => {
     const holds = holdsIn(root, watch);
@@ -448,7 +469,7 @@ function drawReplaced() {
     cleanup = view(root, JSON.parse(JSON.stringify(inputs.props ?? null)) as never);
   } catch (error) {
     root.remove();
-    post({ type: 'failed', message: failed(error) });
+    post({ type: 'failed', message: failed(error), gen: inputs.gen });
     return;
   }
   replaceDrawn = { root, cleanup, stop: followHolds(root, inputs.gen) };

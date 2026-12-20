@@ -450,14 +450,14 @@ Defined in `DATA_REGIONS` ([src/host.ts](src/host.ts)). Plugin CSS can hide or r
 | `folder.view` | Read access to that folder | `entries` change |
 | `space.sidebar` | Read access to the **entire** space (not partial folders) | `tree` changes |
 | `page.reader` | Read access to that page | Page/version changes or text changes while reading |
-| `search.results` | Read access to **every** returned result | Results change (prior view stays until ready) |
+| `search.results` | Read access to **every** returned result | Results change (on the web the prior view stays until ready; on the phone the app's list shows until the new one holds something) |
 
 Outside granted access, the app's built-in view shows so unreadable items never silently disappear.
 
 <details>
 <summary>Region-specific behavior: `search.results`, `page.reader`, `space.sidebar`, and `rail`</summary>
 
-- **`search.results`:** replaces only the list once a query is typed; the search box, helper line, and `>` command list stay the app's. Props: `{ query, results }` (app's results, best first, max 50, each `{ spaceId, pageId, title, draft }`). You can re-rank with `host.pages.search(query)`, though it builds its own index per call and is slower. Open a result with `host.app.navigate({ kind: 'page', spaceId, pageId, version: draft ? 'draft' : undefined })` (closes the dialog). Arrow keys and Enter drive only the app's list, so render results as Tab-reachable links or buttons. Render an empty state (e.g. "No pages match"), since an empty element is treated as a failed view.
+- **`search.results`:** replaces only the list once a query is typed (on the phone, once it is searched for: see **In the phone app**); the search box, helper line, and `>` command list stay the app's. Props: `{ query, results }` (app's results, best first, max 50, each `{ spaceId, pageId, title, draft }`). You can re-rank with `host.pages.search(query)`, though it builds its own index per call and is slower. Open a result with `host.app.navigate({ kind: 'page', spaceId, pageId, version: draft ? 'draft' : undefined })` (closes the dialog). Arrow keys and Enter drive only the app's list, so render results as Tab-reachable links or buttons. Render an empty state (e.g. "No pages match"), since an empty element is treated as a failed view.
 - **`page.reader`:** replaces published body text only; the card, banner, title, toolbar, properties, and draft editor stay the app's. Props: `{ page, markdown }` (body after frontmatter, including live reader edits like ticked tasks). Use `host.app.renderMarkdown(element, markdown, { page: page.page })` to render the standard output and wrap it.
 - **`space.sidebar` and `rail`:** replaced at every size, including the phone navigation drawer (which closes on navigation). In the phone drawer's rail, calling `host.app.navigate` to a space within 1 second of a tap or keypress inside the rail keeps the drawer open on that space's sidebar; call it directly from the press handler, not a later timer or script. `space.sidebar` replaces only the page tree and filter inside the sidebar card; space name, space menu (members, sharing, export), New page above, and agent activity below stay the app's. Use `host.app.navigate` for links and `host.app.location` for active state.
 

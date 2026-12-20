@@ -572,15 +572,19 @@ export class PhonePlugins {
    * given for `inputs`, as the web works it out (`searchResultsProps`): the
    * query and every result, only where it runs, replaces them, unless the
    * person keeps the app's own there, and can read every result as its page
-   * access is set now, through the calls it would make itself; null otherwise.
+   * access is set now, through the calls it would make itself; null
+   * otherwise. `binding`: the version and page access of the plugin it was
+   * checked for, as the set it runs in lists them (`bindingOf`), which a
+   * page draws it only with.
    */
   async searchResultsFor(
     pluginId: string,
     inputs: SearchResultsProps,
-  ): Promise<SearchResultsProps | null> {
+  ): Promise<{ props: SearchResultsProps; binding: string } | null> {
     const set = await this.set();
-    const running = set.plugins.find((each) => each.plugin.manifest.id === pluginId)?.plugin;
-    if (!running || !replaces(running, 'search.results')) return null;
+    const entry = set.plugins.find((each) => each.plugin.manifest.id === pluginId);
+    const running = entry?.plugin;
+    if (!entry || !running || !replaces(running, 'search.results')) return null;
     const { searchResultsProps } = await host();
     // No page is shown where it draws.
     const place: CallPlace = {
@@ -588,7 +592,7 @@ export class PhonePlugins {
       read: () => Promise.reject(invalid()),
       open: () => {},
     };
-    return searchResultsProps(
+    const props = await searchResultsProps(
       {
         pages: {
           tree: (spaceId) => this.answer(pluginId, 'pages.tree', [spaceId], place) as never,
@@ -597,6 +601,7 @@ export class PhonePlugins {
       },
       inputs,
     ).catch(() => null);
+    return props && { props, binding: bindingOf(entry) };
   }
 
   /** `page`'s `version` at `revision`, as `pluginId` reads it through a page handle (`readShown`). */
@@ -673,6 +678,13 @@ export function replacerOf(set: PluginSet, region: string): InstalledPlugin | nu
   for (const { plugin } of set.plugins) if (replaces(plugin, region)) return plugin;
   return null;
 }
+
+/**
+ * A plugin's version and page access as a set lists them: what a draw the
+ * app checked for it is bound to, which a page compares with its own set
+ * (`reader-plugins.ts`, written alike).
+ */
+export const bindingOf = (entry: PhonePlugin) => JSON.stringify([entry.plugin.key, entry.access]);
 
 /** Whether `plugin` may replace `region`: its manifest says so, and the person doesn't keep the app's own there. */
 const replaces = (plugin: InstalledPlugin, region: string) =>

@@ -15,7 +15,7 @@ const pluginsGiving = (refused: string[] = []) =>
       inputs: { query: string; results: { pageId: string }[] },
     ) =>
       pluginId === 'finder' && inputs.results.every(({ pageId }) => !refused.includes(pageId))
-        ? inputs
+        ? { props: inputs, binding: 'v1' }
         : null,
   }) as never;
 
@@ -31,11 +31,24 @@ describe('what a plugin replacing the search results draws', () => {
     const first = await replaceDrawFor(ask([result('a'), result('b')]), null, next);
     expect(first).toEqual({
       pluginId: 'finder',
+      binding: 'v1',
       props: { query: 'soup', results: [result('a'), result('b')] },
       gen: 1,
     });
     // The same again, as the index built again: kept, with its number.
     expect(await replaceDrawFor(ask([result('a'), result('b')]), first, next)).toBe(first);
+    // Checked for another version of the plugin: drawn afresh, numbered anew.
+    const other = {
+      plugins: {
+        searchResultsFor: async (_id: string, inputs: unknown) => ({
+          props: inputs,
+          binding: 'v2',
+        }),
+      } as never,
+      replacer: 'finder',
+      inputs: { query: 'soup', results: [result('a'), result('b')] },
+    };
+    expect(await replaceDrawFor(other, first, () => 99)).toMatchObject({ binding: 'v2', gen: 99 });
     // One result taken away: drawn afresh, numbered anew.
     const second = await replaceDrawFor(ask([result('a')]), first, next);
     expect(second).toMatchObject({ props: { results: [result('a')] }, gen: 2 });

@@ -99,7 +99,8 @@ export type ToPage =
   | ({ type: 'registered' } & Registered)
   | { type: 'started' }
   | { type: 'startFailed'; message: string }
-  | { type: 'failed'; message: string }
+  /** `gen`: a replacing view's, for the inputs it failed to draw. */
+  | { type: 'failed'; message: string; gen?: number }
   | { type: 'size'; width: number; height: number }
   | { type: 'commandDone'; id: number; error?: { code: PluginErrorCode; message: string } }
   | { type: 'handlerFailed'; event: string; message: string }

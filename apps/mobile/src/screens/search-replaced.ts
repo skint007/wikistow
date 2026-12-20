@@ -10,8 +10,16 @@ import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { SearchResultsProps } from '@wikistow/client/plugin-host';
 import type { PhonePlugins } from '../plugins';
 
-/** What the page is to draw: the plugin's view, given `props`, numbered `gen`. */
-export type ReplaceDraw = { pluginId: string; props: SearchResultsProps; gen: number };
+/**
+ * What the page is to draw: the plugin's view, given `props`, numbered
+ * `gen`, with the version and access it was checked for (`binding`).
+ */
+export type ReplaceDraw = {
+  pluginId: string;
+  binding: string;
+  props: SearchResultsProps;
+  gen: number;
+};
 
 /** What decides what is drawn: the plugins, what to give, and whose view replaces them there. */
 export type ReplaceAsk = {
@@ -31,30 +39,38 @@ export async function replaceDrawFor(
   next: () => number,
 ): Promise<ReplaceDraw | null> {
   if (!ask) return null;
-  const props = await ask.plugins.searchResultsFor(ask.replacer, ask.inputs).catch(() => null);
-  if (!props) return null;
-  if (before?.pluginId === ask.replacer && JSON.stringify(before.props) === JSON.stringify(props))
+  const checked = await ask.plugins.searchResultsFor(ask.replacer, ask.inputs).catch(() => null);
+  if (!checked) return null;
+  const { props, binding } = checked;
+  if (
+    before?.pluginId === ask.replacer &&
+    before.binding === binding &&
+    JSON.stringify(before.props) === JSON.stringify(props)
+  )
     return before;
-  return { pluginId: ask.replacer, props, gen: next() };
+  return { pluginId: ask.replacer, binding, props, gen: next() };
 }
 
 /**
  * What the page is to draw for Search's results now, and whether it is
  * being worked out again (`settled` false): while it is, what was drawn
  * may no longer be what may be shown, so Search shows its own list.
- * Worked out again as the inputs, the replacer or the plugins change; only
- * the latest working out holds.
+ * Worked out again as the inputs, the replacer or the plugins change, and
+ * as `again` does (the index built again, which may have moved a result
+ * where the plugin can't read it, the same as before); only the latest
+ * working out holds.
  */
 export function useReplaceDraw(
   plugins: PhonePlugins | undefined,
   inputs: SearchResultsProps | null,
   replacer: string | null,
+  again: number,
 ): { draw: ReplaceDraw | null; settled: boolean } {
   const changes = useSyncExternalStore(
     plugins?.subscribe ?? noSubscribe,
     plugins?.changes ?? noChanges,
   );
-  const key = JSON.stringify([inputs, replacer, changes]);
+  const key = JSON.stringify([inputs, replacer, changes, again]);
   const [state, setState] = useState<{ draw: ReplaceDraw | null; for: string }>({
     draw: null,
     for: '',
