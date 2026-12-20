@@ -34,3 +34,53 @@ describe('a sample handle given the revision it last read', () => {
     expect(samples.get()[0]?.markdown).toBe('Again');
   });
 });
+
+describe('a change that isn’t text (#1472)', () => {
+  const writer: Caller = { ...caller, access: 'write' };
+  const at = { spaceId: SAMPLE_SPACE, folderId: null };
+  const setUp = () => {
+    const samples = sampleStore({ askTrash: async () => false });
+    const sample = samples.put({ title: 'Sample', markdown: 'Hi' });
+    const page = { spaceId: SAMPLE_SPACE, pageId: sample.pageId };
+    return { samples, page, base: String(sample.revision), pages: samples.pages(writer) };
+  };
+  // As a plugin's call comes from the page, past what the SDK's types allow.
+  const loose = <T>(value: unknown) => value as T;
+
+  it('is refused by saveDraft, create and saveDrafts, and leaves the samples as they were', async () => {
+    const { samples, page, base, pages } = setUp();
+    const before = samples.get();
+    await expect(pages.saveDraft(page, loose({ base, title: null }))).rejects.toMatchObject({
+      code: 'invalid',
+    });
+    await expect(pages.saveDraft(page, loose({ base, markdown: 5 }))).rejects.toMatchObject({
+      code: 'invalid',
+    });
+    await expect(pages.create(at, loose({ title: 7 }))).rejects.toMatchObject({ code: 'invalid' });
+    await expect(
+      pages.create(at, loose({ title: 'Made', markdown: ['no'] })),
+    ).rejects.toMatchObject({ code: 'invalid' });
+    await expect(
+      pages.saveDrafts([loose({ page, base, title: { not: 'text' } })]),
+    ).rejects.toMatchObject({ code: 'invalid' });
+    expect(samples.get()).toBe(before);
+    expect(samples.get().map(({ title }) => title)).toEqual(['Sample']);
+  });
+
+  it('is refused by a handle’s edit, as data that isn’t JSON is', async () => {
+    const { samples, page } = setUp();
+    const { edit } = samples.handle(writer, { page, version: 'draft' });
+    await expect(edit?.(loose({ title: null }))).rejects.toMatchObject({ code: 'invalid' });
+    await expect(edit?.(loose({ data: Number.NaN }))).rejects.toMatchObject({ code: 'invalid' });
+    expect(samples.get()[0]).toMatchObject({ title: 'Sample', markdown: 'Hi', data: null });
+  });
+
+  it('saves text and JSON as before, with a data key named __proto__ kept', async () => {
+    const { samples, page, base, pages } = setUp();
+    const data = JSON.parse('{"__proto__": 1, "n": 2}') as Record<string, number>;
+    await pages.saveDraft(page, { base, title: 'Renamed', data });
+    const saved = samples.get()[0];
+    expect(saved?.title).toBe('Renamed');
+    expect(Object.keys(saved?.data ?? {})).toEqual(['__proto__', 'n']);
+  });
+});

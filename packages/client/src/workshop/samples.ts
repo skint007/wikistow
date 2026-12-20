@@ -9,6 +9,7 @@ import {
   type PageRef,
   type PageVersion,
 } from '@wikistow/plugin-sdk';
+import { METHODS } from '@wikistow/plugin-sdk/protocol';
 import * as searchOperations from '../operations/search.ts';
 import { pageRows, queryRows, readableSpace, readPluginQuery } from '../plugin-host/page-rows.ts';
 import type { Caller, HostPages } from '../plugin-host/pages.ts';
@@ -45,6 +46,22 @@ const failure = (error: unknown) =>
     : new PluginError('failed', error instanceof Error ? error.message : 'Something went wrong');
 const elsewhere = () =>
   new PluginError('not-found', 'The workshop’s preview has only its own sample pages');
+
+/**
+ * `args` as the SDK types `method`'s (`METHODS`), as the app's host checks
+ * a plugin's call before its page operations see it: a change's title and
+ * Markdown text or left out, its data JSON. Anything else is refused
+ * `invalid`, before it reaches a sample (#1472). The arguments are handed
+ * on as they came, only once they pass: Zod's copy would drop a data key
+ * named `__proto__`, as `isPagePayload` says.
+ */
+function checked(
+  method: 'pages.create' | 'pages.saveDraft' | 'pages.saveDrafts' | 'page.edit',
+  args: unknown[],
+): void {
+  if (!METHODS[method].safeParse(args).success)
+    throw new PluginError('invalid', 'Invalid arguments or ID');
+}
 
 /** The preview's editor of a sample: what is typed handed over, and its cursor. */
 export type SampleEditor = {
@@ -354,7 +371,10 @@ export function sampleStore({
           if (query.spaceId !== SAMPLE_SPACE) throw elsewhere();
           return queryRows(read, indexed());
         },
-        async create({ spaceId, folderId }, { title, markdown = '', data }) {
+        async create(ref, page) {
+          checked('pages.create', [ref, page]);
+          const { spaceId, folderId } = ref;
+          const { title, markdown = '', data } = page;
           allow('write');
           if (spaceId !== SAMPLE_SPACE || folderId !== null) throw elsewhere();
           const sample = add({ title, markdown, data: data ?? null, copyOf: null });
@@ -366,7 +386,9 @@ export function sampleStore({
           allow('write');
           throw new PluginError('unsupported', 'The workshop’s preview has no folders');
         },
-        async saveDraft(ref, { base, ...change }) {
+        async saveDraft(ref, saving) {
+          checked('pages.saveDraft', [ref, saving]);
+          const { base, ...change } = saving;
           allow('write');
           flush(ref.pageId);
           const saved = save(ref, base, change);
@@ -381,6 +403,7 @@ export function sampleStore({
         async saveDrafts(changes) {
           if (changes.length > BATCH_LIMIT)
             throw new PluginError('invalid', `At most ${BATCH_LIMIT} pages a batch`);
+          checked('pages.saveDrafts', [changes]);
           if (changes.some(({ page }) => !find(page))) throw elsewhere();
           if (changes.length === 0) {
             allow('read');
@@ -490,6 +513,7 @@ export function sampleStore({
           shown.version === 'draft'
             ? async (change: PageChange) => {
                 if (!caller.live()) throw unloaded();
+                checked('page.edit', [change]);
                 caller.write();
                 // What was typed since it read makes its edit a conflict, as in a draft.
                 flush(shown.page.pageId);
