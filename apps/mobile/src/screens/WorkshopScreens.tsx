@@ -181,32 +181,33 @@ function DraftsList({
       {shown ? <Problem>{shown}</Problem> : null}
       {drafts.data?.length === 0 && <Line muted>{w.draftsNone}</Line>}
       {drafts.data?.map((draft) => (
-        <View key={draft.id} style={parts.row} testID={`workshop-draft-${draft.id}`}>
-          <View style={styles.grow}>
-            <Line bold>{named(draft.name)}</Line>
-            <Line muted>{changedText(w, draft.updatedAt, language)}</Line>
+        // Its name above its buttons, which wrap: three never squeeze it out of view.
+        <View key={draft.id} style={styles.draft} testID={`workshop-draft-${draft.id}`}>
+          <Line bold>{named(draft.name)}</Line>
+          <Line muted>{changedText(w, draft.updatedAt, language)}</Line>
+          <View style={parts.buttons}>
+            <SmallButton
+              testID={`workshop-share-${draft.id}`}
+              label={w.share}
+              onPress={() => share(draft)}
+            />
+            <SmallButton
+              testID={`workshop-open-${draft.id}`}
+              label={w.draftsOpen}
+              disabled={busy}
+              onPress={() => {
+                fresh();
+                open(draft);
+              }}
+            />
+            <SmallButton
+              testID={`workshop-delete-${draft.id}`}
+              label={w.draftsDelete}
+              warn
+              disabled={busy}
+              onPress={() => void remove(draft)}
+            />
           </View>
-          <SmallButton
-            testID={`workshop-share-${draft.id}`}
-            label={w.share}
-            onPress={() => share(draft)}
-          />
-          <SmallButton
-            testID={`workshop-open-${draft.id}`}
-            label={w.draftsOpen}
-            disabled={busy}
-            onPress={() => {
-              fresh();
-              open(draft);
-            }}
-          />
-          <SmallButton
-            testID={`workshop-delete-${draft.id}`}
-            label={w.draftsDelete}
-            warn
-            disabled={busy}
-            onPress={() => void remove(draft)}
-          />
         </View>
       ))}
       {confirm}
@@ -639,6 +640,7 @@ const useStyles = themed((colors) => ({
 
 const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
+  draft: { gap: 4 },
   loading: { marginTop: space.large },
   version: { gap: space.small },
   code: { maxHeight: 420, padding: space.small },

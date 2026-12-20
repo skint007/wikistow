@@ -11,7 +11,7 @@ import type {
 import { useNavigation } from '@react-navigation/native';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@wikistow/client/api';
-import { libraryRequest } from '@wikistow/client/plugin-manage';
+import { libraryRequest, platformWarnings } from '@wikistow/client/plugin-manage';
 import type { Version, WorkshopModel, WorkshopState } from '@wikistow/client/workshop';
 import {
   agoOf,
@@ -22,7 +22,7 @@ import {
   type DraftStart,
 } from '@wikistow/client/workshop-drafts';
 import { pluginDraftRoutes, pluginProposalRoutes, type pluginRoutes } from '@wikistow/contracts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import {
   approvalsOf,
@@ -30,6 +30,7 @@ import {
   libraryOptions,
   onlyMeOptions,
   PLUGINS_KEY,
+  workIn,
 } from '../plugin-settings';
 import { named } from '../sharing';
 import { space } from '../theme';
@@ -656,6 +657,9 @@ export function Publish({
   const w = words.workshop;
   const library = useQuery({ ...libraryOptions(ctx), retry: false });
   const onlyMe = useQuery({ ...onlyMeOptions(ctx), retry: false });
+  // The session's one change to plugins at a time, as every plugin screen's (`PluginWork`).
+  const work = workIn(ctx);
+  const changing = useSyncExternalStore(work.subscribe, work.busy);
   const [asking, setAsking] = useState(false);
   const [choice, setChoice] = useState<pluginRoutes.PluginVisibility | null>(null);
   const [busy, setBusy] = useState(false);
@@ -665,7 +669,12 @@ export function Publish({
   if (!manifest || version.hash === null) return null;
   const hash = version.hash;
   // Unknown until the server says; a server without the route (before ADR 0004) has no Only me.
-  const known = onlyMe.data ?? (onlyMe.isError ? new Set<string>() : null);
+  // A refresh that failed over an earlier answer leaves it unknown: the choice is then always sent.
+  const known = onlyMe.isError
+    ? onlyMe.data === undefined
+      ? new Set<string>()
+      : null
+    : (onlyMe.data ?? null);
   const current = known && (known.has(manifest.id) ? 'private' : 'shared');
   const visibility = choice ?? current ?? 'shared';
   const approved = approvalsOf(ctx).find((each) => each.id === manifest.id);
@@ -676,49 +685,72 @@ export function Publish({
     { manifest, hash },
     installed && approved?.hash !== hash ? installed : null,
   );
+  // Where its devices contradict its code, as the web's upload warns (`platformWarnings`).
+  const warnings = (() => {
+    try {
+      const { files } = workshop.versionFiles(version.version);
+      return platformWarnings(manifest, new Map(files.map(({ path, data }) => [path, data])));
+    } catch {
+      return [];
+    }
+  })();
   const publish = async () => {
     setBusy(true);
     setNotice(null);
-    try {
-      const { uploadVersion, OtherFiles } = await import('@wikistow/client/workshop');
-      const { files } = workshop.versionFiles(version.version);
+    const ran = await work.run('publish', async () => {
       try {
-        await workshop.oneLargeUpload(() =>
-          signedIn(tools, () =>
-            uploadVersion(
-              ctx.api,
-              { files, hash },
-              visibility === current ? undefined : visibility,
+        const { uploadVersion, OtherFiles } = await import('@wikistow/client/workshop');
+        const { files } = workshop.versionFiles(version.version);
+        try {
+          await workshop.oneLargeUpload(() =>
+            signedIn(tools, () =>
+              uploadVersion(
+                ctx.api,
+                { files, hash },
+                visibility === current ? undefined : visibility,
+              ),
             ),
-          ),
-        );
-      } catch (error) {
-        if (error instanceof OtherFiles) throw new Error(w.otherFiles);
-        throw error;
-      }
-      await install(ctx, request);
-      if (mounted.current)
-        setNotice({
-          text: filled(w.published, { name: manifest.name, version: manifest.version }),
-          failed: false,
+          );
+        } catch (error) {
+          if (error instanceof OtherFiles) throw new Error(w.otherFiles);
+          throw error;
+        }
+        // As the server now has it, whatever a refresh says next.
+        queries.setQueryData<Set<string>>(onlyMeOptions(ctx).queryKey, (was) => {
+          const next = new Set(was ?? []);
+          if (visibility === 'private') next.add(manifest.id);
+          else next.delete(manifest.id);
+          return next;
         });
-    } catch (failure) {
-      if (mounted.current)
-        setNotice({
-          // The app's words for a refusal hide this one, which the person can fix.
-          text:
-            failure instanceof ApiError && failure.code === 'forbidden'
-              ? filled(w.idTaken, { id: manifest.id })
-              : workshopMessage(words, failure),
-          failed: true,
-        });
-    } finally {
-      if (mounted.current) {
-        setBusy(false);
-        setAsking(false);
+        await signedIn(tools, () => install(ctx, request));
+        if (mounted.current)
+          setNotice({
+            text: filled(w.published, { name: manifest.name, version: manifest.version }),
+            failed: false,
+          });
+      } catch (failure) {
+        if (mounted.current)
+          setNotice({
+            // The app's words for a refusal hide this one, which the person can fix.
+            text:
+              failure instanceof ApiError && failure.code === 'forbidden'
+                ? filled(w.idTaken, { id: manifest.id })
+                : workshopMessage(words, failure),
+            failed: true,
+          });
+      } finally {
+        tools.plugins?.changed();
+        await queries.invalidateQueries({ queryKey: PLUGINS_KEY });
       }
-      tools.plugins?.changed();
-      await queries.invalidateQueries({ queryKey: PLUGINS_KEY });
+    });
+    // Another change began first: nothing was sent, and the sheet stays to try again.
+    if (!ran) {
+      if (mounted.current) setBusy(false);
+      return;
+    }
+    if (mounted.current) {
+      setBusy(false);
+      setAsking(false);
     }
   };
   return (
@@ -744,11 +776,14 @@ export function Publish({
           request={request}
           catalog={undefined}
           catalogFailed={false}
-          busy={busy}
+          busy={busy || changing !== null}
           onCancel={() => setAsking(false)}
           onApprove={() => void publish()}
           publish={{ title: w.publishTitle, verb: w.publishVerb }}
         >
+          {warnings.map((warning) => (
+            <Problem key={warning}>{warning}</Problem>
+          ))}
           <Heading>{w.whoSees}</Heading>
           <View style={parts.buttons}>
             {(['shared', 'private'] as const).map((each) => (
