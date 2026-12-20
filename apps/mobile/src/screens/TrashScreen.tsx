@@ -22,6 +22,7 @@ import {
 } from './PagesTab';
 import { useConfirm } from './WaitingChanges';
 import { useTrustNow } from './trust-now';
+import { titled } from '../trust-checked';
 
 type Props = NativeStackScreenProps<PagesParams, 'Trash'> & { tools: PagesTools };
 
@@ -75,11 +76,19 @@ function dayOf(at: number): string {
 /** The trash this person can read: theirs, online only, as the server keeps it. */
 export const trashQuery = (tools: PagesTools) => ({
   queryKey: ['trash'],
-  queryFn: () => {
-    // Offline the server isn't asked, and nothing is kept: said as unreachable.
-    if (!live(tools)) throw new tools.library.NotKept();
-    return tools.library.trash.load(tools.ctx);
-  },
+  // Its pages' titles only while the phone trusts what it did as it was read (#1463).
+  ...titled(
+    () => tools.ctx.trust,
+    async () => {
+      // Offline the server isn't asked, and nothing is kept: said as unreachable.
+      if (!live(tools)) throw new tools.library.NotKept();
+      return tools.library.trash.load(tools.ctx);
+    },
+    (entries) =>
+      entries.map((entry) =>
+        entry.kind === 'page' ? { ...entry, title: null, emoji: null } : entry,
+      ),
+  ),
 });
 
 /**
@@ -109,9 +118,9 @@ export function TrashScreen({ route, tools }: Props) {
   const working = useSyncExternalStore(hear, () => running.get(ctx) ?? null);
   const [done, setDone] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  // As whom the phone trusts narrows, the trash loads again (`TITLED`), and
-  // what names an item by a title checked before goes: an open question,
-  // and what was done (#1463).
+  // As whom the phone trusts narrows, the trash loses its pages' titles
+  // till it loads again (`titled`), and what names an item by a title
+  // checked before goes: an open question, and what was done (#1463).
   const trustNow = useTrustNow(ctx);
   useEffect(() => {
     unasked();

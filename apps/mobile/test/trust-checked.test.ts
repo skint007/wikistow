@@ -3,7 +3,13 @@
 // again, and the pages on screen load again as it narrows.
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it, vi } from 'vite-plus/test';
-import { askedUnder, checkedNow, checkedUnder, recheckOnNarrowing } from '../src/trust-checked.ts';
+import {
+  askedUnder,
+  checkedNow,
+  checkedUnder,
+  recheckOnNarrowing,
+  titled,
+} from '../src/trust-checked.ts';
 
 /** A trust store's narrowing, as `TrustStore` tells it. */
 function trust() {
@@ -73,7 +79,11 @@ describe('the pages on screen', () => {
     await queries.refetchQueries();
     const before = { ...loads };
     let reset = 0;
-    const stop = recheckOnNarrowing(store, queries, () => (reset += 1));
+    const stop = recheckOnNarrowing(
+      () => store,
+      queries,
+      () => (reset += 1),
+    );
     store.narrow();
     expect(reset).toBe(1);
     // The page keeps what it had beside its reload: the screen hides it by its count.
@@ -92,66 +102,108 @@ describe('the pages on screen', () => {
 });
 
 describe('the titles lists show (#1463)', () => {
-  it('go as trust narrows, and come back only as loaded again', async () => {
+  type Listed = { pages: { title: string | null }[]; folders: string[] };
+  const untitled = (data: Listed): Listed => ({
+    ...data,
+    pages: data.pages.map((page) => ({ ...page, title: null })),
+  });
+  /** A list that names a page, answered as `answer` says. */
+  function list(
+    store: ReturnType<typeof trust>,
+    queries: QueryClient,
+    answer: () => Promise<string>,
+  ) {
+    const observer = new QueryObserver(queries, {
+      queryKey: ['tree', 's'],
+      ...titled(
+        () => store,
+        async () => ({ pages: [{ title: await answer() }], folders: ['Garden'] }),
+        untitled,
+      ),
+      retry: false,
+    });
+    return { observer, stop: observer.subscribe(() => {}) };
+  }
+
+  it('lose their titles at once as trust narrows, and keep the rest', async () => {
     const store = trust();
     const queries = new QueryClient();
     let loads = 0;
     let fails = false;
-    const tree = new QueryObserver(queries, {
-      queryKey: ['tree', 's'],
-      queryFn: async () => {
-        loads += 1;
-        if (fails) throw new Error('offline');
-        return { title: `checked ${loads}` };
-      },
-      retry: false,
+    const tree = list(store, queries, async () => {
+      loads += 1;
+      if (fails) throw new Error('offline');
+      return `checked ${loads}`;
     });
-    const stopTree = tree.subscribe(() => {});
-    // Not on screen: dropped too, to load afresh when it is.
-    queries.setQueryData(['trash'], [{ title: 'old' }]);
-    queries.setQueryData(['new-comments'], [{ title: 'old' }]);
-    queries.setQueryData(['tree', 'other'], { title: 'old' });
-    await queries.refetchQueries({ queryKey: ['tree', 's'] });
-    expect(tree.getCurrentResult().data).toEqual({ title: 'checked 1' });
-    const stop = recheckOnNarrowing(store, queries);
+    await vi.waitFor(() =>
+      expect(tree.observer.getCurrentResult().data?.pages[0]?.title).toBe('checked 1'),
+    );
+    const stop = recheckOnNarrowing(() => store, queries);
     store.narrow();
-    // At once, before its reload answers: no title checked before.
-    expect(tree.getCurrentResult().data).toBeUndefined();
-    expect(queries.getQueryData(['trash'])).toBeUndefined();
-    expect(queries.getQueryData(['new-comments'])).toBeUndefined();
-    expect(queries.getQueryData(['tree', 'other'])).toBeUndefined();
-    await vi.waitFor(() => expect(tree.getCurrentResult().data).toEqual({ title: 'checked 2' }));
-    // A reload that fails shows the failure, never the title before.
+    // Before its reload answers: no title checked before, its folders still there.
+    expect(tree.observer.getCurrentResult().data).toEqual({
+      pages: [{ title: null }],
+      folders: ['Garden'],
+    });
+    await vi.waitFor(() =>
+      expect(tree.observer.getCurrentResult().data?.pages[0]?.title).toBe('checked 2'),
+    );
+    // A reload that fails keeps the list, never the title before.
     fails = true;
     store.narrow();
-    await vi.waitFor(() => expect(tree.getCurrentResult().status).toBe('error'));
-    expect(tree.getCurrentResult().data).toBeUndefined();
+    await vi.waitFor(() => expect(tree.observer.getCurrentResult().status).toBe('error'));
+    expect(tree.observer.getCurrentResult().data?.pages[0]?.title).toBeNull();
     stop();
-    stopTree();
+    tree.stop();
     queries.clear();
   });
 
-  it('a load under way as trust narrows gives nothing', async () => {
+  it('an answer read before trust narrowed loses its titles as it lands', async () => {
+    for (const late of ['after the answer', 'before the answer'] as const) {
+      const store = trust();
+      const queries = new QueryClient();
+      const answers: ((title: string) => void)[] = [];
+      const tree = list(store, queries, () => new Promise((resolve) => answers.push(resolve)));
+      await vi.waitFor(() => expect(answers).toHaveLength(1));
+      const stop = recheckOnNarrowing(() => store, queries);
+      if (late === 'after the answer') {
+        // Answered, but not yet taken into the cache, as trust narrows.
+        answers[0]?.('before');
+        await Promise.resolve();
+        store.narrow();
+      } else {
+        store.narrow();
+        answers[0]?.('before');
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(tree.observer.getCurrentResult().data?.pages[0]?.title ?? null).toBeNull();
+      await vi.waitFor(() => expect(answers).toHaveLength(2));
+      answers[1]?.('after');
+      await vi.waitFor(() =>
+        expect(tree.observer.getCurrentResult().data?.pages[0]?.title).toBe('after'),
+      );
+      stop();
+      tree.stop();
+      queries.clear();
+    }
+  });
+
+  it('the same answer read again shows its titles again', async () => {
     const store = trust();
     const queries = new QueryClient();
-    const answers: ((title: string) => void)[] = [];
-    const tree = new QueryObserver(queries, {
-      queryKey: ['tree', 's'],
-      queryFn: () => new Promise<string>((resolve) => answers.push(resolve)),
-    });
-    const stopTree = tree.subscribe(() => {});
-    await vi.waitFor(() => expect(answers).toHaveLength(1));
-    const stop = recheckOnNarrowing(store, queries);
+    const tree = list(store, queries, async () => 'same');
+    await vi.waitFor(() =>
+      expect(tree.observer.getCurrentResult().data?.pages[0]?.title).toBe('same'),
+    );
+    const stop = recheckOnNarrowing(() => store, queries);
     store.narrow();
-    await vi.waitFor(() => expect(answers).toHaveLength(2));
-    // The first load, checked before, answers after the narrowing: not taken.
-    answers[0]?.('before');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(tree.getCurrentResult().data).toBeUndefined();
-    answers[1]?.('after');
-    await vi.waitFor(() => expect(tree.getCurrentResult().data).toBe('after'));
+    expect(tree.observer.getCurrentResult().data?.pages[0]?.title).toBeNull();
+    // Equal to the first answer, which structural sharing may hand back: noted afresh.
+    await vi.waitFor(() =>
+      expect(tree.observer.getCurrentResult().data?.pages[0]?.title).toBe('same'),
+    );
     stop();
-    stopTree();
+    tree.stop();
     queries.clear();
   });
 });

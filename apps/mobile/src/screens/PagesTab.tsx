@@ -87,7 +87,7 @@ import { noWord } from '../connection';
 import { EditScreen } from './EditScreen';
 import { VersionScreen } from './VersionScreen';
 import { onRefusals, refusalsOf, type Refusals } from '../own-refusals';
-import { askedUnder, checkedNow, checkedUnder } from '../trust-checked';
+import { askedUnder, checkedNow, checkedUnder, titled, untitledTree } from '../trust-checked';
 import { useTrustNow } from './trust-now';
 import { PageBar } from './PageBar';
 import { Picture, symbolMarkup } from './Picture';
@@ -816,8 +816,13 @@ export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
   queryKey: ['tree', spaceId],
   // The server's word that the session ended signs the account out from the read itself,
   // heard so whichever screen asked, the assistant's links included, and after it went (#1422).
-  queryFn: hearsSignOut(tools.signedOut, () =>
-    spaceTree(tools, spaceId, live(tools), lostSince(tools.connection)),
+  // Its pages' titles only while the phone trusts what it did as it was read (#1463).
+  ...titled(
+    () => tools.ctx.trust,
+    hearsSignOut(tools.signedOut, () =>
+      spaceTree(tools, spaceId, live(tools), lostSince(tools.connection)),
+    ),
+    untitledTree,
   ),
 });
 
@@ -830,24 +835,34 @@ export const treeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
  */
 export const servedTreeOptions = (tools: PagesTools, spaceId: SpaceId) => ({
   queryKey: ['tree', spaceId, 'served'],
-  queryFn: async (): Promise<{ tree: Tree; fromServer: boolean }> => {
-    // Whether the server gave it, this time, not what the phone kept, which
-    // may be older than a refusal since.
-    let fromServer = false;
-    const tree = await orKept(
-      live(tools),
-      async () => {
-        const loaded = await tools.library.loadTree(tools.ctx, spaceId);
-        fromServer = true;
-        return loaded;
-      },
-      () => tools.library.keptTree(tools.ctx, spaceId),
-      tools.library,
-      lostSince(tools.connection),
-    );
-    return { tree, fromServer };
-  },
+  // Its pages' titles only while the phone trusts what it did as it was read (#1463).
+  ...titled(
+    () => tools.ctx.trust,
+    () => servedTree(tools, spaceId),
+    (served) => ({ ...served, tree: untitledTree(served.tree) }),
+  ),
 });
+
+async function servedTree(
+  tools: PagesTools,
+  spaceId: SpaceId,
+): Promise<{ tree: Tree; fromServer: boolean }> {
+  // Whether the server gave it, this time, not what the phone kept, which
+  // may be older than a refusal since.
+  let fromServer = false;
+  const tree = await orKept(
+    live(tools),
+    async () => {
+      const loaded = await tools.library.loadTree(tools.ctx, spaceId);
+      fromServer = true;
+      return loaded;
+    },
+    () => tools.library.keptTree(tools.ctx, spaceId),
+    tools.library,
+    lostSince(tools.connection),
+  );
+  return { tree, fromServer };
+}
 
 /**
  * A space's tree as the phone shows it: from the server (`fromServer`), or

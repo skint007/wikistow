@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { titled } from '../trust-checked';
 import type { IdentityId, SpaceId, commentOperations } from '@wikistow/client';
 import { useMemo, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, Text, View } from 'react-native';
@@ -32,7 +33,12 @@ export function useNewComments({ tools, live, treeOf }: Reading) {
   const online = useSyncExternalStore(connection.subscribe, live);
   return useQuery({
     queryKey: NEW_COMMENTS,
-    queryFn: () => library.comments.newComments(ctx, treeOf),
+    // Its pages' titles, the tree's, only while the phone trusts what it did as it was read (#1463).
+    ...titled(
+      () => tools.ctx.trust,
+      () => library.comments.newComments(ctx, treeOf),
+      (rows) => rows.map((row) => ({ ...row, title: '' })),
+    ),
     enabled: online,
     retry: false,
   });
