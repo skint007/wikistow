@@ -23,6 +23,7 @@ import type { InstalledPlugin, PluginScope, pluginRoutes } from '@wikistow/contr
 import { checkedSettings, offStill } from '@wikistow/client/plugin-manage';
 import { themeOptions } from '@wikistow/client/plugin-themes';
 import { draftOf } from './plugin-drafts';
+import { pageWent } from './withdrawals';
 import type { PhoneTheme } from './plugin-theme';
 import type { OffHere } from './plugins-off-here';
 import { z } from 'zod';
@@ -673,11 +674,12 @@ export class PhonePlugins {
             ...trash,
             tree: (spaceId) => tools().pages.tree(spaceId),
             // What an editor of it holds is saved first, and goes with it;
-            // the editor then learns its page is gone, as when anyone else
-            // deletes it, keeping what was typed after to copy.
+            // the editor then learns its page is gone (`pageWent`), as when
+            // the server refuses it, keeping what was typed after to copy:
+            // one still opening too, which no `draftOf` finds yet (#1395).
             flush: caller.flush,
             went: (page) => {
-              draftOf(page.pageId)?.gone();
+              pageWent(tools().ctx, page.pageId);
               place.left?.(page);
             },
           },

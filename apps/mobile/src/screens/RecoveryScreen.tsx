@@ -2,8 +2,8 @@ import { useSyncExternalStore } from 'react';
 import { Modal, Platform, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { space, themed } from '../theme';
-import { dismissRescued, onRescued, rescuedTexts } from '../unsaved';
-import type { Words } from '../words';
+import { dismissRescued, keptText, onRescued, rescuedTexts } from '../unsaved';
+import { filled, type Words } from '../words';
 import { Button } from './parts';
 
 /**
@@ -17,9 +17,20 @@ export function RecoveryScreen({ words }: { words: Words }) {
   const styles = useStyles();
   const texts = useSyncExternalStore(onRescued, rescuedTexts);
   const insets = useSafeAreaInsets();
-  const text = texts[0];
-  if (text === undefined) return null;
-  const copy = () => void Share.share({ message: text }).catch(() => {});
+  const kept = texts[0];
+  if (kept === undefined) return null;
+  const copy = () => void Share.share({ message: keptText(kept) }).catch(() => {});
+  // Each part kept, named when there is more than the text alone: the
+  // title as typed, and what was typed at a merge's places (#1290).
+  const parts = [
+    ...(kept.title !== null ? [{ label: words.recovery.title, text: kept.title }] : []),
+    ...(kept.text !== null ? [{ label: words.recovery.text, text: kept.text }] : []),
+    ...kept.places.map(({ place, text }) => ({
+      label: place ? filled(words.recovery.place, { place }) : words.recovery.placeUnnamed,
+      text,
+    })),
+  ];
+  const named = parts.length > 1 || kept.text === null;
   return (
     <Modal
       visible
@@ -50,11 +61,16 @@ export function RecoveryScreen({ words }: { words: Words }) {
             onPress={dismissRescued}
           />
         </View>
-        <View style={styles.textBox}>
-          <Text selectable style={styles.text}>
-            {text}
-          </Text>
-        </View>
+        {parts.map((part, at) => (
+          <View key={at} style={styles.part}>
+            {named && <Text style={styles.label}>{part.label}</Text>}
+            <View style={styles.textBox}>
+              <Text selectable style={styles.text}>
+                {part.text}
+              </Text>
+            </View>
+          </View>
+        ))}
       </ScrollView>
     </Modal>
   );
@@ -65,6 +81,8 @@ const useStyles = themed((colors) => ({
   inside: { paddingHorizontal: space.edge, gap: space.small },
   title: { color: colors.foreground, fontSize: 22, fontWeight: '600' },
   said: { color: colors.muted, fontSize: 15 },
+  part: { gap: space.small },
+  label: { color: colors.foreground, fontSize: 15, fontWeight: '600' },
   textBox: {
     backgroundColor: colors.card,
     borderColor: colors.border,

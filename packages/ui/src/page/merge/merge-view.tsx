@@ -26,6 +26,7 @@ import {
   overlapPlace,
   summaryOf,
   theirsValues,
+  typedPlaces,
   yoursValues,
   type Choice,
   type Choices,
@@ -84,6 +85,7 @@ export function MergeView({
   onSave,
   onCancel,
   review: reviewMode,
+  onTyped,
 }: {
   merge: Merge;
   theirs: Theirs;
@@ -92,6 +94,12 @@ export function MergeView({
   onSave: (payload: PagePayload) => void;
   onCancel: () => void;
   review?: ReviewMode;
+  /**
+   * What the person typed in **Edit…** so far (`typedPlaces`), each time it
+   * changes, for a host that keeps it should the merge go unsaved, as the
+   * phone's recovery does (#1290).
+   */
+  onTyped?: (typed: { place: string; text: string }[]) => void;
 }) {
   const { t } = useT('editor');
   const named = { ...theirsValues(theirs), ...yoursValues(yours) };
@@ -130,6 +138,11 @@ export function MergeView({
     }
   };
   const chosen = merge.overlaps.filter((overlap) => choices[overlap.id] !== undefined).length;
+  const typedTo = useRef(onTyped);
+  typedTo.current = onTyped;
+  useEffect(() => {
+    typedTo.current?.(typedPlaces(t, merge, choices));
+  }, [t, merge, choices]);
 
   return (
     <section aria-labelledby="merge-heading" className="grid gap-4">

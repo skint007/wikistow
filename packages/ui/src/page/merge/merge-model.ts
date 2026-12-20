@@ -94,6 +94,29 @@ export function overlapPlace(t: TFunction<'editor'>, overlap: Overlap): string |
   }
 }
 
+/**
+ * Where the person typed in **Edit…**, and what, as a merge's host keeps it
+ * should the merge go unsaved (the phone's recovery, #1290): each place
+ * labelled as its card is, with only text that differs from what Edit…
+ * began with, since that alone is the person's own.
+ */
+export function typedPlaces(
+  t: TFunction<'editor'>,
+  merge: Merge,
+  choices: Choices,
+): { place: string; text: string }[] {
+  const total = merge.overlaps.length;
+  return merge.overlaps.flatMap((overlap, index) => {
+    const choice = choices[overlap.id];
+    if (typeof choice !== 'object') return [];
+    const began = 'draft' in overlap ? overlap.draft : '';
+    if (choice.edit === began) return [];
+    const number = t('merge.number', { number: index + 1, total });
+    const place = [overlapPlace(t, overlap), number].filter(Boolean).join(' · ');
+    return [{ place, text: choice.edit }];
+  });
+}
+
 /** Which choice a button makes. */
 export const offerOf = (choice: Choice): Offer => (typeof choice === 'object' ? 'edit' : choice);
 

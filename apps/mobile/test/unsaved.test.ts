@@ -2,14 +2,20 @@ import { describe, expect, it, vi } from 'vite-plus/test';
 import {
   dismissRescued,
   editorOpened,
+  keptOf,
+  keptText,
   rescue,
   rescueEdits,
   rescuedTexts,
   saveEditorsOf,
   settleBeforeLeaving,
   settleEdits,
+  type Kept,
   type OpenEditor,
 } from '../src/unsaved.ts';
+
+/** Text alone kept, as most editors keep it. */
+const kept = (text: string): Kept => ({ text, title: null, places: [] });
 
 /** An editor as lock, sign-out and the server's sign-out see it. */
 function editor(
@@ -34,7 +40,7 @@ function editor(
     resume: () => void calls.push('resume'),
     capture: async () => {
       calls.push('capture');
-      return state.text ?? null;
+      return state.text ? kept(state.text) : null;
     },
   };
   const closing = editorOpened(open);
@@ -144,10 +150,10 @@ describe('text kept when it can’t be saved', () => {
     const { calls, closing } = editor({ text: '# Unsaved' });
     await rescueEdits();
     expect(calls).toEqual(['capture', 'close']);
-    rescue('# Another');
-    expect(rescuedTexts()).toEqual(['# Unsaved', '# Another']);
+    rescue(kept('# Another'));
+    expect(rescuedTexts()).toEqual([kept('# Unsaved'), kept('# Another')]);
     dismissRescued();
-    expect(rescuedTexts()).toEqual(['# Another']);
+    expect(rescuedTexts()).toEqual([kept('# Another')]);
     dismissRescued();
     expect(rescuedTexts()).toEqual([]);
     closing();
@@ -157,7 +163,7 @@ describe('text kept when it can’t be saved', () => {
     const { calls, closing } = editor({ text: '# Once', unsaved: true });
     await Promise.all([rescueEdits(), rescueEdits()]);
     expect(calls.filter((call) => call === 'capture')).toHaveLength(1);
-    expect(rescuedTexts()).toEqual(['# Once']);
+    expect(rescuedTexts()).toEqual([kept('# Once')]);
     let asked = false;
     expect(await settleEdits(async () => (asked = true))).toBe(false);
     expect(asked).toBe(false);
@@ -171,6 +177,35 @@ describe('text kept when it can’t be saved', () => {
     closing();
     await rescueEdits();
     expect(rescuedTexts()).toEqual([]);
+  });
+});
+
+describe('what of a page is kept', () => {
+  const saved = { text: '# Plan', title: 'Plan' };
+
+  it('keeps nothing when the text and title are as saved and no merge was typed in', () => {
+    expect(keptOf({ text: '# Plan', title: 'Plan', places: [] }, saved)).toBeNull();
+  });
+
+  it('keeps a title typed alone, without the text that was saved (#1395)', () => {
+    expect(keptOf({ text: '# Plan', title: 'Plans', places: [] }, saved)).toEqual({
+      text: null,
+      title: 'Plans',
+      places: [],
+    });
+  });
+
+  it('keeps the text and the title when both changed', () => {
+    const both = keptOf({ text: '# Plan\n\nMore', title: 'Plans', places: [] }, saved);
+    expect(both).toEqual({ text: '# Plan\n\nMore', title: 'Plans', places: [] });
+    expect(keptText(both!)).toBe('Plans\n\n# Plan\n\nMore');
+  });
+
+  it('keeps what was typed in an open merge, with the text unchanged beneath it (#1290)', () => {
+    const places = [{ place: 'Steps · 1 of 2', text: 'Water daily' }];
+    const merged = keptOf({ text: '# Plan', title: 'Plan', places }, saved);
+    expect(merged).toEqual({ text: null, title: null, places });
+    expect(keptText(merged!)).toBe('Steps · 1 of 2\n\nWater daily');
   });
 });
 

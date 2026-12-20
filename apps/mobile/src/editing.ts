@@ -562,6 +562,11 @@ export class EditSession {
     return this.#base.payload.markdown;
   }
 
+  /** The title of the version the next save builds on: a title typed, or merged, differs until saved. */
+  get savedTitle(): string {
+    return this.#base.payload.title;
+  }
+
   /** The version the next save builds on. */
   get base(): RevisionId {
     return this.#base.revisionId;

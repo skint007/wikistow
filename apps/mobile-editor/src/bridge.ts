@@ -176,8 +176,18 @@ export type FromEditor =
   /** The space's pages are wanted, as for Add property's key suggestions (`PropertyKeys.load`). */
   | { type: 'wantIndex' }
   | { type: 'attachment'; id: string }
-  /** The text as it is now, for the app's `read`. */
-  | { type: 'text'; id: number; markdown: string }
+  /**
+   * The text as it is now, for the app's `read`, with the title as typed,
+   * and what was typed in an open merge's Edit… (`typedPlaces`), which
+   * only the editor's page holds until the merge is saved (#1290).
+   */
+  | {
+      type: 'text';
+      id: number;
+      markdown: string;
+      title: string;
+      places: { place: string; text: string }[];
+    }
   /** Whether the editor took a plugin's change (`revise`): false if its text moved meanwhile. */
   | { type: 'revised'; id: number; ok: boolean }
   /** A file the person chose, to add to the page (`uploaded`); its bytes in base64. */

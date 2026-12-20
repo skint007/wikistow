@@ -334,9 +334,12 @@ function Editor({
   // editor and anything drawn outside it alike, as a link's suggestions are.
   const mergeDialog = useRef<HTMLDialogElement | null>(null);
   const [mergeOpening, setMergeOpening] = useState(false);
+  // What was typed in the open merge's Edit… (`onTyped`), which a `read` says.
+  const typed = useRef<{ place: string; text: string }[]>([]);
   // The editor back in reach, as a merge closes.
   const closeMerge = () => {
     merged.current = false;
+    typed.current = [];
     mergeDialog.current?.close();
     setMergeOpening(false);
     setMerging(null);
@@ -439,7 +442,13 @@ function Editor({
             }
           }
           const markdown = surface.current?.read() ?? opening.markdown;
-          send({ type: 'text', id: message.id, markdown });
+          send({
+            type: 'text',
+            id: message.id,
+            markdown,
+            title: titleNow.current,
+            places: typed.current,
+          });
         })();
       }),
     [opening],
@@ -540,6 +549,9 @@ function Editor({
             merge={merging.merge}
             theirs={merging.who}
             pictures={{ url: (ref) => imageUrl(ref.id), attachments: merging.attachments }}
+            onTyped={(now) => {
+              typed.current = now;
+            }}
             onCancel={() => {
               closeMerge();
               send({ type: 'mergeCancelled', why: null });
