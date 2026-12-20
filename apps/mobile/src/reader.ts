@@ -516,6 +516,8 @@ export type DocumentInput = {
   showProperties: boolean;
   /** The palette the page is drawn in, the app's (#1263). */
   palette: Palette;
+  /** A plugin theme's stylesheet over it, the app's (#1270), as it goes in the page (`themeStyle`). */
+  theme?: string;
   /** The words it says, in the language shown. */
   words: {
     imageNotLoaded: string;
@@ -1310,7 +1312,7 @@ export function pageDocument(
     codes,
     headings,
     plugins,
-    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${read.mark}"><meta http-equiv="Content-Security-Policy" content="${READER_POLICY}"><style id="${TOKENS_ID}">${tokensCss(input.palette)}</style><style>${STYLE}${COVER_STYLE}</style></head><body>${heading}${properties}<article data-quote-root>${html}</article><div id="${linkedFrom.id}" class="part"></div>${files}</body></html>`,
+    html: `<!doctype html><html dir="auto" data-theme="${input.palette}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${read.mark}"><meta http-equiv="Content-Security-Policy" content="${READER_POLICY}"><style id="${TOKENS_ID}">${tokensCss(input.palette)}</style><style>${STYLE}${COVER_STYLE}</style><style id="${THEME_ID}">${input.theme ?? ''}</style></head><body>${heading}${properties}<article class="page-body" data-quote-root>${html}</article><div id="${linkedFrom.id}" class="part"></div>${files}</body></html>`,
     outside,
   };
 }
@@ -1404,6 +1406,11 @@ function alertType(node: Element): 'note' | 'tip' | 'important' | 'warning' | 'c
 
 /** The reader page's palette, its own style, which a palette chosen later replaces in place. */
 export const TOKENS_ID = 'wikistow-tokens';
+/**
+ * The reader page's plugin theme (#1270): its stylesheet, after the page's
+ * own style, as the web loads one after the app's; replaced in place too.
+ */
+export const THEME_ID = 'wikistow-theme';
 
 // The reader's look, as the web's page: the palette's tokens, by the web's
 // names (`tokensCss`, from `src/theme.ts`), and the shapes the reader's HTML has.
@@ -1492,10 +1499,10 @@ figure.query-table figcaption { color: var(--muted-foreground); font-size: 13px;
  * and a read mark only its own script knows, which every message it sends
  * carries. The plugins' script draws the view into `#plugin-view`.
  */
-export function viewDocument(palette: Palette): { html: string; mark: string } {
+export function viewDocument(palette: Palette, theme = ''): { html: string; mark: string } {
   const mark = newMark();
   return {
     mark,
-    html: `<!doctype html><html dir="auto"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${mark}"><meta http-equiv="Content-Security-Policy" content="${READER_POLICY}"><style id="${TOKENS_ID}">${tokensCss(palette)}</style><style>${STYLE}body{margin:0;padding:0;overflow:hidden}</style></head><body><div id="plugin-view"></div></body></html>`,
+    html: `<!doctype html><html dir="auto" data-theme="${palette}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="wikistow-read" content="${mark}"><meta http-equiv="Content-Security-Policy" content="${READER_POLICY}"><style id="${TOKENS_ID}">${tokensCss(palette)}</style><style>${STYLE}body{margin:0;padding:0;overflow:hidden}</style><style id="${THEME_ID}">${theme}</style></head><body><div id="plugin-view"></div></body></html>`,
   };
 }

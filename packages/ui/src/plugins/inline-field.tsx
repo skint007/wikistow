@@ -2,6 +2,8 @@ import { isPropertyName } from '@wikistow/client';
 import type { BlockField, BlockProps, View } from '@wikistow/plugin-sdk';
 import { useId, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
+import { PortalContainer } from '@/components/ui/portal-container';
+import { portalRoot } from './portal-root';
 import { useT } from '../i18n';
 import { useFields } from './block-form';
 import { FieldControl } from './field-control';
@@ -93,13 +95,23 @@ export const inlineFieldView = (field: BlockField): View<BlockProps> =>
   drawnByApp((element: HTMLElement, props: BlockProps) => {
     const box = document.createElement('span');
     element.append(box);
+    // Its menus go where its styles are: in the shadow root it is drawn in, if any.
+    const portal = portalRoot(element);
     const root = createRoot(box);
-    const draw = (next: BlockProps) => root.render(<InlineField field={field} {...next} />);
+    const draw = (next: BlockProps) =>
+      root.render(
+        <PortalContainer value={portal.box}>
+          <InlineField field={field} {...next} />
+        </PortalContainer>,
+      );
     draw(props);
     const ends = updatedBy(element, draw);
     // Not while the host is rendering, which may be what removes the view.
     return () => {
       ends();
-      queueMicrotask(() => root.unmount());
+      queueMicrotask(() => {
+        root.unmount();
+        portal.remove();
+      });
     };
   });

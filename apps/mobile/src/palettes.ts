@@ -2,6 +2,7 @@
 // same names, as the phone draws them (#1263): its native screens' colours
 // (`Colors`), and the tokens a page in a WebView takes. Plain data, with no
 // React Native in it, so the reader's page and Node's tests use it too.
+import { themeTokens } from '@wikistow/client/plugin-themes';
 import type { accountRoutes } from '@wikistow/contracts';
 
 /** A palette's choice, as the account keeps it: `system` follows the phone. */
@@ -240,8 +241,9 @@ export function tokensCss(palette: Palette): string {
  * theme variables from the palette's tokens, each painted over the code
  * block's ground as one plain colour, which is all Mermaid reads.
  */
-export function diagramLook(palette: Palette): DiagramLook {
-  const t: PaletteTokens = TOKENS[palette];
+export function diagramLook(look: Palette | Colors): DiagramLook {
+  const palette = typeof look === 'string' ? look : look.palette;
+  const t: PaletteTokens = typeof look === 'string' ? TOKENS[look] : look.tokens;
   const ground = [t.card, t.muted];
   const paint = (token: string) => painted([...ground, token]);
   return {
@@ -293,7 +295,15 @@ function rgba(colour: string): [number, number, number, number] | null {
 
 /** What the native screens draw with. */
 export interface Colors {
+  /** The palette drawn, or under a plugin's theme, the one it is drawn over. */
   palette: Palette;
+  /**
+   * The web's tokens as drawn, by the web's names: the palette's, with a
+   * plugin theme's over them where the phone can draw them (#1270).
+   */
+  tokens: PaletteTokens;
+  /** A plugin's theme shown over the palette: its stylesheet, for the pages in a WebView. */
+  theme: { pluginId: string; id: string; css: string } | null;
   /** Whether it is a light or dark palette, for the phone's own controls and its status bar. */
   scheme: 'light' | 'dark';
   background: string;
@@ -341,10 +351,11 @@ export function coverSwatch(cover: string): string[] {
   return [start, painted([start, glow]), end];
 }
 
-const colorsOf = (palette: Palette): Colors => {
-  const t: PaletteTokens = TOKENS[palette];
+const colorsOf = (palette: Palette, t: PaletteTokens = TOKENS[palette]): Colors => {
   return {
     palette,
+    tokens: t,
+    theme: null,
     scheme: palette === 'light' ? 'light' : 'dark',
     background: t.background,
     card: t.card,
@@ -388,3 +399,45 @@ export const PALETTES: Record<Palette, Colors> = {
  */
 export const paletteFor = (choice: ThemeChoice, phone: 'light' | 'dark' | null): Palette =>
   choice === 'system' ? (phone === 'dark' ? 'slate' : 'light') : choice;
+
+/**
+ * A colour the phone's own screens can draw, as a theme may set it: hex,
+ * or `rgb()`/`rgba()`/`hsl()`/`hsla()` with commas. Anything else (another
+ * colour space, a gradient, a token that reads another) stays the palette's.
+ */
+const NATIVE_COLOUR =
+  /^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|(?:rgba?|hsla?)\(\s*[\d.]+%?\s*(?:,\s*[\d.]+%?\s*){2,3}\)|transparent)$/i;
+
+/**
+ * A plugin's theme (#1270) as the phone draws it, over the built-in palette
+ * its base names, as the web's: Light for a light theme, Midnight slate
+ * for a dark one. Its stylesheet goes to the pages in a WebView whole; the
+ * phone's own screens take the tokens it sets that they can draw. The
+ * palette's band takes the theme's (`--cover`) for its swatch.
+ */
+export function themedColors(theme: {
+  pluginId: string;
+  id: string;
+  base: 'light' | 'dark';
+  css: string;
+}): Colors {
+  const palette: Palette = theme.base === 'light' ? 'light' : 'slate';
+  const base: Record<string, string> = TOKENS[palette];
+  const set = themeTokens(theme.css);
+  const tokens = Object.fromEntries(
+    Object.entries(base).map(([name, value]) => {
+      const given = set[name];
+      const drawn =
+        name === 'cover' ? given !== undefined : given !== undefined && NATIVE_COLOUR.test(given);
+      return [name, drawn ? given : value];
+    }),
+  ) as PaletteTokens;
+  return {
+    ...colorsOf(palette, tokens),
+    theme: { pluginId: theme.pluginId, id: theme.id, css: theme.css },
+  };
+}
+
+/** A theme's stylesheet as it goes in a page's `<style>`: it can't end the element. */
+export const themeStyle = (colors: Pick<Colors, 'theme'>): string =>
+  (colors.theme?.css ?? '').replace(/<\/(style)/gi, '<\\/$1');

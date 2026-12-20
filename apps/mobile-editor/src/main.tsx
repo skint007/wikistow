@@ -664,9 +664,21 @@ function takeEarlyCover(): CoverMessage | null {
   return early;
 }
 
-/** The app's palette, as the web's theme sets it: the UI's styles read `data-theme`. */
-function showPalette(palette: string) {
+/**
+ * The app's palette, as the web's theme sets it: the UI's styles read
+ * `data-theme`; and a plugin's theme over it (#1270), its stylesheet after
+ * the editor's styles, as the web loads one after the app's.
+ */
+function showPalette(palette: string, theme = '') {
   document.documentElement.dataset['theme'] = palette;
+  let style = document.querySelector<HTMLStyleElement>('style[data-plugin-theme]');
+  if (!theme) return style?.remove();
+  if (!style) {
+    style = document.createElement('style');
+    style.dataset['pluginTheme'] = '';
+    document.head.append(style);
+  }
+  style.textContent = theme;
 }
 
 function Root() {
@@ -705,16 +717,16 @@ function Root() {
           return;
         }
         if (message.type === 'look') {
-          showPalette(message.palette);
+          showPalette(message.palette, message.theme);
           return;
         }
         if (message.type === 'mergeOnly') {
-          showPalette(message.palette);
+          showPalette(message.palette, message.theme);
           void showLanguage(message.language as ShownLanguage).finally(() => setMergeOnly(message));
           return;
         }
         if (message.type !== 'open') return;
-        showPalette(message.opening.palette);
+        showPalette(message.opening.palette, message.opening.theme);
         // In the app's language, once its words have loaded.
         void showLanguage(message.opening.language as ShownLanguage).finally(() =>
           setOpening({ ...message.opening, ...early.current }),

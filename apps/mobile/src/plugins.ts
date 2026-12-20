@@ -14,7 +14,9 @@
 import type { ClientContext, searchOperations, spaceOperations } from '@wikistow/client';
 import type { EditingCaller, HostPages, TrashDone, TrashPorts } from '@wikistow/client/plugin-host';
 import type { InstalledPlugin, PluginScope, pluginRoutes } from '@wikistow/contracts';
+import { themeOptions } from '@wikistow/client/plugin-themes';
 import { draftOf } from './plugin-drafts';
+import type { PhoneTheme } from './plugin-theme';
 import { z } from 'zod';
 
 // Loaded as they're needed, as the client library can be only once
@@ -289,6 +291,27 @@ export class PhonePlugins {
       });
     }
     return read;
+  }
+
+  /**
+   * The themes the running plugins offer (#1270), each with its stylesheet
+   * read, in plugin order: one whose stylesheet can't be read now is left
+   * out, as its plugin's files are.
+   */
+  async themes(): Promise<PhoneTheme[]> {
+    const { plugins } = await this.set();
+    const read = await Promise.all(
+      plugins.flatMap(({ plugin }) =>
+        themeOptions([plugin]).map(async ({ stylesheet, ...option }) => {
+          try {
+            return { ...option, css: await this.#file(plugin, stylesheet) };
+          } catch {
+            return null;
+          }
+        }),
+      ),
+    );
+    return read.filter((each) => each !== null);
   }
 
   /**

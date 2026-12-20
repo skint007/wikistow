@@ -1,0 +1,103 @@
+// Plugins' themes (`manifest.themes`), as each app offers and draws them:
+// the web's theme picker and `ThemeProvider` (packages/ui/src/theme), and
+// the phone's Appearance (#1270). A theme is a stylesheet over a built-in
+// palette, Light for a light base and Midnight slate for a dark one, and
+// shows on the device it was chosen on while its plugin is turned on. No
+// words, no libsodium: the phone's screens import it statically.
+
+/** A theme an enabled plugin offers, by the plugin and its own ID. */
+export type ThemeOption = {
+  pluginId: string;
+  /** The plugin's name, to tell two themes of the same name apart. */
+  pluginName: string;
+  id: string;
+  name: string;
+  base: 'light' | 'dark';
+  /** Its stylesheet's path in the plugin's files. */
+  stylesheet: string;
+};
+
+/** What `themeOptions` reads of a plugin. */
+type WithThemes = {
+  manifest: {
+    id: string;
+    name: string;
+    themes?: readonly { id: string; name: string; base: 'light' | 'dark'; stylesheet: string }[];
+  };
+};
+
+/** The themes `plugins` offer, in their order, each plugin's in its manifest's. */
+export const themeOptions = (plugins: readonly WithThemes[]): ThemeOption[] =>
+  plugins.flatMap(({ manifest }) =>
+    (manifest.themes ?? []).map(({ id, name, base, stylesheet }) => ({
+      pluginId: manifest.id,
+      pluginName: manifest.name,
+      id,
+      name,
+      base,
+      stylesheet,
+    })),
+  );
+
+/** A theme chosen on a device, by its plugin and its own ID. */
+export type ThemeChoice = { pluginId: string; themeId: string };
+
+/** The chosen theme among those offered now, or null: its plugin is off, or no longer has it. */
+export function chosenTheme<T extends Pick<ThemeOption, 'pluginId' | 'id'>>(
+  options: readonly T[],
+  chosen: ThemeChoice | null,
+): T | null {
+  if (!chosen) return null;
+  return (
+    options.find(({ pluginId, id }) => pluginId === chosen.pluginId && id === chosen.themeId) ??
+    null
+  );
+}
+
+/** A choice as kept, if it reads as one. */
+export function readThemeChoice(value: unknown): ThemeChoice | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const { pluginId, themeId } = value as Record<string, unknown>;
+  return typeof pluginId === 'string' && typeof themeId === 'string' ? { pluginId, themeId } : null;
+}
+
+/** A rule that sets a theme's tokens: `:root` or `[data-theme]`, as the SDK's guide says to. */
+const TOKEN_SELECTOR = /^(?::root|\[data-theme(?:=(?:"[^"]*"|'[^']*'|[^\]]*))?\])$/;
+
+/**
+ * The tokens a theme's stylesheet sets (`--name: value`), on `:root` or
+ * `[data-theme]`, as a later rule overrides an earlier one, for an app that
+ * can't draw its stylesheet, as the phone's own screens. Comments, at-rules'
+ * blocks and other rules are passed over, and so is a value that reads
+ * another (`var(…)`), which only a stylesheet can work out.
+ */
+export function themeTokens(css: string): Record<string, string> {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const tokens: Record<string, string> = {};
+  let at = 0;
+  while (at < text.length) {
+    const open = text.indexOf('{', at);
+    if (open === -1) break;
+    const selector = text.slice(at, open).trim();
+    // A block's end, counting nested blocks, as an at-rule's.
+    let depth = 1;
+    let end = open + 1;
+    for (; end < text.length && depth > 0; end += 1) {
+      if (text[end] === '{') depth += 1;
+      else if (text[end] === '}') depth -= 1;
+    }
+    const body = text.slice(open + 1, end - 1);
+    const selectors = selector.split(',').map((each) => each.trim());
+    if (!selector.startsWith('@') && selectors.some((each) => TOKEN_SELECTOR.test(each))) {
+      for (const declaration of body.split(';')) {
+        const match = /^\s*--([a-zA-Z0-9-]+)\s*:\s*([\s\S]+?)\s*$/.exec(declaration);
+        if (!match) continue;
+        const [, name, value] = match;
+        if (name && value && !/var\(/i.test(value))
+          tokens[name] = value.replace(/\s*!important$/i, '');
+      }
+    }
+    at = end;
+  }
+  return tokens;
+}

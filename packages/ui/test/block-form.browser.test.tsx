@@ -594,3 +594,40 @@ describe('form fields of other kinds', () => {
     expect(form.element.textContent).toContain(listNote());
   });
 });
+
+// A form drawn in a shadow root, as the phone reader draws each plugin view
+// (#1373): its choice's menu opens in that root, where its styles are, and
+// goes with the form.
+describe('a form in a shadow root', () => {
+  it('opens its menus there, not in the document’s body', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const root = host.attachShadow({ mode: 'open' });
+    const element = document.createElement('div');
+    root.append(element);
+    let undo: void | (() => void);
+    await act(async () => {
+      undo = formView(KINDS, async () => ({ seen: { value: 0 } }))(element, {
+        source: 'size: s',
+        page: { spaceId: 's', pageId: 'p' },
+        setSource: () => {},
+        properties: read(null),
+        setProperty: null,
+      });
+    });
+    const picker = [...element.querySelectorAll('label')]
+      .find((each) => each.textContent?.startsWith('Size'))
+      ?.querySelector<HTMLElement>('[data-slot="picker"]');
+    await act(async () => {
+      picker?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    });
+    const options = [...root.querySelectorAll('[role="menuitemradio"]')].map(
+      (each) => each.textContent,
+    );
+    expect(options).toEqual(['Small', 'Large']);
+    expect(document.body.querySelector('[role="menu"]')).toBeNull();
+    await act(async () => undo?.());
+    await act(async () => {});
+    expect(root.querySelector('[data-portal]')).toBeNull();
+  });
+});

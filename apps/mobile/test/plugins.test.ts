@@ -225,6 +225,50 @@ describe('the phone’s plugins', () => {
     expect(asked).toHaveLength(2);
   });
 
+  it('offers the themes the plugins it runs have, each with its stylesheet read', async () => {
+    state.approvals = [
+      { id: 'dusk', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+      { id: 'off', hash: HASH, enabled: false, access: [], ownParts: [], settings: {} },
+    ];
+    const theme = (id: string) => ({
+      id,
+      name: `Theme ${id}`,
+      base: 'dark',
+      stylesheet: `${id}.css`,
+    });
+    const { plugins } = session([
+      {
+        id: 'dusk',
+        versions: [
+          {
+            hash: HASH,
+            manifest: manifest('dusk', {
+              ui: undefined,
+              styles: [],
+              blocks: [],
+              inline: [],
+              themes: [theme('dusk')],
+            }),
+          },
+        ],
+      },
+      {
+        id: 'off',
+        versions: [{ hash: HASH, manifest: manifest('off', { themes: [theme('off')] }) }],
+      },
+    ]);
+    expect(await plugins.themes()).toEqual([
+      {
+        pluginId: 'dusk',
+        pluginName: 'dusk',
+        id: 'dusk',
+        name: 'Theme dusk',
+        base: 'dark',
+        css: '/* dusk.css */',
+      },
+    ]);
+  });
+
   it('lists afresh and tells the pages when the person changes their plugins under You', async () => {
     state.approvals = [
       { id: 'on', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },

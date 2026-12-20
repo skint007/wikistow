@@ -953,7 +953,7 @@ describe('finding your way around a page', () => {
     const doc = render('Body.');
     const part = doc.parts.find((each) => each.kind === 'linkedFrom');
     if (!part) throw new Error('no Linked from');
-    expect(doc.html).toContain(`<article data-quote-root>`);
+    expect(doc.html).toContain(`<article class="page-body" data-quote-root>`);
     expect(doc.html.indexOf(`id="${part.id}"`)).toBeGreaterThan(doc.html.indexOf('</article>'));
     expect(doc.partHtml(part, { kind: 'linkedFrom', pages: [] })).toBe('');
     const listed = doc.partHtml(part, {

@@ -27,7 +27,7 @@
 // { type: 'problems', problems } (each running plugin's, as the web's status has it),
 // each with the read the document was made from (`read`), as the reader's
 // script says it: only the page's own script knows it, never a frame.
-import css from './reader-plugins.css?inline';
+import styles from './reader-plugins.css?inline';
 import { blockProperties } from '@wikistow/client/plugin-host';
 import { drawBlock, type BlockDrawing } from '@/plugins/block-drawing';
 import type { PluginBlock } from '@/plugins/runtime';
@@ -37,6 +37,7 @@ import type { PropertyData } from '@wikistow/client';
 import { blockLanguage, claimedInline, PluginError } from '@wikistow/plugin-sdk';
 import { createPhoneRuntime, type PluginSet } from './phone-runtime';
 import { readerPlaces, type PlaceState } from './reader-places';
+import { splitPalettes } from './shadow-tokens';
 
 type Reader = {
   ReactNativeWebView?: { postMessage(text: string): void };
@@ -76,6 +77,20 @@ type Answer =
   | { id: number; error: { code: string; message: string } };
 
 const reader = window as unknown as Reader;
+
+// The app's palettes go on the document, under the palette the app shows
+// (`html[data-theme]`), after the reader's own tokens and before a plugin
+// theme's stylesheet, as the web's page has them; each view's shadow root
+// takes the rest of the app's styles, and inherits the palette (#1402).
+const { rest: css, palettes } = splitPalettes(styles);
+{
+  const palette = document.createElement('style');
+  palette.id = 'wikistow-palettes';
+  palette.textContent = palettes;
+  const theme = document.getElementById('wikistow-theme');
+  if (theme) theme.before(palette);
+  else document.head.append(palette);
+}
 const read = document.querySelector('meta[name="wikistow-read"]')?.getAttribute('content') ?? '';
 
 const waiting = new Map<

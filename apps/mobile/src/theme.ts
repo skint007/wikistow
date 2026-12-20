@@ -11,6 +11,8 @@ export {
   diagramLook,
   PALETTES,
   paletteFor,
+  themedColors,
+  themeStyle,
   tokensCss,
   type Colors,
   type Palette,

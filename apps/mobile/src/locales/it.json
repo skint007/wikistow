@@ -2670,5 +2670,14 @@
     "inSpace": "In questo spazio",
     "useOf": "Usa l’immagine di “{{name}}”",
     "use": "Usa questa immagine"
+  },
+  "pluginThemes": {
+    "label": "Temi dei plugin",
+    "state": "Mostrato solo su questo dispositivo",
+    "inUse": "{{name}} è in uso",
+    "dark": "Scuro, da {{plugin}}",
+    "light": "Chiaro, da {{plugin}}",
+    "pluginOn": "Qui è attivo {{name}}. Il tema del tuo account è {{theme}}.",
+    "useHere": "Usa {{theme}} qui"
   }
 }

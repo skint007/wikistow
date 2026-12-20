@@ -1,3 +1,4 @@
+import { themeOptions, type ThemeOption } from '@wikistow/client/plugin-themes';
 import type { PayloadChanges } from '@wikistow/client';
 import type { InstalledPlugin, PluginScope } from '@wikistow/contracts';
 import {
@@ -103,13 +104,7 @@ export type Contribution<R extends keyof Regions> = Regions[R] & { pluginId: str
 /** The view a plugin draws in place of a region, with the plugin's ID. */
 export type Replacing<R extends keyof Replacements> = Replacements[R] & { pluginId: string };
 /** A theme an enabled plugin adds to the theme picker. */
-export type PluginThemeOption = {
-  pluginId: string;
-  /** The plugin's name, to tell two themes of the same name apart. */
-  pluginName: string;
-  id: string;
-  name: string;
-  base: 'light' | 'dark';
+export type PluginThemeOption = Omit<ThemeOption, 'stylesheet'> & {
   /** Its stylesheet, served from the app's own origin. */
   href: string;
 };
@@ -424,12 +419,8 @@ export function createRuntime(store: AnyPluginStore, reach: PluginReach) {
       regions: contributions(entries),
       replaced: replacedBy(entries),
       themes: entries.flatMap(({ plugin }) =>
-        plugin.manifest.themes.map(({ id, name, base, stylesheet }) => ({
-          pluginId: plugin.manifest.id,
-          pluginName: plugin.manifest.name,
-          id,
-          name,
-          base,
+        themeOptions([plugin]).map(({ stylesheet, ...option }) => ({
+          ...option,
           href: fileUrl(plugin, stylesheet),
         })),
       ),

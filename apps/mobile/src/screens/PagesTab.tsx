@@ -75,7 +75,7 @@ import {
   type Tree,
   type Unnamed,
 } from '../pages';
-import { space, themed, tokensCss, useColors } from '../theme';
+import { space, themed, themeStyle, tokensCss, useColors } from '../theme';
 import { treeRows, type TreeRow } from '../tree-rows';
 import { noteActivity } from '../activity';
 import { filled, useShownLanguage, type Words } from '../words';
@@ -140,6 +140,7 @@ import {
   pageDocument,
   pageLink,
   readPage,
+  THEME_ID,
   TOKENS_ID,
   type Listed,
   type ReadPage,
@@ -1822,9 +1823,13 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // The reader's page is drawn in the app's palette (#1263). A palette
   // chosen while it shows restyles it in place (below), so the page isn't
   // drawn afresh: where it was read and what was opened in it stay.
-  const { palette } = useColors();
+  const colors = useColors();
+  const { palette } = colors;
   const paletteNow = useRef(palette);
   paletteNow.current = palette;
+  // And a plugin's theme over it (#1270), restyled in place alike.
+  const themeNow = useRef(themeStyle(colors));
+  themeNow.current = themeStyle(colors);
   const tools = useTools();
   const { library, words, server, openInBrowser } = tools;
   const { spaceId, pageId, title, emoji, view, moved, thread, heading } = route.params;
@@ -1986,6 +1991,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   // palette chosen since is put in place (`restyle`).
   const drawnMark = opened?.kind === 'page' ? opened.read.mark : null;
   const drawnPalette = useMemo(() => paletteNow.current, [drawnMark]);
+  const drawnTheme = useMemo(() => themeNow.current, [drawnMark]);
   const document = useMemo(
     () =>
       opened?.kind === 'page' && shownRead
@@ -2017,6 +2023,7 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
               moved: movedPlaces,
               showProperties,
               palette: drawnPalette,
+              theme: drawnTheme,
               words: {
                 imageNotLoaded: words.pages.imageNotLoaded,
                 properties: words.pages.properties,
@@ -2265,12 +2272,15 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   });
   const restyle = () =>
     body.current?.injectJavaScript(
-      `(function(s){if(s)s.textContent=${JSON.stringify(tokensCss(paletteNow.current))};})(document.getElementById(${JSON.stringify(TOKENS_ID)})); true;`,
+      `(function(s,t){document.documentElement.setAttribute('data-theme',${JSON.stringify(paletteNow.current)});if(s)s.textContent=${JSON.stringify(tokensCss(paletteNow.current))};if(t)t.textContent=${JSON.stringify(colorsNow.current.theme?.css ?? '')};})(document.getElementById(${JSON.stringify(TOKENS_ID)}),document.getElementById(${JSON.stringify(THEME_ID)})); true;`,
     );
+  const colorsNow = useRef(colors);
+  colorsNow.current = colors;
+  const themeCss = colors.theme?.css ?? '';
   useEffect(() => {
     restyle();
-    // Only when the palette changes: a page drawn afresh takes it as it is drawn.
-  }, [palette]);
+    // Only when the palette or theme changes: a page drawn afresh takes it as it is drawn.
+  }, [palette, themeCss]);
   // Whether the page has a public link, which a tick would end (`readingRights`): null until known.
   const editorOnPublication =
     opened?.kind === 'page' && opened.audience === 'published' && opened.viewer.role !== 'reader';

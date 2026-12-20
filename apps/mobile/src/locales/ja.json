@@ -2670,5 +2670,14 @@
     "inSpace": "このスペースの画像",
     "useOf": "「{{name}}」の画像を使う",
     "use": "この画像を使う"
+  },
+  "pluginThemes": {
+    "label": "プラグインのテーマ",
+    "state": "このデバイスでのみ表示",
+    "inUse": "{{name}} を使用中",
+    "dark": "ダーク、{{plugin}} より",
+    "light": "ライト、{{plugin}} より",
+    "pluginOn": "ここでは {{name}} を使用中です。アカウントのテーマは {{theme}} です。",
+    "useHere": "ここで {{theme}} を使う"
   }
 }

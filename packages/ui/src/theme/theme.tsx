@@ -4,6 +4,7 @@ import { createContext, use, useCallback, useEffect, useState, type ReactNode } 
 import { api, meQuery } from '../api';
 import { desktop } from '../desktop';
 import { usePlugins } from '../plugins/runtime';
+import { chosenTheme } from '@wikistow/client/plugin-themes';
 import { pluginTheme, usePluginTheme, type ThemeStyle } from './plugin-theme';
 
 const STORAGE_KEY = 'wikistow.theme';
@@ -45,9 +46,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const { chosen, launch, preview } = usePluginTheme();
   const { themes, listed } = usePlugins();
-  const available =
-    chosen &&
-    themes.find((option) => option.pluginId === chosen.pluginId && option.id === chosen.themeId);
+  const available = chosenTheme(themes, chosen);
   // At launch, until the desktop app lists its plugins: as it was last shown.
   // A browser draws no plugin's styles until the vault is open and lists them.
   const chosenStyle = listed ? (available ?? null) : desktop ? launch : null;

@@ -397,8 +397,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   const styles = useStyles();
   // The editor's page opens in the app's language and palette (#1263).
   const language = useShownLanguage();
-  const look = useRef({ language, palette: colors.palette });
-  look.current = { language, palette: colors.palette };
+  const themeCss = colors.theme?.css ?? '';
+  const look = useRef({ language, palette: colors.palette, theme: themeCss });
+  look.current = { language, palette: colors.palette, theme: themeCss };
   const { spaceId, pageId } = route.params;
   const { words } = tools;
   const current = useRef(tools);
@@ -773,8 +774,8 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // A palette chosen while the editor is open: its page follows.
   const pageOpen = openedIn === drawn;
   useEffect(() => {
-    if (pageOpen) post({ type: 'look', palette: colors.palette });
-  }, [pageOpen, colors.palette, post]);
+    if (pageOpen) post({ type: 'look', palette: colors.palette, theme: themeCss });
+  }, [pageOpen, colors.palette, themeCss, post]);
   // The cover's sheet (#1244), and the cover as last changed there, which it shows.
   const [coverOpen, setCoverOpen] = useState(false);
   const [, setCoverShown] = useState<ShownCover | null>(null);
@@ -1599,6 +1600,7 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
           ...links,
           language: look.current.language,
           palette: look.current.palette,
+          theme: look.current.theme,
           // The draft opened, which plugins are told is shown (#1270).
           revision: session.current?.base ?? prepared.base.revisionId,
         },

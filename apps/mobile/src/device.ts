@@ -78,6 +78,9 @@ export const seenRestores: SeenRestore = {
  */
 export const lookChoice = secretText('wikistow.look');
 
+/** The plugin theme chosen on this phone (`plugin-theme.ts`, #1270): on this device only. */
+export const pluginThemeChoice = secretText('wikistow.pluginTheme');
+
 /**
  * An image from the phone's photos for the account's avatar (#1263), cut
  * square in the picker, or null if the person chose none. A photo in a

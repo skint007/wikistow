@@ -14,7 +14,7 @@ import { Platform, StyleSheet, Text, View } from 'react-native';
 import { WebView, type WebViewMessageEvent, type WebViewProps } from 'react-native-webview';
 import { refusalOf, type CallPlace } from '../plugins';
 import { viewDocument } from '../reader';
-import { space, useColors } from '../theme';
+import { space, themeStyle, useColors } from '../theme';
 import { useShownLanguage } from '../words';
 import { pluginCallOf } from './page-plugins';
 import { leavePage } from './plugin-pages';
@@ -31,8 +31,8 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
   // A document of its own for each palette and language: drawn afresh as
   // either changes, so one document never runs the plugins twice.
   const doc = useMemo(
-    () => ({ ...viewDocument(colors.palette), language }),
-    [colors.palette, language],
+    () => ({ ...viewDocument(colors.palette, themeStyle(colors)), language }),
+    [colors.palette, colors.theme, language],
   );
   const view = useRef<ComponentRef<typeof WebView>>(null);
   const [missing, setMissing] = useState(false);

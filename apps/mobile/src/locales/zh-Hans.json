@@ -2670,5 +2670,14 @@
     "inSpace": "此空间中的图片",
     "useOf": "使用“{{name}}”的图片",
     "use": "使用此图片"
+  },
+  "pluginThemes": {
+    "label": "插件主题",
+    "state": "仅在此设备上显示",
+    "inUse": "正在使用 {{name}}",
+    "dark": "深色，来自 {{plugin}}",
+    "light": "浅色，来自 {{plugin}}",
+    "pluginOn": "此处正在使用 {{name}}。你账户的主题是 {{theme}}。",
+    "useHere": "在此处使用 {{theme}}"
   }
 }

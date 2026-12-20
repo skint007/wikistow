@@ -204,6 +204,7 @@ function AssistantMerge({ tools, chat, mine }: { tools: PagesTools; chat: Chat; 
           maxFiles: library.editing.maxAttachments,
           language,
           palette: colors.palette,
+          theme: colors.theme?.css ?? '',
         });
         return;
       }
