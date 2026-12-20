@@ -89,6 +89,7 @@ import {
   type Choice,
   type Found,
   type KeyOutcome,
+  ownerRead,
 } from './sharing-parts';
 
 type Props = NativeStackScreenProps<PagesParams, 'Share'> & { tools: PagesTools };
@@ -1222,7 +1223,8 @@ export function StopSharing({
   // Worked out afresh each time: it is what the owner confirms.
   const preview = useSharingQuery(tools, {
     queryKey: ['sharing', 'ending-preview', spaceId, shareId],
-    queryFn: () => lib.previewEnding(ctx, { spaceId, shareId }),
+    // An owner's read: refused, the space's screens are told (#1354).
+    queryFn: () => ownerRead(tools, spaceId, () => lib.previewEnding(ctx, { spaceId, shareId })),
     staleTime: 0,
     gcTime: 0,
     enabled: online,

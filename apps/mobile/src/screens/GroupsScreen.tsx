@@ -19,7 +19,7 @@ import {
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import { ConfirmFirst } from './OwnerConfirm';
-import { OfflineNote, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
+import { OfflineNote, refusal, treeOptions, type PagesParams, type PagesTools } from './PagesTab';
 import { LabelledField } from './settings-parts';
 import { shareTitle } from './ShareScreen';
 import {
@@ -782,7 +782,9 @@ function AddAgent({
             groupId: group.groupId,
           });
           message = filled(w.ownAgentAdded, values);
-        } catch {
+        } catch (caught) {
+          // Refused, the space may be gone: the gate closes the step (#1354).
+          if (refusal(caught)) throw caught;
           // It is in the group either way; the group shows where it stands.
           message = filled(w.agentConfirmFailed, values);
         }

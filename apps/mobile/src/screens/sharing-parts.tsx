@@ -125,13 +125,6 @@ export function useSharingQuery<T>(
 ) {
   const query = useQuery({ staleTime: 0, ...options });
   useSignedOutOn(tools, query.error);
-  // On an owner's screen of the space, a refusal of what it reads, a step's
-  // preview included, closes the step there as the gate does (#1354).
-  const refusedHere = use(OwnerRefusals);
-  const { error } = query;
-  useEffect(() => {
-    if (error) refusedHere?.(error);
-  }, [error, refusedHere]);
   return query;
 }
 
@@ -148,8 +141,10 @@ export function useSignedOutOn(tools: PagesTools, error: unknown) {
  * `read`, an owner's read of the space. Refused, the space's screens are
  * told (#1354, `noteOwnerRefused`): they hide what only an owner sees until
  * a newer tree says what this person is in the space. It marks nothing.
+ * Heard as the request is refused, whoever still waits on it, and only
+ * then: never again for an error kept in the cache.
  */
-async function ownerRead<T>(
+export async function ownerRead<T>(
   tools: PagesTools,
   spaceId: SpaceId,
   read: () => Promise<T>,
