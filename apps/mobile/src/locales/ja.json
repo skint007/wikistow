@@ -440,7 +440,11 @@
     "quoted": "「{{name}}」",
     "close": "閉じる",
     "loadFailed": "読み込めませんでした。もう一度お試しください。",
-    "retry": "もう一度試す"
+    "retry": "もう一度試す",
+    "view": "表示",
+    "showing": "表示中",
+    "olderVersion": "以前のバージョン",
+    "latestVersion": "最新バージョン"
   },
   "pageDiscard": {
     "discardChanges": "変更を破棄",
