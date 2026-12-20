@@ -209,6 +209,9 @@ async function resultOf(said: Extract<BuildSaid, { type: 'built' }>): Promise<Bu
   };
 }
 
+/** The key a build is given to the page under: another once its app code may run. */
+const givenKey = (key: string, appCode: boolean) => (appCode ? `${key}+ui` : key);
+
 /** The preview's plugin as a page runs it, with its files' text from the build. */
 async function previewSet(workshop: WorkshopModel, runtime: string): Promise<PluginSet> {
   const previewed = workshop.previewed();
@@ -219,9 +222,10 @@ async function previewSet(workshop: WorkshopModel, runtime: string): Promise<Plu
   // runtime then starts it afresh, as the web's does after the empty
   // listing between (`allowAppCode`). The page lists again only once both
   // refreshes have passed, so the same key would keep what ran before.
-  const plugin = workshop.state().appCode
-    ? { ...previewed.plugin, key: `${previewed.plugin.key}+ui` }
-    : previewed.plugin;
+  const plugin = {
+    ...previewed.plugin,
+    key: givenKey(previewed.plugin.key, workshop.state().appCode),
+  };
   const { manifest } = plugin;
   const { files } = workshop.versionFiles(running.version);
   const decoder = new TextDecoder();
@@ -259,25 +263,29 @@ async function previewSet(workshop: WorkshopModel, runtime: string): Promise<Plu
  * report's registrations are the page's to tell, which the assistant asks
  * for; until a page tells them, there are none.
  */
-/** What a version's manifest says it draws: its plugin ID, block types and bare fences. */
-type Claims = { id: string; blocks: readonly string[]; fences: readonly string[] };
+/**
+ * What the version in the preview says it draws, as its manifest says it:
+ * its plugin ID, the key of the build the page is given (`previewSet`),
+ * its block types and bare fences.
+ */
+type Claims = { id: string; key: string; blocks: readonly string[]; fences: readonly string[] };
 
 class PhonePreview implements WorkshopPreview {
   readonly #listeners = new Set<() => void>();
   #stopped = false;
   /** What the version in the preview claims, for the report, as its manifest says it. */
   #claims: () => Claims | null = () => null;
-  /** What went wrong as it started, as the sample page last said. */
-  #problem: string | null = null;
+  /** What went wrong as each build started, by its key, as the sample page last said. */
+  #problems: readonly { key: string; problem: string }[] = [];
 
   /** What the version running claims, read as the report asks. */
   claimsFrom(claims: () => Claims | null) {
     this.#claims = claims;
   }
 
-  /** The startup problem the sample page said, or none. */
-  problemSaid(problem: string | null) {
-    this.#problem = problem;
+  /** What went wrong as the plugins the sample page runs started, by build. */
+  problemsSaid(problems: readonly { key: string; problem: string }[]) {
+    this.#problems = problems;
   }
 
   subscribe = (listener: () => void) => {
@@ -287,8 +295,6 @@ class PhonePreview implements WorkshopPreview {
 
   async refresh() {
     if (this.#stopped) return;
-    // What the version before said as it started isn't this one's: the page tells it afresh.
-    this.#problem = null;
     for (const listener of [...this.#listeners]) listener();
   }
 
@@ -314,7 +320,15 @@ class PhonePreview implements WorkshopPreview {
       for (const fence of claims.fences) blocks.set(fence, true);
     }
     return {
-      plugins: claims ? [{ plugin: { manifest: { id: claims.id } }, problem: this.#problem }] : [],
+      plugins: claims
+        ? [
+            {
+              plugin: { manifest: { id: claims.id } },
+              // Only the build given now: one given before may still say what it said.
+              problem: this.#problems.find(({ key }) => key === claims.key)?.problem ?? null,
+            },
+          ]
+        : [],
       commands: [],
       blocks,
       inline: new Map(),
@@ -365,8 +379,8 @@ export type PhoneWorkshop = {
   workshop: WorkshopModel;
   builds: BuildQueue;
   plugins: WorkshopPlugins;
-  /** The sample page said what went wrong as the version started, or that nothing did. */
-  problemSaid: (problem: string | null) => void;
+  /** What the sample page said went wrong as the plugins it runs started, by build. */
+  problemsSaid: (problems: readonly { key: string; problem: string }[]) => void;
   /** Close the conversation, which keeps what changed last with the draft, and the workshop. */
   end: () => void;
 };
@@ -399,10 +413,15 @@ export async function openPhoneWorkshop(tools: WorkshopTools): Promise<PhoneWork
       });
       plugins = new WorkshopPlugins(workshop, preview, tools.runtime);
       preview.claimsFrom(() => {
-        const manifest = workshop.previewed()?.plugin.manifest;
-        return manifest
-          ? { id: manifest.id, blocks: manifest.blocks, fences: Object.keys(manifest.fences ?? {}) }
-          : null;
+        const plugin = workshop.previewed()?.plugin;
+        if (!plugin) return null;
+        const { manifest } = plugin;
+        return {
+          id: manifest.id,
+          key: givenKey(plugin.key, workshop.state().appCode),
+          blocks: manifest.blocks,
+          fences: Object.keys(manifest.fences ?? {}),
+        };
       });
       workshop.open(preview);
       return workshop;
@@ -425,7 +444,7 @@ export async function openPhoneWorkshop(tools: WorkshopTools): Promise<PhoneWork
     workshop: chat.workshop,
     builds,
     plugins: made,
-    problemSaid: (problem) => preview.problemSaid(problem),
+    problemsSaid: (problems) => preview.problemsSaid(problems),
     end: () => {
       builds.end();
       made.end();

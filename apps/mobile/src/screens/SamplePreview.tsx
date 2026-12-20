@@ -31,7 +31,7 @@ export function SamplePreview({
   sample,
   onOpen,
   onLeft,
-  onProblem,
+  onProblems,
 }: {
   tools: PagesTools;
   plugins: WorkshopPlugins;
@@ -40,8 +40,8 @@ export function SamplePreview({
   onOpen: (pageId: string) => void;
   /** The plugin moved a sample to the trash. */
   onLeft: (pageId: string) => void;
-  /** What went wrong as the plugin started, as the page said, or that nothing did. */
-  onProblem: (problem: string | null) => void;
+  /** What went wrong as the plugins started, each with its build's key, as the page said. */
+  onProblems: (problems: readonly { key: string; problem: string }[]) => void;
 }) {
   const parts = useParts();
   const colors = useColors();
@@ -127,15 +127,17 @@ export function SamplePreview({
       // A link tapped in the sample: it goes nowhere, as the samples link to no page.
       if (message.type === 'link') return;
       if (message.type === 'problems') {
-        const list = Array.isArray(message['problems'])
+        const said = Array.isArray(message['problems'])
           ? message['problems'].flatMap((each: unknown) => {
-              const said = (each as { problem?: unknown } | null)?.problem;
-              return typeof said === 'string' ? [said] : [];
+              const { problem, key } = (each ?? {}) as { problem?: unknown; key?: unknown };
+              return typeof problem === 'string' && typeof key === 'string'
+                ? [{ problem, key }]
+                : [];
             })
           : [];
-        setProblems({ doc: loads, list });
-        // For the assistant's report, as the web's status has it.
-        onProblem(list[0] ?? null);
+        setProblems({ doc: loads, list: said.map(({ problem }) => problem) });
+        // For the assistant's report, each with the build it is of, as the web's status has it.
+        onProblems(said);
         return;
       }
       heard(message);

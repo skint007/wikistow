@@ -519,7 +519,7 @@ function Samples({ tools, phone }: { tools: PagesTools; phone: PhoneWorkshop }) 
             onLeft={(pageId) => {
               if (pageId === sample.pageId) setSelected(null);
             }}
-            onProblem={phone.problemSaid}
+            onProblems={phone.problemsSaid}
           />
         </>
       ) : (

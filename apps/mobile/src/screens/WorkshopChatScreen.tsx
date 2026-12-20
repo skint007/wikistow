@@ -5,7 +5,6 @@
 // screen under this one, which keeps it with the draft as it goes.
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useHeaderHeight } from '@react-navigation/elements';
-import { usePreventRemove } from '@react-navigation/native';
 import type { AiMessage } from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -91,8 +90,9 @@ export function WorkshopChatScreen({ route, navigation, tools }: Props) {
         phone={phone}
         host={provider?.host ?? ''}
         onCleared={() => {
+          // The draft's screen opens it afresh; back to it, if this one is still in front.
           reopen();
-          navigation.goBack();
+          if (navigation.isFocused()) navigation.goBack();
         }}
       />
     </KeyboardAvoidingView>
@@ -125,8 +125,6 @@ function Conversation({
   const { copy } = useSyncExternalStore(chat.workshop.subscribe, chat.workshop.state);
   const [confirm, ask] = useConfirm(words);
   const [clearing, setClearing] = useState(false);
-  // Nor does the screen go while it clears: its answer opens the draft afresh.
-  usePreventRemove(clearing, () => {});
   const [problem, setProblem] = useState<string | null>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const links = useMemo(() => linksFor(tools), [tools]);

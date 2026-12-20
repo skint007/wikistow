@@ -281,7 +281,11 @@ describe('openPhoneWorkshop', () => {
       title: 'Sample',
       markdown: '```plugin:greet/greet\nhi\n```',
     });
-    phone.problemSaid('It threw as it started');
+    const key = (await phone.plugins.set()).plugins[0]?.plugin.key ?? '';
+    // One said of a build given before isn't this one's.
+    phone.problemsSaid([{ key: 'draft-older', problem: 'An older build threw' }]);
+    expect(((await phone.workshop.report()) as { problem: string | null }).problem).toBeNull();
+    phone.problemsSaid([{ key, problem: 'It threw as it started' }]);
     const report = (await phone.workshop.report()) as {
       problem: string | null;
       registered: { blocks: string[] };
