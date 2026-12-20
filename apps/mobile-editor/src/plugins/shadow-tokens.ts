@@ -46,6 +46,11 @@ export function markTheme(element: HTMLElement) {
   if (theme) element.dataset['theme'] = theme;
 }
 
+/** `element` is drawn no more: let go now, as one of many a document makes in turn. */
+export function unmarkTheme(element: HTMLElement) {
+  marked.delete(element);
+}
+
 /** The page's palette changed: every element marked takes its name; those gone are let go. */
 export function remark() {
   const theme = document.documentElement.dataset['theme'];

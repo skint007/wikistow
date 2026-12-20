@@ -9,24 +9,30 @@ import type { TabParams } from './SignedInTabs';
 
 /**
  * The pick `resumed` names, handed to `use` once the screen is `ready`, if
- * it is still kept and was made for a screen of this `kind`. Let go of if
- * the screen goes first.
+ * it is still kept and was made for a screen of this `kind`; `none` if it
+ * isn't. Let go of if the screen goes first.
  */
 export function useResumedPick<T extends { release(): void }>(
   resumed: string | undefined,
   kind: PickPlace['kind'],
   ready: boolean,
   use: (taken: { place: PickPlace; value: T }) => void,
+  none?: () => void,
 ): void {
   const taken = useRef(false);
   const useNow = useRef(use);
   useNow.current = use;
+  const noneNow = useRef(none);
+  noneNow.current = none;
   useEffect(() => {
     if (!resumed || taken.current || !ready) return;
     taken.current = true;
     const got = picks.take<T>(resumed);
-    if (!got) return;
-    if (got.place.kind !== kind) return got.value.release();
+    if (!got) return noneNow.current?.();
+    if (got.place.kind !== kind) {
+      got.value.release();
+      return noneNow.current?.();
+    }
     useNow.current(got);
   }, [resumed, ready, kind]);
   useEffect(
@@ -59,6 +65,15 @@ export function resumedRoutes(place: PickPlace, resumed: string): unknown[] {
           params: { spaceId: place.spaceId, folderId: place.folderId, name: null, resumed },
         },
       ];
+    case 'folder-look':
+      return [
+        {
+          name: 'FolderLook',
+          params: { spaceId: place.spaceId, folderId: place.folderId, resumed },
+        },
+      ];
+    case 'space-look':
+      return [{ name: 'SpaceLook', params: { spaceId: place.spaceId, resumed } }];
   }
 }
 
