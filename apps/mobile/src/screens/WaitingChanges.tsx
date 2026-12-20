@@ -18,7 +18,7 @@ import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { FolderTile } from './LookScreens';
 import { Button } from './parts';
-import { live, servedTreeOptions, shownData, type PagesTools } from './PagesTab';
+import { live, servedTreeOptions, shownData, useSignedOutWith, type PagesTools } from './PagesTab';
 
 type QueueEntry = queueOperations.QueueEntry;
 type QueuedPage = queueOperations.QueuedPage;
@@ -437,9 +437,9 @@ function choiceLabel(words: Words, choice: Choice): string {
  * the server has it (`servedTreeOptions`), never with what waits on this
  * phone, as a delete behind the rename, applied; refused, as after access
  * was taken away, it is unknown (`shownData`), and only Theirs is offered.
- * Yours goes on top of theirs only as the server gave it on its last load:
- * not as kept, offline, which may be older than access taken away, nor
- * after a load since failed. One choice a row: both wait once one is made.
+ * Yours goes on top of theirs only as the server gave it, online: not as
+ * kept, offline, which may be older than access taken away. One choice a
+ * row: both wait once one is made.
  */
 function RenameChoice({
   tools,
@@ -464,8 +464,9 @@ function RenameChoice({
   // Online now, as when it was loaded: going offline, the server's answer
   // may still show while the kept tree loads.
   useSyncExternalStore(tools.connection.subscribe, () => tools.connection.get().online);
-  const onServer =
-    theirs !== null && shownTree?.fromServer === true && !served.isError && live(tools);
+  // Refused for want of a session, as when another device ended it: signed out, as anywhere.
+  useSignedOutWith(served, tools.signedOut);
+  const onServer = theirs !== null && shownTree?.fromServer === true && live(tools);
   // Taken at the press, before anything renders again: a second tap, of
   // either, does nothing while the first is sent, or once it was.
   const chose = useRef(false);
@@ -499,16 +500,6 @@ function RenameChoice({
         disabled={choosing}
         onPress={() => choose(onTheirs)}
       />
-      {/* Its load failed, as when the server was busy: loaded again on request. */}
-      {served.isError && (
-        <Button
-          testID={`change-reload-${entry.id}`}
-          label={words.edit.tryAgain}
-          quiet
-          busy={served.isFetching}
-          onPress={() => void served.refetch()}
-        />
-      )}
     </View>
   );
 }

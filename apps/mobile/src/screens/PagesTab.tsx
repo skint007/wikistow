@@ -470,7 +470,11 @@ function failureOf(error: unknown): Failure | 'signedOut' {
 
 /** Ends the session when `query` was refused for being signed out, as anywhere in the app. */
 function useSignedOutBy(query: UseQueryResult<unknown>) {
-  const { signedOut } = useTools();
+  return useSignedOutWith(query, useTools().signedOut);
+}
+
+/** As `useSignedOutBy`, outside the Pages tab's tools, with its `signedOut`. */
+export function useSignedOutWith(query: UseQueryResult<unknown>, signedOut: () => void) {
   const failure = query.error ? failureOf(query.error) : null;
   useEffect(() => {
     if (failure === 'signedOut') signedOut();
