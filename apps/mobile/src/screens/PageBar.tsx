@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
-import { arranged, type PageAction } from '../page-actions';
+import { arranged, BAR, fitted, type PageAction } from '../page-actions';
 import { useNoticeLift } from './Notice';
 import { space, themed, useColors } from '../theme';
 import type { Words } from '../words';
@@ -29,7 +29,10 @@ function press(action: PageAction) {
 /**
  * The page's bar, at the bottom of the screen (Navigation B, #1013): its
  * actions, then "…" with the rest, as a sheet from the bottom. Drawn only
- * with something in it.
+ * with something in it. Each label is measured as drawn, and each item made
+ * as wide as its label: what still doesn't fit goes to the top of the menu
+ * (`fitted`, #1488), so no label is shrunk, and none is cut short but a
+ * primary one too wide for the bar alone.
  */
 export function PageBar({
   actions,
@@ -46,14 +49,19 @@ export function PageBar({
 }) {
   const colors = useColors();
   const styles = useStyles();
-  const { bar, menu } = arranged(actions);
+  const given = arranged(actions);
+  // Each label's width as drawn, by its text, and the bar's own.
+  const [labelWidths, setLabelWidths] = useState<Readonly<Record<string, number>>>({});
+  const [room, setRoom] = useState(0);
+  const fit = fitted(given.bar, given.menu, (label) => labelWidths[label], room);
+  const { bar, menu } = fit ?? given;
   // The notice above the tab bar sits above this bar while its page is in front.
   const focused = useIsFocused();
   const [height, setHeight] = useState(0);
   useNoticeLift(height, focused);
   // As they are now, for a choice run once the sheet has gone.
-  const now = useRef({ menu, scope });
-  now.current = { menu, scope };
+  const now = useRef({ given, scope });
+  now.current = { given, scope };
   const [open, setOpen] = useState(false);
   // What was chosen in the menu, run once the sheet has gone: iOS shows
   // nothing else, an Alert or another screen, while a sheet is closing.
@@ -62,8 +70,9 @@ export function PageBar({
     const picked = chosen.current;
     chosen.current = null;
     if (!picked || picked.scope !== now.current.scope) return;
-    // The action as offered now, if it still is.
-    const action = now.current.menu.find((each) => each.id === picked.id);
+    // The action as offered now, if it still is, on the bar or in the menu.
+    const { bar: onBar, menu: inMenu } = now.current.given;
+    const action = [...inMenu, ...onBar].find((each) => each.id === picked.id);
     if (action) press(action);
   };
   useEffect(() => {
@@ -79,8 +88,32 @@ export function PageBar({
     <View
       style={styles.bar}
       testID="page-bar"
-      onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
+      onLayout={({ nativeEvent }) => {
+        setHeight(nativeEvent.layout.height);
+        setRoom(nativeEvent.layout.width);
+      }}
     >
+      {/* Every label of the bar's, drawn unseen at its own width, which decides what fits. */}
+      <View
+        style={styles.measures}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        {[...new Set(given.bar.map(({ label }) => label))].map((label) => (
+          <Text
+            key={label}
+            numberOfLines={1}
+            style={styles.label}
+            onLayout={({ nativeEvent }) => {
+              const width = Math.ceil(nativeEvent.layout.width);
+              setLabelWidths((now) => (now[label] === width ? now : { ...now, [label]: width }));
+            }}
+          >
+            {label}
+          </Text>
+        ))}
+      </View>
       {bar.map((action) => (
         <Pressable
           key={action.id}
@@ -95,6 +128,7 @@ export function PageBar({
           onPress={() => press(action)}
           style={({ pressed }) => [
             styles.item,
+            fit ? { flexGrow: 0, width: fit.widths.get(action.id) ?? 0 } : styles.even,
             action.primary && styles.primary,
             (pressed || action.waits || action.disabled) && styles.dimmed,
           ]}
@@ -150,7 +184,7 @@ export function PageBar({
                 key={action.id}
                 testID={`page-${action.id}`}
                 accessibilityRole="menuitem"
-                accessibilityLabel={action.label}
+                accessibilityLabel={action.spoken ?? action.label}
                 accessibilityHint={action.waits ?? undefined}
                 accessibilityState={{
                   disabled: !!action.waits || !!action.disabled || !!action.busy,
@@ -161,15 +195,19 @@ export function PageBar({
                 }}
                 style={({ pressed }) => [styles.row, pressed && styles.pressedRow]}
               >
-                <Text
-                  style={[
-                    styles.rowLabel,
-                    action.destructive && styles.destructive,
-                    (!!action.waits || !!action.disabled || !!action.busy) && styles.waiting,
-                  ]}
-                >
-                  {action.label}
-                </Text>
+                <View style={styles.rowLine}>
+                  <Text
+                    style={[
+                      styles.rowLabel,
+                      action.destructive && styles.destructive,
+                      (!!action.waits || !!action.disabled || !!action.busy) && styles.waiting,
+                    ]}
+                  >
+                    {/* A bar action moved here keeps its count and its dot. */}
+                    {action.count === undefined ? action.label : `${action.label} ${action.count}`}
+                  </Text>
+                  {action.fresh && <View style={styles.rowDot} testID={`page-${action.id}-new`} />}
+                </View>
                 {action.waits && <Text style={styles.hint}>{action.waits}</Text>}
               </Pressable>
             ))}
@@ -192,23 +230,29 @@ const useStyles = themed((colors) => ({
   bar: {
     flexDirection: 'row',
     alignItems: 'stretch',
-    gap: space.small,
-    paddingHorizontal: space.small,
+    gap: BAR.gap,
+    paddingHorizontal: BAR.edge,
     paddingVertical: 6,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
     backgroundColor: colors.background,
   },
   item: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: BAR.target,
     minHeight: 48,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
-    paddingHorizontal: 4,
+    paddingHorizontal: BAR.inset,
   },
-  more: { flex: 0, minWidth: 48 },
+  // Before the labels are measured: as wide as each other. Once they are,
+  // each is given its width (`fitted`), and shrinking takes up a rounding.
+  even: { flexBasis: 0 },
+  more: { flexGrow: 0, flexShrink: 0, width: BAR.more },
+  measures: { position: 'absolute', left: 0, top: 0, opacity: 0, alignItems: 'flex-start' },
   primary: { backgroundColor: colors.primary },
   dimmed: { opacity: 0.55 },
   label: { fontSize: 12, fontWeight: '600', color: colors.primary },
@@ -242,7 +286,9 @@ const useStyles = themed((colors) => ({
   },
   row: { minHeight: 52, justifyContent: 'center', paddingHorizontal: space.edge, gap: 2 },
   pressedRow: { backgroundColor: colors.background },
-  rowLabel: { fontSize: 17, color: colors.foreground },
+  rowLine: { flexDirection: 'row', alignItems: 'center', gap: space.small },
+  rowLabel: { flexShrink: 1, fontSize: 17, color: colors.foreground },
+  rowDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.dot },
   destructive: { color: colors.problem },
   waiting: { color: colors.muted },
   hint: { fontSize: 13, color: colors.muted },
