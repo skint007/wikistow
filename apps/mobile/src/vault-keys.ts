@@ -59,6 +59,12 @@ export interface AutoLockTools {
  * A lock that couldn't save what an editor holds leaves the vault open:
  * the idle lock tries again once the delay has passed again, the
  * background lock as the app comes back to the front.
+ *
+ * On Android the system's file and photo pickers are other apps' screens,
+ * so opening one sends the app to the background (#1378). A picker the app
+ * opened itself (`ownPicker`) doesn't count as leaving, for its one stretch
+ * away; the phone's own signs of leaving (`left`), the screen going off or
+ * Home and Recents, still lock then.
  */
 export class AutoLock {
   #choice: AutoLockChoice = NO_AUTO_LOCK;
@@ -70,6 +76,10 @@ export class AutoLock {
   #owed = false;
   /** Back in front while a lock was still settling: one more try once it ends. */
   #again = false;
+  /** The app's own pickers open, each true once it has had its stretch away. */
+  #picks = new Map<symbol, boolean>();
+  /** In the background for one of those pickers: not leaving, unless the phone says so. */
+  #inPicker = false;
   readonly #tools: AutoLockTools;
 
   constructor(tools: AutoLockTools) {
@@ -91,10 +101,43 @@ export class AutoLock {
     this.#lastActive = this.#tools.now();
   }
 
+  /**
+   * A picker of the app's own opens: the app going to the background for
+   * it, once, isn't leaving. Answers what to call once the pick settles.
+   */
+  ownPicker(): () => void {
+    const pick = Symbol('pick');
+    if (!this.#stopped) this.#picks.set(pick, false);
+    return () => void this.#picks.delete(pick);
+  }
+
+  /**
+   * The phone says the person is leaving the app: the screen went off
+   * (`screenOff`), or Home, Recents or another of the system's keys. Locks
+   * as leaving does, when chosen, while the app is away or one of its own
+   * pickers is open; in front, going to the background says so anyway. The
+   * screen going off always counts, even as a sign that comes late.
+   */
+  left(reason: string) {
+    if (this.#stopped || !this.#choice.background) return;
+    if (reason !== 'screenOff' && !this.#inPicker && this.#picks.size === 0) return;
+    this.#inPicker = false;
+    this.#owed = true;
+    void this.#attempt();
+  }
+
   /** The app went to the background, or came back to the front: React Native's `AppState`. */
   appState(state: string) {
     if (this.#stopped) return;
     if (state === 'background') {
+      if (this.#inPicker) return;
+      // For a picker of its own that hasn't had its stretch: that stretch.
+      const fresh = [...this.#picks.values()].includes(false);
+      if (fresh) {
+        for (const pick of this.#picks.keys()) this.#picks.set(pick, true);
+        this.#inPicker = true;
+        return;
+      }
       if (this.#choice.background) {
         this.#owed = true;
         void this.#attempt();
@@ -102,6 +145,8 @@ export class AutoLock {
       return;
     }
     if (state !== 'active') return;
+    // Back from the picker: its stretch is over, and leaving counts again.
+    this.#inPicker = false;
     if (this.#locking) this.#again = this.#owed || this.#due();
     else if (this.#owed || this.#due()) void this.#attempt();
     else this.#schedule();

@@ -170,6 +170,100 @@ describe('locking by itself', () => {
     expect(c.asked).toEqual([5 * MINUTE, 10 * MINUTE]);
   });
 
+  // On Android the system's pickers are other apps' screens (#1378).
+  it('doesn’t count a picker of the app’s own as leaving, for that one stretch away', async () => {
+    const c = clock();
+    c.auto.choose({ idle: null, background: true });
+    const settled = c.auto.ownPicker();
+    c.auto.appState('background');
+    await c.settle();
+    expect(c.asked).toEqual([]);
+    // The pick lands before the app is back in front, as Android hands it over.
+    settled();
+    c.auto.appState('active');
+    c.auto.appState('background');
+    await c.settle();
+    expect(c.asked).toEqual([0]);
+  });
+
+  it('gives a picker that never settles only its one stretch away', async () => {
+    const c = clock();
+    c.auto.choose({ idle: null, background: true });
+    c.auto.ownPicker();
+    c.auto.appState('background');
+    c.auto.appState('active');
+    c.auto.appState('background');
+    await c.settle();
+    expect(c.asked).toEqual([0]);
+  });
+
+  it('locks when the phone says the person left while the picker is up', async () => {
+    for (const reason of ['screenOff', 'homekey', 'recentapps']) {
+      const c = clock();
+      c.auto.choose({ idle: null, background: true });
+      const settled = c.auto.ownPicker();
+      c.auto.appState('background');
+      c.away(1000);
+      c.auto.left(reason);
+      await c.settle();
+      expect(c.asked, reason).toEqual([1000]);
+      settled();
+    }
+  });
+
+  it('locks on Home pressed as the picker opens, before the app is in the background', async () => {
+    const c = clock();
+    c.auto.choose({ idle: null, background: true });
+    c.auto.ownPicker();
+    c.auto.left('homekey');
+    await c.settle();
+    expect(c.asked).toEqual([0]);
+  });
+
+  it('tries again on coming back when locking from the picker couldn’t save an editor', async () => {
+    const c = clock({ locks: false });
+    c.auto.choose({ idle: null, background: true });
+    const settled = c.auto.ownPicker();
+    c.auto.appState('background');
+    c.auto.left('screenOff');
+    await c.settle();
+    expect(c.asked).toEqual([0]);
+    c.allow(true);
+    settled();
+    c.away(MINUTE);
+    c.auto.appState('active');
+    await c.settle();
+    expect(c.asked).toEqual([0, MINUTE]);
+  });
+
+  it('leaves the phone’s signs to going to the background while the app is in front, but for the screen', async () => {
+    const c = clock();
+    c.auto.choose({ idle: null, background: true });
+    c.auto.left('homekey');
+    await c.settle();
+    expect(c.asked).toEqual([]);
+    // One that came late, from a picker's stretch: the screen did go off.
+    c.auto.left('screenOff');
+    await c.settle();
+    expect(c.asked).toEqual([0]);
+  });
+
+  it('doesn’t lock on the phone’s signs, or count a picker, unless leaving is chosen', async () => {
+    const c = clock();
+    c.auto.choose({ idle: 5, background: false });
+    c.auto.ownPicker();
+    c.auto.appState('background');
+    c.auto.left('screenOff');
+    c.auto.left('homekey');
+    await c.settle();
+    expect(c.asked).toEqual([]);
+    // Time in the picker still counts as idle.
+    c.away(6 * MINUTE);
+    c.auto.appState('active');
+    await c.settle();
+    expect(c.asked).toEqual([6 * MINUTE]);
+  });
+
   it('does nothing once stopped, as when the vault locked', async () => {
     const c = clock();
     c.auto.choose({ idle: 5, background: true });

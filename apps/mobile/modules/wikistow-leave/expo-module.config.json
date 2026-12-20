@@ -1,0 +1,6 @@
+{
+  "platforms": ["android"],
+  "android": {
+    "modules": ["dev.skint007.wikistow.leave.WikistowLeaveModule"]
+  }
+}

@@ -1989,8 +1989,7 @@
     "done": "已导入。页面：{{pages}}。文件夹：{{folders}}。附件：{{attachments}}。",
     "doneExisting": "已导入过、保持原样的页面：{{count}}。",
     "unreadableFile": "这不是 JEX 或 zip 文件，或者无法读取。",
-    "waitingNote": "在这部手机上做的、尚未发送的更改不在导出中：导出的是服务器上的内容。",
-    "locksOnLeave": "“离开应用时锁定”已开启，而 Android 的文件选择器算作离开应用：你选择文件时保管库会被锁定。请在“你”中关闭它，以便在这部手机上导入。"
+    "waitingNote": "在这部手机上做的、尚未发送的更改不在导出中：导出的是服务器上的内容。"
   },
   "whatsNew": {
     "title": "新功能",

@@ -11,6 +11,7 @@ import type { importOperations } from '@wikistow/client';
 import { File, FileMode, type FileHandle } from 'expo-file-system';
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { ActivityIndicator, Platform, ScrollView, Text, View } from 'react-native';
+import { ownPicker } from '../own-pickers';
 import { isolated, shown } from '../pages';
 import { space, themed, useColors } from '../theme';
 import {
@@ -50,7 +51,8 @@ export function ImportScreen({ route, navigation, tools }: Props) {
       new ImportFlow(
         {
           pick: async () => {
-            const picked = await File.pickFileAsync();
+            // The app's own picker: choosing isn't leaving the app (#1378).
+            const picked = await ownPicker(() => File.pickFileAsync());
             if (picked.canceled) return null;
             const file = picked.result;
             return {
@@ -123,12 +125,6 @@ export function ImportScreen({ route, navigation, tools }: Props) {
     [library, ctx, spaceId, folderId, queries, words],
   );
   useEffect(() => () => flow.close(), [flow]);
-  // On Android the picker is another app's screen: with Lock when you leave
-  // the app on, choosing a file locks the vault and loses it. The screen
-  // says so, and Choose waits for the setting to be turned off. Read live,
-  // the choice the vault's lock follows: the screen stays mounted while
-  // the person changes it under You.
-  const locksOnLeave = Platform.OS === 'android' && tools.locksOnLeave;
   const { stage, error } = useSyncExternalStore(flow.subscribe, flow.get);
   useEffect(() => {
     navigation.setOptions({
@@ -151,16 +147,11 @@ export function ImportScreen({ route, navigation, tools }: Props) {
             <Button
               quiet
               testID="import-choose"
-              disabled={busy || !online || locksOnLeave}
+              disabled={busy || !online}
               label={words.transfer.chooseFile}
               onPress={() => void flow.choose()}
             />
           </View>
-          {locksOnLeave && (
-            <Text style={styles.note} testID="import-locks">
-              {words.transfer.locksOnLeave}
-            </Text>
-          )}
           {stage.kind === 'reading' && (
             <Working testID="import-reading" text={words.transfer.reading} />
           )}

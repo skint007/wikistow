@@ -22,6 +22,7 @@ import type { PersonName } from './publish-elsewhere';
 import type { PickedImage } from './account-settings';
 import { ImageRefused, type Encoding, type ImageTools } from './image-prep';
 import { readInChunks, ReadTooLarge } from './transfer';
+import { ownPicker } from './own-pickers';
 import type { ReaderLibrary } from './reader';
 import type { GuardedText, KeyStores, VaultLibrary } from './unlock';
 
@@ -84,14 +85,16 @@ export const lookChoice = secretText('wikistow.look');
  * format the server doesn't take, such as HEIC, comes as a JPEG.
  */
 export async function pickAvatar(): Promise<PickedImage | null> {
-  const picked = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ['images'],
-    allowsEditing: true,
-    aspect: [1, 1],
-    quality: 0.8,
-    preferredAssetRepresentationMode:
-      ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
-  });
+  const picked = await ownPicker(() =>
+    ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: true,
+      aspect: [1, 1],
+      quality: 0.8,
+      preferredAssetRepresentationMode:
+        ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+    }),
+  );
   const image = picked.canceled ? null : picked.assets[0];
   if (!image) return null;
   return {
@@ -131,17 +134,19 @@ const SAVE_FORMAT: Record<Encoding, SaveFormat> = {
 export async function pickPicture(): Promise<PickedPicture | null> {
   // The picker failing, as for a photo kept only in the cloud and not
   // fetched, says the file can't be opened, in the app's words.
-  const picked = await ImagePicker.launchImageLibraryAsync({
-    mediaTypes: ['images'],
-    allowsEditing: false,
-    quality: 1,
-    exif: false,
-    // The file as it is, never decoded and written again by the picker
-    // first: the limits are checked before anything decodes it. A HEIC
-    // photo comes as HEIC, which the manipulator decodes (`isHeif`).
-    preferredAssetRepresentationMode:
-      ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current,
-  }).catch(() => {
+  const picked = await ownPicker(() =>
+    ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsEditing: false,
+      quality: 1,
+      exif: false,
+      // The file as it is, never decoded and written again by the picker
+      // first: the limits are checked before anything decodes it. A HEIC
+      // photo comes as HEIC, which the manipulator decodes (`isHeif`).
+      preferredAssetRepresentationMode:
+        ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Current,
+    }),
+  ).catch(() => {
     throw new ImageRefused('unreadable');
   });
   const image = picked.canceled ? null : picked.assets[0];
