@@ -44,6 +44,8 @@ type DraftSummary = pluginDraftRoutes.DraftSummary;
 
 const draftsOptions = (tools: PagesTools) => ({
   queryKey: DRAFTS_KEY,
+  // Read afresh on every screen, as the web reads it on every mount.
+  staleTime: 0,
   queryFn: () =>
     signedIn(tools, async () => (await tools.ctx.api.call(pluginDraftRoutes.listDrafts)).drafts),
 });

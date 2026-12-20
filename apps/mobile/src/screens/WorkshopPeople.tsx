@@ -157,6 +157,8 @@ export function SharedDraftsList({ tools }: { tools: PagesTools }) {
   const w = words.workshop;
   const shared = useQuery({
     queryKey: SHARED_KEY,
+    // Read afresh on every screen, as the web reads it on every mount.
+    staleTime: 0,
     queryFn: () =>
       signedIn(
         tools,
@@ -251,6 +253,8 @@ export function WorkshopShareScreen({ tools, route, navigation }: Screen<'Worksh
   const [sheet, choose] = useSheet(words);
   const people = useQuery({
     queryKey: sharesKey(draftId),
+    // Read afresh on every screen, as the web reads it on every mount.
+    staleTime: 0,
     queryFn: () =>
       signedIn(
         tools,
@@ -352,6 +356,8 @@ export function ProposalsList({ tools }: { tools: PagesTools }) {
   const w = tools.words.workshop;
   const proposals = useQuery({
     queryKey: PROPOSALS_KEY,
+    // Read afresh on every screen, as the web reads it on every mount.
+    staleTime: 0,
     queryFn: () =>
       signedIn(
         tools,
@@ -405,6 +411,8 @@ export function WorkshopReviewScreen({ tools, route, navigation }: Screen<'Works
   const w = words.workshop;
   const proposal = useQuery({
     queryKey: [...PROPOSALS_KEY, 'one', proposalId],
+    // Read afresh on every screen, as the web reads it on every mount.
+    staleTime: 0,
     queryFn: () =>
       signedIn(tools, () =>
         tools.ctx.api.call(pluginProposalRoutes.getProposal, {
@@ -568,6 +576,8 @@ export function Propose({
   const asked = state.copy !== null && workshop.sharedBy === null;
   const answer = useQuery({
     queryKey: key,
+    // Read afresh on every screen, as the web reads it on every mount.
+    staleTime: 0,
     queryFn: () =>
       signedIn(tools, () =>
         tools.ctx.api.call(pluginProposalRoutes.getDraftProposal, {
@@ -667,13 +677,12 @@ export function Publish({
   const manifest = version.plugin?.manifest;
   if (!manifest || version.hash === null) return null;
   const hash = version.hash;
-  // What the server last said of the person's Only me plugins, kept through a
-  // refresh that fails. Once it has said, the choice shown is always sent, so
-  // nothing an older answer said can stand in for it. A server that never
-  // answered (one from before ADR 0004 has no route) is sent only a choice
-  // the person made, as its upload refuses the field.
-  const answered = onlyMe.data !== undefined;
-  const current = answered ? (onlyMe.data.has(manifest.id) ? 'private' : 'shared') : null;
+  // As the web's `ConfirmUpload`: unknown until the server says, and a
+  // server without the route (from before ADR 0004) has no Only me. The
+  // choice goes only when it changes, so such a server, which refuses the
+  // field, still takes the upload.
+  const known = onlyMe.data ?? (onlyMe.isError ? new Set<string>() : null);
+  const current = known && (known.has(manifest.id) ? 'private' : 'shared');
   const visibility = choice ?? current ?? 'shared';
   const approved = approvalsOf(ctx).find((each) => each.id === manifest.id);
   const installed = library.data
@@ -705,7 +714,7 @@ export function Publish({
               uploadVersion(
                 ctx.api,
                 { files, hash },
-                answered || choice !== null ? visibility : undefined,
+                visibility === current ? undefined : visibility,
               ),
             ),
           );
