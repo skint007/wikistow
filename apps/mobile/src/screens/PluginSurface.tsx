@@ -47,10 +47,13 @@ export function PluginSurface({
 }) {
   const colors = useColors();
   const language = useShownLanguage();
+  // Its renderer ended by the system, as under memory pressure: drawn afresh.
+  const [ended, setEnded] = useState(0);
   const doc = useMemo(
-    () => ({ ...viewDocument(colors.palette, padded), language }),
-    [colors.palette, language, padded],
+    () => ({ ...viewDocument(colors.palette, padded), language, ended }),
+    [colors.palette, language, padded, ended],
   );
+  const redraw = useCallback(() => setEnded((count) => count + 1), []);
   const view = useRef<ComponentRef<typeof WebView>>(null);
   // How many times the document loaded: what is given goes to the one loaded now.
   const [loads, setLoads] = useState(0);
@@ -145,6 +148,9 @@ export function PluginSurface({
       originWhitelist={['*']}
       javaScriptEnabled
       onLoadEnd={() => setLoads((count) => count + 1)}
+      {...(Platform.OS === 'android'
+        ? { onRenderProcessGone: redraw }
+        : { onContentProcessDidTerminate: redraw })}
       onMessage={onMessage}
       onShouldStartLoadWithRequest={follow}
       setSupportMultipleWindows={false}

@@ -988,6 +988,14 @@ describe('the phone’s plugins', () => {
         results: [result('page-in'), result('page-top')],
       }),
     ).toBeNull();
+    // Turned off on another device, the listing not renewed yet: nothing,
+    // with no results to read too.
+    state.approvals = [{ ...finder(inFolder), enabled: false }];
+    expect(await plugins.searchResultsFor('finder', { query: 'none', results: [] })).toBeNull();
+    state.approvals = [finder(inFolder)];
+    expect(await plugins.searchResultsFor('finder', { query: 'none', results: [] })).toMatchObject({
+      props: { query: 'none', results: [] },
+    });
     // Its access taken away since: nothing, at once.
     state.approvals = [finder([])];
     expect(await plugins.searchResultsFor('finder', inside)).toBeNull();

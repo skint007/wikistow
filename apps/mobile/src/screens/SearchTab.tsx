@@ -78,6 +78,12 @@ export function SearchTab({
   // shortcut or link. A plugin replacing the results draws only that one,
   // while the field holds it; as they type, the app's own list shows (#1421).
   const [submitted, setSubmitted] = useState<string | null>(asked?.query ?? null);
+  // Each search asked for, the same again too: its plugins are listed and given again.
+  const [submissions, setSubmissions] = useState(0);
+  const submit = (search: string) => {
+    setSubmitted(search);
+    setSubmissions((count) => count + 1);
+  };
   // Each one asked for afresh, the same tag again too.
   const askedAt = asked?.asked;
   const askedQuery = asked?.query;
@@ -85,6 +91,7 @@ export function SearchTab({
     if (askedQuery === undefined) return;
     setQuery(askedQuery);
     setSubmitted(askedQuery);
+    setSubmissions((count) => count + 1);
   }, [askedQuery, askedAt]);
   // The session's index, built while the tab is shown and kept current (`PhoneIndex`).
   const { indexing, keptRuns } = usePhoneIndex(tools.index);
@@ -130,7 +137,7 @@ export function SearchTab({
 
   // A running plugin that replaces the results (`search.results`, #1270), as
   // its manifest says: Search then holds a document for its view.
-  const mayReplace = useReplacer(tools.plugins, 'search.results', submitted);
+  const mayReplace = useReplacer(tools.plugins, 'search.results', submissions);
   // Only for a query found in an index with pages, as the web's search asks.
   const indexReady = indexing?.state === 'ready' && indexing.index.size > 0;
   const surface = mayReplace && tools.plugins !== undefined && indexReady;
@@ -164,7 +171,12 @@ export function SearchTab({
   // Its view shows only once it holds something for what may be drawn now.
   const replaced =
     settled && draw !== null && holding?.gen === draw.gen && holding.holds && inputs !== null;
-  const replacePayload = useMemo(() => ({ region: 'search.results', draw }), [draw]);
+  // Given again at each search asked for, with the plugins as listed then:
+  // a listing renewed since, as one plugin's version taken out, reaches it.
+  const replacePayload = useMemo(
+    () => ({ region: 'search.results', draw, asked: submissions }),
+    [draw, submissions],
+  );
   // What its calls are answered with: no page is shown here; a page it opens
   // opens as a result does, in the Pages tab, only while Search is in front.
   const openRef = useRef(open);
@@ -198,7 +210,7 @@ export function SearchTab({
           setQuery(text);
           setSubmitted(null);
         }}
-        onSubmitEditing={() => setSubmitted(query)}
+        onSubmitEditing={() => submit(query)}
         placeholder={words.search.searchPages}
         placeholderTextColor={colors.muted}
         autoCapitalize="none"
@@ -287,7 +299,7 @@ export function SearchTab({
                             onPress={() => {
                               noteActivity();
                               setQuery(search);
-                              setSubmitted(search);
+                              submit(search);
                             }}
                             style={({ pressed }) => [styles.tag, pressed && styles.pressed]}
                           >

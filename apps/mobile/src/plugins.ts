@@ -585,6 +585,18 @@ export class PhonePlugins {
     const entry = set.plugins.find((each) => each.plugin.manifest.id === pluginId);
     const running = entry?.plugin;
     if (!entry || !running || !replaces(running, 'search.results')) return null;
+    // As the record has it now, which a listing up to a minute old may not:
+    // turned off, replaced, or the app's own kept there on another device.
+    const { pluginOperations } = await client();
+    const approval = pluginOperations
+      .listPluginApprovals(this.#tools().ctx)
+      .find(({ id }) => id === pluginId);
+    if (approval?.ownParts?.includes('search.results')) return null;
+    try {
+      await this.#callerOf(running);
+    } catch {
+      return null;
+    }
     const { searchResultsProps } = await host();
     // No page is shown where it draws.
     const place: CallPlace = {

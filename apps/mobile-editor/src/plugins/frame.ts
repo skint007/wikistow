@@ -406,20 +406,33 @@ function holdsIn(node: Node, seen: (root: ShadowRoot) => void): boolean {
 function followHolds(root: HTMLElement, gen: number): () => void {
   let said: boolean | null = null;
   const observed = new WeakSet<Node>();
-  const observer = new MutationObserver(() => tell());
+  // Looked at once for all that changed at a time.
+  let looking = false;
+  const soon = () => {
+    if (looking) return;
+    looking = true;
+    queueMicrotask(() => {
+      looking = false;
+      tell();
+    });
+  };
+  const observer = new MutationObserver(soon);
   const watch = (node: Node) => {
     if (observed.has(node)) return;
     observed.add(node);
+    // Any attribute: one hides it, or slots it elsewhere, by its own rules.
     observer.observe(node, {
       childList: true,
       subtree: true,
       characterData: true,
-      // Hidden or shown again, or slotted elsewhere.
       attributes: true,
-      attributeFilter: ['hidden', 'style', 'class', 'slot', 'type'],
     });
+    // What a slot shows changes without its tree changing.
+    node.addEventListener('slotchange', soon);
   };
+  let stopped = false;
   const tell = () => {
+    if (stopped) return;
     const holds = holdsIn(root, watch);
     if (holds === said) return;
     said = holds;
@@ -429,6 +442,7 @@ function followHolds(root: HTMLElement, gen: number): () => void {
   shadowMade = tell;
   tell();
   return () => {
+    stopped = true;
     observer.disconnect();
     if (shadowMade === tell) shadowMade = null;
   };
