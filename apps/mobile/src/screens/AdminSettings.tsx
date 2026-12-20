@@ -42,6 +42,7 @@ import {
 import { Button, Problem } from './parts';
 import { SmallButton } from './sharing-parts';
 import { Hint, LabelledField } from './settings-parts';
+import { reloaded } from './PagesTab';
 import type { YouTools } from './YouTab';
 
 const AI_VARIABLES: Record<Ai['environment'][number], string> = {
@@ -196,7 +197,9 @@ function AiSettings({ tools, runner, ai }: { tools: YouTools; runner: AdminRunne
         setApiKey(secretFrom(saved.apiKeySaved));
         return w.aiSaved;
       },
-      undefined,
+      // What the rest of the app shows, the assistant and its row under You (#1274),
+      // read again whatever came of it: an answer lost may hide a change that landed.
+      () => reloaded(queries, ['ai-status']),
       'save',
     );
   const check = () =>

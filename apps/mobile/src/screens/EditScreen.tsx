@@ -77,7 +77,7 @@ const EDITOR = require('../../assets/editor/index.html') as number;
  * page's CSP allows none), but not an opaque one, so its Markdown worker
  * can start from a `blob:`.
  */
-const EDITOR_BASE = 'https://editor.wikistow.invalid/';
+export const EDITOR_BASE = 'https://editor.wikistow.invalid/';
 
 /**
  * The largest file added from the phone: a public link's (`MAX_FILE_BYTES`)
@@ -110,7 +110,7 @@ const IMAGES_AT_ONCE = 4;
 const READ_MS = 2_000;
 
 let editorHtml: Promise<string> | null = null;
-function loadEditor(): Promise<string> {
+export function loadEditor(): Promise<string> {
   editorHtml ??= (async () => {
     const asset = Asset.fromModule(EDITOR);
     await asset.downloadAsync();
@@ -252,7 +252,7 @@ function madeIn(tree: Tree | null, pageId: PageId): { parentId: FolderId | null 
   return { parentId: entry.parentId };
 }
 
-const base64 = (bytes: Uint8Array): string => {
+export const base64 = (bytes: Uint8Array): string => {
   let text = '';
   for (let at = 0; at < bytes.length; at += 0x8000) {
     text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
@@ -1024,9 +1024,10 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
             const text = (await readText()) ?? held;
             return text !== null && text !== editing?.saved ? text : null;
           },
+          pageId,
         }),
       ),
-    [settle, resume, post, readText],
+    [settle, resume, post, readText, pageId],
   );
 
   // Leaving saves what the editor holds; what still isn't saved is asked about.

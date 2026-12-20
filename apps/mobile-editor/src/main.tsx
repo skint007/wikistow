@@ -61,6 +61,7 @@ import {
 import { AttachmentsPanel, TitleField } from '@/page/draft-parts';
 import { PluginsContext } from '@/plugins/runtime';
 import { editorPlugins, useEditorToolbar } from './plugins/editor-plugins';
+import { MergeOnly, type MergeOnlyMessage } from './merge-only';
 
 /** A file's link in the page, an image shown where it is (as the web's `attachmentLink`). */
 function attachmentLink(ref: AttachmentRef) {
@@ -670,6 +671,8 @@ function showPalette(palette: string) {
 
 function Root() {
   const [opening, setOpening] = useState<Opening | null>(null);
+  // A merge on its own, with no editor (#1274), once its words have loaded.
+  const [mergeOnly, setMergeOnly] = useState<MergeOnlyMessage | null>(null);
   const [indexed, setIndexed] = useState<IndexOpening | 'failed' | null>(null);
   // What the app said of links before the editor opened, as it does when a
   // page made meanwhile lands while the words load: taken in when it opens.
@@ -705,6 +708,11 @@ function Root() {
           showPalette(message.palette);
           return;
         }
+        if (message.type === 'mergeOnly') {
+          showPalette(message.palette);
+          void showLanguage(message.language as ShownLanguage).finally(() => setMergeOnly(message));
+          return;
+        }
         if (message.type !== 'open') return;
         showPalette(message.opening.palette);
         // In the app's language, once its words have loaded.
@@ -715,6 +723,7 @@ function Root() {
     [onLinks],
   );
   useEffect(() => send({ type: 'ready' }), []);
+  if (mergeOnly) return <MergeOnly message={mergeOnly} />;
   return opening ? (
     <Editor key={opening.page.pageId} opening={opening} onLinks={onLinks} indexed={indexed} />
   ) : null;

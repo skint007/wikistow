@@ -27,6 +27,7 @@ import { useManage } from './ManageSheet';
 import { waitingFor } from '../manage';
 import type { PluginCommand } from '../plugins';
 import { useShareRoot } from './ShareScreen';
+import { useAssistantAction } from './AssistantScreen';
 
 /**
  * The page as its actions see it: the screen's tools, where it is, and
@@ -87,6 +88,7 @@ export function usePageActions(shown: PageShown): (PageAction | null)[] {
     useUnpublish(shown),
     ...usePageManage(shown),
     useExport(shown),
+    useAssistantAction(shown),
     ...pluginCommands(shown),
     useInBrowser(shown),
   ];

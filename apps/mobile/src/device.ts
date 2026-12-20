@@ -354,6 +354,7 @@ export async function vaultLibrary(): Promise<VaultLibrary> {
 export async function pagesLibrary(): Promise<PagesLibrary> {
   await ready;
   const client = await import('@wikistow/client');
+  const assistant = await import('@wikistow/client/assistant');
   const { PageId, RevisionId, pageRoutes, systemRoutes } = await import('@wikistow/contracts');
   const { trashOperations, sharingOperations, endingOperations, groupOperations } = client;
   const { keptOperations } = client;
@@ -651,6 +652,29 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
       revokeAgent: client.agentOperations.revokeAgent,
       agentWork: client.agentOperations.agentWork,
       CryptoError: client.CryptoError,
+    },
+    assistant: {
+      AssistantChat: assistant.AssistantChat,
+      ChatUnreadable: assistant.ChatUnreadable,
+      createAiSession: client.createAiSession,
+      listAppAgents: client.listAppAgents,
+      proposalLabel: assistant.proposalLabel,
+      refusalOf: assistant.refusalOf,
+      lineDiff: assistant.lineDiff,
+      foldDiff: assistant.foldDiff,
+      toolResults: assistant.toolResults,
+      toolActivityOf: assistant.toolActivityOf,
+      failureDetail: assistant.failureDetail,
+      sessionFailureDetail: assistant.sessionFailureDetail,
+      streamingMarkdown: (await import('@wikistow/client/reader')).streamingMarkdown,
+      readComment: (await import('@wikistow/client/reader')).readComment,
+      headingId: (await import('@wikistow/client/reader')).headingId,
+      linkablePages: client.linkablePages,
+      resolveLinked: client.resolveLinked,
+      MAX_PENDING: assistant.MAX_PENDING,
+      beginLocalEnrollment: client.appAgentOperations.beginLocalEnrollment,
+      finishLocalEnrollment: client.appAgentOperations.finishLocalEnrollment,
+      abandonLocalEnrollment: client.appAgentOperations.abandonLocalEnrollment,
     },
     trash: {
       load: trashOperations.loadTrash,

@@ -18,6 +18,8 @@ import type {
 } from '@wikistow/client';
 import { coverImages, coverShown } from '../cover';
 import { FolderLookScreen } from './LookScreens';
+import { AssistantScreen } from './AssistantScreen';
+import { AddAssistantScreen } from './AddAssistantScreen';
 import { isUnpublishedCopy, type View as PageViewName } from '@wikistow/client/page-view';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import { symbolWords } from '@wikistow/client/symbols';
@@ -180,6 +182,11 @@ export type PagesTools = {
   confirmed: boolean;
   /** Tells `listener` after each pass of the keeper (`keeper`'s `kept`), as Search checks again. */
   onKept?: (listener: () => void) => () => void;
+  /**
+   * The session's own `fetch`, which the AI conversation streams through
+   * (#1274), as every request: with its cookie, given up at a lock.
+   */
+  fetch?: typeof fetch;
   /** A page was opened here: kept, where the phone keeps only the pages opened on it. */
   pageOpened?: (page: { spaceId: SpaceId; pageId: PageId }) => void;
   /** The session's search index (`PhoneIndex`): Search's, and what a page's queries and references read. */
@@ -291,6 +298,10 @@ export type PagesParams = {
   MoveSpace: { spaceId: SpaceId; copy?: boolean; alone?: boolean };
   /** A folder's Emoji and colour… (#1244). */
   FolderLook: { spaceId: SpaceId; folderId: FolderId };
+  /** The assistant (#1274), from a page, which it offers to include. */
+  Assistant: { page?: { spaceId: SpaceId; pageId: PageId; title: string } };
+  /** Add a chat assistant this app runs (#1274). */
+  AddAssistant: undefined;
 };
 
 const Stack = createNativeStackNavigator<PagesParams>();
@@ -395,6 +406,12 @@ export function PagesTab({ tools }: { tools: PagesTools }) {
         </Stack.Screen>
         <Stack.Screen name="FolderLook" options={{ title: tools.words.looks.folderTitleUnnamed }}>
           {(props) => <FolderLookScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="Assistant" options={{ title: tools.words.assistant.title }}>
+          {(props) => <AssistantScreen {...props} tools={tools} />}
+        </Stack.Screen>
+        <Stack.Screen name="AddAssistant" options={{ title: tools.words.assistant.inAppTitle }}>
+          {() => <AddAssistantScreen />}
         </Stack.Screen>
       </Stack.Navigator>
       <NoticeBar ctx={tools.ctx} words={tools.words} />

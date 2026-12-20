@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { IdentityId, ShareId, SpaceId } from '@wikistow/contracts';
 import { useCallback, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, Text, View } from 'react-native';
+import { assistantStore } from '../assistant';
 import { shown } from '../pages';
 import { shareNameById } from '../sharing';
 import { filled } from '../words';
@@ -82,6 +83,8 @@ export function AgentRevokeScreen({
       const before = already && held ? held : agent ? sharesOfAgent(tools, agent, freshGroups) : [];
       setHeld(before);
       if (!already) await library.agents.revokeAgent(ctx, agentId as IdentityId);
+      // A chat with it ends at once (#1274), as the web's does.
+      assistantStore.agentRevoked(ctx, agentId);
       setRevoked(true);
       await refreshAgents(
         queries,

@@ -96,6 +96,11 @@ export type ProposalMerge = {
   theirs: { authorId: string; live: boolean };
   /** Both sides' attachments, for the pictures a banner or icon overlap shows. */
   attachments: readonly AttachmentRef[];
+  /**
+   * The three versions `merge` was made from, for an app that shows the
+   * merge elsewhere and makes it again there, as the phone's editor page does.
+   */
+  versions: { base: PagePayload; yours: PagePayload; theirs: PagePayload };
 };
 
 export type ApplyOptions = {
@@ -654,6 +659,7 @@ async function mergedOnto(
       live: draftLive(onto, head).kind === 'live',
     },
     attachments: [...edit.attachments, ...onto.attachments],
+    versions: { base: was, yours: edit, theirs: onto },
   });
   return settled ? { payload: settled, asked: true } : 'cancelled';
 }

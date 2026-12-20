@@ -111,6 +111,7 @@ export function wordsFor(language: string): Words {
     ownerWork: { ...en.ownerWork, ...catalog.ownerWork },
     comments: { ...en.comments, ...catalog.comments },
     aiModels: { ...en.aiModels, ...catalog.aiModels },
+    assistant: { ...en.assistant, ...catalog.assistant },
     commentMarkdown: { ...en.commentMarkdown, ...catalog.commentMarkdown },
     publicMarker: { ...en.publicMarker, ...catalog.publicMarker },
     admin: { ...en.admin, ...catalog.admin },
