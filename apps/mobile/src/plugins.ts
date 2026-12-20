@@ -53,16 +53,26 @@ export type PhonePlugin = {
 export type PluginSet = { runtime: string; plugins: PhonePlugin[] };
 
 /**
+ * A theme a running plugin offers, as a listing names it: its stylesheet is
+ * read after the listing ends (`#readSheets`, #1474), so no page waits on it.
+ */
+type ListedTheme = Omit<PhoneTheme, 'css'> & {
+  /** The version of the plugin that offers it, as the record must still have it on. */
+  version: string;
+  /** Its stylesheet's file, as `#file` reads it and `#sheets` keeps it. */
+  sheet: { plugin: InstalledPlugin; path: string; key: string };
+};
+
+/**
  * One listing of the session's plugins (#1448): what pages run, and the
- * themes those plugins offer, read together, so pages and themes go by the
+ * themes those plugins offer, found together, so pages and themes go by the
  * same running set. `complete`: nothing was left out for want of the
  * server, as the library's answer or a plugin's file; one that isn't is
  * listed again once the phone can reach the server (`reachable`).
  */
 type Listing = {
   set: PluginSet;
-  /** Each with the version of the plugin that offers it, as the record must still have it on. */
-  themes: (PhoneTheme & { version: string })[];
+  themes: ListedTheme[];
   complete: boolean;
   /** What of it pages and themes go by, to tell whether a listing changed anything. */
   key: string;
@@ -231,7 +241,19 @@ export class PhonePlugins {
    */
   #observed: { version: number; book: ClientContext['contacts']['book'] } | null = null;
   /** The themes last given (`themesNow`), kept while the same, so what draws them keeps its own. */
-  #themesGiven: { key: string; themes: PhoneTheme[] } = { key: '[]', themes: [] };
+  #themesGiven: readonly PhoneTheme[] = [];
+  /**
+   * Each theme stylesheet read, by its file (#1474): read after the listing
+   * that names it ends, outside the listings' turns, so a slow one holds up
+   * no page; a theme shows once its stylesheet is here.
+   */
+  readonly #sheets = new Map<string, string>();
+  /** The last listing's stylesheets being read: how that went is said once they are. */
+  #sheetsFor: Listing | null = null;
+  /** The last listing's stylesheets were read and one couldn't be, for want of the server. */
+  #sheetsShort = false;
+  /** Told as a theme's stylesheet comes in (`subscribeThemes`). */
+  readonly #themeListeners = new Set<() => void>();
   /** The library as last listed in this session, for when the server is away. */
   #library: pluginRoutes.LibraryPlugin[] | null = null;
   readonly #listeners = new Set<() => void>();
@@ -283,6 +305,20 @@ export class PhonePlugins {
   changes = () => this.#changes;
 
   /**
+   * Told as the themes may have changed (`themesNow`): whenever the plugins
+   * change (`subscribe`), and as a theme's stylesheet comes in after its
+   * listing (#1474), which tells the pages nothing.
+   */
+  subscribeThemes = (listener: () => void) => {
+    this.#themeListeners.add(listener);
+    const stop = this.subscribe(listener);
+    return () => {
+      this.#themeListeners.delete(listener);
+      stop();
+    };
+  };
+
+  /**
    * What a page runs now: listed again once the listing is a minute old. A
    * listing that fails while one before it stands keeps that one, as the
    * web keeps what runs while the server is away.
@@ -332,10 +368,45 @@ export class PhonePlugins {
     const failedBefore = this.#failed;
     this.#last = listing;
     this.#failed = false;
-    if (listing.complete) this.#retry.pause = RETRY_FIRST_MS;
+    if (listing.complete && listing.themes.every(({ sheet }) => this.#sheets.has(sheet.key)))
+      this.#retry.pause = RETRY_FIRST_MS;
     const changed = before ? before.key !== listing.key : failedBefore;
     if (changed && !toldAhead) this.#tell();
+    this.#readSheets(listing);
     this.#retryIfShort();
+  }
+
+  /**
+   * Read the stylesheets of the themes `listing` offers, after it ended
+   * (#1474): each read once a session, as a version's files never change.
+   * The themes are told as each comes in; one that can't be read, for want
+   * of the server, is read again with the next listing (`reachable`).
+   */
+  #readSheets(listing: Listing) {
+    const owed = listing.themes.filter(({ sheet }) => !this.#sheets.has(sheet.key));
+    this.#sheetsFor = owed.length > 0 ? listing : null;
+    this.#sheetsShort = false;
+    if (owed.length === 0) return;
+    let short = false;
+    void Promise.all(
+      owed.map(async ({ sheet }) => {
+        try {
+          const css = await this.#file(sheet.plugin, sheet.path);
+          if (this.#ended) return;
+          this.#sheets.set(sheet.key, css);
+          if (this.#last === listing) for (const listener of [...this.#themeListeners]) listener();
+        } catch (error) {
+          if (!(error instanceof FileRefused)) short = true;
+        }
+      }),
+    ).then(() => {
+      // A newer listing's own reads say how it went.
+      if (this.#ended || this.#sheetsFor !== listing) return;
+      this.#sheetsFor = null;
+      this.#sheetsShort = short;
+      if (!short && listing.complete) this.#retry.pause = RETRY_FIRST_MS;
+      this.#retryIfShort();
+    });
   }
 
   #failedListing() {
@@ -372,9 +443,9 @@ export class PhonePlugins {
   /** List again if the last listing failed or left something out, while the server can be reached. */
   #retryIfShort(now = false) {
     if (this.#ended || !this.#reachable || this.#retry.timer) return;
-    // One under way says how it went as it ends.
-    if (this.#listing > 0) return;
-    if (!this.#failed && this.#last?.complete) return;
+    // One under way says how it went as it ends, its stylesheets too.
+    if (this.#listing > 0 || this.#sheetsFor) return;
+    if (!this.#failed && this.#last?.complete && !this.#sheetsShort) return;
     const pause = now ? 0 : this.#retry.pause;
     if (!now) this.#retry.pause = Math.min(this.#retry.pause * 2, LISTED_MS);
     this.#retry.timer = setTimeout(() => {
@@ -437,56 +508,42 @@ export class PhonePlugins {
           : [];
       });
     };
-    // Each one's files, and its themes' stylesheets, by version: a
-    // version's files never change. One whose files can't be read now
-    // doesn't run; a theme whose stylesheet can't be read is left out. Both
-    // are read again with the next listing.
-    const read = new Map<
-      string,
-      { files: Pick<PhonePlugin, 'ui' | 'script' | 'styles'> | null; themes: Listing['themes'] }
-    >();
+    // Each one's files by version: a version's files never change. One
+    // whose files can't be read now doesn't run, and is read again with the
+    // next listing. Its themes' stylesheets are read once this ends
+    // (`#readSheets`, #1474), so no page waits on them.
+    const read = new Map<string, Pick<PhonePlugin, 'ui' | 'script' | 'styles'> | null>();
     const [text] = await Promise.all([
       runtime,
       Promise.all(
         runnable().map(async ({ plugin }) => {
           const { manifest } = plugin;
-          const [files, themes] = await Promise.all([
-            Promise.all([
-              manifest.ui ? this.#file(plugin, manifest.ui) : null,
-              manifest.script ? this.#file(plugin, manifest.script) : null,
-              Promise.all(manifest.styles.map((file) => this.#file(plugin, file))),
-            ]).then(
-              ([ui, script, styles]) => ({ ui, script, styles }),
-              (error: unknown) => {
-                // Left out for want of the server, unless it never can run here.
-                if (!(error instanceof FileRefused)) complete = false;
-                return null;
-              },
-            ),
-            Promise.all(
-              themeOptions([plugin]).map(async ({ stylesheet, ...option }) => {
-                try {
-                  const css = await this.#file(plugin, stylesheet);
-                  return { ...option, css, version: plugin.key };
-                } catch (error) {
-                  if (!(error instanceof FileRefused)) complete = false;
-                  return null;
-                }
-              }),
-            ),
-          ]);
-          read.set(`${manifest.id}/${plugin.key}`, {
-            files,
-            themes: themes.filter((each) => each !== null),
-          });
+          const files = await Promise.all([
+            manifest.ui ? this.#file(plugin, manifest.ui) : null,
+            manifest.script ? this.#file(plugin, manifest.script) : null,
+            Promise.all(manifest.styles.map((file) => this.#file(plugin, file))),
+          ]).then(
+            ([ui, script, styles]) => ({ ui, script, styles }),
+            (error: unknown) => {
+              // Left out for want of the server, unless it never can run here.
+              if (!(error instanceof FileRefused)) complete = false;
+              return null;
+            },
+          );
+          read.set(`${manifest.id}/${plugin.key}`, files);
         }),
       ),
     ]);
     // What runs, read after every wait, from the record as it is now: one
     // turned off or narrowed meanwhile is listed as it is now, or not at all.
     const runs = runnable().flatMap(({ plugin, approval }) => {
-      const got = read.get(`${plugin.manifest.id}/${plugin.key}`);
-      return got?.files ? [{ plugin, approval, files: got.files, themes: got.themes }] : [];
+      const files = read.get(`${plugin.manifest.id}/${plugin.key}`);
+      const themes = themeOptions([plugin]).map(({ stylesheet, ...option }): ListedTheme => ({
+        ...option,
+        version: plugin.key,
+        sheet: { plugin, path: stylesheet, key: fileKey(plugin, stylesheet) },
+      }));
+      return files ? [{ plugin, approval, files, themes }] : [];
     });
     const listed = runs.map(({ plugin, approval, files }): PhonePlugin => ({
       plugin,
@@ -563,7 +620,7 @@ export class PhonePlugins {
 
   /** A plugin's file, as text, read once in the session. */
   #file(plugin: InstalledPlugin, path: string): Promise<string> {
-    const key = `${plugin.manifest.id}/${plugin.key}/${path}`;
+    const key = fileKey(plugin, path);
     let read = this.#files.get(key);
     if (!read) {
       const { server, fetch: send } = this.#tools();
@@ -588,11 +645,11 @@ export class PhonePlugins {
 
   /**
    * The themes the running plugins offer (#1270), from the last listing
-   * that ended, in plugin order, each with its stylesheet read (#1448):
-   * only those whose plugin the record, as it is now, still has turned on
-   * at the version listed, and this phone doesn't keep off, so one turned
-   * off goes at once, while the plugins are listed again. The same list
-   * while nothing changed.
+   * that ended (#1448), in plugin order, each once its stylesheet is read
+   * (#1474): only those whose plugin the record, as it is now, still has
+   * turned on at the version listed, and this phone doesn't keep off, so
+   * one turned off goes at once, while the plugins are listed again. The
+   * same list while nothing changed.
    */
   themesNow(): readonly PhoneTheme[] {
     const last = this.#last;
@@ -602,32 +659,38 @@ export class PhonePlugins {
     const off = this.#offHere(approvals);
     const running = this.#running;
     return this.#given(
-      last.themes.flatMap(({ version, ...theme }) => {
+      last.themes.flatMap(({ version, sheet, ...theme }) => {
         const approval = approvals.find(({ id }) => id === theme.pluginId);
+        const css = this.#sheets.get(sheet.key);
         const on =
+          css !== undefined &&
           approval?.enabled &&
           approval.hash === version &&
           !off.includes(theme.pluginId) &&
           (!running || running.get(theme.pluginId) === version);
-        return on ? [theme] : [];
+        return on ? [{ ...theme, css }] : [];
       }),
     );
   }
 
-  /** `themes`, as the same list given last if nothing in it changed. */
+  /** `themes`, as the same list given last if nothing in it changed, field by field. */
   #given(themes: PhoneTheme[]): readonly PhoneTheme[] {
-    const key = JSON.stringify(
-      themes.map(({ pluginId, pluginName, id, name, base, css }) => [
-        pluginId,
-        pluginName,
-        id,
-        name,
-        base,
-        css,
-      ]),
-    );
-    if (key !== this.#themesGiven.key) this.#themesGiven = { key, themes };
-    return this.#themesGiven.themes;
+    const was = this.#themesGiven;
+    const same =
+      was.length === themes.length &&
+      themes.every((theme, at) => {
+        const before = was[at]!;
+        return (
+          before.pluginId === theme.pluginId &&
+          before.pluginName === theme.pluginName &&
+          before.id === theme.id &&
+          before.name === theme.name &&
+          before.base === theme.base &&
+          before.css === theme.css
+        );
+      });
+    if (!same) this.#themesGiven = themes;
+    return this.#themesGiven;
   }
 
   /**
@@ -1094,8 +1157,11 @@ export class PhonePlugins {
     for (const caller of this.#callers.values()) caller.stop.abort();
     this.#callers.clear();
     this.#files.clear();
+    this.#sheets.clear();
+    this.#sheetsFor = null;
     this.#listed = null;
     this.#listeners.clear();
+    this.#themeListeners.clear();
   }
 }
 
@@ -1120,6 +1186,10 @@ const recordKey = (
       settings ?? {},
     ]),
   );
+
+/** A plugin file's key, by plugin, version and path. */
+const fileKey = (plugin: InstalledPlugin, path: string) =>
+  `${plugin.manifest.id}/${plugin.key}/${path}`;
 
 /** A listing of `set` and `themes`, with what of it changes what pages and themes show. */
 function listingOf(set: PluginSet, themes: Listing['themes'], complete: boolean): Listing {
