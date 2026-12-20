@@ -133,13 +133,14 @@ const setKey = (set: PluginSet | null) =>
     ? 'null'
     : JSON.stringify([
         set.runtime.length,
-        set.plugins.map(({ plugin, access, settings }) => [
+        set.plugins.map(({ plugin, access, settings, restart }) => [
           plugin.manifest.id,
           plugin.key,
           plugin.enabled,
           plugin.ownParts,
           access,
           settings,
+          restart ?? 0,
         ]),
       ]);
 
