@@ -65,7 +65,16 @@ export type PluginSet = { runtime: string; plugins: PhonePlugin[] };
  * installed hash, `InstalledPlugin.key`), which the app answers as, or
  * refuses once it no longer runs it (#1394); null for the page's own call.
  */
-export type CallFrom = { id: string; version: string } | null;
+export type CallFrom = {
+  id: string;
+  version: string;
+  /**
+   * The start a page write is made in, while a frame of the plugin runs its
+   * `activate` (#1469): the app makes a version's start-time writes once a
+   * session, and answers every other start's from that one.
+   */
+  start?: string;
+} | null;
 
 /** What the page asks of the app for a plugin, which answers or refuses as the web's host would. */
 export type AppCalls = (from: CallFrom, call: string, args: unknown[]) => Promise<unknown>;
@@ -101,6 +110,15 @@ export type NavigateWhy = { activated: boolean; starting: boolean; home: boolean
 
 /** Why the plugin navigating now does, read as its call goes to the app. */
 let navigatingWhy: NavigateWhy | null = null;
+
+/** The start the page operation called now is made in, read as its call goes to the app (#1469). */
+let startingAs: string | null = null;
+
+/** This document's own mark, so its starts' IDs are no other document's. */
+const documentMark = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+let startsMade = 0;
+/** A frame's start, numbered here: each frame's `activate`, and again each time its frame loads afresh. */
+const nextStart = () => `${documentMark}:${(startsMade += 1)}`;
 
 /** Whether the person just tapped or typed in this page or a frame in it, as the browser says. */
 const pageActivated = () =>
@@ -298,7 +316,10 @@ export function createPhoneRuntime({
         name,
         async (...args: unknown[]) => {
           if (!caller.live()) throw unloaded();
-          const answer = await call(caller, `pages.${name}`, args);
+          // Read before anything waits: the frame's call comes here at once.
+          const start = startingAs;
+          const from = start === null ? caller : { id: caller.id, version: caller.version, start };
+          const answer = await call(from, `pages.${name}`, args);
           // Done after it unloaded: whatever it did stands, but the plugin isn't told.
           if (!caller.live()) throw unloaded();
           return answer;
@@ -386,6 +407,11 @@ export function createPhoneRuntime({
         const holder = document.createElement('div');
         holder.hidden = true;
         document.body.append(holder);
+        const from = { id: pluginId, version: plugin.plugin.key };
+        /** Tell the app a start ended, so a start waiting on its writes waits no longer (#1469). */
+        const startEnded = (start: string) => {
+          call({ ...from, start }, 'start.ended', []).catch(() => {});
+        };
         /** Each frame's page handles, by its number for them: a frame reaches only those it was given. */
         let nextHandle = 0;
         const handleData = (handles: Map<number, PageHandle>, page: PageHandle): HandleData => {
@@ -410,7 +436,10 @@ export function createPhoneRuntime({
          * `starting`: whether the frame asking is in its `activate` now.
          */
         const asked =
-          (handles: Map<number, PageHandle>, from: { home: boolean; starting: () => boolean }) =>
+          (
+            handles: Map<number, PageHandle>,
+            from: { home: boolean; starting: () => boolean; start: () => string },
+          ) =>
           (name: string, args: unknown[]) => {
             if (host.signal.aborted) return Promise.reject(unloaded());
             const [first, second] = args;
@@ -420,9 +449,17 @@ export function createPhoneRuntime({
               const run = (host.pages as unknown as Record<string, (...a: unknown[]) => unknown>)[
                 method
               ];
-              return run
-                ? Promise.resolve().then(() => run(...args))
-                : Promise.reject(unsupported());
+              if (!run) return Promise.reject(unsupported());
+              // Made in its frame's start, if it is starting: the app makes such a write once (#1469).
+              const start = from.starting() ? from.start() : null;
+              return Promise.resolve().then(() => {
+                startingAs = start;
+                try {
+                  return run(...args);
+                } finally {
+                  startingAs = null;
+                }
+              });
             }
             switch (name) {
               case 'settings.get':
@@ -590,14 +627,20 @@ export function createPhoneRuntime({
           resolveStarted = resolve;
           rejectStarted = reject;
         });
+        const homeStart = nextStart();
         const home = frameFor(plugin, holder, null, {
-          call: asked(homeHandles, { home: true, starting: () => starting }),
+          call: asked(homeHandles, {
+            home: true,
+            starting: () => starting,
+            start: () => homeStart,
+          }),
           heard(message) {
             switch (message.type) {
               case 'registered':
                 registered(message);
                 return;
               case 'started':
+                if (starting) startEnded(homeStart);
                 starting = false;
                 showCommands();
                 // Started once its start's navigations are answered too, as
@@ -605,6 +648,7 @@ export function createPhoneRuntime({
                 if (startedFully()) resolveStarted();
                 return;
               case 'startFailed':
+                if (starting) startEnded(homeStart);
                 starting = false;
                 showCommands();
                 rejectStarted(new Error(message.message));
@@ -638,10 +682,21 @@ export function createPhoneRuntime({
         ) => {
           /** Whether its frame runs the plugin's `activate` still, which it does again for each view. */
           let viewStarting = true;
-          const general = asked(handles, { home: false, starting: () => viewStarting });
+          let viewStart = nextStart();
+          /** Its start ended, if it was starting: told to the app once. */
+          const viewStarted = () => {
+            if (viewStarting) startEnded(viewStart);
+            viewStarting = false;
+          };
+          const general = asked(handles, {
+            home: false,
+            starting: () => viewStarting,
+            start: () => viewStart,
+          });
           let frame: Frame | null = null;
           let timer: ReturnType<typeof setTimeout> | undefined;
           const fail = () => {
+            viewStarted();
             if (frame) {
               frame.close();
               frames.delete(frame);
@@ -663,8 +718,7 @@ export function createPhoneRuntime({
             inline,
             call: (name, args) => extra(name, args) ?? general(name, args),
             heard(message) {
-              if (message.type === 'started' || message.type === 'startFailed')
-                viewStarting = false;
+              if (message.type === 'started' || message.type === 'startFailed') viewStarted();
               if (message.type === 'drawn') {
                 if (typeof message.gen === 'number')
                   channel?.told({ gen: message.gen, holds: true });
@@ -684,6 +738,9 @@ export function createPhoneRuntime({
             },
             // Started again, as a frame moved in the editor loads afresh: its `activate` runs again.
             restarted: () => {
+              // A start of its own: the one before ended, if it hadn't.
+              viewStarted();
+              viewStart = nextStart();
               viewStarting = true;
             },
             sized: () => clearTimeout(timer),
@@ -707,6 +764,7 @@ export function createPhoneRuntime({
             }, page.drawnWithin);
           return () => {
             clearTimeout(timer);
+            viewStarted();
             if (frame) {
               frame.close();
               frames.delete(frame);
@@ -831,6 +889,9 @@ export function createPhoneRuntime({
             );
 
         close = () => {
+          // Ended with its frame, if it hadn't: no start waits on it any longer.
+          if (starting) startEnded(homeStart);
+          starting = false;
           for (const frame of frames) frame.close();
           frames.clear();
           holder.remove();

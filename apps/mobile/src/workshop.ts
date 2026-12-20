@@ -21,6 +21,7 @@ import type {
 import type { Caller } from '@wikistow/client/plugin-host';
 import type { BuildDiagnostic, PluginScope } from '@wikistow/contracts';
 import type { Json } from '@wikistow/client/plugin-manage';
+import { startWrites, START_WRITES } from '@wikistow/client/plugin-start';
 import {
   commandsOf,
   PluginRefusal,
@@ -756,6 +757,13 @@ type Listing = {
  */
 export class WorkshopPlugins {
   readonly #workshop: WorkshopModel;
+  /**
+   * The writes each listing's start made (#1469): the web's preview starts
+   * the plugin once, in its runtime, where the phone starts it in its
+   * runtime and in every sample page drawn, so every start after the first
+   * is answered from the first's. A listing of its own starts afresh.
+   */
+  readonly #starts = startWrites();
   readonly #preview: PhonePreview;
   readonly #runtime: () => Promise<string>;
   /** The build listed last, while it still runs. */
@@ -876,6 +884,12 @@ export class WorkshopPlugins {
    */
   async answer(from: CallFrom, call: string, args: unknown[], place: CallPlace): Promise<unknown> {
     if (this.#ended) throw new PluginRefusal('unloaded', 'The plugin was turned off');
+    // A frame's start ended, in a sample page or the runtime: none waits on its writes now.
+    if (call === 'start.ended') {
+      if (from.start !== undefined)
+        this.#starts.ended(`${from.pluginId}/${from.version}`, from.start);
+      return null;
+    }
     const workshop = this.#workshop;
     const [first] = args;
     try {
@@ -910,6 +924,13 @@ export class WorkshopPlugins {
         const name = call.slice('pages.'.length);
         if (!Object.hasOwn(pages, name)) throw unsupported();
         const run = pages[name as keyof typeof pages] as (...given: unknown[]) => Promise<unknown>;
+        // Made as it starts: once for the listing, however many documents start it (#1469).
+        if (from.start !== undefined && START_WRITES.has(call))
+          return still(
+            await this.#starts.answer(`${from.pluginId}/${from.version}`, from.start, call, () =>
+              run(...args),
+            ),
+          );
         return still(await run(...args));
       }
       switch (call) {

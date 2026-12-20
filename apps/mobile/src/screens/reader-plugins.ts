@@ -28,7 +28,7 @@ import {
   type PluginPanel,
 } from '../plugins';
 import type { PluginParts } from '../reader';
-import { pluginCallOf } from './page-plugins';
+import { callFromOf, pluginCallOf } from './page-plugins';
 
 /** The reader's plugin script, built by `apps/mobile-editor` as text. */
 const SCRIPT = require('../../assets/editor/reader-plugins.txt') as number;
@@ -386,12 +386,10 @@ export function useReaderPlugins(
             `window.wikistowPluginAnswer && window.wikistowPluginAnswer(${JSON.stringify(reply)})`,
           );
       };
-      plugins
-        .answer({ pluginId: call.pluginId, version: call.version }, call.call, call.args, place)
-        .then(
-          (value) => answer({ id: call.id, value: value ?? null }),
-          (error: unknown) => answer({ id: call.id, error: refusalOf(error) }),
-        );
+      plugins.answer(callFromOf(call), call.call, call.args, place).then(
+        (value) => answer({ id: call.id, value: value ?? null }),
+        (error: unknown) => answer({ id: call.id, error: refusalOf(error) }),
+      );
       return true;
     },
     [plugins, run],

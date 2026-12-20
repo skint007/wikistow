@@ -881,6 +881,55 @@ describe('the phone’s plugins', () => {
     }
   });
 
+  it('saves a write made as it starts once a session, however many pages start it (#1469)', async () => {
+    state.approvals = [
+      {
+        id: 'writer',
+        hash: HASH,
+        enabled: true,
+        access: [{ spaceId: SPACE, folderId: null, access: 'write' }],
+        ownParts: [],
+        settings: {},
+      },
+    ];
+    const { plugins } = session([
+      {
+        id: 'writer',
+        versions: [{ hash: HASH, manifest: manifest('writer', { access: 'write' }) }],
+      },
+    ]);
+    const revised: unknown[] = [];
+    const closeDraft = draftOpened({
+      page: { spaceId: SPACE, pageId: 'page-in' },
+      flush: async () => {},
+      revise: async (base, changes) => {
+        revised.push([base, changes]);
+        return `rev-${revised.length + 1}`;
+      },
+    });
+    try {
+      const page = { spaceId: SPACE, pageId: 'page-in' };
+      const save = (start: string | undefined) =>
+        plugins.answer(
+          { ...as('writer'), ...(start === undefined ? {} : { start }) },
+          'pages.saveDraft',
+          [page, { base: 'rev-1', markdown: 'Started' }],
+          place,
+        );
+      const first = await save('page-a:1');
+      await plugins.answer({ ...as('writer'), start: 'page-a:1' }, 'start.ended', [], place);
+      // Another page's start, and a view's in it: answered as the first was, not saved again.
+      expect(await save('page-b:1')).toEqual(first);
+      expect(await save('page-b:2')).toEqual(first);
+      expect(revised).toHaveLength(1);
+      // Once it has started, a write is its own.
+      await save(undefined);
+      expect(revised).toHaveLength(2);
+    } finally {
+      closeDraft();
+    }
+  });
+
   it('saves at most 30 times a minute for a plugin, as the web’s host', async () => {
     state.approvals = [
       {

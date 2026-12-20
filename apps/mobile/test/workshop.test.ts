@@ -255,6 +255,42 @@ describe('WorkshopPlugins', () => {
     phone.end();
   });
 
+  it('makes the samples a start makes once for the listing, however many documents start it (#1469)', async () => {
+    const phone = await workshopOn();
+    const greet = await listed(phone);
+    const sample = phone.workshop.samples.put({ title: 'Sample', markdown: 'Hi' });
+    const create = (start: string) =>
+      phone.plugins.answer(
+        { ...greet, start },
+        'pages.create',
+        [{ spaceId: 'workshop-samples', folderId: null }, { title: 'Started' }],
+        place(sample.pageId),
+      ) as Promise<{ pageId: string }>;
+    // The runtime's start, then a sample page's, drawn afresh twice.
+    const first = await create('runtime:1');
+    await phone.plugins.answer(
+      { ...greet, start: 'runtime:1' },
+      'start.ended',
+      [],
+      place(sample.pageId),
+    );
+    expect((await create('sample:1')).pageId).toBe(first.pageId);
+    expect((await create('sample:2')).pageId).toBe(first.pageId);
+    expect(phone.workshop.samples.get().map(({ title }) => title)).toEqual(['Sample', 'Started']);
+    // Another listing starts afresh, as the web's preview restarts the plugin.
+    await phone.workshop.allowAppCode(true);
+    const again = await listed(phone);
+    expect(again.version).not.toBe(greet.version);
+    await phone.plugins.answer(
+      { ...again, start: 'sample:3' },
+      'pages.create',
+      [{ spaceId: 'workshop-samples', folderId: null }, { title: 'Started' }],
+      place(sample.pageId),
+    );
+    expect(phone.workshop.samples.get()).toHaveLength(3);
+    phone.end();
+  });
+
   it('opens only a sample page, and refuses a plugin that isn’t running', async () => {
     const phone = await workshopOn();
     const greet = await listed(phone);

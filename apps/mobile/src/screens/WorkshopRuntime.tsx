@@ -14,7 +14,7 @@ import { viewDocument } from '../reader';
 import { useColors } from '../theme';
 import { useShownLanguage } from '../words';
 import type { PhoneWorkshop, RunAsked } from '../workshop';
-import { pluginCallOf } from './page-plugins';
+import { callFromOf, pluginCallOf } from './page-plugins';
 import { readerPluginsText } from './reader-plugins';
 
 export function WorkshopRuntime({ phone }: { phone: PhoneWorkshop }) {
@@ -108,12 +108,10 @@ export function WorkshopRuntime({ phone }: { phone: PhoneWorkshop }) {
             `window.wikistowPluginAnswer && window.wikistowPluginAnswer(${JSON.stringify(reply)})`,
           );
       };
-      plugins
-        .answerRuntime({ pluginId: call.pluginId, version: call.version }, call.call, call.args)
-        .then(
-          (value) => answer({ id: call.id, value: value ?? null }),
-          (error: unknown) => answer({ id: call.id, error: refusalOf(error) }),
-        );
+      plugins.answerRuntime(callFromOf(call), call.call, call.args).then(
+        (value) => answer({ id: call.id, value: value ?? null }),
+        (error: unknown) => answer({ id: call.id, error: refusalOf(error) }),
+      );
     },
     [doc.mark, plugins, runtime, run],
   );

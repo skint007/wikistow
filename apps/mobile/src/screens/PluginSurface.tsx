@@ -15,7 +15,7 @@ import { refusalOf, replacerOf, type CallPlace, type PhonePlugins } from '../plu
 import { viewDocument } from '../reader';
 import { themeStyle, useColors } from '../theme';
 import { useShownLanguage } from '../words';
-import { pluginCallOf } from './page-plugins';
+import { callFromOf, pluginCallOf } from './page-plugins';
 import { readerPluginsText } from './reader-plugins';
 
 export function PluginSurface({
@@ -122,17 +122,10 @@ export function PluginSurface({
             `window.wikistowPluginAnswer && window.wikistowPluginAnswer(${JSON.stringify(reply)})`,
           );
       };
-      plugins
-        .answer(
-          { pluginId: call.pluginId, version: call.version },
-          call.call,
-          call.args,
-          latest.current.place,
-        )
-        .then(
-          (value) => answer({ id: call.id, value: value ?? null }),
-          (error: unknown) => answer({ id: call.id, error: refusalOf(error) }),
-        );
+      plugins.answer(callFromOf(call), call.call, call.args, latest.current.place).then(
+        (value) => answer({ id: call.id, value: value ?? null }),
+        (error: unknown) => answer({ id: call.id, error: refusalOf(error) }),
+      );
     },
     [doc.mark, plugins, run],
   );

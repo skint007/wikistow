@@ -21,6 +21,7 @@ import type {
 } from '@wikistow/client/plugin-host';
 import type { InstalledPlugin, PluginScope, pluginRoutes } from '@wikistow/contracts';
 import { checkedSettings, offStill } from '@wikistow/client/plugin-manage';
+import { startWrites, START_WRITES } from '@wikistow/client/plugin-start';
 import { themeOptions } from '@wikistow/client/plugin-themes';
 import { draftOf } from './plugin-drafts';
 import { pageWent } from './withdrawals';
@@ -145,7 +146,15 @@ export type PluginTools = {
  * Who asks: a plugin by its ID and the version that runs in the page that
  * asks (its installed hash), or `''` for both in a page's own call (#1394).
  */
-export type CallFrom = { pluginId: string; version: string };
+export type CallFrom = {
+  pluginId: string;
+  version: string;
+  /**
+   * The start a page write is made in, as the page numbers its frames'
+   * starts, while one of the plugin's frames runs its `activate` (#1469).
+   */
+  start?: string;
+};
 
 /** Where a call came from, which answers what only it can: the page shown. */
 export type CallPlace = {
@@ -244,6 +253,12 @@ export class PhonePlugins {
    * starts them again opens nothing more.
    */
   readonly #openedAtStart = new Set<string>();
+  /**
+   * The writes each version's start made, once a session (#1469): each
+   * page on the phone starts the plugins again, where the web starts them
+   * once, so every start after the first is answered from the first's.
+   */
+  readonly #starts = startWrites();
   /** The page access a listing was last renewed for, as the record had it (`searchResultsFor`). */
   #renewedFor: string | null = null;
   #ended = false;
@@ -719,7 +734,12 @@ export class PhonePlugins {
    */
   async answer(from: CallFrom, call: string, args: unknown[], place: CallPlace): Promise<unknown> {
     if (this.#ended) throw new PluginRefusal('unloaded', 'The plugin was turned off');
-    const { pluginId, version } = from;
+    const { pluginId, version, start } = from;
+    // A frame's start ended: one waiting on its writes waits no longer.
+    if (call === 'start.ended') {
+      if (start !== undefined) this.#starts.ended(`${pluginId}/${version}`, start);
+      return null;
+    }
     const set = await this.set();
     const plugin = set.plugins.find((each) => each.plugin.manifest.id === pluginId)?.plugin;
     // A page's own call (`app.navigate` from its location) names no plugin.
@@ -748,6 +768,11 @@ export class PhonePlugins {
         const name = call.slice('pages.'.length) as keyof HostPages;
         if (!Object.hasOwn(pages, name)) throw unsupported();
         const run = pages[name] as (...given: unknown[]) => Promise<unknown>;
+        // Made as it starts: once a session for its version, as the web starts it once.
+        if (start !== undefined && START_WRITES.has(call))
+          return await this.#starts.answer(`${pluginId}/${version}`, start, call, () =>
+            run(...args),
+          );
         return await run(...args);
       }
       switch (call) {
@@ -823,8 +848,9 @@ export class PhonePlugins {
         case 'enable':
           if (!plugin || typeof first !== 'boolean') throw invalid();
           await pluginOperations.setPluginEnabled(ctx, pluginId, first);
-          // Turned off: unloaded at once, as the web unloads it.
+          // Turned off: unloaded at once, as the web unloads it, and started afresh once on.
           if (!first) {
+            this.#starts.forget(`${pluginId}/${plugin.key}`);
             this.#callers.get(pluginId)?.stop.abort();
             this.#callers.delete(pluginId);
           }

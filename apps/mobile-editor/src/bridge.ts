@@ -237,6 +237,8 @@ export type FromEditor =
       id: number;
       pluginId: string;
       version: string;
+      /** The start a write is made in, while a frame of the plugin starts (#1469). */
+      start?: string;
       call: string;
       args: unknown[];
     };
@@ -387,7 +389,7 @@ listen((message) => {
  * Null is the page's own call.
  */
 export function askApp(
-  from: { id: string; version: string } | null,
+  from: { id: string; version: string; start?: string } | null,
   call: string,
   args: unknown[],
 ): Promise<unknown> {
@@ -401,6 +403,8 @@ export function askApp(
       id,
       pluginId: from?.id ?? '',
       version: from?.version ?? '',
+      // The start it is made in, if any (#1469).
+      ...(from?.start === undefined ? {} : { start: from.start }),
       call,
       args,
     });
