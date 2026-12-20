@@ -148,10 +148,11 @@ export type HeldDraw = {
  * where nothing changed but what it is given: the same plugin at the same
  * version and access (`binding`), with the plugins, the index, what was
  * taken away and the searches asked for (`context`) as they were, and no
- * later number said to hold nothing. The caller gives `held` only while
- * every result it drew may still be shown, and forgets it once nothing
- * may be drawn. Anything else covers it with Search's
- * own list until it is checked and drawn again.
+ * later number said to hold nothing. Either way, only while every result
+ * it drew may still be shown now (`mayShow`), as one the keeper took away
+ * during a pass. The caller forgets `held` once nothing may be drawn.
+ * Anything else covers it with Search's own list until it is checked and
+ * drawn again.
  */
 export function keepShowing({
   draw,
@@ -160,6 +161,7 @@ export function keepShowing({
   drawContext,
   holding,
   held,
+  mayShow,
 }: {
   draw: ReplaceDraw | null;
   settled: boolean;
@@ -167,10 +169,11 @@ export function keepShowing({
   drawContext: string;
   holding: { gen: number; holds: boolean } | null;
   held: HeldDraw | null;
+  mayShow: (results: SearchResultsProps['results']) => boolean;
 }): boolean {
   if (!draw || !holding?.holds) return false;
   // Drawn for what is given now.
-  if (settled && holding.gen === draw.gen) return true;
+  if (settled && holding.gen === draw.gen) return mayShow(draw.props.results);
   // What it drew before, the last said, while only what it is given changed.
   return (
     held !== null &&
@@ -178,7 +181,8 @@ export function keepShowing({
     held.pluginId === draw.pluginId &&
     held.binding === draw.binding &&
     held.context === context &&
-    drawContext === context
+    drawContext === context &&
+    mayShow(held.results)
   );
 }
 

@@ -206,21 +206,19 @@ export function SearchTab({
       context: drawContext,
       results: draw.props.results,
     });
-  // Nothing may be drawn now, and the page took its view away: nothing it
-  // drew is kept to show.
-  if (settled && draw === null && held !== null) setHeld(null);
-  // Every result the view kept shows may still be shown, as what the
-  // keeper took away during a pass: one no longer is covers it at once.
-  const allowedNow =
-    held !== null && indexing?.state === 'ready'
-      ? (() => {
-          const allowed = tools.index.allowed(indexing);
-          return held.results.every(({ spaceId, pageId }) => {
-            const entry = indexing.index.page(spaceId as SpaceId, pageId as PageId);
-            return entry !== undefined && allowed(entry);
-          });
-        })()
-      : false;
+  // Nothing may be drawn, checked or not yet: the page took its view
+  // away, so nothing it drew is kept to show.
+  if (draw === null && held !== null) setHeld(null);
+  // Whether every result a view drew may still be shown now, as what the
+  // keeper took away during a pass: one no longer covers it at once.
+  const mayShow = (shown: readonly { spaceId: string; pageId: string }[]) => {
+    if (indexing?.state !== 'ready') return false;
+    const allowed = tools.index.allowed(indexing);
+    return shown.every(({ spaceId, pageId }) => {
+      const entry = indexing.index.page(spaceId as SpaceId, pageId as PageId);
+      return entry !== undefined && allowed(entry);
+    });
+  };
   // Its view shows once it drew something for what may be drawn now, and
   // keeps showing as the query typed changes, while only that changed.
   const replaced =
@@ -231,7 +229,8 @@ export function SearchTab({
       context,
       drawContext,
       holding,
-      held: allowedNow ? held : null,
+      held,
+      mayShow,
     });
   // Given again at each search asked for, with the plugins as listed then:
   // a listing renewed since, as one plugin's version taken out, reaches it.

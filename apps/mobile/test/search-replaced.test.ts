@@ -80,7 +80,7 @@ describe('what a plugin replacing the search results draws', () => {
     const context = '["finder",0,1]';
     const held = { gen: 1, pluginId: 'finder', binding: 'v1', context, results: [] };
     const holds = (gen: number, yes = true) => ({ gen, holds: yes });
-    const base = { context, drawContext: context, held };
+    const base = { context, drawContext: context, held, mayShow: () => true };
     // Drawn for what is given now.
     expect(keepShowing({ ...base, draw: draw(1), settled: true, holding: holds(1) })).toBe(true);
     // A pause gave it a new query: kept while that is checked, then while it draws.
@@ -115,6 +115,10 @@ describe('what a plugin replacing the search results draws', () => {
         holding: holds(1),
       }),
     ).toBe(false);
+    // A result it drew may no longer be shown: covered, kept or not.
+    const gone = { ...base, mayShow: () => false };
+    expect(keepShowing({ ...gone, draw: draw(1), settled: true, holding: holds(1) })).toBe(false);
+    expect(keepShowing({ ...gone, draw: draw(1), settled: false, holding: holds(1) })).toBe(false);
     // Drawn and said while the next query is checked: kept in its turn.
     expect(
       keepShowing({
