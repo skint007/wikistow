@@ -75,6 +75,10 @@ export function PluginViewScreen({ route, navigation, tools }: Props) {
           setMissing(true);
           navigation.setOptions({ title: '' });
           return;
+        // Gone while its plugins start again (#1470): no title, nor a note yet.
+        case 'viewGone':
+          navigation.setOptions({ title: '' });
+          return;
       }
     },
     [place, navigation],
