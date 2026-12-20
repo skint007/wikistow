@@ -173,6 +173,7 @@
     "savedTo": "Saved “{{title}}” to {{path}}",
     "failed": "WikiStow couldn’t save it. Try again.",
     "leftOut": "Some files couldn’t be taken, and are left out.",
+    "conflict": "Someone else saved this page first, so what was shared waits on this phone. Edit the page to merge it.",
     "unreadable": "WikiStow couldn’t read what was shared.",
     "where": "Save in",
     "ok": "OK",
@@ -1993,8 +1994,7 @@
     "done": "Imported. Pages: {{pages}}. Folders: {{folders}}. Attachments: {{attachments}}.",
     "doneExisting": "Pages already imported, and left as they were: {{count}}.",
     "unreadableFile": "This isn’t a JEX or zip file, or it can’t be read.",
-    "waitingNote": "Changes made on this phone that haven’t been sent yet aren’t in the export: it has what the server has.",
-    "locksOnLeave": "“Lock when you leave the app” is on, and Android’s file picker counts as leaving the app: the vault would lock while you choose. Turn it off under You to import on this phone."
+    "waitingNote": "Changes made on this phone that haven’t been sent yet aren’t in the export: it has what the server has."
   },
   "whatsNew": {
     "title": "What’s new",
@@ -2782,6 +2782,10 @@
     "light": "Light, from {{plugin}}",
     "pluginOn": "{{name}} is on here. Your account’s theme is {{theme}}.",
     "useHere": "Use {{theme}} here"
+  },
+  "picks": {
+    "kept": "Unlock to go on with the photo or file you chose.",
+    "coverChanged": "This page’s cover changed while the vault was locked, so the photo you chose wasn’t used."
   },
   "recovery": {
     "title": "Title",

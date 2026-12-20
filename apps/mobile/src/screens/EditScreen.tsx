@@ -43,6 +43,8 @@ import { accessOfPage, tick } from '../access';
 import { EditSession, type EditBase } from '../editing';
 import { CoverSheet } from './CoverSheet';
 import { pickPicture, type PickedPicture } from '../device';
+import { coverMark, picks } from '../held-picks';
+import { useResumedPick } from './resumed-picks';
 import { bannerImage, iconImage, refusalText, type ReadyImage } from '../image-prep';
 import { isolated, pageAddress, type Tree } from '../pages';
 import { space, themed, useColors } from '../theme';
@@ -1210,16 +1212,21 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
   // Upload on: picked from the phone's photos, made ready on the phone
   // (`image-prep.ts`), sealed and uploaded for the draft, as the editor's
   // files are, then shown, as the web's `useCoverEditor` does. It is the
-  // latest choice of its kind from the tap, and leaving waits for it from
-  // then: a later banner or icon choice overtakes it, and it then adds
-  // nothing, as where saving stopped, a merge began, the editor went, or
-  // the picker that asked is gone (`wanted`). True once shown; false for
-  // none picked or overtaken. Rejects with a message to show.
+  // latest choice of its kind from the tap: a later banner or icon choice
+  // overtakes it, and it then adds nothing, as where saving stopped, a
+  // merge began, the editor went, or the picker that asked is gone
+  // (`wanted`). Leaving waits for it once it has its image. While the
+  // phone's picker is up, a lock goes ahead: a pick that lands after it is
+  // kept, and goes on once the vault opens again (`picks`, #1378), with
+  // `picked`. True once shown; false for none picked or overtaken. Rejects
+  // with a message to show.
   const uploadCover = (
     kind: 'banner' | 'icon',
     wanted: () => boolean = () => true,
     // An icon already in the space (#1412), its bytes kept as they are.
     chosen?: ReadyImage<IconMediaType>,
+    // A photo picked before a lock, going on now (#1378).
+    picked?: PickedPicture,
   ): Promise<boolean> => {
     const editing = session.current;
     coverChoices.current[kind] += 1;
@@ -1234,18 +1241,46 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       stoppedByRefusal.current ||
       mergePhase.current !== null;
     const overtaken = () => coverChoices.current[kind] !== choices || !wanted();
+    // One of the editor's uploads once it has its image, as its files are:
+    // leaving and a merge wait for it, and Lock and Sign out count it as
+    // not saved. Not while the picker is up.
+    let finish = () => {};
+    const tracked = new Promise<void>((resolve) => (finish = resolve));
+    let counted = false;
+    const count = () => {
+      if (counted) return;
+      counted = true;
+      uploads.current.add(tracked);
+      stir();
+    };
     const work = (async (): Promise<boolean> => {
+      let picture: PickedPicture | null = picked ?? null;
       if (prepared?.kind !== 'draft' || !editing || stopped() || !editing.canAttach()) {
+        picture?.release();
         throw new Error(words.edit.fileNotAdded);
       }
-      let picture: PickedPicture | null = null;
       try {
         let ready: ReadyImage;
         if (chosen && kind === 'icon') {
+          count();
           ready = chosen;
         } else {
-          picture = await pickPicture();
+          if (!picture) {
+            // Kept for after the unlock if the vault locks meanwhile: none here, then.
+            picture = await picks.pick(
+              {
+                kind: 'cover',
+                spaceId,
+                pageId,
+                cover: kind,
+                was: coverMark(editing.cover),
+              },
+              pickPicture,
+              (kept) => kept.release(),
+            );
+          }
           if (!picture || overtaken()) return false;
+          count();
           ready = kind === 'banner' ? await bannerImage(picture) : await iconImage(picture);
         }
         const writer = drafts.current;
@@ -1283,19 +1318,49 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
         picture?.release();
       }
     })();
-    // Leaving, Lock, Sign out and a merge wait for it, as for the editor's files.
-    const tracked = work.then(
-      () => {},
-      () => {},
-    );
-    uploads.current.add(tracked);
-    stir();
-    void tracked.finally(() => {
+    void work.then(finish, finish);
+    void tracked.then(() => {
+      if (!counted) return;
       uploads.current.delete(tracked);
       stir();
     });
     return work;
   };
+
+  // A photo picked for the banner or icon before the vault locked (#1378),
+  // going on once the draft is open in the editor; let go of if it never is.
+  // What stops it is said only while the editor is still there.
+  const shownHere = useRef(true);
+  useEffect(
+    () => () => {
+      shownHere.current = false;
+    },
+    [],
+  );
+  // A page this editor can't edit, as one in a newer format: the photo goes.
+  const resumedId = route.params.resumed;
+  useEffect(() => {
+    if (resumedId && prepared && prepared.kind !== 'draft') picks.drop(resumedId);
+  }, [resumedId, prepared]);
+  useResumedPick<PickedPicture>(
+    route.params.resumed,
+    'cover',
+    prepared?.kind === 'draft' && ready,
+    ({ place, value }) => {
+      if (place.kind !== 'cover') return value.release();
+      // Someone changed the cover since the photo was picked: theirs stays, as the editor's would.
+      if (!session.current || coverMark(session.current.cover) !== place.was) {
+        value.release();
+        Alert.alert(words.picks.coverChanged);
+        return;
+      }
+      uploadCover(place.cover, () => shownHere.current, undefined, value).catch(
+        (error: unknown) => {
+          if (shownHere.current && error instanceof Error) Alert.alert(error.message);
+        },
+      );
+    },
+  );
 
   // A file the person chose in the editor: sealed and uploaded for the
   // draft, then listed in its next save (`EditSession.attach`).
