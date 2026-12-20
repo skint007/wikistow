@@ -1994,8 +1994,7 @@
     "done": "Import terminé. Pages : {{pages}}. Dossiers : {{folders}}. Pièces jointes : {{attachments}}.",
     "doneExisting": "Pages déjà importées, laissées telles quelles : {{count}}.",
     "unreadableFile": "Ce n’est pas un fichier JEX ou zip, ou il ne peut pas être lu.",
-    "waitingNote": "Les modifications faites sur ce téléphone et pas encore envoyées ne sont pas dans l’export : il contient ce que le serveur a.",
-    "locksOnLeave": "« Verrouiller en quittant l’application » est activé, et le sélecteur de fichiers d’Android compte comme quitter l’app : le coffre se verrouillerait pendant que vous choisissez. Désactivez-le sous Vous pour importer sur ce téléphone."
+    "waitingNote": "Les modifications faites sur ce téléphone et pas encore envoyées ne sont pas dans l’export : il contient ce que le serveur a."
   },
   "whatsNew": {
     "title": "Nouveautés",
@@ -2783,6 +2782,10 @@
     "light": "Clair, de {{plugin}}",
     "pluginOn": "{{name}} est actif ici. Le thème de votre compte est {{theme}}.",
     "useHere": "Utiliser {{theme}} ici"
+  },
+  "picks": {
+    "kept": "Déverrouillez pour continuer avec la photo ou le fichier choisi.",
+    "coverChanged": "La couverture de cette page a changé pendant que le coffre était verrouillé : la photo choisie n’a pas été utilisée."
   },
   "recovery": {
     "title": "Titre",

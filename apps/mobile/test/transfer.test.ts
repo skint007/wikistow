@@ -90,6 +90,38 @@ describe('the import’s steps', () => {
     expect(stage.kind === 'done' && stage.summary.pages.length).toBe(2);
   });
 
+  it('reads a file picked before a lock as one just picked, with no picker', async () => {
+    let pickers = 0;
+    const released: string[] = [];
+    const { flow } = flowWith({
+      pick: async () => {
+        pickers++;
+        return null;
+      },
+    });
+    const kept: Picked = {
+      size: 10,
+      bytes: async () => new Uint8Array(10),
+      release: () => released.push('kept'),
+    };
+    await flow.choose(kept);
+    expect(pickers).toBe(0);
+    expect(flow.get().stage.kind).toBe('found');
+    expect(released).toEqual(['kept']);
+    // Given while it can't take one: let go of, unread.
+    let read = 0;
+    await flow.choose({
+      size: 10,
+      bytes: async () => {
+        read++;
+        return new Uint8Array(10);
+      },
+      release: () => released.push('late'),
+    });
+    expect(read).toBe(0);
+    expect(released).toEqual(['kept', 'late']);
+  });
+
   it('stays as it was when nothing is chosen, and opens one picker at a time', async () => {
     const picking = later<Picked | null>();
     let picks = 0;
