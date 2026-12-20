@@ -245,3 +245,23 @@ export class TypedEntry {
  */
 export const offStill = (off: readonly string[], approved: readonly { id: string }[]) =>
   off.filter((id) => approved.some((approval) => approval.id === id));
+
+/**
+ * Whether a plugin's page access went from `was` to less in `now` (#1470):
+ * some place it was given, or writing there, isn't given now. A scope is
+ * kept by one for the same folder, or for its whole space, giving as much.
+ * A folder now given through a folder above it counts as taken away, as no
+ * tree is read here: what goes by this then starts the plugin afresh, which
+ * loses nothing.
+ */
+export function accessNarrows(was: readonly PluginScope[], now: readonly PluginScope[]): boolean {
+  return was.some(
+    (scope) =>
+      !now.some(
+        (kept) =>
+          kept.spaceId === scope.spaceId &&
+          (kept.folderId === null || kept.folderId === scope.folderId) &&
+          (kept.access === 'write' || scope.access === 'read'),
+      ),
+  );
+}
