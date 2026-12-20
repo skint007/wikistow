@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vite-plus/test';
 import { sealOnDevice } from '../src/device-seal.ts';
 import { canonical, utf8 } from '../src/encoding.ts';
+import { headingSource } from '../src/markdown/heading-source.ts';
+import { headingTexts, indexHeadings } from '../src/reader/reading.ts';
 import {
   FolderId,
   generateIdentity,
+  HeadingNames,
   IdentityId,
   InstallationId,
   PageId,
@@ -47,6 +50,11 @@ function indexOf(...pages: ReturnType<typeof page>[]) {
   for (const [doc, content] of pages) index.add(doc, content);
   return index;
 }
+
+// Whom a kept index is sealed for.
+const installationId = InstallationId.parse('test-installation');
+const identity = generateIdentity({ id: IdentityId.parse('alice'), kind: 'human' });
+const ctx = { installationId, identity } as unknown as ClientContext;
 
 const ids = (entries: readonly { pageId: string }[]) => entries.map(({ pageId }) => pageId);
 
@@ -127,6 +135,162 @@ describe('a page index', () => {
   });
 });
 
+// What `[[Page#` offers (#1355): each heading as the reader names it, which
+// is what a link to it names (`headingId`), read when the index is built
+// (`readHeadings`) and held with the page.
+describe('a page’s headings', () => {
+  it('reads them as the reader’s heading function does, past the frontmatter', () => {
+    const markdown = [
+      '---',
+      'notes: |',
+      '  # not a heading',
+      '---',
+      '# user_id',
+      '## Q&A: what’s next? ##',
+      '### 🌱 Sowing *seeds*',
+      '~~~',
+      '    ~~~',
+      '# In code',
+      '~~~',
+      '$$',
+      '# In math',
+      '$$',
+      'Alpha  ',
+      '\u00a0Beta',
+      '===',
+      '> # Quoted',
+      '',
+      '# `__`',
+      '# See [docs]',
+      '',
+      '[docs]: https://example.com',
+    ].join('\n');
+    expect(indexHeadings(markdown)).toEqual(headingTexts(markdown));
+    expect(indexHeadings(markdown)).toEqual([
+      'user_id',
+      'Q&A: what’s next?',
+      '🌱 Sowing seeds',
+      'Alpha\u00a0Beta',
+      'Quoted',
+      '__',
+      'See docs',
+    ]);
+  });
+
+  it('reads only as far as its limit, cut at a line’s end, so it only leaves headings out', () => {
+    const markdown = '# First\n\nSetext\n===\n\n# Last';
+    const cut = markdown.indexOf('===');
+    expect(indexHeadings(markdown, cut + 1)).toEqual(['First']);
+    expect(indexHeadings(markdown, markdown.length)).toEqual(['First', 'Setext', 'Last']);
+    expect(indexHeadings('# One line', 3)).toEqual([]);
+    // A definition past the cut could change what a bracket reads as.
+    const linked = `# See [^1](notes)\n\n# Plain\n\n${'x'.repeat(100)}\n\n[^1]: Footnote`;
+    expect(indexHeadings(linked, 40)).toEqual(['Plain']);
+    expect(indexHeadings(linked)).toEqual(headingTexts(linked));
+  });
+
+  // An index reading them later holds only that until then.
+  it('takes only the body, as far as its limit, to read them from later', () => {
+    const body = `# First\n\n${'x'.repeat(50)}\n\n# Past`;
+    expect(headingSource(`---\na: 1\n---\n${body}`, 20)).toEqual({ body: '# First\n', cut: true });
+    expect(headingSource(`---\na: 1\n---\n${body}`)).toEqual({ body, cut: false });
+  });
+
+  it('reads them once the index is ready, giving way between pages, and shares what it read', async () => {
+    const asked: string[] = [];
+    // Each read takes a moment, by this clock.
+    let clock = 0;
+    const read = async (markdown: string) => {
+      asked.push(markdown);
+      clock += 1;
+      return markdown === 'fails' ? Promise.reject(new Error('unreadable')) : [markdown];
+    };
+    const index = new PageIndex();
+    const docs = ['a', 'b', 'c', 'fails'].map((id) => page(home, id, [], '')[0]);
+    for (const doc of docs) {
+      index.addText(doc, {
+        title: doc.pageId,
+        text: '',
+        headingNames: new HeadingNames(null, () => read(doc.pageId)),
+      });
+    }
+    // Nothing is read as it's built: a page's are null until read.
+    expect(asked).toEqual([]);
+    expect(index.headings(home, PageId.parse('a'))).toBeNull();
+    // A page at a time, giving way once each slice is spent: here, two pages.
+    const ways: string[][] = [];
+    const reading = index.readHeadings({
+      sliceMs: 2,
+      now: () => clock,
+      giveWay: async () => void ways.push([...asked]),
+    });
+    expect(await reading).toBe(4);
+    expect(asked).toEqual(['a', 'b', 'c', 'fails']);
+    expect(ways).toEqual([['a', 'b']]);
+    expect(index.headings(home, PageId.parse('a'))).toEqual(['a']);
+    // One that can't be read has none.
+    expect(index.headings(home, PageId.parse('fails'))).toEqual([]);
+    // An index derived from it, or built from what it kept, reads nothing again.
+    const derived = index.with([[docs[0]!]]);
+    expect(await derived.readHeadings()).toBe(0);
+    expect(asked).toHaveLength(4);
+  });
+
+  it('reads one page’s first when a link asks for it', async () => {
+    const asked: string[] = [];
+    const index = new PageIndex();
+    const docs = ['a', 'b'].map((id) => page(home, id, [], '')[0]);
+    for (const doc of docs) {
+      index.addText(doc, {
+        title: doc.pageId,
+        text: '',
+        headingNames: new HeadingNames(null, async () => (asked.push(doc.pageId), [doc.pageId])),
+      });
+    }
+    expect(await index.readHeadingsOf(home, PageId.parse('b'))).toBe(true);
+    expect(index.headings(home, PageId.parse('b'))).toEqual(['b']);
+    // Read once, and read since: not read again. None for a page it doesn't hold.
+    expect(await index.readHeadingsOf(home, PageId.parse('b'))).toBe(true);
+    expect(await index.readHeadingsOf(work, PageId.parse('b'))).toBe(false);
+    expect(await index.readHeadings()).toBe(1);
+    expect(asked).toEqual(['b', 'a']);
+  });
+
+  it('stops reading once its signal aborts, and the next index reads what was left', async () => {
+    const index = new PageIndex();
+    const stop = new AbortController();
+    const docs = ['a', 'b'].map((id) => page(home, id, [], '')[0]);
+    for (const doc of docs) {
+      index.addText(doc, {
+        title: doc.pageId,
+        text: '',
+        headingNames: new HeadingNames(null, async () => {
+          stop.abort();
+          return [doc.pageId];
+        }),
+      });
+    }
+    expect(await index.readHeadings({ signal: stop.signal })).toBe(1);
+    expect(index.headings(home, PageId.parse('b'))).toBeNull();
+    // Still to read in what it kept, which isn't sealed till read.
+    const kept = keptPages(index);
+    expect([...openKept(ctx, sealKept(ctx, kept, '1.0.0'), '1.0.0')!.keys()]).toEqual(['a-r1']);
+    const next = new PageIndex();
+    for (const doc of docs) next.addText(doc, kept.get(doc.revisionId)!);
+    expect(await next.readHeadings()).toBe(1);
+    expect(next.headings(home, PageId.parse('b'))).toEqual(['b']);
+  });
+
+  it('holds what was read, for the version it holds, and none for a page it doesn’t hold', () => {
+    const [doc] = page(home, 'plan', [], '');
+    const index = new PageIndex();
+    index.addText(doc, { title: 'plan', text: 'A', headings: [0], headingNames: ['A'] });
+    expect(index.headings(home, doc.pageId)).toEqual(['A']);
+    expect(index.headings(work, doc.pageId)).toEqual([]);
+    expect(indexOf(page(home, 'plan', [], '# A')).headings(home, doc.pageId)).toEqual([]);
+  });
+});
+
 describe('the pages linking to a page', () => {
   /** A page whose links are given as the index keeps them, titled `title`. */
   const linking = (
@@ -188,9 +352,6 @@ describe('the pages linking to a page', () => {
 });
 
 describe('a kept index', () => {
-  const installationId = InstallationId.parse('test-installation');
-  const identity = generateIdentity({ id: IdentityId.parse('alice'), kind: 'human' });
-  const ctx = { installationId, identity } as unknown as ClientContext;
   const kept = keptPages(
     indexOf(page(home, 'bean-soup', [recipes], '---\ntags: [soup, [hot]]\nservings: 4\n---\nB')),
   );
@@ -239,7 +400,29 @@ describe('a kept index', () => {
     expect(openKept(ctx, sealKept(ctx, times, '1.0.0'), '1.0.0')).toEqual(times);
   });
 
-  it('opens as nothing when kept before headings, properties, links or times were, even by the same build', () => {
+  it('keeps each page’s heading names, which a page kept before them opens without', () => {
+    const [soup] = page(home, 'soup', [], '');
+    const held = new PageIndex();
+    held.addText(soup, { title: 'soup', text: 'b', headingNames: ['user_id', 'Hot soup'] });
+    const sealed = sealKept(ctx, keptPages(held), '1.0.0');
+    expect([...(openKept(ctx, sealed, '1.0.0')?.values() ?? [])][0]?.headingNames).toEqual([
+      'user_id',
+      'Hot soup',
+    ]);
+    // An index derived from another keeps them, or takes a page's new ones.
+    const [doc] = page(home, 'soup', [], '');
+    const index = new PageIndex();
+    index.addText(doc, { title: 'soup', text: 'A', headings: [0], headingNames: ['A'] });
+    expect(index.headings(home, doc.pageId)).toEqual(['A']);
+    expect(index.with([[doc]]).headings(home, doc.pageId)).toEqual(['A']);
+    const newer = { ...doc, revisionId: RevisionId.parse('soup-r2') };
+    const next = index.with([
+      [newer, { title: 'soup', text: 'B', headings: [0], headingNames: ['B'] }],
+    ]);
+    expect(next.headings(home, doc.pageId)).toEqual(['B']);
+  });
+
+  it('opens as nothing when kept before headings, their names, properties, links or times were, even by the same build', () => {
     // As `sealKept` seals, with the rows an earlier build wrote.
     const seal = (rows: unknown[][]) =>
       sealOnDevice(
@@ -249,14 +432,19 @@ describe('a kept index', () => {
         utf8(JSON.stringify(rows)),
       );
     const row = ['bean-soup-r1', home, 'bean-soup', 'Bean soup', 'text'];
-    expect(openKept(ctx, seal([[...row, [0], [], [], null]]), '1.0.0')?.size).toBe(1);
+    expect(openKept(ctx, seal([[...row, [0], ['A'], [], [], null]]), '1.0.0')?.size).toBe(1);
+    expect(openKept(ctx, seal([[...row, [0], [], [], null]]), '1.0.0')).toBeNull();
     expect(openKept(ctx, seal([[...row, [0], [], []]]), '1.0.0')).toBeNull();
     expect(openKept(ctx, seal([[...row, [], []]]), '1.0.0')).toBeNull();
     expect(openKept(ctx, seal([[...row, []]]), '1.0.0')).toBeNull();
     expect(openKept(ctx, seal([row]), '1.0.0')).toBeNull();
-    expect(openKept(ctx, seal([[...row, [-1], [], [], null]]), '1.0.0')).toBeNull();
+    expect(openKept(ctx, seal([[...row, [-1], [], [], [], null]]), '1.0.0')).toBeNull();
     expect(
-      openKept(ctx, seal([[...row, [], [{ key: 'a', type: 'map', value: 1 }], [], null]]), '1.0.0'),
+      openKept(
+        ctx,
+        seal([[...row, [], [], [{ key: 'a', type: 'map', value: 1 }], [], null]]),
+        '1.0.0',
+      ),
     ).toBeNull();
   });
 });

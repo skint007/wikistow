@@ -7,26 +7,41 @@ const { PhoneIndex } = await import('../src/screens/page-index.ts');
 
 type Build = {
   kept: unknown;
+  /** What it takes headings' names from (#1355). */
+  named: unknown;
+  from: string;
   signal: AbortSignal;
   finish: (index: unknown) => void;
 };
 
 /** A session's index whose builds wait until told, noting what each was given. */
-function harness() {
+function harness({ online = true }: { online?: boolean } = {}) {
   const builds: Build[] = [];
   const library = {
-    indexSpaces: (_ctx: unknown, options: { kept: unknown; signal: AbortSignal }) =>
+    indexSpaces: (
+      _ctx: unknown,
+      options: { kept: unknown; named: unknown; from: string; signal: AbortSignal },
+    ) =>
       new Promise((resolve) => {
-        builds.push({ kept: options.kept, signal: options.signal, finish: resolve });
+        const { kept, named, from, signal } = options;
+        builds.push({ kept, named, from, signal, finish: resolve });
       }),
     keptPages: (index: unknown) => ({ from: index }),
     updateIndex: async (_ctx: unknown, index: unknown) => index,
     readWikilinksHere: () => [],
   };
   const tools = {
-    ctx: {},
+    // Offline, from what the phone keeps.
+    ctx: online
+      ? {}
+      : {
+          keptContent: {
+            spaceIds: () => [],
+            queue: { drafts: async () => [], subscribe: () => () => {} },
+          },
+        },
     library,
-    connection: { get: () => ({ online: true }), subscribe: () => () => {} },
+    connection: { get: () => ({ online }), subscribe: () => () => {} },
     signedOut: () => {},
   };
   // The query cache's listener: a tree marked changed, as after a plugin's write.
@@ -54,37 +69,45 @@ const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
 /** An index holding one page, named `name`, for what reads it through `latest`. */
 const made = (name: string) => {
   const entry = { spaceId: 's', pageId: name, revisionId: 'r', draft: false, unpublished: false };
-  return { list: () => [entry], linksTo: () => [], page: () => entry };
+  return { list: () => [entry], linksTo: () => [], page: () => entry, readHeadings: read(0) };
 };
+/** Reads none of its headings' names, as when there are none to read. */
+function read(count: number) {
+  return async () => count;
+}
+/** An index known by its name alone. */
+const plain = (name: string) => ({ name, readHeadings: read(0) });
 /** Which made index a plugin was given. */
 const named = (index: unknown) => (index as ReturnType<typeof made>).list()[0]!.pageId;
 
 describe('the phone’s search index, reset', () => {
   it('gives up a build under way, and what it built never shows', async () => {
     const { index, builds } = harness();
+    const before = plain('before');
     index.want();
     expect(builds).toHaveLength(1);
     index.reset();
     expect(builds[0]!.signal.aborted).toBe(true);
     // Built afresh at once, as it is wanted.
     expect(builds).toHaveLength(2);
-    builds[0]!.finish('before');
+    builds[0]!.finish(before);
     await settled();
     expect(index.get().indexing).toEqual({ state: 'building' });
-    builds[1]!.finish('after');
+    builds[1]!.finish(plain('after'));
     await settled();
-    expect(index.get().indexing).toMatchObject({ state: 'ready', index: 'after' });
+    expect(index.get().indexing).toMatchObject({ state: 'ready', index: { name: 'after' } });
   });
 
   it('takes nothing again from the index built before it', async () => {
     const { index, builds } = harness();
+    const before = plain('before');
     const stop = index.want();
-    builds[0]!.finish('before');
+    builds[0]!.finish(before);
     await settled();
     // A later build reads again what the last one read.
     index.build();
-    expect(builds[1]!.kept).toEqual({ from: 'before' });
-    builds[1]!.finish('before');
+    expect(builds[1]!.kept).toEqual({ from: before });
+    builds[1]!.finish(before);
     await settled();
     stop();
     index.reset();
@@ -93,6 +116,20 @@ describe('the phone’s search index, reset', () => {
     expect(builds).toHaveLength(2);
     index.want();
     expect(builds[2]!.kept).toBeNull();
+    expect(builds[2]!.named).toBeNull();
+  });
+
+  // Rather than read every page's names again at each rebuild (#1355).
+  it('takes headings’ names from the index built before it, offline too', async () => {
+    const { index, builds } = harness({ online: false });
+    const before = plain('before');
+    index.want();
+    expect(builds[0]).toMatchObject({ from: 'kept', kept: null, named: null });
+    builds[0]!.finish(before);
+    await settled();
+    index.build();
+    // Nothing else is taken again offline, but the names are.
+    expect(builds[1]).toMatchObject({ from: 'kept', kept: null, named: { from: before } });
   });
 
   it('gives a plugin the index built after what changed, and refuses one that fails', async () => {
@@ -139,5 +176,78 @@ describe('the phone’s search index, reset', () => {
     await settled();
     expect(named(await latest)).toBe('second');
     stop();
+  });
+});
+
+// What `[[Page#` offers is read after the index is built (#1355).
+describe('the phone’s search index, its headings', () => {
+  /** An index whose headings' names are read when told, noting what stops it. */
+  const reading = () => {
+    let done: (count: number) => void = () => {};
+    const signals: AbortSignal[] = [];
+    const index = {
+      readHeadings: ({ signal }: { signal: AbortSignal }) => {
+        signals.push(signal);
+        return new Promise<number>((resolve) => (done = resolve));
+      },
+    };
+    return { index, signals, done: (count: number) => done(count) };
+  };
+
+  it('shows the index first, then says once its names are read', async () => {
+    const { index, builds } = harness();
+    index.want();
+    const first = reading();
+    builds[0]!.finish(first.index);
+    await settled();
+    expect(index.get()).toMatchObject({ indexing: { state: 'ready' }, named: 0 });
+    first.done(3);
+    await settled();
+    expect(index.get().named).toBe(1);
+  });
+
+  it('reads a page’s first as a link asks, and says so', async () => {
+    const { index, builds } = harness();
+    index.want();
+    const asked: string[] = [];
+    const built = {
+      ...reading().index,
+      readHeadingsOf: async (_spaceId: string, pageId: string) => (asked.push(pageId), true),
+    };
+    builds[0]!.finish(built);
+    await settled();
+    index.readHeadingsOf('s' as never, 'plan' as never);
+    await settled();
+    expect(asked).toEqual(['plan']);
+    expect(index.get().named).toBe(1);
+  });
+
+  it('says nothing when none were read, and gives up reading for an index replaced or reset', async () => {
+    const { index, builds } = harness();
+    index.want();
+    const first = reading();
+    builds[0]!.finish(first.index);
+    await settled();
+    first.done(0);
+    await settled();
+    expect(index.get().named).toBe(0);
+    // A newer index shown: the older one's reading is given up, and says nothing.
+    index.build();
+    const second = reading();
+    builds[1]!.finish(second.index);
+    await settled();
+    index.build();
+    const third = reading();
+    builds[2]!.finish(third.index);
+    await settled();
+    expect(second.signals[0]!.aborted).toBe(true);
+    second.done(2);
+    await settled();
+    expect(index.get().named).toBe(0);
+    index.reset();
+    expect(third.signals[0]!.aborted).toBe(true);
+    third.done(2);
+    await settled();
+    expect(index.get().named).toBe(0);
   });
 });

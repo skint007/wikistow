@@ -74,6 +74,17 @@ export type LinkAssist = {
   moved?: ReadonlyMap<string, MovedPage>;
   /** A page's headings, from its current version; empty when it can't be opened. */
   headings(pageId: string): Promise<readonly string[]>;
+  /**
+   * What `headings` gives now, when it only looks them up in what's here
+   * already, as the phone's do in the index the app sent; null while they
+   * aren't there yet. With it, a link's headings are never kept: the
+   * visual editor asks again each time its options are worked out, so a
+   * heading taken away is never offered again (#1355). The source editor,
+   * whose list CodeMirror keeps while typing fits it, then offers no other
+   * page's headings (#1498). Without it, a link's are kept while its
+   * heading is typed, as they may take a while to read (#87).
+   */
+  headingsNow?: (pageId: string) => readonly string[] | null;
   /** The headings of `markdown`, this page's text as it is now; empty when it can't be read. */
   ownHeadings(markdown: string): Promise<readonly string[]>;
   /**

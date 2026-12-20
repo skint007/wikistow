@@ -121,17 +121,34 @@ export class SearchIndex<T> {
 
   /**
    * Index a page as another index read it (`pages`): its title, its text
-   * already reduced and where its headings start in it, its properties and
-   * its links, none if left out, and when its version was saved, null if
+   * already reduced and where its headings start in it, their names, its
+   * properties and its links, none if left out, and when its version was saved, null if
    * left out. Only while the index is built: not once it is derived
    * (`with`), or derived from.
    */
   addText(
     doc: T,
-    { title, text, headings = [], properties = [], links = [], updated = null }: IndexedText,
+    {
+      title,
+      text,
+      headings = [],
+      headingNames,
+      properties = [],
+      links = [],
+      updated = null,
+    }: IndexedText,
   ): void {
     if (this.#frozen) throw new Error('An index derived, or derived from, doesn’t change');
-    this.#base.add({ doc, title, text, headings, properties, links, updated });
+    this.#base.add({
+      doc,
+      title,
+      text,
+      headings,
+      headingNames: HeadingNames.of(headingNames),
+      properties,
+      links,
+      updated,
+    });
     this.#held = null;
   }
 
@@ -447,11 +464,85 @@ export type IndexedPage<T> = {
   title: string;
   text: string;
   headings: readonly number[];
+  /**
+   * Its headings' names, as the reader names them, if they are read
+   * (`readHeadings` in `indexSpaces`): what `[[Page#` offers (#1355).
+   */
+  headingNames: HeadingNames;
   properties: readonly Readonly<PropertyData>[];
   links: readonly Readonly<IndexedLink>[];
   /** When the server took the version indexed (`OpenedRevision.createdAt`), or null if unknown. */
   updated: string | null;
 };
+
+/**
+ * A page's headings' names, as the reader names them, which `[[Page#`
+ * offers (#1355): known, or read later, once asked (`read`). The reader's
+ * parse of every page would hold an index's build up on a phone's thread,
+ * so the build only says how to read them, and they are read a page at a
+ * time once the index is ready (`PageIndex.readHeadings`). They are what
+ * the page's text names, so indexes that hold the page share them.
+ */
+export class HeadingNames {
+  /** None, as for a page whose names weren't asked for. */
+  static readonly none = new HeadingNames([]);
+
+  #names: readonly string[] | null;
+  #read: (() => Promise<readonly string[]>) | null;
+  #reading: Promise<void> | null = null;
+
+  /**
+   * `names` if known; else null, read by `read` once asked, or, without
+   * `read`, not read here: they come from elsewhere, as the editor's
+   * index has them from the app's.
+   */
+  constructor(names: readonly string[] | null, read?: () => Promise<readonly string[]>) {
+    this.#names = names;
+    this.#read = names === null ? (read ?? null) : null;
+  }
+
+  /** As an index is given them: known names, or how to read them. */
+  static of(given: readonly string[] | HeadingNames | undefined): HeadingNames {
+    if (given instanceof HeadingNames) return given;
+    return given && given.length > 0 ? new HeadingNames(given) : HeadingNames.none;
+  }
+
+  /** The names, or null while they aren't read. */
+  get names(): readonly string[] | null {
+    return this.#names;
+  }
+
+  /** Whether they are still to be read here (`read`). */
+  get toRead(): boolean {
+    return this.#names === null && this.#read !== null;
+  }
+
+  /** Read them, once: none if they can't be. */
+  read(): Promise<void> {
+    const read = this.#read;
+    if (!read) return Promise.resolve();
+    return (this.#reading ??= read()
+      .then(
+        (names) => {
+          this.#names = names;
+        },
+        () => {
+          this.#names = [];
+        },
+      )
+      .finally(() => {
+        // What they were read from isn't held any longer.
+        this.#read = null;
+      }));
+  }
+
+  /** Whether these are known to name the same as `other`. */
+  same(other: HeadingNames): boolean {
+    if (other === this) return true;
+    const [mine, theirs] = [this.#names, other.#names];
+    return mine !== null && theirs !== null && JSON.stringify(mine) === JSON.stringify(theirs);
+  }
+}
 
 /**
  * One page link of a page, kept so others can list the pages that link to
@@ -466,6 +557,8 @@ export type IndexedText = {
   title: string;
   text: string;
   headings?: readonly number[];
+  /** Its headings' names, or how to read them; none if left out. */
+  headingNames?: readonly string[] | HeadingNames;
   properties?: readonly Readonly<PropertyData>[];
   links?: readonly Readonly<IndexedLink>[];
   updated?: string | null;

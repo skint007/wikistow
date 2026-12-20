@@ -18,6 +18,7 @@ import { personWithVault } from './support/content.ts';
 import { createTestApp, type TestApp } from './support/harness.ts';
 import { draftHead, invite, library, shareFolder, type Person } from './support/sharing.ts';
 import { schema } from '@wikistow/server';
+import { headingNamesOf } from '@wikistow/client/reader';
 import { eq } from 'drizzle-orm';
 
 let t: TestApp;
@@ -417,6 +418,40 @@ describe('a search index', () => {
     const echo = await search.updateIndex(ed.ctx, typed, { spaces: [lib.spaceId] });
     expect(echo.page(lib.spaceId, lib.page.pageId)?.revisionId).toBe(written.revisionId);
     expect(held(echo)).toEqual(held(await search.indexSpaces(ed.ctx)));
+  });
+
+  // What the phone's editor offers after `[[Page#` (#1355).
+  it('keeps each page’s headings as the reader names them, from the version each person sees, when asked', async () => {
+    const { bob, ed, lib } = await shared();
+    await pages.editDraft(ed.ctx, lib.page, {
+      markdown: `# user_id\n\n## Draft *only*\n\n${DRAFT_ONLY}`,
+    });
+    const readHeadings: search.ReadHeadings = async (source) => headingNamesOf(source);
+    const names = (index: search.PageIndex) => index.headings(lib.spaceId, lib.page.pageId);
+    // Read once the index is built.
+    const read = async (index: search.PageIndex) => {
+      expect(names(index)).toBeNull();
+      await index.readHeadings();
+      return index;
+    };
+    expect(names(await search.indexSpaces(ed.ctx))).toEqual([]);
+    const edited = await read(await search.indexSpaces(ed.ctx, { readHeadings }));
+    expect(names(edited)).toEqual(['user_id', 'Draft only']);
+    // A reader's are the publication's, which has none.
+    expect(names(await read(await search.indexSpaces(bob.ctx, { readHeadings })))).toEqual([]);
+    // A save over the version held brings its own.
+    const basedOn = await draftHead(ed, lib.page);
+    const written = await pages.editDraft(ed.ctx, lib.page, { markdown: '# Renamed' });
+    const saved = await search.updateIndex(
+      ed.ctx,
+      edited,
+      {
+        spaces: [],
+        saved: [{ ...lib.page, basedOn, revisionId: written.revisionId, payload: written.payload }],
+      },
+      { readHeadings },
+    );
+    expect(names(await read(saved))).toEqual(['Renamed']);
   });
 
   it('drops a page saved into the index once its editor loses it', async () => {

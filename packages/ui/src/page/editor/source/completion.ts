@@ -42,7 +42,7 @@ export function wikilinkCompletions(assist: () => LinkAssist): CompletionSource 
     const inReference = REFERENCE_PAGE.test(opening) && !/``=[ \t]*$/.test(opening);
     if (!linkable(context.state, match.from, inReference)) return null;
     if (inReference && match.text.includes('#')) return null;
-    const found = await linkOptions(match.text, assist(), () =>
+    const found = await linkOptions(match.text, sourceAssist(assist()), () =>
       context.state.doc.sliceString(0, undefined, '\n'),
     );
     if (!found || context.aborted) return null;
@@ -63,6 +63,14 @@ export function wikilinkCompletions(assist: () => LinkAssist): CompletionSource 
       validFor: TYPING,
     };
   };
+}
+
+// The links as this editor offers them. Headings that mustn't be kept
+// (`LinkAssist.headingsNow`, the phone's) aren't offered for another page:
+// CodeMirror keeps a list while typing fits it (`validFor`), so it could
+// offer one taken away (#1355, #1498). This page's own still are.
+function sourceAssist(links: LinkAssist): LinkAssist {
+  return links.headingsNow ? { ...links, headings: async () => [] } : links;
 }
 
 // Whether a link may start at `from`: not an embed, and not in code, HTML

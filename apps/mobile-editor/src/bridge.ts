@@ -13,7 +13,8 @@ import type { PluginSet } from './plugins/phone-runtime';
  * The pages of the page's space as the phone's search index holds them, as
  * this person may see them now, which the editor's query tables and
  * references to other pages read; and the space's folders, which a query's
- * `from` names. Only what those read: no page's text.
+ * `from` names; and each page's headings, which `[[Page#` offers. Only
+ * what those read: no page's text.
  */
 export type IndexOpening = {
   pages: {
@@ -29,6 +30,12 @@ export type IndexOpening = {
     properties: PropertyData[];
     links: IndexedLink[];
     updated: string | null;
+    /**
+     * Its headings, as the reader names them (`PageIndex.headings`), for
+     * `[[Page#` (#1355); null while the app hasn't read them yet, as it
+     * reads them after the index is built, and sends the index again then.
+     */
+    headingNames: string[] | null;
   }[];
   /** The space's folders, or null when the app couldn't load its tree. */
   folders: { id: string; parentId: string | null; name: string | null }[] | null;
@@ -179,6 +186,11 @@ export type FromEditor =
   | { type: 'remove'; id: string }
   /** The space's pages are wanted, as for Add property's key suggestions (`PropertyKeys.load`). */
   | { type: 'wantIndex' }
+  /**
+   * A link waits for the page's headings: the index is wanted, and the
+   * page's are read before the rest the app is still reading (#1355).
+   */
+  | { type: 'wantHeadings'; pageId: string }
   | { type: 'attachment'; id: string }
   /**
    * The text as it is now, for the app's `read`, with the title as typed,
