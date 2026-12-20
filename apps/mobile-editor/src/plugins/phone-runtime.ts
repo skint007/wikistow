@@ -345,6 +345,14 @@ export function createPhoneRuntime({
 
         /** Whether its home is still starting (`activate` hasn't ended): what it navigates to then counts as its start. */
         let starting = true;
+        /** Its start's navigations not yet answered: it is starting until they are. */
+        let startsWaiting = 0;
+        /** Started, its start's navigations answered too: its commands may show. */
+        const startedFully = () => !starting && startsWaiting === 0;
+        /** Its commands as it registered them, shown once it has started fully. */
+        const showCommands = () => {
+          if (startedFully() && lastRegistered) registered(lastRegistered);
+        };
         /**
          * What any of the plugin's frames asks: the host's answer, as the
          * web's host gives it. `home`: asked by its home, not a view;
@@ -379,11 +387,23 @@ export function createPhoneRuntime({
                   starting: from.starting(),
                   home: from.home,
                 };
+                const atStart = from.home && navigatingWhy.starting;
+                let going: Promise<unknown>;
                 try {
-                  return host.app?.navigate(first as never) ?? Promise.reject(unsupported());
+                  going = host.app?.navigate(first as never) ?? Promise.reject(unsupported());
                 } finally {
                   navigatingWhy = null;
                 }
+                // Its start goes on until this is answered: no command shows meanwhile.
+                if (atStart) {
+                  startsWaiting += 1;
+                  const settle = () => {
+                    startsWaiting -= 1;
+                    showCommands();
+                  };
+                  void going.then(settle, settle);
+                }
+                return going;
               }
               case 'app.spaces':
                 return host.app?.spaces.list() ?? Promise.reject(unsupported());
@@ -423,7 +443,7 @@ export function createPhoneRuntime({
         let nextCommand = 0;
         const mirrored = new Map<string, Disposer>();
         /** What its home said it registered last, mirrored again once it has started. */
-        let lastRegistered: Registered | null = null;
+        let lastRegistered: Registered | null = null as Registered | null;
         const registered = (now: Registered) => {
           lastRegistered = now;
           const wanted = new Set<string>();
@@ -459,7 +479,7 @@ export function createPhoneRuntime({
           // Its commands only once its `activate` has ended (#1401): none can
           // be chosen while it starts, so what it navigates to as it starts
           // is never taken for a command's, nor overtakes one.
-          for (const { id, title } of starting ? [] : now.commands) {
+          for (const { id, title } of startedFully() ? now.commands : []) {
             // One registered wrongly (not text) is left out alone, before it is keyed.
             if (typeof id !== 'string' || typeof title !== 'string') continue;
             // Keyed by both, as JSON: `:` may be in either.
@@ -517,12 +537,12 @@ export function createPhoneRuntime({
                 return;
               case 'started':
                 starting = false;
-                if (lastRegistered) registered(lastRegistered);
+                showCommands();
                 resolveStarted();
                 return;
               case 'startFailed':
                 starting = false;
-                if (lastRegistered) registered(lastRegistered);
+                showCommands();
                 rejectStarted(new Error(message.message));
                 return;
               case 'commandDone': {
