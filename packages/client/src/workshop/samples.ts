@@ -1,4 +1,4 @@
-import { indexedContent, PageId, RevisionId, searchOperations, SpaceId } from '@wikistow/client';
+import { PageId, RevisionId, SpaceId } from '@wikistow/contracts';
 import {
   BATCH_LIMIT,
   PluginError,
@@ -9,11 +9,11 @@ import {
   type PageRef,
   type PageVersion,
 } from '@wikistow/plugin-sdk';
-import { pageRows, queryRows, readableSpace, readPluginQuery } from '@wikistow/client/plugin-host';
-import type { Caller, HostPages } from '../plugins/pages';
-import { checkMoves, linkableAs, moveTargets, relinkPage } from '@wikistow/client/plugin-host';
-import { pluginTrashPrompts } from '../plugins/trash-prompts';
-import type { ShownPage } from '../plugins/runtime';
+import * as searchOperations from '../operations/search.ts';
+import { pageRows, queryRows, readableSpace, readPluginQuery } from '../plugin-host/page-rows.ts';
+import type { Caller, HostPages } from '../plugin-host/pages.ts';
+import { checkMoves, linkableAs, moveTargets, relinkPage } from '../plugin-host/relink.ts';
+import { indexedContent } from '../search.ts';
 
 /** The space the workshop's sample pages are in, which no real page is. */
 export const SAMPLE_SPACE = 'workshop-samples';
@@ -55,8 +55,28 @@ export type SampleEditor = {
   insert: (markdown: string) => void;
 };
 
-/** The workshop's sample pages, in the order they were made. */
-export function sampleStore() {
+/** The sample page shown, as a command or view gets a handle on it. */
+export type SampleShown = { page: PageRef; version: PageVersion['version'] };
+
+/**
+ * What a plugin asks to move to the trash (`host.pages.trash`), as each app
+ * asks the person: its name, and each page's title with its folders.
+ */
+export type SampleTrashRequest = {
+  plugin: string;
+  pages: readonly { title: string | null; folders: readonly string[] }[];
+};
+
+/**
+ * The workshop's sample pages, in the order they were made. `askTrash`
+ * asks the person, as the app asks before a plugin's trash: true once they
+ * agree, false if they say no or `signal` aborts first.
+ */
+export function sampleStore({
+  askTrash,
+}: {
+  askTrash: (request: SampleTrashRequest, signal: AbortSignal) => Promise<boolean>;
+}) {
   let samples: Sample[] = [];
   let made = 0;
   /** A copy of a real page was made here, even if something was written over it since. */
@@ -388,7 +408,7 @@ export function sampleStore() {
           if (found.some((sample) => !sample)) throw elsewhere();
           allow('write');
           const ids = new Set(found.flatMap((sample) => (sample ? [sample.pageId] : [])));
-          const agreed = await pluginTrashPrompts.ask(
+          const agreed = await askTrash(
             {
               plugin: caller.name,
               pages: samples
@@ -452,7 +472,7 @@ export function sampleStore() {
      * sample as it is now, and, in the preview's editor, `edit` changes it
      * as the person's edit would, on top of what it last read.
      */
-    handle(caller: Caller, shown: ShownPage): PageHandle {
+    handle(caller: Caller, shown: SampleShown): PageHandle {
       let lastRead: string | null = null;
       return {
         page: { ...shown.page },

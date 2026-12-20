@@ -20,6 +20,7 @@
 // To the app (`ReactNativeWebView`): { type: 'plugin', id, pluginId, call, args },
 // { type: 'commands', commands }, { type: 'commandDone', id, error? },
 // { type: 'viewShown', title }, { type: 'viewMissing' }, { type: 'openPage', page },
+// { type: 'problems', problems } (each running plugin's, as the web's status has it),
 // each with the read the document was made from (`read`), as the reader's
 // script says it: only the page's own script knows it, never a frame.
 import css from './reader-plugins.css?inline';
@@ -244,6 +245,21 @@ phone.runtime.subscribe(() => {
   if (text === toldCommands) return;
   toldCommands = text;
   tell({ type: 'commands', commands });
+});
+
+// What went wrong as each running plugin started, as the web's status says
+// it (`PluginStatus.problem`), told as it changes: the workshop shows it.
+let toldProblems = '';
+phone.runtime.subscribe(() => {
+  const problems = phone.runtime
+    .get()
+    .plugins.flatMap(({ plugin, problem }) =>
+      problem ? [{ pluginId: plugin.manifest.id, problem }] : [],
+    );
+  const text = JSON.stringify(problems);
+  if (text === toldProblems) return;
+  toldProblems = text;
+  tell({ type: 'problems', problems });
 });
 
 // A command the person chose in the page's menu: run on the page as read,
