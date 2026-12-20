@@ -138,6 +138,15 @@ export function ImportScreen({ route, navigation, tools }: Props) {
     [library, ctx, spaceId, folderId, queries, words],
   );
   useEffect(() => () => flow.close(), [flow]);
+  // The vault locking stops it at once, before the screen goes with it:
+  // nothing more is read or unpacked meanwhile.
+  useEffect(
+    () =>
+      picks.subscribe(() => {
+        if (!picks.isOpen) flow.close();
+      }),
+    [flow],
+  );
   // A file picked before the vault locked, read now that it is open again (#1378).
   useResumedPick<Picked>(resumed, 'import', true, ({ value }) => void flow.choose(value));
   const { stage, error } = useSyncExternalStore(flow.subscribe, flow.get);

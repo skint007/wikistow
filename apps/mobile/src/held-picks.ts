@@ -176,6 +176,11 @@ export class PickKeeper {
     return null;
   }
 
+  /** Whether a vault is open, as a screen that reads a pick stops at once as it locks. */
+  get isOpen(): boolean {
+    return this.#open !== null;
+  }
+
   /** The pick kept for the vault open now, to go on with; null while locked. */
   waiting(): WaitingPick | null {
     const held = this.#held;

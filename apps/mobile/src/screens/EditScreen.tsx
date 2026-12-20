@@ -1183,8 +1183,9 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
       stoppedByRefusal.current ||
       mergePhase.current !== null;
     const overtaken = () => coverChoices.current[kind] !== choices || !wanted();
-    // Leaving, Lock, Sign out and a merge wait for it once it has its
-    // image, as for the editor's files; not while the picker is up.
+    // One of the editor's uploads once it has its image, as its files are:
+    // leaving and a merge wait for it, and Lock and Sign out count it as
+    // not saved. Not while the picker is up.
     let finish = () => {};
     const tracked = new Promise<void>((resolve) => (finish = resolve));
     let counted = false;
@@ -1278,6 +1279,11 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
     },
     [],
   );
+  // A page this editor can't edit, as one in a newer format: the photo goes.
+  const resumedId = route.params.resumed;
+  useEffect(() => {
+    if (resumedId && prepared && prepared.kind !== 'draft') picks.drop(resumedId);
+  }, [resumedId, prepared]);
   useResumedPick<PickedPicture>(
     route.params.resumed,
     'cover',
