@@ -506,14 +506,35 @@ export async function fetchRevisions(
   const fetched = new Map<RevisionId, () => OpenedRevision>();
   // Held here without the time wanted, to ask for again (`timed`).
   const untimed = new Map<RevisionId, OpenedRevision>();
+  // What was checked before is taken only while its author's key isn't
+  // known to open no more (`TrustStore.opensNoMore`, #1348), judged as it
+  // is taken, so a decline merged while the batch loads counts. One that
+  // is fails as it would from the server, which serves the same signed
+  // record: nothing is asked, so offline the others still open.
+  const opensNoMore = ({ record, signer }: OpenedRevision) =>
+    ctx.trust.opensNoMore(record.authorId, record.authorKeyVersion, signer);
+  const declined = (revisionId: RevisionId) =>
+    new CryptoError(
+      'unknown-identity',
+      `The key that signed revision ${revisionId} is one this person declined`,
+    );
+  const stillHeld = (opened: OpenedRevision) => {
+    if (opensNoMore(opened)) throw declined(opened.record.revisionId);
+    return opened;
+  };
+  const refuse = (revisionId: RevisionId) =>
+    fetched.set(revisionId, () => {
+      throw declined(revisionId);
+    });
   const held = (opened: OpenedRevision) => {
     if (untimedFor(timed, opened)) untimed.set(opened.record.revisionId, opened);
-    else fetched.set(opened.record.revisionId, () => opened);
+    else fetched.set(opened.record.revisionId, () => stillHeld(opened));
   };
   const generation = ctx.revisions.generation;
   for (const [revisionId, expected] of wanted) {
     const cached = fresh ? undefined : ctx.revisions.get({ spaceId, revisionId, ...expected });
-    if (cached) held(cached);
+    if (cached && opensNoMore(cached)) refuse(revisionId);
+    else if (cached) held(cached);
   }
   // Then from the device, where it keeps them (ADR 0009), into memory too.
   const kept = fresh ? undefined : ctx.keptContent;
@@ -528,6 +549,10 @@ export async function fetchRevisions(
     );
     for (const opened of found) {
       if (!opened) continue;
+      if (opensNoMore(opened)) {
+        refuse(opened.record.revisionId);
+        continue;
+      }
       ctx.revisions.put(opened, generation);
       held(opened);
     }
@@ -604,7 +629,7 @@ export async function fetchRevisions(
         } catch {
           // As held: it opened before, from here.
         }
-        return opened;
+        return stillHeld(opened);
       });
     }
   }

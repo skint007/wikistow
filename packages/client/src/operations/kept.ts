@@ -181,6 +181,9 @@ const KeptVersionJson = z.strictObject({
   // Whose clock that is (`OpenedRevision.timeFrom`); one kept before the
   // two were told apart has no word.
   timeFrom: z.enum(['server', 'device']).optional(),
+  // The author's key it was checked with (`OpenedRevision.signer`); one
+  // kept before keys were noted has none.
+  signer: z.string().optional(),
 });
 
 /** How much the reader's downloads for pages not kept yet may hold, at most. */
@@ -442,8 +445,16 @@ export class KeptContent {
     try {
       const opened = parsePayload(json.payload);
       if (opened.kind !== 'current') return;
-      const { region, keyVersion, createdAt, timeFrom } = json;
-      return { record, opened, region, keyVersion, createdAt, ...(timeFrom && { timeFrom }) };
+      const { region, keyVersion, createdAt, timeFrom, signer } = json;
+      return {
+        record,
+        opened,
+        region,
+        keyVersion,
+        createdAt,
+        ...(timeFrom && { timeFrom }),
+        ...(signer && { signer }),
+      };
     } catch {
       return;
     }
@@ -535,7 +546,7 @@ export class KeptContent {
   // What the keeper writes, from within `store.exclusive`.
 
   async keepVersion(opened: OpenedRevision & { opened: { kind: 'current' } }): Promise<void> {
-    const { record, region, keyVersion, createdAt, timeFrom } = opened;
+    const { record, region, keyVersion, createdAt, timeFrom, signer } = opened;
     const json = {
       record,
       payload: opened.opened.payload,
@@ -543,6 +554,7 @@ export class KeptContent {
       keyVersion,
       createdAt,
       timeFrom,
+      signer,
     };
     await this.#writeBytes(versionItem(record.revisionId), utf8(JSON.stringify(json)));
   }
