@@ -562,38 +562,53 @@ describe('saving a share', () => {
     share.progress.release?.();
   });
 
-  it('attaches again from the share’s copy a file this phone lacks, before keeping the conflict (#1180)', async () => {
+  it('leaves out of a found share’s conflict a file the server refused, keeping the rest (#1180)', async () => {
     const device = await phone();
-    const share = shareOf('a');
-    theirsAsMade(device);
-    // Found, online: its file goes to the server at attach, then the sheet goes.
-    expect(
-      await saveShare(
-        device.saving(),
-        share,
-        place,
-        'Seeds',
-        () => share.progress.attached.size === 1,
-      ),
-    ).toEqual({ kind: 'gone' });
-    const lost = share.progress.attached.get('a')!;
-    // The queue no longer holds it, as in a session that kept nothing.
-    share.progress.release?.();
-    await device.queue().sent([lost]);
-    expect(await device.queue().held([lost])).toEqual([]);
+    const share = shareOf('big-a', 'b');
+    // Made, then offline: its files are kept on the phone only.
+    theirsAsMade(device, true);
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
     const pageId = share.progress.ids.pageId;
     await theirsLand(device, pageId);
+    // Back, past a limit the large one is over, sealed; the small one isn't.
+    device.state.online = true;
+    device.state.limit = 200;
 
     const outcome = await saveShare(device.saving(), share, place, 'Seeds', () => false);
 
-    expect(outcome).toMatchObject({ kind: 'saved', conflict: true });
-    const ref = share.progress.attached.get('a')!;
-    expect(ref.blobHash).not.toBe(lost.blobHash);
+    expect(outcome).toMatchObject({ kind: 'saved', conflict: true, leftOut: true });
+    expect(share.progress.leftOut).toEqual(new Set(['big-a']));
+    const b = share.progress.attached.get('b')!;
     expect(await device.queue().entry(pageId)).toMatchObject({
-      payload: { attachments: [ref] },
+      payload: { attachments: [b] },
       failure: { kind: 'conflict' },
     });
-    expect(await device.queue().held([ref])).toEqual([ref]);
+    share.progress.release?.();
+  });
+
+  it('keeps no conflict while the account is full, trying again once there’s room (#1180)', async () => {
+    const device = await phone();
+    const share = shareOf('a');
+    theirsAsMade(device, true);
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    const pageId = share.progress.ids.pageId;
+    await theirsLand(device, pageId);
+    device.state.online = true;
+    device.state.full = true;
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toEqual({
+      kind: 'failed',
+    });
+    expect(await device.queue().entry(pageId)).toBeNull();
+    device.state.full = false;
+    expect(await saveShare(device.saving(), share, place, 'Seeds', () => false)).toMatchObject({
+      kind: 'saved',
+      conflict: true,
+      leftOut: false,
+    });
     share.progress.release?.();
   });
 

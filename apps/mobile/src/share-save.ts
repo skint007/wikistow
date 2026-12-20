@@ -95,8 +95,6 @@ export async function saveShare(
   gone: () => boolean,
   /** Tried again once already, after a file was refused with the draft. */
   again = false,
-  /** Tried again once already, its files this phone lacked attached again (#1180). */
-  reattached = false,
 ): Promise<Outcome> {
   const { ctx, library, online } = saving;
   const { shared, progress } = share;
@@ -155,14 +153,16 @@ export async function saveShare(
   const saved = async (): Promise<Outcome> => {
     // Anything of it still in this phone's queue: not on the server yet, so
     // nothing to open there.
-    // Found made, nothing of it went there: what waits there is another's, not read.
+    // Found made, its page is on the server: what waits there is another's,
+    // not read, or the share's own conflict, which `conflict` says.
     const queued = progress.found
       ? null
       : await ctx.keptContent?.queue.entryNow(page.pageId).catch(() => null);
     return {
       kind: 'saved',
       pageId: page.pageId,
-      // Found made, nothing of it went into the queue: a change waiting there is another's.
+      // Found made, nothing waits to be sent for it: a change waiting there is
+      // another's, or its own, stopped as a conflict (`conflict`).
       waiting: Boolean(queued) && !progress.found,
       leftOut: shared.refused > 0 || progress.leftOut.size > 0,
       conflict: progress.conflict,
@@ -176,27 +176,15 @@ export async function saveShare(
   // never moved onto the change this phone's queue just sent (`asBased`),
   // whose text it doesn't hold. Only where nothing waits for the page there
   // (`seen: null`), so no other window's change is written over; else it is
-  // tried again once that change has gone. Only with every file held here,
-  // so the change names nothing this phone lacks: one it lacks, as one
-  // attached in a session that kept nothing, is attached again from the
-  // share's copy, once (#1180).
+  // tried again once that change has gone. Its files are those the server
+  // took, or this phone holds, as for any change waiting here once its
+  // files went up online, which its send uploads again if held (#1180).
   const keptAsConflict = async (
     payload: Parameters<typeof library.saveDraft>[1]['payload'],
-    refs: readonly AttachmentRef[],
   ): Promise<Outcome> => {
     const queue = ctx.keptContent?.queue;
     if (!queue) return { kind: 'failed' };
     try {
-      const held = new Set((await queue.held(refs)).map((ref) => ref.blobHash));
-      const lacking = shared.files.filter((file) => {
-        const ref = progress.attached.get(file.path);
-        return ref && !held.has(ref.blobHash);
-      });
-      if (lacking.length > 0) {
-        if (reattached) return { kind: 'failed' };
-        for (const file of lacking) progress.attached.delete(file.path);
-        return saveShare(saving, share, place, title, gone, again, true);
-      }
       await queue.saveDraft({
         page,
         basedOn: progress.ids.revisionId,
@@ -328,7 +316,7 @@ export async function saveShare(
       }
       progress.refusal = found ? null : 'online';
       // Saved again without the one refused.
-      if (found) return saveShare(saving, share, place, title, gone, again, reattached);
+      if (found) return saveShare(saving, share, place, title, gone, again);
     }
     const filesBefore = progress.filesSent;
     progress.filesSent = true;
@@ -347,6 +335,8 @@ export async function saveShare(
         // the page writer's doesn't: the server may have it still, and only
         // `missing-blob` says it doesn't, bringing back that refusal (#1048).
         let refusedFile: unknown = null;
+        // Each refused so, with why.
+        const refusedRefs: { ref: AttachmentRef; error: unknown }[] = [];
         for (const ref of await onlyHere(queue, progress, refs)) {
           const blob = await queue?.blob(ref.blobHash).catch(() => null);
           if (!blob) return { kind: 'failed' };
@@ -359,6 +349,7 @@ export async function saveShare(
               fileRefused(error) || (error instanceof ApiError && error.status === 413);
             if (!refusedHere) throw error;
             refusedFile = error;
+            refusedRefs.push({ ref, error });
           }
         }
         // What the server answered the request itself, if it went: a
@@ -381,7 +372,22 @@ export async function saveShare(
           // again on the first draft for ever. Kept on this phone as a
           // conflict, for the person to merge (#1180).
           if (error === answered && error instanceof ApiError && error.code === 'stale-head') {
-            return keptAsConflict(payload, refs);
+            // A conflict never keeps a file the server just refused, which
+            // its send would meet again: refused for good, as too large, it
+            // is left out, and the draft goes again without it; the account
+            // full, it's tried again once there's room (#1180).
+            const full = refusedRefs.find((each) => !fileRefused(each.error));
+            if (full) throw full.error;
+            if (refusedRefs.length === 0) return keptAsConflict(payload);
+            for (const { ref } of refusedRefs) {
+              for (const file of shared.files) {
+                if (progress.attached.get(file.path)?.blobHash !== ref.blobHash) continue;
+                progress.attached.delete(file.path);
+                progress.leftOut.add(file.path);
+              }
+            }
+            void queue?.sent(refusedRefs.map(({ ref }) => ref)).catch(() => {});
+            return saveShare(saving, share, place, title, gone, again);
           }
           throw error;
         }
@@ -429,7 +435,7 @@ export async function saveShare(
         // A file refused with the draft: found before it's tried again.
         if (fileRefused(error)) {
           progress.refusal = 'check';
-          if (!again) return saveShare(saving, share, place, title, gone, true, reattached);
+          if (!again) return saveShare(saving, share, place, title, gone, true);
         }
         return failure(error);
       }
