@@ -629,7 +629,12 @@ export function SignedInTabs({
   // Search's index is built afresh first, as after a decline here: what a
   // page's references and tables show of other pages comes from it.
   useEffect(
-    () => recheckOnNarrowing(given.ctx.trust, queries, () => index.reset()),
+    () =>
+      recheckOnNarrowing(
+        () => given.ctx.trust,
+        queries,
+        () => index.reset(),
+      ),
     [given.ctx, queries, index],
   );
   useFollowing(queries, pages, following, keeper);
