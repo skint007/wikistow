@@ -7,18 +7,16 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@wikistow/client/api';
 import {
   placeOf,
-  plainTyped,
-  sameTyped,
   settingsWithDefaults,
+  TypedEntry,
   typedText,
-  typedValue,
   withScope,
   type Json,
   type SettingField,
   type TypedField,
 } from '@wikistow/client/plugin-manage';
 import type { InstalledPlugin, PluginScope, SpaceId } from '@wikistow/contracts';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState } from 'react';
 import { Pressable, Switch, Text, TextInput, View } from 'react-native';
 import { pluginsOffHere } from '../device';
 import {
@@ -43,8 +41,8 @@ type Acts = ReturnType<typeof usePluginActs>;
 
 /**
  * Off on this phone, for a plugin on for the account (#312): it stays on
- * for the account and on every other device. Kept on this phone, so it
- * changes offline too.
+ * for the account and on every other device. Kept on this phone, with
+ * nothing sent.
  */
 export function OffHereLine({
   tools,
@@ -376,35 +374,24 @@ function TypedSetting({
   const styles = useStyles();
   const colors = useColors();
   const shown = typedText(value);
-  const [text, setText] = useState(shown);
-  const [wrong, setWrong] = useState(false);
-  // What was last sent, until it settles, so leaving after submitting
-  // doesn't send it again.
-  const sent = useRef<string | null>(null);
-  const was = useRef(shown);
-  const same = (one: string, other: string) => sameTyped(field, one, other);
+  // What is typed and sent, and which save settles it, as the web's field (`TypedEntry`).
+  const [entry] = useState(() => new TypedEntry(field, shown));
+  entry.field = field;
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
   useEffect(() => {
-    if (was.current === shown) return;
-    const before = sent.current ?? was.current;
-    was.current = shown;
-    sent.current = null;
-    setText((typed) => (same(typed, before) || same(typed, shown) ? shown : typed));
+    entry.shown(shown);
+    redraw();
   }, [shown]);
   const commit = () => {
-    if (same(text, sent.current ?? shown)) {
-      setWrong(false);
-      setText(plainTyped(field, text));
-      return;
-    }
-    const next = typedValue(field, text);
-    setWrong(next === null);
-    if (next === null) return;
-    sent.current = text;
-    void onSave(next).then((saved) => {
-      // Refused, it can be sent again.
-      if (!saved && sent.current === text) sent.current = null;
+    const sent = entry.commit();
+    redraw();
+    if (!sent) return;
+    void onSave(sent.value).then((saved) => {
+      sent.settle(saved);
+      redraw();
     });
   };
+  // Going, it commits what was typed unless that was sent.
   const latest = useRef(commit);
   latest.current = commit;
   useEffect(() => () => latest.current(), []);
@@ -413,16 +400,19 @@ function TypedSetting({
       <TextInput
         testID={`setting-${field.key}`}
         accessibilityLabel={field.label}
-        style={[styles.input, wrong && styles.inputWrong]}
-        value={text}
-        onChangeText={setText}
+        style={[styles.input, entry.wrong && styles.inputWrong]}
+        value={entry.text}
+        onChangeText={(text) => {
+          entry.type(text);
+          redraw();
+        }}
         onBlur={commit}
         onSubmitEditing={commit}
         keyboardType={field.type === 'number' ? 'numeric' : 'default'}
         returnKeyType="done"
         placeholderTextColor={colors.muted}
       />
-      {wrong && <Failure>{enterText(w, field)}</Failure>}
+      {entry.wrong && <Failure>{enterText(w, field)}</Failure>}
     </>
   );
 }

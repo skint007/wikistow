@@ -386,6 +386,7 @@ describe('the phone’s plugins', () => {
     state.approvals = [{ ...state.approvals[0]!, enabled: false }];
     expect(await refusal(plugins.answer(as(''), 'app.navigate', to({}), here))).toBe('unloaded');
     // No page is shown on a plugin's own page: its handle reads nothing.
+    state.approvals = [{ ...state.approvals[0]!, enabled: true }];
     expect(
       await refusal(
         plugins.answer(as('one'), 'handle.read', [{ spaceId: SPACE, pageId: 'page-in' }], {
@@ -988,6 +989,13 @@ describe('the phone’s plugins', () => {
         'unloaded',
       );
     expect(state.enabled).toEqual([]);
+    // Updated on another device, as the record says before any listing: refused too.
+    const THIRD = 'c'.repeat(64);
+    state.approvals = [{ ...approval, hash: THIRD }];
+    expect(
+      await refusal(plugins.answer(as('reader', NEWER), 'handle.read', [place.page], place)),
+    ).toBe('unloaded');
+    state.approvals = [{ ...approval, hash: NEWER }];
     // The page that heard runs the new version, which is answered.
     expect(await read(NEWER)).toEqual({ title: 'Read', pluginId: 'reader' });
     // A call naming no version is no plugin's.
@@ -1024,6 +1032,32 @@ describe('the phone’s plugins', () => {
     off = [];
     plugins.changed();
     expect(await ids()).toEqual(['one', 'two']);
+  });
+
+  it('keeps off here a plugin installed while a listing was on its way', async () => {
+    state.approvals = [
+      { id: 'one', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    let off: readonly string[] = [];
+    const offHere = { get: () => off, set: (ids: readonly string[]) => void (off = ids) };
+    let answer!: () => void;
+    const { plugins } = session(
+      [{ id: 'one', versions: [{ hash: HASH, manifest: manifest('one') }] }],
+      undefined,
+      () => new Promise<void>((resolve) => (answer = resolve)),
+      offHere,
+    );
+    const listing = plugins.set();
+    await vi.waitFor(() => expect(answer).toBeDefined());
+    // Installed and turned off here before the listing answers.
+    state.approvals = [
+      ...state.approvals,
+      { id: 'two', hash: HASH, enabled: true, access: [], ownParts: [], settings: {} },
+    ];
+    off = ['two'];
+    answer();
+    await listing;
+    expect(off).toEqual(['two']);
   });
 
   it('refuses settings its version’s fields don’t take, as the web’s runtime does', async () => {

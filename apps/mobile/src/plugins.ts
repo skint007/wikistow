@@ -218,7 +218,9 @@ export class PhonePlugins {
       if (!this.#library) throw error;
       library = this.#library;
     }
-    const off = this.#offHere(approvals);
+    // Pruned against the record as it is now, not as the listing began: one
+    // installed and turned off here meanwhile is kept off.
+    const off = this.#offHere(pluginOperations.listPluginApprovals(ctx));
     const running = approvedPlugins(library, approvals).filter(
       (plugin) => plugin.enabled && runsOnPhone(plugin) && !off.includes(plugin.manifest.id),
     );
@@ -358,6 +360,9 @@ export class PhonePlugins {
     const { PageId, SpaceId } = await contracts();
     const Ref = z.object({ spaceId: SpaceId, pageId: PageId });
     try {
+      // As the record has it now, whatever the listing it was found in: a
+      // version replaced or turned off since that listing began is refused.
+      if (plugin) await this.#callerOf(plugin);
       if (call.startsWith('pages.')) {
         if (!plugin) throw invalid();
         const pages = await this.#pages(plugin, place);

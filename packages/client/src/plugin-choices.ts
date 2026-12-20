@@ -143,6 +143,103 @@ export const typedText = (value: Json | undefined) =>
   typeof value === 'string' || typeof value === 'number' ? String(value) : '';
 
 /**
+ * What a text or number field holds as it is typed and saved, as every
+ * app's settings draw it: what shows, whether what was typed doesn't fit,
+ * and which save says what. It is committed on blur or Enter when it
+ * changed and fits, and as it goes if what was typed wasn't sent.
+ *
+ * A new value, from here or elsewhere (`shown`), replaces what is typed
+ * only if nothing was typed since the value before, or since what was
+ * sent, or it is what was typed: an earlier save landing after the field
+ * went and came back leaves what was typed since. While a save is on its
+ * way, any value landing leaves what is typed too, so a later save typed
+ * meanwhile, which may yet fail, keeps its text.
+ */
+export class TypedEntry {
+  /** The field as its manifest has it now: an update may change its range. */
+  field: TypedField;
+  #text: string;
+  #wrong = false;
+  /**
+   * What was last sent, until it settles, so it isn't sent again by a
+   * blur after Enter or by going: while it is on its way, what is typed is
+   * an edit only if it differs from it, so the value stored is sent if
+   * typed back. Only its own save settles it, not a value like it
+   * arriving, as an earlier save of the same text may land first.
+   */
+  #sent: { text: string; saved: boolean } | null = null;
+  /** The value shown last, as text. */
+  #was: string;
+
+  constructor(field: TypedField, shown: string) {
+    this.field = field;
+    this.#text = shown;
+    this.#was = shown;
+  }
+
+  /** What the field shows. */
+  get text(): string {
+    return this.#text;
+  }
+
+  /** Whether what was last committed doesn't fit the field. */
+  get wrong(): boolean {
+    return this.#wrong;
+  }
+
+  /** The person typed `text`. */
+  type(text: string) {
+    this.#text = text;
+  }
+
+  #same = (one: string, other: string) => sameTyped(this.field, one, other);
+
+  /** The value stored is `shown` now, as text (`typedText`). */
+  shown(shown: string) {
+    if (this.#was === shown) return;
+    const before = this.#sent?.text ?? this.#was;
+    this.#was = shown;
+    if (this.#sent && !this.#sent.saved) return;
+    this.#sent = null;
+    if (this.#same(this.#text, before) || this.#same(this.#text, shown)) this.#text = shown;
+  }
+
+  /**
+   * Commit what is typed: the value to save, with how to settle it once
+   * it is saved or refused; null where there is nothing to send, or what
+   * is typed doesn't fit (`wrong`).
+   */
+  commit(): { value: Json; settle: (saved: boolean) => void } | null {
+    if (this.#same(this.#text, this.#sent?.text ?? this.#was)) {
+      this.#wrong = false;
+      this.#text = plainTyped(this.field, this.#text);
+      return null;
+    }
+    const value = typedValue(this.field, this.#text);
+    this.#wrong = value === null;
+    if (value === null) return null;
+    const mine = { text: this.#text, saved: false };
+    this.#sent = mine;
+    return {
+      value,
+      settle: (saved) => {
+        if (this.#sent !== mine) return;
+        // Refused, it can be sent again.
+        if (!saved) this.#sent = null;
+        // Saved, and its value shown already, or still, as when the value
+        // stored was typed back: what is typed shows it, unless typed since.
+        else if (this.#same(mine.text, this.#was)) {
+          this.#sent = null;
+          if (this.#same(this.#text, mine.text)) this.#text = this.#was;
+        }
+        // Saved before its value is shown: that value arriving settles it.
+        else mine.saved = true;
+      },
+    };
+  }
+}
+
+/**
  * The plugins off on this device only (#312) that the account still
  * approves: one removed is forgotten, so a later install starts on.
  */

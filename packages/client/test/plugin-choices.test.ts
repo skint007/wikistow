@@ -7,6 +7,7 @@ import {
   placeOf,
   plainTyped,
   sameTyped,
+  TypedEntry,
   typedText,
   typedValue,
   withScope,
@@ -113,6 +114,49 @@ describe('a plugin’s settings', () => {
     expect(sameTyped(text, '7.0', '7')).toBe(false);
     expect(typedText(3)).toBe('3');
     expect(typedText(true)).toBe('');
+  });
+});
+
+describe('a text or number field as it is typed and saved', () => {
+  const field: TypedField = { key: 'n', label: 'N', type: 'text' };
+
+  it('keeps a later edit while an earlier save lands, so a failing later save loses nothing', () => {
+    const entry = new TypedEntry(field, '');
+    entry.type('First');
+    const first = entry.commit();
+    entry.type('Second');
+    const second = entry.commit();
+    expect([first?.value, second?.value]).toEqual(['First', 'Second']);
+    // The first lands: what is typed since stays.
+    first?.settle(true);
+    entry.shown('First');
+    expect(entry.text).toBe('Second');
+    second?.settle(false);
+    expect(entry.text).toBe('Second');
+    // Refused, it can be sent again.
+    expect(entry.commit()?.value).toBe('Second');
+  });
+
+  it('sends nothing for what was sent or stored, and takes a value from elsewhere when nothing was typed', () => {
+    const entry = new TypedEntry(field, 'a');
+    expect(entry.commit()).toBeNull();
+    entry.type('b');
+    const sent = entry.commit();
+    expect(entry.commit()).toBeNull();
+    sent?.settle(true);
+    entry.shown('b');
+    entry.shown('c');
+    expect(entry.text).toBe('c');
+  });
+
+  it('says a number that doesn’t fit, and shows one that does as stored', () => {
+    const entry = new TypedEntry({ key: 'n', label: 'N', type: 'number', max: 9 }, '3');
+    entry.type('12');
+    expect(entry.commit()).toBeNull();
+    expect(entry.wrong).toBe(true);
+    entry.type('03');
+    expect(entry.commit()).toBeNull();
+    expect([entry.wrong, entry.text]).toEqual([false, '3']);
   });
 });
 

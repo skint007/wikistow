@@ -1,15 +1,10 @@
 import type { InstalledPlugin } from '@wikistow/contracts';
 import type { Json, SettingField } from '@wikistow/plugin-sdk';
-import {
-  plainTyped,
-  sameTyped,
-  typedText,
-  typedValue,
-  type TypedField,
-} from '@wikistow/client/plugin-manage';
+import { TypedEntry, typedText, type TypedField } from '@wikistow/client/plugin-manage';
 import {
   useEffect,
   useId,
+  useReducer,
   useRef,
   useState,
   type Dispatch,
@@ -195,56 +190,22 @@ function TypedSetting({
 }) {
   const { t } = useT('plugins');
   const shown = typedText(value);
-  const [text, setText] = useState(shown);
-  const [wrong, setWrong] = useState(false);
-  // What was last sent, until it settles, so it isn't sent again by a blur
-  // after Enter or by going: while it is on its way, what is typed is an
-  // edit only if it differs from it, so the value stored is sent if typed
-  // back. Only its own save settles it, not a value like it arriving, as
-  // an earlier save of the same text may land first.
-  const sent = useRef<{ text: string; saved: boolean } | null>(null);
-  const was = useRef(shown);
+  // What is typed and sent, and which save settles it (`TypedEntry`).
+  const [entry] = useState(() => new TypedEntry(field, shown));
+  entry.field = field;
+  const [, redraw] = useReducer((count: number) => count + 1, 0);
   const number = field.type === 'number';
-  /** Whether two texts give the same value: `7.0` is 7. */
-  const same = (one: string, other: string) => sameTyped(field, one, other);
-  /** What is typed, as the value stored would show it: `05` as 5. */
-  const plain = (typed: string) => plainTyped(field, typed);
-  // A new value, from here or elsewhere, replaces what is typed only if
-  // nothing was typed since the value before, or since what was sent, or
-  // it is what was typed: an earlier save landing after the dialog closed
-  // and opened again leaves what was typed since. While a save is on its
-  // way, any value landing leaves what is typed too.
   useEffect(() => {
-    if (was.current === shown) return;
-    const before = sent.current?.text ?? was.current;
-    was.current = shown;
-    if (sent.current && !sent.current.saved) return;
-    sent.current = null;
-    setText((typed) => (same(typed, before) || same(typed, shown) ? shown : typed));
+    entry.shown(shown);
+    redraw();
   }, [shown]);
   const commit = () => {
-    if (same(text, sent.current?.text ?? shown)) {
-      setWrong(false);
-      return setText(plain(text));
-    }
-    const next = typedValue(field, text);
-    setWrong(next === null);
-    if (next === null) return;
-    const mine = { text, saved: false };
-    sent.current = mine;
-    void onSave(next).then((saved) => {
-      if (sent.current !== mine) return;
-      // Refused, it can be sent again.
-      if (!saved) sent.current = null;
-      // Saved, and its value shown already, or still, as when the value
-      // stored was typed back: what is typed shows it, unless typed since.
-      else if (same(mine.text, was.current)) {
-        sent.current = null;
-        const stored = was.current;
-        setText((typed) => (same(typed, mine.text) ? stored : typed));
-      }
-      // Saved before its value is shown: that value arriving settles it.
-      else mine.saved = true;
+    const sent = entry.commit();
+    redraw();
+    if (!sent) return;
+    void onSave(sent.value).then((saved) => {
+      sent.settle(saved);
+      redraw();
     });
   };
   // Going, it commits what was typed unless that was sent: a browser may
@@ -266,15 +227,18 @@ function TypedSetting({
       <Input
         id={id}
         aria-describedby={described}
-        aria-invalid={wrong}
+        aria-invalid={entry.wrong}
         className="w-auto min-w-48 justify-self-start"
         inputMode={number ? 'decimal' : undefined}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
+        value={entry.text}
+        onChange={(event) => {
+          entry.type(event.target.value);
+          redraw();
+        }}
         onBlur={commit}
         onEnter={commit}
       />
-      {wrong && (
+      {entry.wrong && (
         <p role="alert" className="text-destructive">
           {enter}
         </p>
