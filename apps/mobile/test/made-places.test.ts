@@ -1,7 +1,7 @@
 import type { queueOperations } from '@wikistow/client';
 import type { FolderId } from '@wikistow/contracts';
 import { describe, expect, it } from 'vite-plus/test';
-import { madeAbove, madeState, offeredNow, stoppedNow } from '../src/made-places.ts';
+import { madeAbove, madeState, offeredNow, placesSign, stoppedNow } from '../src/made-places.ts';
 
 type Entry = queueOperations.QueueEntry;
 
@@ -11,6 +11,19 @@ const made = (each: string, parentId: string | null, failure: Entry['failure'] =
 const rename = (each: string) =>
   ({ kind: 'rename', id: each, spaceId: 's1', failure: null }) as unknown as Entry;
 const REFUSED = { kind: 'refused', message: 'Over the limit.' } as const;
+const move = (each: string, parentId: string | null) =>
+  ({ kind: 'move', id: each, spaceId: 's1', parentId, failure: null }) as unknown as Entry;
+const deleted = (each: string) =>
+  ({ kind: 'delete', id: each, spaceId: 's1', failure: null }) as unknown as Entry;
+const draft = (each: string, version: number) =>
+  ({
+    kind: 'page',
+    id: each,
+    spaceId: 's1',
+    newPage: null,
+    version,
+    failure: null,
+  }) as unknown as Entry;
 
 // The server's A, with B made here in it, and C made here in B; D the server's beside A.
 const folders = [
@@ -71,5 +84,31 @@ describe('stoppedNow', () => {
     expect(stoppedNow(chain, madeState([made('C', 'B')]))).toBe(false);
     expect(stoppedNow(chain, null)).toBe(false);
     expect(stoppedNow([], madeState([made('B', 'A', REFUSED)]))).toBe(false);
+  });
+});
+
+describe('madeState', () => {
+  it('holds back a folder made here that was moved since, until the server places it', () => {
+    const state = madeState([made('B', 'A'), move('B', 'D')]);
+    expect(state.get('B')).toBe('moving');
+    expect(offeredNow([id('B')], state)).toBe(false);
+    expect(
+      offeredNow([id('C'), id('B')], madeState([made('B', 'A'), made('C', 'B'), move('B', 'D')])),
+    ).toBe(false);
+  });
+});
+
+describe('placesSign', () => {
+  it('is alike for reads that differ only in what places don’t depend on', () => {
+    const before = [made('B', 'A'), draft('p1', 1)];
+    expect(placesSign([made('B', 'A'), draft('p1', 2)])).toBe(placesSign(before));
+  });
+
+  it('changes with a folder made, stopped or gone, a move or a delete', () => {
+    const base = placesSign([made('B', 'A')]);
+    expect(placesSign([])).not.toBe(base);
+    expect(placesSign([made('B', 'A', REFUSED)])).not.toBe(base);
+    expect(placesSign([made('B', 'A'), move('B', 'D')])).not.toBe(base);
+    expect(placesSign([made('B', 'A'), deleted('A')])).not.toBe(base);
   });
 });

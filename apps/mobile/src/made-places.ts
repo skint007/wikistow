@@ -8,15 +8,44 @@ import type { FolderId } from '@wikistow/contracts';
 
 type Entry = queueOperations.QueueEntry;
 
-/** The folders made on this phone that a queue read holds, each waiting or stopped. */
-export type MadeState = ReadonlyMap<string, 'waiting' | 'stopped'>;
+/**
+ * The folders made on this phone that a queue read holds: each waiting,
+ * stopped, or moved here since (`moving`), which the tree doesn't place
+ * until the server has it (`withQueued` moves only what it lists), so it
+ * isn't offered until then, nor what is in it.
+ */
+export type MadeState = ReadonlyMap<string, 'waiting' | 'stopped' | 'moving'>;
 
-export const madeState = (entries: readonly Entry[]): MadeState =>
-  new Map(
+export function madeState(entries: readonly Entry[]): MadeState {
+  const moved = new Set(entries.flatMap((entry) => (entry.kind === 'move' ? [entry.id] : [])));
+  return new Map(
     entries.flatMap((entry) =>
       entry.kind === 'folder'
-        ? [[entry.id, entry.failure === null ? 'waiting' : 'stopped'] as const]
+        ? [
+            [
+              entry.id,
+              entry.failure !== null ? 'stopped' : moved.has(entry.id) ? 'moving' : 'waiting',
+            ] as const,
+          ]
         : [],
+    ),
+  );
+}
+
+/**
+ * What of a queue read decides the places in folders made here: the
+ * folders made here, the moves and deletes, each with where it goes and
+ * whether it stopped. Two reads alike in it give the same places, so a read
+ * taken for a tree's reload alone, the queue as it was, changes nothing.
+ */
+export const placesSign = (entries: readonly Entry[]): string =>
+  JSON.stringify(
+    entries.flatMap((entry): (string | null)[][] =>
+      entry.kind === 'folder' || entry.kind === 'move'
+        ? [[entry.kind, entry.id, entry.parentId, entry.failure?.kind ?? null]]
+        : entry.kind === 'delete'
+          ? [[entry.kind, entry.id, entry.failure?.kind ?? null]]
+          : [],
     ),
   );
 

@@ -36,7 +36,7 @@ import { onWithdrawn, takenAway, withdrawnCount } from '../withdrawals';
 import { filled } from '../words';
 import { Button, Problem } from './parts';
 import { live, pageInfo, shownData, treeChanged, treeOptions, type PagesTools } from './PagesTab';
-import { madeState, offeredNow, stoppedNow, type MadeState } from '../made-places';
+import { madeState, offeredNow, placesSign, stoppedNow, type MadeState } from '../made-places';
 import { loadPlaces, pathText, placeKey, type Place } from './places';
 
 type Making = 'page' | 'folder' | 'template';
@@ -225,31 +225,40 @@ function MakeForm({
   // this phone are offered by (`offeredNow`): each read is numbered as it
   // starts, its own for each queue event and the one each load of places
   // is made from, and only one newer than what shows replaces it. Such a
-  // place is offered only from places loaded from that same read
-  // (`placesRead`), so where each is, what was moved or deleted here, and
-  // what stopped all come from one read: a folder discarded, stopped, sent,
-  // moved or deleted since isn't offered from a list drawn before, until
-  // the places loaded again say where it is. Other places always show. Not
-  // for a template, whose copy needs the server.
+  // place is offered only from places loaded from a read alike in what
+  // decides them (`placesSign`: folders made here, moves and deletes), so
+  // where each is, what was moved or deleted here, and what stopped all
+  // agree: a folder discarded, stopped, sent, moved or deleted since isn't
+  // offered from a list drawn before, until the places loaded again say
+  // where it is, while a read taken for a tree's reload alone changes
+  // nothing. Other places always show. Not for a template, whose copy needs
+  // the server.
   const queue = making === 'template' ? null : (ctx.keptContent?.queue ?? null);
-  const [now, setNow] = useState<{ read: number; made: MadeState } | null>(null);
+  const [now, setNow] = useState<{ sign: string; made: MadeState } | null>(null);
   const nowRef = useRef(now);
   nowRef.current = now;
-  const [placesRead, setPlacesRead] = useState(0);
+  // What decided the places shown, from the read they were loaded from; null where it failed.
+  const [placesFrom, setPlacesFrom] = useState<string | null>(null);
   const reads = useRef(0);
   const shownRead = useRef(0);
-  const readQueue = (): { read: number; entries: Promise<queueOperations.QueueEntry[]> } => {
+  const readQueue = (): {
+    sign: Promise<string | null>;
+    entries: Promise<queueOperations.QueueEntry[]>;
+  } => {
     const read = ++reads.current;
     const entries = queue ? queue.entries() : Promise.resolve([]);
-    void entries.then(
+    const sign = entries.then(
       (all) => {
-        if (gone.current || read <= shownRead.current) return;
-        shownRead.current = read;
-        setNow({ read, made: madeState(all) });
+        const signed = placesSign(all);
+        if (!gone.current && read > shownRead.current) {
+          shownRead.current = read;
+          setNow({ sign: signed, made: madeState(all) });
+        }
+        return signed;
       },
-      () => {},
+      () => null,
     );
-    return { read, entries };
+    return { sign, entries };
   };
   useEffect(() => {
     if (!queue) return;
@@ -276,6 +285,7 @@ function MakeForm({
     running.current = true;
     const read = queue ? readQueue() : null;
     void loadPlaces(toolsNow.current, read ? { queued: read.entries } : {})
+      .then(async (loaded) => ({ ...loaded, from: read ? await read.sign : null }))
       .finally(() => {
         if (mine !== loads.current || gone.current) return;
         running.current = false;
@@ -285,10 +295,10 @@ function MakeForm({
         }
       })
       .then(
-        ({ places: found, home }) => {
+        ({ places: found, home, from }) => {
           if (!current()) return;
           setPlaces(found);
-          setPlacesRead(read?.read ?? 0);
+          setPlacesFrom(from);
           // Only the home space's top, the person's own: never another place,
           // as a shared folder others would read, without their choosing it.
           const first = found.find((each) => each.spaceId === home && each.folderId === null);
@@ -328,9 +338,12 @@ function MakeForm({
   const offered = useMemo(
     () =>
       places?.filter((each) =>
-        offeredNow(each.made, now !== null && now.read === placesRead ? now.made : null),
+        offeredNow(
+          each.made,
+          now !== null && placesFrom !== null && now.sign === placesFrom ? now.made : null,
+        ),
       ) ?? null,
-    [places, now, placesRead],
+    [places, now, placesFrom],
   );
   const place = offered?.find((each) => placeKey(each) === chosen) ?? null;
   // One in a folder made here that stopped since is let go, said so: what
