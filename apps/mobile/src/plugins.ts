@@ -533,10 +533,14 @@ export class PhonePlugins {
       const approval = approvals.find((each) => each.id === id);
       const approved = approval?.enabled && approval.hash === caller.key && !off.includes(id);
       if (approved && (!this.#running || this.#running.get(id) === caller.key)) {
-        if (!accessNarrows(caller.access, approval.access)) {
-          caller.access = approval.access;
-          continue;
+        // Narrowed (#1470): what it asked before fails, and its writes this
+        // minute still count, as in `#callerOf`.
+        if (accessNarrows(caller.access, approval.access)) {
+          caller.stop.abort();
+          this.#callers.set(id, { ...caller, stop: new AbortController() });
         }
+        this.#callers.get(id)!.access = approval.access;
+        continue;
       }
       caller.stop.abort();
       this.#callers.delete(id);

@@ -979,6 +979,33 @@ describe('the phone’s plugins', () => {
     }
   });
 
+  it('keeps counting its writes this minute once its page access narrows (#1470)', async () => {
+    const approval = {
+      id: 'writer',
+      hash: HASH,
+      enabled: true,
+      access: [{ spaceId: SPACE, folderId: null, access: 'write' }],
+      ownParts: [],
+      settings: {},
+    };
+    state.approvals = [approval];
+    const { plugins } = session([
+      {
+        id: 'writer',
+        versions: [{ hash: HASH, manifest: manifest('writer', { access: 'write' }) }],
+      },
+    ]);
+    for (let at = 0; at < 30; at += 1)
+      await plugins.answer(as('writer'), 'settings.set', [{}], place);
+    // Narrowed under You: the places are told, and what it asked before fails.
+    state.approvals = [{ ...approval, access: [{ ...approval.access[0]!, folderId: 'folder-1' }] }];
+    plugins.changed();
+    await plugins.set();
+    expect(await refusal(plugins.answer(as('writer'), 'settings.set', [{}], place))).toBe(
+      'rate-limited',
+    );
+  });
+
   it('moves pages to the trash once the person agrees, and leaves a page it took', async () => {
     state.approvals = [
       {
