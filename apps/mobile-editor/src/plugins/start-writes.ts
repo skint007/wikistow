@@ -33,19 +33,23 @@ export const madeOnce = () =>
     'Its start makes its changes once a session, where it first started, not here',
   );
 
-/** A page and settings call, while its frame starts: its frame's own, by `ask`. */
+/** A page or settings call of a frame's, asked of the page (`ask`). */
 type Go = () => Promise<unknown>;
 
 /**
- * The start writes of one frame's start: `claim` asks, once, as it first
- * writes, whether this start makes them (none for a view's frame). A write
- * it doesn't make is refused; its page and settings calls after that first
- * write wait for the answer, so they go in the order it asked them.
+ * The page and settings calls of one frame's start: `claim` asks, once,
+ * as it first writes while it starts, whether this start makes those
+ * writes (none for a view's frame). A write made as it starts that it
+ * doesn't make is refused. Every page and settings call it asks after
+ * that first write, as it starts or after, waits for the answer, so they
+ * go in the order it asked them: a write it starts can never land after a
+ * later one, a command's included. `starting`: whether its frame was in
+ * its `activate` as the call came.
  */
 export function startWrites(claim: (() => Promise<boolean>) | null) {
   let answer: Promise<boolean> | null = null;
-  return (call: string, go: Go): Promise<unknown> => {
-    const write = isWrite(call);
+  return (call: string, starting: boolean, go: Go): Promise<unknown> => {
+    const write = starting && isWrite(call);
     if (write && !claim) return Promise.reject(madeOnce());
     if (write) answer ??= claim!().then((made) => made === true);
     if (!answer) return go();

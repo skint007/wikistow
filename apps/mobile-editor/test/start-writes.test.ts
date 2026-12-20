@@ -18,14 +18,14 @@ describe('the writes a plugin makes as it starts (#1469)', () => {
   it('are refused in a view’s frame, which reads as ever', async () => {
     const { went, go } = calls();
     const writes = startWrites(null);
-    await expect(writes('pages.create', go('pages.create'))).rejects.toMatchObject({
+    await expect(writes('pages.create', true, go('pages.create'))).rejects.toMatchObject({
       name: 'PluginError',
       code: 'unsupported',
     });
-    await expect(writes('settings.set', go('settings.set'))).rejects.toMatchObject({
+    await expect(writes('settings.set', true, go('settings.set'))).rejects.toMatchObject({
       code: 'unsupported',
     });
-    expect(await writes('pages.list', go('pages.list'))).toBe('pages.list');
+    expect(await writes('pages.list', true, go('pages.list'))).toBe('pages.list');
     expect(went).toEqual(['pages.list']);
   });
 
@@ -35,10 +35,10 @@ describe('the writes a plugin makes as it starts (#1469)', () => {
     const claim = vi.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
     const writes = startWrites(claim);
     // A read before any write isn't held up.
-    expect(await writes('pages.list', go('list'))).toBe('list');
-    const made = writes('pages.create', go('create'));
-    const after = writes('pages.read', go('read'));
-    const again = writes('settings.update', go('update'));
+    expect(await writes('pages.list', true, go('list'))).toBe('list');
+    const made = writes('pages.create', true, go('create'));
+    const after = writes('pages.read', true, go('read'));
+    const again = writes('settings.update', true, go('update'));
     await Promise.resolve();
     // Nothing after the first write goes before the app answers.
     expect(went).toEqual(['list']);
@@ -52,11 +52,11 @@ describe('the writes a plugin makes as it starts (#1469)', () => {
     const { went, go } = calls();
     const claim = vi.fn(async () => false);
     const writes = startWrites(claim);
-    await expect(writes('pages.create', go('create'))).rejects.toMatchObject({
+    await expect(writes('pages.create', true, go('create'))).rejects.toMatchObject({
       code: 'unsupported',
     });
-    expect(await writes('pages.read', go('read'))).toBe('read');
-    await expect(writes('pages.saveDraft', go('save'))).rejects.toMatchObject({
+    expect(await writes('pages.read', true, go('read'))).toBe('read');
+    await expect(writes('pages.saveDraft', true, go('save'))).rejects.toMatchObject({
       code: 'unsupported',
     });
     expect(went).toEqual(['read']);
@@ -67,14 +67,34 @@ describe('the writes a plugin makes as it starts (#1469)', () => {
     const { went, go } = calls();
     const refused = Object.assign(new Error('The plugin was turned off'), { code: 'unloaded' });
     const writes = startWrites(() => Promise.reject(refused));
-    await expect(writes('pages.create', go('create'))).rejects.toBe(refused);
-    expect(await writes('pages.read', go('read'))).toBe('read');
+    await expect(writes('pages.create', true, go('create'))).rejects.toBe(refused);
+    expect(await writes('pages.read', true, go('read'))).toBe('read');
     // Anything other than true makes nothing.
     const odd = startWrites(() => Promise.resolve('yes' as unknown as boolean));
-    await expect(odd('pages.create', go('create'))).rejects.toMatchObject({
+    await expect(odd('pages.create', true, go('create'))).rejects.toMatchObject({
       code: 'unsupported',
     });
     expect(went).toEqual(['read']);
+  });
+
+  it('hold a later call, a command’s write too, behind the answer, and let it write', async () => {
+    const { went, go } = calls();
+    let answer!: (made: boolean) => void;
+    const writes = startWrites(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    const atStart = writes('settings.update', true, go('start'));
+    // Its start ended, and the person runs its command, which writes.
+    const command = writes('settings.update', false, go('command'));
+    await Promise.resolve();
+    expect(went).toEqual([]);
+    answer(false);
+    await expect(atStart).rejects.toMatchObject({ code: 'unsupported' });
+    expect(await command).toBe('command');
+    expect(went).toEqual(['command']);
+    // Never asked: what it does after its start goes at once, its writes too.
+    const idle = calls();
+    const none = startWrites(null);
+    expect(await none('pages.create', false, idle.go('later'))).toBe('later');
+    expect(idle.went).toEqual(['later']);
   });
 
   it('are told apart by start, each document’s own', () => {
