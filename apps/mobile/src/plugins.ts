@@ -130,8 +130,13 @@ export type CallPlace = {
  */
 export type NavigateWhy = { activated: boolean; starting: boolean; home: boolean };
 
+/** Each part on its own: one a page doesn't say is false, never the rest with it. */
 const NavigateWhy = z
-  .object({ activated: z.boolean(), starting: z.boolean(), home: z.boolean() })
+  .object({
+    activated: z.boolean().catch(false),
+    starting: z.boolean().catch(false),
+    home: z.boolean().catch(false),
+  })
   .catch({ activated: false, starting: false, home: false });
 
 /** The person's own navigation (a tap, a command), or the plugin's start: what may open a plugin's page. */

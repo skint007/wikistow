@@ -286,6 +286,7 @@ export function createPhoneRuntime({
       inline?: boolean;
       sized?: () => void;
       fill?: boolean;
+      restarted?: () => void;
     },
   ) => {
     const { manifest } = plugin.plugin;
@@ -315,6 +316,7 @@ export function createPhoneRuntime({
       call: options.call,
       heard: options.heard,
       ...(options.sized && { sized: options.sized }),
+      ...(options.restarted && { restarted: options.restarted }),
       ...(options.fill && { fill: true }),
     });
   };
@@ -469,12 +471,20 @@ export function createPhoneRuntime({
                         ? reject(new PluginError(error.code as never, error.message))
                         : resolve(),
                     );
-                    home.post({
-                      type: 'command',
-                      id: call,
-                      commandId: id,
-                      page: handleData(homeHandles, page),
-                    });
+                    const send = () => {
+                      // Ended meanwhile, as the plugin turned off: already answered.
+                      if (!commandsWaiting.has(call)) return;
+                      home.post({
+                        type: 'command',
+                        id: call,
+                        commandId: id,
+                        page: handleData(homeHandles, page),
+                      });
+                    };
+                    // Run once its `activate` has ended, as a command registered
+                    // early may be chosen before: what it navigates to as it
+                    // starts is then never taken for the command's (#1401).
+                    void started.then(send, send);
                   }),
               }),
             );
@@ -501,11 +511,7 @@ export function createPhoneRuntime({
           rejectStarted = reject;
         });
         const home = frameFor(plugin, holder, null, {
-          // Its start, but while a command it registered early runs: the command's.
-          call: asked(homeHandles, {
-            home: true,
-            starting: () => starting && commandsWaiting.size === 0,
-          }),
+          call: asked(homeHandles, { home: true, starting: () => starting }),
           heard(message) {
             switch (message.type) {
               case 'registered':
@@ -577,6 +583,10 @@ export function createPhoneRuntime({
               clearTimeout(timer);
               own().viewFailed(pluginId, new Error(message.message));
               note = fail();
+            },
+            // Started again, as a frame moved in the editor loads afresh: its `activate` runs again.
+            restarted: () => {
+              viewStarting = true;
             },
             sized: () => clearTimeout(timer),
             ...(page && { fill: true }),
