@@ -45,6 +45,7 @@ import pluginHost from '../../../web/public/plugin-host.js?raw';
 import type { Drawing, HandleData, Registered, ToPage } from './frame-protocol';
 import { lookOf, openFrame, type Frame } from './frames';
 import { withoutNarrowed, writesKept } from './narrowed';
+import { startIds, startWrites } from './start-writes';
 
 /** A plugin as the app gives it: approved, turned on, its files read. */
 export type PhonePlugin = {
@@ -56,6 +57,8 @@ export type PhonePlugin = {
   ui: string | null;
   script: string | null;
   styles: string[];
+  /** How many times the app saw its page access narrow (#1470): it runs afresh as this changes. */
+  restart?: number;
 };
 
 /** The plugins to run, and the frame's runtime (`frame.ts`, built) they run with. */
@@ -128,6 +131,16 @@ const replaceChannels = new WeakMap<HTMLElement, ReplaceChannel>();
 export function replaceChannel(element: HTMLElement, channel: ReplaceChannel) {
   replaceChannels.set(element, channel);
 }
+
+/** What a home has registered before it says anything. */
+const NOTHING_REGISTERED: Registered = {
+  blocks: [],
+  inline: [],
+  regions: [],
+  replaced: [],
+  commands: [],
+  events: [],
+};
 
 /** How long a page waits for a plugin to start before it shows its page and draws on. */
 const START_MS = 5_000;
@@ -309,6 +322,9 @@ export function createPhoneRuntime({
       ]),
     ) as unknown as HostPages;
 
+  /** Each start of a plugin's home here, numbered for the app (`start.writes`, #1469). */
+  const nextStart = startIds();
+
   /** Each app-code frame open, by where it is: told the page's look again as it changes. */
   const placed = new Map<Frame, HTMLElement>();
 
@@ -408,11 +424,25 @@ export function createPhoneRuntime({
           if (startedFully() && lastRegistered) registered(lastRegistered);
         };
         /**
+         * Its frames' page and settings calls here (#1469): whether its
+         * home's start makes the writes it makes as it starts, asked of
+         * the app once, as it first writes; a view's frame never makes
+         * them, as the web never starts a plugin to draw a view.
+         */
+        const writes = startWrites(
+          (startId) =>
+            call({ id: pluginId, version: plugin.plugin.key }, 'start.writes', [
+              startId,
+            ]) as Promise<boolean>,
+          nextStart,
+        );
+
+        /**
          * What any of the plugin's frames asks: the host's answer, as the
          * web's host gives it. `home`: asked by its home, not a view;
          * `starting`: whether the frame asking is in its `activate` now.
          */
-        const asked =
+        const answerFor =
           (handles: Map<number, PageHandle>, from: { home: boolean; starting: () => boolean }) =>
           (name: string, args: unknown[]) => {
             if (host.signal.aborted) return Promise.reject(unloaded());
@@ -486,6 +516,23 @@ export function createPhoneRuntime({
             }
             return Promise.reject(unsupported());
           };
+
+        /**
+         * What any of the plugin's frames asks, answered (`answerFor`): its
+         * page and settings calls through its start's writes (#1469), the
+         * rest at once.
+         */
+        const asked = (
+          handles: Map<number, PageHandle>,
+          from: { home: boolean; starting: () => boolean },
+        ) => {
+          const answer = answerFor(handles, from);
+          return (name: string, args: unknown[]) =>
+            name.startsWith('pages.') || name.startsWith('settings.')
+              ? // Its start read as the call comes, before anything waits, as `navigatingWhy` is.
+                writes.call(name, from.home, from.starting(), () => answer(name, args))
+              : answer(name, args);
+        };
 
         // Events aren't told to a plugin's frames on the phone yet (#1270's
         // next part): its handlers there are kept, and never run.
@@ -593,6 +640,8 @@ export function createPhoneRuntime({
           resolveStarted = resolve;
           rejectStarted = reject;
         });
+        /** Its home's frame loaded once: `restarted` comes as each load starts it, the first too. */
+        let loadedOnce = false;
         const home = frameFor(plugin, holder, null, {
           call: asked(homeHandles, { home: true, starting: () => starting }),
           heard(message) {
@@ -619,6 +668,18 @@ export function createPhoneRuntime({
                 return;
               }
             }
+          },
+          // Loaded again, as it reloaded itself: its `activate` runs again,
+          // a start of its own, whose writes are its own to ask for (#1469).
+          // What it registered before is gone with it: what it registers now is mirrored.
+          restarted: () => {
+            if (!loadedOnce) {
+              loadedOnce = true;
+              return;
+            }
+            starting = true;
+            writes.restart();
+            registered(NOTHING_REGISTERED);
           },
         });
         frames.add(home);

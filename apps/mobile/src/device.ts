@@ -14,9 +14,20 @@ import { AppState, Platform } from 'react-native';
 import { accessOf, listedNow } from './access';
 import { phoneKept, type PlainFolder, type PhoneFolders } from './kept';
 import { PluginsOffHere } from './plugins-off-here';
+import {
+  afterFresh,
+  clearEarlierInstall,
+  freshInstall,
+  KEYS,
+  restoreKey,
+  restoreRecords,
+  VAULT_KEY,
+  type InstallMark,
+  type Key,
+} from './fresh-install';
 import { sessionTag, type PlainNote, type SecretText } from './session';
+import { endUnused, type SignInTools } from './sign-in';
 import { OwedDeclines } from './declined';
-import type { SignInTools } from './sign-in';
 import { js, ready, sodium } from './sodium';
 import type { PagesLibrary } from './pages';
 import type { PersonName } from './publish-elsewhere';
@@ -50,7 +61,8 @@ async function written(key: string): Promise<void> {
   await SecureStore.deleteItemAsync(marker, KEPT_ON_THIS_PHONE);
 }
 
-function secretText(key: string): SecretText {
+/** The store's own calls for `key`, used once `noEarlierInstall` has answered. */
+function storedText(key: Key): SecretText {
   return {
     read: () => SecureStore.getItemAsync(key, KEPT_ON_THIS_PHONE),
     write: async (text) => {
@@ -62,25 +74,67 @@ function secretText(key: string): SecretText {
 }
 
 /**
+ * That this install has started before (#1486): a file in the app's own
+ * documents, which go when the app is deleted and stay when it is updated.
+ */
+const installMark: InstallMark = {
+  has: () => new File(Paths.document, 'installed').exists,
+  set: () => {
+    const file = new File(Paths.document, 'installed');
+    if (!file.exists) file.create();
+  },
+};
+
+/**
+ * Waits for an earlier install's Keychain items to be gone, before each
+ * use of the secure store (`fresh-install.ts`). Android deletes its store
+ * with the app, so there is nothing to wait for.
+ */
+const noEarlierInstall =
+  Platform.OS === 'ios'
+    ? freshInstall(installMark, () =>
+        clearEarlierInstall({
+          text: storedText,
+          clearGuarded: ({ service, key }) =>
+            SecureStore.deleteItemAsync(key, { keychainService: service }),
+          // Once libsodium is ready, which `send` needs.
+          endSession: (session) =>
+            endUnused(
+              ready.then(() => session),
+              send,
+            ),
+        }),
+      )
+    : () => Promise.resolve();
+
+function secretText(key: Key): SecretText {
+  return afterFresh(noEarlierInstall, storedText(key));
+}
+
+/**
  * The last restore of each server this phone told of (`restore-notice.ts`),
  * by its installation: about the phone, not the account, as the web keeps
  * it in the browser.
  */
-export const seenRestores: SeenRestore = {
-  read: (installationId) => secretText(`wikistow.restore.${installationId}`).read(),
-  write: (installationId, restoredAt) =>
-    secretText(`wikistow.restore.${installationId}`).write(restoredAt),
-};
+export const seenRestores: SeenRestore =
+  // Listed only where a fresh install has them to forget.
+  Platform.OS === 'ios'
+    ? restoreRecords(secretText)
+    : {
+        read: (installationId) => secretText(restoreKey(installationId)).read(),
+        write: (installationId, restoredAt) =>
+          secretText(restoreKey(installationId)).write(restoredAt),
+      };
 
 /**
  * The language and palette last shown (`look.ts`), for the screens before
  * sign-in and the first draw at the next start. Not a secret; kept with the
  * other choices.
  */
-export const lookChoice = secretText('wikistow.look');
+export const lookChoice = secretText(KEYS.look);
 
 /** The plugin theme chosen on this phone (`plugin-theme.ts`, #1270): on this device only. */
-export const pluginThemeChoice = secretText('wikistow.pluginTheme');
+export const pluginThemeChoice = secretText(KEYS.pluginTheme);
 
 /**
  * An image from the phone's photos for the account's avatar (#1263), cut
@@ -223,20 +277,20 @@ export async function pickPicture(): Promise<PickedPicture | null> {
 export const imageBytes = (uri: string): Promise<Uint8Array> => new File(uri).bytes();
 
 /** Where the session is kept (`session.ts`). */
-export const sessionSecret = secretText('wikistow.session');
+export const sessionSecret = secretText(KEYS.session);
 
 /**
  * **Keep for offline**, as chosen on this phone: `'0'` for the pages opened
  * here, anything else (none chosen) for every page (ADR 0009, decision 1).
  * Not a secret; kept where the session is, so it is this phone's own.
  */
-export const keepChoice = secretText('wikistow.keep.every');
+export const keepChoice = secretText(KEYS.keep);
 
 /** How the vault locks by itself, when idle and on leaving the app (`vault-keys.ts`). */
-export const autoLockChoice = secretText('wikistow.vault.autoLock');
+export const autoLockChoice = secretText(KEYS.autoLock);
 
 /** The warnings a decline of someone's new key still owes (`declined.ts`), kept with the account. */
-export const owedDeclines = new OwedDeclines(secretText('wikistow.vault.declined'));
+export const owedDeclines = new OwedDeclines(secretText(KEYS.declined));
 
 /**
  * **Show properties**, as chosen on this phone (`show-properties.ts`): `'1'`
@@ -244,7 +298,7 @@ export const owedDeclines = new OwedDeclines(secretText('wikistow.vault.declined
  * collapsed to one line, as the web's default. Not a secret; kept with the
  * other choices.
  */
-export const showPropertiesChoice = secretText('wikistow.showProperties');
+export const showPropertiesChoice = secretText(KEYS.showProperties);
 
 /**
  * The phone's check that guards a remembered vault key (`unlock.ts`), as
@@ -282,25 +336,25 @@ export async function phoneCheck(): Promise<Check | null> {
 function guardedText(key: string, prompt: () => string): GuardedText {
   const options = () =>
     ({
-      keychainService: 'wikistow.vault',
+      keychainService: VAULT_KEY.service,
       requireAuthentication: true,
       authenticationPrompt: prompt(),
       keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
     }) as const;
-  return {
+  return afterFresh(noEarlierInstall, {
     read: () => SecureStore.getItemAsync(key, options()),
     write: async (text) => {
       await SecureStore.setItemAsync(key, text, options());
       await written(key);
     },
     clear: () => SecureStore.deleteItemAsync(key, options()),
-  };
+  });
 }
 
 /** Where a remembered vault key is kept (`unlock.ts`). */
 export const keyStores = (prompt: () => string): KeyStores => ({
-  marker: secretText('wikistow.vault.remembered'),
-  key: guardedText('wikistow.vault.key', prompt),
+  marker: secretText(KEYS.remembered),
+  key: guardedText(VAULT_KEY.key, prompt),
 });
 
 /** The client library's vault calls, once libsodium is ready. */

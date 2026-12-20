@@ -8,7 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { space, themed, useColors } from '../theme';
 import type { Words } from '../words';
-import { showNotice } from './Notice';
+import { showNotice, type Notice } from './Notice';
 import { Button } from './parts';
 
 /** How far a move or copy on the screen has got, and Stop while it still stops. */
@@ -47,18 +47,20 @@ export function leaveRoute(
 export function useRunsHere(ctx: ClientContext) {
   const [progress, setProgress] = useState<Progress | null>(null);
   const mounted = useRef(true);
-  // What the notice says if the person leaves while it runs.
-  const going = useRef<string | null>(null);
+  // What the notice says if the person leaves while it runs, with the
+  // trust a page's title in it was checked under (`Notice.named`, #1479).
+  const going = useRef<Pick<Notice, 'message' | 'named'> | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      if (going.current !== null) showNotice({ ctx, message: going.current, running: true });
+      if (going.current !== null) showNotice({ ctx, ...going.current, running: true });
     };
   }, [ctx]);
   const start = (
     message: string,
     stop: (() => void) | null,
+    named?: Notice['named'],
   ): ((text: string, stoppable?: boolean) => void) => {
     // Once pressed, Stop doesn't come back while it stops, as the web's `stopAsked`.
     let asked = false;
@@ -68,7 +70,7 @@ export function useRunsHere(ctx: ClientContext) {
         asked = true;
         stop();
       });
-    going.current = message;
+    going.current = { message, ...(named && { named }) };
     setProgress({ text: message, stop: stopNow });
     return (text, stoppable = true) => {
       if (mounted.current) setProgress({ text, stop: stoppable && !asked ? stopNow : null });
