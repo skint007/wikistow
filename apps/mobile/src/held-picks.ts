@@ -8,7 +8,7 @@
 // account unlocks again, the screen that asked opens again and goes on
 // with it (`ResumePicks`). Another account's unlock, or a sign-out, lets it
 // go. In memory only.
-import type { FolderId, PageId, SpaceId } from '@wikistow/contracts';
+import type { FolderId, MetadataRevisionId, PageId, SpaceId } from '@wikistow/contracts';
 
 /** Whose vault a pick was made in. */
 export type PickAccount = { server: string; accountId: string };
@@ -16,8 +16,9 @@ export type PickAccount = { server: string; accountId: string };
 /** What a pick was for, so the screen that asked can open again for it. */
 export type PickPlace =
   | { kind: 'cover'; spaceId: SpaceId; pageId: PageId; cover: 'banner' | 'icon' }
-  | { kind: 'folderLook'; spaceId: SpaceId; folderId: FolderId }
-  | { kind: 'spaceLook'; spaceId: SpaceId }
+  // The version of the folder or space the image was picked on, as a pick there checks.
+  | { kind: 'folderLook'; spaceId: SpaceId; folderId: FolderId; head: MetadataRevisionId }
+  | { kind: 'spaceLook'; spaceId: SpaceId; head: MetadataRevisionId }
   | { kind: 'import'; spaceId: SpaceId; folderId: FolderId | null };
 
 /** A pick kept across a lock, as `waiting` names it. */
@@ -34,6 +35,8 @@ export class PickKeeper {
   // A new object for each unlock: a pick goes on only in the one it began in.
   #open: Open | null = null;
   #locking = 0;
+  // In the background: what comes back then waits for the app's return, and the locks it starts.
+  #away = false;
   #quiet: (() => void)[] = [];
   #held: Held | null = null;
   // The unlocks since each account's last sign-out, for one to reach the picks begun in them.
@@ -76,9 +79,31 @@ export class PickKeeper {
       if (ended) return;
       ended = true;
       this.#locking -= 1;
-      if (this.#locking > 0) return;
-      for (const go of this.#quiet.splice(0)) go();
+      this.#letThrough();
     };
+  }
+
+  /**
+   * The app went to the background, or came back: React Native's
+   * `AppState`. A pick that lands while it is away, as Android hands one
+   * over before the app is in front, waits for its return and any lock
+   * that starts then, as an idle lock overdue, or one tried again.
+   */
+  appState(state: string): void {
+    if (state === 'background') this.#away = true;
+    else if (state === 'active') {
+      this.#away = false;
+      this.#letThrough();
+    }
+  }
+
+  // After what the moment starts has started, as a lock the app's return
+  // or a lock kept open tries next, whichever heard of it first.
+  #letThrough() {
+    setTimeout(() => {
+      if (this.#away || this.#locking > 0) return;
+      for (const go of this.#quiet.splice(0)) go();
+    }, 0);
   }
 
   /**
@@ -95,7 +120,8 @@ export class PickKeeper {
     const began = this.#open;
     const value = await pick();
     if (value === null) return null;
-    if (this.#locking > 0) await new Promise<void>((resolve) => this.#quiet.push(resolve));
+    if (this.#away || this.#locking > 0)
+      await new Promise<void>((resolve) => this.#quiet.push(resolve));
     if (began !== null && this.#open === began) return value;
     // Begun with no vault open, or its account signed out or another's open
     // meanwhile: nothing to go on with.

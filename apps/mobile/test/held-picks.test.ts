@@ -86,6 +86,43 @@ describe('picks across a lock', () => {
     expect(keeper.keptFor(me)).toBe(true);
   });
 
+  it('that land while the app is away wait for its return and the lock that starts then', async () => {
+    const keeper = new PickKeeper();
+    keeper.opened(me);
+    keeper.appState('background');
+    const photos = picker();
+    let picked = keeper.pick(banner, photos.open, photos.release);
+    photos.answer('first');
+    let got: string | null | undefined;
+    void picked.then((value) => (got = value));
+    await settle();
+    expect(got).toBeUndefined();
+    // Back in front, an idle lock overdue starts as the app hears of it, after the keeper.
+    keeper.appState('active');
+    let end = keeper.locking();
+    await settle();
+    expect(got).toBeUndefined();
+    keeper.closed();
+    end();
+    expect(await picked).toBeNull();
+    expect(keeper.keptFor(me)).toBe(true);
+
+    // A lock kept open and tried again at once: the pick waits for the second try too.
+    keeper.opened(me);
+    keeper.take(keeper.waiting()!.id);
+    picked = keeper.pick(banner, photos.open, photos.release);
+    end = keeper.locking();
+    photos.answer('second');
+    got = undefined;
+    void picked.then((value) => (got = value));
+    end();
+    const again = keeper.locking();
+    await settle();
+    expect(got).toBeUndefined();
+    again();
+    expect(await picked).toBe('second');
+  });
+
   it('are let go of on another account’s unlock, or a sign-out', async () => {
     const keeper = new PickKeeper();
     keeper.opened(me);

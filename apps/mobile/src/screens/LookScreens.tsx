@@ -159,22 +159,31 @@ export function FolderLookScreen({
   }, [navigation, name, w]);
   // A photo picked for the folder's image before the vault locked (#1378):
   // made ready now that it is open, and chosen, to save as one picked here.
+  // A choice made meanwhile overtakes it (`choices`).
   const resumeImage = useRef<(image: NonNullable<FolderChoice['image']>) => void>(() => {});
+  const choices = useRef(0);
   useResumedPick<PickedPicture>(
     route.params.resumed,
     'folderLook',
     opened !== null && !queue.isPending,
-    ({ value: picture }) => {
+    ({ place, value: picture }) => {
+      // Picked on the version it was opened on, as a pick here is: a change since drops it.
+      if (place.kind !== 'folderLook' || headNow.current !== place.head) {
+        picture.release();
+        setProblem(w.folderStale);
+        return;
+      }
       if (imageWaits) {
         picture.release();
         setProblem(offline ? words.manage.needsConnection : words.manage.sendsFirst);
         return;
       }
-      const began = headNow.current;
+      const began = place.head;
+      const at = choices.current;
       void iconImage(picture)
         .then(
           (icon) => {
-            if (!mounted.current) return;
+            if (!mounted.current || choices.current !== at) return;
             if (headNow.current !== began) return setProblem(w.folderStale);
             resumeImage.current({ icon, address: iconAddress(icon) });
           },
@@ -201,6 +210,7 @@ export function FolderLookScreen({
   // while offline isn't written into it.
   const base = chosen ?? current;
   const pick = (next: FolderChoice) => {
+    choices.current += 1;
     setProblem(null);
     setChoice({ look: next, head: loaded.head });
   };
@@ -338,8 +348,10 @@ export function FolderLookScreen({
               // Kept for after the unlock if the vault locks meanwhile (#1378): none here, then.
               const picture = chosen
                 ? null
-                : await picks.pick({ kind: 'folderLook', spaceId, folderId }, pickPicture, (kept) =>
-                    kept.release(),
+                : await picks.pick(
+                    { kind: 'folderLook', spaceId, folderId, head: began },
+                    pickPicture,
+                    (kept) => kept.release(),
                   );
               if (!chosen && !picture) return false;
               try {

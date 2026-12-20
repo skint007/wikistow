@@ -416,7 +416,9 @@ export function SpaceLookScreen({
   }, [busy, edits, head, setError, words]);
   // A photo picked for the space's image before the vault locked (#1378):
   // made ready now that it is open, and chosen, to save as one picked here.
+  // A choice made meanwhile overtakes it (`choices`).
   const resumeImage = useRef<(icon: Awaited<ReturnType<typeof iconImage>>) => void>(() => {});
+  const choices = useRef(0);
   const gone = useRef(false);
   useEffect(
     () => () => {
@@ -428,12 +430,19 @@ export function SpaceLookScreen({
     route.params.resumed,
     'spaceLook',
     current !== null,
-    ({ value: picture }) => {
-      const began = headNow.current;
+    ({ place, value: picture }) => {
+      // Picked on the version it was opened on, as a pick here is: a change since drops it.
+      if (place.kind !== 'spaceLook' || headNow.current !== place.head) {
+        picture.release();
+        setError(words.spaces.lookStale);
+        return;
+      }
+      const began = place.head;
+      const at = choices.current;
       void iconImage(picture)
         .then(
           (icon) => {
-            if (gone.current) return;
+            if (gone.current || choices.current !== at) return;
             if (headNow.current !== began) return setError(words.spaces.lookStale);
             resumeImage.current(icon);
           },
@@ -453,6 +462,7 @@ export function SpaceLookScreen({
   }
   const look = shownLook(current.opened, edits);
   const setPicked = (next: SpaceLook | null) => {
+    choices.current += 1;
     setError(null);
     setEdits(next && edited(current.opened, edits, next, current.loaded.head));
   };
@@ -572,8 +582,10 @@ export function SpaceLookScreen({
               // Kept for after the unlock if the vault locks meanwhile (#1378): none here, then.
               const picture = chosen
                 ? null
-                : await picks.pick({ kind: 'spaceLook', spaceId }, pickPicture, (kept) =>
-                    kept.release(),
+                : await picks.pick(
+                    { kind: 'spaceLook', spaceId, head: began },
+                    pickPicture,
+                    (kept) => kept.release(),
                   );
               if (!chosen && !picture) return false;
               try {

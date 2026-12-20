@@ -1264,15 +1264,25 @@ export function EditScreen({ route, navigation, tools, pageInfo }: Props) {
 
   // A photo picked for the banner or icon before the vault locked (#1378),
   // going on once the draft is open in the editor; let go of if it never is.
+  // What stops it is said only while the editor is still there.
+  const shownHere = useRef(true);
+  useEffect(
+    () => () => {
+      shownHere.current = false;
+    },
+    [],
+  );
   useResumedPick<PickedPicture>(
     route.params.resumed,
     'cover',
     prepared?.kind === 'draft' && ready,
     ({ place, value }) => {
-      if (place.kind !== 'cover') return;
-      uploadCover(place.cover, () => true, undefined, value).catch((error: unknown) => {
-        if (error instanceof Error) Alert.alert(error.message);
-      });
+      if (place.kind !== 'cover') return value.release();
+      uploadCover(place.cover, () => shownHere.current, undefined, value).catch(
+        (error: unknown) => {
+          if (shownHere.current && error instanceof Error) Alert.alert(error.message);
+        },
+      );
     },
   );
 

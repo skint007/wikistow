@@ -418,6 +418,13 @@ export function VaultPanel({
   // the switch keeps one again: a later change on it still says so (#1324).
   const forgottenOn = useRef<Unlocked | null>(null);
 
+  // Whether the app is in front, for a pick that lands while it isn't (#1378).
+  useEffect(() => {
+    picks.appState(AppState.currentState ?? 'unknown');
+    const listening = AppState.addEventListener('change', (now) => picks.appState(now));
+    return () => listening.remove();
+  }, []);
+
   useEffect(
     () => () => {
       gone.current = true;

@@ -1,14 +1,10 @@
 // Going on with a photo or file picked before the vault locked (#1378):
 // the screen that asked opens again for it (`ResumePicks`), and takes it
 // once it is ready to use it.
-import {
-  type NavigationContainerRefWithCurrent,
-  type NavigatorScreenParams,
-} from '@react-navigation/native';
+import type { NavigationContainerRefWithCurrent } from '@react-navigation/native';
 import { useEffect, useRef } from 'react';
 import { picks, type PickPlace } from '../held-picks';
 import { editorOpen } from '../unsaved';
-import type { PagesParams } from './PagesTab';
 import type { TabParams } from './SignedInTabs';
 
 /**
@@ -42,42 +38,34 @@ export function useResumedPick<T extends { release(): void }>(
 }
 
 /**
- * The Pages tab's screens to open, in turn, for the screen a pick was made
- * on, over the tab's first: an editor over its page, as it opens from there.
+ * The Pages tab's screens to open for the screen a pick was made on, over
+ * what the tab shows: an editor over its page's draft, as it opens from there.
  */
-function routesOf(place: PickPlace, resumed: string): NavigatorScreenParams<PagesParams>[] {
+export function resumedRoutes(place: PickPlace, resumed: string): unknown[] {
   switch (place.kind) {
     case 'cover': {
       const { spaceId, pageId } = place;
       return [
         // No title: none stays across a lock, and the page says its own once read.
-        { screen: 'Page', params: { spaceId, pageId, title: '', emoji: null }, initial: false },
-        { screen: 'Edit', params: { spaceId, pageId, resumed }, initial: false },
+        { name: 'Page', params: { spaceId, pageId, title: '', emoji: null, view: 'draft' } },
+        { name: 'Edit', params: { spaceId, pageId, resumed } },
       ];
     }
     case 'folderLook':
       return [
         {
-          screen: 'FolderLook',
+          name: 'FolderLook',
           params: { spaceId: place.spaceId, folderId: place.folderId, resumed },
-          initial: false,
         },
       ];
     case 'spaceLook':
-      return [
-        {
-          screen: 'SpaceLook',
-          params: { spaceId: place.spaceId, resumed },
-          initial: false,
-        },
-      ];
+      return [{ name: 'SpaceLook', params: { spaceId: place.spaceId, resumed } }];
     case 'import':
       // No name: none stays across a lock, and the screen says Import.
       return [
         {
-          screen: 'Import',
+          name: 'Import',
           params: { spaceId: place.spaceId, folderId: place.folderId, name: null, resumed },
-          initial: false,
         },
       ];
   }
@@ -97,7 +85,11 @@ export function useResumePicks(navigation: NavigationContainerRefWithCurrent<Tab
       if (!waiting || waiting.id === opened || !navigation.isReady()) return;
       opened = waiting.id;
       if (waiting.place.kind === 'cover' && editorOpen()) return picks.drop(waiting.id);
-      for (const route of routesOf(waiting.place, waiting.id)) navigation.navigate('Pages', route);
+      const before = navigation.getState()?.routes.find((route) => route.name === 'Pages')
+        ?.state?.routes;
+      const under = before && before.length > 0 ? [...before] : [{ name: 'Places' }];
+      const routes = [...under, ...resumedRoutes(waiting.place, waiting.id)];
+      navigation.navigate('Pages', { state: { routes, index: routes.length - 1 } } as never);
     };
     look();
     const stopReady = navigation.addListener('ready', look);
