@@ -22,6 +22,7 @@ import { Alert, AppState } from 'react-native';
 import { changeResolved } from '../access';
 import { recheckOnNarrowing } from '../trust-checked';
 import { AccessChanged } from './access-changed';
+import { followRefusals } from '../own-refusals';
 import { keeper as makeKeeper, type Keeper } from '../keeper';
 import { StatusBar } from 'expo-status-bar';
 import { ColorsContext, useColors, type Colors } from '../theme';
@@ -33,6 +34,7 @@ import {
   checkOpenPage,
   PagesTab,
   reloaded,
+  versionRefusal,
   treeChanged,
   type PagesParams,
   type PagesTools,
@@ -383,15 +385,17 @@ export function SignedInTabs({
   notice?: ReactNode;
 }) {
   const palette = useColors();
-  const [queries] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          // A list that fails says so, with Try again; nothing is retried behind the person's back.
-          queries: { retry: false, staleTime: 30_000 },
-        },
-      }),
-  );
+  const [queries] = useState(() => {
+    const client = new QueryClient({
+      defaultOptions: {
+        // A list that fails says so, with Try again; nothing is retried behind the person's back.
+        queries: { retry: false, staleTime: 30_000 },
+      },
+    });
+    // Each page query's refusals, from before any screen loads (#1417).
+    followRefusals(client.getQueryCache(), versionRefusal);
+    return client;
+  });
   // What was loaded holds decrypted names: it goes when the tabs do, on
   // Lock or signing out, and a load still running then lands nowhere.
   useEffect(
