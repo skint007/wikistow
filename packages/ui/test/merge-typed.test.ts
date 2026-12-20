@@ -3,7 +3,7 @@
 import { newPayload, pageMerge, type PagePayload } from '@wikistow/client';
 import type { TFunction } from 'i18next';
 import { expect, it } from 'vite-plus/test';
-import { typedPlaces } from '../src/page/merge/merge-model.ts';
+import { typedAt, typedPlaces } from '../src/page/merge/merge-model.ts';
 
 const t = ((key: string, values?: Record<string, unknown>) =>
   key === 'merge.number'
@@ -22,16 +22,14 @@ it('names each place typed at, whatever is chosen there now, and leaves out text
   expect(typedPlaces(t, merge, {})).toEqual([]);
   // Typed back to what Edit… began with: nothing of the person's own.
   const began = first && 'draft' in first ? first.draft : '';
-  expect(typedPlaces(t, merge, { [first!.id]: began })).toEqual([]);
-  // Typed at, and kept as the card keeps it, named as its card is; a place
-  // no longer in the merge is left out.
-  const typed = typedPlaces(t, merge, { [first!.id]: 'Water when dry.', gone: 'Lost place' });
-  expect(typed).toEqual([
-    {
-      place: [first!.part === 'body' ? first!.under : null, `1 of ${merge.overlaps.length}`]
-        .filter(Boolean)
-        .join(' · '),
-      text: 'Water when dry.',
-    },
-  ]);
+  expect(typedPlaces(t, merge, { [first!.id]: typedAt(t, merge, first!, began) })).toEqual([]);
+  // Typed at, and kept as the card keeps it, named as its card is.
+  const label = [first!.part === 'body' ? first!.under : null, `1 of ${merge.overlaps.length}`]
+    .filter(Boolean)
+    .join(' · ');
+  const typed = { [first!.id]: typedAt(t, merge, first!, 'Water when dry.') };
+  expect(typedPlaces(t, merge, typed)).toEqual([{ place: label, text: 'Water when dry.' }]);
+  // Its place replaced, as by a choice that didn't fit: still kept, named as it was.
+  const replaced = { ...merge, overlaps: merge.overlaps.filter((each) => each !== first) };
+  expect(typedPlaces(t, replaced, typed)).toEqual([{ place: label, text: 'Water when dry.' }]);
 });

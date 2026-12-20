@@ -94,28 +94,52 @@ export function overlapPlace(t: TFunction<'editor'>, overlap: Overlap): string |
   }
 }
 
+/** What was typed at one place's **Edit…**: the text, and the place as its card named it then. */
+export type TypedAt = { text: string; began: string; place: string };
+
+/** The label of an overlap's card: what it is about, and its number. */
+export const placeLabel = (t: TFunction<'editor'>, merge: Merge, overlap: Overlap): string =>
+  [
+    overlapPlace(t, overlap),
+    t('merge.number', {
+      number: merge.overlaps.indexOf(overlap) + 1,
+      total: merge.overlaps.length,
+    }),
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+/** What was typed at `overlap`'s Edit…, as `typedPlaces` keeps it. */
+export const typedAt = (
+  t: TFunction<'editor'>,
+  merge: Merge,
+  overlap: Overlap,
+  text: string,
+): TypedAt => ({
+  text,
+  began: 'draft' in overlap ? overlap.draft : '',
+  place: placeLabel(t, merge, overlap),
+});
+
 /**
  * Where the person typed in **Edit…**, and what, as a merge's host keeps it
- * should the merge go unsaved (the phone's recovery, #1290): each place
- * still in the merge, labelled as its card is, with the text last typed
- * there (`typed`, by overlap), whichever choice is pressed now, as the card
- * keeps it to come back to. Only text that differs from what Edit… began
- * with, since that alone is the person's own.
+ * should the merge go unsaved (the phone's recovery, #1290): the text last
+ * typed at each place (`typed`, by overlap), whichever choice is pressed
+ * now, as the card keeps it to come back to. Never dropped while the merge
+ * is open, even when a choice that didn't fit replaces the place: a place
+ * still in the merge is labelled as its card is now, one replaced as it was
+ * when typed. Only text that differs from what Edit… began with, since that
+ * alone is the person's own.
  */
 export function typedPlaces(
   t: TFunction<'editor'>,
   merge: Merge,
-  typed: Readonly<Record<string, string>>,
+  typed: Readonly<Record<string, TypedAt>>,
 ): { place: string; text: string }[] {
-  const total = merge.overlaps.length;
-  return merge.overlaps.flatMap((overlap, index) => {
-    const text = typed[overlap.id];
-    if (text === undefined) return [];
-    const began = 'draft' in overlap ? overlap.draft : '';
+  return Object.entries(typed).flatMap(([id, { text, began, place }]) => {
     if (text === began) return [];
-    const number = t('merge.number', { number: index + 1, total });
-    const place = [overlapPlace(t, overlap), number].filter(Boolean).join(' · ');
-    return [{ place, text }];
+    const overlap = merge.overlaps.find((each) => each.id === id);
+    return [{ place: overlap ? placeLabel(t, merge, overlap) : place, text }];
   });
 }
 

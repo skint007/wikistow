@@ -19,7 +19,8 @@ export function RecoveryScreen({ words }: { words: Words }) {
   const insets = useSafeAreaInsets();
   const kept = texts[0];
   if (kept === undefined) return null;
-  const copy = () => void Share.share({ message: keptText(kept) }).catch(() => {});
+  const copied = keptText(kept);
+  const copy = () => void Share.share({ message: copied }).catch(() => {});
   // Each part kept, named when there is more than the text alone: the
   // title as typed, and what was typed at a merge's places (#1290).
   const parts = [
@@ -61,7 +62,10 @@ export function RecoveryScreen({ words }: { words: Words }) {
         </Text>
         <Text style={styles.said}>{words.edit.notSaved}</Text>
         <View style={styles.buttons}>
-          <Button testID="recovery-copy" label={words.edit.copyText} onPress={copy} />
+          {/* Nothing to copy, as for a title emptied alone: only Discard. */}
+          {copied !== '' && (
+            <Button testID="recovery-copy" label={words.edit.copyText} onPress={copy} />
+          )}
           <Button
             testID="recovery-discard"
             quiet

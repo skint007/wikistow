@@ -26,7 +26,9 @@ import {
   overlapPlace,
   summaryOf,
   theirsValues,
+  typedAt,
   typedPlaces,
+  type TypedAt,
   yoursValues,
   type Choice,
   type Choices,
@@ -139,7 +141,7 @@ export function MergeView({
   };
   const chosen = merge.overlaps.filter((overlap) => choices[overlap.id] !== undefined).length;
   // What was typed in each place's Edit…, by overlap, kept as its card keeps it.
-  const [typed, setTyped] = useState<Readonly<Record<string, string>>>({});
+  const [typed, setTyped] = useState<Readonly<Record<string, TypedAt>>>({});
   const typedTo = useRef(onTyped);
   typedTo.current = onTyped;
   useEffect(() => {
@@ -207,7 +209,12 @@ export function MergeView({
                 live={reviewMode !== undefined}
                 choice={choices[overlap.id]}
                 onChoose={(choice) => setChoices((before) => ({ ...before, [overlap.id]: choice }))}
-                onTyped={(text) => setTyped((before) => ({ ...before, [overlap.id]: text }))}
+                onTyped={(text) =>
+                  setTyped((before) => ({
+                    ...before,
+                    [overlap.id]: typedAt(t, merge, overlap, text),
+                  }))
+                }
               />
             ))}
           </ol>
