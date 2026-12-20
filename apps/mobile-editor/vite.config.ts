@@ -360,6 +360,22 @@ const diagramHost = {
   },
 };
 
+/** Of the shell's catalogs, only what the reader's plugins show: a panel's dialog (#1270). */
+const READER_SHELL_WORDS = ['dialog'];
+// Not English's, which the UI imports whole for its own reads, as `errors.ts` does at load.
+const shellCatalogs = /packages\/ui\/src\/locales\/(?!en\/)[^/]+\/shell\.json$/;
+const readerShellWords = {
+  name: 'wikistow-reader-shell-words',
+  enforce: 'pre' as const,
+  transform(code: string, id: string) {
+    if (!shellCatalogs.test(id.replaceAll('\\', '/').split('?')[0] ?? '')) return null;
+    const all = JSON.parse(code) as Record<string, unknown>;
+    for (const key of READER_SHELL_WORDS)
+      if (!(key in all)) throw new Error(`${id} has no ${key} words`);
+    return JSON.stringify(Object.fromEntries(READER_SHELL_WORDS.map((key) => [key, all[key]])));
+  },
+};
+
 /** The workshop's build page, beside the editor's: the app builds plugin drafts in it (#1272). */
 const WORKSHOP_BUILD = 'workshop-build.html';
 
@@ -448,9 +464,11 @@ const readerPlugins = {
         tailwindcss(),
         noSodium,
         editorVault,
-        // Only the plugins' words, in other languages: the reader's own are the app's.
-        wordsFor('plugins'),
+        // Only the plugins' words, and the shell's dialogs' (a panel's), in
+        // other languages: the reader's own are the app's.
+        wordsFor('{plugins,shell}'),
         editorPluginWords,
+        readerShellWords,
         // No worker: the reader's plugins parse no Markdown.
         workersFor(false),
         editorDiagrams,

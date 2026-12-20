@@ -25,7 +25,7 @@ import type { Ask } from './WaitingChanges';
 import { usePageManage } from './page-manage';
 import { useManage } from './ManageSheet';
 import { waitingFor } from '../manage';
-import type { PluginCommand } from '../plugins';
+import type { PluginCommand, PluginPanel } from '../plugins';
 import { useShareRoot } from './ShareScreen';
 import { useAssistantAction } from './AssistantScreen';
 
@@ -64,6 +64,11 @@ export type PageShown = {
      */
     ahead: boolean;
   };
+  /** The panels its plugins registered, as the reader shows them (#1270), and how to open one. */
+  pluginPanels?: {
+    list: readonly PluginPanel[];
+    open: (pluginId: string, id: string) => void;
+  };
 };
 
 /**
@@ -89,9 +94,42 @@ export function usePageActions(shown: PageShown): (PageAction | null)[] {
     ...usePageManage(shown),
     useExport(shown),
     useAssistantAction(shown),
+    ...pluginPanels(shown),
     ...pluginCommands(shown),
     useInBrowser(shown),
   ];
+}
+
+/**
+ * The page's plugins' panels, in the menu before their commands, as the
+ * web's page menu lists them (#1270): each opens over the page as read.
+ * Library plugins need the server, and wait for what shows to be saved,
+ * as their commands do.
+ */
+function pluginPanels({
+  tools,
+  pluginPanels: panels,
+  pluginCommands: commands,
+  live,
+  opened,
+}: PageShown): PageAction[] {
+  if (!panels || !tools.plugins || !opened) return [];
+  const { words } = tools;
+  return panels.list.map(({ pluginId, id, title }) => ({
+    // Apart from its commands': a panel and a command may share an ID.
+    id: `plugin-panel:${pluginId}:${id}`,
+    label: shownName(title),
+    icon: 'albums-outline',
+    place: 'menu',
+    order: ORDER.pluginPanels,
+    // What shows is ahead of the server: its view would read the page without it.
+    waits: !live()
+      ? words.pagePublish.needsConnection
+      : commands?.ahead
+        ? words.pluginMenu.savesFirst
+        : null,
+    run: () => panels.open(pluginId, id),
+  }));
 }
 
 /**

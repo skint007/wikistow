@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vite-plus/test';
 import { draftOpened } from '../src/plugin-drafts.ts';
 import {
   commandsOf,
+  panelsOf,
   PhonePlugins,
   PluginRefusal,
   refusalOf,
@@ -944,5 +945,13 @@ describe('the phone’s plugins', () => {
     expect(commandsOf([])).toEqual([]);
     expect(commandsOf('nope')).toBeNull();
     expect(commandsOf([{ pluginId: 'p', id: 1, title: 'x' }])).toBeNull();
+  });
+
+  it('takes the panels a page says its plugins registered only when well formed', () => {
+    expect(panelsOf([{ pluginId: 'p', id: 'n', title: 'Notes', name: 'Tidy' }])).toEqual([
+      { pluginId: 'p', id: 'n', title: 'Notes', name: 'Tidy' },
+    ]);
+    expect(panelsOf([{ pluginId: 'p', id: 'n', title: 3, name: 'Tidy' }])).toBeNull();
+    expect(panelsOf(null)).toBeNull();
   });
 });
