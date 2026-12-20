@@ -111,6 +111,49 @@ describe('settings changes', () => {
   });
 });
 
+describe('what a field shows while its changes are on their way', () => {
+  const plugin = {
+    manifest: { id: 'tally', settings: [{ key: 'size', label: 'Size', type: 'number' }] },
+  } as unknown as InstalledPlugin;
+  const ctx = {} as never;
+
+  it('is the last change queued, on any screen, until it settles', async () => {
+    state.settings = { size: 1 };
+    state.written = [];
+    let release!: () => void;
+    state.hold = new Promise((resolve) => (release = resolve));
+    const saves = new SettingsSaves();
+    const told = vi.fn();
+    saves.subscribe(told);
+    const two = saves.save(ctx, plugin, { size: 2 });
+    const three = saves.save(ctx, plugin, { size: 3 });
+    // A screen opened again now shows 3, so typing 2 is a change to send.
+    expect(saves.queued('tally')).toEqual({ size: 3 });
+    expect(saves.queued('other')).toEqual({});
+    const againTwo = saves.save(ctx, plugin, { size: 2 });
+    release();
+    await Promise.all([two, three, againTwo]);
+    expect(state.settings).toEqual({ size: 2 });
+    expect(saves.queued('tally')).toEqual({});
+    expect(told).toHaveBeenCalled();
+    state.hold = null;
+  });
+
+  it('is the record’s again once its last change was refused', async () => {
+    state.settings = { size: 1 };
+    const saves = new SettingsSaves();
+    const bad = {
+      ...plugin,
+      manifest: {
+        ...plugin.manifest,
+        settings: [{ key: 'size', label: 'Size', type: 'number', max: 5 }],
+      },
+    } as never;
+    await expect(saves.save(ctx, bad, { size: 9 })).rejects.toMatchObject({ code: 'invalid' });
+    expect(saves.queued('tally')).toEqual({});
+  });
+});
+
 describe('the plugins off on this phone', () => {
   const note = () => {
     let text: string | null = null;

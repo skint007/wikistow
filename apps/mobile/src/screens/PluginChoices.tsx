@@ -16,7 +16,7 @@ import {
   type TypedField,
 } from '@wikistow/client/plugin-manage';
 import type { InstalledPlugin, PluginScope, SpaceId } from '@wikistow/contracts';
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform, Pressable, Switch, Text, TextInput, View } from 'react-native';
 import { pluginsOffHere } from '../device';
 import {
@@ -216,6 +216,8 @@ export function DeclaredSettingsCard({
   const { words, ctx } = tools;
   const w = words.pluginChoices;
   const [errors, setErrors] = useState<Readonly<Record<string, string>>>({});
+  const saves = settingsSavesIn(ctx);
+  useSyncExternalStore(saves.subscribe, saves.changes);
   // Whether the card still shows: a save sent as the screen went, which
   // fails, says so in a notice instead.
   const shows = useRef(true);
@@ -228,7 +230,11 @@ export function DeclaredSettingsCard({
   const fields = plugin.manifest.settings ?? [];
   if (fields.length === 0) return null;
   const id = plugin.manifest.id;
-  const values = settingsWithDefaults(fields, storedSettings(ctx, id));
+  // What a field's last change queued, until it settles; else the record's.
+  const values = settingsWithDefaults(fields, {
+    ...storedSettings(ctx, id),
+    ...saves.queued(id),
+  });
   /** Resolves whether it was kept. Only a field's newest save says so, as an earlier one may settle after it. */
   const save = (key: string, value: Json): Promise<boolean> => {
     const at = `${id}\n${key}`;
@@ -254,25 +260,23 @@ export function DeclaredSettingsCard({
         return false;
       });
     }
-    return settingsSavesIn(ctx)
-      .save(ctx, plugin, { [key]: value })
-      .then(
-        () => {
-          settled(null);
-          // Every page running it reads them afresh, and this screen draws again.
-          tools.plugins?.changed();
-          return true;
-        },
-        (error: unknown) => {
-          if (error instanceof ApiError && error.code === 'unauthenticated') tools.signedOut();
-          settled(
-            error instanceof Error && error.name === 'PluginError'
-              ? error.message
-              : pluginMessage(words, error),
-          );
-          return false;
-        },
-      );
+    return saves.save(ctx, plugin, { [key]: value }).then(
+      () => {
+        settled(null);
+        // Every page running it reads them afresh, and this screen draws again.
+        tools.plugins?.changed();
+        return true;
+      },
+      (error: unknown) => {
+        if (error instanceof ApiError && error.code === 'unauthenticated') tools.signedOut();
+        settled(
+          error instanceof Error && error.name === 'PluginError'
+            ? error.message
+            : pluginMessage(words, error),
+        );
+        return false;
+      },
+    );
   };
   return (
     <PaneCard title={w.settingsTitle}>
@@ -306,18 +310,6 @@ function Setting({
 }) {
   const styles = useStyles();
   const colors = useColors();
-  // The value last chosen shows at once, until its save settles: a tap
-  // while one is on its way is judged by what was chosen, not what is stored.
-  const [chosen, setChosen] = useState<{ value: Json } | null>(null);
-  const latest = useRef(0);
-  const choose = (next: Json) => {
-    const mine = (latest.current += 1);
-    setChosen({ value: next });
-    void onSave(next).then(() => {
-      if (latest.current === mine) setChosen(null);
-    });
-  };
-  const shown = chosen ? chosen.value : value;
   const about = field.description ? <Said muted>{field.description}</Said> : null;
   switch (field.type) {
     case 'boolean':
@@ -330,8 +322,8 @@ function Setting({
           <Switch
             testID={`setting-${field.key}`}
             accessibilityLabel={field.label}
-            value={shown === true}
-            onValueChange={(on) => choose(on)}
+            value={value === true}
+            onValueChange={(on) => void onSave(on)}
             trackColor={{ true: colors.primary, false: colors.border }}
           />
         </View>
@@ -347,16 +339,16 @@ function Setting({
             accessibilityLabel={field.label}
           >
             {field.options.map((option) => {
-              const on = option.value === shown;
+              const on = option.value === value;
               return (
                 <Pressable
                   key={option.value}
                   testID={`setting-${field.key}-${option.value}`}
                   accessibilityRole="radio"
                   accessibilityState={{ selected: on, checked: on }}
-                  // Saved whatever shows: saves go in order, so the last tap
-                  // wins, as when one sent before the screen went is on its way.
-                  onPress={() => choose(option.value)}
+                  // Saved even where it shows already: saves go in order, so
+                  // the last tap wins.
+                  onPress={() => void onSave(option.value)}
                   style={({ pressed }) => [
                     styles.chip,
                     on && styles.chipOn,

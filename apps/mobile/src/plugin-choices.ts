@@ -86,25 +86,70 @@ export const storedSettings = (ctx: ClientContext, pluginId: string): Record<str
 /**
  * Settings changes, one after another in a session, as the web's runtime
  * keeps them: each is checked against what the one before it left
- * (`checkedSettings`), and sent only then.
+ * (`checkedSettings`), and sent only then. Until a field's last change
+ * settles, its value is that change's (`queued`): what every control of
+ * it shows and compares with, on any screen, opened again too, so the
+ * last change made is the one that holds.
  */
 export class SettingsSaves {
   #last: Promise<unknown> = Promise.resolve();
+  /** Each field's last change not settled yet, by `<pluginId>\n<key>`, with its number. */
+  readonly #queued = new Map<string, { value: Json; at: number }>();
+  #count = 0;
+  readonly #listeners = new Set<() => void>();
+
+  subscribe = (listener: () => void) => {
+    this.#listeners.add(listener);
+    return () => void this.#listeners.delete(listener);
+  };
+
+  /** How many times what is queued changed: what controls draw again by. */
+  changes = () => this.#count;
+
+  /** The values of `pluginId`'s fields whose last change hasn't settled. */
+  queued(pluginId: string): Record<string, Json> {
+    const out: Record<string, Json> = {};
+    for (const [at, { value }] of this.#queued) {
+      const [id, key] = at.split('\n') as [string, string];
+      if (id === pluginId) out[key] = value;
+    }
+    return out;
+  }
+
+  #told() {
+    this.#count += 1;
+    for (const listener of [...this.#listeners]) listener();
+  }
 
   /**
    * Set `patch` of `plugin`'s settings, checked against its manifest's
    * fields. Resolves once it is kept; rejects with why it wasn't.
    */
   save(ctx: ClientContext, plugin: InstalledPlugin, patch: Record<string, Json>): Promise<void> {
+    const id = plugin.manifest.id;
+    const at = (this.#count += 1);
+    const keys = Object.keys(patch).map((key) => `${id}\n${key}`);
+    for (const [index, key] of Object.keys(patch).entries())
+      this.#queued.set(keys[index]!, { value: patch[key]!, at });
+    this.#told();
     const done = this.#last.then(async () => {
       const { pluginOperations } = await client();
-      const id = plugin.manifest.id;
       const value = checkedSettings(plugin.manifest.settings, storedSettings(ctx, id), (kept) => ({
         ...kept,
         ...patch,
       }));
       await pluginOperations.setPluginSettings(ctx, id, value);
     });
+    const settled = () => {
+      let any = false;
+      for (const key of keys) {
+        if (this.#queued.get(key)?.at !== at) continue;
+        this.#queued.delete(key);
+        any = true;
+      }
+      if (any) this.#told();
+    };
+    done.then(settled, settled);
     this.#last = done.catch(() => {});
     return done;
   }
