@@ -524,6 +524,7 @@ export async function pagesLibrary(): Promise<PagesLibrary> {
     keptPageInfo: keptOperations.keptPageInfo,
     openRevisionOf: client.pageOperations.openRevisionOf,
     readAttachment: client.pageOperations.readAttachment,
+    folderIconOf: client.folderIconOf,
     loadHistory: client.pageOperations.loadHistory,
     versionChanges: client.pageOperations.versionChanges,
     restoring: {

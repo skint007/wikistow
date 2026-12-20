@@ -2665,5 +2665,10 @@
     "levelTheme": "主题",
     "levelScript": "脚本",
     "levelApp": "应用"
+  },
+  "spaceImages": {
+    "inSpace": "此空间中的图片",
+    "useOf": "使用“{{name}}”的图片",
+    "use": "使用此图片"
   }
 }

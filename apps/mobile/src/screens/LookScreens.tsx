@@ -27,7 +27,7 @@ import { waitingFor } from '../manage';
 import { isolated, shown } from '../pages';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
-import { pickPicture } from '../device';
+import { pickPicture, type PickedPicture } from '../device';
 import { iconImage, refusalText } from '../image-prep';
 import { EmojiSheet } from './EmojiSheet';
 import { Picture } from './Picture';
@@ -299,13 +299,15 @@ export function FolderLookScreen({
           // folder waiting, it can't change, as on the web.
           image={{
             current: image,
-            onPick: async (wanted) => {
+            inSpace: { tools, spaceId },
+            onPick: async (wanted, chosen) => {
               // Picked on this version: another change of the folder meanwhile drops it, as the choice goes.
               const began = loaded.head;
-              const picture = await pickPicture();
-              if (!picture) return false;
+              // One already in the space (#1412) is kept as it is; else one from the phone's photos.
+              const picture = chosen ? null : await pickPicture();
+              if (!chosen && !picture) return false;
               try {
-                const icon = await iconImage(picture);
+                const icon = chosen ?? (await iconImage(picture as PickedPicture));
                 if (!wanted()) return false;
                 if (headNow.current !== began) {
                   // Changed meanwhile: nothing is kept, saying so, as for a choice made.
@@ -318,7 +320,7 @@ export function FolderLookScreen({
               } catch (error) {
                 throw new Error(refusalText(words, error) ?? words.edit.fileNotAdded);
               } finally {
-                picture.release();
+                picture?.release();
               }
             },
             ...(image && { onRemove: () => pick({ ...base, image: null }) }),

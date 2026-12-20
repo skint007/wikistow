@@ -10,7 +10,7 @@ import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { SpaceId } from '@wikistow/contracts';
 import { iconAddress } from '@wikistow/client/pictures';
 import { symbolWords } from '@wikistow/client/symbols';
-import { pickPicture } from '../device';
+import { pickPicture, type PickedPicture } from '../device';
 import { iconImage, refusalText } from '../image-prep';
 import { storedImage } from '../looks';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
@@ -530,13 +530,15 @@ export function SpaceLookScreen({
           }}
           image={{
             current: image,
-            onPick: async (wanted) => {
+            inSpace: { tools, spaceId },
+            onPick: async (wanted, chosen) => {
               // Picked on this version: another owner's change meanwhile drops it, as the choice goes.
               const began = current.loaded.head;
-              const picture = await pickPicture();
-              if (!picture) return false;
+              // One already in the space (#1412) is kept as it is; else one from the phone's photos.
+              const picture = chosen ? null : await pickPicture();
+              if (!chosen && !picture) return false;
               try {
-                const icon = await iconImage(picture);
+                const icon = chosen ?? (await iconImage(picture as PickedPicture));
                 if (!wanted()) return false;
                 if (headNow.current !== began) {
                   // Changed meanwhile: nothing is kept, saying so, as for a choice made.
@@ -549,7 +551,7 @@ export function SpaceLookScreen({
               } catch (caught) {
                 throw new Error(refusalText(words, caught) ?? words.edit.fileNotAdded);
               } finally {
-                picture.release();
+                picture?.release();
               }
             },
             ...(image && { onRemove: () => setPicked({ ...look, image: null }) }),
