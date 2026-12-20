@@ -1,6 +1,6 @@
 import type { SpaceId } from '@wikistow/contracts';
 import { describe, expect, it } from 'vite-plus/test';
-import { newerBasis, stateGone, stateOn, type PageBasis } from '../src/page-state.ts';
+import { basisRefused, newerBasis, stateGone, stateOn, type PageBasis } from '../src/page-state.ts';
 
 const heads = {
   draftHead: 'd2',
@@ -110,5 +110,20 @@ describe('what the server took away since', () => {
     expect(stateGone({ at: 5, refused: true }, editorDraft, 5)).toBe(false);
     expect(stateGone(undefined, editorDraft, 5)).toBe(false);
     expect(stateGone({ at: 6, refused: true }, editorDraft, undefined)).toBe(false);
+  });
+});
+
+describe('a refusal the page’s loads found', () => {
+  it('stops a screen that shows no version, once found since it opened', () => {
+    expect(basisRefused(basis({ refused: true, asked: 5 }), 3, false)).toBe(true);
+    // Found before this screen opened the page: an earlier visit's.
+    expect(basisRefused(basis({ refused: true, asked: 5 }), 7, false)).toBe(false);
+    expect(basisRefused(basis({ asked: 5 }), 3, false)).toBe(false);
+    expect(basisRefused(undefined, 3, false)).toBe(false);
+  });
+
+  it('leaves a screen that still shows its version, as after another visit’s was refused', () => {
+    // A then B then A again, whose draft was refused: the first A still shows its publication.
+    expect(basisRefused(basis({ refused: true, asked: 5 }), 3, true)).toBe(false);
   });
 });

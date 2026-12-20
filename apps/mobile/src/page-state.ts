@@ -77,6 +77,22 @@ export function stateOn(
   };
 }
 
+/**
+ * Whether a refusal the page's loads found (`basis.refused`) stops what is
+ * asked and opened on a screen that opened the page at `since`: only one
+ * found by a load since, and only while the screen shows no version. The
+ * basis is shared by every screen of the page, so a refusal of another
+ * visit's version (another draft, say) leaves a version this screen still
+ * shows, and its actions, as they were (#1417). A refusal of this screen's
+ * own version is its query's error, which a retry keeps while that version
+ * is cached.
+ */
+export const basisRefused = (
+  basis: Pick<PageBasis, 'asked' | 'refused'> | undefined,
+  since: number,
+  showing: boolean,
+): boolean => !showing && basis?.refused === true && basis.asked > since;
+
 /** The newer of two loads' findings, by when each was asked: a load overtaken never undoes a newer one's. */
 export const newerBasis = (before: PageBasis | undefined, next: PageBasis): PageBasis =>
   before && before.asked > next.asked ? before : next;

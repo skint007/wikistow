@@ -125,6 +125,7 @@ import { accessOfPage, accessRestored, keepAccess, tick } from '../access';
 import {
   newerBasis,
   stateGone,
+  basisRefused,
   stateOn,
   type PageBasis,
   type PageInfo,
@@ -2055,8 +2056,9 @@ function PageScreen({ route, navigation }: NativeStackScreenProps<PagesParams, '
   pageOnScreen.current = pageId;
   // A version this screen's loads found refused (#1298): what was asked or
   // opened on the page goes, as with access taken away. Not merely a load
-  // that failed, which leaves them, as on main.
-  const refusedNow = versionRefused || (basis?.refused === true && basis.asked > since);
+  // that failed, which leaves them, as on main. Nor another visit's
+  // refusal while this screen still shows its own version (#1417).
+  const refusedNow = versionRefused || basisRefused(basis, since, opened !== undefined);
   useEffect(() => cancelAsking(), [pageId, taken?.at, refusedNow, cancelAsking]);
   // History and Discard changes, in sheets bound to the page and its access
   // as they open: either changing closes them (`usePageSheet`). Access as
