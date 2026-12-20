@@ -49,12 +49,17 @@ export const pageIconOptions = (
   icon: PageIcon,
 ) => ({
   queryKey: pageIconKey(spaceId, pageId, icon),
-  queryFn: async (): Promise<OpenedIcon> => ({
-    mediaType: icon.ref.mediaType as IconMediaType,
-    bytes: await read({ spaceId, pageId }, icon.audience, icon.ref),
-  }),
-  // One version's file never changes: read once, until the vault locks.
-  staleTime: Number.POSITIVE_INFINITY,
+  queryFn: async (): Promise<OpenedIcon> => {
+    const bytes = await read({ spaceId, pageId }, icon.audience, icon.ref);
+    // As large as it said, at most: a file larger than its record isn't drawn.
+    if (bytes.length > PAGE_ICON_MOST) throw new Error('A page icon larger than the tree draws');
+    return { mediaType: icon.ref.mediaType as IconMediaType, bytes };
+  },
+  // One version's file never changes: once read, never again until the vault
+  // locks, not even as the app comes back to the front, which refreshes the
+  // tabs' other reads. One that failed is tried again then.
+  staleTime: (query: { state: { data: unknown } }) =>
+    query.state.data === undefined ? 0 : ('static' as const),
   gcTime: Number.POSITIVE_INFINITY,
   retry: false,
 });
@@ -65,7 +70,10 @@ export const decryptedIcon = (
   spaceId: SpaceId,
   pageId: PageId,
   icon: PageIcon,
-): OpenedIcon | null =>
-  drawsIcon(icon)
-    ? (queries.getQueryData<OpenedIcon>(pageIconKey(spaceId, pageId, icon)) ?? null)
-    : null;
+): OpenedIcon | null => {
+  const opened = drawsIcon(icon)
+    ? queries.getQueryData<OpenedIcon>(pageIconKey(spaceId, pageId, icon))
+    : undefined;
+  // Within what a folder's or space's image may keep, as well as a page's.
+  return opened && opened.bytes.length <= ICON_MAX_BYTES ? opened : null;
+};

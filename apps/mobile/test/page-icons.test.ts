@@ -1,4 +1,5 @@
 import type { PageId, SpaceId } from '@wikistow/contracts';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   decryptedIcon,
@@ -40,7 +41,6 @@ describe('page icons in the tree', () => {
       page,
       icon(),
     );
-    expect(options.staleTime).toBe(Number.POSITIVE_INFINITY);
     expect(await options.queryFn()).toEqual({
       mediaType: 'image/webp',
       bytes: new Uint8Array([7]),
@@ -48,10 +48,48 @@ describe('page icons in the tree', () => {
     expect(reads).toEqual([[{ spaceId: space, pageId: page }, 'draft', 'a1']]);
   });
 
+  it('reads one once, though the tabs refresh every read as the app comes back; one that failed again', async () => {
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let reads = 0;
+    let fail = true;
+    const options = pageIconOptions(
+      async () => {
+        reads += 1;
+        if (fail) throw new Error('offline');
+        return new Uint8Array([7]);
+      },
+      space,
+      page,
+      icon(),
+    );
+    const observer = new QueryObserver(queries, options);
+    const stop = observer.subscribe(() => {});
+    await expect.poll(() => observer.getCurrentResult().status).toBe('error');
+    fail = false;
+    await queries.invalidateQueries();
+    await expect.poll(() => observer.getCurrentResult().status).toBe('success');
+    expect(reads).toBe(2);
+    await queries.invalidateQueries();
+    await queries.refetchQueries();
+    expect(reads).toBe(2);
+    stop();
+  });
+
+  it('refuses a file larger than the tree draws, whatever its record said', async () => {
+    const options = pageIconOptions(
+      async () => new Uint8Array(PAGE_ICON_MOST + 1),
+      space,
+      page,
+      icon(),
+    );
+    await expect(options.queryFn()).rejects.toThrow();
+  });
+
   it('offers only what the tree already opened, under the same key', () => {
     const cache = new Map<string, unknown>();
     const queries = { getQueryData: (key: readonly unknown[]) => cache.get(JSON.stringify(key)) };
     const opened = { mediaType: 'image/webp', bytes: new Uint8Array([7]) };
+    const large = { mediaType: 'image/webp', bytes: new Uint8Array(16 * 1024 + 1) };
     expect(decryptedIcon(queries as never, space, page, icon())).toBeNull();
     cache.set(JSON.stringify(pageIconKey(space, page, icon())), opened);
     expect(decryptedIcon(queries as never, space, page, icon())).toEqual(opened);
@@ -59,6 +97,9 @@ describe('page icons in the tree', () => {
     expect(
       decryptedIcon(queries as never, space, page, icon('image/webp', 100, 'published')),
     ).toBeNull();
+    // One larger than a folder's or space's image may keep is drawn, not offered.
+    cache.set(JSON.stringify(pageIconKey(space, 'big' as PageId, icon())), large);
+    expect(decryptedIcon(queries as never, space, 'big' as PageId, icon())).toBeNull();
     // One the tree doesn't draw is never offered.
     cache.set(JSON.stringify(pageIconKey(space, page, icon('image/svg+xml'))), opened);
     expect(decryptedIcon(queries as never, space, page, icon('image/svg+xml'))).toBeNull();
