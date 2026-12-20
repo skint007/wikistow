@@ -97,10 +97,20 @@ import { dayOf } from './settings-parts';
 import { useConfirm } from './WaitingChanges';
 import { DeclaredSettingsCard, OffHereLine, PageAccessCard } from './PluginChoices';
 import { pluginsOffHere } from '../device';
+import { settingsSavesIn } from '../plugin-choices';
 import type { YouParams } from './YouTab';
 
 type Screen<Name extends keyof YouParams> = NativeStackScreenProps<YouParams, Name> & {
   tools: PagesTools;
+};
+
+/**
+ * Remove the person's install of a plugin: its settings changes not sent
+ * yet go first, so none reaches an install of it made after.
+ */
+const removeInstall = (ctx: ClientContext, pluginId: string) => {
+  settingsSavesIn(ctx).forget(pluginId);
+  return uninstall(ctx, pluginId);
 };
 
 const NO_SUBSCRIBE = () => () => {};
@@ -279,7 +289,7 @@ export function InstalledScreen({ tools, navigation }: Screen<'PluginsInstalled'
                 approval.ask(libraryRequest(entry.update, entry.plugin?.manifest ?? null))
               }
               onRemove={(entry) =>
-                void acts.run('remove', () => uninstall(tools.ctx, entry.ref.id))
+                void acts.run('remove', () => removeInstall(tools.ctx, entry.ref.id))
               }
               onDetails={open}
             />
@@ -493,7 +503,7 @@ export function PluginPaneScreen({ tools, navigation, route }: Screen<'PluginPan
   const refresh = useRefresh();
   const remove = async (entry: InstalledEntry) => {
     setRemoving(true);
-    const removed = await acts.run('remove', () => uninstall(tools.ctx, entry.ref.id));
+    const removed = await acts.run('remove', () => removeInstall(tools.ctx, entry.ref.id));
     // Back to the list, unless the person went elsewhere meanwhile.
     if (removed && navigation.isFocused()) navigation.goBack();
     else setRemoving(false);

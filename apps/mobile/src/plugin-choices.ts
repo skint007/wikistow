@@ -97,6 +97,8 @@ export class SettingsSaves {
   readonly #queued = new Map<string, { value: Json; at: number }>();
   #count = 0;
   readonly #listeners = new Set<() => void>();
+  /** How many times each plugin's changes were forgotten (`forget`), by its ID. */
+  readonly #forgotten = new Map<string, number>();
 
   subscribe = (listener: () => void) => {
     this.#listeners.add(listener);
@@ -116,6 +118,17 @@ export class SettingsSaves {
     return out;
   }
 
+  /**
+   * `pluginId` is being removed: its changes not sent yet are never sent,
+   * and show no more, so none reaches an install of it made after.
+   */
+  forget(pluginId: string) {
+    this.#forgotten.set(pluginId, (this.#forgotten.get(pluginId) ?? 0) + 1);
+    for (const at of [...this.#queued.keys()])
+      if (at.startsWith(`${pluginId}\n`)) this.#queued.delete(at);
+    this.#told();
+  }
+
   #told() {
     this.#count += 1;
     for (const listener of [...this.#listeners]) listener();
@@ -132,7 +145,10 @@ export class SettingsSaves {
     for (const [index, key] of Object.keys(patch).entries())
       this.#queued.set(keys[index]!, { value: patch[key]!, at });
     this.#told();
+    const install = this.#forgotten.get(id) ?? 0;
     const done = this.#last.then(async () => {
+      // Forgotten since, as its plugin was removed: not sent.
+      if ((this.#forgotten.get(id) ?? 0) !== install) return;
       const { pluginOperations } = await client();
       const value = checkedSettings(plugin.manifest.settings, storedSettings(ctx, id), (kept) => ({
         ...kept,

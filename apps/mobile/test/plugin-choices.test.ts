@@ -17,6 +17,8 @@ import { wordsFor } from '../src/words.ts';
 const state = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
   written: [] as unknown[],
+  /** Each write as it is sent, before the record has it. */
+  sent: 0,
   /** What each write waits for before the record has it. */
   hold: null as Promise<void> | null,
 }));
@@ -33,6 +35,7 @@ vi.mock('@wikistow/client', async (original) => {
     pluginOperations: {
       ...real.pluginOperations,
       setPluginSettings: async (_ctx: unknown, id: string, value: Record<string, unknown>) => {
+        state.sent += 1;
         await state.hold;
         state.written.push([id, value]);
         state.settings = value;
@@ -136,6 +139,28 @@ describe('what a field shows while its changes are on their way', () => {
     expect(state.settings).toEqual({ size: 2 });
     expect(saves.queued('tally')).toEqual({});
     expect(told).toHaveBeenCalled();
+    state.hold = null;
+  });
+
+  it('sends none of a removed plugin’s changes not sent yet', async () => {
+    state.settings = {};
+    state.written = [];
+    let release!: () => void;
+    state.hold = new Promise((resolve) => (release = resolve));
+    const saves = new SettingsSaves();
+    const sentBefore = state.sent;
+    const first = saves.save(ctx, plugin, { size: 2 });
+    const second = saves.save(ctx, plugin, { size: 3 });
+    await vi.waitFor(() => expect(state.sent).toBe(sentBefore + 1));
+    // Removed while the first is on its way; installed again after.
+    saves.forget('tally');
+    expect(saves.queued('tally')).toEqual({});
+    release();
+    await Promise.all([first, second]);
+    expect(state.written).toEqual([['tally', { size: 2 }]]);
+    // A change made after is sent.
+    await saves.save(ctx, plugin, { size: 4 });
+    expect(state.written.at(-1)).toEqual(['tally', { size: 4 }]);
     state.hold = null;
   });
 
