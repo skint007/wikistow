@@ -13,7 +13,8 @@ import type { PluginSet } from './plugins/phone-runtime';
  * The pages of the page's space as the phone's search index holds them, as
  * this person may see them now, which the editor's query tables and
  * references to other pages read; and the space's folders, which a query's
- * `from` names. Only what those read: no page's text.
+ * `from` names, and each page's headings, which `[[Page#` offers. Only
+ * what those read: no page's text.
  */
 export type IndexOpening = {
   pages: {
@@ -29,6 +30,8 @@ export type IndexOpening = {
     properties: PropertyData[];
     links: IndexedLink[];
     updated: string | null;
+    /** Its headings' text, as the index holds the version shown, for `[[Page#` (#1355). */
+    headings: string[];
   }[];
   /** The space's folders, or null when the app couldn't load its tree. */
   folders: { id: string; parentId: string | null; name: string | null }[] | null;

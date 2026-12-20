@@ -127,6 +127,29 @@ describe('a page index', () => {
   });
 });
 
+// What `[[Page#` offers (#1355).
+describe('a page’s headings', () => {
+  it('gives each heading’s text in order, as the reader names it, and none for a page it doesn’t hold', () => {
+    const index = indexOf(
+      page(
+        home,
+        'plan',
+        [],
+        '---\ntags: [a]\n---\n# Sowing\n\nSome text.\n\n## Beds *and* `rows`\n\nSetext\n------\n\n## A [[Bed|bed]] link\n',
+      ),
+      page(home, 'flat', [], 'No headings here.'),
+    );
+    expect(index.headings(home, PageId.parse('plan'))).toEqual([
+      'Sowing',
+      'Beds and rows',
+      'Setext',
+      'A bed link',
+    ]);
+    expect(index.headings(home, PageId.parse('flat'))).toEqual([]);
+    expect(index.headings(work, PageId.parse('plan'))).toEqual([]);
+  });
+});
+
 describe('the pages linking to a page', () => {
   /** A page whose links are given as the index keeps them, titled `title`. */
   const linking = (

@@ -1,4 +1,10 @@
-import { autocompletion, completionKeymap } from '@codemirror/autocomplete';
+import {
+  autocompletion,
+  completionKeymap,
+  closeCompletion,
+  completionStatus,
+  startCompletion,
+} from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, insertNewline } from '@codemirror/commands';
 import {
   Compartment,
@@ -21,6 +27,7 @@ import { useT } from '../../../i18n';
 import type { Found } from '../../find/match';
 import { textEdits } from '../../link-renames';
 import { lineBreakFor, type EditorSurfaceProps } from '../surface';
+import { TYPING_LINK } from '../link-completions';
 import { referenceCompletions, wikilinkCompletions } from './completion';
 import { multipleCursors } from './cursors';
 import { sourceFind, sourceFindable } from './find';
@@ -131,9 +138,23 @@ export default function CodeMirrorSurface({
     view.current?.dispatch({ effects: binding.reconfigure(next ? liveBinding(next) : []) });
   }, [live, binding]);
 
-  // Pages and the link table change as the tree loads and saves land.
+  // Pages and the link table change as the tree loads and saves land. A
+  // link being typed asks for its options again, so what they offer, such
+  // as another page's headings, follows them, whether a list showed or none
+  // fitted before.
   useEffect(() => {
-    view.current?.dispatch({ effects: recheckLinks.of(null) });
+    const editor = view.current;
+    if (!editor) return;
+    editor.dispatch({ effects: recheckLinks.of(null) });
+    const { state } = editor;
+    const { head, empty } = state.selection.main;
+    const line = state.doc.lineAt(head);
+    const typing = empty && TYPING_LINK.test(state.sliceDoc(line.from, head));
+    if (completionStatus(state) !== null || (typing && editor.hasFocus)) {
+      // Closed first: an open list's results would be kept as they were.
+      closeCompletion(editor);
+      startCompletion(editor);
+    }
   }, [links]);
 
   useImperativeHandle(

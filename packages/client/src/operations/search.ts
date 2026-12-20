@@ -143,6 +143,24 @@ export class PageIndex extends SearchIndex<SearchPage> {
   }
 
   /**
+   * The text of each heading of the page `pageId` in `spaceId`, in order,
+   * as the index holds the version this person sees, or a change waiting on
+   * this device over it: what `[[Page#` offers (#1355). Read from the
+   * page's reduced text, so a heading past what the index keeps of a long
+   * page, or inside a quote or a list, isn't there. None for a page this
+   * person can't open.
+   */
+  headings(spaceId: SpaceId, pageId: PageId): string[] {
+    const page = this.#lookup().byPage.get(pageKey(spaceId, pageId))?.page;
+    if (!page) return [];
+    return page.headings.flatMap((at) => {
+      const end = page.text.indexOf('\n', at);
+      const text = page.text.slice(at, end < 0 ? undefined : end).trim();
+      return text ? [text] : [];
+    });
+  }
+
+  /**
    * The pages in `pageId`'s space that link to it, by title, then ID: each
    * page's links (`indexedLinks`) resolved as the reader resolves them,
    * through the version's link table when its entry names a page this

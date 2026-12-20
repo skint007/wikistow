@@ -22,7 +22,8 @@ import type { IndexOpening } from './bridge';
 export function indexOf(spaceId: string, opening: IndexOpening): searchOperations.PageIndex {
   const index = new searchOperations.PageIndex();
   for (const page of opening.pages) {
-    const { title, properties, links, updated, ...doc } = page;
+    // Its headings are for `[[Page#` (`LinkAssist.headings`), not the index.
+    const { title, properties, links, updated, headings: _headings, ...doc } = page;
     index.addText(
       {
         ...doc,

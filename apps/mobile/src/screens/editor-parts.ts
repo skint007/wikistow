@@ -3,9 +3,10 @@
 // diagram frame, which the reader's share (`Diagrams`); and query tables and
 // references to other pages' values, from the session's search index, sent
 // to the editor as the space's pages, as this person may see them now
-// (`IndexOpening`). The index is wanted only once the text has a query
-// block or a reference to another page, or Add property asks for the keys
-// the folder's pages use (`want`).
+// (`IndexOpening`), with each page's headings for `[[Page#`. The index is
+// wanted only once the text has a query block or a reference to another
+// page, Add property asks for the keys the folder's pages use, or a link
+// asks for another page's headings (`want`).
 import type { SpaceId } from '@wikistow/contracts';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { DiagramFailed } from '../diagrams';
@@ -29,6 +30,8 @@ type IndexOpening = {
     properties: unknown[];
     links: { key: string; pageId: string | null }[];
     updated: string | null;
+    /** Its headings' text, for `[[Page#` (#1355). */
+    headings: string[];
   }[];
   /** The space's folders, or null when its tree couldn't be loaded. */
   folders: { id: string; parentId: string | null; name: string | null }[] | null;
@@ -111,6 +114,9 @@ export function useEditorParts(
         properties: [...entry.properties],
         links: [...entry.links],
         updated: entry.updated,
+        // From the text the index holds, the same version and access as the
+        // rest, a change waiting here included (#1355).
+        headings: indexing.index.headings(spaceId, entry.pageId),
       }));
     // None when the tree couldn't be loaded: the editor opens only once it
     // was asked for, so it says the folders couldn't be loaded, rather than

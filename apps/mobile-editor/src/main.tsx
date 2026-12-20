@@ -124,15 +124,32 @@ function Editor({
     },
     [targets, onLinks],
   );
+  // The index, asked of the app once, for another page's headings or Add
+  // property's keys; the app sends it again as it changes.
+  const indexWanted = useRef(false);
+  const wantIndex = useCallback(() => {
+    if (indexWanted.current) return;
+    indexWanted.current = true;
+    send({ type: 'wantIndex' });
+  }, []);
   const links = useMemo<LinkAssist>(
     () => ({
       pages: linking.pages,
       targets: () => targets,
       selfId: opening.page.pageId,
       table,
-      // Another page's aren't offered yet (#1252's follow-up): which of its
-      // versions this person may read must follow access as it changes.
-      headings: async () => [],
+      // Another page's, from the index the app sent, which follows the
+      // version this person may see and access as they change (#1355):
+      // once it changes, the completion asks again. Asked for if not sent yet.
+      headings: async (pageId) => {
+        if (indexed === null) {
+          wantIndex();
+          return [];
+        }
+        if (indexed === 'failed') return [];
+        const page = indexed.pages.find((each) => each.pageId === pageId);
+        return linkHeadings(page?.headings ?? []);
+      },
       // This one's as typed, read as the web's (`readHeadings`).
       ownHeadings: async (markdown) => linkHeadings(await readHeadings(markdown)),
       // Made by the app, which then says what links may name.
@@ -146,7 +163,7 @@ function Editor({
         if (!merged.current) setChoosing(link);
       },
     }),
-    [opening, linking.pages, targets, table, pick],
+    [opening, linking.pages, targets, table, pick, indexed, wantIndex],
   );
   // Query tables and references to other pages, from the index the app sent.
   const { spaceId, pageId } = opening.page;
@@ -162,7 +179,6 @@ function Editor({
   // use, from the index, which the app sends once they are wanted, as the
   // web's builds it then (`usePropertyKeys`).
   const { parentId } = linking;
-  const keysWanted = useRef(false);
   const propertyKeys = useMemo<PropertyKeys>(
     () => ({
       keys:
@@ -174,13 +190,9 @@ function Editor({
                 Parameters<typeof index.keys>[0]['folderId']
               > | null,
             }),
-      load: () => {
-        if (keysWanted.current) return;
-        keysWanted.current = true;
-        send({ type: 'wantIndex' });
-      },
+      load: wantIndex,
     }),
-    [index, spaceId, parentId],
+    [index, spaceId, parentId, wantIndex],
   );
   const queryTable = useCallback(
     (source: string) => (
