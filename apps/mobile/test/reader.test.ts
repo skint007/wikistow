@@ -26,6 +26,8 @@ import {
   searchOperations,
   splitFrontmatter,
   bodyStart,
+  linksAway,
+  rowLinksAway,
 } from '@wikistow/client';
 import {
   attachmentOf,
@@ -33,6 +35,7 @@ import {
   bodyHtml,
   claimedBlock,
   claimedInline,
+  commentTree,
   embedHtml,
   headingId,
   highlightCode,
@@ -107,6 +110,9 @@ const lib: ReaderLibrary = {
   ownSource,
   claimedBlock,
   claimedInline,
+  linksAway,
+  rowLinksAway,
+  commentTree,
 };
 
 const SERVER = 'https://wiki.example.com';
@@ -273,6 +279,15 @@ describe('the reader', () => {
     );
     expect(html).toContain(`<li><a class="file" href="wikistow-file:${MAP.id}">map.pdf</a></li>`);
     expect(html).not.toContain('bed.png</a></li>');
+  });
+
+  it('leaves the images the cover shows out of that list', () => {
+    const { html } = render('Text.', { attachments: [NOTES, MAP], coverFiles: [MAP.id] });
+    expect(html).toContain('notes.pdf</a></li>');
+    expect(html).not.toContain('map.pdf</a></li>');
+    expect(render('Text.', { attachments: [MAP], coverFiles: [MAP.id] }).html).not.toContain(
+      '<h2>Attachments</h2>',
+    );
   });
 
   it('shows the properties its frontmatter holds above the body, and not as text in it', () => {
@@ -455,6 +470,37 @@ describe('the reader', () => {
   });
 });
 
+describe('moved links (#1316)', () => {
+  const pages = linkablePages(TREE);
+  it('looks for every table entry the tree doesn’t list, but the page itself', () => {
+    const table = new Map([
+      ['seed list', 'page-seeds'],
+      ['gone', 'page-gone'],
+      ['self', 'page-self'],
+      ['again', 'page-gone'],
+    ]);
+    expect(lib.linksAway(pages, table, 'page-self')).toEqual(['page-gone']);
+    expect(lib.linksAway(null, table, 'page-self')).toEqual([]);
+  });
+
+  it('looks for the pages query rows’ page link values name by each row’s entry', () => {
+    const rows = [
+      {
+        page: { pageId: 'page-plan', links: [{ key: 'gone', pageId: 'page-gone' }] },
+        values: [
+          { key: 'status', type: 'wikilink' as const, value: '[[Gone]]' },
+          { key: 'site', type: 'text' as const, value: '[[Gone]]' },
+        ],
+      },
+      {
+        page: { pageId: 'page-seeds', links: [{ key: 'plan', pageId: 'page-plan' }] },
+        values: [{ key: 'status', type: 'wikilink' as const, value: '[[Plan]]' }, null],
+      },
+    ];
+    expect(lib.rowLinksAway(pages, rows)).toEqual(['page-gone']);
+  });
+});
+
 describe('the parts the page fills in', () => {
   const props = '---\nservings: 4\nnotes: ""\ngoes_with: "[[Seed list]]"\n---\n';
 
@@ -475,6 +521,29 @@ describe('the parts the page fills in', () => {
     // Not a reference: code.
     expect(html).toContain('<code>=SUM(A1)</code>');
     expect(parts.filter((part) => part.kind !== 'linkedFrom')).toEqual([]);
+  });
+
+  it('follows a value’s page link a move took into another space, by the page’s table (#1316)', () => {
+    const page = read('---\ngoes_with: "[[Gone#Peas]]"\n---\nWith `=goes_with`.');
+    const table = new Map([['gone', 'page-gone']]);
+    const moved = new Map([['page-gone', { spaceId: 'space-2', pageId: 'page-there' }]]);
+    const { html } = pageDocument(page, input(page, { table, moved }), lib);
+    expect(html).toContain(
+      `<span class="reference" aria-description="goes_with · property"><a href="wikistow-page:space-2/page-there#${headingId('Peas')}" class="chip">Gone › Peas</a></span>`,
+    );
+    // Not found moved: its text, as before.
+    const { html: still } = pageDocument(page, input(page, { table }), lib);
+    expect(still).not.toContain('page-there');
+    expect(still).toContain('<span class="chip unresolved">Gone › Peas</span>');
+    // A page here with the title wins, as the web's `wikilinkView` has it.
+    const here = read('---\ngoes_with: "[[Seed list]]"\n---\nWith `=goes_with`.');
+    const { html: titled } = pageDocument(
+      here,
+      input(here, { table: new Map([['seed list', 'page-gone']]), moved }),
+      lib,
+    );
+    expect(titled).toContain('href="wikistow-page:space-1/page-seeds"');
+    expect(titled).not.toContain('page-there');
   });
 
   it('shows a page link value in a link’s text as its text, as a link holds no other', () => {
@@ -559,6 +628,25 @@ describe('the parts the page fills in', () => {
       `<a href="wikistow-out:${out}" class="url">https://example.com/&#x3C;b></a>`,
     );
     expect(table).toContain('<time datetime="2026-12-15">2026-12-15</time>');
+    // A row's link to a page a move took elsewhere opens it there (#1316).
+    const followed = doc.partHtml(part, {
+      kind: 'query',
+      shown: {
+        kind: 'table',
+        columns: ['status'],
+        total: 1,
+        rows: [
+          {
+            pageId: 'page-seeds',
+            title: 'Seed list',
+            links: [{ key: 'gone', pageId: 'page-gone' }],
+            values: [{ key: 'status', type: 'wikilink', value: '[[Gone]]' }],
+          },
+        ],
+      },
+      moved: new Map([['page-gone', { spaceId: 'space-2', pageId: 'page-there' }]]),
+    });
+    expect(followed).toContain('<a href="wikistow-page:space-2/page-there" class="chip">Gone</a>');
     expect(table).toContain('>Untitled</a>');
     expect(table).toContain('<figcaption>Showing 2 of 3 pages.</figcaption>');
   });

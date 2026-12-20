@@ -84,6 +84,7 @@ export function wordsFor(language: string): Words {
     moveMessages: { ...en.moveMessages, ...catalog.moveMessages },
     moves: { ...en.moves, ...catalog.moves },
     newTab: { ...en.newTab, ...catalog.newTab },
+    offlineChanges: { ...en.offlineChanges, ...catalog.offlineChanges },
     pageRename: { ...en.pageRename, ...catalog.pageRename },
     sharing: { ...en.sharing, ...catalog.sharing },
     pageActions: { ...en.pageActions, ...catalog.pageActions },
@@ -103,6 +104,7 @@ export function wordsFor(language: string): Words {
     authErrors: { ...en.authErrors, ...catalog.authErrors },
     merge: { ...en.merge, ...catalog.merge },
     vaultKeys: { ...en.vaultKeys, ...catalog.vaultKeys },
+    vaultSetup: { ...en.vaultSetup, ...catalog.vaultSetup },
     replaceKeys: { ...en.replaceKeys, ...catalog.replaceKeys },
     replacedKeys: { ...en.replacedKeys, ...catalog.replacedKeys },
     files: { ...en.files, ...catalog.files },
@@ -110,6 +112,8 @@ export function wordsFor(language: string): Words {
     comments: { ...en.comments, ...catalog.comments },
     aiModels: { ...en.aiModels, ...catalog.aiModels },
     assistant: { ...en.assistant, ...catalog.assistant },
+    commentMarkdown: { ...en.commentMarkdown, ...catalog.commentMarkdown },
+    publicMarker: { ...en.publicMarker, ...catalog.publicMarker },
     admin: { ...en.admin, ...catalog.admin },
     you: { ...en.you, ...catalog.you },
     look: { ...en.look, ...catalog.look },
@@ -124,6 +128,8 @@ export function wordsFor(language: string): Words {
     reading: { ...en.reading, ...catalog.reading },
     spaceMoves: { ...en.spaceMoves, ...catalog.spaceMoves },
     agentWork: { ...en.agentWork, ...catalog.agentWork },
+    symbols: { ...en.symbols, ...catalog.symbols },
+    pictures: { ...en.pictures, ...catalog.pictures },
   };
 }
 

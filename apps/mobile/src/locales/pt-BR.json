@@ -537,7 +537,8 @@
     "savedHere": "Offline, fica salvo neste dispositivo e é enviado quando você voltar a ficar online.",
     "needsConnection": "Precisa de conexão",
     "name": "Nome",
-    "moving": "Movendo “{{name}}”…"
+    "moving": "Movendo “{{name}}”…",
+    "dropChanges": "Descartar minhas alterações salvas neste dispositivo e ainda não enviadas. Caso contrário, elas são enviadas primeiro e vão para a lixeira junto."
   },
   "security": {
     "title": "Login",
@@ -2333,7 +2334,8 @@
     "noDraft": "Esta página não tem rascunho para alterar.",
     "noPublication": "Esta página não tem publicação para alterar.",
     "savingFirst": "Salvando suas alterações antes de abrir o rascunho…",
-    "tickedWaits": "O que você marcou aguarda envio"
+    "tickedWaits": "O que você marcou aguarda envio",
+    "undo": "Desfazer"
   },
   "pluginTrash": {
     "titleOne": "Mover uma página para a lixeira?",
@@ -2521,5 +2523,70 @@
     "tooLarge": "{{error}} Volte e encurte.",
     "ownEditUnsaved": "Sua própria edição desta página ainda não está salva. Salve-a ou resolva-a primeiro no editor.",
     "chatSendsFirst": "Sua própria edição desta página está salva só neste dispositivo. Tente de novo depois que ela for enviada."
+  },
+  "publicMarker": {
+    "open": "Link público ›",
+    "hint": "Qualquer pessoa com o link pode ler esta página"
+  },
+  "vaultSetup": {
+    "title": "Configure seu cofre",
+    "description": "Suas páginas são criptografadas neste dispositivo. Escolha uma frase secreta que não seja a senha da sua conta: o servidor nunca a vê, e ninguém pode redefini-la para você. A senha da sua conta é pedida para garantir que as duas sejam diferentes.",
+    "creating": "Criando suas chaves…",
+    "create": "Criar cofre",
+    "saveTitle": "Guarde sua chave de recuperação",
+    "saveDescription": "Se você esquecer sua frase secreta, esta chave é a única forma de voltar. Anote-a ou guarde-a em um gerenciador de senhas. Ela não será mostrada de novo.",
+    "confirmHint": "Para confirmar que você a guardou, digite dois de seus grupos.",
+    "group": "Grupo {{number}}",
+    "groupsDiffer": "Esses grupos não coincidem. Confira a chave que você guardou.",
+    "saved": "Eu guardei",
+    "setUp": "Seu cofre está configurado. Desbloqueie-o com sua nova frase secreta.",
+    "setUpElsewhere": "Enquanto isso, um cofre foi configurado para sua conta em outro dispositivo, então este não foi. Desbloqueie com a frase secreta daquele cofre."
+  },
+  "offlineChanges": {
+    "ok": "OK",
+    "goneNewPage": "A pasta onde isto foi criado foi apagada, ou você perdeu o acesso a ela, enquanto estava offline.",
+    "goneFolder": "A pasta onde isto foi criado foi apagada, ou você perdeu o acesso a ela, enquanto estava offline.",
+    "goneRename": "Esta pasta foi apagada, ou você perdeu o acesso a ela, enquanto estava offline, então ela não foi renomeada.",
+    "goneDelete": "Isto já tinha sido apagado, ou você perdeu o acesso.",
+    "goneMove": "Isto, ou a pasta para onde foi movido, foi apagado, ou você perdeu o acesso, enquanto estava offline, então não foi movido.",
+    "gonePublish": "Esta página foi apagada, ou você não pode mais publicá-la, então ela não foi publicada.",
+    "goneOrder": "Esta pasta foi apagada, ou você perdeu o acesso a ela, enquanto estava offline, então ela não foi ordenada.",
+    "refusedSaved": "Não foi possível salvar.",
+    "refusedMoved": "Não foi possível mover.",
+    "refusedPublished": "Não foi publicado.",
+    "refusedOrdered": "Não foi ordenado.",
+    "renamedDiscard": "Uma pasta que você alterou offline foi alterada por outra pessoa nesse meio-tempo, então sua alteração não foi salva. Descarte-a e altere a pasta de novo se ainda quiser.",
+    "kindFolder": "Nova pasta",
+    "kindNewPage": "Nova página",
+    "kindRename": "Renomeada",
+    "kindLook": "Emoji ou cor alterados",
+    "kindDelete": "Excluído",
+    "kindMove": "Movido",
+    "kindOrder": "Reordenado",
+    "kindPublish": "Publicada",
+    "waitsFor": "Aguarda “{{name}}”, cuja alteração parou.",
+    "discardFolderTitle": "Descartar “{{name}}”?",
+    "discardFolder": "Isso descarta só a alteração da própria pasta. As páginas criadas dentro dela neste dispositivo continuam; se a pasta não estiver no servidor, cada uma para, para ser salva como nova página ou descartada."
+  },
+  "commentMarkdown": {
+    "image": "imagem",
+    "footnotes": "Notas de rodapé"
+  },
+  "symbols": {
+    "tabs": "Ícone",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Ícones",
+    "search": "Pesquisar ícones",
+    "none": "Nenhum ícone corresponde.",
+    "remove": "Remover ícone",
+    "badge": "Ícone da página {{name}}",
+    "change": "Alterar ícone {{name}}",
+    "picture": "Emoji, ícone ou imagem"
+  },
+  "pictures": {
+    "tabImage": "Imagem",
+    "imageType": "Escolha uma imagem PNG, JPEG, WebP ou GIF.",
+    "imageUnreadable": "Esse arquivo não é uma imagem que este app consiga abrir.",
+    "imageTooDetailed": "Essa imagem tem detalhes demais para um ícone. Tente uma mais simples."
   }
 }

@@ -537,7 +537,8 @@
     "savedHere": "Sin conexión, se guarda en este dispositivo y se envía cuando vuelvas a estar en línea.",
     "needsConnection": "Necesita conexión",
     "name": "Nombre",
-    "moving": "Moviendo «{{name}}»…"
+    "moving": "Moviendo «{{name}}»…",
+    "dropChanges": "Descartar mis cambios guardados en este dispositivo que aún no se han enviado. Si no, se envían primero y van a la papelera con él."
   },
   "security": {
     "title": "Inicio de sesión",
@@ -2333,7 +2334,8 @@
     "noDraft": "Esta página no tiene borrador que cambiar.",
     "noPublication": "Esta página no tiene publicación que cambiar.",
     "savingFirst": "Guardando tus cambios antes de abrir el borrador…",
-    "tickedWaits": "Lo que marcaste espera a enviarse"
+    "tickedWaits": "Lo que marcaste espera a enviarse",
+    "undo": "Deshacer"
   },
   "pluginTrash": {
     "titleOne": "¿Mover una página a la papelera?",
@@ -2521,5 +2523,70 @@
     "tooLarge": "{{error}} Vuelve atrás y acórtala.",
     "ownEditUnsaved": "Tu propia edición de esta página aún no está guardada. Guárdala o resuélvela primero en el editor.",
     "chatSendsFirst": "Tu propia edición de esta página solo está guardada en este dispositivo. Inténtalo de nuevo cuando se haya enviado."
+  },
+  "publicMarker": {
+    "open": "Enlace público ›",
+    "hint": "Cualquiera con el enlace puede leer esta página"
+  },
+  "vaultSetup": {
+    "title": "Configura tu bóveda",
+    "description": "Tus páginas se cifran en este dispositivo. Elige una frase de contraseña que no sea la contraseña de tu cuenta: el servidor nunca la ve y nadie puede restablecerla por ti. Se te pide la contraseña de tu cuenta para asegurarse de que las dos son distintas.",
+    "creating": "Creando tus claves…",
+    "create": "Crear bóveda",
+    "saveTitle": "Guarda tu clave de recuperación",
+    "saveDescription": "Si olvidas tu frase de contraseña, esta clave es la única forma de volver a entrar. Anótala o guárdala en un gestor de contraseñas. No se volverá a mostrar.",
+    "confirmHint": "Para confirmar que la guardaste, escribe dos de sus grupos.",
+    "group": "Grupo {{number}}",
+    "groupsDiffer": "Esos grupos no coinciden. Revisa la clave que guardaste.",
+    "saved": "La he guardado",
+    "setUp": "Tu bóveda está configurada. Desbloquéala con tu nueva frase de contraseña.",
+    "setUpElsewhere": "Mientras tanto se configuró una bóveda para tu cuenta en otro dispositivo, así que esta no. Desbloquea con la frase de contraseña de esa bóveda."
+  },
+  "offlineChanges": {
+    "ok": "Aceptar",
+    "goneNewPage": "La carpeta donde se creó esto se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión.",
+    "goneFolder": "La carpeta donde se creó esto se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión.",
+    "goneRename": "Esta carpeta se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión, así que no se le cambió el nombre.",
+    "goneDelete": "Esto ya se había eliminado, o perdiste el acceso.",
+    "goneMove": "Esto, o la carpeta a la que se movió, se eliminó, o perdiste el acceso, mientras estabas sin conexión, así que no se movió.",
+    "gonePublish": "Esta página se eliminó, o ya no puedes publicarla, así que no se publicó.",
+    "goneOrder": "Esta carpeta se eliminó, o perdiste el acceso a ella, mientras estabas sin conexión, así que no se ordenó.",
+    "refusedSaved": "No se pudo guardar.",
+    "refusedMoved": "No se pudo mover.",
+    "refusedPublished": "No se publicó.",
+    "refusedOrdered": "No se ordenó.",
+    "renamedDiscard": "Otra persona cambió entretanto una carpeta que cambiaste sin conexión, así que tu cambio no se guardó. Descártalo y vuelve a cambiar la carpeta si aún quieres.",
+    "kindFolder": "Carpeta nueva",
+    "kindNewPage": "Página nueva",
+    "kindRename": "Renombrada",
+    "kindLook": "Emoji o color cambiados",
+    "kindDelete": "Eliminado",
+    "kindMove": "Movido",
+    "kindOrder": "Reordenado",
+    "kindPublish": "Publicada",
+    "waitsFor": "Espera a «{{name}}», cuyo cambio se detuvo.",
+    "discardFolderTitle": "¿Descartar «{{name}}»?",
+    "discardFolder": "Esto descarta solo el cambio de la propia carpeta. Las páginas creadas dentro en este dispositivo se quedan; si la carpeta no está en el servidor, cada una se detiene, para guardarla como página nueva o descartarla."
+  },
+  "commentMarkdown": {
+    "image": "imagen",
+    "footnotes": "Notas al pie"
+  },
+  "symbols": {
+    "tabs": "Icono",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Iconos",
+    "search": "Buscar iconos",
+    "none": "Ningún icono coincide.",
+    "remove": "Quitar icono",
+    "badge": "Icono de la página {{name}}",
+    "change": "Cambiar icono {{name}}",
+    "picture": "Emoji, icono o imagen"
+  },
+  "pictures": {
+    "tabImage": "Imagen",
+    "imageType": "Elige una imagen PNG, JPEG, WebP o GIF.",
+    "imageUnreadable": "Ese archivo no es una imagen que esta app pueda abrir.",
+    "imageTooDetailed": "Esa imagen tiene demasiado detalle para un icono. Prueba con una más sencilla."
   }
 }

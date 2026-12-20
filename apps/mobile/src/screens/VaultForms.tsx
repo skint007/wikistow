@@ -6,7 +6,7 @@
 // vault panel's; these only ask, and say what came of it.
 import type { PassphraseFields as Fields, PassphraseProblem } from '@wikistow/client';
 import { useCallback, useRef, useState } from 'react';
-import { Platform, Text } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 import { space, themed } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
@@ -186,6 +186,57 @@ export function RecoveryKeyForm({
         onPress={() => key.trim() && onOpen(key.trim())}
       />
       {!busy && <Button testID="recovery-back" quiet label={w.back} onPress={onBack} />}
+    </>
+  );
+}
+
+/**
+ * A new vault's recovery key to save, with two of its groups typed back,
+ * as the web's setup asks (`SaveRecoveryKey`). What was typed goes with the form.
+ */
+export function SaveRecoveryKeyForm({
+  words,
+  groups,
+  asked,
+  busy,
+  problem,
+  onSave,
+}: {
+  words: Words;
+  groups: readonly string[];
+  asked: readonly [number, number];
+  busy: boolean;
+  problem: string | null;
+  onSave: (typed: readonly string[]) => void;
+}) {
+  const styles = useStyles();
+  const w = words.vaultSetup;
+  const [typed, setTyped] = useState<[string, string]>(['', '']);
+  return (
+    <>
+      <Text style={styles.title} accessibilityRole="header">
+        {w.saveTitle}
+      </Text>
+      <Hint>{w.saveDescription}</Hint>
+      <View style={styles.key}>
+        <Text testID="setup-recovery-key" style={styles.mono} selectable>
+          {groups.join(' ')}
+        </Text>
+      </View>
+      <Hint>{w.confirmHint}</Hint>
+      {asked.map((index, i) => (
+        <LabelledField
+          key={index}
+          testID={`setup-group-${i}`}
+          label={filled(w.group, { number: (index + 1).toLocaleString() })}
+          value={typed[i] ?? ''}
+          onChangeText={(text) => setTyped((was) => (i === 0 ? [text, was[1]] : [was[0], text]))}
+          spellCheck={false}
+          editable={!busy}
+        />
+      ))}
+      {problem && <Problem>{problem}</Problem>}
+      <Button testID="setup-saved" label={w.saved} busy={busy} onPress={() => onSave(typed)} />
     </>
   );
 }

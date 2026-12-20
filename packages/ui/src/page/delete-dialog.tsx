@@ -20,7 +20,7 @@ import {
 } from '@/components/ui/dialog';
 import { ErrorLine, useAction } from '@/components/use-action';
 import { contentChanged } from '../data/content-changed';
-import { pageChange, pageWriter, queueQuery } from '../data/offline-changes';
+import { pageWriter, queueQuery } from '../data/offline-changes';
 import { trashQuery, treeQuery } from '../data/queries';
 import { useOffline } from '../data/connection';
 import { i18n, useT } from '../i18n';
@@ -45,7 +45,7 @@ export function DeletePageDialog({
   const ctx = useClient();
   const offline = useOffline();
   const { data: entries } = useQuery(queueQuery(ctx));
-  const change = pageChange(entries, page.pageId);
+  const offerDrop = queueOperations.dropOffered(entries ?? [], page.pageId);
   const made = useDroppedOnDelete(page.pageId);
   const [dropChanges, setDropChanges] = useState(false);
   const { t } = useT('page');
@@ -58,7 +58,7 @@ export function DeletePageDialog({
           </DialogTitle>
           <DialogDescription>{deleteNote({ made, offline })}</DialogDescription>
         </DialogHeader>
-        {change && !change.newPage && (
+        {offerDrop && (
           <label className="flex items-start gap-2 text-sm">
             <input
               type="checkbox"

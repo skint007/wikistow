@@ -6,7 +6,7 @@
 // rest (section 5.5).
 import { z } from 'zod';
 import { AttachmentId } from './ids.ts';
-import { SymbolName } from './metadata.ts';
+import { SymbolName } from './pictures.ts';
 import type { PagePayload } from './payload.ts';
 
 export const COVER_NAMESPACE = 'wikistow.cover';

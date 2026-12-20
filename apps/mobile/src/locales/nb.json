@@ -537,7 +537,8 @@
     "savedHere": "Frakoblet lagres det på denne enheten og sendes når du er tilkoblet igjen.",
     "needsConnection": "Trenger tilkobling",
     "name": "Navn",
-    "moving": "Flytter «{{name}}» …"
+    "moving": "Flytter «{{name}}» …",
+    "dropChanges": "Forkast endringene mine som er lagret på denne enheten og ikke sendt ennå. Ellers sendes de først og havner i papirkurven sammen med den."
   },
   "security": {
     "title": "Pålogging",
@@ -2333,7 +2334,8 @@
     "noDraft": "Denne siden har ikke noe utkast å endre.",
     "noPublication": "Denne siden har ingen publisering å endre.",
     "savingFirst": "Lagrer endringene dine før utkastet åpnes…",
-    "tickedWaits": "Det du krysset av, venter på å bli sendt"
+    "tickedWaits": "Det du krysset av, venter på å bli sendt",
+    "undo": "Angre"
   },
   "pluginTrash": {
     "titleOne": "Flytte en side til papirkurven?",
@@ -2521,5 +2523,70 @@
     "tooLarge": "{{error}} Gå tilbake og gjør den kortere.",
     "ownEditUnsaved": "Din egen redigering av denne siden er ikke lagret ennå. Lagre den eller løs den i redigeringen først.",
     "chatSendsFirst": "Din egen endring av denne siden er bare lagret på denne enheten. Prøv igjen når den er sendt."
+  },
+  "publicMarker": {
+    "open": "Offentlig lenke ›",
+    "hint": "Alle med lenken kan lese denne siden"
+  },
+  "vaultSetup": {
+    "title": "Sett opp hvelvet ditt",
+    "description": "Sidene dine krypteres på denne enheten. Velg en passordfrase som ikke er kontopassordet ditt: Serveren ser den aldri, og ingen kan tilbakestille den for deg. Kontopassordet ditt blir spurt etter for å sikre at de to er forskjellige.",
+    "creating": "Lager nøklene dine…",
+    "create": "Opprett hvelv",
+    "saveTitle": "Lagre gjenopprettingsnøkkelen din",
+    "saveDescription": "Hvis du glemmer passordfrasen, er denne nøkkelen den eneste veien inn igjen. Skriv den ned eller lagre den i en passordbehandler. Den vises ikke igjen.",
+    "confirmHint": "Skriv inn to av gruppene for å bekrefte at du har lagret den.",
+    "group": "Gruppe {{number}}",
+    "groupsDiffer": "De gruppene stemmer ikke. Sjekk nøkkelen du lagret.",
+    "saved": "Jeg har lagret den",
+    "setUp": "Hvelvet ditt er satt opp. Lås det opp med den nye passordfrasen.",
+    "setUpElsewhere": "I mellomtiden ble det satt opp et hvelv for kontoen din på en annen enhet, så ikke dette. Lås opp med passordfrasen til det hvelvet."
+  },
+  "offlineChanges": {
+    "ok": "OK",
+    "goneNewPage": "Mappen dette ble laget i, ble slettet, eller du mistet tilgangen til den, mens du var frakoblet.",
+    "goneFolder": "Mappen dette ble laget i, ble slettet, eller du mistet tilgangen til den, mens du var frakoblet.",
+    "goneRename": "Denne mappen ble slettet, eller du mistet tilgangen til den, mens du var frakoblet, så den fikk ikke nytt navn.",
+    "goneDelete": "Dette var allerede slettet, eller du mistet tilgangen til det.",
+    "goneMove": "Dette, eller mappen det ble flyttet til, ble slettet, eller du mistet tilgangen, mens du var frakoblet, så det ble ikke flyttet.",
+    "gonePublish": "Denne siden ble slettet, eller du kan ikke lenger publisere den, så den ble ikke publisert.",
+    "goneOrder": "Denne mappen ble slettet, eller du mistet tilgangen til den, mens du var frakoblet, så den ble ikke sortert.",
+    "refusedSaved": "Kunne ikke lagres.",
+    "refusedMoved": "Kunne ikke flyttes.",
+    "refusedPublished": "Ble ikke publisert.",
+    "refusedOrdered": "Ble ikke sortert.",
+    "renamedDiscard": "En mappe du endret frakoblet, ble endret av noen andre i mellomtiden, så endringen din ble ikke lagret. Forkast den, og endre mappen på nytt hvis du fortsatt vil.",
+    "kindFolder": "Ny mappe",
+    "kindNewPage": "Ny side",
+    "kindRename": "Gitt nytt navn",
+    "kindLook": "Emoji eller farge endret",
+    "kindDelete": "Slettet",
+    "kindMove": "Flyttet",
+    "kindOrder": "Ordnet",
+    "kindPublish": "Publisert",
+    "waitsFor": "Venter på «{{name}}», der endringen stoppet.",
+    "discardFolderTitle": "Forkaste «{{name}}»?",
+    "discardFolder": "Dette forkaster bare endringen av selve mappen. Sider som ble laget i den på denne enheten, blir værende; finnes ikke mappen på serveren, stopper hver av dem, og kan lagres som en ny side eller forkastes."
+  },
+  "commentMarkdown": {
+    "image": "bilde",
+    "footnotes": "Fotnoter"
+  },
+  "symbols": {
+    "tabs": "Ikon",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Ikoner",
+    "search": "Søk etter ikoner",
+    "none": "Ingen ikoner passer.",
+    "remove": "Fjern ikon",
+    "badge": "Sidens ikon {{name}}",
+    "change": "Endre ikonet {{name}}",
+    "picture": "Emoji, ikon eller bilde"
+  },
+  "pictures": {
+    "tabImage": "Bilde",
+    "imageType": "Velg et PNG-, JPEG-, WebP- eller GIF-bilde.",
+    "imageUnreadable": "Den filen er ikke et bilde denne appen kan åpne.",
+    "imageTooDetailed": "Det bildet har for mange detaljer for et ikon. Prøv et enklere."
   }
 }

@@ -537,7 +537,8 @@
     "savedHere": "Offline, viene salvato su questo dispositivo e inviato quando torni online.",
     "needsConnection": "Serve la connessione",
     "name": "Nome",
-    "moving": "Spostamento di “{{name}}”…"
+    "moving": "Spostamento di “{{name}}”…",
+    "dropChanges": "Scarta le mie modifiche salvate su questo dispositivo e non ancora inviate. Altrimenti vengono inviate prima e finiscono nel cestino insieme a esso."
   },
   "security": {
     "title": "Accesso",
@@ -2333,7 +2334,8 @@
     "noDraft": "Questa pagina non ha una bozza da modificare.",
     "noPublication": "Questa pagina non ha una pubblicazione da modificare.",
     "savingFirst": "Salvataggio delle modifiche prima che si apra la bozza…",
-    "tickedWaits": "Ciò che hai spuntato aspetta di essere inviato"
+    "tickedWaits": "Ciò che hai spuntato aspetta di essere inviato",
+    "undo": "Annulla"
   },
   "pluginTrash": {
     "titleOne": "Spostare una pagina nel cestino?",
@@ -2521,5 +2523,70 @@
     "tooLarge": "{{error}} Torna indietro e accorciala.",
     "ownEditUnsaved": "La tua modifica a questa pagina non è ancora salvata. Salvala o risolvila prima nell’editor.",
     "chatSendsFirst": "La tua modifica a questa pagina è salvata solo su questo dispositivo. Riprova quando sarà stata inviata."
+  },
+  "publicMarker": {
+    "open": "Link pubblico ›",
+    "hint": "Chiunque abbia il link può leggere questa pagina"
+  },
+  "vaultSetup": {
+    "title": "Configura la tua cassaforte",
+    "description": "Le tue pagine sono cifrate su questo dispositivo. Scegli una passphrase diversa dalla password del tuo account: il server non la vede mai e nessuno può reimpostarla per te. La password dell’account viene chiesta per assicurarsi che le due siano diverse.",
+    "creating": "Creazione delle tue chiavi…",
+    "create": "Crea cassaforte",
+    "saveTitle": "Salva la tua chiave di recupero",
+    "saveDescription": "Se dimentichi la passphrase, questa chiave è l’unico modo per rientrare. Scrivila o conservala in un gestore di password. Non verrà più mostrata.",
+    "confirmHint": "Per confermare di averla salvata, scrivi due dei suoi gruppi.",
+    "group": "Gruppo {{number}}",
+    "groupsDiffer": "Quei gruppi non corrispondono. Controlla la chiave che hai salvato.",
+    "saved": "L’ho salvata",
+    "setUp": "La tua cassaforte è configurata. Sbloccala con la nuova passphrase.",
+    "setUpElsewhere": "Nel frattempo è stata configurata una cassaforte per il tuo account su un altro dispositivo, quindi non questa. Sblocca con la passphrase di quella cassaforte."
+  },
+  "offlineChanges": {
+    "ok": "OK",
+    "goneNewPage": "La cartella in cui è stato creato è stata eliminata, oppure hai perso l’accesso, mentre eri offline.",
+    "goneFolder": "La cartella in cui è stato creato è stata eliminata, oppure hai perso l’accesso, mentre eri offline.",
+    "goneRename": "Questa cartella è stata eliminata, oppure hai perso l’accesso, mentre eri offline, quindi non è stata rinominata.",
+    "goneDelete": "Era già stato eliminato, oppure hai perso l’accesso.",
+    "goneMove": "Questo elemento, o la cartella in cui è stato spostato, è stato eliminato, oppure hai perso l’accesso, mentre eri offline, quindi non è stato spostato.",
+    "gonePublish": "Questa pagina è stata eliminata, oppure non puoi più pubblicarla, quindi non è stata pubblicata.",
+    "goneOrder": "Questa cartella è stata eliminata, oppure hai perso l’accesso, mentre eri offline, quindi non è stata ordinata.",
+    "refusedSaved": "Impossibile salvare.",
+    "refusedMoved": "Impossibile spostare.",
+    "refusedPublished": "Non pubblicato.",
+    "refusedOrdered": "Non ordinato.",
+    "renamedDiscard": "Una cartella che hai modificato offline è stata modificata nel frattempo da qualcun altro, quindi la tua modifica non è stata salvata. Scartala, poi modifica di nuovo la cartella se lo desideri ancora.",
+    "kindFolder": "Nuova cartella",
+    "kindNewPage": "Nuova pagina",
+    "kindRename": "Rinominata",
+    "kindLook": "Emoji o colore cambiati",
+    "kindDelete": "Eliminato",
+    "kindMove": "Spostato",
+    "kindOrder": "Riordinato",
+    "kindPublish": "Pubblicata",
+    "waitsFor": "Attende «{{name}}», la cui modifica si è fermata.",
+    "discardFolderTitle": "Scartare «{{name}}»?",
+    "discardFolder": "Viene scartata solo la modifica della cartella stessa. Le pagine create al suo interno su questo dispositivo restano; se la cartella non è sul server, ognuna si ferma, per essere salvata come nuova pagina o scartata."
+  },
+  "commentMarkdown": {
+    "image": "immagine",
+    "footnotes": "Note a piè di pagina"
+  },
+  "symbols": {
+    "tabs": "Icona",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Icone",
+    "search": "Cerca icone",
+    "none": "Nessuna icona corrisponde.",
+    "remove": "Rimuovi icona",
+    "badge": "Icona della pagina {{name}}",
+    "change": "Cambia icona {{name}}",
+    "picture": "Emoji, icona o immagine"
+  },
+  "pictures": {
+    "tabImage": "Immagine",
+    "imageType": "Scegli un’immagine PNG, JPEG, WebP o GIF.",
+    "imageUnreadable": "Quel file non è un’immagine che questa app può aprire.",
+    "imageTooDetailed": "Quell’immagine ha troppi dettagli per un’icona. Provane una più semplice."
   }
 }

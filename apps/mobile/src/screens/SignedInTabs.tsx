@@ -257,6 +257,12 @@ function useSending(queries: QueryClient, tools: PagesTools, confirmed: boolean)
         void reloaded(queries, ['trash']);
         tools.keepSpace(event.spaceId);
       }
+      // A change made here landed: its page was opened here, so it is kept
+      // from now on with Pages I open, as the web's `followQueue` marks it,
+      // a page made offline too, after a lock before it was sent (#1287).
+      if (event.kind === 'landed') {
+        tools.pageOpened?.({ spaceId: event.spaceId, pageId: event.pageId });
+      }
       // Resolved: what was kept for it of a page taken away goes (`changeResolved`).
       if (event.kind === 'discarded') {
         void changeResolved(ctx, event.spaceId, event.pageId).catch(() => {});
@@ -554,7 +560,12 @@ export function SignedInTabs({
     keeper.changed(given.ctx);
     // A page not on screen goes, as the web drops revisions not shown: reopened, it is read again
     // under the changed pins. One on screen keeps what it shows while it loads again.
-    queries.removeQueries({ queryKey: ['page'], type: 'inactive' });
+    // Not one a screen still reads, as its page's basis (#1298), which no fetch brings back.
+    queries.removeQueries({
+      queryKey: ['page'],
+      type: 'inactive',
+      predicate: (query) => query.getObserversCount() === 0,
+    });
     void queries.cancelQueries().then(() => queries.invalidateQueries());
   }, [given.ctx, index, keeper, queries]);
   useFollowing(queries, pages, following, keeper);

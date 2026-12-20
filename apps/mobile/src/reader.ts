@@ -71,6 +71,11 @@ export interface ReaderLibrary extends QueryLibrary {
   /** What a plugin claims, which reads as its source, run or not. */
   claimedBlock: typeof import('@wikistow/client/reader').claimedBlock;
   claimedInline: typeof import('@wikistow/client/reader').claimedInline;
+  /** The pages of link-table entries, and of query rows' links, a move may have taken elsewhere (#1316). */
+  linksAway: typeof import('@wikistow/client').linksAway;
+  rowLinksAway: typeof import('@wikistow/client').rowLinksAway;
+  /** A comment's text read, its wikilinks resolved among the pages the viewer can open (#1339). */
+  commentTree: typeof import('@wikistow/client/reader').commentTree;
 }
 
 // The tree's types, as the library's own calls take them.
@@ -476,7 +481,18 @@ export type DocumentInput = {
    * The page's banner, and its image banner and image icon as `data:`
    * addresses where they were fetched (`coverImages`), as the cover shows them (#1244).
    */
-  cover: { banner: Banner; bannerImage: string | null; iconImage: string | null };
+  cover: {
+    banner: Banner;
+    bannerImage: string | null;
+    iconImage: string | null;
+    /** Its icon of the icon set, drawn as SVG markup, or null (`coverHtml`). */
+    symbol?: string | null;
+  };
+  /**
+   * The attachments the cover shows (`coverImages`), which the list of the
+   * page's other files leaves out, as the web's Attachments panel does (#1363).
+   */
+  coverFiles?: readonly string[];
   /** The page each wikilink opens, in order (`linkedPages`). */
   linked: readonly Linked[];
   /** Each image fetched, by attachment ID, as a `data:` address. */
@@ -489,6 +505,13 @@ export type DocumentInput = {
   pages: Parameters<ReaderLibrary['resolveLinked']>[1]['pages'] | null;
   /** The page's link table (`linkTableOf`), which its own values' page links read first. */
   table: ReadonlyMap<string, string>;
+  /**
+   * Where the pages of its table's entries went, by the old page ID, where
+   * a move took them into another space this person can open (`movedTo`):
+   * a value's page link with such an entry opens it there, as the web's
+   * does (#1316). Its body's links take theirs through `linked`.
+   */
+  moved?: Moved | undefined;
   /** Whether the Properties box starts open (**Show properties**), rather than one line. */
   showProperties: boolean;
   /** The palette the page is drawn in, the app's (#1263). */
@@ -571,10 +594,14 @@ export type DiagramState =
   | { kind: 'drawn'; svg: string }
   | { kind: 'failed'; why: string | null };
 
+/** Where pages a move took into another space went, by their old page ID (`movedTo`). */
+export type Moved = ReadonlyMap<string, { spaceId: string; pageId: string }>;
+
 /** What each kind of part shows, as the app has worked it out. */
 export type PartState =
   | { kind: 'diagram'; state: DiagramState }
-  | { kind: 'query'; shown: QueryShown }
+  /** `moved`: where the pages its rows' values link to went, by each row's entry (`rowLinksAway`). */
+  | { kind: 'query'; shown: QueryShown; moved?: Moved | undefined }
   /** The page the reference names; undefined while the index is built. */
   | { kind: 'reference'; other: OtherPage | undefined }
   /** The pages that link to this one (`PageIndex.linksTo`); none shows nothing, as on the web. */
@@ -675,7 +702,7 @@ export function pageDocument(
     if (at === -1) at = outside.push(href) - 1;
     return `${OUT_SCHEME}${at}`;
   };
-  const named = new Set<string>();
+  const named = new Set<string>(input.coverFiles);
   const { words } = input;
   const parts: Part[] = [];
   const plugins: PluginParts = { blocks: [], spans: [] };
@@ -709,14 +736,29 @@ export function pageDocument(
   // Where a value's links go: a page link resolved as a body's is, by the
   // table given (the page's own, or the row's), then by title among the
   // space's pages; a web address out, as the body's are.
-  const valueScope = (selfId: string, table: ReadonlyMap<string, string>): ValueScope => ({
+  const valueScope = (
+    selfId: string,
+    table: ReadonlyMap<string, string>,
+    moved: Moved | undefined,
+  ): ValueScope => ({
     wikilink: (value) => {
       const link = lib.parseWikilink(value);
       if (!link) return { text: value };
       if (link.unsupported || link.embed || !input.pages) return { text: link.value };
       const [found] = lib.resolveLinked([link], { pages: input.pages, selfId, table });
       const pageId = found?.status === 'resolved' ? found.targets[0] : undefined;
-      if (!pageId) return { text: link.value };
+      if (!pageId) {
+        // A page a move took into another space, by its entry, when no page
+        // here has the link's title, as the web's `wikilinkView` follows it.
+        const away =
+          found?.status === 'missing' ? moved?.get(table.get(lib.linkKey(link)) ?? '') : undefined;
+        if (!away) return { text: link.value };
+        const hash = link.heading ? `#${lib.headingId(link.heading)}` : '';
+        return {
+          href: pageHref(away.spaceId, away.pageId, hash),
+          text: link.shown ?? lib.withHeading(link.target, link.heading),
+        };
+      }
       const title = input.pages.find((page) => page.id === pageId)?.title ?? link.target;
       const hash = link.heading ? `#${lib.headingId(link.heading)}` : '';
       return {
@@ -770,7 +812,7 @@ export function pageDocument(
           : [text(said)],
     );
   };
-  const ownScope = valueScope(input.pageId, input.table);
+  const ownScope = valueScope(input.pageId, input.table, input.moved);
   // A tag's search, as `tag:` reads it (the web's `tagQuery`): none for an
   // item that isn't one, as nothing, a list, or no more than a `#`.
   const tagSearch = (item: PropertyValue): string | null => {
@@ -780,7 +822,7 @@ export function pageDocument(
     return query && wellFormed(query) ? `${SEARCH_SCHEME}${encodeURIComponent(query)}` : null;
   };
   // Another page's value: that page's link resolves by title, as its table isn't this one's.
-  const otherScope = valueScope(input.pageId, new Map());
+  const otherScope = valueScope(input.pageId, new Map(), undefined);
 
   const image = (node: Element): ElementContent => {
     const alt = typeof node.properties['alt'] === 'string' ? node.properties['alt'] : '';
@@ -1108,7 +1150,7 @@ export function pageDocument(
     } else if (part.kind === 'linkedFrom' && state.kind === 'linkedFrom') {
       shown = linkedFromShown(state.pages);
     } else if (part.kind === 'query' && state.kind === 'query') {
-      shown = queryShownHtml(part, state.shown);
+      shown = queryShownHtml(part, state.shown, state.moved);
     } else {
       throw new Error(`A ${state.kind} for a ${part.kind}`);
     }
@@ -1199,7 +1241,11 @@ export function pageDocument(
   };
 
   /** A query block, as the web's `QueryTable` shows it. */
-  const queryShownHtml = (part: Part & { kind: 'query' }, shown: QueryShown): ElementContent[] => {
+  const queryShownHtml = (
+    part: Part & { kind: 'query' },
+    shown: QueryShown,
+    moved: Moved | undefined,
+  ): ElementContent[] => {
     const status = (said: string) => [element('p', { className: ['status'] }, [text(said)])];
     switch (shown.kind) {
       case 'failed':
@@ -1225,7 +1271,7 @@ export function pageDocument(
       const table = new Map(
         row.links.flatMap(({ key, pageId }) => (pageId === null ? [] : [[key, pageId] as const])),
       );
-      const scope = valueScope(row.pageId, table);
+      const scope = valueScope(row.pageId, table, moved);
       return element('tr', {}, [
         element('td', {}, [
           element('a', { href: pageHref(input.spaceId, row.pageId), className: ['page'] }, [

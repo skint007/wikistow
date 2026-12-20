@@ -1,13 +1,16 @@
 // A folder's Emoji and colour… (#1244), as the web's folder menu changes
-// them (`packages/ui/src/shell/folder-look.tsx`): its emoji from the emoji
-// picker and its colour, one of the design's tints, with a way back to ⭐ on
-// blue. It goes through the page writer, so offline it waits on this phone.
+// them (`packages/ui/src/shell/folder-look.tsx`): its emoji or icon of the
+// icon set (#1363) from the picker, and its colour, one of the design's
+// tints, with a way back to ⭐ on blue. It goes through the page writer,
+// so offline it waits on this phone.
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MetadataRevisionId } from '@wikistow/contracts';
 import { ApiError } from '@wikistow/client/api';
+import { iconAddress } from '@wikistow/client/pictures';
+import { symbolWords } from '@wikistow/client/symbols';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { Image, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import {
   DEFAULT_CHOICE,
   TINTS,
@@ -15,7 +18,7 @@ import {
   folderLookChanges,
   picked,
   sameChoice,
-  storedImage,
+  choiceImage,
   tintOf,
   type FolderChoice,
   type Tint,
@@ -24,7 +27,10 @@ import { waitingFor } from '../manage';
 import { isolated, shown } from '../pages';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
+import { pickPicture } from '../device';
+import { iconImage, refusalText } from '../image-prep';
 import { EmojiSheet } from './EmojiSheet';
+import { Picture } from './Picture';
 import { failureText } from './node-actions';
 import { Button, Problem } from './parts';
 import {
@@ -53,16 +59,18 @@ const tintLabel = (words: Words, tint: Tint) => {
   }
 };
 
-/** A folder's tile: its own image, else its emoji, on its tint. */
+/** A folder's tile: its own image, else its icon of the icon set, else its emoji, on its tint. */
 export function FolderTile({
   emoji,
   tint,
   image,
+  symbol,
   size = 48,
 }: {
   emoji: string;
   tint: string;
   image: string | null;
+  symbol: string | null;
   size?: number;
 }) {
   const styles = useStyles();
@@ -74,11 +82,13 @@ export function FolderTile({
         { width: size, height: size, backgroundColor: colors.folder[tintOf(tint)] },
       ]}
     >
-      {image ? (
-        <Image source={{ uri: image }} style={styles.fill} accessibilityIgnoresInvertColors />
-      ) : (
-        <Text style={{ fontSize: size * 0.55 }}>{shown(emoji)}</Text>
-      )}
+      <Picture
+        image={image}
+        symbol={symbol}
+        // As the emoji would be, 1.2 times its size, as the web draws one.
+        size={Math.round(size * 0.55 * 1.2)}
+        emoji={<Text style={{ fontSize: size * 0.55 }}>{shown(emoji)}</Text>}
+      />
     </View>
   );
 }
@@ -128,9 +138,14 @@ export function FolderLookScreen({
   // saving, where the server refuses a stale one and this save's own change
   // comes next.
   const head = loaded?.head;
+  // The version shown now, for an image still being made ready when it changes.
+  const headNow = useRef(head);
+  headNow.current = head;
   useEffect(() => {
     if (!busy && choice && head !== undefined && choice.head !== head) {
       setChoice(null);
+      // A picker opened on the old version goes too, so nothing is picked on the new one unseen.
+      setPicking(false);
       setProblem(w.folderStale);
     }
   }, [busy, choice, head, w]);
@@ -198,28 +213,32 @@ export function FolderLookScreen({
       if (mounted.current) setBusy(false);
     }
   };
-  const image = look.image ? storedImage(opened) : null;
+  const image = choiceImage(look, opened);
   return (
     <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
       <Text style={styles.note}>
         {w.folderNote}
         {offline ? ` ${words.manage.savedHere}` : ''}
       </Text>
-      <Text style={styles.label}>{w.emoji}</Text>
+      <Text style={styles.label}>{words.symbols.picture}</Text>
       <View style={styles.line}>
         <Pressable
           testID="folder-emoji"
           accessibilityRole="button"
           accessibilityLabel={
-            image ? w.changeImage : filled(w.changeEmoji, { emoji: shown(look.emoji) })
+            image
+              ? w.changeImage
+              : look.symbol
+                ? filled(words.symbols.change, { name: symbolWords(look.symbol) })
+                : filled(w.changeEmoji, { emoji: shown(look.emoji) })
           }
           onPress={() => setPicking(true)}
           style={({ pressed }) => [styles.pick, pressed && styles.pressed]}
         >
-          <FolderTile emoji={look.emoji} tint={look.tint} image={image} />
+          <FolderTile emoji={look.emoji} tint={look.tint} image={image} symbol={look.symbol} />
         </Pressable>
       </View>
-      {imageWaits && look.image && <Text style={styles.note}>{w.imageStays}</Text>}
+      {imageWaits && image && <Text style={styles.note}>{w.imageStays}</Text>}
       <Text style={styles.label} accessibilityRole="header">
         {w.colour}
       </Text>
@@ -237,7 +256,13 @@ export function FolderLookScreen({
               style={styles.tintChoice}
             >
               <View style={[styles.ring, chosen && styles.ringChosen]}>
-                <FolderTile emoji={look.emoji} tint={tint} image={null} size={36} />
+                <FolderTile
+                  emoji={look.emoji}
+                  tint={tint}
+                  image={null}
+                  symbol={look.symbol}
+                  size={36}
+                />
               </View>
               <Text style={[styles.tintName, chosen && styles.tintNameChosen]}>
                 {tintLabel(words, tint)}
@@ -263,8 +288,49 @@ export function FolderLookScreen({
           words={words}
           current={look.emoji}
           // Choosing an emoji drops the icon or image, so it shows.
-          onPick={(emoji) => pick({ ...base, emoji, symbol: false, image: false })}
-          onClose={() => setPicking(false)}
+          onPick={(emoji) => pick({ ...base, emoji, symbol: null, image: null })}
+          // Choosing an icon drops the image; the emoji stays to fall back on.
+          symbol={{
+            current: look.symbol,
+            onPick: (symbol) => pick({ ...base, symbol, image: null }),
+            onRemove: () => pick({ ...base, symbol: null }),
+          }}
+          // An image picked drops the icon; offline, or with a change of the
+          // folder waiting, it can't change, as on the web.
+          image={{
+            current: image,
+            onPick: async (wanted) => {
+              // Picked on this version: another change of the folder meanwhile drops it, as the choice goes.
+              const began = loaded.head;
+              const picture = await pickPicture();
+              if (!picture) return false;
+              try {
+                const icon = await iconImage(picture);
+                if (!wanted()) return false;
+                if (headNow.current !== began) {
+                  // Changed meanwhile: nothing is kept, saying so, as for a choice made.
+                  setPicking(false);
+                  setProblem(w.folderStale);
+                  return false;
+                }
+                pick({ ...base, symbol: null, image: { icon, address: iconAddress(icon) } });
+                return true;
+              } catch (error) {
+                throw new Error(refusalText(words, error) ?? words.edit.fileNotAdded);
+              } finally {
+                picture.release();
+              }
+            },
+            ...(image && { onRemove: () => pick({ ...base, image: null }) }),
+            waits: imageWaits
+              ? offline
+                ? words.manage.needsConnection
+                : words.manage.sendsFirst
+              : null,
+          }}
+          onClose={() => {
+            setPicking(false);
+          }}
         />
       )}
     </ScrollView>
@@ -277,7 +343,6 @@ const useStyles = themed((colors) => ({
   label: { fontSize: 15, fontWeight: '700', color: colors.foreground, marginTop: space.small },
   line: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.medium },
   tile: { borderRadius: 12, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  fill: { width: '100%', height: '100%' },
   pick: {
     padding: 4,
     borderRadius: 16,

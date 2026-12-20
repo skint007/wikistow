@@ -1,11 +1,18 @@
 import { describe, expect, it } from 'vite-plus/test';
-import { ICON_NAMESPACE, SYMBOL_NAMESPACE, type NodeMetadata } from '@wikistow/client';
+import {
+  folderIconChange,
+  ICON_NAMESPACE,
+  SYMBOL_NAMESPACE,
+  type NodeMetadata,
+} from '@wikistow/client';
 import type { SpaceId } from '@wikistow/contracts';
 import {
-  PICTURE_KEYS,
   confirmsDelete,
-  hasPicture,
+  edited,
+  editsAt,
   lookChanges,
+  lookOf,
+  shownLook,
   moved,
   orderOffers,
   personalFirst,
@@ -90,45 +97,103 @@ describe('the space’s own actions', () => {
 
 describe('Name and look…', () => {
   const symbol = { [SYMBOL_NAMESPACE]: { format: 1, name: 'leaf' } };
+  const image = { [ICON_NAMESPACE]: { format: 1, mediaType: 'image/png', data: 'AAAA' } };
 
-  it('names the extensions the client writes a space’s icon and image in', () => {
-    expect([...PICTURE_KEYS].sort()).toEqual([ICON_NAMESPACE, SYMBOL_NAMESPACE].sort());
-    expect(hasPicture(metadata({ extensions: symbol }))).toBe(true);
-    expect(hasPicture(metadata({ extensions: { [ICON_NAMESPACE]: null } }))).toBe(false);
+  it('starts from the space as it is: its emoji, icon and image', () => {
+    expect(lookOf(metadata({ emoji: '🌱', extensions: { ...symbol, ...image } }))).toEqual({
+      name: 'Garden',
+      emoji: '🌱',
+      symbol: 'leaf',
+      image: 'kept',
+    });
+    expect(lookOf(metadata())).toEqual({ name: 'Garden', emoji: null, symbol: null, image: null });
   });
 
   it('saves only what changed', () => {
     const current = metadata({ emoji: '🌱' });
-    expect(lookChanges(current, { name: 'Garden', emoji: '🌱' }, false)).toBeNull();
-    expect(lookChanges(current, { name: '  Plot ', emoji: '🌱' }, false)).toEqual({
-      name: 'Plot',
-    });
-    expect(lookChanges(current, { name: 'Garden', emoji: '🌻' }, true)).toEqual({ emoji: '🌻' });
-    expect(lookChanges(current, { name: 'Garden', emoji: null }, false)).toEqual({ emoji: null });
+    expect(lookChanges(current, {})).toBeNull();
+    expect(lookChanges(current, { name: 'Garden', emoji: '🌱' })).toBeNull();
+    expect(lookChanges(current, { name: '  Plot ' })).toEqual({ name: 'Plot' });
+    expect(lookChanges(current, { emoji: '🌻' })).toEqual({ emoji: '🌻' });
+    expect(lookChanges(current, { emoji: null })).toEqual({ emoji: null });
   });
 
   it('saves nothing for an empty name', () => {
-    expect(lookChanges(metadata(), { name: '   ', emoji: '🌻' }, true)).toBeNull();
+    expect(lookChanges(metadata(), { name: '   ', emoji: '🌻' })).toBeNull();
   });
 
-  it('drops the icon or image for an emoji chosen or initials, and keeps them for a name alone', () => {
+  it('writes an icon chosen, and drops the icon or image where they go', () => {
     const current = metadata({
       emoji: '🌱',
-      extensions: { ...symbol, other: { kept: true } },
+      extensions: { ...symbol, ...image, other: { kept: true } },
     });
-    expect(lookChanges(current, { name: 'Plot', emoji: '🌱' }, false)).toEqual({ name: 'Plot' });
-    expect(lookChanges(current, { name: 'Garden', emoji: '🌻' }, true)).toEqual({
-      emoji: '🌻',
-      extensions: { [SYMBOL_NAMESPACE]: null },
+    expect(lookChanges(current, { name: 'Plot' })).toEqual({ name: 'Plot' });
+    expect(lookChanges(current, { symbol: 'sprout', image: null })).toEqual({
+      extensions: {
+        [SYMBOL_NAMESPACE]: { format: 1, name: 'sprout' },
+        [ICON_NAMESPACE]: null,
+      },
     });
-    // The same emoji chosen again still shows it in place of the icon.
-    expect(lookChanges(current, { name: 'Garden', emoji: '🌱' }, true)).toEqual({
-      extensions: { [SYMBOL_NAMESPACE]: null },
+    // An emoji chosen, even the same one, shows in place of the icon and image.
+    expect(lookChanges(current, { emoji: '🌱', symbol: null, image: null })).toEqual({
+      extensions: { [SYMBOL_NAMESPACE]: null, [ICON_NAMESPACE]: null },
     });
-    expect(lookChanges(current, { name: 'Garden', emoji: null }, true)).toEqual({
+    expect(lookChanges(current, { emoji: null, symbol: null, image: null })).toEqual({
       emoji: null,
-      extensions: { [SYMBOL_NAMESPACE]: null },
+      extensions: { [SYMBOL_NAMESPACE]: null, [ICON_NAMESPACE]: null },
     });
+  });
+
+  it('saves only the parts changed, over the space as it is', () => {
+    const opened = metadata({ emoji: '🌱', extensions: { ...symbol, ...image } });
+    const edits = edited(opened, null, { ...shownLook(opened, null), name: 'Plot' }, 'm1');
+    expect(edits).toEqual({ name: 'Plot', head: 'm1' });
+    expect(shownLook(opened, edits)).toEqual({
+      name: 'Plot',
+      emoji: '🌱',
+      symbol: 'leaf',
+      image: 'kept',
+    });
+    expect(lookChanges(opened, edits)).toEqual({ name: 'Plot' });
+    const more = edited(
+      opened,
+      edits,
+      { ...shownLook(opened, edits), emoji: '🌻', symbol: null, image: null },
+      'm9',
+    );
+    expect(more.head).toBe('m1');
+    expect(lookChanges(opened, more)).toEqual({
+      name: 'Plot',
+      emoji: '🌻',
+      extensions: { [SYMBOL_NAMESPACE]: null, [ICON_NAMESPACE]: null },
+    });
+  });
+
+  it('writes an image picked, dropping the icon', () => {
+    const current = metadata({ extensions: symbol });
+    const icon = { mediaType: 'image/png' as const, bytes: new Uint8Array([1, 2, 3]) };
+    const edits = edited(
+      current,
+      null,
+      { ...shownLook(current, null), symbol: null, image: { icon, address: 'data:x' } },
+      'm1',
+    );
+    expect(lookChanges(current, edits)).toEqual({
+      extensions: { [SYMBOL_NAMESPACE]: null, ...folderIconChange(icon) },
+    });
+  });
+
+  it('drops a choice begun on a version another owner changed since', () => {
+    const opened = metadata({ extensions: image });
+    const edits = edited(
+      opened,
+      null,
+      { ...shownLook(opened, null), name: 'Plot', symbol: 'sprout' },
+      'm1',
+    );
+    expect(editsAt(edits, 'm1')).toEqual({ edits, dropped: false });
+    expect(editsAt(edits, 'm2')).toEqual({ edits: null, dropped: true });
+    expect(editsAt(null, 'm2')).toEqual({ edits: null, dropped: false });
   });
 });
 

@@ -1,6 +1,12 @@
 import { Ionicons } from '@expo/vector-icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CommentQuote, IdentityId, QuoteText, commentOperations } from '@wikistow/client';
+import type {
+  CommentQuote,
+  IdentityId,
+  LinkablePage,
+  QuoteText,
+  commentOperations,
+} from '@wikistow/client';
 import { ApiError } from '@wikistow/client/api';
 import {
   useEffect,
@@ -43,6 +49,8 @@ import { isolated, shown } from '../pages';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import type { PagesTools } from './PagesTab';
+import { CommentText, shownText } from './CommentText';
+import type { CommentLink } from '../comment-markdown';
 
 type Thread = commentOperations.ShownThread;
 type Comment = commentOperations.ShownComment;
@@ -142,6 +150,10 @@ export type CommentsSheetProps = {
    * which another page's editor could open above this one's.
    */
   onNewComments: (() => void) | null;
+  /** The pages the viewer can open in the space (`linkablePages`), which comments' wikilinks name; null until known. */
+  pages: readonly LinkablePage[] | null;
+  /** Follow a link in a comment: a page, the sheet gone, or the browser. */
+  onLink: (to: CommentLink) => void;
 };
 
 /**
@@ -153,7 +165,7 @@ export type CommentsSheetProps = {
  */
 export function CommentsSheet(props: CommentsSheetProps) {
   const styles = useStyles();
-  const { open, close, onShow, onNewComments } = props;
+  const { open, close, onShow, onNewComments, onLink } = props;
   // Android's sheet takes the whole screen, under the status bar: iOS's is a page sheet below it.
   const insets = useSafeAreaInsets();
   // How many of its boxes are sending: the sheet stays until each has its
@@ -164,6 +176,10 @@ export function CommentsSheet(props: CommentsSheetProps) {
   const staying = {
     close: () => {
       if (idle) close();
+    },
+    // A link, read out by a screen reader too, goes nowhere while a comment is on its way.
+    onLink: (to: CommentLink) => {
+      if (idle) onLink(to);
     },
     onShow: onShow
       ? (thread: string) => {
@@ -258,6 +274,8 @@ function Threads({
   findsPassages = false,
   onShow,
   onNewComments,
+  pages,
+  onLink,
 }: CommentsSheetProps & { sending: boolean; onSending: (now: boolean) => void }) {
   const colors = useColors();
   const styles = useStyles();
@@ -363,6 +381,8 @@ function Threads({
     onChanged: changed,
     onSending,
     sending: anySending,
+    pages,
+    onLink,
   };
   // While any comment of the sheet is sent, the new one's passage stays with it.
   const quoteShown = quote && (
@@ -532,15 +552,9 @@ type Shared = {
   onSending: (now: boolean) => void;
   /** Any box of the sheet is sending. */
   sending: boolean;
+  pages: readonly LinkablePage[] | null;
+  onLink: (to: CommentLink) => void;
 };
-
-/** A comment's text, its line breaks and tabs as written, anything unsafe shown by its code point. */
-const shownText = (text: string) =>
-  text
-    .replace(/\r\n?/g, '\n')
-    .split('\n')
-    .map((line) => line.split('\t').map(shown).join('\t'))
-    .join('\n');
 
 /** A passage's text, dimmed, as a comment's quote shows it. */
 function QuoteShown({ quote }: { quote: QuoteText }) {
@@ -715,6 +729,8 @@ function CommentItem({
   onSending,
   sending,
   resolve,
+  pages,
+  onLink,
 }: {
   comment: Comment;
   audience: 'draft' | 'published';
@@ -821,9 +837,14 @@ function CommentItem({
             }}
           />
         ) : (
-          <Text selectable style={styles.text}>
-            {shownText(state.payload.text)}
-          </Text>
+          <CommentText
+            tools={tools}
+            text={state.payload.text}
+            spaceId={page.spaceId}
+            pageId={page.pageId}
+            pages={pages}
+            onLink={onLink}
+          />
         ))}
       {state.kind === 'newer-format' && <Text style={styles.note}>{said.newerFormat}</Text>}
       {state.kind === 'unreadable' && <Text style={styles.note}>{said.unreadableComment}</Text>}
@@ -1026,7 +1047,6 @@ const useStyles = themed((colors) => ({
   comment: { gap: 4 },
   meta: { flex: 1, fontSize: 13, color: colors.muted },
   author: { fontWeight: '700', color: colors.foreground },
-  text: { fontSize: 16, lineHeight: 22, color: colors.foreground },
   textButton: { alignSelf: 'flex-start', paddingVertical: 4 },
   textButtonLabel: { fontSize: 15, fontWeight: '700', color: colors.muted },
   fold: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4 },

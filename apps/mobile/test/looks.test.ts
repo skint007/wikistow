@@ -20,6 +20,7 @@ import {
 import {
   DEFAULT_CHOICE,
   ICON_KEY,
+  choiceImage,
   SYMBOL_KEY,
   TINTS,
   folderChoice,
@@ -90,21 +91,74 @@ describe('a folder’s look', () => {
       tint: 'pink',
       extensions: {},
     });
-    expect(folderLookChanges(current, { ...look, emoji: '🌻', symbol: false })).toEqual({
+    expect(folderLookChanges(current, { ...look, emoji: '🌻', symbol: null })).toEqual({
       emoji: '🌻',
       tint: 'green',
       extensions: { [SYMBOL_KEY]: null },
     });
   });
 
+  it('starts from the folder’s icon, and saves another chosen, dropping its image', () => {
+    const current = metadata({
+      extensions: {
+        [SYMBOL_KEY]: { format: 1, name: 'leaf' },
+        ...folderIconChange({ mediaType: 'image/png', bytes: PNG }),
+      },
+    });
+    const look = folderChoice(current);
+    expect(look).toMatchObject({ symbol: 'leaf', image: 'kept' });
+    expect(folderLookChanges(current, { ...look, symbol: 'sprout', image: null })).toEqual({
+      emoji: '⭐',
+      tint: 'blue',
+      extensions: { [SYMBOL_KEY]: { format: 1, name: 'sprout' }, [ICON_KEY]: null },
+    });
+    // An icon the folder names wrongly counts as none.
+    expect(
+      folderChoice(metadata({ extensions: { [SYMBOL_KEY]: { format: 1, name: 'Not A Name' } } }))
+        .symbol,
+    ).toBeNull();
+  });
+
   it('keeps the image while it can’t change, as offline', () => {
     const current = folderChoice(
       metadata({ extensions: folderIconChange({ mediaType: 'image/png', bytes: PNG }) }),
     );
-    expect(current.image).toBe(true);
-    const next = { ...current, emoji: '🌻', symbol: false, image: false };
-    expect(picked(current, next, true).image).toBe(true);
-    expect(picked(current, next, false).image).toBe(false);
+    expect(current.image).toBe('kept');
+    const next = { ...current, emoji: '🌻', symbol: null, image: null };
+    expect(picked(current, next, true).image).toBe('kept');
+    expect(picked(current, next, false).image).toBeNull();
+  });
+
+  it('keeps the icon an image picked online would replace, once it can’t change', () => {
+    const current = folderChoice(
+      metadata({ extensions: { [SYMBOL_KEY]: { format: 1, name: 'leaf' } } }),
+    );
+    const icon = { mediaType: 'image/webp' as const, bytes: new Uint8Array([1]) };
+    const next = { ...current, symbol: null, image: { icon, address: 'data:x' } };
+    expect(picked(current, next, true)).toEqual(current);
+    expect(picked(current, next, false)).toBe(next);
+    // An icon removed by choice stays removed.
+    expect(picked(current, { ...current, symbol: null }, true).symbol).toBeNull();
+  });
+
+  it('writes an image picked in place of the icon, and shows it before it is saved', () => {
+    const current = metadata({ extensions: { [SYMBOL_KEY]: { format: 1, name: 'leaf' } } });
+    const icon = { mediaType: 'image/webp' as const, bytes: new Uint8Array([1, 2, 3]) };
+    const look = { ...folderChoice(current), symbol: null, image: { icon, address: 'data:x' } };
+    expect(choiceImage(look, current)).toBe('data:x');
+    expect(folderLookChanges(current, look)).toEqual({
+      emoji: '⭐',
+      tint: 'blue',
+      extensions: {
+        [SYMBOL_KEY]: null,
+        ...folderIconChange(icon),
+      },
+    });
+    const kept = metadata({ extensions: folderIconChange({ mediaType: 'image/png', bytes: PNG }) });
+    expect(choiceImage(folderChoice(kept), kept)).toBe(storedImage(kept));
+    expect(folderLookChanges(kept, { ...folderChoice(kept), image: null })?.extensions).toEqual({
+      [ICON_KEY]: null,
+    });
   });
 });
 
@@ -178,7 +232,7 @@ describe('a page’s cover', () => {
     expect(tokensCss('slate')).toContain('--cover: radial-gradient(circle at 20% 35%');
   });
 
-  it('puts the page’s image in its badge, else its emoji, else none', () => {
+  it('puts the page’s image in its badge, else its icon, else its emoji, else none', () => {
     const words = { badgeEmoji: 'Page emoji {{emoji}}', badgeImage: 'Page image' };
     const theme = { kind: 'theme' } as const;
     expect(
@@ -191,6 +245,21 @@ describe('a page’s cover', () => {
     expect(coverHtml({ banner: theme, bannerImage: null, iconImage: null }, '🌱', words)).toContain(
       'aria-label="Page emoji 🌱"',
     );
+    const svg = '<svg role="img" aria-label="Page icon leaf"></svg>';
+    const withIcon = coverHtml(
+      { banner: theme, bannerImage: null, iconImage: null, symbol: svg },
+      '🌱',
+      words,
+    );
+    expect(withIcon).toContain(`<span class="badge symbol">${svg}</span>`);
+    expect(withIcon).not.toContain('Page emoji');
+    expect(
+      coverHtml(
+        { banner: theme, bannerImage: null, iconImage: 'data:image/png;base64,AA==', symbol: svg },
+        '🌱',
+        words,
+      ),
+    ).not.toContain('<svg');
     expect(
       coverHtml({ banner: theme, bannerImage: null, iconImage: null }, null, words),
     ).not.toContain('badge');

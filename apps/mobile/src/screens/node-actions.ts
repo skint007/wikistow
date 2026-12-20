@@ -123,13 +123,22 @@ export async function renameFolder(here: Here, acting: Acting, name: string): Pr
  * waiting here to go, or, made offline and not sent, gone for good. Put in
  * the trash, a notice says so, with Undo, which restores it.
  */
-export async function deleteNode(here: Here, acting: Acting): Promise<void> {
+export async function deleteNode(
+  here: Here,
+  acting: Acting,
+  /**
+   * For a page with changes waiting here: drop them, as the person chose
+   * (`dropOffered`), rather than send them first, as the web's dialog offers.
+   */
+  { dropChanges = false }: { dropChanges?: boolean } = {},
+): Promise<void> {
   const { tools } = here;
   const deleted = await writer(tools).deleteNode({
     spaceId: acting.spaceId,
     nodeId: acting.id,
     node: acting.kind,
     name: acting.name,
+    dropChanges,
   });
   await reload(here, acting.spaceId);
   if (deleted !== 'trashed') return;

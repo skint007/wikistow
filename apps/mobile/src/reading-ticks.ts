@@ -27,7 +27,13 @@ import { filled, type Words } from './words';
 export type ReadingLibrary = PagesLibrary['reading'];
 
 /** A task's box tapped in the reader, as its script says (`wikistowTasks`). */
-export type Tapped = { read: string; offset: number; checked: boolean };
+export type Tapped = {
+  read: string;
+  offset: number;
+  checked: boolean;
+  /** The load of the page the boxes shown were sent from (`asked`), 0 if unsaid. */
+  at?: number;
+};
 
 /** What the page shows ticks from: the read it was drawn from, its text, and that text as shown, the changes queued made. */
 export type ShownTasks = { mark: string; read: string; shown: string };
@@ -304,7 +310,31 @@ export async function ticksWaiting(
   const queue = ctx.keptContent?.queue;
   if (!queue) return null;
   const waiting = await queue.waiting(page.pageId).catch(() => null);
-  if (!waiting) return null;
+  const queued = waiting ? ticksQueued(waiting) : null;
+  if (!queued) return null;
+  const { change } = queued;
+  if (!change.basedOn) return null;
+  const base = await library.openRevisionOf(ctx, page, 'draft', change.basedOn).catch(() => null);
+  if (base?.opened.kind !== 'current') return null;
+  const based = library.editing.revisePayload(base.opened, {});
+  return reading.onlyTicked(based, change.payload)
+    ? { markdown: change.payload.markdown, version: change.version }
+    : null;
+}
+
+/**
+ * What the page's entries in the phone's queue hold, as ticks waiting
+ * offline leave them: the draft, saved over one of the server's and not
+ * stopped, and the Publish its ticks queued, over the publication, of the
+ * draft as it is (#700), with nothing else of the page's beside them, as
+ * the web's `ticksOnly` asks. Null for anything else. Whether the draft
+ * holds only ticks is for its text to say (`ticksWaiting`). Undo is
+ * offered only where this holds, as it reads the draft by the same rule.
+ */
+export function ticksQueued(waiting: readonly queueOperations.QueueEntry[]): {
+  change: queueOperations.QueuedPage;
+  publish: queueOperations.QueuedPublish;
+} | null {
   const change = waiting.find((each) => each.kind === 'page');
   const publish = waiting.find((each) => each.kind === 'publish');
   if (change?.kind !== 'page' || publish?.kind !== 'publish') return null;
@@ -313,12 +343,7 @@ export async function ticksWaiting(
   if (!publish.publishedOn || publish.draft?.version !== change.version || publish.failure)
     return null;
   if (waiting.some((each) => each !== change && each !== publish)) return null;
-  const base = await library.openRevisionOf(ctx, page, 'draft', change.basedOn).catch(() => null);
-  if (base?.opened.kind !== 'current') return null;
-  const based = library.editing.revisePayload(base.opened, {});
-  return reading.onlyTicked(based, change.payload)
-    ? { markdown: change.payload.markdown, version: change.version }
-    : null;
+  return { change, publish };
 }
 
 /**
@@ -340,4 +365,35 @@ export function tickedPublishOf({
 }): boolean {
   if (!waiting?.publishedOn || !waiting.change || !change || change.newPage) return false;
   return waiting.draft?.version === change.version;
+}
+
+/**
+ * Whether Undo is offered for what was ticked offline (#1385): only where
+ * the page's own load found it waiting (`ticked`, from `ticksWaiting`,
+ * which Undo reads by again), of the draft the queue holds now, with
+ * nothing else of the page's beside it (`undoable`, from `ticksQueued`).
+ */
+export function undoOffered(
+  queued: { undoable: boolean; change: queueOperations.QueuedPage | null },
+  ticked: { version: number } | null,
+): boolean {
+  return queued.undoable && ticked !== null && ticked.version === queued.change?.version;
+}
+
+/**
+ * Whether what was ticked on the draft at `version`, which Undo was pressed
+ * on, is taken back already: this app's own flush took it back, its ticks
+ * unticked again (`ticksOnDevice`, through `ownSaves`), and nothing of the
+ * page's waits in the queue (`waiting`, read strictly). Not where another
+ * window or the sender took it: Undo is then refused, as it can't say
+ * what became of the ticks.
+ */
+export function undoneAlready(
+  reading: Pick<ReadingLibrary, 'ownSaves' | 'reaches'>,
+  pageId: string,
+  version: number | null,
+  waiting: readonly unknown[],
+): boolean {
+  if (version === null || waiting.length > 0) return false;
+  return reading.reaches(reading.ownSaves(pageId), version, null);
 }

@@ -8,7 +8,12 @@ import { noteActivity } from '../activity';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { ApiError, noAnswer } from '@wikistow/client/api';
 import type { SpaceId } from '@wikistow/contracts';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { iconAddress } from '@wikistow/client/pictures';
+import { symbolWords } from '@wikistow/client/symbols';
+import { pickPicture } from '../device';
+import { iconImage, refusalText } from '../image-prep';
+import { storedImage } from '../looks';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -26,20 +31,23 @@ import { groupName, named, sharingMessage } from '../sharing';
 import {
   confirmsDelete,
   personalFirst,
-  hasPicture,
+  edited,
+  editsAt,
   lookChanges,
-  lookOf,
+  shownLook,
   moved,
   orderOffers,
   spaceOffers,
   whoLoses,
   type SpaceAction,
+  type LookEdits,
   type SpaceLook,
   type SpaceOffer,
 } from '../spaces';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { EmojiSheet } from './EmojiSheet';
+import { Picture } from './Picture';
 import type { ExtraItem } from './NodeSheet';
 import { showNotice } from './Notice';
 import { ownerWorkChanged } from './PendingOwnerWork';
@@ -174,28 +182,55 @@ function leave<Name extends keyof PagesParams>(
   navigation.reset({ routes, index: routes.length - 1 } as never);
 }
 
-/** A space's tile: its emoji, or the initials of its name, as the web's tiles show it. */
-export function SpaceTile({ emoji, name }: { emoji: string | null; name: string }) {
+/**
+ * A space's tile: its image, else its icon of the icon set, else its
+ * emoji, else the initials of its name, as the web's tiles show it.
+ */
+export function SpaceTile({
+  emoji,
+  name,
+  image = null,
+  symbol = null,
+}: {
+  emoji: string | null;
+  name: string;
+  image?: string | null;
+  symbol?: string | null;
+}) {
   const styles = useStyles();
+  const colors = useColors();
   return (
     <View style={styles.tile}>
-      <Text style={emoji ? styles.tileEmoji : styles.tileText} numberOfLines={1}>
-        {emoji ? shown(emoji) : initials(shown(name))}
-      </Text>
+      <Picture
+        image={image}
+        symbol={symbol}
+        size={31}
+        // On the tile's own colour, as its initials are.
+        colour={colors.onPrimary}
+        emoji={
+          <Text style={emoji ? styles.tileEmoji : styles.tileText} numberOfLines={1}>
+            {emoji ? shown(emoji) : initials(shown(name))}
+          </Text>
+        }
+      />
     </View>
   );
 }
 
-/** The emoji tile that opens the picker, and what it is called for a screen reader. */
+/** The tile that opens the picker, and what it is called for a screen reader. */
 function EmojiTile({
   words,
   emoji,
   name,
+  image = null,
+  symbol = null,
   onPress,
 }: {
   words: Words;
   emoji: string | null;
   name: string;
+  image?: string | null;
+  symbol?: string | null;
   onPress: () => void;
 }) {
   const styles = useStyles();
@@ -204,12 +239,18 @@ function EmojiTile({
       testID="space-emoji"
       accessibilityRole="button"
       accessibilityLabel={
-        emoji ? filled(words.spaces.changeEmoji, { emoji }) : words.spaces.addEmoji
+        image
+          ? words.looks.changeImage
+          : symbol
+            ? filled(words.symbols.change, { name: symbolWords(symbol) })
+            : emoji
+              ? filled(words.spaces.changeEmoji, { emoji })
+              : words.spaces.addEmoji
       }
       onPress={onPress}
       style={({ pressed }) => [styles.pick, pressed && styles.pressed]}
     >
-      <SpaceTile emoji={emoji} name={name} />
+      <SpaceTile emoji={emoji} name={name} image={image} symbol={symbol} />
     </Pressable>
   );
 }
@@ -331,7 +372,7 @@ const metadataOf = (tree: Tree | undefined) => {
 
 /**
  * Name and look…, for an owner, as the web's: the space's name and its
- * emoji, or its initials. Read from the tree each time, so a save after a
+ * emoji or icon of the icon set (#1363), or its initials. Read from the tree each time, so a save after a
  * refusal is based on what it loaded again. Only what was changed is saved.
  */
 export function SpaceLookScreen({
@@ -346,13 +387,31 @@ export function SpaceLookScreen({
   const tree = useQuery(treeOptions(tools, spaceId));
   useSignedOutOn(tools, tree.error);
   const current = metadataOf(shownData(tree));
-  // What the person changed, until they save; null shows the space as it is.
-  const [picked, setPicked] = useState<(SpaceLook & { dropPictures: boolean }) | null>(null);
+  // The parts the person changed, until they save; the rest shows the
+  // space as it is now. Only those are saved, so another owner's change
+  // meanwhile stays.
+  const [edits, setEdits] = useState<LookEdits | null>(null);
   const [picking, setPicking] = useState(false);
   const { busy, error, setError, run } = useAction(
     tools,
     (caught) => failureOf(tools, caught) ?? '',
   );
+  // Another owner changed the space since the choice began: it goes,
+  // saying so, as the folder's look does, so a save never writes it over
+  // theirs. Not while saving, whose own change comes next.
+  const head = current?.loaded.head;
+  // The version shown now, for an image still being made ready when it changes.
+  const headNow = useRef(head);
+  headNow.current = head;
+  useEffect(() => {
+    if (busy || head === undefined) return;
+    const kept = editsAt(edits, head);
+    if (!kept.dropped) return;
+    setEdits(kept.edits);
+    // A picker opened on the old version goes too, so nothing is picked on the new one unseen.
+    setPicking(false);
+    setError(words.spaces.lookStale);
+  }, [busy, edits, head, setError, words]);
   if (!current) {
     return (
       <Form>
@@ -360,11 +419,27 @@ export function SpaceLookScreen({
       </Form>
     );
   }
-  const look = picked ?? { ...lookOf(current.opened), dropPictures: false };
-  const showsPicture = look.emoji !== null || (!look.dropPictures && hasPicture(current.opened));
+  const look = shownLook(current.opened, edits);
+  const setPicked = (next: SpaceLook | null) => {
+    setError(null);
+    setEdits(next && edited(current.opened, edits, next, current.loaded.head));
+  };
+  const image =
+    look.image === 'kept'
+      ? storedImage(current.opened)
+      : look.image === null
+        ? null
+        : look.image.address;
+  const showsPicture = look.emoji !== null || look.symbol !== null || look.image !== null;
   const save = () =>
     run(async () => {
-      const changes = lookChanges(current.opened, look, look.dropPictures);
+      const kept = editsAt(edits, current.loaded.head);
+      if (kept.dropped) {
+        setEdits(kept.edits);
+        setError(words.spaces.lookStale);
+        return;
+      }
+      const changes = lookChanges(current.opened, edits ?? {});
       if (!look.name.trim()) return;
       if (changes) {
         try {
@@ -412,12 +487,14 @@ export function SpaceLookScreen({
         returnKeyType="done"
         onSubmitEditing={() => void save()}
       />
-      <Text style={styles.label}>{words.spaces.picture}</Text>
+      <Text style={styles.label}>{words.symbols.picture}</Text>
       <View style={styles.pictureLine}>
         <EmojiTile
           words={words}
           emoji={look.emoji}
           name={look.name}
+          image={image}
+          symbol={look.symbol}
           onPress={() => setPicking(true)}
         />
         {showsPicture && (
@@ -425,7 +502,7 @@ export function SpaceLookScreen({
             testID="space-initials"
             quiet
             label={words.spaces.initials}
-            onPress={() => setPicked({ ...look, emoji: null, dropPictures: true })}
+            onPress={() => setPicked({ ...look, emoji: null, symbol: null, image: null })}
           />
         )}
       </View>
@@ -442,9 +519,44 @@ export function SpaceLookScreen({
           words={words}
           current={look.emoji}
           // Choosing an emoji drops the icon or image, so it shows; removing it keeps them.
-          onPick={(emoji) => setPicked({ ...look, emoji, dropPictures: true })}
+          onPick={(emoji) => setPicked({ ...look, emoji, symbol: null, image: null })}
           onRemove={() => setPicked({ ...look, emoji: null })}
-          onClose={() => setPicking(false)}
+          // Choosing an icon drops the image, and the other way round; the
+          // emoji stays to fall back on.
+          symbol={{
+            current: look.symbol,
+            onPick: (symbol) => setPicked({ ...look, symbol, image: null }),
+            onRemove: () => setPicked({ ...look, symbol: null }),
+          }}
+          image={{
+            current: image,
+            onPick: async (wanted) => {
+              // Picked on this version: another owner's change meanwhile drops it, as the choice goes.
+              const began = current.loaded.head;
+              const picture = await pickPicture();
+              if (!picture) return false;
+              try {
+                const icon = await iconImage(picture);
+                if (!wanted()) return false;
+                if (headNow.current !== began) {
+                  // Changed meanwhile: nothing is kept, saying so, as for a choice made.
+                  setPicking(false);
+                  setError(words.spaces.lookStale);
+                  return false;
+                }
+                setPicked({ ...look, symbol: null, image: { icon, address: iconAddress(icon) } });
+                return true;
+              } catch (caught) {
+                throw new Error(refusalText(words, caught) ?? words.edit.fileNotAdded);
+              } finally {
+                picture.release();
+              }
+            },
+            ...(image && { onRemove: () => setPicked({ ...look, image: null }) }),
+          }}
+          onClose={() => {
+            setPicking(false);
+          }}
         />
       )}
     </Form>
@@ -881,6 +993,7 @@ const useStyles = themed((colors) => ({
     width: 48,
     height: 48,
     borderRadius: 12,
+    overflow: 'hidden',
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',

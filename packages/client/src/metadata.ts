@@ -1,5 +1,4 @@
 import {
-  Base64,
   MetadataEnvelope,
   MetadataEnvelopeV2,
   MetadataRecord,
@@ -12,6 +11,13 @@ import {
 } from '@wikistow/contracts';
 import { z } from 'zod';
 import {
+  folderIconChange,
+  folderSymbolChange,
+  ICON_MAX_BYTES,
+  storedIcon,
+  type FolderIcon,
+} from './pictures.ts';
+import {
   aeadDecrypt,
   aeadEncrypt,
   canonical,
@@ -20,7 +26,6 @@ import {
   parseJson,
   parseWith,
   sealedBytes,
-  toBase64,
   utf8,
 } from './encoding.ts';
 import {
@@ -92,83 +97,35 @@ export type FolderLook = { emoji: string; tint: string };
  */
 export const DEFAULT_FOLDER_LOOK: FolderLook = { emoji: '⭐', tint: 'blue' };
 
-/** The extension holding a folder's image, inside its encrypted metadata (section 5.5). */
-export const ICON_NAMESPACE = 'wikistow.icon';
-
-/** The formats an icon image is stored in. */
-export const ICON_MEDIA_TYPES = ['image/webp', 'image/jpeg', 'image/png'] as const;
-export type IconMediaType = (typeof ICON_MEDIA_TYPES)[number];
-
-/** The largest icon image kept, encoded: every tree load carries each folder's. */
-export const ICON_MAX_BYTES = 16 * 1024;
-
-/** An icon image, already resized and encoded. */
-export type FolderIcon = { mediaType: IconMediaType; bytes: Uint8Array };
-
-const StoredIcon = z.looseObject({
-  format: z.literal(1),
-  mediaType: z.enum(ICON_MEDIA_TYPES),
-  data: Base64,
-});
+export {
+  folderIconChange,
+  folderSymbolChange,
+  folderSymbolOf,
+  iconAddress,
+  ICON_MAX_BYTES,
+  ICON_MEDIA_TYPES,
+  ICON_NAMESPACE,
+  SYMBOL_NAMESPACE,
+  SymbolName,
+  type FolderIcon,
+  type IconMediaType,
+} from './pictures.ts';
 
 /**
  * A folder's image, or null for none: anything other than an image of an
  * accepted type and size counts as none, so the folder shows its emoji.
  */
 export function folderIconOf({ extensions }: NodeMetadata): FolderIcon | null {
-  const stored = StoredIcon.safeParse(extensions[ICON_NAMESPACE]);
-  if (!stored.success) return null;
+  const stored = storedIcon(extensions);
+  if (!stored) return null;
   try {
-    const bytes = fromBase64(stored.data.data);
+    const bytes = fromBase64(stored.data);
     return bytes.length > 0 && bytes.length <= ICON_MAX_BYTES
-      ? { mediaType: stored.data.mediaType, bytes }
+      ? { mediaType: stored.mediaType, bytes }
       : null;
   } catch {
     return null;
   }
-}
-
-/**
- * The `extensions` change that sets a folder's image, or removes it with
- * null: extensions are merged, so a removed one is written as null.
- */
-export function folderIconChange(icon: FolderIcon | null): NodeMetadata['extensions'] {
-  const size = icon?.bytes.length ?? 0;
-  if (icon && (!ICON_MEDIA_TYPES.includes(icon.mediaType) || size === 0 || size > ICON_MAX_BYTES)) {
-    throw new CryptoError('malformed', 'An icon must be a WebP, JPEG or PNG of at most 16 KB');
-  }
-  return {
-    [ICON_NAMESPACE]: icon && { format: 1, mediaType: icon.mediaType, data: toBase64(icon.bytes) },
-  };
-}
-
-/**
- * The extension holding a folder's or space's icon from the app's icon set,
- * Lucide, by name, inside its encrypted metadata (section 5.5).
- */
-export const SYMBOL_NAMESPACE = 'wikistow.symbol';
-
-/** An icon's name in the icon set, as Lucide writes it: `square-terminal`. */
-export const SymbolName = z
-  .string()
-  .max(64)
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/);
-
-const StoredSymbol = z.looseObject({ format: z.literal(1), name: SymbolName });
-
-/**
- * A folder's or space's icon from the icon set, by name, or null for none:
- * anything else counts as none, so it shows its emoji. Whether this app's
- * icon set has the name is for the app to check.
- */
-export function folderSymbolOf({ extensions }: NodeMetadata): string | null {
-  const stored = StoredSymbol.safeParse(extensions[SYMBOL_NAMESPACE]);
-  return stored.success ? stored.data.name : null;
-}
-
-/** The `extensions` change that sets a folder's or space's icon, or removes it with null. */
-export function folderSymbolChange(name: string | null): NodeMetadata['extensions'] {
-  return { [SYMBOL_NAMESPACE]: name && { format: 1, name: SymbolName.parse(name) } };
 }
 
 /** A new folder's image or icon from the icon set, if it starts with one. */

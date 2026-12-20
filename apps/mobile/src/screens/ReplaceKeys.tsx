@@ -21,7 +21,8 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { isolated, shown } from '../pages';
-import { groupsTyped, pickGroups, type RotationOutcome } from '../replace-keys';
+import { groupsTyped, pickGroups, recoveryGroups } from '@wikistow/client/recovery-groups';
+import type { RotationOutcome } from '../replace-keys';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { Button, Problem } from './parts';
@@ -441,7 +442,7 @@ function SaveAndSend({
   const styles = useStyles();
   const w = words.replaceKeys;
   const [held] = useState(() => rotation.held());
-  const groups = held?.prepared.recoveryKey.split('-') ?? [];
+  const groups = held ? recoveryGroups(held.prepared.recoveryKey) : [];
   const [asked] = useState(() => pickGroups(Math.max(groups.length, 2)));
   const [typed, setTyped] = useState<[string, string]>(['', '']);
   const [busy, setBusy] = useState(false);

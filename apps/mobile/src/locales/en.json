@@ -537,7 +537,8 @@
     "savedHere": "Offline, it’s saved on this device and sent when you’re back online.",
     "needsConnection": "Needs the connection",
     "name": "Name",
-    "moving": "Moving “{{name}}”…"
+    "moving": "Moving “{{name}}”…",
+    "dropChanges": "Drop my changes saved on this device, not sent yet. Otherwise they’re sent first, and go to the trash with it."
   },
   "security": {
     "title": "Sign-in",
@@ -2333,7 +2334,8 @@
     "noDraft": "This page has no draft to change.",
     "noPublication": "This page has no publication to change.",
     "savingFirst": "Saving your changes before the draft opens…",
-    "tickedWaits": "What you ticked waits to be sent"
+    "tickedWaits": "What you ticked waits to be sent",
+    "undo": "Undo"
   },
   "pluginTrash": {
     "titleOne": "Move a page to the trash?",
@@ -2521,5 +2523,70 @@
     "tooLarge": "{{error}} Go back and make it shorter.",
     "ownEditUnsaved": "Your own edit to this page isn’t saved yet. Save it or resolve it in the editor first.",
     "chatSendsFirst": "Your own edit to this page is saved on this device only. Try again once it is sent."
+  },
+  "publicMarker": {
+    "open": "Public link ›",
+    "hint": "Anyone with the link can read this page"
+  },
+  "vaultSetup": {
+    "title": "Set up your vault",
+    "description": "Your pages are encrypted on this device. Choose a passphrase that is not your account password: the server never sees it, and nobody can reset it for you. Your account password is asked for to make sure the two differ.",
+    "creating": "Creating your keys…",
+    "create": "Create vault",
+    "saveTitle": "Save your recovery key",
+    "saveDescription": "If you forget your passphrase, this key is the only way back in. Write it down or store it in a password manager. It won’t be shown again.",
+    "confirmHint": "To confirm you saved it, type two of its groups.",
+    "group": "Group {{number}}",
+    "groupsDiffer": "Those groups don’t match. Check the key you saved.",
+    "saved": "I saved it",
+    "setUp": "Your vault is set up. Unlock it with your new passphrase.",
+    "setUpElsewhere": "A vault was set up for your account on another device meanwhile, so this one wasn’t. Unlock with that vault’s passphrase."
+  },
+  "offlineChanges": {
+    "ok": "OK",
+    "goneNewPage": "The folder this was made in was deleted, or you lost access to it, while you were offline.",
+    "goneFolder": "The folder this was made in was deleted, or you lost access to it, while you were offline.",
+    "goneRename": "This folder was deleted, or you lost access to it, while you were offline, so it wasn’t renamed.",
+    "goneDelete": "This was deleted already, or you lost access to it.",
+    "goneMove": "This, or the folder it was moved to, was deleted, or you lost access to it, while you were offline, so it wasn’t moved.",
+    "gonePublish": "This page was deleted, or you can no longer publish it, so it wasn’t published.",
+    "goneOrder": "This folder was deleted, or you lost access to it, while you were offline, so it wasn’t put in order.",
+    "refusedSaved": "Couldn’t be saved.",
+    "refusedMoved": "Couldn’t be moved.",
+    "refusedPublished": "Wasn’t published.",
+    "refusedOrdered": "Wasn’t put in order.",
+    "renamedDiscard": "A folder you changed offline was changed by someone else meanwhile, so your change wasn’t saved. Discard it, then change the folder again if you still want to.",
+    "kindFolder": "New folder",
+    "kindNewPage": "New page",
+    "kindRename": "Renamed",
+    "kindLook": "Emoji or colour changed",
+    "kindDelete": "Deleted",
+    "kindMove": "Moved",
+    "kindOrder": "Put in order",
+    "kindPublish": "Published",
+    "waitsFor": "Waits for “{{name}}”, whose change stopped.",
+    "discardFolderTitle": "Discard “{{name}}”?",
+    "discardFolder": "This drops only the folder’s own change. Pages made in it on this device stay; if the folder isn’t on the server, each stops, to be saved as a new page or discarded."
+  },
+  "commentMarkdown": {
+    "image": "image",
+    "footnotes": "Footnotes"
+  },
+  "symbols": {
+    "tabs": "Icon",
+    "tabEmoji": "Emoji",
+    "tabIcons": "Icons",
+    "search": "Search icons",
+    "none": "No icons match.",
+    "remove": "Remove icon",
+    "badge": "Page icon {{name}}",
+    "change": "Change icon {{name}}",
+    "picture": "Emoji, icon or image"
+  },
+  "pictures": {
+    "tabImage": "Image",
+    "imageType": "Choose a PNG, JPEG, WebP or GIF image.",
+    "imageUnreadable": "That file isn’t an image this app can open.",
+    "imageTooDetailed": "That image has too much detail for an icon. Try a simpler one."
   }
 }

@@ -224,17 +224,25 @@ function Editor({
   // The cover changed in the app's sheet: the panel follows at once, also
   // for a change sent before the editor listened, as while its words loaded.
   useEffect(() => {
-    const follow = (shown: unknown) =>
+    const follow = ({ cover: shown, added = [] }: CoverMessage) => {
+      // An image uploaded for the cover is one of the draft's files, which
+      // the panel lists once the cover no longer shows it.
+      const fresh = added.filter((ref) => !filesNow.current.some((each) => each.id === ref.id));
+      if (fresh.length > 0) {
+        filesNow.current = [...filesNow.current, ...fresh];
+        setFiles(filesNow.current);
+      }
       setCover(
         coverFiles({
           extensions: { [COVER_NAMESPACE]: shown } as PagePayload['extensions'],
           attachments: filesNow.current,
         }),
       );
+    };
     const early = takeEarlyCover();
-    if (early) follow(early.cover);
+    if (early) follow(early);
     return listen((message) => {
-      if (message.type === 'cover') follow(message.cover);
+      if (message.type === 'cover') follow(message);
     });
   }, []);
   const attachments = useMemo<AttachmentAssist>(
@@ -640,11 +648,14 @@ function takeEarlyMerge(): MergeMessage | null {
 type CoverMessage = Extract<ToEditor, { type: 'cover' }>;
 
 // The cover as last changed in the app before the editor listened (#1244):
-// only the latest counts, as each says the whole cover.
+// only the latest counts, as each says the whole cover, with every image
+// uploaded for it meanwhile (#1363).
 let earlyCover: CoverMessage | null = null;
 let coversTaken = false;
 listen((message) => {
-  if (message.type === 'cover' && !coversTaken) earlyCover = message;
+  if (message.type !== 'cover' || coversTaken) return;
+  const added = [...(earlyCover?.added ?? []), ...(message.added ?? [])];
+  earlyCover = { ...message, added };
 });
 function takeEarlyCover(): CoverMessage | null {
   coversTaken = true;

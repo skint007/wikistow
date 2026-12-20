@@ -210,13 +210,17 @@ export function ManageSheet({
     node.metadata?.opened.kind === 'current'
       ? node.metadata.opened.metadata.name
       : null;
-  const run = async (action: RunAction, typed?: string) => {
+  const run = async (
+    action: RunAction,
+    typed?: string,
+    options: { dropChanges?: boolean } = {},
+  ) => {
     switch (action) {
       case 'rename':
         await act.renameFolder(here, acting, typed ?? '');
         break;
       case 'delete':
-        await act.deleteNode(here, acting);
+        await act.deleteNode(here, acting, options);
         break;
       case 'sortByName': {
         const folderId = target.kind === 'top' ? null : (acting.id as FolderId);
@@ -246,14 +250,13 @@ export function ManageSheet({
       tools={tools}
       acting={acting}
       offline={offline}
-      deleteKind={async () =>
-        deleteKind(
-          tree,
-          acting,
-          (await tools.ctx.keptContent?.queue.entries()) ?? [],
-          tools.library.manage.droppedOnDelete,
-        )
-      }
+      deleteKind={async () => {
+        const now = (await tools.ctx.keptContent?.queue.entries()) ?? [];
+        return {
+          kind: deleteKind(tree, acting, now, tools.library.manage.droppedOnDelete),
+          drop: acting.kind === 'page' && tools.library.manage.dropOffered(now, acting.id),
+        };
+      }}
       folderName={folderName}
       currentName={acting.name}
       offered={

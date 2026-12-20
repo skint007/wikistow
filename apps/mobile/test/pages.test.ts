@@ -176,7 +176,15 @@ describe('nodeRows', () => {
 
   it('lists a level folders first, each by name, with their emoji or a star', () => {
     expect(nodeRows(listed, null, library, UNNAMED)).toEqual([
-      { kind: 'folder', id: 'f-plain', name: 'Archive', emoji: '⭐', tint: BLUE, image: null },
+      {
+        kind: 'folder',
+        id: 'f-plain',
+        name: 'Archive',
+        emoji: '⭐',
+        tint: BLUE,
+        image: null,
+        symbol: null,
+      },
       {
         kind: 'folder',
         id: 'f-bad',
@@ -184,13 +192,61 @@ describe('nodeRows', () => {
         emoji: '⚠️',
         tint: BLUE,
         image: null,
+        symbol: null,
       },
-      { kind: 'folder', id: 'f-veg', name: 'Vegetables', emoji: '🥕', tint: BLUE, image: null },
-      { kind: 'page', id: 'p-a', name: 'Asters', emoji: null },
+      {
+        kind: 'folder',
+        id: 'f-veg',
+        name: 'Vegetables',
+        emoji: '🥕',
+        tint: BLUE,
+        image: null,
+        symbol: null,
+      },
+      { kind: 'page', id: 'p-a', name: 'Asters', emoji: null, symbol: null },
       // Equal names go by ID.
-      { kind: 'page', id: 'p-blank', name: 'Untitled', emoji: null },
-      { kind: 'page', id: 'p-u', name: 'Untitled', emoji: null },
-      { kind: 'page', id: 'p-z', name: 'Zinnias', emoji: '🌼' },
+      { kind: 'page', id: 'p-blank', name: 'Untitled', emoji: null, symbol: null },
+      { kind: 'page', id: 'p-u', name: 'Untitled', emoji: null, symbol: null },
+      { kind: 'page', id: 'p-z', name: 'Zinnias', emoji: '🌼', symbol: null },
+    ]);
+  });
+
+  it('gives a folder’s and a page’s icon of the icon set, by name', () => {
+    const rows = nodeRows(
+      tree({
+        space: null,
+        folders: [
+          folder('f1', null, {
+            ...named('Tools', '🧰'),
+            opened: {
+              kind: 'current',
+              metadata: {
+                format: { major: 1, minor: 0 },
+                name: 'Tools',
+                emoji: '🧰',
+                extensions: { 'wikistow.symbol': { format: 1, name: 'wrench' } },
+              },
+            },
+          }),
+        ],
+        pages: [
+          { ...page('p1', null, 'Shell', '🐚'), symbol: 'square-terminal' },
+          // An image an older app added beside the icon shows in its place.
+          {
+            ...page('p2', null, 'Snail', '🐌'),
+            symbol: 'shell',
+            icon: { ref: {}, audience: 'draft' },
+          },
+        ],
+      }),
+      null,
+      library,
+      UNNAMED,
+    );
+    expect(rows.map((row) => [row.id, row.symbol])).toEqual([
+      ['f1', 'wrench'],
+      ['p1', 'square-terminal'],
+      ['p2', null],
     ]);
   });
 

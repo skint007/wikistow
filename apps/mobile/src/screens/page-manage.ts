@@ -21,7 +21,7 @@ const heldText = (words: Words, held: Held | null) =>
 
 /** The page's Rename…, Move to…, Copy to… and Delete page, as the tree's sheet offers them for the page. */
 export function usePageManage(shown_: PageShown): (PageAction | null)[] {
-  const { tools, navigation, page, opened, ask, onScreen, title } = shown_;
+  const { tools, navigation, page, opened, ask, onScreen, title, live } = shown_;
   const { words } = tools;
   const queries = useQueryClient();
   const manage = useManage(tools, page.spaceId);
@@ -135,18 +135,29 @@ export function usePageManage(shown_: PageShown): (PageAction | null)[] {
               // The page's own screen, which goes once it is deleted.
               const before = navigation.getState();
               const key = before.routes[before.index]?.key;
+              // Changes of the page saved here and not sent: dropped, or sent
+              // first, as the person chooses (#1341), as what waits here
+              // stood when asked, as the web's dialog stood when pressed.
+              const drop =
+                entries && tools.library.manage.dropOffered(entries, page.pageId)
+                  ? { label: words.manage.dropChanges, on: false }
+                  : undefined;
               const go = await ask(
                 filled(words.manage.deleteTitle, { name: isolated(shown(named.name)) }),
                 kind === 'made'
                   ? words.manage.deleteMade
-                  : manage.offline
+                  : !live()
                     ? words.manage.deleteOffline
                     : words.manage.deleteNote,
                 words.manage.deleteButton,
+                undefined,
+                drop,
               );
               if (!go) return;
               try {
-                await act.deleteNode({ tools, queries, tree, entries: manage.entries }, named);
+                await act.deleteNode({ tools, queries, tree, entries: manage.entries }, named, {
+                  dropChanges: drop?.on ?? false,
+                });
               } catch (error) {
                 const text = act.failureText(tools, error);
                 if (text === null) tools.signedOut();

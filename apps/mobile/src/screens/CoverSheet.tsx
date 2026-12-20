@@ -1,17 +1,20 @@
 // A page's cover as its editor changes it on the phone (#1244), as the
-// web's draft view does (`packages/ui/src/page/cover/*`): its emoji, the
-// image in its place taken out, and its banner, the theme's gradient or a
-// preset, an image's focal point, height and fade, or none. Each change
-// goes into the draft with the editor's next save (`EditSession.setCover`).
+// web's draft view does (`packages/ui/src/page/cover/*`): its emoji, icon
+// of the icon set or image (#1363), and its banner, the theme's gradient,
+// a preset or an image uploaded here, its focal point, height and fade,
+// or none. Each change goes into the draft with the
+// editor's next save (`EditSession.setCover`).
 import type { BannerChoice, BannerPreset, CoverChanges, ShownCover } from '@wikistow/client';
-import { useState } from 'react';
-import { Modal, Pressable, ScrollView, Text, View } from 'react-native';
+import { symbolWords } from '@wikistow/client/symbols';
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Modal, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { PRESET_COLOURS, PRESET_NAMES } from '../cover';
 import { space, themed, useColors } from '../theme';
 import { filled, type Words } from '../words';
 import { EmojiSheet } from './EmojiSheet';
-import { Button } from './parts';
+import { Button, Problem } from './parts';
+import { Picture } from './Picture';
 
 const presetLabel = (words: Words, name: BannerPreset | 'theme') =>
   words.looks[`banner${name[0]!.toUpperCase()}${name.slice(1)}` as keyof Words['looks']];
@@ -108,6 +111,9 @@ export function CoverSheet({
   words,
   cover,
   change,
+  upload,
+  choseAgain,
+  imageOf,
   onClose,
 }: {
   words: Words;
@@ -115,15 +121,68 @@ export function CoverSheet({
   cover: ShownCover;
   /** Make a change, as `EditSession.setCover` takes it. */
   change: (changes: CoverChanges) => void;
+  /**
+   * Pick an image from the phone's photos and make it the banner or the
+   * icon (#1363): true once shown. Rejects with a message to show.
+   */
+  upload: (kind: 'banner' | 'icon', wanted?: () => boolean) => Promise<boolean>;
+  /** The banner chosen already, chosen again: it overtakes an upload under way, as on the web. */
+  choseAgain: (kind: 'banner') => void;
+  /** One of the draft's images as a `data:` address, or null where it can't be read. */
+  imageOf: (id: string) => Promise<string | null>;
   onClose: () => void;
 }) {
   const styles = useStyles();
+  // The page's image, read once for each image it shows.
+  const iconId = cover.icon?.attachmentId ?? null;
+  const [iconImage, setIconImage] = useState<{ id: string; address: string } | null>(null);
+  const reader = useRef(imageOf);
+  reader.current = imageOf;
+  useEffect(() => {
+    if (iconId === null) return;
+    let current = true;
+    void reader.current(iconId).then((address) => {
+      if (current && address) setIconImage({ id: iconId, address });
+    });
+    return () => {
+      current = false;
+    };
+  }, [iconId]);
+  const shownImage = iconImage && iconImage.id === iconId ? iconImage.address : null;
+  // A banner upload under way, and what came of the last one.
+  const [bannerBusy, setBannerBusy] = useState(false);
+  const [bannerProblem, setBannerProblem] = useState<string | null>(null);
+  const mounted = useRef(true);
+  useEffect(
+    () => () => {
+      mounted.current = false;
+    },
+    [],
+  );
+  const uploadBanner = async () => {
+    if (bannerBusy) return;
+    setBannerProblem(null);
+    setBannerBusy(true);
+    try {
+      await upload('banner');
+    } catch (error) {
+      const said = error instanceof Error ? error.message : words.edit.fileNotAdded;
+      // It goes on after the sheet closes; a failure then is said over the editor.
+      if (mounted.current) setBannerProblem(said);
+      else Alert.alert(said);
+    } finally {
+      if (mounted.current) setBannerBusy(false);
+    }
+  };
   // The palette's own band, as the reader draws it in the palette shown.
   const { cover: themeColours } = useColors();
   const w = words.looks;
   const insets = useSafeAreaInsets();
   const [picking, setPicking] = useState(false);
   const { banner } = cover;
+  const symbol = cover.symbol?.name ?? null;
+  // An image an older app added beside the icon shows in its place, as on the web.
+  const drawnSymbol = cover.icon ? null : symbol;
   const chosen = banner.kind === 'preset' ? banner.name : banner.kind === 'theme' ? 'theme' : null;
   const setBanner = (next: BannerChoice | null) => change({ banner: next });
   return (
@@ -155,13 +214,24 @@ export function CoverSheet({
                 testID="cover-emoji"
                 accessibilityRole="button"
                 accessibilityLabel={
-                  cover.emoji ? filled(w.changeEmoji, { emoji: cover.emoji }) : w.addEmoji
+                  cover.icon
+                    ? w.changeImage
+                    : drawnSymbol
+                      ? filled(words.symbols.change, { name: symbolWords(drawnSymbol) })
+                      : cover.emoji
+                        ? filled(w.changeEmoji, { emoji: cover.emoji })
+                        : w.addEmoji
                 }
                 onPress={() => setPicking(true)}
                 style={({ pressed }) => [styles.pick, pressed && styles.dimmed]}
               >
                 <View style={styles.badge}>
-                  <Text style={styles.badgeEmoji}>{cover.emoji ?? '+'}</Text>
+                  <Picture
+                    image={shownImage}
+                    symbol={drawnSymbol}
+                    size={38}
+                    emoji={<Text style={styles.badgeEmoji}>{cover.emoji ?? '+'}</Text>}
+                  />
                 </View>
               </Pressable>
               {cover.icon && (
@@ -184,10 +254,12 @@ export function CoverSheet({
                   accessibilityRole="button"
                   accessibilityLabel={presetLabel(words, name)}
                   accessibilityState={{ selected: chosen === name }}
-                  // The one chosen already changes nothing, so the draft isn't touched.
+                  // The one chosen already changes nothing, so the draft isn't
+                  // touched; it still counts as chosen over an upload under way.
                   onPress={() =>
-                    chosen !== name &&
-                    setBanner(name === 'theme' ? { kind: 'theme' } : { kind: 'preset', name })
+                    chosen === name
+                      ? choseAgain('banner')
+                      : setBanner(name === 'theme' ? { kind: 'theme' } : { kind: 'preset', name })
                   }
                   style={styles.choice}
                 >
@@ -223,16 +295,24 @@ export function CoverSheet({
                 />
               </>
             )}
-            {banner.kind !== 'theme' && (
-              <View style={styles.line}>
+            <View style={styles.line}>
+              <Button
+                testID="cover-upload-banner"
+                label={bannerBusy ? w.bannerEncrypting : w.bannerUpload}
+                busy={bannerBusy}
+                onPress={() => void uploadBanner()}
+              />
+              {banner.kind !== 'theme' && (
                 <Button
                   testID="cover-remove-banner"
                   quiet
                   label={w.bannerRemove}
                   onPress={() => setBanner(null)}
                 />
-              </View>
-            )}
+              )}
+            </View>
+            {bannerProblem ? <Problem>{bannerProblem}</Problem> : null}
+            <Text style={styles.note}>{w.bannerNote}</Text>
           </ScrollView>
         </View>
       </View>
@@ -243,6 +323,18 @@ export function CoverSheet({
           // Choosing an emoji drops the image or icon in its place, so it shows.
           onPick={(emoji) => change({ emoji, icon: null, symbol: null })}
           {...(cover.emoji && { onRemove: () => change({ emoji: null }) })}
+          // Choosing an icon drops the image in its place; the emoji stays to fall back on.
+          symbol={{
+            current: symbol,
+            onPick: (name) => change({ symbol: { name }, icon: null }),
+            onRemove: () => change({ symbol: null }),
+          }}
+          // An image picked shows in place of the emoji or icon; the emoji stays to fall back on.
+          image={{
+            current: shownImage,
+            onPick: (wanted) => upload('icon', wanted),
+            ...(cover.icon && { onRemove: () => change({ icon: null }) }),
+          }}
           onClose={() => setPicking(false)}
         />
       )}
