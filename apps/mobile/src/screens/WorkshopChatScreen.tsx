@@ -5,6 +5,7 @@
 // screen under this one, which keeps it with the draft as it goes.
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useHeaderHeight } from '@react-navigation/elements';
+import { usePreventRemove } from '@react-navigation/native';
 import type { AiMessage } from '@wikistow/client';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -124,6 +125,8 @@ function Conversation({
   const { copy } = useSyncExternalStore(chat.workshop.subscribe, chat.workshop.state);
   const [confirm, ask] = useConfirm(words);
   const [clearing, setClearing] = useState(false);
+  // Nor does the screen go while it clears: its answer opens the draft afresh.
+  usePreventRemove(clearing, () => {});
   const [problem, setProblem] = useState<string | null>(null);
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const links = useMemo(() => linksFor(tools), [tools]);
@@ -214,7 +217,7 @@ function Conversation({
         {keeping.problem ? <Problem>{keeping.problem}</Problem> : null}
         {problem ? <Problem>{problem}</Problem> : null}
       </ScrollView>
-      <Composer tools={tools} phone={phone} running={ai.status === 'running'} />
+      <Composer tools={tools} phone={phone} running={ai.status === 'running'} held={clearing} />
       {confirm}
     </>
   );
@@ -272,10 +275,13 @@ function Composer({
   tools,
   phone,
   running,
+  held,
 }: {
   tools: PagesTools;
   phone: PhoneWorkshop;
   running: boolean;
+  /** Clear conversation is under way: nothing sent now would be kept. */
+  held: boolean;
 }) {
   const styles = useStyles();
   const parts = useParts();
@@ -287,7 +293,7 @@ function Composer({
   const [error, setError] = useState<string | null>(null);
   const send = async () => {
     const message = text.trim();
-    if (!message || running) return;
+    if (!message || running || held) return;
     setError(null);
     setText('');
     try {
@@ -321,6 +327,7 @@ function Composer({
           placeholder={w.placeholder}
           placeholderTextColor={colors.muted}
           multiline
+          editable={!held}
         />
         {running ? (
           <SmallButton testID="workshop-stop" label={a.stop} onPress={() => phone.chat.stop()} />
@@ -328,7 +335,7 @@ function Composer({
           <SmallButton
             testID="workshop-send"
             label={a.send}
-            disabled={text.trim() === ''}
+            disabled={held || text.trim() === ''}
             onPress={() => void send()}
           />
         )}

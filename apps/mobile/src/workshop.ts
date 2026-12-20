@@ -287,6 +287,8 @@ class PhonePreview implements WorkshopPreview {
 
   async refresh() {
     if (this.#stopped) return;
+    // What the version before said as it started isn't this one's: the page tells it afresh.
+    this.#problem = null;
     for (const listener of [...this.#listeners]) listener();
   }
 

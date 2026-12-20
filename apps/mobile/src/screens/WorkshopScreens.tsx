@@ -329,6 +329,8 @@ export function WorkshopDraftScreen({ route, navigation, tools }: Screen<'Worksh
           <Button
             testID="workshop-assistant"
             label={words.assistant.title}
+            // Once the draft is open: its tools work only on a draft that is.
+            disabled={state.phase !== 'ready'}
             onPress={() => navigation.navigate('WorkshopChat', { workshopId: workshop.id })}
           />
         </View>

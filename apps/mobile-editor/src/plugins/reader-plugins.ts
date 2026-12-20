@@ -354,6 +354,8 @@ let giving: Promise<void> = Promise.resolve();
 
 reader.wikistowPlugins = (next) => {
   given = next;
+  // Told afresh for each set given, even where it says what it said before.
+  toldProblems = '';
   // Where the person is, as `host.app.location` reads it. Events aren't
   // told to plugins on the phone yet (#1270's next part).
   phone.location.routed({ kind: 'page', ...next.page, version: next.version });
